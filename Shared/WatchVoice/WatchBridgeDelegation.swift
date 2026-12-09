@@ -178,9 +178,9 @@ enum WatchBridgeDelegation {
     /// the job's number in this call when it can take corrections.
     static func working(title: String, number: Int? = nil) -> String {
         guard let number else {
-            return "Hermes is working on this as a background job (\"\(title)\"). Its result will follow on this delegation; don't guess it."
+            return "This is being worked on as a background job (\"\(title)\"). Its result will follow on this delegation; don't guess it."
         }
-        return "Hermes is working on this as background job \(number) (\"\(title)\"). Its result will follow on this delegation; don't guess it. If the user corrects or changes it while it runs, delegate their words starting with \"Job \(number):\"."
+        return "This is being worked on as background job \(number) (\"\(title)\"). Its result will follow on this delegation; don't guess it. If the user corrects or changes it while it runs, delegate their words starting with \"Job \(number):\"."
     }
 
     // MARK: Follow-ups (#455)

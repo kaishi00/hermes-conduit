@@ -542,7 +542,7 @@ final class GPTLiveDelegationBridge {
             lastTaker = (id, jobID)
             return [.delegationReply(
                 delegationID: id,
-                text: confirmed ? Self.sentToChat : "Hermes is working on this in the chat. Its reply will follow on this delegation; don't guess it.",
+                text: confirmed ? Self.sentToChat : Self.workingInChat,
                 channel: confirmed ? .speakable : .commentary
             )] + settleOpenDelegations()
         }
@@ -599,7 +599,7 @@ final class GPTLiveDelegationBridge {
             // as its next turn (#1250).
             outgoing.append(.delegationReply(
                 delegationID: id,
-                text: confirmed ? Self.sentToChat : "Hermes is working on this in the chat. Its reply will follow on this delegation; don't guess it.",
+                text: confirmed ? Self.sentToChat : Self.workingInChat,
                 channel: confirmed ? .speakable : .commentary
             ))
         } else if let job = supervisor.jobs.first(where: { $0.id == jobID }), job.status.isActive {
@@ -614,7 +614,7 @@ final class GPTLiveDelegationBridge {
                 )
                 : .delegationReply(
                     delegationID: id,
-                    text: "Hermes is working on this\(place) as background job \(job.number) (\"\(job.title)\"). Its result will follow on this delegation; don't guess it. \(corrections)",
+                    text: "This is being worked on\(place) as background job \(job.number) (\"\(job.title)\"). Its result will follow on this delegation; don't guess it. \(corrections)",
                     channel: .commentary
                 ))
         }
@@ -1278,6 +1278,9 @@ final class GPTLiveDelegationBridge {
     static let alreadySent = "Conduit already sent that request to Hermes; its reply follows on the delegation that sent it. Don't send it again or ask what to send."
     static let alreadySentUnlessNew = "Conduit already sent that request to Hermes; its reply follows on the delegation that sent it. Don't send it again. If the user's yes was to something new you asked them since, delegate that new request with its words in your text."
     /// Starts every "it went" answer, so it isn't read as a result.
+    /// Names no worker: the voice may repeat it, and to the user the voice
+    /// and Hermes are one assistant (issue 4198).
+    static let workingInChat = "This is being worked on in the chat. The reply will follow on this delegation; don't guess it."
     static let sentPrefix = "[Sent to Hermes"
     static let sentToChat = "\(sentPrefix) as the chat's next message: tell the user in a few words that it's on its way. Hermes' reply follows on this delegation; don't guess it.]"
 

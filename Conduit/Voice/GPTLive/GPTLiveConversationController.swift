@@ -137,13 +137,13 @@ final class GPTLiveConversationController: ObservableObject {
     /// first holds a request (#451): only the phone's delegation bridge
     /// does either, so a Watch call leaves them out.
     static let phoneFollowUps = jobFollowUps + " In a call not attached to a chat, while just one background job is running, Conduit puts a delegation without that start into it too; to start separate new work while it runs, start the delegation with \"New job:\"; if no earlier job's chat became the call's, that new job's chat does. The chat of the call's first job becomes the call's: Conduit sends later delegations there as its next message, so Hermes has the earlier requests, unless they start with \"Quick:\", say \"in the background\" or \"in a separate chat\", or name another profile. Once the call has that chat, \"New job:\" only keeps a delegation out of the request running there: it still goes to the chat, as its next message. To keep work apart, say \"in the background\" or \"in a separate chat\"."
-        + "\nAsking first: when it is on for this call, a new delegation waits for the user's OK, and Conduit answers that it is waiting. Then tell the user in a few words what you'll send to Hermes and ask whether to send it. When they say yes in any words, delegate \"Send:\". When they change it, delegate the new request; Conduit holds it again, and Hermes gets the user's own words, changes included. When they say no, drop it. When they tell you to send it to Hermes, it goes at once. Until Conduit says a request went to Hermes, don't say it's sent, being sent or on its way: acknowledge with something like \"Okay\" instead. Corrections (\"Job 2: …\") and read-backs never wait; one Conduit puts into the only running job does, and Conduit says which job. When the user asks you to check with them before sending things to Hermes, delegate \"Mode: ask first\"; to stop checking, delegate \"Mode: send directly\"."
+        + "\nAsking first: when it is on for this call, a new delegation waits for the user's OK, and Conduit answers that it is waiting. Then tell the user in a few words what you'll do and ask whether to go ahead. When they say yes in any words, delegate \"Send:\". When they change it, delegate the new request; Conduit holds it again, and Hermes gets the user's own words, changes included. When they say no, drop it. When they tell you to send it to Hermes, it goes at once. Until Conduit says a request went, don't say it's started, under way or on its way: acknowledge with something like \"Okay\" instead. Corrections (\"Job 2: …\") and read-backs never wait; one Conduit puts into the only running job does, and Conduit says which job. When the user asks you to check with them before sending things to Hermes, delegate \"Mode: ask first\"; to stop checking, delegate \"Mode: send directly\"."
         + "\nMarkers like \"Send:\", \"Read back:\", \"Job 2:\", \"New job:\", \"Mode:\" and \"End call:\" are for Conduit only: never say them aloud."
 
     /// Web lookups on the Hermes host's search backend: AppState adds this
     /// to the instructions when the host has one. Without it, current
     /// information is a Hermes job.
-    static let webLookUpRule = "\n\n[Web lookups: for current public facts (weather, news, sports, prices, opening hours, anything recent that anyone could look up), delegate \"Look up:\" with a short search query, like \"Look up: weather in Boston tomorrow\". Conduit searches the web itself and answers on that delegation within seconds; it isn't a Hermes job, so don't say you'll have Hermes look. This takes precedence over the rule that sends current information to Hermes. Just before it, say a few words so the user knows you're checking, different each time (\"One sec.\", \"Let me look that up.\"), then answer straight from the results without saying again that you're checking. Never guess before the results arrive; if the lookup fails, say so in a few words. Anything about the user's own accounts, files or systems still goes to Hermes. The marker is for Conduit only: never say it aloud.]"
+    static let webLookUpRule = "\n\n[Web lookups: for current public facts (weather, news, sports, prices, opening hours, anything recent that anyone could look up), delegate \"Look up:\" with a short search query, like \"Look up: weather in Boston tomorrow\". Conduit searches the web itself and answers on that delegation within seconds; it isn't a background job. This takes precedence over the rule that sends current information to Hermes. Just before it, say a few words so the user knows you're checking, different each time (\"One sec.\", \"Let me look that up.\"), then answer straight from the results without saying again that you're checking. Never guess before the results arrive; if the lookup fails, say so in a few words. Anything about the user's own accounts, files or systems still goes to Hermes. The marker is for Conduit only: never say it aloud.]"
 
     /// A job of the call that waits on the user's OK for a command: its
     /// update says so, and the user's yes or no answers it here, as
@@ -229,10 +229,10 @@ final class GPTLiveConversationController: ObservableObject {
         """
         [Conduit voice app rules. You are the voice of the user's Hermes agent, speaking with them through \(onWatch ? "Conduit on their Apple Watch" : "the Conduit iPhone app"). This is speech, not text: talk naturally, in full spoken sentences.
         \(answerLength.instructions(readsBack: !onWatch)) This replaces any other guidance on reply length in these instructions, the persona's included; it doesn't change what you delegate.
-        Answer yourself, without delegating: greetings and small talk, repeating or rephrasing something already said on this call, and questions you can fully answer from this conversation, from the context Conduit sends you, from what Hermes remembers, or from settled general knowledge. Delegate real work to the client: anything to do, check, find, send, change or remember; current information (news, weather, prices, anything that may have changed); anything about their files, code, systems, accounts or earlier work that isn't in your context; and complex reasoning or research. This takes precedence over any other delegation policy in these instructions. Each delegation runs as a background job on Hermes. Never say something was done, sent, saved or changed unless Conduit or Hermes told you it was. Before delegating, acknowledge it out loud. \(LiveVoiceAcknowledgement.delegationRule) Then keep talking; the job's result arrives later on that delegation. When it arrives, tell the user what Hermes found or did, with the details that matter.\(onWatch ? (watchChats ? "\n" + watchFindChat : "") : "\n" + phoneReadBack + "\n" + phoneFindChat)
+        Answer yourself, without delegating: greetings and small talk, repeating or rephrasing something already said on this call, and questions you can fully answer from this conversation, from the context Conduit sends you, from what Hermes remembers, or from settled general knowledge. Delegate real work to the client: anything to do, check, find, send, change or remember; current information (news, weather, prices, anything that may have changed); anything about their files, code, systems, accounts or earlier work that isn't in your context; and complex reasoning or research. This takes precedence over any other delegation policy in these instructions. Each delegation runs as a background job on Hermes. Never say something was done, sent, saved or changed unless Conduit or Hermes told you it was. Before delegating, acknowledge it out loud. \(LiveVoiceAcknowledgement.delegationRule) Then keep talking; the job's result arrives later on that delegation. When it arrives, tell the user what you found or did, as your own work, with the details that matter.\(onWatch ? (watchChats ? "\n" + watchFindChat : "") : "\n" + phoneReadBack + "\n" + phoneFindChat)
         Never delegate questions about the background jobs themselves: their status is in the context Conduit sends you, each job with its number. \(onWatch ? watchFollowUps : phoneFollowUps)
         \(onWatch ? watchApprovals : "Never approve, deny, or answer anything on a job's behalf yourself. For an approval a job update asks for, follow the Approvals rule; if a job needs any other input, tell the user to open it in Conduit.")
-        Only say you're sending or passing something to Hermes in a turn where you delegate it: saying so sends nothing, only the delegation does.
+        Only say you'll do, check or look into something in a turn where you delegate it: saying so starts nothing, only the delegation does.
         \(endCallRule)]
         """
     }
@@ -1628,8 +1628,11 @@ final class GPTLiveConversationController: ObservableObject {
     /// user's language (LiveVoiceLanguage), so a sentence sending something
     /// to Hermes is also read in the turn's detected language and the
     /// call's, when Conduit ships them ("Ich schicke das an Hermes."), with
-    /// the verb and Hermes in one clause; an acknowledgement alone is read
-    /// in English only.
+    /// the verb and Hermes in one clause. An acknowledgement alone is read
+    /// there too, since the voice speaks of the work as its own and names
+    /// Hermes only when asked (issue 4198): a short turn with that
+    /// language's words for work starting ("Einen Moment, ich schaue
+    /// nach."), and no offer, no or condition in it.
     /// `callLanguage`: the call's language, for a turn too short to tell.
     static func claimsToSendToHermes(_ text: String, callLanguage: String? = LiveVoiceLanguage.current) -> Bool {
         let normalized = text.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
@@ -1682,6 +1685,7 @@ final class GPTLiveConversationController: ObservableObject {
         func holds(_ text: Substring, _ pattern: KeyPath<SendClaimWords, String>) -> Bool {
             candidates.contains { text.range(of: $0[keyPath: pattern], options: .regularExpression) != nil }
         }
+        if Self.acknowledgesWork(normalized, sentences: sentences, in: candidates) { return true }
         for sentence in sentences {
             if let next = normalized[sentence.endIndex...].first, next == "?" || next == "？" { continue }
             // A condition anywhere holds it ("…, sobald du ja sagst").
@@ -1708,6 +1712,32 @@ final class GPTLiveConversationController: ObservableObject {
         return false
     }
 
+    /// The longest turn read as an acknowledgement alone outside English,
+    /// where no pattern says the turn is nothing else: an answer the model
+    /// gave itself runs longer.
+    static let acknowledgementLimit = 80
+
+    /// A short turn that only says work is starting, in one of the
+    /// candidate languages ("Un momento, lo reviso."): no question, and no
+    /// candidate's offer, no or condition anywhere in it, on the safe side
+    /// as for a send (a "no problem" opener is a yes).
+    private static func acknowledgesWork(_ normalized: String, sentences: [Substring], in candidates: [SendClaimWords]) -> Bool {
+        guard normalized.count <= acknowledgementLimit, sentences.count <= 3,
+              !normalized.contains("?"), !normalized.contains("？") else { return false }
+        var underway = false
+        for sentence in sentences {
+            for clause in sentence.split(omittingEmptySubsequences: true, whereSeparator: { ",;，、；".contains($0) }) {
+                if clause.range(of: reassuranceOpener, options: .regularExpression) != nil { continue }
+                for words in candidates {
+                    if clause.range(of: words.hedge, options: .regularExpression) != nil
+                        || clause.range(of: words.condition, options: .regularExpression) != nil { return false }
+                    if clause.range(of: words.underway, options: .regularExpression) != nil { underway = true }
+                }
+            }
+        }
+        return underway
+    }
+
     /// A clause that is only "no problem" or "don't worry", whose no is a yes.
     private static let reassuranceOpener = #"^\s*(?:no problem|no worries|kein problem|keine sorge|no hay problema|no pasa nada|no te preocupes|pas de problème|pas de souci|aucun problème|ne t'inquiète pas|ne vous inquiétez pas|non c'è problema|nessun problema|non preoccuparti|não tem problema|sem problema|não se preocupe|não te preocupes|nie ma problemu|nie martw się|без проблем|нет проблем|не волнуйся|не переживай|sorun değil|sorun yok|merak etme|tidak masalah|tidak apa-apa|jangan khawatir|問題ありません|問題ない|心配しないで|문제없어요|문제없습니다|걱정 마세요|没问题|沒問題|别担心|別擔心)\s*$"#
 
@@ -1717,27 +1747,32 @@ final class GPTLiveConversationController: ObservableObject {
     /// Turkish, Japanese and Korean); `hedge`, an offer or a no, which holds
     /// a send in its clause or after it; `condition`, which holds it
     /// anywhere in the sentence; `refusal`, a "nothing" that refuses
-    /// without a negation, which holds only the send's own clause.
-    /// Lowercased, like the text.
+    /// without a negation, which holds only the send's own clause;
+    /// `underway`, the words that say work is starting with no name in
+    /// them ("one moment", "I'll check", "I'm on it"), read only in a
+    /// short turn (`acknowledgesWork`). Lowercased, like the text.
     private struct SendClaimWords {
         let claim: String
         let hedge: String
         let condition: String
         let refusal: String?
+        let underway: String
 
         /// A verb from `verbs` before Hermes' name in the same clause.
-        init(verbsBefore verbs: String, hedge: String, condition: String, refusal: String? = nil) {
+        init(verbsBefore verbs: String, hedge: String, condition: String, refusal: String? = nil, underway: String) {
             claim = verbs + #"[^,;.!?]{0,60}?(?:hermes|гермес|赫尔墨斯|赫爾墨斯)"#
             self.hedge = hedge
             self.condition = condition
             self.refusal = refusal
+            self.underway = underway
         }
 
-        init(claim: String, hedge: String, condition: String) {
+        init(claim: String, hedge: String, condition: String, underway: String) {
             self.claim = claim
             self.hedge = hedge
             self.condition = condition
             refusal = nil
+            self.underway = underway
         }
     }
 
@@ -1749,62 +1784,74 @@ final class GPTLiveConversationController: ObservableObject {
             condition: #"\b(?:wenn|falls|sobald|bevor|nachdem)\b"#,
             // Other shipped languages put a negation before their "nothing"
             // (no, ne, non, não, не, nie), which already holds it.
-            refusal: #"\bnichts\b(?![^.!?,;]{0,40}\b(?:außer|ausser|bis auf|mit ausnahme)\b)"#),
+            refusal: #"\bnichts\b(?![^.!?,;]{0,40}\b(?:außer|ausser|bis auf|mit ausnahme)\b)"#,
+            underway: #"\b(?:einen moment|einen augenblick|moment(?:chen)?|eine sekunde|sekunde|bin dran|mache? ich|wird gemacht|kümmere mich|(?:schaue?|sehe|gucke?) (?:ich )?(?:mal |gleich |kurz |sofort )*nach|prüfe ich|ich prüfe|ich checke|checke ich|erledige ich|ich erledige|sofort)\b"#),
         // "Se lo envío a Hermes.", "Le pregunto a Hermes."
         "es": SendClaimWords(
             verbsBefore: #"\b(?:env[ií]o|enviar\w*|envi[ée]|mando|mandar\w*|mand[ée]|paso|pasar\w*|pas[ée]|pregunto|preguntar\w*|pregunt[ée]|digo|decir\w*|dir[ée]|aviso|avisar\w*|avis[ée]|reenv[ií]o|reenviar\w*|consulto|consultar\w*|traslado|trasladar\w*)\b"#,
             hedge: #"\b(?:puedo|podr[ií]a|deber[ií]a|quieres|quiere|no|nunca)\b"#,
-            condition: #"\b(?:si|cuando|antes)\b"#),
+            condition: #"\b(?:si|cuando|antes)\b"#,
+            underway: #"\b(?:un momento|un momentito|un segundo|un segundito|dame un|enseguida|en seguida|ahora mismo|ya voy|voy a (?:ver|revisar|comprobar|mirar|buscar|consultar)(?:lo|la)?|lo (?:reviso|compruebo|miro|busco|consulto|veo)|déjame (?:ver|revisar|comprobar|mirar|buscar)(?:lo|la)?|me encargo|estoy en ello|manos a la obra)\b"#),
         // "J'envoie ça à Hermes.", "Je demande à Hermes."
         "fr": SendClaimWords(
             verbsBefore: #"(?:\b|')(?:envoie|envoyer\w*|envoie\w*|transmets|transmettre\w*|transmettrai\w*|passe|passer\w*|passerai\w*|demande|demander\w*|demanderai\w*|dis|dire|dirai\w*|préviens|prévenir|préviendrai\w*|transfère|transférer\w*)\b"#,
             hedge: #"\b(?:peux|pourrais|pourrait|devrais|veux|voulez|voudrais|ne|pas|jamais)\b|n'"#,
-            condition: #"\b(?:si|quand|avant)\b"#),
+            condition: #"\b(?:si|quand|avant)\b"#,
+            underway: #"(?:\b|')(?:un instant|un moment|une seconde|tout de suite|je m'en occupe|je regarde|je vérifie|je cherche|je vais (?:voir|regarder|vérifier|chercher)|laisse-moi (?:voir|regarder|vérifier|chercher)|laissez-moi (?:voir|regarder|vérifier|chercher)|c'est parti|je m'y mets)\b"#),
         // "Lo mando a Hermes.", "Chiedo a Hermes."
         "it": SendClaimWords(
             verbsBefore: #"\b(?:invio|inviare|invierò|inviarl\w*|mando|mandare|manderò|mandarl\w*|passo|passare|passerò|passarl\w*|chiedo|chiedere|chiederò|dico|dire|dirò|giro|girare|girerò|girarl\w*|inoltro|inoltrare|inoltrerò|inoltrarl\w*|avviso|avvisare|avviserò)\b"#,
             hedge: #"\b(?:posso|puoi|potrei|dovrei|vuoi|vuole|non|mai)\b"#,
-            condition: #"\bse\b(?!\s+(?:lo|la|li|le|ne)\b)|\b(?:quando|prima)\b"#),
+            condition: #"\bse\b(?!\s+(?:lo|la|li|le|ne)\b)|\b(?:quando|prima)\b"#,
+            underway: #"\b(?:un momento|un attimo|un secondo|subito|ci penso io|me ne occupo|controllo|verifico|do un'occhiata|vado a (?:vedere|controllare)|fammi (?:vedere|controllare|dare)|lasciami (?:vedere|controllare)|mi metto al lavoro)\b"#),
         // "Vou enviar isso ao Hermes.", "Pergunto ao Hermes."
         "pt": SendClaimWords(
             verbsBefore: #"\b(?:envio|enviar\w*|enviei|mando|mandar\w*|mandei|passo|passar\w*|passei|pergunto|perguntar\w*|perguntei|digo|dizer|direi|aviso|avisar\w*|avisei|encaminho|encaminhar\w*|encaminhei|repasso|repassar\w*|repassei)\b"#,
             hedge: #"\b(?:posso|poderia|deveria|quer|queres|quiser|não|nunca)\b"#,
-            condition: #"\b(?:se|quando|antes)\b"#),
+            condition: #"\b(?:se|quando|antes)\b"#,
+            underway: #"\b(?:um momento|um momentinho|um segundo|um instante|só um|já vou|vou (?:ver|verificar|checar|conferir|olhar|procurar|buscar|tratar)|deixa eu (?:ver|verificar|checar|conferir|olhar)|deixe-me (?:ver|verificar|conferir)|já vejo|agora mesmo|é pra já|é para já|pode deixar|estou nisso|cuido disso)\b"#),
         // "Przekażę to Hermesowi.", "Zapytam Hermesa."
         "pl": SendClaimWords(
             verbsBefore: #"\b(?:wyśl|wysył|przekaż|przekazuj|zapyt|pyta|powiem|mówię|dam znać|daję znać)\w*"#,
             hedge: #"\b(?:mogę|mógłbym|mogłabym|czy|chcesz|nie|nigdy)\b"#,
-            condition: #"\b(?:jeśli|jeżeli|gdy|kiedy|zanim)\b"#),
+            condition: #"\b(?:jeśli|jeżeli|gdy|kiedy|zanim)\b"#,
+            underway: #"\b(?:chwil\w*|momen\w*|sekund\w*|sprawdz\w*|zajmę się|zajmuję się|zaraz|rzucę okiem|biorę się|już (?:patrzę|szukam|robię))"#),
         // "Передам это Гермесу.", "Спрошу у Гермеса."
         "ru": SendClaimWords(
             verbsBefore: #"\b(?:отправ|переда|перешл|спрош|спрашива|скаж|сообщ)\w*"#,
             hedge: #"\b(?:могу|мог|могла|хочешь|хотите|не|никогда)\b"#,
-            condition: #"\b(?:если|когда|прежде)\b"#),
+            condition: #"\b(?:если|когда|прежде)\b"#,
+            underway: #"(?:секунд|минут|момент|сейчас|проверю|проверяю|посмотрю|смотрю|займусь|занимаюсь|уже делаю|сделаю|узнаю|поищу)"#),
         // "Saya kirim ke Hermes.", "Saya tanyakan ke Hermes."
         "id": SendClaimWords(
             verbsBefore: #"\b(?:kirim|mengirim|terus|meneruskan|tanya|menanya|bilang|sampaikan|menyampaikan|kasih tahu|beri tahu|memberi tahu)\w*"#,
             hedge: #"\b(?:bisa|boleh|mau|ingin|apakah|tidak|nggak|enggak|jangan|belum)\b"#,
-            condition: #"\b(?:kalau|jika|setelah|sebelum)\b"#),
+            condition: #"\b(?:kalau|jika|setelah|sebelum)\b"#,
+            underway: #"\b(?:sebentar|tunggu|segera|(?:saya|aku) (?:akan )?(?:cek|periksa|lihat|cari|mengecek|memeriksa|mencari)|coba saya|biar saya|sedang saya)"#),
         // "Bunu Hermes'e gönderiyorum.", "Hermes'e soracağım."
         "tr": SendClaimWords(
             claim: #"hermes'?(?:e|a|ye|ya)\b[^,;.!?]{0,60}?\b(?:gönderiyor|göndereceğ|gönderdim|iletiyor|ileteceğ|soruyor|soracağ|söylüyor|söyleyeceğ|aktarıyor|aktaracağ|haber veriyor|haber vereceğ)"#,
             hedge: #"\b(?:istersen|ister misin|yapabilirim|gönderebilirim|iletebilirim|sorabilirim)\b"#,
-            condition: #"\beğer\b"#),
+            condition: #"\beğer\b"#,
+            underway: #"(?:bir saniye|bir dakika|hemen|bakıyorum|bakayım|bakacağım|kontrol ediyorum|kontrol edeyim|kontrol edeceğim|ilgileniyorum|hallediyorum|halledeceğim|hallederim|araştırıyorum)"#),
         // 「ヘルメスに送ります。」「ヘルメスに聞いてみます。」
         "ja": SendClaimWords(
             claim: #"(?:ヘルメス|hermes)(?:さん)?に[^,;。]{0,30}?(?:送|伝え|聞|訊|頼|渡|回し|転送|確認|問い合わせ)"#,
             hedge: #"ましょうか|ませんか|でしょうか|ません|ない|できます"#,
-            condition: #"たら|れば|なら|前に"#),
+            condition: #"たら|れば|なら|前に"#,
+            underway: #"(?:お待ち|待って|確認し(?:ます|てみます)|調べ(?:ます|てみます)|見てみます|やってみます|対応します|取りかかります|すぐに)"#),
         // "헤르메스에게 보낼게요.", "헤르메스에게 물어볼게요."
         "ko": SendClaimWords(
             claim: #"(?:헤르메스|hermes)(?:에게|한테|께|에)[^,;.]{0,30}?(?:보내|보낼|보냈|전달|물어|알려|넘길|넘겨|확인)"#,
             hedge: #"까요|할까|않|못|안 |수 있"#,
-            condition: #"면 |전에"#),
+            condition: #"면 |전에"#,
+            underway: #"(?:잠시만|잠깐만|기다려|확인해 ?(?:볼게요|보겠습니다|드릴게요|드리겠습니다)|확인할게요|알아볼게요|알아보겠습니다|찾아볼게요|찾아보겠습니다|살펴볼게요|살펴보겠습니다|처리할게요|처리하겠습니다)"#),
         // "我把这个发给赫尔墨斯。", "我问一下 Hermes。"
         "zh": SendClaimWords(
             claim: #"(?:发|發|传|傳|转|轉|告诉|告訴|问|問|交给|交給|让|讓)[^,;，。]{0,10}?(?:赫尔墨斯|赫爾墨斯|hermes)"#,
             hedge: #"吗|嗎|要不要|可以|能|不|没|沒"#,
-            condition: #"如果|的话|的話|之前"#),
+            condition: #"如果|的话|的話|之前"#,
+            underway: #"(?:稍等|等一下|等一等|请稍候|請稍候|马上|馬上|我来(?:看|查|处理)|我來(?:看|查|處理)|我(?:去|这就|這就)?(?:查|看)(?:一下|看)|我查查|我看看|这就|這就|正在(?:查|处理|處理))"#),
     ]
 
     private static let sendClaimPattern = #"\b(send|sending|pass|passing|forward|forwarding|hand|handing|relay|relaying|give|giving|get|getting|take|taking|put|putting)\b[^.!?]{0,40}?\bto hermes\b|\b(tell|telling|ask|asking|let|letting|ping|pinging|update|updating)\s+hermes\b|\b(check|checking) with hermes\b"#

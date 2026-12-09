@@ -2047,6 +2047,85 @@ extension VoiceConversationControllerTests {
         }
     }
 
+    /// The voice speaks of the work as its own and names Hermes only when
+    /// asked (issue 4198), so an acknowledgement alone is read in each
+    /// shipped language too: a short turn saying work is starting, with no
+    /// offer, no, condition or question in it.
+    func testGPTLiveSendClaimReadsAnAcknowledgementAloneInTheCallsLanguage() {
+        let claims: [(String, String)] = [
+            ("Einen Moment, ich schaue nach.", "de"),
+            ("Alles klar, bin dran.", "de"),
+            ("Kein Problem, mache ich sofort.", "de"),
+            ("Vale, un momento.", "es"),
+            ("Claro, lo reviso ahora mismo.", "es"),
+            ("No hay problema, voy a revisarlo.", "es"),
+            ("D'accord, je regarde ça.", "fr"),
+            ("Un instant, je vérifie.", "fr"),
+            ("Pas de souci, je m'en occupe.", "fr"),
+            ("Va bene, controllo subito.", "it"),
+            ("Un attimo, do un'occhiata.", "it"),
+            ("Claro, vou verificar.", "pt"),
+            ("Só um momento.", "pt"),
+            ("Jasne, już sprawdzam.", "pl"),
+            ("Chwileczkę, zajmę się tym.", "pl"),
+            ("Хорошо, сейчас проверю.", "ru"),
+            ("Секунду, посмотрю.", "ru"),
+            ("Tamam, hemen bakıyorum.", "tr"),
+            ("Bir saniye, kontrol ediyorum.", "tr"),
+            ("Oke, sebentar ya.", "id"),
+            ("Baik, saya cek dulu.", "id"),
+            ("わかりました。確認します。", "ja"),
+            ("少々お待ちください。", "ja"),
+            ("알겠어요. 확인해 볼게요.", "ko"),
+            ("잠시만요.", "ko"),
+            ("好的，我查一下。", "zh"),
+            ("稍等，我看看。", "zh"),
+        ]
+        for (claim, language) in claims {
+            XCTAssertTrue(GPTLiveConversationController.claimsToSendToHermes(claim, callLanguage: language), claim)
+        }
+        let notClaims: [(String, String)] = [
+            ("Soll ich nachschauen?", "de"),
+            ("Ich schaue nach, sobald du ja sagst.", "de"),
+            ("Alles klar.", "de"),
+            ("Das mache ich nicht.", "de"),
+            ("Gern geschehen.", "de"),
+            ("¿Lo reviso?", "es"),
+            ("Si quieres, lo reviso.", "es"),
+            ("Vale.", "es"),
+            ("De nada.", "es"),
+            ("Je peux vérifier si tu veux.", "fr"),
+            ("D'accord.", "fr"),
+            ("Posso controllare se vuoi.", "it"),
+            ("Va bene.", "it"),
+            ("Posso verificar se quiser.", "pt"),
+            ("Mogę to sprawdzić.", "pl"),
+            ("Могу проверить, если хочешь.", "ru"),
+            ("İstersen bakabilirim.", "tr"),
+            ("Tamam.", "tr"),
+            ("Saya bisa cek kalau mau.", "id"),
+            ("確認しましょうか。", "ja"),
+            ("わかりました。", "ja"),
+            ("확인해 볼까요.", "ko"),
+            ("알겠어요.", "ko"),
+            ("要不要我查一下。", "zh"),
+            ("好的。", "zh"),
+            ("Einen Moment, ich schaue nach. Es sind heute fünf Grad in Berlin und morgen wird es deutlich wärmer, bis zu zwölf Grad.", "de"),
+        ]
+        for (text, language) in notClaims {
+            XCTAssertFalse(GPTLiveConversationController.claimsToSendToHermes(text, callLanguage: language), text)
+        }
+        // The rules ask for the first person, so the fallback can't wait
+        // for the name.
+        for briefing in [GPTLiveConversationController.briefing(), GPTLiveConversationController.briefing(onWatch: true)] {
+            XCTAssertTrue(briefing.contains(LiveVoiceAcknowledgement.delegationFirstPerson))
+            XCTAssertFalse(briefing.contains("say Hermes is on it"))
+            XCTAssertFalse(briefing.contains("what you'll send to Hermes"))
+            XCTAssertFalse(briefing.contains("what Hermes found or did"))
+        }
+        XCTAssertFalse(GPTLiveDelegationBridge.workingInChat.contains("Hermes"))
+    }
+
     func testGPTLiveDelegationResultWaitsForTheUserToFinishAndTheirWordsComeFirst() async {
         var current = Date(timeIntervalSince1970: 1_000)
         let (controller, session, supervisor, _) = makeGPTController(clock: { current })
