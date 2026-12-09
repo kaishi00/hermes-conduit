@@ -178,9 +178,9 @@ enum WatchBridgeDelegation {
     /// the job's number in this call when it can take corrections.
     static func working(title: String, number: Int? = nil) -> String {
         guard let number else {
-            return "Hermes is working on this as a background job (\"\(title)\"). Its result will follow on this delegation; don't guess it."
+            return "This is being worked on as a background job (\"\(title)\"). Its result will follow on this delegation; don't guess it."
         }
-        return "Hermes is working on this as background job \(number) (\"\(title)\"). Its result will follow on this delegation; don't guess it. If the user corrects or changes it while it runs, delegate their words starting with \"Job \(number):\"."
+        return "This is being worked on as background job \(number) (\"\(title)\"). Its result will follow on this delegation; don't guess it. If the user corrects or changes it while it runs, delegate their words starting with \"Job \(number):\"."
     }
 
     // MARK: Follow-ups (#455)
@@ -248,7 +248,7 @@ enum WatchBridgeDelegation {
     /// Leads a delegation's result when the user kept talking after asking
     /// for it (#379): what they said since comes first. The phone's
     /// GPT-Live call sends the same. Not UI copy.
-    static let resultAfterUserNote = "[The user kept talking after asking for this, so this result waited until they finished. If anything they said since hasn't been answered or passed on to Hermes yet, deal with that first (delegate it if Hermes is needed). Then say that Hermes has come back on the earlier request and give what follows, as it asks.]\n\n"
+    static let resultAfterUserNote = "[The user kept talking after asking for this, so this result waited until they finished. If anything they said since hasn't been answered or passed on to Hermes yet, deal with that first (delegate it if Hermes is needed). Then say that you have the answer to the earlier request and give what follows, as it asks.]\n\n"
 
     static let noRequest = relay("Hermes didn't get a request to work on. Ask the user what they want done.")
 

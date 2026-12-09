@@ -542,7 +542,7 @@ final class GPTLiveDelegationBridge {
             lastTaker = (id, jobID)
             return [.delegationReply(
                 delegationID: id,
-                text: confirmed ? Self.sentToChat : "Hermes is working on this in the chat. Its reply will follow on this delegation; don't guess it.",
+                text: confirmed ? Self.sentToChat : Self.workingInChat,
                 channel: confirmed ? .speakable : .commentary
             )] + settleOpenDelegations()
         }
@@ -599,7 +599,7 @@ final class GPTLiveDelegationBridge {
             // as its next turn (#1250).
             outgoing.append(.delegationReply(
                 delegationID: id,
-                text: confirmed ? Self.sentToChat : "Hermes is working on this in the chat. Its reply will follow on this delegation; don't guess it.",
+                text: confirmed ? Self.sentToChat : Self.workingInChat,
                 channel: confirmed ? .speakable : .commentary
             ))
         } else if let job = supervisor.jobs.first(where: { $0.id == jobID }), job.status.isActive {
@@ -614,7 +614,7 @@ final class GPTLiveDelegationBridge {
                 )
                 : .delegationReply(
                     delegationID: id,
-                    text: "Hermes is working on this\(place) as background job \(job.number) (\"\(job.title)\"). Its result will follow on this delegation; don't guess it. \(corrections)",
+                    text: "This is being worked on\(place) as background job \(job.number) (\"\(job.title)\"). Its result will follow on this delegation; don't guess it. \(corrections)",
                     channel: .commentary
                 ))
         }
@@ -1264,11 +1264,11 @@ final class GPTLiveDelegationBridge {
     /// Starts every "held for the user's OK" answer.
     static let heldPrefix = "[Not sent to Hermes yet"
     /// Not UI copy.
-    static let heldForOKText = "\(heldPrefix): the user OKs each new request first. Hermes gets their own words since the last request that went, so tell them in a few words what you'll send, all of what they asked for since then, and ask whether to send it. When they say yes, delegate \"Send:\"; when they change it, delegate the new request. Until Conduit says it went, don't say it's sent or being sent, and never say \"Send:\" aloud.]"
+    static let heldForOKText = "\(heldPrefix): the user OKs each new request first. Hermes gets their own words since the last request that went, so tell them in a few words what you'll do, all of what they asked for since then, and ask whether to go ahead. When they say yes, delegate \"Send:\"; when they change it, delegate the new request. Until Conduit says it went, don't say it's sent or being sent, and never say \"Send:\" aloud.]"
     /// A guessed change to the only running job, held for the user's OK.
     /// Not UI copy.
     static func heldForJobText(number: Int, title: String) -> String {
-        "\(heldPrefix): the user OKs each request first. Background job \(number) (\(VoiceFollowUpOutcome.quoted(title))) is the only one running, so once they OK it Conduit puts this into that job as a change. Tell them in a few words what you'll change in job \(number) and ask whether to send it. If they say it's separate work, delegate it starting with \"New job:\" instead. Until Conduit says it went, don't say it's sent or being sent, and never say \"Send:\" aloud.]"
+        "\(heldPrefix): the user OKs each request first. Background job \(number) (\(VoiceFollowUpOutcome.quoted(title))) is the only one running, so once they OK it Conduit puts this into that job as a change. Tell them in a few words what you'll change in job \(number) and ask whether to go ahead. If they say it's separate work, delegate it starting with \"New job:\" instead. Until Conduit says it went, don't say it's sent or being sent, and never say \"Send:\" aloud.]"
     }
     static let waitingForAnswer = "Not sent yet: Conduit is waiting for the user's answer to come through. Don't say it's sent or being sent; Conduit tells you when it goes."
     static let answerOnLaterDelegation = "Nothing more follows on this delegation: what happens to the waiting request is told on your later one."
@@ -1278,6 +1278,9 @@ final class GPTLiveDelegationBridge {
     static let alreadySent = "Conduit already sent that request to Hermes; its reply follows on the delegation that sent it. Don't send it again or ask what to send."
     static let alreadySentUnlessNew = "Conduit already sent that request to Hermes; its reply follows on the delegation that sent it. Don't send it again. If the user's yes was to something new you asked them since, delegate that new request with its words in your text."
     /// Starts every "it went" answer, so it isn't read as a result.
+    /// Names no worker: the voice may repeat it, and to the user the voice
+    /// and Hermes are one assistant (issue 4198).
+    static let workingInChat = "This is being worked on in the chat. The reply will follow on this delegation; don't guess it."
     static let sentPrefix = "[Sent to Hermes"
     static let sentToChat = "\(sentPrefix) as the chat's next message: tell the user in a few words that it's on its way. Hermes' reply follows on this delegation; don't guess it.]"
 

@@ -2899,10 +2899,12 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertTrue(rule.contains(LiveVoiceAcknowledgement.firstPerson))
         XCTAssertTrue(rule.contains("you and Hermes are one assistant"))
         XCTAssertFalse(rule.contains("say Hermes is on it"))
-        // GPT-Live keeps naming Hermes at most once: its send-claim fallback
-        // reads that name.
+        // GPT-Live speaks in the first person too (issue 4198): its
+        // send-claim fallback reads an acknowledgement in every language.
         let delegation = LiveVoiceAcknowledgement.delegationRule
-        XCTAssertTrue(delegation.contains("Don't keep saying you'll ask, tell or check with Hermes"))
+        XCTAssertTrue(delegation.contains(LiveVoiceAcknowledgement.delegationFirstPerson))
+        XCTAssertTrue(delegation.contains("you and Hermes are one assistant"))
+        XCTAssertFalse(delegation.contains("say Hermes is on it"))
         let modes: [(String, String, String)] = [
             ("Gemini and Qwen", GeminiLiveConversationController.instructions(search: .hermes), rule),
             ("Watch", GeminiLiveConversationController.instructions(search: .hermes, onWatch: true), rule),
@@ -2915,9 +2917,7 @@ extension HermesVoiceGatewayTimeoutTests {
             XCTAssertEqual(text.components(separatedBy: expected).count, 2, "\(mode) carries its rule once")
             XCTAssertFalse(text.contains("I'll have Hermes look into that"), mode)
             XCTAssertFalse(text.contains("that Hermes is on it."), mode)
-            if expected == rule {
-                XCTAssertFalse(text.contains("what you'll send to Hermes"), mode)
-            }
+            XCTAssertFalse(text.contains("what you'll send to Hermes"), mode)
         }
         XCTAssertFalse(LocalLiveProtocol.agentInstructions.contains("fast front"), "the fast model isn't told it's a go-between")
         // Gemini's nudge when the model stayed quiet after start_job.
