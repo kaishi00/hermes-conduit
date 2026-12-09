@@ -11550,13 +11550,14 @@ phone, which runs none of this
 - Not a copy of Hermes Desktop's layout: its panes, bars and lists sit in other places than Conduit's, so each kind of contribution lands in Conduit's own place for it (Eric, 2026-12-08).
 - A plugin runs inside Conduit's window, as it does in Hermes Desktop, since row decorations, composer extras and themes can't live in a sandboxed frame. So every plugin is off until its switch is turned on, whatever its own `defaultEnabled` says, and the caption says a turned-on plugin has Conduit's access (Eric, 2026-12-08). The import check is a tripwire for plugins written against another SDK, not a sandbox.
 - Desktop only. The phone can't run a plugin's code in its own views, and Eric ruled not to hold this for it (2026-12-08).
-- A plugin is found on the dashboard being shown and its calls go to that dashboard. A list that can't be read leaves running plugins running; only a host that doesn't serve the list turns them off.
-- This is the plugin's own code running, so it doesn't change Cards made for Hermes Desktop's ruling that Conduit doesn't rebuild a plugin's renderers.
+- A plugin is found on the dashboard being shown and its calls go to that dashboard. A list that can't be read leaves running plugins running; only a host that doesn't serve the list turns them off (desktop#1508).
+- This is the plugin's own code running, so it doesn't change Cards made for Hermes Desktop's ruling that Conduit doesn't rebuild a plugin's renderers (2026-12-09, desktop#1508).
 
 **Open gaps**
 - Not drawn yet: themes, command palette entries and keybindings, panes, settings pages, status and title bar items, composer and chat-list extras, transcript directives and tool media (a directive still shows its placeholder card), pinning and reordering the rail's plugin buttons.
 - `ctx.files`, `ctx.preview` and `ctx.pet` refuse; `ctx.os` answers little. No hot reload: a changed file loads at the next refresh.
 - Checked in the demo build with Hermes' official Security Workbench and Memory Wiki, not yet against a real host in the packaged app.
+- Host state a plugin can read but Conduit doesn't feed yet: `awaitingResponse` and `focusedUsage`. A loaded plugin's module slot and the shared gateway subscription outlive it.
 - The SDK changes often upstream; nothing in CI compares Conduit's copy with Hermes' export list yet.
 
 **Checked:** 2026-12-09, #4256 with notifier #1423 and desktop#1508 (notifier issue 1409: new entry, stage 1).
