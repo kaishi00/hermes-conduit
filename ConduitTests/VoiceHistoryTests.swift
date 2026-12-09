@@ -254,6 +254,10 @@ extension HermesVoiceGatewayTimeoutTests {
                               endedAt: Date(timeIntervalSince1970: 2_000))
         ])
         XCTAssertEqual(VoiceHistoryClient.hostChatCalls(from: ["ok": true, "tags": [String: Any]()]), [], "an older plugin")
+        XCTAssertEqual(VoiceHistoryClient.hostChatChains(from: ["chat_chains": [
+            "seg-3": ["seg-1", "seg-2", "seg-3"], "lone": ["lone"], "bad": "seg", "mixed": ["a", 3, "", "b"] as [Any]
+        ] as [String: Any]]), [["a", "b"], ["seg-1", "seg-2", "seg-3"]])
+        XCTAssertEqual(VoiceHistoryClient.hostChatChains(from: ["ok": true]), [], "an older plugin")
     }
 
     func testVoiceHistorySummaryNeedsTextAndCoveredTurns() {
@@ -930,6 +934,79 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(links.chatIDs(profile: "work"), [])
     }
 
+    func testAKnownCallMovesToTheIDItsChatHasNow() {
+        // Issue 4015: a compression gave the chat a new id, and the call
+        // this phone made was linked under the one from before.
+        let start = Date(timeIntervalSince1970: 1_000)
+        let iso = ISO8601DateFormatter()
+        var links = VoiceCallChatLinks()
+        links.add(chatLink(call: "mine", row: "", chat: "rt-old", stored: "seg-1", at: start))
+        links.add(chatLink(call: "own-row", row: "call-row", chat: "rt-old", stored: "seg-1", at: start))
+        links.add(chatLink(call: "work", row: "", chat: "rt-w", stored: "seg-1", at: start, profile: "work"))
+        let history = [ChatMessage(id: "a", role: .user, content: "later", timestamp: iso.string(from: start.addingTimeInterval(60)))]
+        XCTAssertEqual(links.merge(into: history, chatIDs: ["seg-2"], openIDs: ["seg-2"], profile: "default").map(\.id), ["a"],
+                       "the chat's new id finds no card")
+
+        let host = [
+            VoiceHostChatCall(callID: "mine", chatID: "seg-2", startedAt: start, endedAt: start.addingTimeInterval(95)),
+            VoiceHostChatCall(callID: "own-row", chatID: "seg-2", startedAt: start, endedAt: start),
+            VoiceHostChatCall(callID: "work", chatID: "seg-2", startedAt: start, endedAt: start)
+        ]
+        XCTAssertTrue(links.adopt(host, profile: "default") { _ in nil })
+        XCTAssertEqual(links.link(markerID: "voice-call-mine")?.chatStoredSessionID, "seg-2")
+        XCTAssertEqual(links.link(markerID: "voice-call-mine")?.endedAt, start.addingTimeInterval(95), "the rest of the link is kept")
+        XCTAssertEqual(links.link(markerID: "voice-call-own-row")?.chatStoredSessionID, "seg-1", "a call with its own row isn't the host's to move")
+        XCTAssertEqual(links.link(markerID: "voice-call-work")?.chatStoredSessionID, "seg-1", "another profile's call isn't this answer's")
+        XCTAssertEqual(links.merge(into: history, chatIDs: ["seg-2"], openIDs: ["seg-2"], profile: "default").map(\.id),
+                       ["voice-call-mine", "a"])
+        XCTAssertFalse(links.adopt(host, profile: "default") { _ in nil }, "nothing left to move")
+        // The chat restored under its earlier id, before the host names its ids again.
+        XCTAssertEqual(links.link(markerID: "voice-call-mine")?.chatEarlierSessionIDs, ["seg-1"])
+        XCTAssertTrue(links.link(markerID: "voice-call-mine")?.belongs(toChat: ["seg-1"]) == true)
+        XCTAssertTrue(links.link(markerID: "voice-call-mine")?.belongs(toChat: ["seg-0"]) == false)
+    }
+
+    func testABotChatsCallsAreItsBotsFromAnyProfile() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        var links = VoiceCallChatLinks()
+        var mine = chatLink(call: "mine", row: "", chat: "rt-old", stored: "bot-seg-1", at: start.addingTimeInterval(600))
+        mine.chatProfile = "furina"
+        links.add(mine)
+        let host = [
+            VoiceHostChatCall(callID: "mine", chatID: "bot-seg-2", startedAt: start.addingTimeInterval(600), endedAt: start.addingTimeInterval(700)),
+            VoiceHostChatCall(callID: "theirs", chatID: "bot-seg-2", startedAt: start, endedAt: start.addingTimeInterval(90))
+        ]
+        // The bot's profile answered, not the workspace's.
+        XCTAssertFalse(links.adopt([host[0]], profile: "default") { _ in nil }, "the workspace profile's answer moves no Bot Chat call")
+        XCTAssertTrue(links.adopt(host, profile: "default", chatProfile: "furina") { _ in nil })
+        XCTAssertEqual(links.links.map(\.callID), ["theirs", "mine"])
+        XCTAssertEqual(links.links.map(\.chatProfile), ["furina", "furina"])
+        XCTAssertEqual(links.links.map(\.chatStoredSessionID), ["bot-seg-2", "bot-seg-2"])
+        XCTAssertEqual(links.links.first?.thread.profile, "furina", "Resume Call goes back to the Bot Chat")
+        XCTAssertEqual(links.chatIDs(profile: "default"), [], "Bot Chats are listed apart")
+
+        let ids: Set<String> = ["bot-seg-2"]
+        XCTAssertEqual(links.merge(into: [], chatIDs: ids, openIDs: ids, profile: "default", chatProfile: "furina").map(\.id),
+                       ["voice-call-theirs", "voice-call-mine"])
+        XCTAssertEqual(links.merge(into: [], chatIDs: ids, openIDs: ids, profile: "work", chatProfile: "furina").map(\.id),
+                       ["voice-call-theirs", "voice-call-mine"], "from another workspace profile too")
+        XCTAssertEqual(links.merge(into: [], chatIDs: ids, openIDs: ids, profile: "default", chatProfile: "zhongli").map(\.id), [],
+                       "another bot's chat has none of them")
+
+        // Linked while the bot was the workspace: no bot of its own is named.
+        links.add(chatLink(call: "inside", row: "", chat: "bot-seg-2", stored: "bot-seg-2", at: start.addingTimeInterval(900), profile: "furina"))
+        XCTAssertEqual(links.merge(into: [], chatIDs: ids, openIDs: ids, profile: "default", chatProfile: "furina").map(\.id),
+                       ["voice-call-theirs", "voice-call-mine", "voice-call-inside"])
+        XCTAssertEqual(links.merge(into: [], chatIDs: ids, openIDs: ids, profile: "furina", chatProfile: "furina").map(\.id),
+                       ["voice-call-theirs", "voice-call-mine", "voice-call-inside"], "and with the bot as the workspace")
+        // A call with a row of its own opens on the workspace profile: only that profile draws it.
+        links.add(chatLink(call: "row", row: "row-1", chat: "bot-seg-2", stored: "bot-seg-2", at: start.addingTimeInterval(950), profile: "furina"))
+        XCTAssertEqual(links.merge(into: [], chatIDs: ids, openIDs: ids, profile: "default", chatProfile: "furina").map(\.id),
+                       ["voice-call-theirs", "voice-call-mine", "voice-call-inside"])
+        XCTAssertEqual(links.merge(into: [], chatIDs: ids, openIDs: ids, profile: "furina", chatProfile: "furina").map(\.id),
+                       ["voice-call-theirs", "voice-call-mine", "voice-call-inside", "voice-call-row"])
+    }
+
     func testAdoptedCallsKeepTheLinkCap() {
         let start = Date(timeIntervalSince1970: 1_000)
         var links = VoiceCallChatLinks()
@@ -1167,6 +1244,82 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(link.endedAt, start.addingTimeInterval(120), "the call's own end, not when the retry saved it")
         XCTAssertEqual(VoiceCallChatLinks.load(from: defaults).latest(forCall: "row-1", profile: appState.activeProfile)?.thread.runtimeSessionID, "st-chat")
         XCTAssertEqual(appState.voiceCallChatLinksRevision, 1, "the drawer re-arms its nest reveal when a link lands")
+    }
+}
+
+extension HermesVoiceGatewayTimeoutTests {
+    func testAnOpenBotChatReadsItsCallsFromItsBotsProfile() async throws {
+        // Issue 4015: the calls are kept in the bot's profile, under the id
+        // the chat has now.
+        let defaults = makeScratchDefaults("VoiceBotChatCalls")
+        defaults.set("default", forKey: "conduit.activeProfile")
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.connection = HermesConnection(baseUrl: "https://example.com", ticket: "test-ticket")
+        let script = ScriptedVoiceHistoryRequests()
+        appState.voiceHistoryClient = VoiceHistoryClient(request: script.request)
+        // The chat is open under the id it started with; the host knows it
+        // by its newest.
+        appState.noteBotChatSessionForTesting("bot-seg-1", profile: "furina")
+        appState.activeSessionId = "bot-seg-1"
+        appState.messages = [ChatMessage(id: "a", role: .user, content: "Later", timestamp: "2026-09-13T09:00:00Z")]
+        let start = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-09-13T08:00:00Z"))
+        var mine = VoiceCallChatLink(
+            callID: "mine", callSessionID: "", chatRuntimeSessionID: "rt-old", chatStoredSessionID: "bot-seg-2",
+            chatTitle: "Bot Chat", profile: "default", startedAt: start, endedAt: start.addingTimeInterval(60), resumed: false
+        )
+        mine.chatProfile = "furina"
+        appState.voiceCallChatLinks.add(mine)
+        XCTAssertEqual(appState.mergeVoiceCallMarkers(into: appState.messages, sessionId: "bot-seg-1").map(\.id), ["a"],
+                       "a call linked under a middle id finds no chat")
+
+        let hostCalls: [[String: Any]] = [
+            ["call_id": "mine", "chat_id": "bot-seg-3", "started_at": start.timeIntervalSince1970,
+             "ended_at": start.timeIntervalSince1970 + 60],
+            ["call_id": "theirs", "chat_id": "bot-seg-3", "started_at": start.timeIntervalSince1970 + 7200,
+             "ended_at": start.timeIntervalSince1970 + 7260],
+            // Kept with an ordinary chat on the bot's profile: that profile's own to list.
+            ["call_id": "elsewhere", "chat_id": "plain-2", "started_at": start.timeIntervalSince1970 + 60,
+             "ended_at": start.timeIntervalSince1970 + 120]
+        ]
+        let answer: [String: Any] = [
+            "ok": true, "tags": [String: Any](), "chat_calls": hostCalls,
+            "chat_chains": ["bot-seg-3": ["bot-seg-1", "bot-seg-2", "bot-seg-3"], "plain-2": ["plain-1", "plain-2"]]
+        ]
+        script.responses = [.success(answer)]
+        await appState.adoptBotChatCalls(bot: "furina", profile: "default")
+
+        XCTAssertTrue(script.calls.first?.path.contains("profile=furina") == true, "asked of the bot's profile")
+        XCTAssertEqual(appState.messages.map(\.id), ["voice-call-mine", "a", "voice-call-theirs"])
+        XCTAssertEqual(appState.voiceCallLink(markerID: "voice-call-theirs")?.chatProfile, "furina")
+        XCTAssertNil(appState.voiceCallLink(markerID: "voice-call-elsewhere"), "not this Bot Chat's call")
+        XCTAssertNil(appState.voiceChatChains["plain-1"])
+    }
+
+    func testADiscardedBotChatReadClearsOnlyItsOwnStamp() async {
+        // The workspace changed while the read was out: its answer is
+        // dropped unasked, and the next open of the Bot Chat reads at once.
+        let defaults = makeScratchDefaults("VoiceBotChatCallsDiscard")
+        defaults.set("default", forKey: "conduit.activeProfile")
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.connection = HermesConnection(baseUrl: "https://example.com", ticket: "test-ticket")
+        let script = ScriptedVoiceHistoryRequests()
+        appState.voiceHistoryClient = VoiceHistoryClient(request: script.request)
+        appState.noteBotChatSessionForTesting("bot-seg-1", profile: "furina")
+        let key = appState.voiceHistoryKey(profile: "furina")
+        let stamp = Date(timeIntervalSince1970: 1_000)
+        let scheduled = (dashboardID: appState.activeDashboardID, key: key, at: stamp)
+
+        appState.botChatCallsFetchedAt[key] = stamp
+        await appState.adoptBotChatCalls(bot: "furina", profile: "work", chat: "bot-seg-1", scheduled: scheduled)
+        XCTAssertNil(appState.botChatCallsFetchedAt[key], "its own stamp goes")
+        XCTAssertTrue(script.calls.isEmpty, "nothing is asked for a workspace no longer on screen")
+
+        // A later read stamped the key since: that stamp isn't this read's to clear.
+        let later = stamp.addingTimeInterval(5)
+        appState.botChatCallsFetchedAt[key] = later
+        await appState.adoptBotChatCalls(bot: "furina", profile: "work", chat: "bot-seg-1", scheduled: scheduled)
+        XCTAssertEqual(appState.botChatCallsFetchedAt[key], later)
+        XCTAssertTrue(script.calls.isEmpty)
     }
 }
 

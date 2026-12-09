@@ -617,10 +617,12 @@ final class PresentedScreensSync: ObservableObject {
     /// reply writes draws, a page in a card and a few tags as text, so
     /// Hermes hears it may use it where no card fits (plugin 0.199+,
     /// ReplyHTML). "pc-asks": a computer's ask (Control from Hermes),
-    /// answered Allow or Don't Allow (plugin 0.205+).
+    /// answered Allow or Don't Allow (plugin 0.205+). "pulse-added": the
+    /// line ending a reply whose turn added to Pulse, ::conduit-pulse, is
+    /// drawn in the user's language (plugin 0.244+, issue 4193).
     static let features = ["maps-navigate", "show-cards", "chat-cards", "info-cards", "media-cards", "live-cards",
                            "text-drafts", "email-texts", "board-cards", "room-boards", "diff-cards", "composed-cards", "review-cards", "room-asks", "link-asks",
-                           "room-work", "pulse-looks", "pulse-more-shapes", "placed-boards", "reply-html", "pc-asks"]
+                           "room-work", "pulse-looks", "pulse-more-shapes", "placed-boards", "reply-html", "pc-asks", "pulse-added"]
     /// The longest Say instead the host keeps.
     static let maxEditText = 2_000
     /// Card ids remembered as seen, so a card is shown at most once.

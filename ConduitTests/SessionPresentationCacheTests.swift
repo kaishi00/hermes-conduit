@@ -1335,6 +1335,37 @@ final class SessionPresentationCacheTests: XCTestCase {
         XCTAssertFalse(merged.contains { $0.tool?.status == .running })
     }
 
+    /// The same with the cached prompt still under its local id: it's found
+    /// by its words, not taken for the gateway's newer turn (issue 3993).
+    func testACompletionTakesItsSideRecordWhenTheCachedPromptHasALocalID() throws {
+        let (cache, _, _, _) = try makeIsolatedCache()
+        let profile = "per-turn-tool-ids-local-prompt"
+        let sessionID = "per-turn-local-prompt-" + UUID().uuidString
+        let id = "functions.web_search:0"
+        let localPrompt = ChatMessage(id: "local-1733700000.5", role: .user, content: "Search it", timestamp: "1")
+        cache.save([localPrompt], profile: profile, sessionIDs: [sessionID])
+        let running = ChatMessage(
+            id: "tool-1", role: .tool, content: "", timestamp: "2",
+            tool: ToolActivity(id: id, name: "web_search", input: "first", output: nil, status: .running)
+        )
+        cache.recordPendingToolStart(running, profile: profile, sessionIDs: [sessionID])
+
+        let first = ChatMessage(id: "u1", role: .user, content: "Search it", timestamp: "1")
+        let completed = ChatMessage(
+            id: "gateway-tool-1", role: .tool, content: "", timestamp: "2",
+            tool: ToolActivity(id: id, name: "web_search", input: "first", output: "found", status: .complete)
+        )
+        let second = ChatMessage(id: "u2", role: .user, content: "And again", timestamp: "4")
+        let merged = cache.merge(
+            [first, completed, second],
+            profile: profile,
+            sessionIDs: [sessionID],
+            includePendingTools: true
+        )
+
+        XCTAssertFalse(merged.contains { $0.tool?.status == .running })
+    }
+
     func testMergeStillDropsARunningCardFromBeforeTheLastPromptThatHistoryCompleted() throws {
         let (cache, _, _, _) = try makeIsolatedCache()
         let profile = "per-turn-tool-ids-stale"

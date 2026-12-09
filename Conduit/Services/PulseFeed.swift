@@ -104,7 +104,9 @@ struct PulseCard: Equatable, Identifiable {
     /// Pulse once a chat showed it got done, after Do it or (0.87.0)
     /// wherever it was done.
     var doneAt: Date?
-    /// "user" or "pulse".
+    /// "user" or "pulse"; "moved" or "calendar" for one Pulse put away
+    /// following the calendar, which sets `doneAt` too but isn't done
+    /// (`isPutAwayByCalendar`, notifier issue 1334).
     var doneBy: String
     /// "up", "down" or "".
     var rating: String
@@ -240,11 +242,22 @@ struct PulseCard: Equatable, Identifiable {
     /// it shows as done, and Undo leaves it put away.
     var isResting: Bool { dismissedAt != nil && doneAt == nil }
 
+    /// Pulse put it away following the calendar: its day or time changed, or
+    /// its calendar entry is cancelled or gone (notifier issue 1334).
+    var isPutAwayByCalendar: Bool { !isResting && (doneBy == "moved" || doneBy == "calendar") }
+
     /// A cleared card's label: what put it away and when it comes back, or,
     /// done (while it rested too), who saw it done.
     var clearedTitle: String {
         guard isResting else {
-            return doneBy == "pulse" ? AppLocalization.string("Done, seen in the chat", table: .pulse) : AppLocalization.string("Done")
+            switch doneBy {
+            case "pulse": return AppLocalization.string("Done, seen in the chat", table: .pulse)
+            // Put away by Pulse following the calendar (notifier issue 1334):
+            // what the card said about a day stopped being true. Not done.
+            case "moved": return AppLocalization.string("The day changed", table: .pulse)
+            case "calendar": return AppLocalization.string("No longer on the calendar", table: .pulse)
+            default: return AppLocalization.string("Done")
+            }
         }
         let away = isAwayForWrongTime ? PulseDownReason.wrongTime.title : AppLocalization.string("Not now")
         guard let restUntil else { return away }

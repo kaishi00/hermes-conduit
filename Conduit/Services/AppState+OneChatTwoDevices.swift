@@ -546,7 +546,16 @@ extension AppState {
     func noteTurnStartedElsewhere(sessionID: String) {
         turnElsewhereMessageRead?.cancel()
         let anchor = messages.last?.id
+        let read = UUID()
+        turnElsewhereMessageReadID = read
+        turnElsewhereReadTurnEnded = false
         turnElsewhereMessageRead = Task { @MainActor [weak self] in
+            defer {
+                if self?.turnElsewhereMessageReadID == read {
+                    self?.turnElsewhereMessageReadID = nil
+                    self?.turnElsewhereReadTurnEnded = false
+                }
+            }
             for delay in Self.turnElsewhereMessageReadDelays {
                 try? await Task.sleep(for: .seconds(delay))
                 guard !Task.isCancelled, let self else { return }
@@ -563,7 +572,7 @@ extension AppState {
     /// time: the open chat reads the turn's rows once it's idle here and on
     /// the server, as for a turn it saw run elsewhere, so the message still
     /// comes in rather than waiting for the chat to be opened again.
-    private func readTurnElsewhereRowsAtItsEnd(sessionID: String) {
+    func readTurnElsewhereRowsAtItsEnd(sessionID: String) {
         guard openChatSync.sessionID == sessionID else { return }
         openChatSync.noteUserMessageElsewhere()
     }
@@ -632,6 +641,37 @@ extension AppState {
         }
         guard let newest, newest.role == .user, newest.rowId != nil, !newest.isSteer else { return nil }
         return newest
+    }
+
+    /// What a send this device made does to the read waiting for the
+    /// message of a turn begun elsewhere (issue 4014).
+    enum TurnElsewhereStandDown: Equatable {
+        /// The read is another device's turn's, begun after this send went:
+        /// it keeps reading.
+        case keep
+        /// The read stops: the turn it would read is this send's own, or
+        /// one still running that this send joined.
+        case cancel
+        /// The read stops, and the turn it waited on, which has ended, has
+        /// its rows read at the chat's next idle moment instead (issue 4011).
+        case cancelAndReadAtEnd
+    }
+
+    /// `current`: the read waiting now. `pendingAtSend`: the one waiting
+    /// when the send went. `newTurnAccepted`: Hermes answered that this
+    /// send began a new turn, so a turn start seen while it was on its way
+    /// was its own (Hermes runs one turn at a time; another device's would
+    /// have queued this one). A recovery that only proves the send was
+    /// taken, after another device may have begun a turn, stands down only
+    /// the read pending at send. `turnEnded`: the turn the current read
+    /// waits on has ended since it began.
+    nonisolated static func turnElsewhereStandDown(
+        current: UUID?, pendingAtSend: UUID?, newTurnAccepted: Bool, turnEnded: Bool
+    ) -> TurnElsewhereStandDown {
+        guard let current else { return .keep }
+        let wasPendingAtSend = current == pendingAtSend
+        guard wasPendingAtSend || newTurnAccepted else { return .keep }
+        return wasPendingAtSend && turnEnded ? .cancelAndReadAtEnd : .cancel
     }
 
     enum TurnElsewhereMessagePlace: Equatable {

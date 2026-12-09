@@ -523,6 +523,9 @@ struct V2PulsePage: View {
                         if appState.pulseExplainsLearning {
                             Button(AppLocalization.string("What Pulse left out")) { showsLeftOut = true }
                         }
+                        if hasHomeChat {
+                            Button(AppLocalization.string("Open Pulse's chat", table: .pulse)) { openHomeChat() }
+                        }
                     }
                 }
             } else {
@@ -600,6 +603,7 @@ struct V2PulsePage: View {
                                             cardColumns(layout.cleared, count: columns)
                                         }
                                     }
+                                    if picked == nil { homeChatRow }
                                 }
                                 .frame(maxWidth: .infinity, alignment: .topLeading)
                             }
@@ -634,6 +638,7 @@ struct V2PulsePage: View {
                                     ForEach(layout.cleared) { card in listedCard(card) }
                                 }
                             }
+                            if picked == nil { homeChatRow }
                         }
                     }
                     .listStyle(.plain)
@@ -1000,8 +1005,9 @@ struct V2PulsePage: View {
                 .padding(.horizontal, -16)
             if card.isCleared {
                 HStack(spacing: 8) {
-                    Image(systemName: card.isResting ? "clock" : "checkmark.circle")
-                        .foregroundStyle(card.isResting ? Color.secondary : Color.green)
+                    // Put away by Pulse following the calendar (notifier issue 1334): not done, so no check.
+                    Image(systemName: card.isResting ? "clock" : card.isPutAwayByCalendar ? "calendar" : "checkmark.circle")
+                        .foregroundStyle(card.isResting || card.isPutAwayByCalendar ? Color.secondary : Color.green)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(card.formattedNews)
@@ -1009,6 +1015,11 @@ struct V2PulsePage: View {
                             .strikethrough(card.doneAt != nil)
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
+                        if card.isPutAwayByCalendar {
+                            Text(verbatim: card.clearedTitle)
+                                .scaledFont(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                         // Put off until a time: when it comes back, as a cleared card says it, and
                         // Wrong time's says why. Done meanwhile, it doesn't come back.
                         if card.isResting, let back = card.restUntil {
@@ -1165,6 +1176,40 @@ struct V2PulsePage: View {
         .accessibilityAddTraits(showsCleared ? .isSelected : [])
         .accessibilityIdentifier("pulse.done-cards")
         .pulseRow()
+    }
+
+    /// Whether the Pulse shown has named its own chat.
+    private var hasHomeChat: Bool { appState.readingPulseRuntime { appState.pulseHomeChat != nil } }
+
+    private func openHomeChat() {
+        Haptics.selection()
+        appState.openPulseHomeChat(for: appState.pulseDashboardID)
+    }
+
+    /// Pulse's own chat, which no list shows, under everything (issue 4139):
+    /// its briefs and reports as it wrote them, and a place to answer it.
+    @ViewBuilder private var homeChatRow: some View {
+        if hasHomeChat {
+            Button {
+                openHomeChat()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "bubble.left")
+                    Text(AppLocalization.string("Open Pulse's chat", table: .pulse))
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .scaledFont(.caption.weight(.semibold))
+                }
+                .scaledFont(.subheadline)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("pulse.home-chat")
+            .pulseRow()
+        }
     }
 
     // MARK: Undo
@@ -1777,9 +1822,10 @@ struct V2PulsePage: View {
     }
 
     private func clearedLabel(_ card: PulseCard) -> some View {
-        Label(card.clearedTitle, systemImage: card.isResting ? "clock" : "checkmark.circle.fill")
+        // One Pulse put away because its day changed isn't done: no green check.
+        Label(card.clearedTitle, systemImage: card.isResting ? "clock" : card.isPutAwayByCalendar ? "calendar" : "checkmark.circle.fill")
             .scaledFont(.footnote.weight(.semibold))
-            .foregroundStyle(card.isResting ? Color.secondary : Color.green)
+            .foregroundStyle(card.isResting || card.isPutAwayByCalendar ? Color.secondary : Color.green)
     }
 
     /// Puts a swiped-away card back, or takes Done off: Undo, too, on one

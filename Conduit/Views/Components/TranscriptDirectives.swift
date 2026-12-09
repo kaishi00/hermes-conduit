@@ -20,10 +20,16 @@ import Foundation
 /// conduit_show board goes in the reply. It is no segment, and nothing says
 /// or shows it: the chat cuts the reply there and draws the board between
 /// the two parts (`pieces`, issue 3215), and every other surface draws the
-/// board from the tool call or not at all.
+/// board from the tool call or not at all. The plugin's
+/// `::conduit-pulse{id="…" at="…"}` ends a reply whose turn added something
+/// to Pulse, or `{error="…"}` when it couldn't (issue 4193): it is a card
+/// segment the chat draws as one line (`PulseAddedDirective`), and a surface
+/// that reads the reply says it in its own words or leaves it out.
 enum TranscriptDirectives {
     /// The directive the plugin's Desktop half draws (notifier's desktop/plugin.js).
     static let conduitBoardName = "conduit-board"
+    /// The plugin's line for what a turn added to Pulse (notifier's pulse_tag).
+    static let conduitPulseName = "conduit-pulse"
 
     enum Segment: Equatable {
         case text(String)
@@ -114,15 +120,18 @@ enum TranscriptDirectives {
             text,
             preview: { file in "(a file in the chat: \(fileName(file)))" },
             card: { card in "(a card in the chat made for Hermes Desktop, from \(card.plugin))" },
-            page: "(a page in the chat)"
+            page: "(a page in the chat)",
+            pulse: { added in added.error == nil ? "(a line in the chat says it was added to Pulse)" : "(a line in the chat says it was not added to Pulse)" }
         )
     }
 
     /// `text` with each directive written as `preview` and `card` say, and
     /// each page the reply wrote in HTML as `page` (ReplyHTML), its other
-    /// tags taken off; nil drops it. A line left empty goes; a fenced code
-    /// block is code.
-    static func rewriting(_ text: String, preview: (String) -> String?, card: (DesktopCardDirective) -> String?, page: String?) -> String {
+    /// tags taken off; nil drops it. The plugin's Pulse line is written as
+    /// `pulse` says, and dropped by default: the reply's own words say what
+    /// was added. A line left empty goes; a fenced code block is code.
+    static func rewriting(_ text: String, preview: (String) -> String?, card: (DesktopCardDirective) -> String?, page: String?,
+                          pulse: (PulseAddedDirective) -> String? = { _ in nil }) -> String {
         let text = ReplyHTML.withoutTags(ReplyHTML.pagesSaid(text, as: page))
         return rewritingLines(text) { line in
             guard let segments = segments(in: line) else { return line }
@@ -130,8 +139,14 @@ enum TranscriptDirectives {
                 switch segment {
                 case .text(let value): return value
                 case .preview(let file): return preview(file)
+<<<<<<< HEAD
                 case .desktopCard(let directive): return card(directive)
                 case .page: return page
+=======
+                case .desktopCard(let directive):
+                    if let added = PulseAddedDirective(directive) { return pulse(added) }
+                    return card(directive)
+>>>>>>> origin/main
                 }
             }
             return kept.isEmpty ? nil : kept.joined(separator: " ")
@@ -384,6 +399,31 @@ struct DesktopCardDirective: Equatable, Hashable {
         guard name == "richui", let id = attributes["id"],
               id.range(of: #"^ru-[0-9a-f]{12}$"#, options: .regularExpression) != nil else { return nil }
         return id
+    }
+}
+
+/// The plugin's line for what a turn added to Pulse, read from its
+/// directive: `::conduit-pulse{id="12" at="1796374800"}` (the item, and when
+/// it comes up, epoch seconds) or `::conduit-pulse{error="pulse_off"}` (why
+/// Pulse didn't take it). Anything else under that name isn't one, and
+/// stays a card like any other plugin's.
+struct PulseAddedDirective: Equatable {
+    /// When it comes up; nil for a refusal.
+    let at: Date?
+    /// Why it wasn't added (the plugin's code); nil once added.
+    let error: String?
+
+    init?(_ directive: DesktopCardDirective) {
+        guard directive.name == TranscriptDirectives.conduitPulseName else { return nil }
+        if let error = directive.attributes["error"]?.trimmingCharacters(in: .whitespaces), !error.isEmpty {
+            self.at = nil
+            self.error = error
+            return
+        }
+        guard let id = directive.attributes["id"], Int(id) != nil,
+              let seconds = directive.attributes["at"].flatMap(TimeInterval.init), seconds > 0 else { return nil }
+        self.at = Date(timeIntervalSince1970: seconds)
+        self.error = nil
     }
 }
 

@@ -87,7 +87,9 @@ struct SpokenMediaTagFilter {
             switch piece {
             case .preview:
                 continue
-            case .desktopCard:
+            case .desktopCard(let card):
+                // The plugin's Pulse line isn't said: the reply's words say it.
+                if PulseAddedDirective(card) != nil { continue }
                 kept.append(DesktopCardDirective.spokenNote)
             case .page:
                 // Said as a page the reply wrote is.

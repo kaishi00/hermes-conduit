@@ -221,11 +221,18 @@ extension AppState {
         let ownIDs = chatOwnSessionIDs(for: sessionId)
         var openIDs = ownIDs
         if let call = voiceCallSessionID(ownIDs: ownIDs) { openIDs.insert(call) }
+        // A compressed chat is every id it has had: its calls are linked to
+        // the newest, and it may be open under an earlier one.
+        let chatIDs = ownIDs.reduce(into: ownIDs) { ids, id in ids.formUnion(voiceChatChains[id] ?? []) }
+        // A chat's calls are its own profile's, whichever profile made
+        // them: a Bot Chat's are its bot's, also when the bot is the
+        // workspace and the call was made from another.
         return voiceCallChatLinks.merge(
             into: history,
-            chatIDs: ownIDs,
+            chatIDs: chatIDs,
             openIDs: openIDs,
             profile: activeProfile,
+            chatProfile: persistedTailProfile(for: sessionId),
             loadedAfter: lowerBound
         )
     }
@@ -414,14 +421,28 @@ extension AppState {
     /// The calls the host keeps with this profile's chats, from every
     /// device: their chats get the call cards and are listed under Voice
     /// here too (a call's link used to live only on the device that made it).
-    func adoptHostChatCalls(_ calls: [VoiceHostChatCall], profile: String) {
-        let listed = profile == activeProfile ? sessions : []
-        let adopted = voiceCallChatLinks.adopt(calls, profile: profile) { chatID in
+    /// `chatProfile` is the bot whose profile answered: a Bot Chat's calls
+    /// are kept there, and the catalog doesn't list its chat.
+    /// `chains` are the ids each compressed chat among them has had.
+    func adoptHostChatCalls(_ calls: [VoiceHostChatCall], chains: [[String]] = [], profile: String,
+                            chatProfile: String? = nil) {
+        var chained = false
+        for chain in chains {
+            let ids = Set(chain)
+            for id in ids where voiceChatChains[id] != ids {
+                voiceChatChains[id] = ids
+                chained = true
+            }
+        }
+        let listed = profile == activeProfile && chatProfile == nil ? sessions : []
+        let adopted = voiceCallChatLinks.adopt(calls, profile: profile, chatProfile: chatProfile) { chatID in
             listed.first { $0.nestingIDs.contains(chatID) }?.title
         }
-        guard adopted else { return }
-        voiceCallChatLinks.store(in: defaults)
-        voiceCallChatLinksRevision &+= 1
+        if adopted {
+            voiceCallChatLinks.store(in: defaults)
+            voiceCallChatLinksRevision &+= 1
+        }
+        guard adopted || chained else { return }
         showVoiceCallMarkersInOpenChat(profile: profile)
     }
 
