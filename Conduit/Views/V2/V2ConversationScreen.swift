@@ -695,6 +695,11 @@ struct V2ConversationScreen: View {
             )
             // Only while it's up: hidden, it took every touch on iOS 17.
             .modifier(BotChatCoverTakesTouches(shown: coverFade.shown))
+            // The whole screen, under the safe area too: inside it the
+            // cover's backdrop left the top and right strips uncovered
+            // (issue 4226). Outside the touch gate, which stays right on
+            // the host.
+            .modifier(BotChatCoverFullBleed())
         }
         .modifier(ChatBackSwipeGesture(
             enabled: swipesBack,
