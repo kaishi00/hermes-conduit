@@ -191,8 +191,12 @@ extension AppState {
         }
         if sessionPinSync.phoneOnly.isEmpty {
             defaults.removeObject(forKey: phoneOnlyPinsKey)
+            defaults.removeObject(forKey: phoneOnlyPinnedKey)
         } else {
             defaults.set(sessionPinSync.phoneOnly.sorted(), forKey: phoneOnlyPinsKey)
+            // Written even when empty: a missing list reads as marks saved
+            // before their values were (issue 4192).
+            defaults.set(sessionPinSync.phoneOnlyPinned.sorted(), forKey: phoneOnlyPinnedKey)
         }
         // Kept across launches, so a listed row's old flag can't repaint a
         // pin or unpin this phone wrote (issue 4110).
@@ -245,13 +249,28 @@ extension AppState {
     /// The phone's pins are gone, so no host owns them any more: the next
     /// listing takes the host's pins as they are. A dashboard switch keeps
     /// the write ledger, whose keys name their host, so switching back keeps
-    /// the protection (issue 4110). Phone-only marks go with the local pin
-    /// list; preserving their value across a switch is issue 4192.
+    /// the protection (issue 4110), and the phone-only marks with the value
+    /// each keeps on the phone, which the host's listing puts back in the
+    /// local list the switch cleared (issue 4192).
     func resetHostPins(keepingWriteLedger: Bool = false) {
         sessionPinSync.reset(keepingWriteLedger: keepingWriteLedger)
         defaults.removeObject(forKey: hostPinsAdoptedKey)
-        defaults.removeObject(forKey: phoneOnlyPinsKey)
-        if !keepingWriteLedger { defaults.removeObject(forKey: hostPinWriteLedgerKey) }
+        if !keepingWriteLedger {
+            defaults.removeObject(forKey: phoneOnlyPinsKey)
+            defaults.removeObject(forKey: phoneOnlyPinnedKey)
+            defaults.removeObject(forKey: hostPinWriteLedgerKey)
+        }
+    }
+
+    /// The values of phone-only marks saved before their values were: the
+    /// local pin list they describe, as a mark didn't outlive a dashboard
+    /// switch then (issue 4192).
+    nonisolated static func legacyPhoneOnlyPinned(_ phoneOnly: Set<String>, pins: [String: [String]]) -> Set<String> {
+        phoneOnly.filter { entry in
+            let parts = entry.split(separator: "\u{1F}", omittingEmptySubsequences: false)
+            guard parts.count == 3 else { return false }
+            return pins[String(parts[1])]?.contains(String(parts[2])) ?? false
+        }
     }
 
     /// Folds Hermes' `pinned` flag from rows fetched just now into the
@@ -365,16 +384,36 @@ extension AppState {
         pinnedSessionIDsByProfile[profile] = pinnedSessionIDs
         persistPinnedSessions()
         dropFromPinnedChatOrder(ids, profile: profile)
-        let pinID = pinID(for: session)
         if !unpinOnHost {
             // Deleted: nothing is left for the mark or the write ledger's key
             // to protect, and a reused session id should start trusted.
             forgetDeletedChatPin(session, profile: profile, host: dashboardTicketBridge?.baseURL)
         }
-        // An archived phone-only chat keeps its mark, so listings leave the
-        // removal be.
-        guard unpinOnHost, wasPinned, let bridge = dashboardTicketBridge,
-              sessionPinSync.supportsPins(profile: profile, host: bridge.baseURL),
+        guard unpinOnHost else { return }
+        unpinArchivedChat(session, profile: profile, wasPinned: wasPinned, using: dashboardTicketBridge)
+    }
+
+    /// An archived chat's pin: Hermes' flag is cleared too, so a restore
+    /// doesn't bring it back pinned (an archived row keeps its flag there),
+    /// on the profile in use and for another profile's row archived from
+    /// All. A phone-only chat keeps its mark, so listings leave the removal
+    /// be, and its kept value turns to unpinned, so a listing doesn't pin
+    /// it again; `bridge`'s host notes it before the launch's first pin
+    /// listing set the sync host.
+    func unpinArchivedChat(_ session: SessionSummary, profile: String, wasPinned: Bool, using bridge: DashboardTicketBridge?) {
+        let pinID = pinID(for: session)
+        if sessionPinSync.notePhoneOnlyValue(pinID: pinID, profile: profile, pinned: false, host: bridge?.baseURL) {
+            persistHostPinSyncState()
+        }
+        // As a toggle's: a row's own `pinned` flag is proof this host
+        // reports the flag for a profile whose list wasn't read yet (issue
+        // 4186), and the live bridge seeds the sync host.
+        guard wasPinned, let bridge else { return }
+        if session.isPinned != nil, sessionPinSync.host != bridge.baseURL {
+            sessionPinSync.setHost(bridge.baseURL)
+        }
+        guard sessionPinSync.supportsPins(profile: profile, host: bridge.baseURL)
+                || (session.isPinned != nil && sessionPinSync.host == bridge.baseURL),
               !sessionPinSync.isPhoneOnly(pinID: pinID, profile: profile) else { return }
         let generation = recordHostPinWrite(pinID: pinID, profile: profile, pinned: false)
         enqueueHostPinWrite { [weak self] in

@@ -478,10 +478,16 @@ final class SessionPresentationCache {
         })
         let sideRecordsFrom = lastCachedPrompt.map { $0 + 1 } ?? cachedSessionCount
         // That turn starts at the prompt, where the gateway shows it (issue
-        // 3913); a prompt the gateway names otherwise (a local id) falls
-        // back to the gateway's own last turn.
-        let sideRecordsTurnStart = lastCachedPrompt.flatMap { prompt in messages.firstIndex { $0.id == cached[prompt].id } }
-            ?? ChatMessage.lastTurnStart(in: messages)
+        // 3913). A prompt still under its local id is found by its words, the
+        // last gateway prompt that says them (issue 3993), so a gateway that
+        // has moved on to another turn doesn't take this one's place; only a
+        // prompt found neither way falls back to the gateway's own last turn.
+        let cachedPromptInGateway = lastCachedPrompt.flatMap { prompt -> Int? in
+            let cachedPrompt = cached[prompt]
+            return messages.firstIndex { $0.id == cachedPrompt.id }
+                ?? messages.lastIndex { $0.role == .user && $0.startsATurn && Self.fingerprint($0.content) == cachedPrompt.signature }
+        }
+        let sideRecordsTurnStart = cachedPromptInGateway ?? ChatMessage.lastTurnStart(in: messages)
         var merged = messages.enumerated().map { position, original in
             var message = original
             guard let index = bestMatch(
@@ -565,8 +571,9 @@ final class SessionPresentationCache {
             // The cache's last turn as the gateway has it: from that prompt
             // to the next, when the gateway has moved on to another turn.
             let cachedTurn: [ChatMessage] = {
-                guard let prompt = lastCachedPrompt,
-                      let start = messages.firstIndex(where: { $0.id == cached[prompt].id }) else { return currentTurn }
+                // Found the same way as the side records' turn: by id, then
+                // by the prompt's words (issue 3993).
+                guard let start = cachedPromptInGateway else { return currentTurn }
                 let end = messages[(start + 1)...].firstIndex(where: \.startsATurn) ?? messages.endIndex
                 return Array(messages[start..<end])
             }()

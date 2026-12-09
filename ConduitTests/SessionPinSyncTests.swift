@@ -666,17 +666,230 @@ extension ChatReadStateTests {
         )
     }
 
-    /// A dashboard switch clears the phone-only mark with the local pin
-    /// list it describes; preserving the desired value across a switch is
-    /// issue 4192, so the host's flag decides again there.
-    func testADashboardSwitchClearsAPhoneOnlyMark() {
+    /// A dashboard switch keeps the phone-only mark with the value it
+    /// keeps on the phone, so the host's listing puts that value back in
+    /// the local list the switch cleared, listed or not (issue 4192).
+    func testADashboardSwitchKeepsAPhoneOnlyMarkAndItsValue() {
         var sync = pinSync()
-        let write = sync.recordWrite(pinID: "old", profile: "work", pinned: false, at: Self.pinT0)
-        XCTAssertTrue(sync.keepOnPhone(pinID: "old", profile: "work", generation: write))
-        XCTAssertTrue(sync.isPhoneOnly(pinID: "old", profile: "work"))
+        let unpin = sync.recordWrite(pinID: "old", profile: "work", pinned: false, at: Self.pinT0)
+        XCTAssertTrue(sync.keepOnPhone(pinID: "old", profile: "work", generation: unpin))
+        let pin = sync.recordWrite(pinID: "kept", profile: "work", pinned: true, at: Self.pinT0)
+        XCTAssertTrue(sync.keepOnPhone(pinID: "kept", profile: "work", generation: pin))
+        let unlisted = sync.recordWrite(pinID: "unlisted", profile: "work", pinned: true, at: Self.pinT0)
+        XCTAssertTrue(sync.keepOnPhone(pinID: "unlisted", profile: "work", generation: unlisted))
+
         sync.reset(keepingWriteLedger: true)
+        // Before the first listing sets the host, the acting bridge's host
+        // still notes a change (an archive's unpin).
+        XCTAssertFalse(sync.notePhoneOnlyValue(pinID: "unlisted", profile: "work", pinned: true))
+        XCTAssertTrue(sync.notePhoneOnlyValue(pinID: "unlisted", profile: "work", pinned: true, host: Self.pinHost))
         sync.setHost(Self.pinHost)
-        XCTAssertFalse(sync.isPhoneOnly(pinID: "old", profile: "work"))
+        XCTAssertEqual(sync.phoneOnlyValue(pinID: "old", profile: "work"), false)
+        XCTAssertEqual(sync.phoneOnlyValue(pinID: "kept", profile: "work"), true)
+        let outcome = sync.reconcile(
+            pins: [],
+            listed: [pinRow("old", pinned: true), pinRow("kept", pinned: false)],
+            profile: "work",
+            now: Self.pinT0
+        )
+        XCTAssertEqual(outcome.pins, ["kept", "unlisted"], "the unpin stays, both pins come back")
+        XCTAssertEqual(outcome.uploads, [])
+
+        // Another host never sees them; a sign-out clears them.
+        sync.setHost("https://other.example")
+        XCTAssertNil(sync.phoneOnlyValue(pinID: "kept", profile: "work"))
+        sync.reset()
+        sync.setHost(Self.pinHost)
+        XCTAssertNil(sync.phoneOnlyValue(pinID: "kept", profile: "work"))
+        XCTAssertTrue(sync.phoneOnlyPinned.isEmpty)
+    }
+
+    /// Unpinning a phone-only pin stays on the phone, and the mark keeps
+    /// the new value (issue 4192).
+    func testAPhoneOnlyValueFollowsAChangeMadeOnThePhone() {
+        var sync = pinSync()
+        let pin = sync.recordWrite(pinID: "a", profile: "default", pinned: true, at: Self.pinT0)
+        XCTAssertTrue(sync.keepOnPhone(pinID: "a", profile: "default", generation: pin))
+        XCTAssertTrue(sync.notePhoneOnlyValue(pinID: "a", profile: "default", pinned: false))
+        XCTAssertEqual(sync.phoneOnlyValue(pinID: "a", profile: "default"), false)
+        XCTAssertFalse(sync.notePhoneOnlyValue(pinID: "b", profile: "default", pinned: true), "b isn't phone-only")
+        XCTAssertTrue(sync.clearPhoneOnly(pinID: "a", profile: "default"))
+        XCTAssertNil(sync.phoneOnlyValue(pinID: "a", profile: "default"))
+        XCTAssertTrue(sync.phoneOnlyPinned.isEmpty)
+    }
+
+    /// Marks saved before their values were take them from the local pin
+    /// list, which a mark never outlived then (issue 4192).
+    func testLegacyPhoneOnlyMarksTakeTheirValueFromTheLocalPins() {
+        let pinned = "\(Self.pinHost)\u{1F}work\u{1F}a"
+        let unpinned = "\(Self.pinHost)\u{1F}work\u{1F}b"
+        XCTAssertEqual(
+            AppState.legacyPhoneOnlyPinned([pinned, unpinned, "malformed"], pins: ["work": ["a"]]),
+            [pinned]
+        )
+    }
+
+    /// Launch saves the values it took from the local pins, since a
+    /// dashboard switch clears those; a list already saved, even empty,
+    /// stays as written (#4204's review).
+    @MainActor
+    func testLaunchSavesLegacyPhoneOnlyValues() throws {
+        let suite = "SessionPinSync.legacyLaunch.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let pinned = "\(Self.pinHost)\u{1F}work\u{1F}a"
+        let unpinned = "\(Self.pinHost)\u{1F}work\u{1F}b"
+        defaults.set([pinned, unpinned], forKey: "conduit.phoneOnlyPins.v1")
+        defaults.set(try JSONEncoder().encode(["work": ["a"]]), forKey: "conduit.pinnedSessionIdsByProfile.v1")
+
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        XCTAssertEqual(defaults.stringArray(forKey: appState.phoneOnlyPinnedKey), [pinned])
+
+        defaults.set([String](), forKey: appState.phoneOnlyPinnedKey)
+        _ = AppState(defaults: defaults, loadSavedConnection: false)
+        XCTAssertEqual(defaults.stringArray(forKey: appState.phoneOnlyPinnedKey), [], "an empty list stays as written")
+    }
+
+    /// The same through the app: a refused unpin and a refused pin of
+    /// another profile's chats keep their values across a dashboard switch
+    /// and back, and the host's unchanged flags can't repaint either
+    /// (issue 4192).
+    @MainActor
+    func testPhoneOnlyValuesStandAfterSwitchingDashboardsAndBack() async throws {
+        let suite = "SessionPinSync.phoneOnlyAcrossSwitch.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let held = HeldDashboardRequests(baseURL: Self.pinHost)
+        addTeardownBlock { @MainActor in held.shutdown() }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        let home = UUID()
+        let away = UUID()
+        _ = appState.prepareChatResumeForConnection(to: Self.pinHost, dashboardID: home)
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        appState.profiles = ["default", "work"]
+        appState.sessionPinSync.setHost(Self.pinHost)
+        appState.applyHostPins([pinRow("b", pinned: true), pinRow("c", pinned: false)], profile: "work", using: held.bridge)
+        var unpinned = pinRow("b", pinned: true)
+        unpinned.profile = "work"
+        var pinned = pinRow("c", pinned: false)
+        pinned.profile = "work"
+
+        appState.toggleSessionPinned(unpinned)
+        try await held.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+        try await held.waitForRequests(2)
+        try await held.answer(["detail": "offline"], toPathEnding: "/api/sessions/b", status: 500)
+        await appState.hostPinWriteChain?.value
+        appState.toggleSessionPinned(pinned)
+        try await held.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+        try await held.waitForRequests(4)
+        try await held.answer(["detail": "offline"], toPathEnding: "/api/sessions/c", status: 500)
+        await appState.hostPinWriteChain?.value
+        XCTAssertEqual(appState.sessionPinSync.phoneOnlyValue(pinID: "b", profile: "work"), false)
+        XCTAssertEqual(appState.sessionPinSync.phoneOnlyValue(pinID: "c", profile: "work"), true)
+
+        _ = appState.prepareChatResumeForConnection(to: "https://other.example", dashboardID: away)
+        XCTAssertTrue(appState.pinnedSessionIDsByProfile.isEmpty, "a switch clears the local pins")
+        _ = appState.prepareChatResumeForConnection(to: Self.pinHost, dashboardID: home)
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        appState.profiles = ["default", "work"]
+        appState.applyHostPins([pinRow("b", pinned: true), pinRow("c", pinned: false)], profile: "work", using: held.bridge)
+
+        XCTAssertFalse(appState.isSessionPinned(unpinned), "the host's unchanged flag can't repaint the unpin")
+        XCTAssertTrue(appState.isSessionPinned(pinned), "the refused pin comes back")
+        XCTAssertFalse(appState.pinnedSessionIDsByProfile["work"]?.contains("b") ?? false)
+        XCTAssertTrue(appState.pinnedSessionIDsByProfile["work"]?.contains("c") ?? false)
+    }
+
+    /// Archiving a phone-only pinned chat turns its kept value to unpinned
+    /// and keeps the mark: nothing goes to Hermes, the next listing doesn't
+    /// pin it again, and a restore brings it back unpinned (#4204's review).
+    @MainActor
+    func testArchivingAPhoneOnlyPinnedChatKeepsItUnpinned() {
+        let suite = "SessionPinSync.archivePhoneOnly.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let held = HeldDashboardRequests(baseURL: Self.pinHost)
+        addTeardownBlock { @MainActor in held.shutdown() }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        appState.sessionPinSync.setHost(Self.pinHost)
+        let profile = appState.activeProfile
+        let row = pinRow("a", pinned: false)
+        appState.applyHostPins([row], profile: profile, using: held.bridge)
+        let pin = appState.sessionPinSync.recordWrite(pinID: "a", profile: profile, pinned: true, at: Self.pinT0)
+        XCTAssertTrue(appState.sessionPinSync.keepOnPhone(pinID: "a", profile: profile, generation: pin))
+        appState.pinnedSessionIDs = ["a"]
+        appState.pinnedSessionIDsByProfile[profile] = ["a"]
+        XCTAssertTrue(appState.isSessionPinned(row))
+
+        appState.removePinnedState(for: row, unpinOnHost: true)
+        XCTAssertEqual(appState.sessionPinSync.phoneOnlyValue(pinID: "a", profile: profile), false)
+        XCTAssertTrue(appState.sessionPinSync.isPhoneOnly(pinID: "a", profile: profile), "the mark stays")
+        XCTAssertNil(appState.hostPinWriteChain, "nothing goes to Hermes")
+
+        appState.applyHostPins([], profile: profile, using: held.bridge)
+        XCTAssertFalse(appState.isSessionPinned(row), "an archived chat isn't pinned again")
+        appState.applyHostPins([row], profile: profile, using: held.bridge)
+        XCTAssertFalse(appState.isSessionPinned(row), "a restored chat comes back unpinned")
+    }
+
+    /// A kept pinned row (the newest page is in, older pages still loading)
+    /// is this dashboard's own chat: its unpin reaches the host, so the full
+    /// listing can't put it back. A saved row while the saved list still
+    /// shows sends nothing and leaves the sync host unset (issue 4194).
+    @MainActor
+    func testAKeptPinnedRowsUnpinReachesTheHostWhileASavedRowWaits() async throws {
+        let suite = "SessionPinSync.keptRow.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let held = HeldDashboardRequests(baseURL: Self.pinHost)
+        addTeardownBlock { @MainActor in held.shutdown() }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        let dashboardID = UUID()
+        appState.savedDashboardRegistry.activeDashboardID = dashboardID
+        let row = pinRow("a", pinned: true)
+        appState.savedChatList = SavedChatListPresentation(
+            dashboardID: dashboardID,
+            profile: appState.activeProfile,
+            list: SavedChatList.capture(
+                sessions: [row], cronSessions: [], isPinned: { _ in true },
+                voiceTags: [:], projects: [], supportsProjects: false
+            )
+        )
+        XCTAssertTrue(appState.waitsForLiveChatList(row))
+
+        appState.toggleSessionPinned(row)
+        XCTAssertNil(appState.sessionPinSync.host, "a saved row waits for the live list")
+        XCTAssertNil(appState.hostPinWriteChain, "and sends nothing")
+
+        // The newest page is in; the row is kept under it as pinned.
+        appState.savedChatList?.keptPinnedRows = [row]
+        XCTAssertTrue(appState.isSavedChatRow(row))
+        XCTAssertFalse(appState.waitsForLiveChatList(row))
+        XCTAssertTrue(appState.isSessionPinned(row))
+
+        appState.toggleSessionPinned(row)
+        try await held.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+        try await held.waitForRequests(2)
+        try await held.answer([:], toPathEnding: "/api/sessions/a", status: 200)
+        await appState.hostPinWriteChain?.value
+
+        let patch = try XCTUnwrap(
+            held.sent.first { $0.method == "PATCH" && $0.path.hasSuffix("/api/sessions/a") },
+            "the kept row's unpin reached the host"
+        )
+        let patchBody = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(patch.body)) as? [String: Any])
+        XCTAssertEqual(patchBody["pinned"] as? Bool, false)
+        XCTAssertEqual(appState.sessionPinSync.host, Self.pinHost)
+
+        // The full listing lands, still showing the host's old flag.
+        appState.savedChatList = nil
+        appState.applyHostPins([pinRow("a", pinned: true)], profile: appState.activeProfile, using: held.bridge)
+        XCTAssertFalse(appState.pinnedSessionIDs.contains("a"), "the listing can't put the unpin back")
     }
 
     /// A profile never visited has no reconciled listing yet, but All's row
@@ -712,6 +925,78 @@ extension ChatReadStateTests {
         XCTAssertEqual(patchBody["pinned"] as? Bool, false)
         XCTAssertFalse(appState.pinnedSessionIDsByProfile["work"]?.contains("b") ?? false)
         XCTAssertNil(appState.pinSyncNotice, "the write succeeded")
+    }
+
+    /// Archiving another profile's pinned chat from All clears Hermes' flag
+    /// too, before that profile's list was read, so a restore doesn't
+    /// bring it back pinned (#4204's review).
+    @MainActor
+    func testArchivingAnotherProfilesPinnedChatInAllUnpinsItOnTheHost() async throws {
+        let suite = "SessionPinSync.otherProfileArchive.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let held = HeldDashboardRequests(baseURL: Self.pinHost)
+        addTeardownBlock { @MainActor in held.shutdown() }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        appState.profiles = ["default", "work"]
+        appState.sessionPinSync.setHost(Self.pinHost)
+        XCTAssertFalse(appState.sessionPinSync.supportsPins(profile: "work", host: Self.pinHost))
+        var row = pinRow("b", pinned: true)
+        row.profile = "work"
+        XCTAssertTrue(appState.isSessionPinned(row))
+
+        let archive = Task { await appState.archiveOtherProfileSession(row) }
+        try await held.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+        try await held.waitForRequests(2)
+        try await held.answer([:], toPathEnding: "/api/sessions/b", status: 200)
+        let archived = await archive.value
+        XCTAssertTrue(archived)
+        try await held.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+        try await held.waitForRequests(4)
+        try await held.answer([:], toPathEnding: "/api/sessions/b", status: 200)
+        await appState.hostPinWriteChain?.value
+
+        let patches = held.sent.filter { $0.method == "PATCH" && $0.path.hasSuffix("/api/sessions/b") }
+        XCTAssertEqual(patches.count, 2, "the archive, then the unpin")
+        let unpin = try XCTUnwrap(patches.last?.body)
+        let unpinBody = try XCTUnwrap(JSONSerialization.jsonObject(with: unpin) as? [String: Any])
+        XCTAssertEqual(unpinBody["pinned"] as? Bool, false)
+        XCTAssertFalse(appState.pinnedSessionIDsByProfile["work"]?.contains("b") ?? false)
+    }
+
+    /// The same before any listing set the sync host: the live bridge
+    /// seeds it and the unpin still lands (#4204's review).
+    @MainActor
+    func testArchivingAnotherProfilesPinnedChatInAllBeforeTheSyncHostIsSet() async throws {
+        let suite = "SessionPinSync.otherProfileArchiveHostFirst.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let held = HeldDashboardRequests(baseURL: Self.pinHost)
+        addTeardownBlock { @MainActor in held.shutdown() }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        appState.profiles = ["default", "work"]
+        XCTAssertNil(appState.sessionPinSync.host)
+        var row = pinRow("b", pinned: true)
+        row.profile = "work"
+
+        let archive = Task { await appState.archiveOtherProfileSession(row) }
+        try await held.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+        try await held.waitForRequests(2)
+        try await held.answer([:], toPathEnding: "/api/sessions/b", status: 200)
+        let archived = await archive.value
+        XCTAssertTrue(archived)
+        XCTAssertEqual(appState.sessionPinSync.host, Self.pinHost, "the live bridge seeded the sync host")
+        try await held.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+        try await held.waitForRequests(4)
+        try await held.answer([:], toPathEnding: "/api/sessions/b", status: 200)
+        await appState.hostPinWriteChain?.value
+
+        let patches = held.sent.filter { $0.method == "PATCH" && $0.path.hasSuffix("/api/sessions/b") }
+        XCTAssertEqual(patches.count, 2, "the archive, then the unpin")
     }
 
     /// All can list a flagged row before the active profile's listing has

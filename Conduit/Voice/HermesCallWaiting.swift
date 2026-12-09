@@ -240,6 +240,12 @@ struct HermesCallWaiting: Equatable {
         // useful for dictation but not for an automatic action. Require a
         // whole label, a number, or one of a few explicit choice phrases.
         let labels = question.choices.map { normalizedWords(strippingRecommended($0.label)) }
+        // A label said by name ("the one called Recommended") is that
+        // choice, whatever other label its words hold (issue 3993).
+        if let index = namedChoice(said, labels: labels) {
+            let value = question.choices[index].value
+            return question.multiSelect ? ClarifyQuestion.multiSelectAnswer([value]) : value
+        }
         let matchesLabel = labels.contains { label in
             [label, label + ["please"], ["please"] + label,
              ["choose"] + label, ["pick"] + label, ["the"] + label + ["environment"]].contains(said)
@@ -249,6 +255,8 @@ struct HermesCallWaiting: Equatable {
         if !matchesLabel, said.contains(where: { $0.hasPrefix("recommend") || $0 == "suggested" }) {
             let exactRecommendationPhrases: Set<[String]> = [
                 ["recommended"], ["the", "recommended", "one"], ["suggested"], ["the", "suggested", "one"],
+                ["the", "recommended", "option"], ["the", "recommended", "choice"],
+                ["the", "suggested", "option"], ["the", "suggested", "choice"],
             ]
             guard exactRecommendationPhrases.contains(said) else { return nil }
         }
@@ -286,6 +294,18 @@ struct HermesCallWaiting: Equatable {
     /// "the recommended one", or their numbers ("2", "the second", "one and
     /// three"). Nil when they point at none, or at several for a question
     /// that takes one: those words go to Hermes as they are.
+    /// The one choice "the one/option/choice called/named <label>" says by
+    /// name (issue 3993). A label that is only the recommendation marker has
+    /// no words to name.
+    static func namedChoice(_ said: [String], labels: [[String]]) -> Int? {
+        let named = labels.indices.filter { index in
+            !labels[index].isEmpty && namingWords.contains { naming in
+                ["one", "option", "choice"].contains { ["the", $0, naming] + labels[index] == said }
+            }
+        }
+        return named.count == 1 ? named[0] : nil
+    }
+
     static func pickedChoices(in words: String, choices: [Choice], multiSelect: Bool) -> [Int]? {
         guard !choices.isEmpty else { return nil }
         let said = normalizedWords(words)
@@ -293,15 +313,21 @@ struct HermesCallWaiting: Equatable {
         let labels = choices.map { normalizedWords(strippingRecommended($0.label)) }
         // The whole answer is one choice's label.
         if let index = labels.firstIndex(of: said), labels.filter({ $0 == said }).count == 1 { return [index] }
+        // "The option named UK": that choice, whatever other label the
+        // naming words hold, so the confirmation names what was sent.
+        if let index = namedChoice(said, labels: labels) { return [index] }
         // Never past a negation: "not the recommended one", "not Postgres".
         guard !said.contains(where: { negations.contains($0) }) else { return nil }
         // "The recommended one", "go with your recommendation", unless the
         // word belongs to a label said ("Recommended settings, please"). A
         // label that is only the word ("Recommended") is said by name unless
         // the words ask for the recommendation ("the recommended one", "your
-        // recommendation").
+        // recommendation", "the recommended option"). Words that name a label
+        // ("the one called Recommended") say it by name (issue 3993).
         let isRecommendWord: (String) -> Bool = { $0.hasPrefix("recommend") || $0 == "suggested" }
-        let asksForTheRecommendation = said.contains { ["one", "your", "suggestion"].contains($0) || $0.hasPrefix("recommendation") }
+        let namesALabel = said.contains { namingWords.contains($0) }
+        let asksForTheRecommendation = !namesALabel
+            && said.contains { recommendationAsks.contains($0) || $0.hasPrefix("recommendation") }
         let saysARecommendLabel = labels.contains {
             $0.contains(where: isRecommendWord) && contains(said, $0)
                 && !($0.allSatisfy(isRecommendWord) && asksForTheRecommendation)
@@ -344,6 +370,14 @@ struct HermesCallWaiting: Equatable {
         if multiSelect, contained.count > 1 { return contained }
         return nil
     }
+
+    /// Words beside "recommended" that ask for the marked choice. The
+    /// plugin's is calls_store._RECOMMENDATION_ASKS: the two move together.
+    static let recommendationAsks: Set<String> = ["one", "your", "suggestion", "option", "choice"]
+
+    /// Words that say a label by name ("the one called Recommended"). The
+    /// plugin's is calls_store._NAMING_WORDS.
+    static let namingWords: Set<String> = ["called", "named", "labeled", "labelled", "titled"]
 
     /// The lead an answer starts with when the user wants Hermes to say
     /// more before they choose (answerRule).

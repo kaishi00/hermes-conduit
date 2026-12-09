@@ -295,7 +295,14 @@ extension AppState {
                 for: profile, sessionIDs: Array(idsKeptOnlyForTheDeletedChat(idsNoOtherChatHereLists(session), profile: profile)))
             // The pins are the dashboard on screen's: another dashboard's
             // chat, archived on its own runtime, leaves them alone.
-            if actingOnRuntimeOnScreen { setLocalPin(session, pinned: false, profile: profile) }
+            if actingOnRuntimeOnScreen {
+                let wasPinned = isSessionPinned(session)
+                setLocalPin(session, pinned: false, profile: profile)
+                // Hermes' flag and a phone-only pin's kept value go too, as
+                // on the profile in use, so a listing or a restore doesn't
+                // pin it again.
+                unpinArchivedChat(session, profile: profile, wasPinned: wasPinned, using: owner.bridge)
+            }
             removeFromAllProfilesCatalog(session)
             return true
         } catch {

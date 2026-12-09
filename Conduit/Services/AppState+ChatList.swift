@@ -138,6 +138,14 @@ extension AppState {
         return saved.isShowingSavedRows || saved.isKeptRow(session)
     }
 
+    /// A saved row while the saved list still shows: Hermes hasn't sent a
+    /// list for this scope yet, so a pin change on it waits (issue 4189). A
+    /// kept pinned row, shown once the newest page is in, doesn't wait: it
+    /// is this dashboard's own chat, and the live bridge is its (issue 4194).
+    func waitsForLiveChatList(_ session: SessionSummary) -> Bool {
+        isSavedChatRow(session) && savedChatListForActiveScope?.isShowingSavedRows == true
+    }
+
     /// A tap on a Chats row. While the list is still the saved one, the chat
     /// shows at once (its saved copy, or its title while it opens) and opens
     /// for real once the live list lands.

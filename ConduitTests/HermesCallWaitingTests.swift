@@ -90,6 +90,29 @@ extension VoiceConversationControllerTests {
                     .init(label: "Recommended", value: "Recommended")]
         XCTAssertEqual(HermesCallWaiting.pickedChoices(in: "the recommended one", choices: bare, multiSelect: false), [0])
         XCTAssertEqual(HermesCallWaiting.pickedChoices(in: "Recommended please", choices: bare, multiSelect: false), [1])
+        // Issue 3993: "option" asks for the marked choice, and naming words
+        // say the label by name.
+        XCTAssertEqual(HermesCallWaiting.pickedChoices(in: "the recommended option", choices: bare, multiSelect: false), [0])
+        XCTAssertEqual(HermesCallWaiting.pickedChoices(in: "the one called Recommended", choices: bare, multiSelect: false), [1])
+        XCTAssertEqual(HermesCallWaiting.pickedChoices(in: "the option named recommended", choices: bare, multiSelect: false), [1])
+        // GPT-Live takes the same phrases, and still not a vague one.
+        let bareQuestion = HermesCallWaiting.Question(id: "q0", text: "Which?", choices: bare, multiSelect: false)
+        XCTAssertEqual(HermesCallWaiting.gptLiveAnswerValue(for: "the recommended option", question: bareQuestion), bare[0].value)
+        XCTAssertEqual(HermesCallWaiting.gptLiveAnswerValue(for: "the one called Recommended", question: bareQuestion), "Recommended")
+        XCTAssertNil(HermesCallWaiting.gptLiveAnswerValue(for: "whatever you recommend", question: bareQuestion))
+        let short = HermesCallWaiting.Question(
+            id: "q2", text: "Which?",
+            choices: [.init(label: "UK", value: "UK"), .init(label: "Option", value: "Option")],
+            multiSelect: false
+        )
+        XCTAssertEqual(HermesCallWaiting.gptLiveAnswerValue(for: "the option named UK", question: short), "UK")
+        XCTAssertEqual(HermesCallWaiting.answerLabel(for: "the option named UK", question: short), "UK", "the confirmation names what was sent")
+        let markerOnly = HermesCallWaiting.Question(
+            id: "q3", text: "Which?",
+            choices: [.init(label: "(Recommended)", value: "marked"), .init(label: "Other", value: "Other")],
+            multiSelect: false
+        )
+        XCTAssertNil(HermesCallWaiting.gptLiveAnswerValue(for: "the one called", question: markerOnly), "a bare naming phrase names nothing")
         let presets = HermesCallWaiting.Question(
             id: "q1", text: "Which preset?",
             choices: [.init(label: "Defaults (Recommended)", value: "Defaults (Recommended)"),

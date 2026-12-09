@@ -59,6 +59,26 @@ final class LogRedactionTests: XCTestCase {
         )
         XCTAssertEqual(LogRedaction.redactingURLs("backup.example.com/dump.json"), "<host>")
         XCTAssertEqual(LogRedaction.redactingURLs("example.com?token=abc and my_host.lan"), "<host> and <host>")
+        XCTAssertEqual(
+            LogRedaction.redactingURLs("Could not reach mac-mini:9119/api/sessions or localhost:9120 (Localhost:80)."),
+            "Could not reach <host> or <host> (<host>)."
+        )
+        XCTAssertEqual(
+            LogRedaction.redactingURLs("Gateway at localhost:9120/api?token=secret refused"),
+            "Gateway at <host> refused"
+        )
+    }
+
+    func testALongTextIsCutBeforeItIsScanned() {
+        let long = String(repeating: "a", count: 50_000) + " example.com"
+        XCTAssertEqual(LogRedaction.redactingURLs(long), "…")
+        // A cut that falls inside an address drops the unfinished word.
+        let prose = String(repeating: "x ", count: 495) // 990 characters
+        let cutAddress = LogRedaction.redactingURLs(prose + "192.168.12.34 refused")
+        XCTAssertFalse(cutAddress.contains("192.168"), cutAddress)
+        XCTAssertTrue(cutAddress.hasSuffix(" …"), cutAddress)
+        XCTAssertLessThanOrEqual(cutAddress.count, LogRedaction.longestScannedText + 2)
+        XCTAssertEqual(LogRedaction.redactingURLs("see example.com"), "see <host>")
     }
 
     func testTypeNamesVersionsAndFileNamesAreKept() {
@@ -67,6 +87,7 @@ final class LogRedactionTests: XCTestCase {
             "Swift.DecodingError.keyNotFound(CodingKeys(stringValue: \"session_id\", intValue: nil))",
             "The file “config.yaml” couldn’t be opened.",
             "Version 1.2.3 at 12:30, item [0], e.g. this.",
+            "Retry at 12:30/45, status:500 and code:2.",
             "Could not read data.xml or Base.xcconfig",
             "Error Domain=NSURLErrorDomain Code=-1200 UserInfo={_kCFStreamErrorCodeKey=-9813}",
         ] {
@@ -102,7 +123,9 @@ final class LogRedactionTests: XCTestCase {
     /// Static source contract: nothing named like a session id is logged
     /// .public, an error's own text is logged .public only through
     /// LogRedaction (issue 4190), and every logger uses the app's one
-    /// subsystem.
+    /// subsystem. The error check is best-effort: it knows a value named
+    /// like an error (`error`, `lastError`, `err`) written on one line, not
+    /// an error under another name or an interpolation split across lines.
     func testSourcesLogSessionIdsHashedOnOneSubsystem() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent() // ConduitTests
@@ -111,7 +134,7 @@ final class LogRedactionTests: XCTestCase {
             pattern: #"(?i)session_?id[^,)\n]*, privacy: \.public\)"#
         )
         let publicErrorText = try NSRegularExpression(
-            pattern: #"\\\((?:error\.localizedDescription|error\.message|String\(describing: error\)|error), privacy: \.public\)"#
+            pattern: #"\\\((?:\w*[Ee]rror(?:\.localizedDescription|\.message|\.description)?|String\(describing: \w*[Ee]rror\)|err|\w*[Ee]rror as NSError), privacy: \.public\)"#
         )
         var offenders: [String] = []
         var scanned = 0

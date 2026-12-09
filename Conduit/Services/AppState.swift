@@ -1361,6 +1361,9 @@ final class AppState: ObservableObject {
             InteractionIdleState.shared.setTurnRunning(turnState.isRunning)
             // Its reply sends no push while the chat is on screen.
             updateChatOnScreen()
+            if oldValue.isRunning, !turnState.isRunning, turnElsewhereMessageReadID != nil {
+                turnElsewhereReadTurnEnded = true
+            }
         }
     }
     /// Whether `turnState` may have missed server-side turn edges
@@ -3653,6 +3656,13 @@ final class AppState: ObservableObject {
     /// The stored-row read for the message of a turn another device
     /// started in the open chat (issue 3553).
     var turnElsewhereMessageRead: Task<Void, Never>?
+    /// Which read that is, so a send stands down only the one that was
+    /// waiting when it went (issue 4014).
+    var turnElsewhereMessageReadID: UUID?
+    /// The turn that read waits on has ended since it began: a stand-down
+    /// hands it over to the read at the chat's next idle moment instead of
+    /// dropping it (issue 4011).
+    var turnElsewhereReadTurnEnded = false
     /// The same read for each kept chat, by its state: a newer turn's read
     /// takes over, so an older one never draws a later turn's message.
     var keptTurnElsewhereReads: [ObjectIdentifier: UUID] = [:]
@@ -3779,6 +3789,8 @@ final class AppState: ObservableObject {
     let pinnedRepliesByDashboardKey = "conduit.pinnedRepliesByDashboard.v2"
     let hostPinsAdoptedKey = "conduit.hostPinsAdopted.v1"
     let phoneOnlyPinsKey = "conduit.phoneOnlyPins.v1"
+    /// The phone-only marks whose value on the phone is pinned (issue 4192).
+    let phoneOnlyPinnedKey = "conduit.phoneOnlyPinned.v1"
     let hostPinWriteLedgerKey = "conduit.hostPinWriteLedger.v1"
     let voiceJobSessionIDsByProfileKey = "conduit.voiceJobSessionIdsByProfile.v1"
     let activeProfileKey = "conduit.activeProfile"
@@ -3949,11 +3961,19 @@ final class AppState: ObservableObject {
         loadDashboardLists(dashboardID: initialDashboardID)
         allProfilesChatsSettings = AllProfilesChatsSettings(defaults: defaults)
         loadPinnedReplies(adoptingLegacyInto: initialDashboardID)
+        let phoneOnly = Set(defaults.stringArray(forKey: phoneOnlyPinsKey) ?? [])
         sessionPinSync = SessionPinSync(
             adopted: Set(defaults.stringArray(forKey: hostPinsAdoptedKey) ?? []),
-            phoneOnly: Set(defaults.stringArray(forKey: phoneOnlyPinsKey) ?? []),
+            phoneOnly: phoneOnly,
+            phoneOnlyPinned: defaults.stringArray(forKey: phoneOnlyPinnedKey).map { Set($0) }
+                ?? Self.legacyPhoneOnlyPinned(phoneOnly, pins: pinnedSessionIDsByProfile),
             writeLedger: Set(defaults.stringArray(forKey: hostPinWriteLedgerKey) ?? [])
         )
+        // Marks saved before their values took them from the local pins just
+        // now; save them, as a dashboard switch clears those pins.
+        if !phoneOnly.isEmpty, defaults.stringArray(forKey: phoneOnlyPinnedKey) == nil {
+            defaults.set(sessionPinSync.phoneOnlyPinned.sorted(), forKey: phoneOnlyPinnedKey)
+        }
         // The read ledger is the selected dashboard's (`loadDashboardLists`).
         if let data = defaults.data(forKey: voiceJobSessionIDsByProfileKey),
            let stored = try? JSONDecoder().decode([String: [String]].self, from: data) {
