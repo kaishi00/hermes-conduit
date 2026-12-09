@@ -4,7 +4,7 @@
 //
 //  The tab bar's order and which tabs it shows (issue 2084): Settings >
 //  Appearance > Tabs. The first tab shown is the one Conduit opens on, and
-//  Pulse and Artifacts can be tabs of their own. One stored list holds the
+//  Pulse, Artifacts, Inbox and Live Pages can be tabs of their own. One stored list holds the
 //  order and the hidden tabs together, so a sync never lands half of a
 //  change.
 //
@@ -23,11 +23,11 @@ struct V2TabLayout: Equatable {
     static let standardOrder: [V2Tab] = [.bots, .chats, .tasks, .settings]
 
     /// Pages that can be tabs and aren't until the user turns them on.
-    static let optional: [V2Tab] = [.pulse, .artifacts, .inbox]
+    static let optional: [V2Tab] = [.pulse, .artifacts, .inbox, .pages]
 
     /// Every tab there is, in the order an unset list has them: the
     /// optional ones wait before Settings, so one turned on lands there.
-    static let allTabs: [V2Tab] = [.bots, .chats, .tasks, .pulse, .artifacts, .inbox, .settings]
+    static let allTabs: [V2Tab] = [.bots, .chats, .tasks, .pulse, .artifacts, .inbox, .pages, .settings]
 
     /// The most tabs the bar shows: five labelled items are what fits
     /// beside the main button on a phone.

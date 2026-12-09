@@ -51,9 +51,9 @@ struct V2ShortcutPill: View {
     }
 }
 
-/// Pulse and Artifacts, under Bots Home's title. Both are global: Pulse
-/// isn't any one bot's, and Artifacts lists every bot's with the
-/// profile's own.
+/// Pulse, Artifacts, Inbox and Live Pages, under Bots Home's title. All are
+/// global: Pulse isn't any one bot's, and Artifacts and Live Pages list
+/// every bot's with the profile's own.
 struct BotsHomeShortcuts: View {
     /// Bots Home's held updates (`V2ShownUpdates`): hidden or covered,
     /// it doesn't redraw on AppState's publishes (audit 1722).
@@ -61,21 +61,36 @@ struct BotsHomeShortcuts: View {
     private var appState: AppState { updates.appState }
 
     var body: some View {
-        HStack(spacing: 8) {
-            if appState.showsPulseScreen {
-                V2PulseButton(named: true)
+        // Four pills don't fit every phone: they scroll sideways then,
+        // rather than squeeze their names.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                pills
+                Spacer(minLength: 0)
             }
-            NavigationLink(value: V2Route.artifacts) {
-                V2ShortcutPill(systemImage: "square.grid.2x2", title: AppLocalization.string("Artifacts"))
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) { pills }
             }
-            .buttonStyle(PressableButtonStyle())
-            .simultaneousGesture(TapGesture().onEnded { Haptics.selection() })
-            .accessibilityLabel(AppLocalization.string("Artifacts"))
-            .accessibilityIdentifier("bots.artifacts")
-            if appState.showsInboxScreen {
-                V2InboxButton(named: true)
-            }
-            Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder
+    private var pills: some View {
+        if appState.showsPulseScreen {
+            V2PulseButton(named: true)
+        }
+        NavigationLink(value: V2Route.artifacts) {
+            V2ShortcutPill(systemImage: "square.grid.2x2", title: AppLocalization.string("Artifacts"))
+        }
+        .buttonStyle(PressableButtonStyle())
+        .simultaneousGesture(TapGesture().onEnded { Haptics.selection() })
+        .accessibilityLabel(AppLocalization.string("Artifacts"))
+        .accessibilityIdentifier("bots.artifacts")
+        if appState.showsInboxScreen {
+            V2InboxButton(named: true)
+        }
+        if appState.offersPages {
+            V2PagesButton(named: true)
         }
     }
 }

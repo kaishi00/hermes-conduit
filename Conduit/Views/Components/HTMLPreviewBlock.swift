@@ -34,6 +34,9 @@ struct HTMLPreviewBlock<Fallback: View>: View {
     /// HTML the reply wrote itself (ReplyHTML), drawn in place of a file;
     /// `path` is unused then.
     var written: String? = nil
+    /// A Live Page the reply shows (`::page{id=…}`), read through the
+    /// chat's pages routes and given its storage; `path` is unused then.
+    var hosted: HostedPage? = nil
     /// The file card shown when the page can't be drawn.
     @ViewBuilder let fallback: () -> Fallback
 
@@ -63,6 +66,8 @@ struct HTMLPreviewBlock<Fallback: View>: View {
     /// The page measured taller than a message shows; its foot fades so it
     /// reads as continuing full screen.
     @State private var isCut = false
+    /// A Live Page's title, once its page on the host is read.
+    @State private var hostedTitle: String?
 
     struct SheetPage: Identifiable {
         let id = UUID()
@@ -105,10 +110,16 @@ struct HTMLPreviewBlock<Fallback: View>: View {
     /// its height.
     private var heightKey: String {
         if let written { return "page|" + Self.digest(written) }
+        if let hosted {
+            // Scoped to the connected Hermes and the chat's profile, as a file's is.
+            let page = "pages/" + hosted.id + (hosted.version.map { "/v\($0)" } ?? "")
+            return "livepage|" + (gatewayMediaFiles?.imageCacheKey(forMediaPath: page) ?? page)
+        }
         return "preview|" + (gatewayMediaFiles?.imageCacheKey(forMediaPath: path) ?? path)
     }
     private var name: String {
         if written != nil { return AppLocalization.string("Page", table: .chat) }
+        if hosted != nil { return hostedTitle ?? AppLocalization.string("Live Page", table: .chat) }
         return path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path
     }
 
@@ -129,19 +140,35 @@ struct HTMLPreviewBlock<Fallback: View>: View {
             // while it streams) shows the file card rather than waiting, and
             // so does a surface with no way to read the file, from its first
             // frame.
-            if state == .unavailable || (isComplete && !drawsInPlace) || (draws && gatewayMediaDataURL == nil && written == nil) {
+            if state == .unavailable || (isComplete && !drawsInPlace)
+                || (draws && gatewayMediaDataURL == nil && written == nil && hosted == nil) {
                 fallback()
             } else {
                 card
             }
         }
-        .task(id: LoadKey(path: written.map { _ in heightKey } ?? path, draws: draws)) {
+        .task(id: LoadKey(path: written != nil || hosted != nil ? heightKey : path, draws: draws)) {
             await loadDocument()
+        }
+        // A Live Page's title; one the host no longer has gives its place
+        // to the card that says so.
+        .task(id: hosted?.id) {
+            guard let hosted, draws else { return }
+            do {
+                hostedTitle = try await hosted.client.meta(hosted.id).summary.title
+            } catch PagesClient.Failure.gone {
+                fallBack()
+            } catch {}
         }
         // On the block, not the card: a page that falls back to the file
         // card while the sheet is open leaves the sheet up.
         .sheet(item: $sheetPage) { page in
-            HTMLPreviewSheet(name: name, html: page.html)
+            if let hosted {
+                // Full screen with its versions, Share and Reload.
+                PageViewerSheet(page: hosted, title: name, html: page.html, listsAll: gatewayMediaFiles?.currentAppState)
+            } else {
+                HTMLPreviewSheet(name: name, html: page.html)
+            }
         }
         // Scrolled away or the chat left: the page is static when it next
         // shows, never a hidden page that still takes touches.
@@ -239,7 +266,8 @@ struct HTMLPreviewBlock<Fallback: View>: View {
         let load = self.load
         let heightKey = self.heightKey
         HTMLPreviewWebView(
-            html: HTMLPreviewPage.framed(html, theme: HTMLPreviewTheme(light: light), presentation: .inline),
+            html: HTMLPreviewPage.framed(html, theme: HTMLPreviewTheme(light: light), presentation: .inline,
+                                         storage: hosted != nil),
             interactive: isInteractive,
             onHeight: { height in
                 let clamped = HTMLPreviewPage.clampedInlineHeight(height)
@@ -252,7 +280,8 @@ struct HTMLPreviewBlock<Fallback: View>: View {
             onFailed: { fallBack() },
             // A coordinator-driven reload (a theme change, a WebKit
             // termination) starts static, as a file read does.
-            onWillReload: endInteraction
+            onWillReload: endInteraction,
+            storage: hosted?.storage
         )
         // The page lays out in a phone-sized frame, never the card's room:
         // one sized by the screen (100vh, a chat mockup's full-height
@@ -322,6 +351,10 @@ struct HTMLPreviewBlock<Fallback: View>: View {
             if state != .loaded(written) { show(written) }
             return
         }
+        if let hosted {
+            await loadHosted(hosted)
+            return
+        }
         guard let gatewayMediaDataURL else {
             state = .unavailable
             return
@@ -369,6 +402,48 @@ struct HTMLPreviewBlock<Fallback: View>: View {
             return
         }
         // A block showing its file card turns back into the card.
+        state = .loaded(html)
+    }
+
+    /// A Live Page's current HTML (or the version the reply named), kept
+    /// and shared as a file's page is. One the host no longer has shows the
+    /// card that says so.
+    private func loadHosted(_ hosted: HostedPage) async {
+        let documents = HTMLPreviewDocuments.shared
+        let key = heightKey
+        let read: () async -> (html: String?, gone: Bool) = {
+            do {
+                let html = try await hosted.client.html(hosted.id, version: hosted.version)
+                return (html.utf8.count <= HTMLPreviewPage.maximumDocumentBytes ? html : nil, false)
+            } catch PagesClient.Failure.gone {
+                return (nil, true)
+            } catch {
+                return (nil, false)
+            }
+        }
+        if let kept = documents.kept(key) {
+            if state != .loaded(kept.html) { show(kept.html) }
+            guard !documents.isFresh(kept) else { return }
+            let html = await documents.read(key, page: read)
+            guard !Task.isCancelled else { return }
+            guard let html else {
+                if documents.kept(key) == nil { fallBack() }
+                return
+            }
+            if html != kept.html { show(html) }
+            return
+        }
+        let showsFallback = state == .unavailable
+        if !showsFallback { state = .loading }
+        load += 1
+        isCut = false
+        cardHeight.pageReplaced()
+        let html = await documents.read(key, page: read)
+        guard !Task.isCancelled else { return }
+        guard let html else {
+            if !showsFallback { fallBack() }
+            return
+        }
         state = .loaded(html)
     }
 
@@ -566,12 +641,7 @@ final class HTMLPreviewDocuments {
     /// Nil when there's no page: the file's kept page is still there when
     /// Hermes only couldn't be asked.
     func read(_ key: String, fetch: @escaping () async -> GatewayMediaRead) async -> String? {
-        if let running = inFlight[key] { return await running.task.value.html }
-        // A row that asks just after another's read finished takes its page.
-        if let page = pages[key], isFresh(page) { return page.html }
-        if let failed = failedAt[key], now().timeIntervalSince(failed) < Self.freshFor { return nil }
-        let id = UUID()
-        let task = Task { () -> (html: String?, gone: Bool) in
+        await read(key, page: {
             let answer = await fetch()
             if case .gone = answer { return (nil, true) }
             guard case .dataURL(let dataURL) = answer else { return (nil, false) }
@@ -579,7 +649,19 @@ final class HTMLPreviewDocuments {
                 HTMLPreviewPage.decodedDocument(fromDataURL: dataURL)
             }.value
             return (html, html == nil)
-        }
+        })
+    }
+
+    /// As `read(_:fetch:)`, for a page read as text (a Live Page's): `gone`
+    /// when Hermes says there's no such page, nil HTML otherwise when it
+    /// couldn't be asked.
+    func read(_ key: String, page fetch: @escaping () async -> (html: String?, gone: Bool)) async -> String? {
+        if let running = inFlight[key] { return await running.task.value.html }
+        // A row that asks just after another's read finished takes its page.
+        if let page = pages[key], isFresh(page) { return page.html }
+        if let failed = failedAt[key], now().timeIntervalSince(failed) < Self.freshFor { return nil }
+        let id = UUID()
+        let task = Task { await fetch() }
         inFlight[key] = (id, task)
         let answer = await task.value
         if inFlight[key]?.id == id {
@@ -608,9 +690,13 @@ final class HTMLPreviewDocuments {
             failedAt.removeAll()
             return
         }
-        let tied = "preview|path|"
-        let its = tied + dashboardID.uuidString + "|"
-        let goes: (String) -> Bool = { $0.hasPrefix(its) || !$0.hasPrefix(tied) }
+        // A file's page and a Live Page are each tied to their dashboard;
+        // anything else goes with any of them.
+        let tied = ["preview|path|", "livepage|path|"]
+        let its = tied.map { $0 + dashboardID.uuidString + "|" }
+        let goes: (String) -> Bool = { key in
+            its.contains { key.hasPrefix($0) } || !tied.contains { key.hasPrefix($0) }
+        }
         pages = pages.filter { !goes($0.key) }
         order.removeAll(where: goes)
         inFlight = inFlight.filter { !goes($0.key) }
@@ -698,8 +784,11 @@ enum HTMLPreviewPage {
         return text
     }
 
-    static func framed(_ document: String, theme: HTMLPreviewTheme, presentation: Presentation) -> String {
-        let prelude = themePrelude(theme, presentation: presentation)
+    /// `storage`: a Live Page opened by its id, handed `window.hermes`
+    /// with its storage before its own scripts run (PageStorageBridge).
+    static func framed(_ document: String, theme: HTMLPreviewTheme, presentation: Presentation,
+                       storage: Bool = false) -> String {
+        let prelude = themePrelude(theme, presentation: presentation) + (storage ? PageStorageBridge.script : "")
         let withPrelude: String
         if let headEnd = openingTagEnd("head", in: document) ?? openingTagEnd("html", in: document) {
             withPrelude = String(document[..<headEnd]) + prelude + String(document[headEnd...])
@@ -708,7 +797,7 @@ enum HTMLPreviewPage {
         } else {
             withPrelude = prelude + document
         }
-        let scripts = bridgeScript(reportsHeight: presentation == .inline)
+        let scripts = bridgeScript(reportsHeight: presentation == .inline, definesHermes: !storage)
         let page: String
         if let bodyClose = withPrelude.range(of: "</body", options: [.caseInsensitive, .backwards]) {
             page = String(withPrelude[..<bodyClose.lowerBound]) + scripts + String(withPrelude[bodyClose.lowerBound...])
@@ -744,8 +833,10 @@ enum HTMLPreviewPage {
     /// `window.hermes.send` exists so a Desktop widget's buttons don't throw;
     /// Conduit doesn't send widget prompts, so it answers that the prompt
     /// wasn't delivered, as Desktop does when no composer takes it.
-    private static func bridgeScript(reportsHeight: Bool) -> String {
-        let hermes = "window.hermes={maxLength:500,send:function(){return Promise.resolve({ok:false,error:'undelivered'})}};"
+    /// A page with storage was handed its `window.hermes` already, which
+    /// this leaves as it is.
+    private static func bridgeScript(reportsHeight: Bool, definesHermes: Bool = true) -> String {
+        let hermes = definesHermes ? "window.hermes={maxLength:500,send:function(){return Promise.resolve({ok:false,error:'undelivered'})}};" : ""
         guard reportsHeight else { return "<script>(function(){\(hermes)})()</script>" }
         return """
         <script>(function(){\(hermes)var last=0;function measure(){var b=document.body;if(!b)return 0;var bottom=0;for(var i=0;i<b.children.length;i++){var r=b.children[i].getBoundingClientRect();if(r.width===0&&r.height===0)continue;var s=getComputedStyle(b.children[i]);bottom=Math.max(bottom,r.bottom+window.scrollY+(parseFloat(s.marginBottom)||0));}return Math.ceil(bottom||b.scrollHeight);}function post(){var h=measure();if(h>0&&Math.abs(h-last)>1){last=h;try{window.webkit.messageHandlers.\(messageHandlerName).postMessage({height:h})}catch(e){}}}if(typeof ResizeObserver==='function'){var o=new ResizeObserver(post);o.observe(document.documentElement);if(document.body)o.observe(document.body);}addEventListener('load',post);setTimeout(post,250);setTimeout(post,1500);post();})()</script>
@@ -790,13 +881,17 @@ struct HTMLPreviewWebView: UIViewRepresentable {
     /// Called before an actual document reload, so a page made interactive
     /// in place can return to static; full-screen pages pass nil.
     var onWillReload: (() -> Void)? = nil
+    /// A Live Page's storage (`window.hermes.storage`); nil for any other
+    /// page, which has none.
+    var storage: PageStorage? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = Self.configuration(
             reportsHeight: onHeight != nil,
-            handler: MarkupMessageProxy(context.coordinator)
+            handler: MarkupMessageProxy(context.coordinator),
+            storage: storage
         )
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.isOpaque = false
@@ -814,8 +909,9 @@ struct HTMLPreviewWebView: UIViewRepresentable {
 
     /// What keeps an agent's script harmless: nothing stored outlives the
     /// page, no window opens on its own, and the only message the app takes
-    /// is the height. Tests hold this in place.
-    static func configuration(reportsHeight: Bool, handler: WKScriptMessageHandler) -> WKWebViewConfiguration {
+    /// is the height, and a Live Page's storage calls. Tests hold this in place.
+    static func configuration(reportsHeight: Bool, handler: WKScriptMessageHandler,
+                              storage: PageStorage? = nil) -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.allowsInlineMediaPlayback = true
@@ -823,6 +919,11 @@ struct HTMLPreviewWebView: UIViewRepresentable {
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         for name in HTMLPreviewPage.messageHandlerNames(reportsHeight: reportsHeight) {
             configuration.userContentController.add(handler, name: name)
+        }
+        if let storage {
+            configuration.userContentController.addScriptMessageHandler(
+                PageStorageHandler(storage), contentWorld: .page, name: PageStorageBridge.messageHandlerName
+            )
         }
         return configuration
     }
@@ -852,6 +953,9 @@ struct HTMLPreviewWebView: UIViewRepresentable {
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
         // A no-op for the full-screen page, which never added it.
         view.configuration.userContentController.removeScriptMessageHandler(forName: HTMLPreviewPage.messageHandlerName)
+        view.configuration.userContentController.removeScriptMessageHandler(
+            forName: PageStorageBridge.messageHandlerName, contentWorld: .page
+        )
         view.navigationDelegate = nil
         view.uiDelegate = nil
         view.stopLoading()

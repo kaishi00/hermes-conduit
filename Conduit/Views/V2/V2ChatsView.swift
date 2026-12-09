@@ -554,7 +554,7 @@ struct V2ChatsView: View {
             ProjectChatsInChats.key, HiddenChatProjects.key, HiddenChatSources.key,
             V2SessionsBarPreferences.Profiles.key, V2SessionsBarPreferences.showsProjectsKey,
             V2SessionsBarPreferences.showsPulseKey, V2SessionsBarPreferences.showsArtifactsKey,
-            V2SessionsBarPreferences.showsInboxKey,
+            V2SessionsBarPreferences.showsInboxKey, V2SessionsBarPreferences.showsPagesKey,
         ]))
     }
 
@@ -579,7 +579,8 @@ struct V2ChatsView: View {
         V2SessionsBarControls.resolve(
             defaults: updates.defaults,
             pulseAvailable: appState.showsPulseScreen,
-            inboxAvailable: appState.showsInboxScreen
+            inboxAvailable: appState.showsInboxScreen,
+            pagesAvailable: appState.offersPages
         )
     }
 
@@ -931,6 +932,10 @@ struct V2ChatsView: View {
 
             if sessionsBar.showsInbox {
                 V2InboxButton()
+            }
+
+            if sessionsBar.showsPages {
+                V2PagesButton()
             }
 
             if !stacked {
