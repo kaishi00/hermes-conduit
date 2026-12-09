@@ -7373,7 +7373,7 @@ raw error folded under Details with Copy.
 - A chat left mid-turn and a chat open in place from another combined dashboard draw Hermes' text, not the card.
 - The Desktop app line is unchecked.
 
-**Checked:** 2026-12-09, #PRNUM (new: the error card for a failed turn).
+**Checked:** 2026-12-09, 8bd3abfcc (new: the error card for a failed turn).
 
 ## Model lists that fail to load
 
