@@ -150,6 +150,9 @@ private struct DecodedFrame: @unchecked Sendable {
     let response: JsonRpcResponse?
     /// The parsed stream event, for an `event` notification.
     let event: StreamEvent?
+    /// A `message.complete` that ended its turn on an error: the error
+    /// card's facts (TurnFailure), delivered beside the event.
+    let turnFailure: TurnFailure?
     let byteCount: Int
 
     init(_ data: Data) {
@@ -157,8 +160,10 @@ private struct DecodedFrame: @unchecked Sendable {
         self.response = response
         if response?.method == "event", let params = response?.params {
             event = StreamEventParser.parse(params: params)
+            turnFailure = StreamEventParser.turnFailure(params: params)
         } else {
             event = nil
+            turnFailure = nil
         }
         byteCount = data.count
     }
@@ -2243,11 +2248,13 @@ final class HermesClient: ObservableObject {
             if let event = frame.event {
                 deliveringEventGeneration = Self.exactIntValue(eventObject?["execution_generation"])
                 deliveringEventAdmissionID = speaksSessionAuthority ? eventObject?["admission_id"]?.stringValue : nil
+                deliveringTurnFailure = frame.turnFailure
                 for shown in silenceMarkerFilter.filter(event) {
                     onEvent?(shown)
                 }
                 deliveringEventGeneration = nil
                 deliveringEventAdmissionID = nil
+                deliveringTurnFailure = nil
             }
         } else {
             logger.debug("Received non-event WebSocket notification without an RPC id")
@@ -2499,9 +2506,11 @@ final class HermesClient: ObservableObject {
 
     private func handleStreamEvent(params: AnyCodable) {
         if let event = StreamEventParser.parse(params: params) {
+            deliveringTurnFailure = StreamEventParser.turnFailure(params: params)
             for shown in silenceMarkerFilter.filter(event) {
                 onEvent?(shown)
             }
+            deliveringTurnFailure = nil
         }
     }
 
@@ -2827,6 +2836,10 @@ final class HermesClient: ObservableObject {
     /// `execution_generation` it names: nil when it names none, as
     /// `hermes dashboard`'s events don't. Read while `onEvent` runs.
     private(set) var deliveringEventGeneration: Int?
+    /// The error card's facts for the `message.complete` being delivered,
+    /// when its turn ended on an error (`status: "error"`); nil otherwise.
+    /// Read in `onEvent`, as `deliveringEventGeneration` is.
+    private(set) var deliveringTurnFailure: TurnFailure?
 
     /// The queued message the stream event `onEvent` is delivering ran from
     /// (the authority's `admission_id`, on a turn's `message.start`): nil

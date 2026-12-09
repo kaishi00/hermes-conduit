@@ -390,6 +390,17 @@ extension AppState {
             ))
         }
 
+        // A turn that ended on an error: its reply row draws the error card
+        // (Turn errors), whichever way the row was settled above.
+        if let failure = pendingTurnFailures.removeValue(forKey: sessionId),
+           !displayContent.isEmpty,
+           let rowIndex = trimmedMessageID.flatMap({ id in messages.lastIndex { $0.id == id } })
+               ?? shownRowID.flatMap({ id in messages.lastIndex { $0.id == id } })
+               ?? messages.lastIndex(where: { $0.role == .assistant }),
+           messages[rowIndex].role == .assistant {
+            messages[rowIndex].turnFailure = failure
+        }
+
         // A reply read aloud as it streamed: the button under its row shows
         // Stop. Only on screen: a left chat's reply isn't read aloud.
         if actingOnChatOnScreen,

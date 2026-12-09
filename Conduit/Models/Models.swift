@@ -900,6 +900,10 @@ struct ChatMessage: Identifiable, Equatable {
     /// arrived while the row was in the transcript). Until then the row
     /// waits inside the running turn and doesn't start one (issue 3769).
     var queuedTurnStarted = false
+    /// The reply of a turn that ended on an error: the row draws the error
+    /// card (Turn errors). Live-only, like inputPrompt: a reload shows the
+    /// words Hermes kept.
+    var turnFailure: TurnFailure? = nil
 
     // Non-codable because it contains closures in some uses; serialization
     // is handled by the gateway, not by us. We construct these from RPC results.
@@ -968,6 +972,7 @@ struct ChatMessage: Identifiable, Equatable {
         copy.delegationReport = delegationReport
         copy.isQueuedPrompt = isQueuedPrompt
         copy.queuedTurnStarted = queuedTurnStarted
+        copy.turnFailure = turnFailure
         return copy
     }
 

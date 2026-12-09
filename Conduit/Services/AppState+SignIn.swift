@@ -52,8 +52,18 @@ extension AppState {
             // and the queued message it ran from.
             let turnGeneration = client?.deliveringEventGeneration
             let admissionID = client?.deliveringEventAdmissionID
+            let turnFailure = client?.deliveringTurnFailure
             Task { @MainActor [weak self] in
                 guard let self, self.activeClientEpoch == epoch else { return }
+                // Before the completion it rides on, so the row it settles
+                // draws the error card.
+                if let turnFailure, case .messageComplete(let sessionID, _, _, _, _) = event {
+                    self.pendingTurnFailures[sessionID] = turnFailure
+                } else if case .messageStart(let sessionID) = event {
+                    // A completion that settled no row left its failure:
+                    // never the next turn's.
+                    self.pendingTurnFailures[sessionID] = nil
+                }
                 self.handleStreamEvent(event, turnGeneration: turnGeneration)
                 if case .messageStart(let sessionID) = event,
                    let admissionID = self.admissionStarting(named: admissionID, by: client, in: sessionID) {
