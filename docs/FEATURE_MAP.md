@@ -4557,7 +4557,8 @@ separate from Bot Chat, with backend-authoritative read state (`last_read_at`
 watermark) shared across Hermes Desktop, Web, and Conduit. Tapping a result
 opens the run session and marks it read; replying to a finished item converts
 it into an interactive chat on the server (`continue_if_inbox`), while a
-still-running item stays view-only until it finishes.
+still-running item stays view-only until it finishes. A job's Deliver to
+offers the Inbox, which saves `deliver: inbox`.
 
 **Siblings:** the optional `Inbox` tab in the bottom bar and Duo status strip
 (Settings > Appearance > Tabs, `V2Tab.inbox`, with an unread dot; hidden on
@@ -4568,27 +4569,31 @@ Settings > Appearance > Sessions bar `app.sessions_bar_inbox`) · optimistic
 mark-read and mark-unread (`inbox.read`, swipe action and context menu) ·
 live refresh on `sessions.changed` (1.5 s coalesce) and backstop poll ·
 read-only guard on still-running Inbox runs (`Conduit/Services/AppState+SendMessage.swift`) ·
+the `Inbox` choice in Deliver to, in the scheduled-job editor and the blueprint
+form (`CronDeliveryTarget.withInbox`, left out for a script-only job) ·
 Watch, CarPlay and notifier (not needed: served directly by Hermes core RPCs)
 
-**Desktop app:** has it (`desktop/src/renderer/src/components/Inbox.tsx`, `desktop/src/renderer/src/state/inbox.ts`, `desktop/src/renderer/src/state/useInbox.ts`; desktop#1443): the `Inbox` rail section with an unread badge, hidden on `-32601`, ⌘1–⌘7 in rail order, `sessions.changed` refresh with a 60 s backstop, click-to-open + mark read, and a per-row read/unread toggle.
+**Desktop app:** has it (`desktop/src/renderer/src/components/Inbox.tsx`, `desktop/src/renderer/src/state/inbox.ts`, `desktop/src/renderer/src/state/useInbox.ts`; desktop#1443): the `Inbox` rail section with an unread badge, hidden on `-32601`, ⌘1–⌘7 in rail order, `sessions.changed` refresh with a 60 s backstop, click-to-open + mark read, and a per-row read/unread toggle; the `Inbox` choice in a job's Deliver to on a host running Hermes 1.0.0 or later (`desktop/src/renderer/src/state/cron.ts` withInboxTarget, `desktop/src/renderer/src/state/useCron.ts`; desktop#1503).
 
 **Code**
 - Models & pure state: `Conduit/Services/HermesInbox.swift` (HermesInboxItem, HermesInboxListResponse, HermesInboxState)
 - RPCs & orchestration: `Conduit/Services/HermesClient.swift` (inboxList, inboxMarkRead), `Conduit/Services/AppState+HermesInbox.swift` (refreshHermesInbox, scheduleHermesInboxRefresh, markHermesInboxItemRead, openHermesInboxItem), `Conduit/Services/DashboardRuntime.swift` (hermesInbox), `Conduit/Services/AppState.swift` (showsInboxScreen, inboxItems, inboxUnreadCount, isActiveSessionRunningInboxRun), `Conduit/Services/AppState+Dashboards.swift`, `Conduit/Services/AppState+OneChatTwoDevices.swift`, `Conduit/Services/AppState+SendMessage.swift`
 - Views & navigation: `Conduit/Views/V2/V2InboxPage.swift` (V2InboxButton, HermesInboxReader, V2InboxPageGate, V2InboxPage), `Conduit/Views/V2/V2Shell.swift` (V2Tab.inbox, V2Route.inbox, inboxPath, dotted badge, leaveInboxTabIfEmpty, V2ReopenedConversation), `Conduit/Views/V2/V2TabLayout.swift`, `Conduit/Views/V2/V2BotsHome.swift` (BotsHomeShortcuts), `Conduit/Views/V2/V2ChatsView.swift`, `Conduit/Views/V2/V2SessionsBarPreferences.swift`, `Conduit/Services/AppState+SyncedPreferences.swift`, `Conduit/Views/AuxiliaryViews.swift`, `Conduit/Views/RootView.swift`
-- Tests: `ConduitTests/HermesInboxTests.swift`, `ConduitTests/V2SessionsBarControlsTests.swift`, `ConduitTests/V2SplitLayoutTests.swift`
+- Deliver to: `Conduit/Models/CronJobDraft.swift` (CronDeliveryTarget inboxID, withInbox, choices, deliver), `Conduit/Services/AppState+ScheduledJobs.swift` (loadCronDeliveryTargets), `Conduit/Views/V2/CronJobEditorSheet.swift` (deliverySection, title)
+- Tests: `ConduitTests/CronJobDraftTests.swift`, `ConduitTests/HermesInboxTests.swift`, `ConduitTests/V2SessionsBarControlsTests.swift`, `ConduitTests/V2SplitLayoutTests.swift`
 
 **Rulings**
 - Availability is gated by `inbox.list` answering without JSON-RPC `-32601` (`HermesClient.isMissingRPCMethod`), so older Hermes servers hide the Inbox tab, Bots Home pill, Sessions bar icon, and Desktop rail section cleanly; after that answer the backstop poll, the `sessions.changed` refresh, and the foreground refresh stop, though a dashboard switch or sign-in asks again. A launch that hasn't asked yet counts as unknown, not unsupported, so an Inbox tab survives a cold start until the server answers. Answering `-32601` at launch restores a saved Inbox chat or room on Chats; one restored before discovery keeps standing over the Inbox page until Back, as a Pulse chat does, and a waiting room moves to Chats when the answer lands.
 - A list read that started before a read-state write settled is dropped and read again, so a stale snapshot can't repaint an old unread flag over the write. A failed refresh keeps the cached rows and says so until one succeeds, and a failed toggle rolls back and says why.
 - Read/unread toggles are optimistic and held in `pendingWrites` until their `inbox.read` settles (confirmed, rolled back, or matched by `inbox.list`), even when a list window no longer names the item; a failed toggle restores the state Hermes last had, and stale list polls never overwrite an in-flight toggle.
 - Sending to a still-running Inbox run is refused locally with a clear notice until the run finishes and Hermes can convert it via `continue_if_inbox`.
+- Hermes' `GET /api/cron/delivery-targets` lists `local`, the connected platforms and the Bot Chats, not `inbox`, so both apps add the choice themselves, after Save only: the phone on a Hermes that answers `inbox.list`, the desktop on a host whose `/api/health` version is 1.0.0 or later (it edits jobs on combined dashboards it holds no Inbox state for). A Hermes that lists `inbox` itself keeps its own row, once.
+- A script-only job isn't offered the Inbox, and switching a job to Script only moves an Inbox delivery to Save only: such a run writes no session to file (Hermes' `cron.inbox.script_job_error`), and the dashboard route the editors save through doesn't refuse the pair. A job Hermes already holds that way still shows its target.
 
 **Open gaps**
-- Choosing `inbox` as a delivery target in Conduit's scheduled-job editor (deferred per issue #4143; upstream `GET /api/cron/delivery-targets` does not list `inbox` yet).
 - Aggregating Inbox items across combined dashboards (currently scoped to the active dashboard and profile).
 
-**Checked:** 2026-12-08, #4202 (issue 4190: both Inbox failure logs write their error text through LogRedaction, so a transport error's address stays out of the system log; LogRedactionTests fails on an unredacted error logged public; no behavior change, Desktop not needed); 2026-12-08, #4187 (a failed Inbox read logs its session id hashed, not public, so the pinned LogRedactionTests stay green); 2026-12-07, #4165 (issue #4143: added the iOS Inbox page, optional tab, Bots Home pill, and Sessions top-bar icon; Desktop parity merged in desktop#1443).
+**Checked:** 2026-12-09, #4250 (Eric on build 299: Deliver to had no Inbox choice; the job editor and the blueprint form offer it on a Hermes with the Inbox, not for a script-only job, with the existing Inbox string; desktop#1503 does the same; the Inbox page, tab and read state unchanged); 2026-12-08, #4202 (issue 4190: both Inbox failure logs write their error text through LogRedaction, so a transport error's address stays out of the system log; LogRedactionTests fails on an unredacted error logged public; no behavior change, Desktop not needed); 2026-12-08, #4187 (a failed Inbox read logs its session id hashed, not public, so the pinned LogRedactionTests stay green); 2026-12-07, #4165 (issue #4143: added the iOS Inbox page, optional tab, Bots Home pill, and Sessions top-bar icon; Desktop parity merged in desktop#1443).
 
 ## A scheduled job's model
 
