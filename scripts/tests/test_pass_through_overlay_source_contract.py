@@ -92,6 +92,11 @@ class PassThroughOverlaySourceContractTests(unittest.TestCase):
         if start == -1:
             self.fail("V2ConversationScreen no longer places BotChatCoverHost: update this check")
         following = without_comments(screen[call_end(screen, start):]).lstrip()
+        # Full-bleed affects layout only; the hit-test gate must still be the
+        # next modifier on this host, not a different sibling or descendant.
+        layout = ".modifier(BotChatCoverFullBleed())"
+        if following.startswith(layout):
+            following = following[len(layout):].lstrip()
         self.assertTrue(
             following.startswith(".modifier(BotChatCoverTakesTouches(shown: coverFade.shown))"),
             "the cover's host is gated by BotChatCoverTakesTouches right where it's placed",
