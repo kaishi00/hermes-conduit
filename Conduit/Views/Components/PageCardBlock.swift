@@ -33,6 +33,12 @@ final class PageStorageCache {
         kept[key] = storage
         return storage
     }
+
+    /// Reload: the next page drawn gets a new storage, which reads the
+    /// host's data again (another device may have changed it).
+    func reset() {
+        kept.removeAll()
+    }
 }
 
 struct PageCardBlock: View {

@@ -139,14 +139,10 @@ enum TranscriptDirectives {
                 switch segment {
                 case .text(let value): return value
                 case .preview(let file): return preview(file)
-<<<<<<< HEAD
-                case .desktopCard(let directive): return card(directive)
-                case .page: return page
-=======
                 case .desktopCard(let directive):
                     if let added = PulseAddedDirective(directive) { return pulse(added) }
                     return card(directive)
->>>>>>> origin/main
+                case .page: return page
                 }
             }
             return kept.isEmpty ? nil : kept.joined(separator: " ")

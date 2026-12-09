@@ -424,9 +424,15 @@ struct PageViewerSheet: View {
             let read = try await client.meta(id)
             meta = read
             title = read.summary.title
-            let page = try await client.html(id, version: version)
+            let wanted = version
+            let page = try await client.html(id, version: wanted)
+            // Another version was picked meanwhile: its own load draws it.
+            guard wanted == version else { return }
             html = page
-            if reloading { reloads += 1 }
+            if reloading {
+                storages.reset()
+                reloads += 1
+            }
         } catch PagesClient.Failure.gone {
             html = nil
             failure = AppLocalization.string("Page no longer on the host", table: .chat)
