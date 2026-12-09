@@ -504,8 +504,10 @@ final class SessionPresentationCache {
             // No row before it is found by id (every one still under a local
             // id): the prompts that say these words are taken in order, so the
             // cache's second "continue" is the gateway's second.
+            // One kept while it was still queued counts too: the gateway
+            // shows it as a turn's start once it ran.
             let earlier = cached[..<prompt].filter {
-                $0.role == .user && $0.startsATurn != false && $0.signature == cachedPrompt.signature
+                $0.role == .user && $0.signature == cachedPrompt.signature
                     && !$0.id.hasPrefix(ChatMessage.localCorrectionIDPrefix)
             }.count
             return sameWords.dropFirst(earlier).first

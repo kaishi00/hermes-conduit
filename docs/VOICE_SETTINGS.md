@@ -261,7 +261,8 @@ large, a read-back or a hang-up Conduit handled itself) ends the reference.
 Reconnecting, turning off memory (at once, even when it is turned back on
 before the next words), or a change of the call's own profile, speaker or
 dashboard clears it too; switching the profile on screen while the call goes
-on does not, since the call keeps the profile it started with. A forgotten
+on does not, since the call keeps the profile it started with, and neither
+does turning memory off for the bot then on screen, which isn't the call's. A forgotten
 source stays out of the follow-up.
 
 Both ChatGPT-plan event sets (GA and frameless) use their existing quiet-context
