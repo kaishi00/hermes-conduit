@@ -1948,7 +1948,9 @@ struct V2ChatsView: View {
         .onChange(of: contentSearchKey, initial: true) { _, _ in updateContentSearch() }
         .task(id: pageSearchReading) {
             let reading = pageSearchReading
-            guard reading.searching, !reading.sources.isEmpty else { return }
+            guard reading.searching else { return }
+            // No store keeps pages any more: the ones found before go.
+            guard !reading.sources.isEmpty else { return pageSearch.reset() }
             await pageSearch.reload(reading.sources, client: appState.pagesClient(for:))
         }
         .onChange(of: appState.activeDashboardID) { _, _ in pageSearch.reset() }
