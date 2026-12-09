@@ -193,6 +193,9 @@ final class WatchDirectCallModel: ObservableObject {
     /// the iPhone's answer comes through the relay too (HermesRingHandoff).
     private var answer: HermesRingAnswer?
     private var handoff: Task<Void, Never>?
+    /// The Watch's own device call to the relay, in flight beside the
+    /// iPhone's answer (fetchDeviceCall).
+    private var deviceCall: Task<Void, Never>?
     /// The link's requests ran out of time while the relay's fetch went on.
     private var linkGaveUp = false
     /// Grok's bridge streams opened on the call's grant, which takes 32.
@@ -720,6 +723,7 @@ final class WatchDirectCallModel: ObservableObject {
         sessionRequests += 1
         let id = callID
         if sessionRequests == 1, let answer { fetchHandoff(answer) }
+        if sessionRequests == 1, engine == .localLive { fetchDeviceCall() }
         link.send(Self.startRequest(engine: engine, callID: id, ring: ring, profile: profile), reply: { [weak self] answer in
             guard let self, self.callID == id, self.phase == .preparing else { return }
             self.sessionAnswered(answer)
@@ -769,6 +773,35 @@ final class WatchDirectCallModel: ObservableObject {
             finish(WatchCallEnd.onPhone)
         default:
             finish(String(localized: "Conduit on the iPhone sent something this Watch app can't read. Update both."))
+        }
+    }
+
+    /// The Watch's own way in for Local Live: as a registered device it
+    /// dials the push relay and Hermes answers with the call's grant, so a
+    /// call opens without this Watch waiting for the iPhone to wake
+    /// (watch_local_live_devices.py). Runs beside the link and the relay
+    /// handoff — whoever answers first begins the call — and a failure
+    /// asks for nothing: the iPhone's answer still arrives when it wakes.
+    private func fetchDeviceCall() {
+        guard let device = link.phoneContext?.localLiveDevice, device.usable() else { return }
+        let id = callID
+        var payload: [String: Any] = ["surface": "watch", "engine": WatchAudioBridgeWire.localLive]
+        if let profile, !profile.isEmpty { payload["profile"] = profile }
+        deviceCall = Task { [weak self] in
+            do {
+                let answer = try await WatchLocalLiveCallClient.call(device: device, call: payload)
+                guard let self, self.callID == id, self.phase == .preparing else { return }
+                switch answer.outcome {
+                case .call(let call):
+                    WatchCallLog.shared.note("deviceCall", ["session": true, "afterTapMs": Int((self.now - self.callStartedAt) * 1000)])
+                    self.begin(call)
+                case .refused(let reason):
+                    WatchCallLog.shared.note("deviceCall", ["session": false, "why": reason, "afterTapMs": Int((self.now - self.callStartedAt) * 1000)])
+                }
+            } catch {
+                guard let self, self.callID == id, self.phase == .preparing else { return }
+                WatchCallLog.shared.note("deviceCall", ["session": false, "why": error.localizedDescription, "afterTapMs": Int((self.now - self.callStartedAt) * 1000)])
+            }
         }
     }
 
@@ -930,6 +963,9 @@ final class WatchDirectCallModel: ObservableObject {
     /// server and runs the server's turns in a Hermes chat. Only the
     /// readiness check's ask reaches the Watch, answered with the greeting.
     private func begin(_ call: WatchVoiceWire.LocalLiveCall) {
+        // The device's answer and the iPhone's can arrive together: the
+        // first begins the call and the second asks for nothing.
+        guard phase == .preparing else { return }
         sessionAt = now
         guard let audioBridge = call.grant.audio,
               let url = URL(string: audioBridge.url), url.scheme == "wss",
@@ -3097,10 +3133,44 @@ final class WatchDirectCallModel: ObservableObject {
         return false
     }
 
+    /// How many samples to cut from the front of the pre-roll: the frames
+    /// up to the first voiced one, on the same level detector the call
+    /// runs (WatchVoiceActivity), noise floor and all. Keeps a 20 ms tail
+    /// of the leading silence so the first consonant isn't clipped. Returns
+    /// 0 when the buffer never gets loud enough to be a question.
+    static func leadingSilenceSamples(_ samples: [Int16], sampleRate: Double) -> Int {
+        let frameLength = max(1, Int(sampleRate * 0.02))
+        let frameCount = samples.count / frameLength
+        guard frameCount > 1 else { return 0 }
+        var noiseFloor: Float = 0.003
+        for frame in 0..<frameCount {
+            var sum: Float = 0
+            let start = frame * frameLength
+            for sample in samples[start..<(start + frameLength)] {
+                let value = Float(sample) / 32_768
+                sum += value * value
+            }
+            let rms = (sum / Float(frameLength)).squareRoot()
+            if rms > max(WatchVoiceActivity.minimumSpeechLevel, noiseFloor * WatchVoiceActivity.speechOverFloor) {
+                return max(0, frame * frameLength - frameLength)
+            }
+            noiseFloor = rms < noiseFloor ? noiseFloor * 0.5 + rms * 0.5 : min(0.05, noiseFloor * 1.002)
+        }
+        return 0
+    }
+
     private func flushUplink() {
         guard let session, session.isReady, !pendingSamples.isEmpty else { return }
-        let samples = pendingSamples
+        var samples = pendingSamples
         pendingSamples = []
+        // Speech caught before the call connected carries its setup time:
+        // the silence leading it is cut, so the model hears the question
+        // and not the wait.
+        if firstReadyAt == nil {
+            let silent = Self.leadingSilenceSamples(samples, sampleRate: WatchAudio.captureRate)
+            if silent > 0 { samples.removeFirst(silent) }
+        }
+        guard !samples.isEmpty else { return }
         guard sendsInFlight < Self.maxSendsInFlight else {
             chunksDropped += 1
             return
@@ -3458,6 +3528,8 @@ final class WatchDirectCallModel: ObservableObject {
         answer = nil
         handoff?.cancel()
         handoff = nil
+        deviceCall?.cancel()
+        deviceCall = nil
         linkGaveUp = false
         callID = UInt32.random(in: 1...UInt32.max)
         callUUID = UUID()
@@ -3658,6 +3730,8 @@ final class WatchDirectCallModel: ObservableObject {
         timers = []
         handoff?.cancel()
         handoff = nil
+        deviceCall?.cancel()
+        deviceCall = nil
         session?.stop()
         session = nil
         tokens = nil

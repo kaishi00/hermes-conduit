@@ -97,6 +97,12 @@ struct WatchPhoneContext: Codable, Equatable {
     /// an older iPhone app, and with a single bot: Home then shows its one
     /// button.
     var agents: [WatchAgent]? = nil
+    /// The device this Watch is registered as for Local Live calls
+    /// (watch_local_live_devices.py on the host): with one, the Watch dials
+    /// the push relay and starts its Local Live call on its own, without
+    /// waiting for this iPhone to wake. Nil when the iPhone hasn't
+    /// registered one yet, or the user turned the feature off.
+    var localLiveDevice: WatchLocalLiveDevice? = nil
 
     /// A bot the Watch can call: its profile, its name, and its picture as
     /// a small JPEG (WatchAgent.pictureSide px square), nil without one.

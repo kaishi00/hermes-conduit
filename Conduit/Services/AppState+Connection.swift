@@ -605,6 +605,10 @@ extension AppState {
             reconnectAttempts = 0
             connectedAt = Date()
             KeychainHelper.saveConnection(conn, dashboardID: adoptedDashboardID)
+            // The Watch's Local Live device, before the first wrist lift:
+            // registered on this connect, so a call starts on its own even
+            // if the user goes straight to the Watch.
+            WatchLocalLiveDeviceManager.shared.refreshSoon(appState: self)
             botRosterVerifiedForCurrentConnection = false
 
             // Bot Mode evidence must exist before the sync below decides which

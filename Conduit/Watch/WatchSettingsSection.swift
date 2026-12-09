@@ -15,6 +15,8 @@ struct WatchSettingsSection: View {
     @ObservedObject private var link = WatchVoiceLink.shared
     @ObservedObject private var log = WatchPhoneCallLog.shared
     @StateObject private var gptLive = WatchGPTLiveSetup()
+    @ObservedObject private var devices = WatchLocalLiveDeviceManager.shared
+    @AppStorage(WatchLocalLiveDeviceManager.settingKey) private var deviceStartEnabled = true
     @AppStorage(WatchJobSettings.jobsPerCallKey) private var jobsPerCall = WatchJobSettings.defaultJobsPerCall
     @AppStorage(WatchJobSettings.voiceApprovalsKey) private var voiceApprovals = false
     @State private var confirmingClear = false
@@ -61,6 +63,8 @@ struct WatchSettingsSection: View {
 
             gptLiveRow
 
+            deviceRow
+
             VStack(alignment: .leading, spacing: 6) {
                 Text("Call log")
                     .scaledFont(.subheadline.weight(.semibold))
@@ -86,7 +90,40 @@ struct WatchSettingsSection: View {
         }
     }
 
-    @ViewBuilder
+    /// Local Live calls the Watch starts on its own, without waiting for
+    /// this iPhone to wake.
+    private var deviceRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(isOn: Binding(
+                get: { deviceStartEnabled },
+                set: { on in
+                    deviceStartEnabled = on
+                    let appState = AppStateRuntimeRegistry.shared.appState
+                    Task { on ? await devices.enable(appState: appState) : await devices.disable(appState: appState) }
+                }
+            )) {
+                Text("Start Local Live from the Watch").scaledFont(.subheadline.weight(.semibold))
+            }
+            .accessibilityIdentifier("watch.localLiveDeviceStart")
+            Text("Your Hermes host answers Local Live calls from the Watch directly, so a call opens in seconds even with the iPhone asleep or in your bag. The Watch keeps calling your iPhone for the other voices.")
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
+            if deviceStartEnabled {
+                HStack(spacing: 6) {
+                    Image(systemName: devices.stored?.usable() == true ? "checkmark.circle.fill" : "circle.dashed")
+                        .foregroundStyle(devices.stored?.usable() == true ? Color.conduitAura : Color.secondary)
+                    Text(devices.stored?.usable() == true
+                        ? AppLocalization.string("Your Watch is registered — calls start on their own.", table: .watchCarPlay)
+                        : (devices.registrationInFlight
+                            ? AppLocalization.string("Registering your Watch…", table: .watchCarPlay)
+                            : (devices.lastFailure ?? AppLocalization.string("Waiting for Hermes to register your Watch.", table: .watchCarPlay))))
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
     private var gptLiveRow: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("GPT-Live on the Watch")

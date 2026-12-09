@@ -290,8 +290,10 @@ extension AppState {
             pluginAsk: PluginUpdateAsk.managedAsk,
             ringtone: HermesRingtoneStore().forAll.rawValue,
             botRingtones: HermesRingtoneStore().bots,
-            agents: watchAgents()
+            agents: watchAgents(),
+            localLiveDevice: WatchLocalLiveDeviceManager.shared.contextDevice
         ))
+        WatchLocalLiveDeviceManager.shared.refreshSoon(appState: self)
     }
 
     /// The Notification Service Extension names the main bot's pushes as
