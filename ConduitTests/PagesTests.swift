@@ -274,6 +274,35 @@ final class PagesTests: XCTestCase {
         XCTAssertEqual(model.rows.map(\.page.id), ["second-bbb"])
     }
 
+    /// A refresh begun while the delete is still with the host can answer
+    /// with the page listed too (#4262's review).
+    func testAReadBegunWhileADeleteIsUnderWayDoesNotPutThePageBack() async {
+        let stub = PagesStub()
+        let both: [String: Any] = ["ok": true, "pages": [
+            page("first-aaa", title: "First", updated: 200),
+            page("second-bbb", title: "Second", updated: 100),
+        ]]
+        stub.answers["GET \(base)?profile=default"] = .success(both)
+        let model = PagesListModel()
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+
+        // The delete's answer is held while a whole refresh runs.
+        var release: CheckedContinuation<Void, Never>?
+        let slow = PagesClient(profile: "default") { _, _, _ in
+            await withCheckedContinuation { release = $0 }
+            return ["ok": true, "deleted": "first-aaa"]
+        }
+        let first = model.rows[0]
+        let deleting = Task { await model.delete(first, with: slow) }
+        while release == nil { await Task.yield() }
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+        XCTAssertEqual(model.rows.map(\.page.id), ["second-bbb"])
+        release?.resume()
+        let deleted = await deleting.value
+        XCTAssertTrue(deleted)
+        XCTAssertEqual(model.rows.map(\.page.id), ["second-bbb"])
+    }
+
     func testAFailedReadSaysWhy() async {
         let stub = PagesStub()
         stub.answers["GET \(base)?profile=default"] = .failure(DashboardTicketBridgeError.http(status: 500, detail: "Broken"))

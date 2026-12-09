@@ -234,7 +234,8 @@ final class PagesListModel: ObservableObject {
     private(set) var sources: [PageSource] = []
     private var generation = 0
     /// The pages taken off by `delete`, each with the newest read begun by
-    /// then: that read, or an older one, answers with the page still listed.
+    /// the time the host deleted it (`.max` until it has): that read, or an
+    /// older one, may answer with the page still listed.
     private var removed: [PageRow.ID: Int] = [:]
 
     func shown(query: String) -> [PageRow] {
@@ -310,15 +311,19 @@ final class PagesListModel: ObservableObject {
     @discardableResult
     func delete(_ row: PageRow, with client: PagesClient) async -> Bool {
         guard let index = rows.firstIndex(of: row) else { return false }
-        // A read that began before this would list the page again when it
-        // answers, until the next refresh: it leaves this page out.
-        removed[row.id] = generation
+        // A read that began before the host deleted it would list the page
+        // again when it answers, until the next refresh: every read leaves
+        // it out while the delete is under way, and those begun by the time
+        // it finished do after.
+        removed[row.id] = .max
         rows.remove(at: index)
         do {
             try await client.delete(row.page.id)
+            removed[row.id] = generation
             return true
         } catch PagesClient.Failure.gone {
             // Gone already, as asked.
+            removed[row.id] = generation
             return true
         } catch {
             removed[row.id] = nil
