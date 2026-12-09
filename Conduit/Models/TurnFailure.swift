@@ -139,8 +139,23 @@ struct TurnFailure: Equatable, Sendable {
             let bare = line.trimmingCharacters(in: CharacterSet(charactersIn: "_* \t"))
             return !(bare.hasSuffix(ref) && bare.count <= ref.count + 8)
         }
-        let text = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = Self.droppingLeadingEmoji(
+            lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        )
         return text.isEmpty ? nil : text
+    }
+
+    /// Hermes starts its notice with an emoji ("⏳ …", "⚠️ …"); the card
+    /// draws its own symbol, so one leading emoji (a whole grapheme, its
+    /// variation selector included) and the space after it go. A digit or
+    /// a letter, which Unicode also counts as emoji-capable, stays.
+    static func droppingLeadingEmoji(_ text: String) -> String {
+        guard let first = text.first,
+              let scalar = first.unicodeScalars.first,
+              scalar.properties.isEmojiPresentation
+                || (scalar.properties.isEmoji && first.unicodeScalars.contains("\u{FE0F}"))
+        else { return text }
+        return String(text.dropFirst().drop(while: \.isWhitespace))
     }
 
     /// Details' text, for Copy: what failed, where, and the raw error.

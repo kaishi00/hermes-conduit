@@ -55,8 +55,15 @@ final class TurnFailureTests: XCTestCase {
         XCTAssertEqual(failure.resetAt, Date(timeIntervalSince1970: 1_797_000_161))
         XCTAssertEqual(
             failure.shownText(from: "⏳ J'ai atteint ma limite d'utilisation pour le moment.\n\n_Réf. a1b2c3d4_"),
-            "⏳ J'ai atteint ma limite d'utilisation pour le moment."
+            "J'ai atteint ma limite d'utilisation pour le moment."
         )
+        // The card draws its own symbol: Hermes' leading emoji goes, its
+        // variation selector included.
+        XCTAssertEqual(
+            failure.shownText(from: "⚠️ Le service du modèle a un problème.\n\n_Réf. a1b2c3d4_"),
+            "Le service du modèle a un problème."
+        )
+        XCTAssertEqual(failure.shownText(from: "3 essais ont échoué."), "3 essais ont échoué.")
         XCTAssertTrue(failure.diagnostics(shownText: "").contains("ref: a1b2c3d4"))
     }
 
