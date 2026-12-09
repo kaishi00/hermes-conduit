@@ -3467,7 +3467,7 @@ overview (the desktop has no bot overview).
 
 **Open gaps**
 - A page published while a search is open isn't found until the search starts again (the pages are read once per search).
-- A read that fails is quiet in both new places: a bot's overview shows no Live Pages row (it reads again when the Artifacts section is opened again), and Chats' search lists no pages, with no error or retry (the next search reads again). A search drops the pages it found once no store keeps pages.
+- A read that fails is quiet in both new places: a bot's overview shows no Live Pages row, and Chats' search lists no pages, with no error or retry; both read again once the connection is back, the overview's also when its Artifacts section is opened again and the search's with the next search. The search's pages show once every store has answered, so a slow store holds the others' back. A search drops the pages it found once no store keeps pages.
 - Not seen on a device: the overview's Live Pages row and its pushed list, and the search's Live Pages section.
 - The list isn't kept for an offline open, as Artifacts' is; it loads each time it shows.
 - One Hermes saved at two addresses that share no chat lists its pages under both, as its artifacts do.

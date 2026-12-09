@@ -493,10 +493,13 @@ struct BotPagesRow: View {
     let source: PageSource
     let botName: String
     @StateObject private var model = PagesListModel()
+    /// Once shown the row stays, so deleting the last page in its list
+    /// doesn't pop that list from under the user.
+    @State private var shown = false
 
     var body: some View {
         Group {
-            if !model.rows.isEmpty {
+            if shown || !model.rows.isEmpty {
                 NavigationLink {
                     BotPagesBrowser(appState: appState, source: source, botName: botName, model: model)
                 } label: {
@@ -529,8 +532,12 @@ struct BotPagesRow: View {
                 .accessibilityIdentifier("botOverview.pages")
             }
         }
-        .task(id: source) {
+        // Again once the connection is back: a read that failed shows no row.
+        .task(id: "\(source.hashValue)|\(appState.isConnected)") {
             await model.reload([source], client: appState.pagesClient(for:))
+        }
+        .onChange(of: model.rows.isEmpty) { _, empty in
+            if !empty { shown = true }
         }
     }
 }
