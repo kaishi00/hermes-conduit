@@ -50,11 +50,19 @@ extension AppState {
     /// plugin keeps no pages (another combined dashboard's through its
     /// kept connection).
     func botPageSource(_ profile: String, far dashboardID: UUID?) -> PageSource? {
-        if let dashboardID, dashboardID != activeDashboardID {
-            guard runtime(for: dashboardID)?.notifierPlugin.reports(PagesClient.capability) == true else { return nil }
-            return PageSource(profile: profile, dashboardID: dashboardID)
+        Self.botPageSource(profile, far: dashboardID, onScreen: activeDashboardID, servesHere: supportsPages) { id in
+            runtime(for: id)?.notifierPlugin.reports(PagesClient.capability) == true
         }
-        return supportsPages ? PageSource(profile: profile) : nil
+    }
+
+    /// The choice itself: the dashboard on screen's store (also when
+    /// `far` names it), or another dashboard's where it keeps pages.
+    static func botPageSource(_ profile: String, far dashboardID: UUID?, onScreen: UUID?,
+                              servesHere: Bool, servesFar: (UUID) -> Bool) -> PageSource? {
+        if let dashboardID, dashboardID != onScreen {
+            return servesFar(dashboardID) ? PageSource(profile: profile, dashboardID: dashboardID) : nil
+        }
+        return servesHere ? PageSource(profile: profile) : nil
     }
 
     /// Whether any store the list reads keeps pages: the dashboard on

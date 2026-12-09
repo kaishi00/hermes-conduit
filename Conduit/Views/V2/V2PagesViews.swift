@@ -492,6 +492,9 @@ struct BotPagesRow: View {
     let appState: AppState
     let source: PageSource
     let botName: String
+    /// Passed as a value by the overview, which follows AppState: the row
+    /// doesn't, so it reads again only when this flips.
+    let isConnected: Bool
     @StateObject private var model = PagesListModel()
     /// Once shown the row stays, so deleting the last page in its list
     /// doesn't pop that list from under the user.
@@ -533,12 +536,17 @@ struct BotPagesRow: View {
             }
         }
         // Again once the connection is back: a read that failed shows no row.
-        .task(id: "\(source.hashValue)|\(appState.isConnected)") {
+        .task(id: Reading(source: source, connected: isConnected)) {
             await model.reload([source], client: appState.pagesClient(for:))
         }
         .onChange(of: model.rows.isEmpty) { _, empty in
             if !empty { shown = true }
         }
+    }
+
+    private struct Reading: Equatable {
+        let source: PageSource
+        let connected: Bool
     }
 }
 

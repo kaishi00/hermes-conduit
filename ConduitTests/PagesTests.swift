@@ -168,6 +168,19 @@ final class PagesTests: XCTestCase {
         XCTAssertEqual(PagesListModel.titled(model.rows, query: "  "), [])
     }
 
+    func testABotsOverviewReadsItsOwnStoreWhereItsDashboardKeepsPages() {
+        let here = UUID(), far = UUID()
+        let source = { (dashboard: UUID?, servesHere: Bool, servesFar: Bool) in
+            AppState.botPageSource("furina", far: dashboard, onScreen: here, servesHere: servesHere) { _ in servesFar }
+        }
+        XCTAssertEqual(source(nil, true, false), PageSource(profile: "furina"))
+        XCTAssertNil(source(nil, false, true))
+        // Named as far but on screen: this dashboard's own store.
+        XCTAssertEqual(source(here, true, false), PageSource(profile: "furina"))
+        XCTAssertEqual(source(far, false, true), PageSource(profile: "furina", dashboardID: far))
+        XCTAssertNil(source(far, true, false))
+    }
+
     func testEveryStoreIsListedNewestFirstUnderItsOwnName() async {
         let stub = PagesStub()
         let bot = PageSource(profile: "furina", label: "Furina")
