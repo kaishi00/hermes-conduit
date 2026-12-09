@@ -2921,7 +2921,7 @@ struct CronJobDetailSheet: View {
                             SettingsMetricRow(label: AppLocalization.string("Schedule"), value: CronScheduleText.describe(job, zoneLabel: ProfileTimeZone.scheduleZoneLabel(profileSetting: appState.activeProfileTimeZoneSetting)) ?? "—")
                             SettingsMetricRow(label: AppLocalization.string("Next run", table: .chat), value: job.isFinished ? "—" : runTime(job.nextRunAt))
                             SettingsMetricRow(label: AppLocalization.string("Last run", table: .chat), value: runTime(job.lastRunAt))
-                            SettingsMetricRow(label: AppLocalization.string("Delivery"), value: job.deliver ?? AppLocalization.string("Local"))
+                            SettingsMetricRow(label: AppLocalization.string("Delivery"), value: job.deliver.map(CronDeliveryTarget.title(deliver:)) ?? AppLocalization.string("Local"))
                             if let model = job.modelSummary(in: appState.keptModelProviders(), withProvider: true) {
                                 SettingsMetricRow(label: AppLocalization.string("Model"), value: model)
                             }
