@@ -153,8 +153,8 @@ speaking even when it cannot be transcribed, so the notices follow once quiet:
   pause mid-sentence doesn't count while the user's words are still coming
   in, and the model answers what the user just said first. When the user kept
   talking after asking, the result tells the model to deal with anything they
-  said since (passing it on to Hermes if needed) and then say that Hermes has
-  come back on the earlier request. Hanging up returns an unsaid result to
+  said since (passing it on to Hermes if needed) and then say it has the
+  answer to the earlier request. Hanging up returns an unsaid result to
   the job, as for other notices, and so does a reconnect that replaces the
   conversation while a result is still on its way (#1223). A quiet result
   the conversation couldn't take yet waits for the next quiet window instead
