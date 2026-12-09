@@ -3792,6 +3792,41 @@ final class OfflineChatCacheTests: XCTestCase {
         )
     }
 
+    /// The waiting-message path of the same trip (issue 4168): a message
+    /// queued in the Bot Chat under the workspace profile, handed back once
+    /// the Bot Chat is reopened under the bot's profile, goes to that
+    /// composer's field and the composer says why.
+    func testAWaitingMessageHandedBackAfterBackLandsInTheBotChatsComposerAndSaysSo() throws {
+        let (appState, dashboard) = makeAppStateAfterABotChatTrip(bot: "nova", sessionID: "bot-chat")
+        let pending = PendingComposerSend(
+            draftText: "Words still waiting", replyReference: nil, dashboardID: dashboard,
+            profile: "default", sessionIDs: ["bot-chat"],
+            draftSessionID: "bot-chat", isNewChat: false, title: "Nova"
+        )
+        appState.pendingComposerSend = pending
+
+        appState.returnPendingComposerSendToDraft(pending)
+
+        XCTAssertNil(appState.pendingComposerSend)
+        let request = try XCTUnwrap(appState.composerRestoreRequests.first)
+        XCTAssertEqual(request.draft.text, "Words still waiting")
+        XCTAssertTrue(appState.composerDraftKeysAreSameChat(request.key, appState.composerDraftKeyOnScreen),
+                      "The Bot Chat's field takes the words under the bot's profile")
+        XCTAssertNotNil(appState.composerNotice, "The composer on screen is that chat's, so it says the words came back")
+
+        // Another chat on screen is not that Bot Chat: its composer says nothing about them.
+        let (other, otherDashboard) = makeAppStateAfterABotChatTrip(bot: "nova", sessionID: "bot-chat")
+        other.activeSessionId = "other-chat"
+        let left = PendingComposerSend(
+            draftText: "Words still waiting", replyReference: nil, dashboardID: otherDashboard,
+            profile: "default", sessionIDs: ["bot-chat"],
+            draftSessionID: "bot-chat", isNewChat: false, title: "Nova"
+        )
+        other.pendingComposerSend = left
+        other.returnPendingComposerSendToDraft(left)
+        XCTAssertNil(other.composerNotice)
+    }
+
     func testAWaitingSendCannotFollowAReattributedRuntimeAlias() throws {
         let (appState, _, dashboard) = makeAppState()
         let pending = PendingComposerSend(

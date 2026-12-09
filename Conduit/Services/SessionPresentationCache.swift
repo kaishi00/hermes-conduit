@@ -478,14 +478,24 @@ final class SessionPresentationCache {
         })
         let sideRecordsFrom = lastCachedPrompt.map { $0 + 1 } ?? cachedSessionCount
         // That turn starts at the prompt, where the gateway shows it (issue
-        // 3913). A prompt still under its local id is found by its words, the
-        // last gateway prompt that says them (issue 3993), so a gateway that
-        // has moved on to another turn doesn't take this one's place; only a
-        // prompt found neither way falls back to the gateway's own last turn.
+        // 3913). A prompt still under its local id is found by its words
+        // (issue 3993), so a gateway that has moved on to another turn doesn't
+        // take this one's place: the first gateway prompt that says them
+        // after every row the cache holds before it, since the same words can
+        // start an earlier turn or a later one too ("continue", issue 4235).
+        // Only a prompt found neither way falls back to the gateway's own
+        // last turn.
         let cachedPromptInGateway = lastCachedPrompt.flatMap { prompt -> Int? in
             let cachedPrompt = cached[prompt]
-            return messages.firstIndex { $0.id == cachedPrompt.id }
-                ?? messages.lastIndex { $0.role == .user && $0.startsATurn && Self.fingerprint($0.content) == cachedPrompt.signature }
+            if let byID = messages.firstIndex(where: { $0.id == cachedPrompt.id }) { return byID }
+            let gatewayPosition = Dictionary(
+                messages.enumerated().map { ($0.element.id, $0.offset) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            let after = cached[..<prompt].compactMap { gatewayPosition[$0.id] }.max().map { $0 + 1 } ?? 0
+            return messages[after...].firstIndex {
+                $0.role == .user && $0.startsATurn && Self.fingerprint($0.content) == cachedPrompt.signature
+            }
         }
         let sideRecordsTurnStart = cachedPromptInGateway ?? ChatMessage.lastTurnStart(in: messages)
         var merged = messages.enumerated().map { position, original in

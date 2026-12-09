@@ -1680,6 +1680,8 @@ struct WorkspaceFileSheet: View {
             if !preview.binary && preview.resolvedPath == nil {
                 ContentUnavailableView {
                     Label(AppLocalization.string("Couldn't open this file"), systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text("Hermes didn't say which file this is. Tap Refresh to try again.")
                 }
             } else if preview.binary {
                 ContentUnavailableView {
@@ -1806,10 +1808,27 @@ struct WorkspaceFileSheet: View {
         // save landed: the tab shows what the host took.
         explorer.saved(saved ?? file, text: text)
         changedOnHost.remove(file.path)
-        if let typed = drafts[file.path]?.text, typed != text {
-            let readAt = WorkspaceDocumentPolicy.versionAfterSave(path: file.path, resolvedPath: edited.resolvedPath,
+        if drafts[file.path].map({ $0.text != text }) == true {
+            var readAt = WorkspaceDocumentPolicy.versionAfterSave(path: file.path, resolvedPath: edited.resolvedPath,
                                                                  readAt: edited.readAt, savedAt: saved?.modified)
-            drafts[file.path] = Draft(text: typed, original: text, readAt: readAt, resolvedPath: edited.resolvedPath)
+            // The host took the save without saying the file's date: the
+            // file is read again (its folder's date first), and that date is
+            // the draft's while the text is still what was saved, so the next
+            // save isn't refused over this one (issue 4074).
+            var recovered = false
+            if saved?.modified == nil {
+                await explorer.reloadViewed(force: true)
+                if explorer.scope == startedScope, explorer.far == startedFar, explorer.viewed?.path == file.path,
+                   explorer.reloadError == nil, let preview = explorer.preview, !preview.binary, !preview.truncated,
+                   let listed = WorkspaceDocumentPolicy.versionAfterDatelessSave(
+                       listed: explorer.viewed?.modified, textNow: preview.text, saved: text) {
+                    readAt = listed
+                    recovered = true
+                }
+            }
+            guard let typedNow = drafts[file.path]?.text else { return }
+            drafts[file.path] = Draft(text: typedNow, original: text, readAt: readAt, resolvedPath: edited.resolvedPath)
+            if recovered { changedOnHost.remove(file.path) }
         } else {
             drafts[file.path] = nil
         }

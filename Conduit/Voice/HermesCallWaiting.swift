@@ -290,10 +290,6 @@ struct HermesCallWaiting: Equatable {
         return !said.isEmpty && choices.filter { normalizedWords(strippingRecommended($0.label)) == said }.count == 1
     }
 
-    /// The choices `words` point at, by index: a choice's label said whole,
-    /// "the recommended one", or their numbers ("2", "the second", "one and
-    /// three"). Nil when they point at none, or at several for a question
-    /// that takes one: those words go to Hermes as they are.
     /// The one choice "the one/option/choice called/named <label>" says by
     /// name (issue 3993). A label that is only the recommendation marker has
     /// no words to name.
@@ -306,6 +302,10 @@ struct HermesCallWaiting: Equatable {
         return named.count == 1 ? named[0] : nil
     }
 
+    /// The choices `words` point at, by index: a choice's label said whole,
+    /// "the recommended one", or their numbers ("2", "the second", "one and
+    /// three"). Nil when they point at none, or at several for a question
+    /// that takes one: those words go to Hermes as they are.
     static func pickedChoices(in words: String, choices: [Choice], multiSelect: Bool) -> [Int]? {
         guard !choices.isEmpty else { return nil }
         let said = normalizedWords(words)

@@ -589,6 +589,14 @@ final class HermesNativeCalls: NSObject {
         calls.contains { $0.uuid != id && !$0.hasEnded }
     }
 
+    /// Whether a ring that stands for a call the user asked for still waits
+    /// for an answer: `answered` is its call's flag, nil once the ring was
+    /// declined or ended and its call is gone. Only then may it answer by
+    /// itself, or count as unanswered.
+    nonisolated static func ringStillWaitsForAnAnswer(answered: Bool?) -> Bool {
+        answered == false
+    }
+
     /// Whether a push is reported to CallKit: every one that rings, and
     /// every one iOS needs a call for.
     static func showsCall(_ plan: HermesNativeCallPlan, mustReport: Bool) -> Bool {
@@ -1035,12 +1043,13 @@ final class HermesNativeCalls: NSObject {
         AppStateRuntimeRegistry.shared.appState.setNativeHermesCallActive(true)
         outgoing[id]?.unanswered = Task {
             do { try await Task.sleep(for: Self.unansweredAfter) } catch { return }
-            guard self.outgoing[id]?.answered == false else { return }
+            guard Self.ringStillWaitsForAnAnswer(answered: self.outgoing[id]?.answered) else { return }
             self.endOutgoing(id, reason: .unanswered)
         }
         outgoing[id]?.answering = Task {
-            // Answered by a tap before this ran: nothing left to answer.
-            guard self.outgoing[id]?.answered == false else { return }
+            // Answered by a tap, declined or ended before this ran: nothing
+            // left to answer.
+            guard Self.ringStillWaitsForAnAnswer(answered: self.outgoing[id]?.answered) else { return }
             // Voice, a Watch call or another phone call that started while
             // CallKit took the ring: the answer would cut into it, so this
             // one rings for a tap, as a call that answers by itself does.
@@ -1056,7 +1065,7 @@ final class HermesNativeCalls: NSObject {
             do {
                 try await self.callController.request(CXTransaction(action: CXAnswerCallAction(call: id)))
             } catch {
-                guard !Task.isCancelled, self.outgoing[id]?.answered == false else { return }
+                guard !Task.isCancelled, Self.ringStillWaitsForAnAnswer(answered: self.outgoing[id]?.answered) else { return }
                 HermesCallTrace.shared.note("Rings for a tap: iOS didn't let Conduit answer it")
             }
         }
@@ -1072,8 +1081,8 @@ final class HermesNativeCalls: NSObject {
         }
         HermesCallTrace.shared.note("Answered")
         outgoing[id]?.answered = true
-        call.unanswered?.cancel()
-        call.answering?.cancel()
+        outgoing[id]?.unanswered?.cancel()
+        outgoing[id]?.answering?.cancel()
         VoiceAudioSessionCoordinator.shared.configureForIncomingCall()
         if call.movesToSpeaker { Self.moveToSpeakerBeforeAudio("Started from Siri: on the speaker") }
         action.fulfill()

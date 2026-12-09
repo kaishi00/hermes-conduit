@@ -1366,6 +1366,69 @@ final class SessionPresentationCacheTests: XCTestCase {
         XCTAssertFalse(merged.contains { $0.tool?.status == .running })
     }
 
+    /// The same words start a later gateway turn too (issue 4235): the cached
+    /// prompt, still under its local id, is the first one that says them, so
+    /// its completed tool resolves the card.
+    func testACompletionTakesItsCardWhenALaterTurnRepeatsThePromptsWords() throws {
+        let (cache, _, _, _) = try makeIsolatedCache()
+        let profile = "repeated-prompt-words"
+        let sessionID = "repeated-prompt-" + UUID().uuidString
+        let id = "functions.read_file:0"
+        let localPrompt = ChatMessage(id: "local-1733700000.5", role: .user, content: "continue", timestamp: "1")
+        let running = ChatMessage(
+            id: "tool-1", role: .tool, content: "", timestamp: "2",
+            tool: ToolActivity(id: id, name: "read_file", input: "a.txt", output: nil, status: .running)
+        )
+        cache.save([localPrompt, running], profile: profile, sessionIDs: [sessionID])
+
+        let first = ChatMessage(id: "u1", role: .user, content: "continue", timestamp: "1")
+        let completed = ChatMessage(
+            id: "gateway-tool-1", role: .tool, content: "", timestamp: "2",
+            tool: ToolActivity(id: id, name: "read_file", input: "a.txt", output: "read", status: .complete)
+        )
+        let second = ChatMessage(id: "u2", role: .user, content: "continue", timestamp: "4")
+        let merged = cache.merge(
+            [first, completed, second],
+            profile: profile,
+            sessionIDs: [sessionID],
+            includePendingTools: true
+        )
+
+        XCTAssertFalse(merged.contains { $0.tool?.status == .running })
+    }
+
+    /// And the other way round: the words started an earlier turn the cache
+    /// already holds under its gateway id, so the local prompt is the later
+    /// one, and its running card isn't resolved by the earlier turn's call of
+    /// the same per-turn id.
+    func testARepeatedPromptAfterACachedTurnKeepsItsRunningCard() throws {
+        let (cache, _, _, _) = try makeIsolatedCache()
+        let profile = "repeated-prompt-words-later"
+        let sessionID = "repeated-prompt-later-" + UUID().uuidString
+        let id = "functions.read_file:0"
+        let first = ChatMessage(id: "u1", role: .user, content: "continue", timestamp: "1")
+        let completed = ChatMessage(
+            id: "gateway-tool-1", role: .tool, content: "", timestamp: "2",
+            tool: ToolActivity(id: id, name: "read_file", input: "a.txt", output: "read", status: .complete)
+        )
+        let localPrompt = ChatMessage(id: "local-1733700009.5", role: .user, content: "continue", timestamp: "4")
+        let running = ChatMessage(
+            id: "tool-2", role: .tool, content: "", timestamp: "5",
+            tool: ToolActivity(id: id, name: "read_file", input: "b.txt", output: nil, status: .running)
+        )
+        cache.save([first, completed, localPrompt, running], profile: profile, sessionIDs: [sessionID])
+
+        let second = ChatMessage(id: "u2", role: .user, content: "continue", timestamp: "4")
+        let merged = cache.merge(
+            [first, completed, second],
+            profile: profile,
+            sessionIDs: [sessionID],
+            includePendingTools: true
+        )
+
+        XCTAssertTrue(merged.contains { $0.tool?.status == .running && $0.tool?.input == "b.txt" })
+    }
+
     func testMergeStillDropsARunningCardFromBeforeTheLastPromptThatHistoryCompleted() throws {
         let (cache, _, _, _) = try makeIsolatedCache()
         let profile = "per-turn-tool-ids-stale"

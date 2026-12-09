@@ -2199,6 +2199,17 @@ final class GPTLiveConversationController: ObservableObject {
         memoryTranscript = ""
     }
 
+    /// Memory was turned off in Settings during the call (issue 4179): what
+    /// the call queued so far is no longer a reference a follow-up may
+    /// send, even when it is turned back on before the user's next words.
+    /// The call keeps its memory session, so recall goes on if it is.
+    func invalidateAutomaticMemory() {
+        guard memoryLookup != nil else { return }
+        memoryUtteranceID = nil
+        memoryTranscript = ""
+        memoryCoordinator.invalidate()
+    }
+
     private func appendMemoryTranscript(_ fragment: String) {
         guard memoryLookup != nil else { return }
         guard mayRecallMemory else {

@@ -196,6 +196,25 @@ extension GatewayRestartTests {
         )
     }
 
+    /// The data-URL fallback's fetch (issue 4182): a failed one reports the
+    /// failure only while the list still owns the open; after a list move or
+    /// a cancellation it is the abandoned read, failed or not.
+    func testHeldListOpenAudioFallbackChecksOwnershipBeforeAFailedFetch() {
+        if case .unavailable = HeldListOpen.audioFallbackSettled(fetched: false, stillOwned: true) {
+        } else {
+            XCTFail("Expected .unavailable for a failed fetch the list still owns")
+        }
+        if case .discarded = HeldListOpen.audioFallbackSettled(fetched: false, stillOwned: false) {
+        } else {
+            XCTFail("Expected .discarded for a failed fetch after the list moved on")
+        }
+        if case .discarded = HeldListOpen.audioFallbackSettled(fetched: true, stillOwned: false) {
+        } else {
+            XCTFail("Expected .discarded for a fetched URL after the list moved on")
+        }
+        XCTAssertNil(HeldListOpen.audioFallbackSettled(fetched: true, stillOwned: true), "A fetched URL the list still owns goes on to its decode")
+    }
+
     func testHeldListOpenAudioResultDropsBytesOnceListMovedOn() {
         let bytes = Data([0x4F, 0x67, 0x67, 0x53])
         if case .loaded(let loaded) = HeldListOpen.audioResultToReturn(bytes, stillOwned: true) {

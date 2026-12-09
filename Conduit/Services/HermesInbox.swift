@@ -229,9 +229,10 @@ struct HermesInboxState: Equatable {
             }
             merged.append(item)
         }
-        // Pending writes stay until their RPC settles, even for an item this
-        // window no longer lists: `confirmOptimisticRead` and
-        // `rollbackOptimisticRead` are the only owners that clear them.
+        // An item this window no longer lists keeps its pending write: a
+        // write is settled above by a list item that matches it, or by its
+        // RPC (`confirmOptimisticRead`, `rollbackOptimisticRead`), never by
+        // the item's absence from a list.
 
         items = merged
         unreadCount = max(0, adjustedUnread)

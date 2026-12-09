@@ -203,6 +203,10 @@ final class EchoCancellingVoicePlayback: SpeechPlaybackService {
     /// How often `drain()` checks the engine's queue. Internal so tests
     /// can shorten it.
     var drainPollInterval: Duration = .milliseconds(50)
+    /// Decodes a whole-file clip for the engine. Internal so a test can see
+    /// which bytes reach the decode: what CoreAudio reads depends on the iOS
+    /// version (issue 4178).
+    var decodeClip: @MainActor (Data) throws -> AVAudioPCMBuffer = { try EchoCancellingVoicePlayback.decode($0) }
 
     init(audio: EchoCancellingVoiceEngine) {
         self.audio = audio
@@ -252,7 +256,7 @@ final class EchoCancellingVoicePlayback: SpeechPlaybackService {
                 throw VoiceAudioError.unavailable(AppLocalization.string("Could not play Hermes fallback speech.", table: .voice))
             }
         }
-        let buffer = try Self.decode(clip)
+        let buffer = try decodeClip(clip)
         Self.applyOutputGain(outputGain, to: buffer)
         try audio.play(buffer)
     }

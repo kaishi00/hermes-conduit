@@ -66917,6 +66917,88 @@
         }
       }
     },
+    "Hermes didn't say which file this is. Tap Refresh to try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes hat nicht mitgeteilt, welche Datei das ist. Tippe auf „Aktualisieren“, um es erneut zu versuchen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes no indicó qué archivo es. Toca Actualizar para volver a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes n’a pas indiqué de quel fichier il s’agit. Touchez Actualiser pour réessayer."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes tidak menyebutkan file mana ini. Ketuk Muat ulang untuk mencoba lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes non ha indicato di quale file si tratta. Tocca Aggiorna per riprovare."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermesがどのファイルかを示しませんでした。「更新」をタップしてもう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes가 어떤 파일인지 알려 주지 않았습니다. 다시 시도하려면 새로 고침을 탭하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes nie podał, który to plik. Stuknij Odśwież, aby spróbować ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Hermes não informou qual é este arquivo. Toque em Atualizar para tentar de novo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes не сообщил, какой это файл. Нажмите «Обновить», чтобы повторить попытку."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes bunun hangi dosya olduğunu belirtmedi. Yeniden denemek için Yenile'ye dokunun."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 没有说明这是哪个文件。轻点“刷新”再试一次。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 沒有說明這是哪個檔案。點一下「重新整理」再試一次。"
+          }
+        }
+      }
+    },
     "Hermes didn't say which turn this was. Reopen the chat and try again." : {
       "localizations" : {
         "de" : {

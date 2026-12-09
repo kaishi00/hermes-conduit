@@ -254,9 +254,14 @@ recall support, such as the companion Nyx implementation, can choose complete
 source evidence within the smaller budget instead of returning a large block.
 
 With a compatible notifier and Nyx, a follow-up such as “What was that again?”
-can retrieve the complete source from the preceding turn. This requires one
-trusted result that the phone queued in this call. Reconnecting, switching
-profiles or turning off memory clears the phone’s reference. A forgotten
+can retrieve the complete source from the preceding turn. This requires a
+trusted result that the phone queued for the turn just before it, in this
+call: a turn in between that queued nothing (no match, a timeout, a result too
+large, a read-back or a hang-up Conduit handled itself) ends the reference.
+Reconnecting, turning off memory (at once, even when it is turned back on
+before the next words), or a change of the call's own profile, speaker or
+dashboard clears it too; switching the profile on screen while the call goes
+on does not, since the call keeps the profile it started with. A forgotten
 source stays out of the follow-up.
 
 Both ChatGPT-plan event sets (GA and frameless) use their existing quiet-context

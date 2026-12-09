@@ -417,7 +417,12 @@ extension AppState {
               !sessionPinSync.isPhoneOnly(pinID: pinID, profile: profile) else { return }
         let generation = recordHostPinWrite(pinID: pinID, profile: profile, pinned: false)
         enqueueHostPinWrite { [weak self] in
-            guard let self, self.sessionPinSync.host == bridge.baseURL else { return }
+            // Sent even after a dashboard switch moved the sync host: the
+            // write names its chat and goes to the chat's own dashboard, and
+            // one dropped here left Hermes' flag set, so a restore brought
+            // the archived chat back pinned (issue 4235). Only what it
+            // changes in the sync state below is the current host's alone.
+            guard let self else { return }
             do {
                 try await self.sendHostPin(session.id, pinned: false, profile: profile, using: bridge)
             } catch DashboardTicketBridgeError.http(status: let status, detail: _) where status == 404 || status == 410 {

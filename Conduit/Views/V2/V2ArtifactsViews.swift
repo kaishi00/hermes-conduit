@@ -1291,9 +1291,11 @@ private struct ArtifactsList: View {
         }
         guard !Task.isCancelled, stillOwns(key) else { return .discarded }
         let dataURL = await resolver.dataURL(for: path)
-        // Ownership first: a fetch that failed after the list moved is the
-        // abandoned read, not a failure this row should report.
-        guard !Task.isCancelled, stillOwns(key) else { return .discarded }
+        if let settled = HeldListOpen.audioFallbackSettled(
+            fetched: dataURL != nil, stillOwned: !Task.isCancelled && stillOwns(key)
+        ) {
+            return settled
+        }
         guard let dataURL else { return .unavailable }
         let data = await Task.detached(priority: .userInitiated) {
             DataURLLimits.decodeBase64DataURL(dataURL)
@@ -1692,6 +1694,15 @@ enum HeldListOpen {
     /// Inline audio bytes read or decoded off the main actor: discarded if the
     /// list moved to another server or profile while in flight, so the row
     /// records no problem for a read that isn't its own failure.
+    /// What the data-URL fallback's fetch settles before any decode, nil
+    /// when there is a URL to decode. Ownership first: a fetch that failed
+    /// after the list moved is the abandoned read, not a failure this row
+    /// should report (the order regressed twice in #4175, issue 4182).
+    static func audioFallbackSettled(fetched: Bool, stillOwned: Bool) -> ChatAudioClipPlayer.LoadResult? {
+        guard stillOwned else { return .discarded }
+        return fetched ? nil : .unavailable
+    }
+
     static func audioResultToReturn(_ data: Data?, stillOwned: Bool) -> ChatAudioClipPlayer.LoadResult {
         guard stillOwned else { return .discarded }
         guard let data else { return .unavailable }

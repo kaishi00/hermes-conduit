@@ -379,12 +379,19 @@ struct MarkdownDocumentSheet: View {
             do {
                 let savedVersion = try await editor.save(draft, replacingChangedFile: replacingChangedFile)
                 text = draft.text
-                if let newerText = self.draft?.text, newerText != draft.text {
-                    self.draft = .init(original: draft.text, version: savedVersion ?? draft.version,
-                                       resolvedPath: draft.resolvedPath, text: newerText)
-                } else {
+                guard let newerText = self.draft?.text, newerText != draft.text else {
                     self.draft = nil
+                    return
                 }
+                // More was typed while the save ran. A host that took the
+                // save without saying the file's date is asked for it, so the
+                // next save isn't refused over this one (issue 4074).
+                var version = savedVersion
+                if version == nil { version = await editor.versionOnHost(holding: draft.text) }
+                // Editing ended while the host was asked: nothing to keep.
+                guard let typed = self.draft?.text else { return }
+                self.draft = .init(original: draft.text, version: version ?? draft.version,
+                                   resolvedPath: draft.resolvedPath, text: typed)
             } catch DashboardTicketBridgeError.http(status: 409, _) {
                 confirmsConflictReplacement = true
             } catch {
