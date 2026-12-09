@@ -413,7 +413,7 @@ struct CronDeliveryTarget: Identifiable, Equatable {
     static func withInbox(_ targets: [CronDeliveryTarget], available: Bool) -> [CronDeliveryTarget] {
         guard available, !targets.contains(where: { $0.id == inboxID }) else { return targets }
         var listed = targets
-        let after = listed.firstIndex { $0.id == "local" }.map { $0 + 1 } ?? 0
+        let after = listed.firstIndex { $0.id == "local" }.map { $0 + 1 } ?? listed.count
         listed.insert(CronDeliveryTarget(id: inboxID, name: inboxID), at: after)
         return listed
     }
@@ -431,8 +431,13 @@ struct CronDeliveryTarget: Identifiable, Equatable {
 
     /// A job's `deliver` once it runs a script only: the Inbox can't take
     /// it, so it's saved only, as Hermes' own default is.
+    /// `deliver` can name several targets ("inbox,telegram"): the others stay.
     static func deliver(_ deliver: String, runsAgent: Bool) -> String {
-        !runsAgent && deliver == inboxID ? "local" : deliver
+        guard !runsAgent else { return deliver }
+        let parts = deliver.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard parts.contains(where: { $0.lowercased() == inboxID }) else { return deliver }
+        let kept = parts.filter { $0.lowercased() != inboxID }
+        return kept.isEmpty ? "local" : kept.joined(separator: ",")
     }
 }
 
