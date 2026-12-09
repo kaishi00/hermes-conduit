@@ -175,7 +175,9 @@ extension AppState {
         objectWillChange.send()
         preferences.gptLiveMemory = stored
         saveVoiceProfilePreferences(preferences, profile: activeProfile)
-        if !enabled, gptLiveControllerCreated, gptLiveController.isActive {
+        // Only the call this preference is for: one that runs as another bot,
+        // or on another dashboard, keeps what it queued.
+        if !enabled, gptLiveControllerCreated, gptLiveController.isActive, callProfileOffScreen == nil {
             gptLiveController.invalidateAutomaticMemory()
         }
     }

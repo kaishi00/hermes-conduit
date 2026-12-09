@@ -1816,14 +1816,19 @@ struct WorkspaceFileSheet: View {
             // the draft's while the text is still what was saved, so the next
             // save isn't refused over this one (issue 4074).
             var recovered = false
-            if saved?.modified == nil {
+            if saved?.modified == nil, explorer.viewed?.path == file.path {
                 await explorer.reloadViewed(force: true)
                 if explorer.scope == startedScope, explorer.far == startedFar, explorer.viewed?.path == file.path,
-                   explorer.reloadError == nil, let preview = explorer.preview, !preview.binary, !preview.truncated,
-                   let listed = WorkspaceDocumentPolicy.versionAfterDatelessSave(
-                       listed: explorer.viewed?.modified, textNow: preview.text, saved: text) {
-                    readAt = listed
-                    recovered = true
+                   explorer.reloadError == nil, let preview = explorer.preview, !preview.binary, !preview.truncated {
+                    if let listed = WorkspaceDocumentPolicy.versionAfterDatelessSave(
+                        listed: explorer.viewed?.modified, textNow: preview.text, saved: text) {
+                        readAt = listed
+                        recovered = true
+                    } else {
+                        // Other text is on the host now: the date from before
+                        // stays, so the next save asks before replacing it.
+                        readAt = edited.readAt
+                    }
                 }
             }
             guard let typedNow = drafts[file.path]?.text else { return }

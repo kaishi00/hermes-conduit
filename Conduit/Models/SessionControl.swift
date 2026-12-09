@@ -8,8 +8,8 @@
 //  them (`session.control`). Setting one stays a slash command, which
 //  Hermes runs as before: `/goal` and `/loop`, with `/goal add` and
 //  `/loop … --later --forever` since Hermes 0.23.6, which retired
-//  `/subgoal` and `/heartbeat` into them (the dock's words name neither,
-//  issue 4237).
+//  `/subgoal` and `/heartbeat` into them (the dock's words name neither
+//  command, issue 4237).
 //
 
 import Combine
