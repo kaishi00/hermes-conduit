@@ -9511,13 +9511,13 @@ docs (none describe the shades)
 - Tests: `ConduitTests/AccentContrastTests.swift` (testACustomSwatchShowsTheShadeTheModeDraws, testAnAdjustedShadeKeepsThePicksHue)
 
 **Rulings**
-- A custom pick is darkened or lightened on purpose, one shade a mode: the light-mode accent is also the sent bubble's fill, so it reads on the light backdrop and under white text (Theme.swift, AccentContrastTests). Shades by role (a lighter one for text and icons than for fills) would be a change to this ruling, the maintainer's call (issue 4195 asks for it).
+- A custom pick is darkened or lightened on purpose, one shade a mode: the light-mode accent is also the sent bubble's fill, so it reads on the light backdrop and under white text (Theme.swift, AccentContrastTests). Shades by role (a lighter one for text and icons than for fills, or the pale pick kept for fills under dark text), which issue 4195 asked for, are declined (Eric, 2026-12-08, #4238): a pale fill on the light backdrop falls to about 1.6:1 where a control needs 3:1, each of the accent's fills and tints would need sorting by hand, and for text alone the backdrop already forces nearly the same shade.
 - Every swatch shows the shade the mode on screen draws, the custom one too, so the picker and the app agree: a pastel blue whose swatch stayed pastel in light mode read as light mode ignoring the colour (2026-12-08, #4208, issue 4195). The custom swatch is drawn by Conduit, a colour wheel's ring around the shade, with the system's picker over it, grown to cover the whole swatch, to take the tap (#4221); the picker still opens on the pick itself, so adjusting it starts from what the user chose.
 
 **Open gaps**
 - None known.
 
-**Checked:** 2026-12-08, #4221 (#4208's review leftover: the system's picker is grown to cover the whole drawn swatch, so a tap on its ring opens it); 2026-12-08, #4208 (issue 4195: the custom swatch shows the shade drawn in the mode on screen; desktop#1468 does the same).
+**Checked:** 2026-12-08, #4238 (the ruling records Eric's decision against shades by role, issue 4195; no code changed); 2026-12-08, #4221 (#4208's review leftover: the system's picker is grown to cover the whole drawn swatch, so a tap on its ring opens it); 2026-12-08, #4208 (issue 4195: the custom swatch shows the shade drawn in the mode on screen; desktop#1468 does the same).
 
 ## White text on the accent
 
