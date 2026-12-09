@@ -84,52 +84,86 @@ struct TurnFailureCard: View {
         }
     }
 
-    @ViewBuilder
+    /// Retry, Switch model and Details on one line when they fit; a longer
+    /// language or a larger text size puts Details, then each button, on a
+    /// line of its own, so no label wraps inside its button ("Changer de
+    /// modèle").
     private var actions: some View {
-        HStack(spacing: 8) {
-            // Only the newest reply, while it answers the last message
-            // sent: /retry sends that message again, as the reply's ⋯ does.
-            if failure.offersRetry, message.id == rowState.retryableReplyID {
-                Button {
-                    if AppState.latestTurnRanTools(in: appState.messages) {
-                        confirmsRetry = true
-                    } else {
-                        retry()
-                    }
-                } label: {
-                    Label(AppLocalization.string("Retry"), systemImage: "arrow.clockwise")
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                retryButton
+                switchModelButton
+                Spacer(minLength: 0)
+                detailsButton
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    retryButton
+                    switchModelButton
                 }
-                .buttonStyle(.bordered)
-                .disabled(rowState.isBusy || rowState.isOffline || !rowState.canQuoteIntoComposer)
+                detailsButton
             }
-            if failure.offersSwitchModel {
-                Button {
-                    Haptics.selection()
-                    appState.showModelPicker = true
-                } label: {
-                    Label(AppLocalization.string("Switch model", table: .chat), systemImage: "cpu")
-                }
-                .buttonStyle(.bordered)
-                .disabled(rowState.isOffline)
+            VStack(alignment: .leading, spacing: 8) {
+                retryButton
+                switchModelButton
+                detailsButton
             }
-            Spacer(minLength: 0)
-            Button {
-                Haptics.selection()
-                withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { showsDetails.toggle() }
-            } label: {
-                Label(
-                    AppLocalization.string("Details"),
-                    systemImage: showsDetails ? "chevron.up" : "chevron.down"
-                )
-                .labelStyle(.titleAndIcon)
-            }
-            .buttonStyle(.borderless)
-            .scaledFont(.footnote)
-            .foregroundStyle(.secondary)
         }
         .scaledFont(.footnote.weight(.medium))
         .controlSize(.small)
         .tint(tint)
+    }
+
+    /// Only the newest reply, while it answers the last message sent:
+    /// /retry sends that message again, as the reply's ⋯ does.
+    @ViewBuilder
+    private var retryButton: some View {
+        if failure.offersRetry, message.id == rowState.retryableReplyID {
+            Button {
+                if AppState.latestTurnRanTools(in: appState.messages) {
+                    confirmsRetry = true
+                } else {
+                    retry()
+                }
+            } label: {
+                Label(AppLocalization.string("Retry"), systemImage: "arrow.clockwise")
+                    .lineLimit(1)
+            }
+            .buttonStyle(.bordered)
+            .disabled(rowState.isBusy || rowState.isOffline || !rowState.canQuoteIntoComposer)
+        }
+    }
+
+    @ViewBuilder
+    private var switchModelButton: some View {
+        if failure.offersSwitchModel {
+            Button {
+                Haptics.selection()
+                appState.showModelPicker = true
+            } label: {
+                Label(AppLocalization.string("Switch model", table: .chat), systemImage: "cpu")
+                    .lineLimit(1)
+            }
+            .buttonStyle(.bordered)
+            .disabled(rowState.isOffline)
+        }
+    }
+
+    private var detailsButton: some View {
+        Button {
+            Haptics.selection()
+            withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { showsDetails.toggle() }
+        } label: {
+            Label(
+                AppLocalization.string("Details"),
+                systemImage: showsDetails ? "chevron.up" : "chevron.down"
+            )
+            .labelStyle(.titleAndIcon)
+            .lineLimit(1)
+        }
+        .buttonStyle(.borderless)
+        .scaledFont(.footnote)
+        .foregroundStyle(.secondary)
     }
 
     private var details: some View {
