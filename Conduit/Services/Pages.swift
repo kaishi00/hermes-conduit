@@ -237,6 +237,9 @@ final class PagesListModel: ObservableObject {
     /// the time the host deleted it (`.max` until it has): that read, or an
     /// older one, may answer with the page still listed.
     private var removed: [PageRow.ID: Int] = [:]
+    /// Counts the resets, so a delete that answers after one leaves the
+    /// next dashboard's list alone.
+    private var resets = 0
 
     func shown(query: String) -> [PageRow] {
         Self.matching(rows, query: query)
@@ -317,15 +320,17 @@ final class PagesListModel: ObservableObject {
         // it finished do after.
         removed[row.id] = .max
         rows.remove(at: index)
+        let asked = resets
         do {
             try await client.delete(row.page.id)
-            removed[row.id] = generation
+            if asked == resets { removed[row.id] = generation }
             return true
         } catch PagesClient.Failure.gone {
             // Gone already, as asked.
-            removed[row.id] = generation
+            if asked == resets { removed[row.id] = generation }
             return true
         } catch {
+            guard asked == resets else { return false }
             removed[row.id] = nil
             guard sources.contains(row.source), !rows.contains(where: { $0.id == row.id }) else { return false }
             rows.insert(row, at: min(index, rows.count))
@@ -336,6 +341,7 @@ final class PagesListModel: ObservableObject {
     /// Forgets the rows: another dashboard or a sign-out.
     func reset() {
         generation += 1
+        resets += 1
         rows = []
         sources = []
         removed = [:]

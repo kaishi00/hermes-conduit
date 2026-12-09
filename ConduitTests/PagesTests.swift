@@ -303,6 +303,33 @@ final class PagesTests: XCTestCase {
         XCTAssertEqual(model.rows.map(\.page.id), ["second-bbb"])
     }
 
+    /// A delete that answers after the list was reset (another dashboard)
+    /// leaves the next list alone, a page with the same name included.
+    func testADeleteThatAnswersAfterAResetLeavesTheNextListAlone() async {
+        let stub = PagesStub()
+        stub.answers["GET \(base)?profile=default"] = .success(["ok": true, "pages": [
+            page("first-aaa", title: "First", updated: 200),
+        ]])
+        let model = PagesListModel()
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+
+        var release: CheckedContinuation<Void, Never>?
+        let slow = PagesClient(profile: "default") { _, _, _ in
+            await withCheckedContinuation { release = $0 }
+            return ["ok": true, "deleted": "first-aaa"]
+        }
+        let first = model.rows[0]
+        let deleting = Task { await model.delete(first, with: slow) }
+        while release == nil { await Task.yield() }
+        model.reset()
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+        release?.resume()
+        _ = await deleting.value
+        XCTAssertEqual(model.rows.map(\.page.id), ["first-aaa"])
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+        XCTAssertEqual(model.rows.map(\.page.id), ["first-aaa"])
+    }
+
     func testAFailedReadSaysWhy() async {
         let stub = PagesStub()
         stub.answers["GET \(base)?profile=default"] = .failure(DashboardTicketBridgeError.http(status: 500, detail: "Broken"))
