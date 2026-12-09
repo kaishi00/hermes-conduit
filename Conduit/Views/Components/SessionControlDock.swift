@@ -5,7 +5,8 @@
 //  Above the composer: the chat's standing goal, loop and heartbeat, as
 //  Hermes keeps them (issue 821), each with pause or resume and an end,
 //  the goal's extra criteria removable one by one. They are set with
-//  `/goal`, `/loop`, `/heartbeat` and `/subgoal`, which Hermes runs.
+//  `/goal` and `/loop` (`/goal add`, `/loop … --later --forever`; before
+//  Hermes 0.23.6, `/subgoal` and `/heartbeat`), which Hermes runs.
 //  SessionControl.swift holds the state, AppState+SessionControl.swift
 //  what the buttons do.
 //
@@ -256,7 +257,7 @@ struct SessionControlDock: View {
         switch action {
         case .goalClear: return AppLocalization.string("Hermes stops working toward it. Set a new one with /goal.", table: .chat)
         case .loopStop: return AppLocalization.string("Hermes stops running the prompt. Start another with /loop.", table: .chat)
-        case .heartbeatClear: return AppLocalization.string("Hermes stops coming back to this chat when it's idle. Set another with /heartbeat.", table: .chat)
+        case .heartbeatClear: return AppLocalization.string("Hermes stops coming back to this chat when it's idle.", table: .chat)
         default: return AppLocalization.string("The goal stays; only its extra criteria go.", table: .chat)
         }
     }

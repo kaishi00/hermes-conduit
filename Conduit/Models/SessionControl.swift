@@ -5,8 +5,11 @@
 //  A chat's standing goal, loop and heartbeat, as Hermes keeps them
 //  (`session.control.read`, `session.control.update`, upstream
 //  tui_gateway/methods_session_control.py), and the actions that change
-//  them (`session.control`). Setting one stays a slash command (`/goal`,
-//  `/loop`, `/heartbeat`, `/subgoal`), which Hermes runs as before.
+//  them (`session.control`). Setting one stays a slash command, which
+//  Hermes runs as before: `/goal` and `/loop`, with `/goal add` and
+//  `/loop … --later --forever` since Hermes 0.23.6, which retired
+//  `/subgoal` and `/heartbeat` into them (the dock's words name neither,
+//  issue 4237).
 //
 
 import Combine

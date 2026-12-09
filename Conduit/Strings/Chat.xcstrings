@@ -44517,84 +44517,84 @@
         }
       }
     },
-    "Hermes stops coming back to this chat when it's idle. Set another with /heartbeat." : {
+    "Hermes stops coming back to this chat when it's idle." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes kehrt nicht mehr in diesen Chat zurück, wenn er ruht. Lege mit /heartbeat einen neuen fest."
+            "value" : "Hermes kehrt nicht mehr in diesen Chat zurück, wenn er ruht."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes deja de volver a este chat cuando está inactivo. Configura otro con /heartbeat."
+            "value" : "Hermes deja de volver a este chat cuando está inactivo."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes ne revient plus dans cette discussion quand elle est inactive. Définissez-en un autre avec /heartbeat."
+            "value" : "Hermes ne revient plus dans cette discussion quand elle est inactive."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes berhenti kembali ke chat ini saat tidak aktif. Atur yang lain dengan /heartbeat."
+            "value" : "Hermes berhenti kembali ke chat ini saat tidak aktif."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes smette di tornare in questa chat quando è inattiva. Impostane un altro con /heartbeat."
+            "value" : "Hermes smette di tornare in questa chat quando è inattiva."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "アイドル時にHermesがこのチャットへ戻らなくなります。/heartbeatで新しく設定できます。"
+            "value" : "アイドル時にHermesがこのチャットへ戻らなくなります。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "유휴 상태일 때 Hermes가 이 채팅으로 돌아오지 않습니다. /heartbeat로 새로 설정하세요."
+            "value" : "유휴 상태일 때 Hermes가 이 채팅으로 돌아오지 않습니다."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes przestanie wracać do tego czatu, gdy jest bezczynny. Ustaw inny poleceniem /heartbeat."
+            "value" : "Hermes przestanie wracać do tego czatu, gdy jest bezczynny."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Hermes deixa de voltar a este chat quando ocioso. Defina outro com /heartbeat."
+            "value" : "O Hermes deixa de voltar a este chat quando ocioso."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes перестанет возвращаться в этот чат во время простоя. Задайте новый через /heartbeat."
+            "value" : "Hermes перестанет возвращаться в этот чат во время простоя."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes boştayken bu sohbete dönmeyi bırakır. /heartbeat ile yenisini ayarlayın."
+            "value" : "Hermes boştayken bu sohbete dönmeyi bırakır."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes 将不再在空闲时回到此聊天。用 /heartbeat 设置新的。"
+            "value" : "Hermes 将不再在空闲时回到此聊天。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes 將不再於閒置時回到此聊天。用 /heartbeat 設定新的。"
+            "value" : "Hermes 將不再於閒置時回到此聊天。"
           }
         }
       }
