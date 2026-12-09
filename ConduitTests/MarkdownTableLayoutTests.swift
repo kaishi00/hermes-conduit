@@ -646,6 +646,25 @@ final class MarkdownTableLayoutTests: XCTestCase {
         XCTAssertEqual(TranscriptDirectives.boardIDs(in: inTable), [])
     }
 
+    /// A quote line with a rule under it heads no second table (issue 4180):
+    /// the quote keeps its formatting and a board line after the rule is read.
+    func testAQuoteLineWithARuleUnderItHeadsNoTable() {
+        let board = "::conduit-board{id=\"b1\"}"
+        let source = "| a | b |\n|--|--|\n| 1 | 2 |\n> note | detail\n|--|--|\n\(board) | description"
+        let lines = source.components(separatedBy: "\n")
+        XCTAssertTrue(TranscriptDirectives.isTableHeader(lines, at: 0))
+        XCTAssertFalse(TranscriptDirectives.isTableHeader(lines, at: 3))
+        XCTAssertFalse(TranscriptDirectives.isTableHeader(["  > note | detail", "|--|--|"], at: 0))
+        XCTAssertEqual(
+            MarkdownParser.parse(source).prefix(2),
+            [
+                .table(headers: ["a", "b"], alignments: [.leading, .leading], rows: [["1", "2"]]),
+                .quote([MarkdownQuoteLine(depth: 1, text: "note | detail")])
+            ]
+        )
+        XCTAssertEqual(TranscriptDirectives.boardIDs(in: source), ["b1"])
+    }
+
     private func allTextViews(in view: UIView) -> [UITextView] {
         allTextViewsDeep(in: view).compactMap { $0 as? UITextView }
     }

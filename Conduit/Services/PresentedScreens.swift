@@ -619,7 +619,7 @@ final class PresentedScreensSync: ObservableObject {
     /// ReplyHTML). "pc-asks": a computer's ask (Control from Hermes),
     /// answered Allow or Don't Allow (plugin 0.205+). "pulse-added": the
     /// line ending a reply whose turn added to Pulse, ::conduit-pulse, is
-    /// drawn in the user's language (plugin 0.244+, issue 4193).
+    /// drawn in the user's language (plugin 0.245+, issue 4193).
     static let features = ["maps-navigate", "show-cards", "chat-cards", "info-cards", "media-cards", "live-cards",
                            "text-drafts", "email-texts", "board-cards", "room-boards", "diff-cards", "composed-cards", "review-cards", "room-asks", "link-asks",
                            "room-work", "pulse-looks", "pulse-more-shapes", "placed-boards", "reply-html", "pc-asks", "pulse-added"]

@@ -147,6 +147,12 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(HermesNativeCalls.otherCallBlocksAutoAnswer(id, calls: [(uuid: id, hasEnded: false), (uuid: UUID(), hasEnded: false)]), "A cellular call would go on hold")
     }
 
+    func testARingAnswersByItselfOnlyWhileItStillWaits() {
+        XCTAssertTrue(HermesNativeCalls.ringStillWaitsForAnAnswer(answered: false), "Still ringing")
+        XCTAssertFalse(HermesNativeCalls.ringStillWaitsForAnAnswer(answered: true), "Answered by a tap first: a second answer would fail")
+        XCTAssertFalse(HermesNativeCalls.ringStillWaitsForAnAnswer(answered: nil), "Declined or ended: its call is gone")
+    }
+
     func testVoiceInUseKeepsACallFromAnsweringByItself() {
         XCTAssertNil(HermesNativeCalls.voiceBlocksAutoAnswer(voiceInUse: false, watchCall: false))
         XCTAssertEqual(HermesNativeCalls.voiceBlocksAutoAnswer(voiceInUse: true, watchCall: false), "voice is in use", "The answer would end at once as Hermes wants to talk")

@@ -184,6 +184,36 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(log.interruptedGeneration, capture.captureGeneration, "the controller accepts it as the live capture's")
     }
 
+    /// An Ogg clip that isn't Opus (Vorbis, or malformed) falls through to
+    /// the native decode with its own bytes, as the default playback tries
+    /// it, instead of failing at the remux (issue 4178). What the decode
+    /// makes of it depends on the iOS version, so the seam is what's checked.
+    func testANonOpusOggClipReachesTheNativeDecodeWithItsOwnBytes() async throws {
+        let engine = FakeEchoEngine()
+        let playback = EchoCancellingVoicePlayback(audio: engine)
+        var vorbis = Data("OggS".utf8)
+        vorbis.append(0) // version
+        vorbis.append(0x02) // BOS
+        vorbis.append(contentsOf: [UInt8](repeating: 0, count: 20)) // granule + serial + seq + crc
+        let payload = Data([0x01]) + Data("vorbis".utf8) + Data(repeating: 0, count: 23)
+        vorbis.append(1) // 1 segment
+        vorbis.append(UInt8(payload.count))
+        vorbis.append(payload)
+        var decoded: [Data] = []
+        playback.decodeClip = { data in
+            decoded.append(data)
+            let format = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 24_000, channels: 1, interleaved: false))
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8))
+            buffer.frameLength = 8
+            return buffer
+        }
+
+        try await playback.playEncodedAudioData(vorbis)
+
+        XCTAssertEqual(decoded, [vorbis], "the clip itself, not a remux result")
+        XCTAssertTrue(engine.isPlaying)
+    }
+
     func testFallbackSpeechClipFormatIsSniffedForDecoding() {
         XCTAssertEqual(EchoCancellingVoicePlayback.fileExtension(for: Data("RIFF\0\0\0\0WAVE".utf8)), "wav")
         XCTAssertEqual(EchoCancellingVoicePlayback.fileExtension(for: Data("OggS\0\u{2}".utf8)), "ogg")

@@ -253,6 +253,40 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         XCTAssertTrue(h.memory.isEmpty)
     }
 
+    /// Memory turned off and back on with no user turn between (issue 4179):
+    /// the follow-up names no turn queued before the toggle.
+    func testTurningMemoryOffMidCallDropsTheQueuedTurnReference() async throws {
+        var turns: [GPTLiveMemoryTurn] = []
+        let h = Harness { _, _, turn, _ in turns.append(turn); return "owner@example.com" }
+        await h.controller.start()
+        defer { h.controller.stop() }
+        h.session.becomeReady()
+        h.session.onEvent?(.turnDone(role: "user", transcript: "What is my email?"))
+        try await settle { turns.count == 1 && h.memory.count == 1 }
+        XCTAssertNil(turns[0].previousRevision)
+
+        h.controller.invalidateAutomaticMemory()
+        h.session.onEvent?(.turnDone(role: "user", transcript: "And my phone number?"))
+        try await settle { turns.count == 2 }
+        XCTAssertNil(turns[1].previousRevision, "The turn queued before the toggle is no reference")
+        XCTAssertNotEqual(turns[1].callID, turns[0].callID)
+    }
+
+    /// The control: without the toggle the follow-up carries the turn before it.
+    func testAFollowUpCarriesTheTurnQueuedBeforeIt() async throws {
+        var turns: [GPTLiveMemoryTurn] = []
+        let h = Harness { _, _, turn, _ in turns.append(turn); return "owner@example.com" }
+        await h.controller.start()
+        defer { h.controller.stop() }
+        h.session.becomeReady()
+        h.session.onEvent?(.turnDone(role: "user", transcript: "What is my email?"))
+        try await settle { turns.count == 1 && h.memory.count == 1 }
+        h.session.onEvent?(.turnDone(role: "user", transcript: "And my phone number?"))
+        try await settle { turns.count == 2 }
+        XCTAssertEqual(turns[1].previousRevision, turns[0].revision)
+        XCTAssertEqual(turns[1].callID, turns[0].callID)
+    }
+
     func testHangupAndReplacedSessionNeverReceiveAnOldLookup() async throws {
         var answer: CheckedContinuation<String, Error>?
         var sessions: [FakeGPTLiveSessionControl] = []

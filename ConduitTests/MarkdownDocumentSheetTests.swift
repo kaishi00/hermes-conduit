@@ -170,6 +170,38 @@ final class MarkdownDocumentSheetTests: XCTestCase {
         XCTAssertTrue(saved)
     }
 
+    /// Issue 4074: a host that takes a save without saying the file's date
+    /// is asked for it, and the date counts only while the file still holds
+    /// what was saved. Otherwise the draft keeps its old version, and the
+    /// next save asks before replacing someone else's edit.
+    @MainActor
+    func testADatelessSaveRecoversItsVersionOnlyWhileTheHostHoldsTheSavedText() async throws {
+        let path = "/project/settings.toml"
+        let entry: [String: Any] = ["name": "settings.toml", "path": path, "isDirectory": false, "mtime": 456]
+        var operations: [String] = []
+        var onHost = "enabled = true"
+        let client = WorkspaceFilesClient(profile: "work", request: { _, method, _ in
+            XCTAssertEqual(method, "GET")
+            operations.append("list")
+            return ["ok": true, "entries": [entry]]
+        })
+        let editor = WorkspaceDocumentEditing(path: path, root: "/project", client: client, resolvePath: { path }, dataURL: {
+            operations.append("read")
+            return "data:text/plain;base64," + Data(onHost.utf8).base64EncodedString()
+        }, didSave: {})
+
+        let recovered = await editor.versionOnHost(holding: "enabled = true")
+        XCTAssertEqual(recovered, Date(timeIntervalSince1970: 456))
+        XCTAssertEqual(operations, ["list", "read"], "the date is read before the text, as when the editor opens")
+
+        onHost = "enabled = false # someone else"
+        let changed = await editor.versionOnHost(holding: "enabled = true")
+        XCTAssertNil(changed, "another edit landed: the old version stays, and the next save asks")
+
+        XCTAssertNil(WorkspaceDocumentPolicy.versionAfterDatelessSave(listed: Date(timeIntervalSince1970: 456),
+                                                                      textNow: nil, saved: "enabled = true"))
+    }
+
     @MainActor
     func testPreviewEditorRefusesAnAliasToAStoredRoomUpload() async throws {
         let alias = "/project/notes.md"

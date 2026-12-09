@@ -165,7 +165,9 @@ extension AppState {
         loadVoiceProfilePreferences(profile: activeProfile).gptLiveMemory ?? false
     }
 
-    /// Applies from the next GPT-Live conversation.
+    /// Applies from the next GPT-Live conversation. Turning it off during
+    /// one also drops what that call queued, at once, so a follow-up after
+    /// it is turned back on names no turn from before (issue 4179).
     func setGPTLiveMemoryEnabled(_ enabled: Bool) {
         var preferences = loadVoiceProfilePreferences(profile: activeProfile)
         let stored: Bool? = enabled ? true : nil
@@ -173,6 +175,11 @@ extension AppState {
         objectWillChange.send()
         preferences.gptLiveMemory = stored
         saveVoiceProfilePreferences(preferences, profile: activeProfile)
+        // Only the call this preference is for: one that runs as another bot,
+        // or on another dashboard, keeps what it queued.
+        if !enabled, gptLiveControllerCreated, gptLiveController.isActive, callProfileOffScreen == nil {
+            gptLiveController.invalidateAutomaticMemory()
+        }
     }
 
     /// Whether GPT-Live speaks as the profile's SOUL.md persona. Off until

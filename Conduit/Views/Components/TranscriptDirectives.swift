@@ -279,9 +279,12 @@ enum TranscriptDirectives {
     /// Whether `lines[index]` heads a Markdown table (the next line is its
     /// rule); MarkdownParser reads tables by the same test. A rule's cell is
     /// one or more dashes with an optional colon at either end (`:--`,
-    /// `--:`, `:-:`), as GitHub Flavored Markdown reads it.
+    /// `--:`, `:-:`), as GitHub Flavored Markdown reads it. A quote line
+    /// heads none, even with a rule under it: it is the quote that ended the
+    /// table before it (issue 4180).
     static func isTableHeader(_ lines: [String], at index: Int) -> Bool {
-        guard index + 1 < lines.count, lines[index].contains("|") else { return false }
+        guard index + 1 < lines.count, lines[index].contains("|"),
+              !lines[index].trimmingCharacters(in: .whitespaces).hasPrefix(">") else { return false }
         return lines[index + 1].trimmingCharacters(in: .whitespaces).range(of: #"^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?$"#, options: .regularExpression) != nil
     }
 

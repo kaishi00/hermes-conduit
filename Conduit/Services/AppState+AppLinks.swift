@@ -270,9 +270,14 @@ extension AppState {
             // (Eric's build 248 test). It resumes by its id straight away.
             if target == nil, !self.isWorkstreamSession(id) {
                 let openBefore = self.activeSessionId
+                let dashboardBefore = self.dashboardIDOnScreen
                 await self.loadSessions(forceRefresh: true)
                 // A chat opened meanwhile is the later choice; it stays.
                 guard self.activeSessionId == openBefore else { return }
+                // A dashboard switch during the wait, with no chat open on
+                // either: the link was the old dashboard's, and the new one
+                // isn't asked for its chat (issue 4236).
+                guard self.dashboardIDOnScreen == dashboardBefore else { return }
                 target = self.linkedSessionTarget(id)
             }
             // Still no row: the stored id learned for a reaped runtime

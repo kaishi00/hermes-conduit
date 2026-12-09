@@ -966,6 +966,48 @@ extension ChatReadStateTests {
         XCTAssertFalse(appState.pinnedSessionIDsByProfile["work"]?.contains("b") ?? false)
     }
 
+    /// A dashboard switch between the archive and its queued unpin moves the
+    /// sync host; the unpin still goes to the chat's own dashboard, so a
+    /// restore doesn't bring the chat back pinned (issue 4235).
+    @MainActor
+    func testAnArchivesUnpinIsStillSentAfterTheSyncHostMoved() async throws {
+        let suite = "SessionPinSync.archiveUnpinAcrossSwitch.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let held = HeldDashboardRequests(baseURL: Self.pinHost)
+        addTeardownBlock { @MainActor in held.shutdown() }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        appState.profiles = ["default", "work"]
+        appState.sessionPinSync.setHost(Self.pinHost)
+        var row = pinRow("b", pinned: true)
+        row.profile = "work"
+        // An earlier pin write still going out holds the queue.
+        let (earlier, release) = AsyncStream<Void>.makeStream()
+        appState.enqueueHostPinWrite { for await _ in earlier { break } }
+
+        let archive = Task { await appState.archiveOtherProfileSession(row) }
+        try await held.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+        try await held.waitForRequests(2)
+        try await held.answer([:], toPathEnding: "/api/sessions/b", status: 200)
+        let archived = await archive.value
+        XCTAssertTrue(archived)
+        // The switch: another dashboard's listing owns the sync now.
+        appState.sessionPinSync.setHost("https://other.example")
+        release.yield()
+        try await held.answer([:], toPathEnding: "/mutation-snapshot", status: 200)
+        try await held.waitForRequests(4)
+        try await held.answer([:], toPathEnding: "/api/sessions/b", status: 200)
+        await appState.hostPinWriteChain?.value
+
+        let patches = held.sent.filter { $0.method == "PATCH" && $0.path.hasSuffix("/api/sessions/b") }
+        XCTAssertEqual(patches.count, 2, "the archive, then the unpin")
+        let unpin = try XCTUnwrap(patches.last?.body)
+        let unpinBody = try XCTUnwrap(JSONSerialization.jsonObject(with: unpin) as? [String: Any])
+        XCTAssertEqual(unpinBody["pinned"] as? Bool, false)
+    }
+
     /// The same before any listing set the sync host: the live bridge
     /// seeds it and the unpin still lands (#4204's review).
     @MainActor

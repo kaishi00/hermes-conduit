@@ -48,6 +48,14 @@ enum WorkspaceDocumentPolicy {
         savedAt ?? (isConfiguration(path, resolvedPath: resolvedPath) ? readAt : nil)
     }
 
+    /// After a save the host acknowledged without a date: the date the
+    /// file's folder lists now, trusted only while the text read after it is
+    /// still what was saved. Other text is someone else's edit, and nil keeps
+    /// the old version, so the next save asks before replacing it (issue 4074).
+    static func versionAfterDatelessSave(listed: Date?, textNow: String?, saved: String) -> Date? {
+        textNow == saved ? listed : nil
+    }
+
     static func editVersion(path: String, root: String, listing: WorkspaceListing) -> Date? {
         guard AppState.parentWorkspacePath(path) == root else { return nil }
         let name = AppState.workspaceName(path)
@@ -93,6 +101,19 @@ struct WorkspaceDocumentEditing {
         }.value
         guard let text = decoded, !Task.isCancelled else { return nil }
         return Draft(original: text, version: version, resolvedPath: resolvedPath, text: text)
+    }
+
+    /// The file's version after a save the host acknowledged without a date,
+    /// read as `open` reads it: the folder's date first, then the whole text.
+    /// Nil when the text is no longer what was saved, or can't be read.
+    func versionOnHost(holding saved: String) async -> Date? {
+        guard let listing = try? await client.list(root: root, path: root),
+              let listed = WorkspaceDocumentPolicy.editVersion(path: path, root: root, listing: listing),
+              let data = await dataURL() else { return nil }
+        let decoded = await Task.detached(priority: .userInitiated) {
+            MarkdownArtifact.completeText(from: data, maxBytes: Self.maxBytes)
+        }.value
+        return WorkspaceDocumentPolicy.versionAfterDatelessSave(listed: listed, textNow: decoded, saved: saved)
     }
 
     @discardableResult

@@ -232,6 +232,37 @@ final class HermesInboxTests: XCTestCase {
         XCTAssertEqual(state.unreadCount, 0)
     }
 
+    /// Sign-out clears everything the session showed, a toggle still in
+    /// flight too, and asks the next sign-in whether Inbox is there (issue 4167).
+    func testSignOutClearsRowsPendingWritesAndAvailability() throws {
+        let scope = HermesInboxState.scopeKey(dashboardID: UUID(), profile: "default")
+        var state = HermesInboxState()
+        state.enterScope(scope)
+        let item = HermesInboxItem(
+            sessionID: "s1", jobID: "j1", jobName: "Brief",
+            deliveredAt: Date(timeIntervalSince1970: 100),
+            preview: "Hi", unread: true, running: false
+        )
+        state.applyList(HermesInboxListResponse(items: [item], unreadCount: 1), inScope: scope)
+        state.applyError("Transient", inScope: scope)
+        _ = try XCTUnwrap(state.beginOptimisticRead(sessionID: "s1", read: true, inScope: scope))
+        XCTAssertEqual(state.pendingWrites.count, 1)
+        XCTAssertNotNil(state.refreshError)
+
+        state.resetForSignOut()
+
+        XCTAssertTrue(state.items.isEmpty)
+        XCTAssertEqual(state.unreadCount, 0)
+        XCTAssertTrue(state.pendingWrites.isEmpty)
+        XCTAssertTrue(state.pendingBaselines.isEmpty)
+        XCTAssertTrue(state.pendingWriteTokens.isEmpty)
+        XCTAssertFalse(state.loaded)
+        XCTAssertNil(state.loadError)
+        XCTAssertNil(state.refreshError)
+        XCTAssertEqual(state.availability, .unknown)
+        XCTAssertFalse(state.available)
+    }
+
     func testAListReadStartedBeforeASettledWriteIsDropped() throws {
         let scope = HermesInboxState.scopeKey(dashboardID: UUID(), profile: "default")
         var state = HermesInboxState()

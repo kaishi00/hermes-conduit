@@ -116,9 +116,12 @@ final class LocalLiveJobNoticeTests: XCTestCase {
         }
     }
 
-    /// Starts a job the way the call does, through its own `start_job`, so the
-    /// bridge knows the job is this call's. A job started directly on the
-    /// supervisor is an earlier call's, and the #4091 gate withholds it.
+    /// Starts a job the way the call does, through its own `start_job`. Once
+    /// `beginCall()` has run and the availability gate is open, the bridge
+    /// knows the job is this call's. One started before that, while `start()`
+    /// is still parked, is forgotten when `beginCall()` clears the call's own
+    /// jobs, so its notice is an earlier call's carried over, like a job
+    /// started directly on the supervisor, which the #4091 gate withholds.
     private func startAJob(through tools: GeminiLiveToolBridge) async {
         _ = await tools.handle(
             .init(id: UUID().uuidString, name: "start_job", arguments: ["instructions": "check the mail"])

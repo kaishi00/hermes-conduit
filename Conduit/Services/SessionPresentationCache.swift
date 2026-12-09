@@ -478,14 +478,39 @@ final class SessionPresentationCache {
         })
         let sideRecordsFrom = lastCachedPrompt.map { $0 + 1 } ?? cachedSessionCount
         // That turn starts at the prompt, where the gateway shows it (issue
-        // 3913). A prompt still under its local id is found by its words, the
-        // last gateway prompt that says them (issue 3993), so a gateway that
-        // has moved on to another turn doesn't take this one's place; only a
-        // prompt found neither way falls back to the gateway's own last turn.
+        // 3913). A prompt still under its local id is found by its words
+        // (issue 3993), so a gateway that has moved on to another turn doesn't
+        // take this one's place: the first gateway prompt that says them
+        // after every row the cache holds before it, since the same words can
+        // start an earlier turn or a later one too ("continue", issue 4235).
+        // With no row before it found by id, the prompts saying them pair
+        // up in order.
+        // Only a prompt found neither way falls back to the gateway's own
+        // last turn.
         let cachedPromptInGateway = lastCachedPrompt.flatMap { prompt -> Int? in
             let cachedPrompt = cached[prompt]
-            return messages.firstIndex { $0.id == cachedPrompt.id }
-                ?? messages.lastIndex { $0.role == .user && $0.startsATurn && Self.fingerprint($0.content) == cachedPrompt.signature }
+            if let byID = messages.firstIndex(where: { $0.id == cachedPrompt.id }) { return byID }
+            let gatewayPosition = Dictionary(
+                messages.enumerated().map { ($0.element.id, $0.offset) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            let anchor = cached[..<prompt].compactMap { gatewayPosition[$0.id] }.max()
+            let after = anchor.map { $0 + 1 } ?? 0
+            let sameWords = messages[after...].indices.filter {
+                messages[$0].role == .user && messages[$0].startsATurn
+                    && Self.fingerprint(messages[$0].content) == cachedPrompt.signature
+            }
+            guard anchor == nil else { return sameWords.first }
+            // No row before it is found by id (every one still under a local
+            // id): the prompts that say these words are taken in order, so the
+            // cache's second "continue" is the gateway's second.
+            // One kept while it was still queued counts too: the gateway
+            // shows it as a turn's start once it ran.
+            let earlier = cached[..<prompt].filter {
+                $0.role == .user && $0.signature == cachedPrompt.signature
+                    && !$0.id.hasPrefix(ChatMessage.localCorrectionIDPrefix)
+            }.count
+            return sameWords.dropFirst(earlier).first
         }
         let sideRecordsTurnStart = cachedPromptInGateway ?? ChatMessage.lastTurnStart(in: messages)
         var merged = messages.enumerated().map { position, original in
