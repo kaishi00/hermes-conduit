@@ -95,6 +95,27 @@ enum WatchVoiceWire {
         /// The other profiles the host runs this call's jobs on; a job for
         /// any other goes through the iPhone.
         var hostJobProfiles: [String]? = nil
+
+        init(grantID: String, relayURL: String, key: String, watchKey: String,
+             expiresAt: Date?, tools: [String], maxCalls: Int, maxJobs: Int? = nil,
+             voiceApprovals: Bool? = nil, jobsCarriedFrom: String? = nil,
+             audio: AudioBridge? = nil, jobProfiles: [JobProfileName]? = nil,
+             hostJobProfiles: [String]? = nil) {
+            self.grantID = grantID
+            self.relayURL = relayURL
+            self.key = key
+            self.watchKey = watchKey
+            self.expiresAt = expiresAt
+            self.tools = tools
+            self.maxCalls = maxCalls
+            self.maxJobs = maxJobs
+            self.voiceApprovals = voiceApprovals
+            self.jobsCarriedFrom = jobsCarriedFrom
+            self.audio = audio
+            self.jobProfiles = jobProfiles
+            self.hostJobProfiles = hostJobProfiles
+        }
+
         // The gateway writes snake_case; without this the Watch can only
         // read grants Swift encoded for it, never one the plugin minted.
         private enum CodingKeys: String, CodingKey {
@@ -105,6 +126,59 @@ enum WatchVoiceWire {
             case voiceApprovals = "voice_approvals"
             case jobsCarriedFrom = "jobs_carried_from"
             case audio, jobProfiles = "job_profiles", hostJobProfiles = "host_job_profiles"
+            // The camelCase the iPhone speaks, so a shipped Watch still
+            // reads a grant this app encodes.
+            case grantIDCamel = "grantID", relayURLCamel = "relayURL"
+            case watchKeyCamel = "watchKey", expiresAtCamel = "expiresAt"
+            case maxCallsCamel = "maxCalls", maxJobsCamel = "maxJobs"
+            case voiceApprovalsCamel = "voiceApprovals"
+            case jobsCarriedFromCamel = "jobsCarriedFrom"
+            case jobProfilesCamel = "jobProfiles", hostJobProfilesCamel = "hostJobProfiles"
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            func either<T: Decodable>(_ snake: CodingKeys, _ camel: CodingKeys,
+                                      _ fallback: T) throws -> T {
+                (try? c.decode(T.self, forKey: snake))
+                    ?? (try? c.decode(T.self, forKey: camel)) ?? fallback
+            }
+            func optional<T: Decodable>(_ snake: CodingKeys, _ camel: CodingKeys) throws -> T? {
+                (try? c.decodeIfPresent(T.self, forKey: snake))
+                    ?? (try? c.decodeIfPresent(T.self, forKey: camel)) ?? nil
+            }
+            grantID = try either(.grantID, .grantIDCamel, "")
+            relayURL = try either(.relayURL, .relayURLCamel, "")
+            key = try c.decode(String.self, forKey: .key)
+            watchKey = try either(.watchKey, .watchKeyCamel, "")
+            expiresAt = try either(.expiresAt, .expiresAtCamel, Date(timeIntervalSince1970: 0))
+            tools = try c.decode([String].self, forKey: .tools)
+            maxCalls = try either(.maxCalls, .maxCallsCamel, 0)
+            maxJobs = try optional(.maxJobs, .maxJobsCamel)
+            voiceApprovals = try optional(.voiceApprovals, .voiceApprovalsCamel)
+            jobsCarriedFrom = try optional(.jobsCarriedFrom, .jobsCarriedFromCamel)
+            audio = try c.decodeIfPresent(AudioBridge.self, forKey: .audio)
+            jobProfiles = try optional(.jobProfiles, .jobProfilesCamel)
+            hostJobProfiles = try optional(.hostJobProfiles, .hostJobProfilesCamel)
+        }
+
+        /// Out goes camelCase: the Watch apps already installed read only
+        /// these keys, and a snake_case grant would be dropped silently.
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(grantID, forKey: .grantIDCamel)
+            try c.encode(relayURL, forKey: .relayURLCamel)
+            try c.encode(key, forKey: .key)
+            try c.encode(watchKey, forKey: .watchKeyCamel)
+            try c.encode(expiresAt, forKey: .expiresAtCamel)
+            try c.encode(tools, forKey: .tools)
+            try c.encode(maxCalls, forKey: .maxCallsCamel)
+            try c.encodeIfPresent(maxJobs, forKey: .maxJobsCamel)
+            try c.encodeIfPresent(voiceApprovals, forKey: .voiceApprovalsCamel)
+            try c.encodeIfPresent(jobsCarriedFrom, forKey: .jobsCarriedFromCamel)
+            try c.encodeIfPresent(audio, forKey: .audio)
+            try c.encodeIfPresent(jobProfiles, forKey: .jobProfilesCamel)
+            try c.encodeIfPresent(hostJobProfiles, forKey: .hostJobProfilesCamel)
         }
     }
 

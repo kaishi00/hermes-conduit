@@ -42,10 +42,22 @@ final class WatchLocalLiveDeviceManager: ObservableObject {
     static let attemptInterval = TimeInterval(5 * 60)
 
     private init() {
-        if let data = UserDefaults.standard.data(forKey: Self.storedDeviceKey),
+        // The blob carries the 32-byte device key: a bearer credential for a
+        // public relay endpoint, so it lives in the keychain, not a plist.
+        if let data = KeychainHelper.loadWatchLocalLiveDevice(),
            let device = try? JSONDecoder().decode(WatchLocalLiveDevice.self, from: data) {
             stored = device
+            return
         }
+        // One-time move off UserDefaults for installs that stored it there.
+        guard let data = UserDefaults.standard.data(forKey: Self.storedDeviceKey),
+              let device = try? JSONDecoder().decode(WatchLocalLiveDevice.self, from: data) else { return }
+        stored = device
+        // didSet doesn't fire in init, so write it by hand before clearing.
+        if let encoded = try? JSONEncoder().encode(device) {
+            KeychainHelper.saveWatchLocalLiveDevice(encoded)
+        }
+        UserDefaults.standard.removeObject(forKey: Self.storedDeviceKey)
     }
 
     /// The device for the Watch's application context: nil when the
@@ -63,10 +75,30 @@ final class WatchLocalLiveDeviceManager: ObservableObject {
         return expiresAt.timeIntervalSinceNow < WatchLocalLiveDeviceClient.renewMargin
     }
 
+    /// TTL plus drift: the stored device was minted for another dashboard,
+    /// another hands-free profile, or older spoken phrases — so the Watch
+    /// would dial the wrong host or keep greeting with stale words.
+    func needsRefresh(profile: String?, dashboardID: String?,
+                      greeting: String? = nil, endPhrases: [String]? = nil) -> Bool {
+        guard needsRefresh else { return false }
+        guard let stored else { return true }
+        if stored.profile != profile || stored.dashboardID != dashboardID { return true }
+        // Only compared where the caller knows them: a nil means unsaid,
+        // not changed.
+        if let greeting, stored.greeting != greeting { return true }
+        if let endPhrases, stored.endPhrases != endPhrases { return true }
+        return false
+    }
+
     /// Fire and forget, for the paths that share the context: registers
     /// only when the stored device needs it.
     func refreshSoon(appState: AppState) {
-        guard needsRefresh, Date().timeIntervalSince(lastAttempt) > Self.attemptInterval else { return }
+        let preferences = appState.loadCallVoicePreferences(profile: appState.handsFreeProfile)
+        guard needsRefresh(profile: appState.handsFreeProfile,
+                           dashboardID: appState.activeDashboardID?.uuidString,
+                           greeting: preferences.liveVoiceGreeting,
+                           endPhrases: preferences.resolvedSpokenEndConversationPhrases),
+              Date().timeIntervalSince(lastAttempt) > Self.attemptInterval else { return }
         Task { await refresh(appState: appState) }
     }
 
@@ -90,11 +122,20 @@ final class WatchLocalLiveDeviceManager: ObservableObject {
             jobOptions: [:],
             jobProfiles: [],
             greeting: plan.greeting,
-            endPhrases: plan.endPhrases
+            endPhrases: plan.endPhrases,
+            voiceApprovals: WatchJobSettings.voiceApprovals
         )
         let client = WatchLocalLiveDeviceClient.activeDashboard()
+        // The same id while the device lives: a fresh one each refresh would
+        // leave the host holding a device per day against maxDevices.
+        let previousID = stored?.deviceID
         do {
-            stored = try await client.register(registration)
+            var device = try await client.register(registration, deviceID: previousID)
+            device.profile = profile
+            device.dashboardID = appState.activeDashboardID?.uuidString
+            device.greeting = plan.greeting
+            device.endPhrases = plan.endPhrases
+            stored = device
             lastFailure = nil
         } catch {
             lastFailure = AppLocalization.string("Hermes couldn't register your Watch. Update its Conduit plugin.", table: .watchCarPlay)
@@ -121,11 +162,10 @@ final class WatchLocalLiveDeviceManager: ObservableObject {
     }
 
     private func save() {
-        let defaults = UserDefaults.standard
         if let stored, let data = try? JSONEncoder().encode(stored) {
-            defaults.set(data, forKey: Self.storedDeviceKey)
+            KeychainHelper.saveWatchLocalLiveDevice(data)
         } else {
-            defaults.removeObject(forKey: Self.storedDeviceKey)
+            KeychainHelper.clearWatchLocalLiveDevice()
         }
     }
 }

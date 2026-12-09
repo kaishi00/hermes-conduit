@@ -29,13 +29,58 @@ struct WatchLocalLiveDevice: Codable, Equatable {
     /// The user lets the Watch start Local Live calls on its own; the
     /// iPhone's setting, off restores the iPhone path alone.
     var enabled: Bool = true
+    /// The profile the device was registered on, so a profile switch is
+    /// noticed instead of waiting for the TTL.
+    var profile: String?
+    /// The dashboard that issued it, for the same reason on a switch.
+    var dashboardID: String?
+    /// The greeting and end phrases the host replays on every call. Held
+    /// here so editing them in Settings refreshes the device at once.
+    var greeting: String?
+    var endPhrases: [String] = []
 
     private enum CodingKeys: String, CodingKey {
         case deviceID = "device_id"
         case relayURL = "relay_url"
         case key
         case expiresAt = "expires_at"
-        case enabled
+        case enabled, profile, greeting, endPhrases = "end_phrases"
+        case dashboardID = "dashboard_id"
+    }
+
+    init(deviceID: String, relayURL: String, key: String, expiresAt: Date?,
+         enabled: Bool = true, profile: String? = nil, dashboardID: String? = nil,
+         greeting: String? = nil, endPhrases: [String] = []) {
+        self.deviceID = deviceID
+        self.relayURL = relayURL
+        self.key = key
+        self.expiresAt = expiresAt
+        self.enabled = enabled
+        self.profile = profile
+        self.dashboardID = dashboardID
+        self.greeting = greeting
+        self.endPhrases = endPhrases
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        deviceID = try c.decode(String.self, forKey: .deviceID)
+        relayURL = try c.decode(String.self, forKey: .relayURL)
+        key = try c.decode(String.self, forKey: .key)
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        profile = try c.decodeIfPresent(String.self, forKey: .profile)
+        dashboardID = try c.decodeIfPresent(String.self, forKey: .dashboardID)
+        greeting = try c.decodeIfPresent(String.self, forKey: .greeting)
+        endPhrases = try c.decodeIfPresent([String].self, forKey: .endPhrases) ?? []
+        // The gateway sends epoch seconds, the iPhone an ISO string, and a
+        // hand-written fixture either — accept both rather than throw.
+        if let seconds = try? c.decodeIfPresent(Double.self, forKey: .expiresAt) {
+            expiresAt = Date(timeIntervalSince1970: seconds)
+        } else if let stamp = try? c.decodeIfPresent(String.self, forKey: .expiresAt) {
+            expiresAt = ISO8601DateFormatter().date(from: stamp) ?? Double(stamp).map { Date(timeIntervalSince1970: $0) }
+        } else {
+            expiresAt = nil
+        }
     }
 
     /// Whether this device can answer a call now: on, not closing, and the

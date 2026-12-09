@@ -105,6 +105,7 @@ enum KeychainHelper {
 
     private static let key = "hermes-conduit.connection.v1"
     private static let dashboardCookieKey = "hermes-conduit.dashboard-cookies.v1"
+    private static let watchLocalLiveDeviceKey = "hermes-conduit.watch-local-live-device.v1"
     private static let credentialsKey = "hermes-conduit.credentials.v1"
     private static let cloudflareAccessKey = "hermes-conduit.cloudflare-access.v1"
     private static let nativeOAuthTokensKey = "hermes-conduit.native-oauth-tokens.v1"
@@ -451,6 +452,20 @@ enum KeychainHelper {
     static func loadConnection() -> HermesConnection? {
         guard let data = load(account: key) else { return nil }
         return try? JSONDecoder().decode(HermesConnection.self, from: data)
+    }
+
+    /// The Watch's Local Live device: the blob holds a bearer key for a
+    /// public relay, so it stays off UserDefaults.
+    static func saveWatchLocalLiveDevice(_ data: Data) {
+        save(data, account: watchLocalLiveDeviceKey)
+    }
+
+    static func loadWatchLocalLiveDevice() -> Data? {
+        load(account: watchLocalLiveDeviceKey)
+    }
+
+    static func clearWatchLocalLiveDevice() {
+        delete(account: watchLocalLiveDeviceKey)
     }
 
     private static func load(account: String) -> Data? {

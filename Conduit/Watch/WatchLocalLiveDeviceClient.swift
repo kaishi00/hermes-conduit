@@ -60,6 +60,9 @@ final class WatchLocalLiveDeviceClient {
         var jobProfiles: [String]
         var greeting: String?
         var endPhrases: [String]
+        /// The phone's voice-approval setting, carried so a device call can
+        /// ask for approvals with no iPhone present.
+        var voiceApprovals: Bool = false
     }
 
     /// Registers the device (or refreshes it), and returns it for the
@@ -70,6 +73,7 @@ final class WatchLocalLiveDeviceClient {
         if let maxJobs = registration.maxJobs { grantBody["max_jobs"] = maxJobs }
         if !registration.jobOptions.isEmpty { grantBody["job_options"] = registration.jobOptions }
         if !registration.jobProfiles.isEmpty { grantBody["job_profiles"] = registration.jobProfiles }
+        grantBody["voice_approvals"] = registration.voiceApprovals
         var body: [String: Any] = [
             "device_id": deviceID ?? Self.newDeviceID(),
             "device_key": WatchToolSeal.base64URL(Data(SymmetricKey(size: .bits256).withUnsafeBytes { Array($0) })),
