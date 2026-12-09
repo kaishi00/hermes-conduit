@@ -51,8 +51,13 @@ extension DashboardTicketBridge {
             do {
                 return try await Self.download(retry, filename: filename, into: root, maxBytes: maxBytes, session: session)
             } catch DashboardTicketBridgeError.signInRequired {
-                nativeOAuthSession.discardRejectedGrant(sentIn: retry)
-                throw DashboardTicketBridgeError.signInRequired
+                // Refused again with a sign-in Hermes just renewed: the
+                // route's own answer, never a reason to forget the grant
+                // (issue 4217).
+                throw DashboardTicketBridgeError.http(
+                    status: 401,
+                    detail: AppLocalization.string("Dashboard request failed (\(String(401))).", table: .connection)
+                )
             }
         }
     }
