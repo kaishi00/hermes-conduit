@@ -48,17 +48,14 @@ extension DashboardTicketBridge {
             // past it and try once more, as `requestJSON` does.
             guard let nativeOAuthSession, !isInvalidated else { throw DashboardTicketBridgeError.signInRequired }
             let retry = try await nativeOAuthSession.authorizedRequest(path: path, replacing: request)
-            do {
-                return try await Self.download(retry, filename: filename, into: root, maxBytes: maxBytes, session: session)
-            } catch DashboardTicketBridgeError.signInRequired {
-                // Refused again with a sign-in Hermes just renewed: the
-                // route's own answer, never a reason to forget the grant
-                // (issue 4217).
-                throw DashboardTicketBridgeError.http(
-                    status: 401,
-                    detail: AppLocalization.string("Dashboard request failed (\(String(401))).", table: .connection)
-                )
-            }
+            // Refused again with a sign-in Hermes just renewed: a 401 is
+            // the route's own answer, with its detail, and a redirect to a
+            // sign-in page still reads as sign-in required. Neither is a
+            // reason to forget the grant (issue 4217).
+            return try await Self.download(
+                retry, filename: filename, into: root, maxBytes: maxBytes, session: session,
+                unauthorizedIsTheRoutesAnswer: true
+            )
         }
     }
 
@@ -92,7 +89,10 @@ extension DashboardTicketBridge {
         filename: String,
         into root: URL,
         maxBytes: Int,
-        session: URLSession = DashboardBackgroundSession.shared
+        session: URLSession = DashboardBackgroundSession.shared,
+        // True for a request sent again with a sign-in Hermes just renewed:
+        // a 401 then fails as the route's own answer, with its detail.
+        unauthorizedIsTheRoutesAnswer: Bool = false
     ) async throws -> DashboardDownloadedFile {
         var request = request
         request.httpMethod = "GET"
@@ -129,7 +129,7 @@ extension DashboardTicketBridge {
         // answers 403 to a caller who is signed in when it won't serve the
         // file (a sensitive or unreadable path): refreshing can't change
         // that, and the grant stays.
-        if http.statusCode == 401 {
+        if http.statusCode == 401, !unauthorizedIsTheRoutesAnswer {
             throw DashboardTicketBridgeError.signInRequired
         }
         guard (200...299).contains(http.statusCode) else {
