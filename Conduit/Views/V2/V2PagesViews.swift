@@ -475,7 +475,7 @@ struct PagesBrowser: View {
         .refreshable { await model.reload(appState.pageSources, client: appState.pagesClient(for:)) }
         .navigationTitle(Text(AppLocalization.string("Live Pages")))
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: Text(AppLocalization.string("Search Live Pages", table: .chat)))
+        .pageSearchable(text: $query, prompt: Text(AppLocalization.string("Search Live Pages", table: .chat)))
     }
 }
 

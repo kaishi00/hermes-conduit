@@ -1290,7 +1290,9 @@ where the bar and the main button cover it.
 **Siblings:** the Skill Hub (done) · the Plugin catalog's Browse All (done)
 · Apps in Connectors (done) · the shared Model page, from Settings, a bot,
 Kanban or delegation (done) · Artifacts pushed in Chats or Bots (done) · a chat's
-Artifacts sheet (done: the same list, the field under its title too) · the
+Artifacts sheet (done: the same list, the field under its title too) · Live
+Pages, as a tab, pushed, and in a card's viewer (done: one list, the field
+under its title in each; see Pages) · the
 Artifacts panel beside a chat (not needed: its own field) · the Kanban
 model override sheet (done: it shows the shared Model page, the field under
 its title too) · a Duo's status strip (done: the
@@ -1305,7 +1307,7 @@ such pages) · text: no caption or doc says where the field sits
 
 **Code**
 - `Conduit/Views/V2/V2Shell.swift` (pageSearchable)
-- Users: `Conduit/Views/Capabilities/SkillHubViews.swift`, `Conduit/Views/Capabilities/PluginCatalogViews.swift`, `Conduit/Views/Capabilities/HostedAppsViews.swift`, `Conduit/Views/ModelChooserPage.swift`, `Conduit/Views/V2/V2ArtifactsViews.swift`
+- Users: `Conduit/Views/Capabilities/SkillHubViews.swift`, `Conduit/Views/Capabilities/PluginCatalogViews.swift`, `Conduit/Views/Capabilities/HostedAppsViews.swift`, `Conduit/Views/ModelChooserPage.swift`, `Conduit/Views/V2/V2ArtifactsViews.swift`, `Conduit/Views/V2/V2PagesViews.swift`
 - Tests: `scripts/tests/test_page_search_source_contract.py` (a bare `.searchable` only for the sheets' and the drawer shell's prompts it lists)
 
 **Rulings**
@@ -1314,7 +1316,7 @@ such pages) · text: no caption or doc says where the field sits
 **Open gaps**
 - Not yet seen on a device or simulator: the source check can't show where iOS draws the field.
 
-**Checked:** 2026-11-29, #3533 (Settings home's own field, Settings search); 2026-11-11, #2185 (the sheets that show a shared page, the board's and Capabilities' own fields, the test by prompt); added at #2180.
+**Checked:** 2026-12-09, #4214 (the Live Pages list searches through pageSearchable wherever it shows); 2026-11-29, #3533 (Settings home's own field, Settings search); 2026-11-11, #2185 (the sheets that show a shared page, the board's and Capabilities' own fields, the test by prompt); added at #2180.
 
 ## Settings home
 

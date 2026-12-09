@@ -40,6 +40,7 @@ PAGE_SEARCH = [
     "Conduit/Views/Capabilities/HostedAppsViews.swift",
     "Conduit/Views/ModelChooserPage.swift",
     "Conduit/Views/V2/V2ArtifactsViews.swift",
+    "Conduit/Views/V2/V2PagesViews.swift",
 ]
 
 
