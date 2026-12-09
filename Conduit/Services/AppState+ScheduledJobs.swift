@@ -298,13 +298,20 @@ extension AppState {
         }
     }
 
-    /// Where a job can deliver: `local` and each connected platform.
+    /// Where a job can deliver: `local`, the Inbox on a Hermes that has
+    /// one, and each connected platform.
     func loadCronDeliveryTargets() async throws -> [CronDeliveryTarget] {
         guard let dashboardTicketBridge else { throw DashboardTicketBridgeError.notReady }
         let result = try await dashboardTicketBridge.requestJSON(
             path: cronDashboardPath("/api/cron/delivery-targets", profile: activeProfile)
         )
-        return (result["targets"] as? [Any] ?? []).compactMap(CronDeliveryTarget.init)
+        // A launch that hasn't asked for the Inbox yet asks now, so the
+        // editor doesn't leave it out on a Hermes that has it.
+        if inboxAvailability == .unknown { await refreshHermesInbox() }
+        return CronDeliveryTarget.withInbox(
+            (result["targets"] as? [Any] ?? []).compactMap(CronDeliveryTarget.init),
+            available: showsInboxScreen
+        )
     }
 
     /// Hermes' blueprint catalog: built-ins and the profile's plugins'.

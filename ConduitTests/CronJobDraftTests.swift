@@ -380,4 +380,32 @@ extension CronScheduleTextTests {
         XCTAssertEqual(CronDeliveryTarget.choices(targets, keeping: "discord:123").map(\.id), ["local", "telegram", "discord:123"])
         XCTAssertEqual(CronDeliveryTarget.choices([], keeping: "local").map(\.id), ["local"])
     }
+
+    /// Hermes 1.0 files a run into the Inbox on `deliver: inbox`, but its
+    /// delivery-targets route doesn't list it: the editor adds it.
+    func testDeliveryChoicesOfferTheInboxWhereHermesHasOne() {
+        let targets = [
+            CronDeliveryTarget(id: "local", name: "Local (save only)"),
+            CronDeliveryTarget(id: "telegram", name: "Telegram")
+        ]
+        XCTAssertEqual(CronDeliveryTarget.withInbox(targets, available: true).map(\.id), ["local", "inbox", "telegram"])
+        XCTAssertEqual(CronDeliveryTarget.withInbox(targets, available: false).map(\.id), ["local", "telegram"])
+        // A Hermes that lists it itself keeps its own row, once.
+        let listed = targets + [CronDeliveryTarget(id: "inbox", name: "Inbox")]
+        XCTAssertEqual(CronDeliveryTarget.withInbox(listed, available: true), listed)
+        XCTAssertEqual(CronDeliveryTarget.withInbox([], available: true).map(\.id), ["inbox"])
+        XCTAssertEqual(CronDeliveryTarget.title(id: "inbox"), AppLocalization.string("Inbox"))
+    }
+
+    /// A script-only job writes no run session for the Inbox to file.
+    func testAScriptOnlyJobIsNotOfferedTheInbox() {
+        let targets = CronDeliveryTarget.withInbox([CronDeliveryTarget(id: "local", name: "local")], available: true)
+        XCTAssertEqual(CronDeliveryTarget.choices(targets, keeping: "local", runsAgent: false).map(\.id), ["local"])
+        XCTAssertEqual(CronDeliveryTarget.choices(targets, keeping: "local", runsAgent: true).map(\.id), ["local", "inbox"])
+        // A job Hermes already holds that way still shows what it has.
+        XCTAssertEqual(CronDeliveryTarget.choices(targets, keeping: "inbox", runsAgent: false).map(\.id), ["local", "inbox"])
+        XCTAssertEqual(CronDeliveryTarget.deliver("inbox", runsAgent: false), "local")
+        XCTAssertEqual(CronDeliveryTarget.deliver("inbox", runsAgent: true), "inbox")
+        XCTAssertEqual(CronDeliveryTarget.deliver("telegram", runsAgent: false), "telegram")
+    }
 }

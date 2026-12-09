@@ -180,7 +180,7 @@ struct CronJobEditorSheet: View {
     }
 
     private var deliverySection: some View {
-        let choices = CronDeliveryTarget.choices(targets, keeping: draft.deliver)
+        let choices = CronDeliveryTarget.choices(targets, keeping: draft.deliver, runsAgent: draft.runsAgent)
         let selected = choices.first { $0.id == draft.deliver }
         return ConduitSettingsSection(title: AppLocalization.string("Delivery"), symbol: "paperplane", tint: .green) {
             ConduitMenuPicker(
@@ -220,7 +220,10 @@ struct CronJobEditorSheet: View {
                         (id: true, title: AppLocalization.string("Agent with a pre-run script", table: .tasks)),
                         (id: false, title: AppLocalization.string("Script only", table: .tasks))
                     ],
-                    onSelect: { draft.runsAgent = $0 }
+                    onSelect: {
+                        draft.runsAgent = $0
+                        draft.deliver = CronDeliveryTarget.deliver(draft.deliver, runsAgent: $0)
+                    }
                 ) {
                     Text(AppLocalization.string("Run")).foregroundStyle(.secondary)
                 }
@@ -413,6 +416,7 @@ extension CronDeliveryTarget {
         switch id {
         case "local": return AppLocalization.string("Save only", table: .tasks)
         case "origin": return AppLocalization.string("Home channel", table: .tasks)
+        case inboxID: return AppLocalization.string("Inbox")
         default:
             if let name, !name.isEmpty, name != id { return name }
             return id.prefix(1).uppercased() + id.dropFirst()

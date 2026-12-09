@@ -403,12 +403,36 @@ struct CronDeliveryTarget: Identifiable, Equatable {
         homeTargetSet = dict["home_target_set"] as? Bool ?? true
     }
 
+    /// Hermes' `inbox` target (Hermes 1.0): a run's own session filed into
+    /// the profile's Inbox.
+    static let inboxID = "inbox"
+
+    /// The targets with the Inbox after `local`, on a Hermes that has the
+    /// Inbox: its `/api/cron/delivery-targets` lists platforms and Bot Chats
+    /// only, though `deliver: inbox` is a target like them.
+    static func withInbox(_ targets: [CronDeliveryTarget], available: Bool) -> [CronDeliveryTarget] {
+        guard available, !targets.contains(where: { $0.id == inboxID }) else { return targets }
+        var listed = targets
+        let after = listed.firstIndex { $0.id == "local" }.map { $0 + 1 } ?? 0
+        listed.insert(CronDeliveryTarget(id: inboxID, name: inboxID), at: after)
+        return listed
+    }
+
     /// The choices for a picker: the targets Hermes lists, with the job's
     /// current one kept when Hermes doesn't list it ("origin", a chat id).
-    static func choices(_ targets: [CronDeliveryTarget], keeping current: String) -> [CronDeliveryTarget] {
-        let listed = targets.isEmpty ? [CronDeliveryTarget(id: "local", name: "local")] : targets
+    /// A script-only job isn't offered the Inbox: it writes no run session
+    /// for Hermes to file, so every run's delivery would fail.
+    static func choices(_ targets: [CronDeliveryTarget], keeping current: String, runsAgent: Bool = true) -> [CronDeliveryTarget] {
+        var listed = targets.isEmpty ? [CronDeliveryTarget(id: "local", name: "local")] : targets
+        if !runsAgent { listed.removeAll { $0.id == inboxID && $0.id != current } }
         if current.isEmpty || listed.contains(where: { $0.id == current }) { return listed }
         return listed + [CronDeliveryTarget(id: current, name: current)]
+    }
+
+    /// A job's `deliver` once it runs a script only: the Inbox can't take
+    /// it, so it's saved only, as Hermes' own default is.
+    static func deliver(_ deliver: String, runsAgent: Bool) -> String {
+        !runsAgent && deliver == inboxID ? "local" : deliver
     }
 }
 
