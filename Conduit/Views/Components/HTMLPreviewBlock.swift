@@ -843,9 +843,25 @@ enum HTMLPreviewPage {
         """
     }
 
+    /// Where the first `<tag>` outside an HTML comment ends. One written
+    /// in a comment (`<!-- <head> goes here -->`) would take the prelude
+    /// into the comment, and the page would get no theme and no storage.
     private static func openingTagEnd(_ tag: String, in document: String) -> String.Index? {
-        guard let range = document.range(of: "<\(tag)(\\s[^>]*)?>", options: [.regularExpression, .caseInsensitive]) else { return nil }
-        return range.upperBound
+        var search = document.startIndex..<document.endIndex
+        while let range = document.range(of: "<\(tag)(\\s[^>]*)?>", options: [.regularExpression, .caseInsensitive], range: search) {
+            guard isInComment(range.lowerBound, in: document) else { return range.upperBound }
+            // No tag in this comment is one: on from where it closes, which
+            // may be inside the match (`<!-- <head -->`).
+            guard let close = document.range(of: "-->", range: range.lowerBound..<document.endIndex) else { return nil }
+            search = close.upperBound..<document.endIndex
+        }
+        return nil
+    }
+
+    /// Whether `index` follows a `<!--` that no `-->` has closed.
+    private static func isInComment(_ index: String.Index, in document: String) -> Bool {
+        guard let open = document.range(of: "<!--", options: .backwards, range: document.startIndex..<index) else { return false }
+        return document.range(of: "-->", range: open.upperBound..<index) == nil
     }
 
     private static func doctypeEnd(in document: String) -> String.Index? {

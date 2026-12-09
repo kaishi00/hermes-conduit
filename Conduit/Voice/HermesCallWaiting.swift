@@ -305,7 +305,8 @@ struct HermesCallWaiting: Equatable {
     /// The choices `words` point at, by index: a choice's label said whole,
     /// "the recommended one", or their numbers ("2", "the second", "one and
     /// three"). Nil when they point at none, or at several for a question
-    /// that takes one: those words go to Hermes as they are.
+    /// that takes one: `answerValue` then sends the words as they are, and
+    /// `gptLiveAnswerValue` takes no answer from them for a choice question.
     static func pickedChoices(in words: String, choices: [Choice], multiSelect: Bool) -> [Int]? {
         guard !choices.isEmpty else { return nil }
         let said = normalizedWords(words)

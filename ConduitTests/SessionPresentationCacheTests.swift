@@ -1460,6 +1460,111 @@ final class SessionPresentationCacheTests: XCTestCase {
         XCTAssertTrue(merged.contains { $0.tool?.status == .running && $0.tool?.input == "b.txt" })
     }
 
+    /// Issue 4255: with a row before them found by id, two local prompts
+    /// that say the same words still pair up in order after it. The first
+    /// one was taken for the cache's second, so the earlier turn's call of
+    /// the same per-turn id resolved the running card.
+    func testRepeatedPromptsAfterARowFoundByIDPairInOrder() throws {
+        let (cache, _, _, _) = try makeIsolatedCache()
+        let profile = "repeated-prompt-words-anchored"
+        let sessionID = "repeated-prompt-anchored-" + UUID().uuidString
+        let id = "functions.read_file:0"
+        let opening = ChatMessage(id: "u0", role: .user, content: "Read the files", timestamp: "0")
+        let firstLocal = ChatMessage(id: "local-1733700001.5", role: .user, content: "continue", timestamp: "1")
+        let secondLocal = ChatMessage(id: "local-1733700009.5", role: .user, content: "continue", timestamp: "4")
+        let running = ChatMessage(
+            id: "tool-2", role: .tool, content: "", timestamp: "5",
+            tool: ToolActivity(id: id, name: "read_file", input: "b.txt", output: nil, status: .running)
+        )
+        cache.save([opening, firstLocal, secondLocal, running], profile: profile, sessionIDs: [sessionID])
+
+        let first = ChatMessage(id: "u1", role: .user, content: "continue", timestamp: "1")
+        let completed = ChatMessage(
+            id: "gateway-tool-1", role: .tool, content: "", timestamp: "2",
+            tool: ToolActivity(id: id, name: "read_file", input: "a.txt", output: "read", status: .complete)
+        )
+        let second = ChatMessage(id: "u2", role: .user, content: "continue", timestamp: "4")
+        let merged = cache.merge(
+            [opening, first, completed, second],
+            profile: profile,
+            sessionIDs: [sessionID],
+            includePendingTools: true
+        )
+
+        XCTAssertTrue(merged.contains { $0.tool?.status == .running && $0.tool?.input == "b.txt" })
+    }
+
+    /// Issue 4255: a steer that says the prompt's words starts no turn on
+    /// the gateway, so it isn't counted among the prompts before it: the
+    /// cached prompt is the gateway's first, and its completed call
+    /// resolves the card.
+    func testASteerWithThePromptsWordsIsNotCountedAsAnEarlierPrompt() throws {
+        let (cache, _, _, _) = try makeIsolatedCache()
+        let profile = "repeated-prompt-words-steer"
+        let sessionID = "repeated-prompt-steer-" + UUID().uuidString
+        let id = "functions.read_file:0"
+        let opening = ChatMessage(id: "local-1733700000.5", role: .user, content: "Read the files", timestamp: "0")
+        var steer = ChatMessage(id: "local-1733700001.5", role: .user, content: "continue", timestamp: "1")
+        steer.displayKind = ChatMessage.steerDisplayKind
+        XCTAssertTrue(steer.isSteer)
+        let localPrompt = ChatMessage(id: "local-1733700009.5", role: .user, content: "continue", timestamp: "4")
+        let running = ChatMessage(
+            id: "tool-2", role: .tool, content: "", timestamp: "5",
+            tool: ToolActivity(id: id, name: "read_file", input: "b.txt", output: nil, status: .running)
+        )
+        cache.save([opening, steer, localPrompt, running], profile: profile, sessionIDs: [sessionID])
+
+        let gatewayOpening = ChatMessage(id: "u0", role: .user, content: "Read the files", timestamp: "0")
+        let prompt = ChatMessage(id: "u1", role: .user, content: "continue", timestamp: "4")
+        let completed = ChatMessage(
+            id: "gateway-tool-2", role: .tool, content: "", timestamp: "5",
+            tool: ToolActivity(id: id, name: "read_file", input: "b.txt", output: "read", status: .complete)
+        )
+        let later = ChatMessage(id: "u2", role: .user, content: "continue", timestamp: "8")
+        let merged = cache.merge(
+            [gatewayOpening, prompt, completed, later],
+            profile: profile,
+            sessionIDs: [sessionID],
+            includePendingTools: true
+        )
+
+        XCTAssertFalse(merged.contains { $0.tool?.status == .running })
+    }
+
+    /// A prompt kept while it was still queued counts: the gateway shows it
+    /// as a turn's start once it ran, so the cache's later prompt with its
+    /// words is the gateway's second.
+    func testAQueuedPromptWithThePromptsWordsCountsAsAnEarlierPrompt() throws {
+        let (cache, _, _, _) = try makeIsolatedCache()
+        let profile = "repeated-prompt-words-queued"
+        let sessionID = "repeated-prompt-queued-" + UUID().uuidString
+        let id = "functions.read_file:0"
+        var queued = ChatMessage(id: "local-1733700001.5", role: .user, content: "continue", timestamp: "1")
+        queued.isQueuedPrompt = true
+        XCTAssertFalse(queued.startsATurn)
+        let localPrompt = ChatMessage(id: "local-1733700009.5", role: .user, content: "continue", timestamp: "4")
+        let running = ChatMessage(
+            id: "tool-2", role: .tool, content: "", timestamp: "5",
+            tool: ToolActivity(id: id, name: "read_file", input: "b.txt", output: nil, status: .running)
+        )
+        cache.save([queued, localPrompt, running], profile: profile, sessionIDs: [sessionID])
+
+        let first = ChatMessage(id: "u1", role: .user, content: "continue", timestamp: "1")
+        let completed = ChatMessage(
+            id: "gateway-tool-1", role: .tool, content: "", timestamp: "2",
+            tool: ToolActivity(id: id, name: "read_file", input: "a.txt", output: "read", status: .complete)
+        )
+        let second = ChatMessage(id: "u2", role: .user, content: "continue", timestamp: "4")
+        let merged = cache.merge(
+            [first, completed, second],
+            profile: profile,
+            sessionIDs: [sessionID],
+            includePendingTools: true
+        )
+
+        XCTAssertTrue(merged.contains { $0.tool?.status == .running && $0.tool?.input == "b.txt" })
+    }
+
     func testMergeStillDropsARunningCardFromBeforeTheLastPromptThatHistoryCompleted() throws {
         let (cache, _, _, _) = try makeIsolatedCache()
         let profile = "per-turn-tool-ids-stale"

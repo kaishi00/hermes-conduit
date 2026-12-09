@@ -184,8 +184,8 @@ extension DashboardTicketBridge {
         }
     }
 
-    /// Hermes' reason (`detail`) from the start of an error body, if it
-    /// fits in a few KB of JSON.
+    /// Hermes' reason from the start of an error body, if it fits in a few
+    /// KB of JSON, read as the JSON requests read theirs.
     private nonisolated static func errorDetail(_ bytes: URLSession.AsyncBytes) async -> String? {
         var data = Data()
         do {
@@ -196,8 +196,7 @@ extension DashboardTicketBridge {
         } catch {
             return nil
         }
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        return json["detail"] as? String
+        return NativeOAuthAPIClient.errorDetail(data)
     }
 
     /// A cancelled caller hears cancellation; a network failure is status 0,

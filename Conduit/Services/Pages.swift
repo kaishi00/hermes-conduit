@@ -233,6 +233,13 @@ final class PagesListModel: ObservableObject {
     /// dashboard's list never shows under these.
     private(set) var sources: [PageSource] = []
     private var generation = 0
+    /// The pages taken off by `delete`, each with the newest read begun by
+    /// the time the host deleted it (`.max` until it has): that read, or an
+    /// older one, may answer with the page still listed.
+    private var removed: [PageRow.ID: Int] = [:]
+    /// Counts the resets, so a delete that answers after one leaves the
+    /// next dashboard's list alone.
+    private var resets = 0
 
     func shown(query: String) -> [PageRow] {
         Self.matching(rows, query: query)
@@ -292,7 +299,9 @@ final class PagesListModel: ObservableObject {
             }
         }
         guard reading == generation else { return }
-        rows = Self.newestFirst(read)
+        rows = Self.newestFirst(read.filter { (removed[$0.id] ?? 0) < reading })
+        // A read begun after a delete is the host's word on that page.
+        removed = removed.filter { $0.value >= reading }
         if let failure, answered == 0 {
             phase = .failed(Self.describe(failure))
         } else {
@@ -305,14 +314,24 @@ final class PagesListModel: ObservableObject {
     @discardableResult
     func delete(_ row: PageRow, with client: PagesClient) async -> Bool {
         guard let index = rows.firstIndex(of: row) else { return false }
+        // A read that began before the host deleted it would list the page
+        // again when it answers, until the next refresh: every read leaves
+        // it out while the delete is under way, and those begun by the time
+        // it finished do after.
+        removed[row.id] = .max
         rows.remove(at: index)
+        let asked = resets
         do {
             try await client.delete(row.page.id)
+            if asked == resets { removed[row.id] = generation }
             return true
         } catch PagesClient.Failure.gone {
             // Gone already, as asked.
+            if asked == resets { removed[row.id] = generation }
             return true
         } catch {
+            guard asked == resets else { return false }
+            removed[row.id] = nil
             guard sources.contains(row.source), !rows.contains(where: { $0.id == row.id }) else { return false }
             rows.insert(row, at: min(index, rows.count))
             return false
@@ -322,8 +341,10 @@ final class PagesListModel: ObservableObject {
     /// Forgets the rows: another dashboard or a sign-out.
     func reset() {
         generation += 1
+        resets += 1
         rows = []
         sources = []
+        removed = [:]
         phase = .idle
     }
 

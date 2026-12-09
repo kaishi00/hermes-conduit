@@ -363,7 +363,10 @@ struct PageDirective: Equatable, Hashable {
     /// and, if any, a whole version number.
     init?(body: String, attributes: [String: String]) {
         func bare(_ name: String) -> String? {
-            guard let range = body.range(of: #"(?:^|\s)"# + name + #"=([A-Za-z0-9-]+)(?=\s|$)"#, options: .regularExpression)
+            // Any bare run, so one that is no id or whole number (`v=1.5`)
+            // fails the checks below as its quoted form does, and isn't
+            // read as left out.
+            guard let range = body.range(of: #"(?:^|\s)"# + name + #"=([^\s"'=]+)(?=\s|$)"#, options: .regularExpression)
             else { return nil }
             return String(body[range]).split(separator: "=", maxSplits: 1).last.map(String.init)
         }

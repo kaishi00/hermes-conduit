@@ -396,6 +396,11 @@ final class GPTLiveConversationController: ObservableObject {
     // Display rows can close when the model interrupts. Recall follows the
     // user's whole turn. Nil suppresses partial text until a final or new turn.
     private var memoryTranscript: String? = ""
+    // The same turn's words for Conduit's own reading of it (a frameless
+    // turn can finish with an empty transcript), kept apart from the recall
+    // reference: turning memory off or on mid-turn empties that one, and
+    // the turn is still read whole (issue 4255). Nil past the cap, as above.
+    private var turnWords: String? = ""
     private lazy var memoryCoordinator = GPTLiveMemoryCoordinator(
         lookup: { [weak self] query, maxUTF8Bytes, turn, maySend in
             guard let lookup = self?.memoryLookup else {
@@ -1119,6 +1124,7 @@ final class GPTLiveConversationController: ObservableObject {
                 memorySession = session
                 memoryUtteranceID = nil
                 memoryTranscript = ""
+                turnWords = ""
                 memoryCoordinator.begin()
             }
             if endRequestedAt == nil { deliverPendingJobUpdates() }
@@ -1390,12 +1396,16 @@ final class GPTLiveConversationController: ObservableObject {
                 lastUserSpeechAt = now()
                 clearOpeningHold()
                 let utteranceID = memoryUtteranceID ?? UUID()
-                let recallText = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? memoryTranscript : text
+                let isEmptyFinal = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                let recallText = isEmptyFinal ? memoryTranscript : text
+                let wholeTurn = isEmptyFinal ? turnWords : text
                 memoryUtteranceID = nil
                 memoryTranscript = ""
+                turnWords = ""
                 // Frameless can finish with an empty transcript. Classify
-                // the same whole collected turn that recall would search.
-                let finished = finishTurn(userTurnEntries, speaker: .user, text: recallText ?? text)
+                // the whole collected turn; recall searches the part of it
+                // memory was on for.
+                let finished = finishTurn(userTurnEntries, speaker: .user, text: wholeTurn ?? text)
                 openUserEntry = nil
                 userTurnEntries = []
                 let handledLocally = finished.map { finished in
@@ -2269,12 +2279,15 @@ final class GPTLiveConversationController: ObservableObject {
         memorySession = nil
         memoryUtteranceID = nil
         memoryTranscript = ""
+        turnWords = ""
     }
 
     /// Memory was turned off in Settings during the call (issue 4179): what
     /// the call queued so far is no longer a reference a follow-up may
     /// send, even when it is turned back on before the user's next words.
-    /// The call keeps its memory session, so recall goes on if it is.
+    /// The call keeps its memory session, so recall goes on if it is. The
+    /// words of a turn under way stay for Conduit's own reading of it
+    /// (`turnWords`); only the recall reference is emptied.
     func invalidateAutomaticMemory() {
         guard memoryLookup != nil else { return }
         memoryUtteranceID = nil
@@ -2284,6 +2297,10 @@ final class GPTLiveConversationController: ObservableObject {
 
     private func appendMemoryTranscript(_ fragment: String) {
         guard memoryLookup != nil else { return }
+        if let words = turnWords {
+            let room = GPTLiveMemoryCoordinator.maximumRawQueryScalars - words.unicodeScalars.count
+            turnWords = fragment.unicodeScalars.prefix(room + 1).count <= room ? words + fragment : nil
+        }
         guard mayRecallMemory else {
             memoryTranscript = nil
             memoryCoordinator.invalidate()
