@@ -814,10 +814,6 @@ final class NativeOAuthTests: XCTestCase {
         }
         XCTAssertEqual(calls, 1)
         XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID), token)
-        var rejected = URLRequest(url: try XCTUnwrap(URL(string: "https://hermes.example/api/fs/download")))
-        token.authorize(&rejected)
-        session.discardRejectedGrant(sentIn: rejected)
-        XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID), token)
         session.invalidate()
 
         let noRefresh = NativeOAuthTokenSet(
@@ -919,18 +915,63 @@ final class NativeOAuthTests: XCTestCase {
         second.invalidate()
     }
 
+    /// A route that answers 401 again right after Hermes renewed the
+    /// sign-in is refusing for its own reasons: the request fails with the
+    /// route's answer and the renewed grant stays in the Keychain. It was
+    /// deleted there, so the app ran on the copy in memory and its next
+    /// launch found no sign-in, with no refresh ever refused (issue 4217).
     @MainActor
-    func testARefusedRetryClearsTheGrantAFailedSaveLeftBehind() async throws {
-        // A download retry refused after the session renewed, when saving
-        // the renewal failed: the Keychain still holds the refused grant,
-        // which the next launch would sign in with.
+    func testARouteRefusedAgainAfterARenewalKeepsTheGrant() async throws {
         let dashboardID = UUID()
+        defer { KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID) }
         let initial = tokens()
-        let failing = WriteFailingKeychainBackend()
-        KeychainHelper.useBackendForTesting(failing)
         KeychainHelper.saveNativeOAuthTokens(initial, dashboardID: dashboardID)
-        failing.failWrites = true
         var apiCalls = 0
+        var refreshCalls = 0
+        NativeOAuthURLProtocolStub.handler = { request in
+            switch request.url?.path {
+            case "/auth/native/refresh":
+                refreshCalls += 1
+                return (200, [
+                    "access_token": "new-access", "refresh_token": "new-refresh",
+                    "expires_at": 4_000_000_100, "provider": "google", "user_id": "user",
+                ])
+            case "/api/status":
+                apiCalls += 1
+                return (401, ["detail": "This route needs its own key"])
+            default:
+                throw URLError(.badURL)
+            }
+        }
+        let session = NativeOAuthSession(tokens: initial, dashboardID: dashboardID, client: makeClient())
+
+        do {
+            _ = try await session.requestJSON(path: "/api/status")
+            XCTFail("A route refused twice must fail the request")
+        } catch DashboardTicketBridgeError.http(let status, let detail) {
+            XCTAssertEqual(status, 401)
+            XCTAssertEqual(detail, "This route needs its own key")
+        } catch {
+            XCTFail("Expected the route's own 401, got \(error)")
+        }
+
+        XCTAssertEqual(apiCalls, 2)
+        XCTAssertEqual(refreshCalls, 1)
+        let stored = try XCTUnwrap(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID))
+        XCTAssertEqual(stored.refreshToken, "new-refresh")
+        XCTAssertTrue(session.matchesStoredTokens(stored))
+        session.invalidate()
+    }
+
+    /// A socket ticket Hermes still refuses to the sign-in it just renewed
+    /// is Hermes not taking the sign-in: sign-in is required and the grant
+    /// goes, as before.
+    @MainActor
+    func testATicketRefusedAgainAfterARenewalClearsTheGrant() async throws {
+        let dashboardID = UUID()
+        defer { KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID) }
+        let initial = tokens()
+        KeychainHelper.saveNativeOAuthTokens(initial, dashboardID: dashboardID)
         NativeOAuthURLProtocolStub.handler = { request in
             switch request.url?.path {
             case "/auth/native/refresh":
@@ -938,24 +979,84 @@ final class NativeOAuthTests: XCTestCase {
                     "access_token": "new-access", "refresh_token": "new-refresh",
                     "expires_at": 4_000_000_100, "provider": "google", "user_id": "user",
                 ])
-            case "/api/status":
-                apiCalls += 1
-                if apiCalls == 1 { return (401, ["detail": "expired"]) }
-                return (200, ["ok": true])
+            case "/api/auth/ws-ticket":
+                return (401, ["detail": "Unauthorized"])
             default:
                 throw URLError(.badURL)
             }
         }
         let session = NativeOAuthSession(tokens: initial, dashboardID: dashboardID, client: makeClient())
-        _ = try await session.requestJSON(path: "/api/status")
-        XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID), initial)
 
-        var rejected = URLRequest(url: URL(string: "https://hermes.example/api/files/a")!)
-        initial.authorize(&rejected)
-        session.discardRejectedGrant(sentIn: rejected)
+        do {
+            _ = try await session.mintTicket()
+            XCTFail("A ticket refused twice must require sign-in")
+        } catch DashboardTicketBridgeError.signInRequired {
+        } catch {
+            XCTFail("Expected sign-in required, got \(error)")
+        }
 
         XCTAssertNil(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID))
         session.invalidate()
+    }
+
+    /// A download refused again after the renewal keeps the grant too.
+    @MainActor
+    func testADownloadRefusedAgainAfterARenewalKeepsTheGrant() async throws {
+        let dashboardID = UUID()
+        defer { KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID) }
+        let initial = tokens()
+        KeychainHelper.saveNativeOAuthTokens(initial, dashboardID: dashboardID)
+        var downloads = 0
+        var refreshCalls = 0
+        NativeOAuthURLProtocolStub.handler = { request in
+            switch request.url?.path {
+            case "/auth/native/refresh":
+                refreshCalls += 1
+                return (200, [
+                    "access_token": "new-access", "refresh_token": "new-refresh",
+                    "expires_at": 4_000_000_100, "provider": "google", "user_id": "user",
+                ])
+            case "/api/fs/download":
+                downloads += 1
+                return (401, ["detail": "Unauthorized"])
+            default:
+                throw URLError(.badURL)
+            }
+        }
+        let session = NativeOAuthSession(tokens: initial, dashboardID: dashboardID, client: makeClient())
+        let bridge = DashboardTicketBridge(
+            baseURL: "https://hermes.example",
+            dashboardID: dashboardID,
+            requestAuthorizer: DashboardRequestAuthorizer(
+                baseURL: "https://hermes.example",
+                dashboardID: dashboardID,
+                cloudflareAccess: nil,
+                nativeSession: session
+            )
+        )
+        defer { bridge.invalidate() }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [NativeOAuthURLProtocolStub.self]
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        do {
+            _ = try await bridge.downloadFile(
+                path: "/api/fs/download?path=%2Froot%2Fclip.mp4",
+                filename: "clip.mp4",
+                into: root,
+                session: URLSession(configuration: configuration)
+            )
+            XCTFail("A refused file must not download")
+        } catch DashboardTicketBridgeError.http(let status, _) {
+            XCTAssertEqual(status, 401)
+        } catch {
+            XCTFail("Expected the route's own 401, got \(error)")
+        }
+
+        XCTAssertEqual(downloads, 2)
+        XCTAssertEqual(refreshCalls, 1)
+        XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)?.refreshToken, "new-refresh")
     }
 
     /// A refresh refused because another session renewed the grant while it
