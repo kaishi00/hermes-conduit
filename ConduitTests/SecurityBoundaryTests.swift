@@ -162,6 +162,35 @@ final class SecurityBoundaryTests: XCTestCase {
         XCTAssertFalse(approvals.isApproved(host: "2001:db8::5", port: 9119))
     }
 
+    func testAnApprovalGoesWithTheLastDashboardThatLeavesItsOrigin() {
+        let approvals = PlainHTTPApprovals(defaults: UserDefaults(suiteName: "PlainHTTPApprovalsTests-\(UUID().uuidString)")!)
+        let id = UUID()
+        let onHTTP = SavedDashboard(id: id, label: "Home", normalizedURL: "http://[2001:db8::7]:9119")
+        let twin = SavedDashboard(id: UUID(), label: "Twin", normalizedURL: "http://[2001:db8::7]:9119/hermes")
+        XCTAssertTrue(approvals.approve(onHTTP.normalizedURL))
+        XCTAssertTrue(approvals.approve("http://203.0.113.9"), "a sign-in under way, saved nowhere yet")
+
+        // Another dashboard still at the origin keeps it.
+        approvals.revokeOrigins(leftBy: [onHTTP, twin], keeping: [twin])
+        XCTAssertTrue(approvals.isApproved(host: "2001:db8::7", port: 9119))
+
+        // Moved to https: the old origin is left.
+        var moved = onHTTP
+        moved.normalizedURL = "https://[2001:db8::7]:9119"
+        approvals.revokeOrigins(leftBy: [onHTTP], keeping: [moved])
+        XCTAssertFalse(approvals.isApproved(host: "2001:db8::7", port: 9119))
+        XCTAssertTrue(approvals.isApproved(host: "203.0.113.9", port: nil), "an unsaved approval stays")
+
+        // A pending address counts as saved.
+        XCTAssertTrue(approvals.approve("http://203.0.113.10"))
+        var pending = moved
+        pending.pendingURL = "http://203.0.113.10"
+        approvals.revokeOrigins(leftBy: [pending], keeping: [pending])
+        XCTAssertTrue(approvals.isApproved(host: "203.0.113.10", port: nil))
+        approvals.revokeOrigins(leftBy: [pending], keeping: [])
+        XCTAssertFalse(approvals.isApproved(host: "203.0.113.10", port: nil))
+    }
+
     func testApprovedPlainHTTPAddressPassesThePolicyUntilRevoked() {
         let address = "http://[2001:db8::4269]:9119"
         defer { PlainHTTPApprovals.shared.revoke(address) }

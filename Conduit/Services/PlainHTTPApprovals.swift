@@ -4,8 +4,8 @@ import Foundation
 /// beyond the local ones `ConnectionURLPolicy` always takes (issue 4269: an
 /// IPv6-only network whose Hermes has the ISP's global address, which no rule
 /// can tell from a public one). Kept per origin (host and port), so the
-/// warning is answered once for a dashboard; forgetting the last saved
-/// dashboard at that origin forgets it too.
+/// warning is answered once for a dashboard; once no saved dashboard is at
+/// that origin (the last one removed or moved away), it is forgotten.
 ///
 /// Only hosts App Transport Security lets through with
 /// `NSAllowsLocalNetworking` can be approved: IP addresses, `.local` names
@@ -47,6 +47,19 @@ final class PlainHTTPApprovals: @unchecked Sendable {
     func revoke(_ address: String) {
         guard let key = Self.originKey(httpAddress: address) else { return }
         withOrigins { $0.remove(key) }
+    }
+
+    /// Forgets the approvals of origins the `before` dashboards were saved
+    /// at and none of the `after` ones is (a dashboard removed, or moved to
+    /// https or another address), its pending address counting as saved.
+    func revokeOrigins(leftBy before: [SavedDashboard], keeping after: [SavedDashboard]) {
+        let kept = Set(after.flatMap { [$0.normalizedURL, $0.pendingURL].compactMap { $0 } }
+            .compactMap { Self.originKey(httpAddress: $0) })
+        let left = Set(before.flatMap { [$0.normalizedURL, $0.pendingURL].compactMap { $0 } }
+            .compactMap { Self.originKey(httpAddress: $0) })
+            .subtracting(kept)
+        guard !left.isEmpty else { return }
+        withOrigins { $0.subtract(left) }
     }
 
     /// Whether the warning may be offered for this host: an IP address, a

@@ -10394,7 +10394,7 @@ HTTP Anyway… and its warning) · the WebView's navigation policy (main frames
 and subframes read the same rule) · the setup assistant's LAN and Tailscale
 branches (IPv6 addresses typed bare or in brackets) · Settings' Edit
 Connection, Repair and connect links (they follow the rule but don't offer the
-warning) · removing a saved dashboard (forgets the approval) · the extensions'
+warning) · removing a saved dashboard or moving it to another address (forgets the approval once no saved dashboard is at that origin) · the extensions'
 App Transport Security block (unchanged; see Rulings) · README.md (the plain
 HTTP note under Connecting)
 
@@ -10402,13 +10402,13 @@ HTTP note under Connecting)
 
 **Code**
 - Rule: `Conduit/Services/ConnectionURLPolicy.swift` (isLocalPlainHTTPHost, isPrivateIPv6Host, isInsecureTransportAllowed)
-- Approvals: `Conduit/Services/PlainHTTPApprovals.swift`, `Conduit/Services/AppState+Dashboards.swift` (removeDashboard)
+- Approvals: `Conduit/Services/PlainHTTPApprovals.swift` (revokeOrigins), `Conduit/Services/AppState.swift` (savedDashboardRegistry's didSet)
 - Offer and warning: `Conduit/Views/Login/LoginFlowModel.swift` (LoginAddress.plainHTTPOffer, usePlainHTTPAnyway), `Conduit/Views/Login/LoginScreens.swift` (LoginFailureCard)
 - Assistant: `Conduit/Services/ConnectionSetupDraft.swift` (ConnectionSetupAddressBuilder.ipv6Literal)
 - Tests: `ConduitTests/SecurityBoundaryTests.swift`, `ConduitTests/ConnectionSetupDraftTests.swift`
 
 **Rulings**
-- A refused plain-HTTP address can be used after a warning that says the password and chats cross the network unencrypted. The approval is kept per origin (host and port) until the last saved dashboard there is removed (Eric, 2026-12-10, issue 4269, #4279).
+- A refused plain-HTTP address can be used after a warning that says the password and chats cross the network unencrypted. The approval is kept per origin (host and port) until the last saved dashboard there is removed or moves away; an edited address drops the offer (Eric, 2026-12-10, issue 4269, #4279).
 - Only hosts ATS lets through under NSAllowsLocalNetworking can be approved: IP addresses, .local and one-label names. The app and its extensions never allow arbitrary loads (`scripts/tests/test_extension_transport_security.py`), so a DNS name stays HTTPS-only (#4279).
 - Private IPv6 is local: unique local fc00::/7 (Tailscale's fd7a:115c:a1e0::/48 sits inside it), link-local fe80::/10 with or without its zone, ::1, and an IPv4-mapped address the IPv4 rules accept. A global address (2000::/3) is not, whatever network it's on; it needs the warning (#4279).
 

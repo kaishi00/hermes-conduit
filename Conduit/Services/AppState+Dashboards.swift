@@ -1206,11 +1206,6 @@ extension AppState {
            !registry.dashboards.contains(where: { CustomHeaderPolicy.origin(forServerURL: $0.normalizedURL) == removedOrigin }) {
             CustomHeaderStore.shared.removeHeaders(forServerURL: removed.normalizedURL)
         }
-        // So does plain HTTP approved after the warning (issue 4269).
-        if let removedHTTPOrigin = PlainHTTPApprovals.originKey(httpAddress: removed.normalizedURL),
-           !registry.dashboards.contains(where: { PlainHTTPApprovals.originKey(httpAddress: $0.normalizedURL) == removedHTTPOrigin }) {
-            PlainHTTPApprovals.shared.revoke(removed.normalizedURL)
-        }
         savedDashboardRegistry = registry
         SavedDashboardRegistryStore.save(registry)
         // A group that fell to one lets its other kept connection go.
