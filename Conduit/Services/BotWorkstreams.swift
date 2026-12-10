@@ -1268,6 +1268,21 @@ enum BotWorkLinks {
     /// opens (ChatView mends it with `target` and, in another dashboard's
     /// chat, names that dashboard), so the words and the card always agree;
     /// nil keeps the link as written.
+    /// Where a tap on a link among `split`'s words goes. `drawn` maps each
+    /// link as the row drew it (with `kept`, as the bot's work list was then)
+    /// to its written link, which is mended again with `kept` as the list is
+    /// now: the row isn't redrawn when the list loads after it (issue 4294).
+    /// Any other link goes as drawn: nil.
+    static func tapped(_ url: URL, drawn: [URL: Link], kept keptLink: (Link) -> URL) -> URL? {
+        drawn[url].map(keptLink)
+    }
+
+    /// The links as `split`'s words drew them, for `tapped`: the first
+    /// written link wins where two drew the same.
+    static func drawn(_ links: [Link], kept keptLink: (Link) -> URL) -> [URL: Link] {
+        Dictionary(links.map { (keptLink($0), $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
     static func split(_ original: String, kept keptLink: ((Link) -> URL)? = nil) -> (text: String, links: [Link])? {
         guard original.contains("conduit://session/") else { return nil }
         var text = original

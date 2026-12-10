@@ -1595,14 +1595,12 @@ struct MessageBubble: View, Equatable {
                     PredictiveFollowUpTag(why: why)
                 }
                 if !split.text.isEmpty {
-                    // A kept ref's link is mended again when tapped: the row
-                    // isn't redrawn when the bot's work list loads after it
-                    // (issue 4294), while its card mends at tap too.
-                    let drawn = Dictionary(split.links.map { (keptWorkLinkURL($0), $0) }, uniquingKeysWith: { first, _ in first })
+                    // A kept ref's link is mended again when tapped, as its
+                    // card is (issue 4294).
+                    let drawn = BotWorkLinks.drawn(split.links, kept: keptWorkLinkURL)
                     botChatReply(message.withContent(split.text))
                         .environment(\.openURL, OpenURLAction { [openURL] url in
-                            guard let written = drawn[url] else { openURL(url); return .handled }
-                            openURL(keptWorkLinkURL(written))
+                            openURL(BotWorkLinks.tapped(url, drawn: drawn, kept: keptWorkLinkURL) ?? url)
                             return .handled
                         })
                 }
