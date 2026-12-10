@@ -6278,7 +6278,7 @@ in the chat.
 - The desktop keeps a notice only while the chat is open.
 - A switch to another dashboard or a sign-out forgets saved notices with the rest of the local notes, and Hermes doesn't send them again; more edge cases in #4299.
 
-**Checked:** 2026-12-10, #4293 (new: Hermes' notification.show and notification.clear as muted rows, issue 4222, a far dashboard's account clear kept to its own chat; desktop#1545)
+**Checked:** 2026-12-10, #4301 (#4293's reviews: a notice's detail counts toward the saved notes' size; the dashboard-switch gap recorded); 2026-12-10, #4293 (new: Hermes' notification.show and notification.clear as muted rows, issue 4222, a far dashboard's account clear kept to its own chat; desktop#1545)
 
 ## Slash commands
 
