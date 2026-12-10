@@ -194,7 +194,7 @@ On your home network the address is then `http://<nas-ip>:9119`; through Tailsca
 
 **On Hermes Cloud?** Nous replaces each Cloud agent's dashboard with its web app on December 6, at a new address (the dashboard's "Your dashboard is moving" notice links to it). Put that address in **Settings > Connection > Edit Connection** and sign in again; your chats, bots and settings stay as they are.
 
-Plain HTTP over Tailscale (MagicDNS `.ts.net` domains and `100.64.0.0/10` tailnet IPs) is supported, since that traffic is already WireGuard-encrypted.
+Plain HTTP works without asking on your own network: private IPv4 addresses (`10.x`, `172.16-31.x`, `192.168.x`), private and link-local IPv6 addresses (`fc00::/7`, `fe80::/10`), and Tailscale (MagicDNS `.ts.net` domains, `100.64.0.0/10` and `fd7a:115c:a1e0::/48` tailnet IPs, whose traffic is already WireGuard-encrypted). Any other IP address, or a `.local` name, can still be used over plain HTTP: the sign-in screen offers **Use HTTP Anyway…** and warns once that your password and chats would cross the network unencrypted. Other domain names need HTTPS.
 
 Conduit only needs Tailscale Serve, which shares the web app with devices on your own tailnet. It doesn't need Tailscale SSH, so leave that off unless you use it for something else, and keep Tailscale updated on every device, including older ones like an iPad or Apple TV. Tailscale posts fixes on its [security bulletins](https://tailscale.com/security-bulletins) page.
 

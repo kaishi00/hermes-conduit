@@ -10383,6 +10383,42 @@ server, never Tailscale SSH)
 
 **Checked:** 2026-11-30, #3646 (the Same network checklist asks to allow Local Network access, added in #3632 for desktop issue 902); 2026-11-29, #3516 (start prompts lead with the web app preference; README notes Docker migration and what 0.0.0.0 listens on); 2026-11-28, #3482 (README, the website's setup page (hermes-conduit-website#21) and the assistant's two start prompts set up the gateway's web app, not a separate `hermes dashboard`; see Two Hermes servers' ruling); 2026-11-21, #2960 (the screenshots and demo videos set the flag too; #2958 review leftovers); 2026-11-21, #2958 (UI tests keep Passwords AutoFill off the credential fields; Rulings; README, the setup page and the prompts need no change, nothing users see changed); 2026-11-03, #1716 (a certificate failure in the connection test, Settings' Sign In Again or Repair's reconnect opens HTTPS & certificates and Back returns to it; its install step is in Connection failure messages); 2026-10-27, at #1377.
 
+## Plain HTTP addresses
+
+Which dashboard addresses Conduit reaches over plain HTTP. Local ones always
+work: loopback, private IPv4, private and link-local IPv6, and Tailscale. Any
+other IP address, or a .local or one-label name, works once the person
+answers a warning. A DNS name needs HTTPS.
+
+**Siblings:** the sign-in screen and Add Dashboard (the failure card's Use
+HTTP Anyway… and its warning) · the WebView's navigation policy (main frames
+and subframes read the same rule) · the setup assistant's LAN and Tailscale
+branches (IPv6 addresses typed bare or in brackets) · Settings' Edit
+Connection, Repair and connect links (they follow the rule but don't offer the
+warning) · removing a saved dashboard or moving it to another address (forgets the approval once no saved dashboard is at that origin) · the extensions'
+App Transport Security block (unchanged; see Rulings) · README.md (the plain
+HTTP note under Connecting)
+
+**Desktop app:** has it: a typed http:// address works for any host, with no warning, and an address typed without a scheme takes http for this machine, private IPv4, .local, Tailscale and private IPv6 (`desktop/src/main/auth.ts` normalizeBaseUrl, desktop#1538).
+
+**Code**
+- Rule: `Conduit/Services/ConnectionURLPolicy.swift` (isLocalPlainHTTPHost, isPrivateIPv6Host, isInsecureTransportAllowed)
+- Approvals: `Conduit/Services/PlainHTTPApprovals.swift` (revokeOrigins), `Conduit/Services/AppState.swift` (savedDashboardRegistry's didSet)
+- Offer and warning: `Conduit/Views/Login/LoginFlowModel.swift` (LoginAddress.plainHTTPOffer, usePlainHTTPAnyway), `Conduit/Views/Login/LoginScreens.swift` (LoginFailureCard)
+- Assistant: `Conduit/Services/ConnectionSetupDraft.swift` (ConnectionSetupAddressBuilder.ipv6Literal)
+- Tests: `ConduitTests/SecurityBoundaryTests.swift`, `ConduitTests/ConnectionSetupDraftTests.swift`
+
+**Rulings**
+- A refused plain-HTTP address can be used after a warning that says the password and chats cross the network unencrypted. The approval is kept per origin (host and port) until the last saved dashboard there is removed or moves away; an edited address drops the offer (Eric, 2026-12-10, issue 4269, #4279).
+- Only hosts ATS lets through under NSAllowsLocalNetworking can be approved: IP addresses, .local and one-label names. The app and its extensions never allow arbitrary loads (`scripts/tests/test_extension_transport_security.py`), so a DNS name stays HTTPS-only (#4279).
+- Private IPv6 is local: unique local fc00::/7 (Tailscale's fd7a:115c:a1e0::/48 sits inside it), link-local fe80::/10 with or without its zone, ::1, and an IPv4-mapped address the IPv4 rules accept. A global address (2000::/3) is not, whatever network it's on; it needs the warning (#4279).
+
+**Open gaps**
+- Settings' Edit Connection, Repair and a connect link refuse an unapproved address without offering the warning. Approving it at sign-in lets them through.
+- Not tried on a device: an approved public IPv6 or IPv4 address over plain HTTP. Apple's docs say NSAllowsLocalNetworking lets IP literals through.
+
+**Checked:** 2026-12-10, #4279 (issue 4269: private IPv6 over plain HTTP, Use HTTP Anyway… with its warning, the assistant's IPv6 addresses, README; desktop#1538 picks http for private IPv6).
+
 ## Connection failure messages
 
 What Conduit says when it can't connect or sign in, classified from the

@@ -1108,6 +1108,7 @@ struct LoginFailureCard: View {
     /// Under a dashboard's row, inside its card, rather than a card of its
     /// own.
     var isInline = false
+    @State private var confirmsPlainHTTP = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -1164,6 +1165,31 @@ struct LoginFailureCard: View {
                         .buttonStyle(LoginCapsuleButtonStyle())
                         .accessibilityIdentifier("login.repair-connection")
                     }
+                }
+            }
+            // An address refused only because it isn't local can be used
+            // anyway, once, after the warning (issue 4269).
+            if let offer = flow.plainHTTPOffer, flow.failurePlace == .address {
+                Button(AppLocalization.string("Use HTTP Anyway…", table: .connection)) {
+                    Haptics.selection()
+                    confirmsPlainHTTP = true
+                }
+                .buttonStyle(LoginCapsuleButtonStyle())
+                .disabled(flow.isWorking)
+                .accessibilityIdentifier("login.error.use-http")
+                .alert(
+                    AppLocalization.string("Use plain HTTP?", table: .connection),
+                    isPresented: $confirmsPlainHTTP
+                ) {
+                    Button(AppLocalization.string("Use HTTP", table: .connection), role: .destructive) {
+                        Task { await flow.usePlainHTTPAnyway() }
+                    }
+                    Button(AppLocalization.string("Cancel"), role: .cancel) {}
+                } message: {
+                    Text(verbatim: AppLocalization.string(
+                        "Conduit will reach \(LoginAddress.displayHost(offer)) without encryption. Anyone on a network between this device and Hermes could read your password and chats, or change what Hermes sends. Use it only on a network you trust. Conduit asks once for this address.",
+                        table: .connection
+                    ))
                 }
             }
         }
