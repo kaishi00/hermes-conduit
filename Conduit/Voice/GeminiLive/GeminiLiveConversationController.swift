@@ -374,6 +374,9 @@ final class GeminiLiveConversationController: ObservableObject {
         }
     }
     private var workingCapTask: Task<Void, Never>?
+    /// Watches a finished turn's audio play out, so the call reads Speaking
+    /// (and offers Interrupt) until it has (issue 4234).
+    private var playbackTailTask: Task<Void, Never>?
     /// How long the model's work may hold queued updates and a goodbye, as
     /// the Watch's stall prompt waits at most this long for it.
     static let workingCap: TimeInterval = 45
@@ -540,6 +543,43 @@ final class GeminiLiveConversationController: ObservableObject {
     /// Where the call settles when nobody is speaking.
     private var restingPhase: Phase { audioPaused ? .paused : .listening }
 
+    /// Where the call goes once a model turn has ended (or paused to work):
+    /// still Speaking while its audio plays out, so Interrupt stays on the
+    /// screen and in the car for the whole reply, then resting. A server
+    /// that makes its audio faster than it plays (a read-back speech server
+    /// ends its reply long before the phone has said it) left the call
+    /// reading Listening with no Interrupt through most of the reply
+    /// (issue 4234).
+    private func settleAfterModelTurn() {
+        guard endRequestedAt == nil else { return }
+        guard output.isPlaying, !audioPaused else {
+            phase = restingPhase
+            return
+        }
+        if phase != .speaking { phase = .speaking }
+        watchPlaybackTail()
+    }
+
+    private func watchPlaybackTail() {
+        guard playbackTailTask == nil else { return }
+        playbackTailTask = Task { @MainActor [weak self] in
+            while true {
+                try? await Task.sleep(for: .milliseconds(150))
+                guard let self, !Task.isCancelled else { return }
+                // A new turn, an Interrupt, a pause or an end owns the phase now.
+                guard !self.modelTurnActive, self.phase == .speaking, self.endRequestedAt == nil else {
+                    self.playbackTailTask = nil
+                    return
+                }
+                if !self.output.isPlaying {
+                    self.playbackTailTask = nil
+                    self.phase = self.restingPhase
+                    return
+                }
+            }
+        }
+    }
+
     // MARK: Lifecycle
 
     /// Checks the host, the microphone, then connects. Any refusal leaves
@@ -685,6 +725,8 @@ final class GeminiLiveConversationController: ObservableObject {
         cancelGap()
         idleFlushTask?.cancel()
         idleFlushTask = nil
+        playbackTailTask?.cancel()
+        playbackTailTask = nil
         endTask?.cancel()
         endTask = nil
         endRequestedAt = nil
@@ -1244,7 +1286,7 @@ final class GeminiLiveConversationController: ObservableObject {
             lastModelTurnEndedAt = now()
             publishFinished(openAssistantEntry)
             openAssistantEntry = nil
-            if endRequestedAt == nil { phase = restingPhase }
+            settleAfterModelTurn()
         case .turnComplete:
             // The reply's audio ended: an odd byte left of it would shift
             // every sample of the next reply.
@@ -1260,7 +1302,7 @@ final class GeminiLiveConversationController: ObservableObject {
             publishFinished(openAssistantEntry)
             closeOpenEntries()
             // Ending: the microphone is closed, so it isn't listening.
-            if endRequestedAt == nil { phase = restingPhase }
+            settleAfterModelTurn()
             scheduleIdleFlush()
         case .toolCall(let calls):
             // The model acting isn't the user speaking: the work this call
