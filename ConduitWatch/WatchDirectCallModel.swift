@@ -1006,7 +1006,8 @@ final class WatchDirectCallModel: ObservableObject {
             url: url, grantID: call.grant.grantID, root: root, watchKey: call.grant.watchKey, voice: nil,
             engine: WatchAudioBridgeWire.localLive,
             resumeSessionID: { [weak self] in self?.localLiveChatID },
-            takesApprovals: true
+            takesApprovals: true,
+            agent: call.grant.agent
         )
         let session = LocalLiveSession(
             client: WatchGrokConnection(url: url),

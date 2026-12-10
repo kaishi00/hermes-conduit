@@ -175,7 +175,7 @@ enum WatchAudioBridgeWire {
     /// carries on in (`Started.sessionID`). `approvals`: the Watch answers
     /// Hermes' approval requests on its own card (Local Live), so the host
     /// sends them (`ApprovalFrame`).
-    static func start(engine: String, voice: String?, briefing: String?, greeting: String?, callOpening: Bool = false, history: [[String: Any]], resumeSessionID: String? = nil, approvals: Bool = false) -> Data {
+    static func start(engine: String, voice: String?, briefing: String?, greeting: String?, callOpening: Bool = false, history: [[String: Any]], resumeSessionID: String? = nil, approvals: Bool = false, agent: WatchVoiceWire.DirectAgent? = nil) -> Data {
         var message: [String: Any] = ["type": "start", "engine": engine]
         if let resumeSessionID, !resumeSessionID.isEmpty { message["resume_session_id"] = resumeSessionID }
         if approvals { message["approvals"] = true }
@@ -184,6 +184,17 @@ enum WatchAudioBridgeWire {
         if let greeting { message["greeting"] = greeting }
         if callOpening { message["call_opening"] = true }
         if !history.isEmpty { message["history"] = history }
+        // The front model's setup, rebuilt into the conduit.agent shape the
+        // host's read-back expects. Without it the call answers with
+        // Hermes' own turn and never runs the agent.
+        if let agent {
+            let tools = agent.functions.compactMap {
+                (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any]
+            }
+            message["agent"] = ["type": "conduit.agent",
+                                "instructions": agent.instructions,
+                                "tools": tools]
+        }
         return (try? WatchToolSeal.json(message)) ?? Data()
     }
 

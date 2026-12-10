@@ -95,12 +95,16 @@ enum WatchVoiceWire {
         /// The other profiles the host runs this call's jobs on; a job for
         /// any other goes through the iPhone.
         var hostJobProfiles: [String]? = nil
+        /// The front model's setup, carried from the iPhone so the Watch's
+        /// call answers turns in agent mode the way the iPhone's does. Nil:
+        /// Hermes answers its own turns.
+        var agent: DirectAgent? = nil
 
         init(grantID: String, relayURL: String, key: String, watchKey: String,
              expiresAt: Date?, tools: [String], maxCalls: Int, maxJobs: Int? = nil,
              voiceApprovals: Bool? = nil, jobsCarriedFrom: String? = nil,
              audio: AudioBridge? = nil, jobProfiles: [JobProfileName]? = nil,
-             hostJobProfiles: [String]? = nil) {
+             hostJobProfiles: [String]? = nil, agent: DirectAgent? = nil) {
             self.grantID = grantID
             self.relayURL = relayURL
             self.key = key
@@ -114,6 +118,7 @@ enum WatchVoiceWire {
             self.audio = audio
             self.jobProfiles = jobProfiles
             self.hostJobProfiles = hostJobProfiles
+            self.agent = agent
         }
 
         // The gateway writes snake_case; without this the Watch can only
@@ -126,6 +131,7 @@ enum WatchVoiceWire {
             case voiceApprovals = "voice_approvals"
             case jobsCarriedFrom = "jobs_carried_from"
             case audio, jobProfiles = "job_profiles", hostJobProfiles = "host_job_profiles"
+            case agent
             // The camelCase the iPhone speaks, so a shipped Watch still
             // reads a grant this app encodes.
             case grantIDCamel = "grantID", relayURLCamel = "relayURL"
@@ -160,6 +166,8 @@ enum WatchVoiceWire {
             audio = try c.decodeIfPresent(AudioBridge.self, forKey: .audio)
             jobProfiles = try optional(.jobProfiles, .jobProfilesCamel)
             hostJobProfiles = try optional(.hostJobProfiles, .hostJobProfilesCamel)
+            // Same key both ways, so no either/optional dance.
+            agent = try c.decodeIfPresent(DirectAgent.self, forKey: .agent)
         }
 
         /// Out goes camelCase: the Watch apps already installed read only
@@ -179,6 +187,7 @@ enum WatchVoiceWire {
             try c.encodeIfPresent(audio, forKey: .audio)
             try c.encodeIfPresent(jobProfiles, forKey: .jobProfilesCamel)
             try c.encodeIfPresent(hostJobProfiles, forKey: .hostJobProfilesCamel)
+            try c.encodeIfPresent(agent, forKey: .agent)
         }
     }
 
@@ -254,11 +263,120 @@ enum WatchVoiceWire {
         var endPhrases: [String]? = nil
     }
 
+    /// One JSON value, for payloads that must survive a Codable round trip
+    /// without a declared shape — a tool's parameter schema, for instance.
+    enum AnyJSON: Codable, Equatable {
+        case string(String)
+        case number(Double)
+        case bool(Bool)
+        case object([String: AnyJSON])
+        case array([AnyJSON])
+        case null
+
+        /// Lifts a plain Swift value from JSONSerialization into AnyJSON.
+        init(_ any: Any) {
+            switch any {
+            case is NSNull: self = .null
+            case let b as Bool: self = .bool(b)
+            case let d as Double: self = .number(d)
+            case let i as Int: self = .number(Double(i))
+            case let s as String: self = .string(s)
+            case let o as [String: Any]: self = .object(o.mapValues { AnyJSON($0) })
+            case let a as [Any]: self = .array(a.map { AnyJSON($0) })
+            default: self = .null
+            }
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.singleValueContainer()
+            if c.decodeNil() { self = .null }
+            else if let b = try? c.decode(Bool.self) { self = .bool(b) }
+            else if let d = try? c.decode(Double.self) { self = .number(d) }
+            else if let s = try? c.decode(String.self) { self = .string(s) }
+            else if let o = try? c.decode([String: AnyJSON].self) { self = .object(o) }
+            else if let a = try? c.decode([AnyJSON].self) { self = .array(a) }
+            else { throw DecodingError.dataCorruptedError(in: c, debugDescription: "Not JSON") }
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.singleValueContainer()
+            switch self {
+            case .null: try c.encodeNil()
+            case .bool(let b): try c.encode(b)
+            case .number(let d): try c.encode(d)
+            case .string(let s): try c.encode(s)
+            case .object(let o): try c.encode(o)
+            case .array(let a): try c.encode(a)
+            }
+        }
+
+        /// The plain Swift value JSONSerialization wants.
+        var value: Any {
+            switch self {
+            case .null: return NSNull()
+            case .bool(let b): return b
+            case .number(let d): return d
+            case .string(let s): return s
+            case .object(let o): return o.mapValues { $0.value }
+            case .array(let a): return a.map { $0.value }
+            }
+        }
+    }
+
     /// The setup's long part. Function declarations travel as their JSON:
     /// their parameter schemas aren't Codable.
     struct DirectSetup: Codable, Equatable {
         var systemInstruction: String
         var functions: [Data]
+    }
+
+    /// The front model's setup, carried from the iPhone through the grant to
+    /// the Watch's start frame. The iPhone builds it with
+    /// `LocalLiveProtocol.agentConfigure`, so it arrives as
+    /// `{"type","instructions","tools"}` with tools as JSON objects; each is
+    /// re-encoded as `Data` to match how declarations travel everywhere else.
+    struct DirectAgent: Codable, Equatable {
+        var instructions: String
+        var functions: [Data]
+
+        private enum CodingKeys: String, CodingKey {
+            case instructions, tools
+        }
+
+        init(instructions: String, functions: [Data]) {
+            self.instructions = instructions
+            self.functions = functions
+        }
+
+        // Explicit: synthesis leaves the tools as base64, and the wire wants
+        // them as JSON objects — the shape agentConfigure sends.
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(instructions, forKey: .instructions)
+            var tools = c.nestedUnkeyedContainer(forKey: .tools)
+            for function in functions {
+                let parsed = (try? JSONSerialization.jsonObject(with: function)) as? [String: Any] ?? [:]
+                try tools.encode(AnyJSON.object(parsed.mapValues { AnyJSON($0) }))
+            }
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            instructions = try c.decode(String.self, forKey: .instructions)
+            // Each tool object becomes its own JSON Data, the shape the rest
+            // of the wire uses for declarations.
+            var collected: [Data] = []
+            var tools = try c.nestedUnkeyedContainer(forKey: .tools)
+            while !tools.isAtEnd {
+                if let object = try? tools.decode([String: AnyJSON].self) {
+                    let any = object.mapValues { $0.value }
+                    if let data = try? JSONSerialization.data(withJSONObject: any) {
+                        collected.append(data)
+                    }
+                }
+            }
+            functions = collected
+        }
     }
 
     /// A function call from Gemini, for the iPhone's tool bridge to run.

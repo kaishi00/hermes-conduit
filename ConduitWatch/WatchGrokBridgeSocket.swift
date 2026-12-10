@@ -35,6 +35,9 @@ struct WatchGrokBridge {
     var resumeSessionID: (@MainActor () -> String?)? = nil
     /// Local Live: the Watch answers Hermes' approval requests on its card.
     var takesApprovals = false
+    /// Local Live: the front model's setup from the grant. Without it the
+    /// host keeps Hermes' own turn and the agent never runs.
+    var agent: WatchVoiceWire.DirectAgent? = nil
 
     var isLocalLive: Bool { engine == WatchAudioBridgeWire.localLive }
 }
@@ -297,7 +300,8 @@ final class WatchGrokBridgeSocket: GeminiLiveSocket {
             // call's chat.
             let start = WatchAudioBridgeWire.start(engine: bridge.engine, voice: bridge.voice, briefing: nil, greeting: nil, history: [],
                                                    resumeSessionID: bridge.resumeSessionID?(),
-                                                   approvals: bridge.takesApprovals)
+                                                   approvals: bridge.takesApprovals,
+                                                   agent: bridge.agent)
             do {
                 try sealNow(start, kind: .control, stream: stream)
             } catch {
