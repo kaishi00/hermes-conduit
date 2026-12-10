@@ -3037,8 +3037,10 @@ struct CronJobDetailSheet: View {
         }
         // The job is the dashboard's it was opened on: on another one its
         // actions and its runs' chats would go to a Hermes that has neither
-        // (issue 4268).
+        // (issue 4268). It is its profile's too: after a profile change its
+        // actions would name the new profile with this job's id.
         .onChange(of: appState.activeDashboardID) { _, _ in dismiss() }
+        .onChange(of: appState.activeProfile) { _, _ in dismiss() }
     }
 }
 

@@ -2985,6 +2985,24 @@ extension AppStateMultiDashboardTests {
         XCTAssertFalse(refused)
     }
 
+    /// Saving Open thinking (issue 4257) moves the chat on screen at once,
+    /// and a value it doesn't know is refused before anything is sent.
+    func testSavingOpenThinkingKeepsTheNewChoice() async throws {
+        let (appState, held, _) = heldSwitchFixture()
+        for raw in ["always", "running", "never"] {
+            let save = Task { await appState.setProfileSetting(ThinkingOpenMode.configKey, value: .text(raw)) }
+            try await held.answer(["display": [String: Any]()])   // the config read
+            try await held.answer()                                  // the write
+            let saved = await save.value
+
+            XCTAssertTrue(saved, raw)
+            XCTAssertEqual(appState.displayPreferences.openThinking.rawValue, raw)
+        }
+        let refused = await appState.setProfileSetting(ThinkingOpenMode.configKey, value: .text("sometimes"))
+        XCTAssertFalse(refused)
+        XCTAssertEqual(appState.displayPreferences.openThinking, .never)
+    }
+
     /// A settings save queued behind one that outlives a switch is never
     /// sent to the dashboard switched to, which has its own profile of the
     /// same name.

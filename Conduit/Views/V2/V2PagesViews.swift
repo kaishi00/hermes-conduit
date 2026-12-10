@@ -115,7 +115,11 @@ struct PagesListContent: View {
                 guard !reading.sources.isEmpty else { return }
                 await model.reload(reading.sources, client: appState.pagesClient(for:))
             }
-            .onChange(of: appState.activeDashboardID) { _, _ in model.reset() }
+            .onChange(of: appState.activeDashboardID) { _, _ in
+                // A confirmation still up is for the last dashboard's page.
+                deleting = nil
+                model.reset()
+            }
             .sheet(item: $open) { row in
                 PageViewerSheet(summary: row.page, client: appState.pagesClient(for: row.source))
             }

@@ -22,6 +22,11 @@ struct LocalLiveSettingsModel {
     /// Whether agent mode's fast model speaks as the profile's SOUL.md.
     var personality: Bool = false
     var setPersonality: (Bool) -> Void = { _ in }
+    /// "Talk over it on the speaker", shared with Qwen, Gemini and Grok Live
+    /// and Classic voice: Local Live followed it already, but its page didn't
+    /// show it (issue 4234).
+    var speakerBargeIn: Bool = false
+    var setSpeakerBargeIn: (Bool) -> Void = { _ in }
 }
 
 /// The speech server Hermes connects to, and the model address the server
@@ -58,6 +63,7 @@ struct LocalLiveSettingsSection: View {
                 LocalLiveFrontModelSettingsView(service: service)
                 if let model {
                     LocalLivePersonalityToggle(model: model)
+                    LocalLiveSpeakerBargeInToggle(model: model)
                 }
             }
         }
@@ -87,6 +93,33 @@ struct LocalLivePersonalityToggle: View {
             .scaledFont(.caption)
             .foregroundStyle(.secondary)
             .onChange(of: model.personality) { _, newValue in personality = newValue }
+    }
+}
+
+/// "Talk over it on the speaker" on Live > Local's page: the microphone
+/// stays open, echo cancelled, while the speech server talks, so the server
+/// hears the user over the reply (issue 4234).
+struct LocalLiveSpeakerBargeInToggle: View {
+    let model: LocalLiveSettingsModel
+    @State private var speakerBargeIn: Bool
+
+    init(model: LocalLiveSettingsModel) {
+        self.model = model
+        _speakerBargeIn = State(initialValue: model.speakerBargeIn)
+    }
+
+    var body: some View {
+        Toggle("Talk over it on the speaker", isOn: Binding(
+            get: { speakerBargeIn },
+            set: { requested in
+                speakerBargeIn = requested
+                model.setSpeakerBargeIn(requested)
+            }
+        ))
+        Text(AppLocalization.string("Experimental. Keeps the microphone open while your speech server talks on the phone's speaker or in the car, with iOS echo cancellation, so you can cut in by speaking. Headphones and AirPods always allow this. Turn it off if the call keeps cutting itself off. Shared by Qwen Live, Gemini Live, Grok Live, Local Live and Classic voice. Applies to the next conversation.", table: .voice) + " " + AppLocalization.string("Calls from Hermes don't use it, so their voice starts right away.", table: .voice))
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+            .onChange(of: model.speakerBargeIn) { _, newValue in speakerBargeIn = newValue }
     }
 }
 

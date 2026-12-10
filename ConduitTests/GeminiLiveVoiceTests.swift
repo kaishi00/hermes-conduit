@@ -1657,7 +1657,7 @@ extension VoiceConversationControllerTests {
     }
 
     func testGeminiLivePublishesSpeakingOncePerTurnNotOnEveryAudioChunk() async {
-        let (controller, session, _, _, _) = makeGeminiController(clock: Date.init)
+        let (controller, session, _, output, _) = makeGeminiController(clock: Date.init)
         await controller.start()
         session.becomeReady()
         var published: [GeminiLiveConversationController.Phase] = []
@@ -1666,7 +1666,10 @@ extension VoiceConversationControllerTests {
             session.onEvent?(.audio(Data([0, 0]), sampleRate: 24_000))
         }
         session.onEvent?(.turnComplete)
-        XCTAssertEqual(published, [.speaking, .listening], "each chunk would otherwise redraw the call sheet")
+        XCTAssertEqual(published, [.speaking], "each chunk would otherwise redraw the call sheet; the tail still plays")
+        output.isPlaying = false
+        await settle(until: { controller.phase == .listening })
+        XCTAssertEqual(published, [.speaking, .listening], "listening once, when the reply has played out")
         watch.cancel()
         controller.stop()
     }
@@ -2215,6 +2218,30 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(output.isPlaying, "The model's next reply is heard")
         XCTAssertEqual(controller.transcript.last?.text, "Second reply.")
         session.onEvent?(.turnComplete)
+        controller.stop()
+    }
+
+    func testALiveCallReadsSpeakingAndOffersInterruptUntilTheFinishedReplyHasPlayedOut() async {
+        // Issue 4234: a read-back speech server ends its reply long before
+        // the phone has played it; the call stayed Speaking only until then.
+        let (controller, session, _, output, _) = makeGeminiController(route: .speakerSafeHalfDuplex, clock: Date.init)
+        await controller.start()
+        session.becomeReady()
+        session.onEvent?(.audio(Data([0, 0]), sampleRate: 24_000))
+        session.onEvent?(.turnComplete)
+        XCTAssertTrue(output.isPlaying)
+        XCTAssertEqual(controller.phase, .speaking, "Interrupt shows while the reply still plays")
+
+        output.isPlaying = false
+        await settle(until: { controller.phase == .listening })
+        XCTAssertEqual(controller.phase, .listening, "Listening once it has played out")
+
+        session.onEvent?(.audio(Data([0, 0]), sampleRate: 24_000))
+        session.onEvent?(.turnComplete)
+        XCTAssertEqual(controller.phase, .speaking)
+        controller.interruptSpeaking()
+        XCTAssertEqual(session.cancelledResponses, 1, "Interrupt on the tail reaches the server")
+        XCTAssertEqual(controller.phase, .listening)
         controller.stop()
     }
 

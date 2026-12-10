@@ -124,7 +124,7 @@ enum ConnectionSetupAddressBuilder {
             } else {
                 // Validate the host before asking for a scheme for blank or
                 // malformed input. Raw IPs never silently become HTTPS.
-                try validateHost(host)
+                if ipv6Literal(host) == nil { try validateHost(host) }
                 guard let selected = draft.tailscaleScheme else {
                     throw ConnectionSetupValidationError.schemeRequired
                 }
@@ -145,6 +145,13 @@ enum ConnectionSetupAddressBuilder {
     private static func endpoint(_ input: ConnectionSetupEndpoint, scheme: ConnectionSetupScheme,
                                  portRequired: Bool) throws -> String {
         let host = trimmed(input.host)
+        // An IPv6 address, typed bare or in brackets (issue 4269: an
+        // IPv6-only network). The policy decides whether plain HTTP may
+        // reach it, as for any other host.
+        if let ipv6 = ipv6Literal(host) {
+            let port = try validatedPort(input.port, required: portRequired)
+            return try permitted("\(scheme.rawValue)://[\(ipv6)]" + (port.map { ":\($0)" } ?? ""))
+        }
         try validateHost(host)
         let port = try validatedPort(input.port, required: portRequired)
         var components = URLComponents()
@@ -190,16 +197,21 @@ enum ConnectionSetupAddressBuilder {
         return port
     }
 
+    /// The address of an IPv6 literal typed bare (fd00::5) or in brackets
+    /// ([fd00::5]), lowercased; nil for anything else. A zone (%en0) isn't
+    /// taken: a typed one can't be told from a percent-encoding.
+    static func ipv6Literal(_ value: String) -> String? {
+        var host = value
+        if host.hasPrefix("["), host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
+        guard host.contains(":"), !host.contains("%") else { return nil }
+        var storage = in6_addr()
+        guard inet_pton(AF_INET6, host, &storage) == 1 else { return nil }
+        return host.lowercased()
+    }
+
     private static func validateHost(_ host: String) throws {
         // This is syntax checking only; no DNS resolution or trust inference.
-        // Note: bracketed IPv6 literals are NOT accepted here — Foundation's
-        // URL parser strips the brackets from `url.host`, so the equality
-        // probe below can never match a bracketed literal and such input
-        // falls through to label validation, which rejects the brackets.
-        if host.hasPrefix("["), host.hasSuffix("]"),
-           let url = URL(string: "http://\(host)"), url.host == host {
-            return
-        }
+        // IPv6 literals are taken before this, by ipv6Literal.
         let labels = host.split(separator: ".", omittingEmptySubsequences: false)
         let valid = !host.isEmpty && host.utf8.count <= 253 && labels.allSatisfy { label in
             !label.isEmpty && label.utf8.count <= 63 && label.first != "-" && label.last != "-"

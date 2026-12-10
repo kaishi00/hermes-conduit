@@ -51,7 +51,7 @@ struct ChatView: View {
     @StateObject private var scroller = TranscriptScroller()
     /// Not observable on purpose: one stable instance rows read when built
     /// and write when tapped (see ChatRowDisclosure).
-    @State private var rowDisclosure = ChatRowDisclosure()
+    @State private var rowDisclosure = ChatRowDisclosure(memory: .shared)
     /// A run of steps opened or closed: its rows join or leave the stack.
     @State private var stepToggleRevision: UInt64 = 0
     /// Decides the transcript's rows (TranscriptModel), updated in the body.
@@ -3885,13 +3885,16 @@ struct SettledThinkingCardContent: View, Equatable {
     /// Settings > Chat's Open thinking opens it until the reader picks
     /// (ProfileDisplayPreferences.opensThought).
     var opensByDefault = false
+    /// The live card, its words still coming: a pick is kept by its row id
+    /// alone until they're done (ChatRowDisclosure.isExpanded(thought:)).
+    var streaming = false
     @Environment(\.chatRowDisclosure) private var disclosure
     /// Nil until tapped here: a rebuilt row (the live card settling, a lazy
     /// row coming back) takes what the reader chose from `disclosure`.
     @State private var expanded: Bool?
 
     private var isExpanded: Bool {
-        expanded ?? disclosure?.isExpanded(message.id, default: opensByDefault) ?? opensByDefault
+        expanded ?? disclosure?.isExpanded(thought: message, streaming: streaming, default: opensByDefault) ?? opensByDefault
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -3900,6 +3903,7 @@ struct SettledThinkingCardContent: View, Equatable {
             && lhs.chatTextSize == rhs.chatTextSize
             && lhs.grouped == rhs.grouped
             && lhs.opensByDefault == rhs.opensByDefault
+            && lhs.streaming == rhs.streaming
     }
 
     var body: some View {
@@ -3907,7 +3911,7 @@ struct SettledThinkingCardContent: View, Equatable {
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 let opens = !isExpanded
-                disclosure?.willToggle(message.id, to: opens)
+                disclosure?.willToggle(thought: message, streaming: streaming, to: opens)
                 withAnimation(ConduitMotion.response) {
                     expanded = opens
                 }
@@ -3957,6 +3961,8 @@ struct ThinkingCard: View {
     var shownAnyway = false
     /// Its turn is still going: Open thinking's While running opens it.
     var live = false
+    /// The running turn's open card (ChatLiveThinkingRow).
+    var streaming = false
     @Environment(\.chatRowState) private var rowState
     @Environment(\.chatRowActions) private var rowActions
     /// Acted on, not observed: what a row shows comes from `rowState`.
@@ -3971,7 +3977,8 @@ struct ThinkingCard: View {
                 sizeCategory: sizeCategory,
                 chatTextSize: chatTextSize,
                 grouped: grouped,
-                opensByDefault: rowState.displayPreferences.opensThought(live: live)
+                opensByDefault: rowState.displayPreferences.opensThought(live: live),
+                streaming: streaming
             )
             .equatable()
         }
@@ -4178,7 +4185,7 @@ private struct SettledToolCardContent: View, Equatable {
     /// on appear: a row that grows after its first layout moves everything
     /// below it.
     private var expanded: Bool {
-        tapped ?? disclosure?.isExpanded(message.id, default: expandToolsByDefault) ?? expandToolsByDefault
+        tapped ?? disclosure?.isExpanded(toolCard: message, default: expandToolsByDefault) ?? expandToolsByDefault
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -4237,7 +4244,7 @@ private struct SettledToolCardContent: View, Equatable {
             VStack(alignment: .leading, spacing: 0) {
                 Button {
                     let opens = !expanded
-                    disclosure?.willToggle(message.id, to: opens)
+                    disclosure?.willToggle(toolCard: message, to: opens)
                     withAnimation(ConduitMotion.response) {
                         Haptics.light()
                         tapped = opens
@@ -5879,7 +5886,8 @@ struct ChatLiveThinkingRow: View {
                     timestamp: segment.timestamp,
                     author: author
                 ),
-                live: true
+                live: true,
+                streaming: true
             )
         }
     }
