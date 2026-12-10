@@ -216,6 +216,28 @@ extension ChatScrollStateTests {
         XCTAssertTrue(again.isExpanded(thought: history, default: false))
     }
 
+    /// A thought opened while its words stream is kept by its row id alone,
+    /// so no passing frame of words becomes a key another thought could
+    /// match; settled, it is found by its finished words.
+    @MainActor
+    func testAThoughtOpenedAsItStreamsIsKeptByItsFinishedWords() {
+        let memory = ChatRowDisclosureMemory()
+        let disclosure = ChatRowDisclosure(memory: memory)
+        disclosure.currentConversation = { self.conversation("a") }
+        let partial = ChatMessage(id: "reasoning-7", role: .reasoning, content: "I'll check the", timestamp: "now")
+        disclosure.willToggle(thought: partial, streaming: true, to: true)
+        XCTAssertTrue(disclosure.isExpanded(thought: partial, streaming: true, default: false))
+        let other = ChatMessage(id: "reasoning-8", role: .reasoning, content: "I'll check the", timestamp: "now")
+        XCTAssertFalse(disclosure.isExpanded(thought: other, default: false), "another thought with the same words so far stays as Settings says")
+
+        let settled = ChatMessage(id: "reasoning-7", role: .reasoning, content: "I'll check the config.", timestamp: "now")
+        XCTAssertTrue(disclosure.isExpanded(thought: settled, default: false))
+        let again = ChatRowDisclosure(memory: memory)
+        again.currentConversation = { self.conversation("a") }
+        let history = ChatMessage(id: "msg-3-reasoning", role: .reasoning, content: "I'll check the config.", timestamp: "now")
+        XCTAssertTrue(again.isExpanded(thought: history, default: false))
+    }
+
     /// A chat left before Hermes named it, then another chat opened: the
     /// left one's picks don't land in the other chat's kept choices.
     @MainActor

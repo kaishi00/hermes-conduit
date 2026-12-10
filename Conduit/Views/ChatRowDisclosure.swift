@@ -57,15 +57,19 @@ final class ChatRowDisclosure {
 
     /// A thought: kept under its words too, as history draws it under
     /// another row id (`…-reasoning`) than the stream did (`reasoning-…`).
-    func isExpanded(thought message: ChatMessage, default defaultValue: Bool) -> Bool {
+    /// While its words still stream, only its row id: a key for every
+    /// passing frame of words would pile up, and could match another
+    /// thought passing through the same words. Settled (the same id), the
+    /// pick moves to its finished words as it's read.
+    func isExpanded(thought message: ChatMessage, streaming: Bool = false, default defaultValue: Bool) -> Bool {
         followConversation()
-        return pick(Self.thoughtKeys(id: message.id, content: message.content)) ?? defaultValue
+        return pick(Self.thoughtKeys(id: message.id, content: streaming ? "" : message.content)) ?? defaultValue
     }
 
-    func willToggle(thought message: ChatMessage, to expanded: Bool) {
+    func willToggle(thought message: ChatMessage, streaming: Bool = false, to expanded: Bool) {
         scroller?.userWillToggleRow(message.id)
         followConversation()
-        for key in Self.thoughtKeys(id: message.id, content: message.content) { states[key] = expanded }
+        for key in Self.thoughtKeys(id: message.id, content: streaming ? "" : message.content) { states[key] = expanded }
         remember()
     }
 

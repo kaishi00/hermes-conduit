@@ -3882,13 +3882,16 @@ struct SettledThinkingCardContent: View, Equatable {
     /// Drawn inside a run's card: no card of its own, its time taken in
     /// place of the clock time.
     var grouped = false
+    /// The live card, its words still coming: a pick is kept by its row id
+    /// alone until they're done (ChatRowDisclosure.isExpanded(thought:)).
+    var streaming = false
     @Environment(\.chatRowDisclosure) private var disclosure
     /// Nil until tapped here: a rebuilt row (the live card settling, a lazy
     /// row coming back) takes what the reader chose from `disclosure`.
     @State private var expanded: Bool?
 
     private var isExpanded: Bool {
-        expanded ?? disclosure?.isExpanded(thought: message, default: false) ?? false
+        expanded ?? disclosure?.isExpanded(thought: message, streaming: streaming, default: false) ?? false
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -3896,6 +3899,7 @@ struct SettledThinkingCardContent: View, Equatable {
             && lhs.sizeCategory == rhs.sizeCategory
             && lhs.chatTextSize == rhs.chatTextSize
             && lhs.grouped == rhs.grouped
+            && lhs.streaming == rhs.streaming
     }
 
     var body: some View {
@@ -3903,7 +3907,7 @@ struct SettledThinkingCardContent: View, Equatable {
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 let opens = !isExpanded
-                disclosure?.willToggle(thought: message, to: opens)
+                disclosure?.willToggle(thought: message, streaming: streaming, to: opens)
                 withAnimation(ConduitMotion.response) {
                     expanded = opens
                 }
@@ -3951,6 +3955,8 @@ struct ThinkingCard: View {
     var grouped = false
     /// Its run's Show thinking, with Settings > Chat's Thinking On request.
     var shownAnyway = false
+    /// The running turn's open card (ChatLiveThinkingRow).
+    var streaming = false
     @Environment(\.chatRowState) private var rowState
     @Environment(\.chatRowActions) private var rowActions
     /// Acted on, not observed: what a row shows comes from `rowState`.
@@ -3964,7 +3970,8 @@ struct ThinkingCard: View {
                 message: message,
                 sizeCategory: sizeCategory,
                 chatTextSize: chatTextSize,
-                grouped: grouped
+                grouped: grouped,
+                streaming: streaming
             )
             .equatable()
         }
@@ -5871,7 +5878,8 @@ struct ChatLiveThinkingRow: View {
                     content: segment.content,
                     timestamp: segment.timestamp,
                     author: author
-                )
+                ),
+                streaming: true
             )
         }
     }
