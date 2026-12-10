@@ -43,7 +43,7 @@ extension NotificationCopyTests {
     }
 
     /// A source Filter ▸ Sources leaves out of Chats leaves the number too,
-    /// as it leaves the list's Unread.
+    /// as it leaves the list's Unread; a pinned chat of it stays in both.
     @MainActor
     func testTheBadgeLeavesOutWhatFilterSourcesHides() {
         let defaults = makeScratchDefaults("BadgeHiddenSources")
@@ -66,5 +66,10 @@ extension NotificationCopyTests {
         )
         XCTAssertEqual(appState.chatListUnreadRows(in: defaults).map(\.id), ["chat"])
         XCTAssertEqual(badgeIDs(appState.appIconBadgeKnownChats(mode: .chats, defaults: defaults)), ["chat"])
+
+        // Pinned, it stays in Chats past the hidden source, and so in the number.
+        appState.pinnedSessionIDs = ["telegram"]
+        XCTAssertEqual(Set(appState.chatListUnreadRows(in: defaults).map(\.id)), ["chat", "telegram"])
+        XCTAssertEqual(badgeIDs(appState.appIconBadgeKnownChats(mode: .chats, defaults: defaults)), ["chat", "telegram"])
     }
 }

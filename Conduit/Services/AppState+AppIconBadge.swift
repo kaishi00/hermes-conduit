@@ -11,8 +11,9 @@ extension AppState {
     /// What moves the number: the list on screen and its read state, All's
     /// rows and whether All is on, every dashboard's waits, the other
     /// combined dashboards' chats, and what the list leaves out (the bots,
-    /// the projects, Filter ▸ Projects and Filter ▸ Sources, and the pins
-    /// that keep a chat in past them).
+    /// the projects and whether Hermes has them, Filter ▸ Projects and
+    /// Filter ▸ Sources, the pins that keep a chat in past them, and which
+    /// chat is Pulse's).
     func appIconBadgeChanges() -> AnyCancellable {
         let runtime = $runtimeOnScreen
             .map { runtime in
@@ -23,7 +24,10 @@ extension AppState {
         let waits = Publishers.CombineLatest(needsYou.$items, needsYou.$otherDashboards).map { _ in () }
         // Another combined dashboard's chats, read in place here (issue 3480).
         let far = $combinedDashboardChats.map { _ in () }
-        let listed = shownBotRosterChanged.merge(with: shownBot.$projects.map { _ in () }, $pinnedSessionIDs.map { _ in () })
+        let listed = shownBotRosterChanged.merge(with: shownBot.$projects.map { _ in () },
+                                                 shownBot.$supportsProjects.map { _ in () },
+                                                 $pinnedSessionIDs.map { _ in () },
+                                                 pulseHomeChatIDValues.map { _ in () })
         // A write can come from any thread; read on the main one.
         let leftOut = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
             .receive(on: DispatchQueue.main)
@@ -126,6 +130,8 @@ extension AppState {
     /// and nothing else, so the number never counts a chat no list shows
     /// (issue 4295): not a Bot Chat's, a workstream's or a hidden bot's
     /// row, nor one Filter ▸ Projects or Sources leaves out.
+    /// `defaults` is the list's store (V2ShownUpdates' `.standard`), so the
+    /// list and the number read the same Filter ▸ choices.
     func appIconBadgeKnownChats(mode: AppIconBadge.Mode, defaults: UserDefaults = .standard) -> [AppIconBadge.Chat] {
         var chats = appIconBadgeWaits.map { item in
             AppIconBadge.Chat(ids: item.sessionIDs + (item.roomID.map { ["room:\($0)"] } ?? []), waits: true)
