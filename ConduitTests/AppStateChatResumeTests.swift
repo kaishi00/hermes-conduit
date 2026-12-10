@@ -1123,8 +1123,9 @@ final class AppStateChatResumeTests: XCTestCase {
     }
 
     /// Carried notes keep their order even when some of the rows they
-    /// followed are gone: those go at the end, and no later note lands
-    /// above an earlier one.
+    /// followed are gone: those go by the gone row's time (here every row
+    /// has the same one, so after the last rebuilt row), and no later note
+    /// lands above an earlier one.
     func testLocalNotesKeepTheirOrderWhenAnchorsAreMissing() {
         func row(_ id: String, _ role: MessageRole, _ text: String) -> ChatMessage {
             ChatMessage(id: id, role: role, content: text, timestamp: "2026-09-13T08:00:00Z")
@@ -1147,6 +1148,70 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(
             AppState.keepingLocalNotes(from: [rowA, note1, rowB, note2], in: [rowA, rowB, rowC]).map(\.id),
             ["row-a", "slash-1", "row-b", "slash-2", "row-c"]
+        )
+    }
+
+    /// A compaction folds the rows old notes followed into its summary: the
+    /// notes stay where their rows' times put them, above the later turns,
+    /// rather than falling to the end of the chat (issue 4306). A gone row
+    /// with no time places its note by the note's own time, and with
+    /// neither the note still goes at the end.
+    func testLocalNotesWhoseRowsWereCompactedStayAboveLaterTurns() {
+        func row(_ id: String, _ role: MessageRole, _ text: String, _ time: String) -> ChatMessage {
+            ChatMessage(id: id, role: role, content: text, timestamp: time)
+        }
+        let old1 = row("101", .user, "Old question", "1700000100")
+        let note1 = row("slash-1", .system, "Compressed: 40 → 12 messages", "2023-11-14T22:15:10Z")
+        let old2 = row("102", .assistant, "Old answer", "1700000200")
+        let note2 = row("slash-2", .system, "Bot chats never reset", "2023-11-14T22:16:50Z")
+        let kept = row("103", .user, "Newer question", "1700000300")
+        let newer = row("104", .assistant, "Newer answer", "1700000400")
+        let summary = row("201", .assistant, "[Summary of the earlier turns]", "1700000250")
+        let previous = [old1, note1, old2, note2, kept, newer]
+
+        XCTAssertEqual(
+            AppState.keepingLocalNotes(from: previous, in: [summary, kept, newer]).map(\.id),
+            ["slash-1", "slash-2", "201", "103", "104"]
+        )
+        // A later compaction folds the first summary too: the notes go by
+        // its time, still above the newer turns.
+        let resummary = row("301", .assistant, "[Summary]", "1700000350")
+        XCTAssertEqual(
+            AppState.keepingLocalNotes(from: [summary, note1, note2, kept, newer], in: [resummary, newer]).map(\.id),
+            ["slash-1", "slash-2", "301", "104"]
+        )
+        // A gone row with no time: the note's own time decides.
+        let untimed = row("live-1", .assistant, "Streaming", "")
+        let note3 = row("slash-3", .system, "Model changed", "1700000350")
+        XCTAssertEqual(
+            AppState.keepingLocalNotes(from: [kept, untimed, note3, newer], in: [kept, newer]).map(\.id),
+            ["103", "slash-3", "104"]
+        )
+        // Neither has a time: the end, as before.
+        let untimedNote = row("slash-4", .system, "Done", "")
+        XCTAssertEqual(
+            AppState.keepingLocalNotes(from: [kept, untimed, untimedNote], in: [kept, newer]).map(\.id),
+            ["103", "104", "slash-4"]
+        )
+        // Notes after one untimed gone row each go by their own time.
+        let first = row("100", .user, "First", "1700000100")
+        let middle = row("300", .user, "Middle", "1700000300")
+        let last = row("400", .user, "Last", "1700000400")
+        let early = row("slash-5", .system, "Early note", "1700000150")
+        let late = row("slash-6", .system, "Late note", "1700000350")
+        XCTAssertEqual(
+            AppState.keepingLocalNotes(from: [first, untimed, early, late, middle, last], in: [first, middle, last]).map(\.id),
+            ["100", "slash-5", "300", "slash-6", "400"]
+        )
+        // A compaction's kept rows can follow its newer ones: the note goes
+        // after the last row timed at or before its row, wherever it stands.
+        let newerFirst = row("350", .assistant, "Newer, listed first", "1700000350")
+        let keptAfter = row("299", .user, "Kept, listed after", "1700000300")
+        let gone = row("320", .assistant, "Folded away", "1700000320")
+        let note7 = row("slash-7", .system, "Note", "1700000321")
+        XCTAssertEqual(
+            AppState.keepingLocalNotes(from: [keptAfter, gone, note7], in: [newerFirst, keptAfter]).map(\.id),
+            ["350", "299", "slash-7"]
         )
     }
 

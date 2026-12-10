@@ -14,7 +14,7 @@ extension AppState {
         "new", "reset", "clear", "branch", "fork", "agents", "tasks",
         "undo", "retry", "rollback", "compress", "compact",
         "background", "bg", "btw",
-        "reload-mcp", "reload_mcp", "reload-skills", "reload_skills",
+        "reload-mcp", "reload_mcp", "reload-skills", "reload_skills", "restart",
     ]
 
     /// The commands a kept chat's composer suggests: its own dashboard's.
@@ -53,7 +53,8 @@ extension AppState {
             chat.state.composerNotice = AppLocalization.string("Open the chat to run /\(typed).", table: .chat)
             return true
         default:
-            if Self.keptChatSlashNamesForTheChatsColumn.contains(name) {
+            if Self.keptChatSlashNamesForTheChatsColumn.contains(name),
+               name != "restart" || !Self.isUsersOwnCommand(name, in: keptChatSlashCommands(chat)) {
                 chat.state.composerNotice = AppLocalization.string("Open the chat to run /\(name).", table: .chat)
                 return true
             }

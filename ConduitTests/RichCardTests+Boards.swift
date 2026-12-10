@@ -241,6 +241,23 @@ extension AppStateVoiceCapabilityTests {
                        "a profile that turned the plugin off reads again once it's back")
     }
 
+    /// A table wider than its card fades the edge with columns past it, so
+    /// it reads as one to scroll rather than one cut off (issue 4315).
+    func testAWideTableFadesTheEdgeWithColumnsPastIt() {
+        typealias Edges = RichTableCard.HiddenEdges
+        XCTAssertEqual(Edges(offset: 0, visibleWidth: 320, contentWidth: 300), Edges(), "a table that fits fades nothing")
+        let start = Edges(offset: 0, visibleWidth: 320, contentWidth: 900)
+        XCTAssertFalse(start.leading)
+        XCTAssertTrue(start.trailing, "more columns to the right")
+        let middle = Edges(offset: 200, visibleWidth: 320, contentWidth: 900)
+        XCTAssertTrue(middle.leading)
+        XCTAssertTrue(middle.trailing)
+        let end = Edges(offset: 580, visibleWidth: 320, contentWidth: 900)
+        XCTAssertTrue(end.leading)
+        XCTAssertFalse(end.trailing, "scrolled to the last column")
+        XCTAssertFalse(Edges(offset: 579.5, visibleWidth: 320, contentWidth: 900).trailing, "within a point of the end")
+    }
+
     func testATableSortsNumbersByValueWithBlanksLast() throws {
         let table = RichTable(columns: ["Company", "Revenue"], rows: [
             ["Acme", "$1.2M"], ["Globex", RichCardSchema.blankCell], ["Initech", "$950K"], ["Umbrella", "$3B"],

@@ -177,15 +177,33 @@ struct RichTableCard: View {
     /// Rows shown before Show all.
     static let shownRows = 12
 
+    /// The widest a column name draws, on two lines at most, so one long
+    /// name doesn't push the other columns off the card (issue 4315).
+    static let headerMaxWidth: CGFloat = 160
+
     @State private var sort: (column: Int, ascending: Bool)?
     @State private var showsAll = false
+    /// Columns past either edge: that edge fades, so a table wider than the
+    /// card reads as one to scroll rather than one cut off (issue 4315).
+    @State private var hiddenEdges = HiddenEdges()
+
+    struct HiddenEdges: Equatable {
+        var leading = false
+        var trailing = false
+
+        /// Within a point of an end counts as at it.
+        init(offset: CGFloat = 0, visibleWidth: CGFloat = 0, contentWidth: CGFloat = 0) {
+            leading = offset > 1
+            trailing = offset + visibleWidth < contentWidth - 1
+        }
+    }
 
     var body: some View {
         if let table = card.table {
             RichInfoCardFrame(title: card.title, source: card.source) {
                 let rows = sort.map { table.sorted(by: $0.column, ascending: $0.ascending) } ?? table.rows
                 let shown = showsAll ? rows : Array(rows.prefix(Self.shownRows))
-                ScrollView(.horizontal, showsIndicators: false) {
+                ScrollView(.horizontal, showsIndicators: true) {
                     Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
                         GridRow {
                             ForEach(Array(table.columns.enumerated()), id: \.offset) { column, name in
@@ -208,6 +226,16 @@ struct RichTableCard: View {
                     }
                     .padding(.vertical, 2)
                 }
+                .onScrollGeometryChange(for: HiddenEdges.self) { geometry in
+                    HiddenEdges(
+                        offset: geometry.contentOffset.x + geometry.contentInsets.leading,
+                        visibleWidth: geometry.containerSize.width,
+                        contentWidth: geometry.contentSize.width
+                    )
+                } action: { _, edges in
+                    hiddenEdges = edges
+                }
+                .mask { edgeFade }
                 if rows.count > Self.shownRows {
                     Button(showsAll ? AppLocalization.string("Show fewer") : AppLocalization.string("Show all")) {
                         showsAll.toggle()
@@ -221,6 +249,19 @@ struct RichTableCard: View {
         }
     }
 
+    /// Opaque where the grid shows, fading over the last 24 points of an
+    /// edge with columns past it.
+    private var edgeFade: some View {
+        HStack(spacing: 0) {
+            LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                .frame(width: hiddenEdges.leading ? 24 : 0)
+            Rectangle()
+            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                .frame(width: hiddenEdges.trailing ? 24 : 0)
+        }
+        .animation(.easeOut(duration: 0.15), value: hiddenEdges)
+    }
+
     private func header(_ name: String, column: Int, numeric: Bool) -> some View {
         Button {
             if let current = sort, current.column == column {
@@ -232,6 +273,9 @@ struct RichTableCard: View {
         } label: {
             HStack(spacing: 3) {
                 Text(verbatim: name)
+                    .lineLimit(2)
+                    .truncationMode(.tail)
+                    .multilineTextAlignment(numeric ? .trailing : .leading)
                 if let sort, sort.column == column {
                     Image(systemName: sort.ascending ? "chevron.up" : "chevron.down")
                         .scaledFont(.caption2.weight(.bold))
@@ -240,7 +284,7 @@ struct RichTableCard: View {
             }
             .scaledFont(.caption.weight(.semibold))
             .foregroundStyle(.secondary)
-            .frame(minHeight: 44)
+            .frame(maxWidth: Self.headerMaxWidth, minHeight: 44, alignment: numeric ? .trailing : .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

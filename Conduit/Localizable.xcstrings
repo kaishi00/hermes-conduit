@@ -162030,6 +162030,88 @@
         }
       }
     },
+    "This chat is on another dashboard. Switch to it to restart its gateway." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Chat gehört zu einem anderen Dashboard. Wechsle zu diesem, um sein Gateway neu zu starten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este chat está en otro panel. Cambia a ese panel para reiniciar su pasarela."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette discussion se trouve sur un autre tableau de bord. Passez sur celui-ci pour redémarrer sa passerelle."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obrolan ini ada di dasbor lain. Beralihlah ke dasbor itu untuk memulai ulang gateway-nya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa chat si trova su un'altra dashboard. Passa a quella per riavviarne il gateway."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このチャットは別のダッシュボードにあります。そのゲートウェイを再起動するには、そちらに切り替えてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 채팅은 다른 대시보드에 있습니다. 해당 게이트웨이를 다시 시작하려면 그 대시보드로 전환하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten czat jest na innym panelu. Przełącz się na niego, aby ponownie uruchomić jego bramę."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este chat está em outro painel. Mude para ele para reiniciar o gateway dele."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот чат находится на другой панели. Переключитесь на неё, чтобы перезапустить её шлюз."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbet başka bir panoda. Ağ geçidini yeniden başlatmak için o panoya geçin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此聊天位于另一个仪表板。请切换到该仪表板以重启其网关。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此聊天位於另一個儀表板。請切換到該儀表板以重新啟動其閘道。"
+          }
+        }
+      }
+    },
     "This code expires %@." : {
       "localizations" : {
         "de" : {

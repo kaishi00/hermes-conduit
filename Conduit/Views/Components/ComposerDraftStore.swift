@@ -17,7 +17,7 @@ struct ComposerDraft: Equatable {
 /// dashboards can share profile names and ids. Drafts stay across a
 /// dashboard switch (issue 2702: opening another combined dashboard's bot
 /// switches dashboards).
-struct ComposerDraftKey: Hashable {
+struct ComposerDraftKey: Hashable, Codable {
     static let newConversationSessionID = "new-conversation"
 
     var dashboard: UUID?
@@ -43,7 +43,16 @@ struct ComposerDraftSubmissionBucket: Equatable {
 @MainActor
 final class ComposerDraftStore {
     private let capacity: Int
-    private var drafts: [ComposerDraftKey: ComposerDraft] = [:]
+    /// Where the drafts are kept between runs, so a quit or iOS stopping
+    /// Conduit doesn't lose them (issue 4311). Nil keeps them in memory
+    /// only (tests). A chat draft change is written as soon as the change
+    /// is done, since it happens when a composer goes away or the app
+    /// leaves the screen; a room's words, saved as they're typed, a second
+    /// later. `flush` writes them at once.
+    private let fileURL: URL?
+    private var drafts: [ComposerDraftKey: ComposerDraft] = [:] {
+        didSet { scheduleWrite(soon: true) }
+    }
     private var order: [ComposerDraftKey] = []
     private var generations: [ComposerDraftKey: UUID] = [:]
     /// The durable id of the chat each draft was saved for, when the list
@@ -60,8 +69,30 @@ final class ComposerDraftStore {
     /// on their own (a switch to a saved dashboard).
     private var unsavedServerClearCount: UInt64 = 0
 
-    init(capacity: Int = 12) {
+    /// Unsent room composer words, by dashboard and room (AppState's
+    /// `groupRoomDrafts`).
+    var roomTexts: [String: String] = [:] {
+        // Words dropped (sent, a sign-out, the room gone) are written as
+        // soon as the change is done; words typed, a second later.
+        didSet { if roomTexts != oldValue { scheduleWrite(soon: roomTexts.count < oldValue.count) } }
+    }
+    /// A room's staged files, keyed as its words (AppState's
+    /// `groupRoomAttachments`).
+    var roomFiles: [String: [Attachment]] = [:] {
+        didSet { if roomFiles != oldValue { scheduleWrite(soon: true) } }
+    }
+    private var writeTask: Task<Void, Never>?
+    private var writeIsSoon = false
+    /// A change the file doesn't hold yet: set by every change, cleared
+    /// once a write or removal goes through, so a flush after a failed
+    /// write (a full disk) tries again.
+    private var unwritten = false
+    private var isRestoring = false
+
+    init(capacity: Int = 12, fileURL: URL? = nil) {
         self.capacity = max(0, capacity)
+        self.fileURL = fileURL
+        restoreFromFile()
     }
 
     func draft(for key: ComposerDraftKey) -> ComposerDraft {
@@ -202,4 +233,138 @@ final class ComposerDraftStore {
     private func refreshGeneration(for key: ComposerDraftKey) {
         generations[key] = UUID()
     }
+
+    // MARK: Kept between runs
+
+    /// Writes what's waiting now: the app is leaving the screen, and may
+    /// be stopped there.
+    func flush() {
+        guard writeTask != nil || unwritten else { return }
+        writeTask?.cancel()
+        writeTask = nil
+        writeToFile()
+    }
+
+    /// One write for a change made of several steps (a save moves the
+    /// draft, its owner and its place), after the change is done.
+    private func scheduleWrite(soon: Bool) {
+        guard fileURL != nil, !isRestoring else { return }
+        unwritten = true
+        if writeTask != nil, writeIsSoon || !soon { return }
+        writeTask?.cancel()
+        writeIsSoon = soon
+        writeTask = Task { @MainActor [weak self] in
+            if !soon { try? await Task.sleep(for: .seconds(1)) }
+            guard let self, !Task.isCancelled else { return }
+            self.writeTask = nil
+            self.writeToFile()
+        }
+    }
+
+    private func writeToFile() {
+        guard let fileURL, !isRestoring else { return }
+        // A server with no saved dashboard has no dashboard to keep its
+        // chats' ids apart, and its drafts go once a saved one is used.
+        let chats = order.compactMap { key -> ComposerDraftFile.Chat? in
+            guard key.dashboard != nil, let draft = drafts[key] else { return nil }
+            return ComposerDraftFile.Chat(key: key, draft: draft, owner: owners[key])
+        }
+        let file = ComposerDraftFile(chats: chats, roomTexts: roomTexts, roomFiles: roomFiles)
+        do {
+            if file.isEmpty {
+                if FileManager.default.fileExists(atPath: fileURL.path) {
+                    try FileManager.default.removeItem(at: fileURL)
+                }
+                unwritten = false
+                return
+            }
+            let data = try JSONEncoder().encode(file)
+            let folder = fileURL.deletingLastPathComponent()
+            if !FileManager.default.fileExists(atPath: folder.path) {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                var folderURL = folder
+                var values = URLResourceValues()
+                values.isExcludedFromBackup = true
+                try? folderURL.setResourceValues(values)
+            }
+            try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            unwritten = false
+        } catch {
+            // The drafts are still in memory for this run, and the next
+            // change or the next time the app leaves the screen tries again.
+        }
+    }
+
+    private func restoreFromFile() {
+        guard let fileURL,
+              let data = try? Data(contentsOf: fileURL),
+              let file = try? JSONDecoder().decode(ComposerDraftFile.self, from: data) else { return }
+        isRestoring = true
+        defer { isRestoring = false }
+        for chat in file.chats {
+            var draft = chat.draft
+            draft.attachments = draft.attachments.compactMap(Self.stagedFileStillThere)
+            guard !draft.isEmpty, drafts[chat.key] == nil else { continue }
+            drafts[chat.key] = draft
+            if let owner = chat.owner, !owner.isEmpty { owners[chat.key] = owner }
+            refreshGeneration(for: chat.key)
+            order.append(chat.key)
+        }
+        roomTexts = file.roomTexts.filter { !$0.value.isEmpty }
+        roomFiles = file.roomFiles
+            .mapValues { $0.compactMap(Self.stagedFileStillThere) }
+            .filter { !$0.value.isEmpty }
+    }
+
+    /// A kept draft's file as it is now: its staged copy where it was
+    /// written, or by the same name in the staging folder when an update
+    /// moved the app's folders. Nil when iOS cleared it meanwhile. A file
+    /// that isn't on the phone stays as it is.
+    static func stagedFileStillThere(_ attachment: Attachment) -> Attachment? {
+        guard let url = URL(string: attachment.uri), url.isFileURL else { return attachment }
+        let fileManager = FileManager.default
+        if fileManager.fileExists(atPath: url.path) { return attachment }
+        let moved = AttachmentStaging.directory.appendingPathComponent(url.lastPathComponent)
+        guard fileManager.fileExists(atPath: moved.path) else { return nil }
+        var found = attachment
+        found.uri = moved.absoluteString
+        return found
+    }
+}
+
+/// What `ComposerDraftStore` keeps between runs, most recently used chat
+/// draft last.
+private struct ComposerDraftFile: Codable {
+    struct Chat: Codable {
+        let key: ComposerDraftKey
+        let text: String
+        let attachments: [Attachment]
+        let replyAuthor: String?
+        let replyText: String?
+        let replyThreadID: String?
+        let owner: String?
+
+        init(key: ComposerDraftKey, draft: ComposerDraft, owner: String?) {
+            self.key = key
+            text = draft.text
+            attachments = draft.attachments
+            replyAuthor = draft.replyReference?.authorName
+            replyText = draft.replyReference?.text
+            replyThreadID = draft.replyReference?.threadID
+            self.owner = owner
+        }
+
+        var draft: ComposerDraft {
+            let reply = replyAuthor.flatMap { author in
+                replyText.map { ComposerReplyReference(authorName: author, text: $0, threadID: replyThreadID) }
+            }
+            return ComposerDraft(text: text, attachments: attachments, replyReference: reply)
+        }
+    }
+
+    var chats: [Chat]
+    var roomTexts: [String: String]
+    var roomFiles: [String: [Attachment]]
+
+    var isEmpty: Bool { chats.isEmpty && roomTexts.isEmpty && roomFiles.isEmpty }
 }

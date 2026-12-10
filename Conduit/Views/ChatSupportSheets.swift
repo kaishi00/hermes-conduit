@@ -38,6 +38,13 @@ struct GatewayDiagnosticsSheet: View {
         }
     }
 
+    /// `/restart` asked for Restart Gateway: the chat's sheet asks, once.
+    private func takeRestartAsk() {
+        guard placement == .chat, appState.gatewaySheetAsksRestart else { return }
+        appState.gatewaySheetAsksRestart = false
+        if appState.canRestartGateway { confirmingRestart = true }
+    }
+
     private var page: some View {
         ZStack {
             ConduitBackdrop()
@@ -87,6 +94,9 @@ struct GatewayDiagnosticsSheet: View {
             }
         }
         .gatewayRestartConfirmation(isPresented: $confirmingRestart)
+        // `/restart` asks as the sheet opens (issue 4292).
+        .onAppear { takeRestartAsk() }
+        .onChange(of: appState.gatewaySheetAsksRestart) { _, _ in takeRestartAsk() }
         // Opening only reloads: the chat's sheet is already up, and the
         // sign-in screen has no gateway to ask.
         .task {

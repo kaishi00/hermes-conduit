@@ -42,6 +42,7 @@ struct ComposerBar: View {
     /// agents, voice and a takeover (stage 3).
     private var writesToChatOnScreen: Bool { chat === appState }
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The text view's own size, which a wide column grows
     /// (`ComposerPasteTextView.bodyFont`).
@@ -770,6 +771,19 @@ struct ComposerBar: View {
         }
         .onAppear { keepSettledLook(currentLook) }
         .onChange(of: currentLook) { _, look in keepSettledLook(look) }
+        .onChange(of: scenePhase) { _, phase in
+            // The app leaving the screen may be the last this composer
+            // sees: a quit, or iOS stopping Conduit, ends it with no
+            // disappear. Its field lands in the store, which keeps it
+            // between runs (issue 4311); it stays in the field too.
+            guard phase != .active, let key = Self.draftKeyToKeep(
+                loaded: loadedDraftKey,
+                loadedClearCount: loadedDraftClearCount,
+                storeClearCount: draftStore.clearCount(for: loadedDraftKey?.dashboard)
+            ) else { return }
+            saveDraft(for: key)
+            draftStore.flush()
+        }
         .onDisappear {
             dictation.cancel()
             // A transcript paste still waiting for focus belongs to this chat.
