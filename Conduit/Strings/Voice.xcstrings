@@ -54249,170 +54249,6 @@
         }
       }
     },
-    "This voice message may already be in the chat: Conduit closed while it was sending. Check before you send it again." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Sprachnachricht ist vielleicht schon im Chat: Conduit wurde beim Senden geschlossen. Sieh nach, bevor du sie noch einmal sendest."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Puede que este mensaje de voz ya esté en el chat: Conduit se cerró mientras lo enviaba. Compruébalo antes de enviarlo otra vez."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce message vocal est peut-être déjà dans la discussion : Conduit s'est fermé pendant l'envoi. Vérifiez avant de le renvoyer."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pesan suara ini mungkin sudah ada di chat: Conduit tertutup saat mengirimnya. Periksa dulu sebelum mengirimnya lagi."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Questo messaggio vocale potrebbe essere già nella chat: Conduit si è chiuso mentre lo inviava. Controlla prima di inviarlo di nuovo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このボイスメッセージはすでにチャットに届いているかもしれません。送信中にConduitが終了しました。もう一度送る前に確認してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 음성 메시지는 이미 채팅에 있을 수 있어요. 보내는 중에 Conduit이 닫혔어요. 다시 보내기 전에 확인하세요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ta wiadomość głosowa może już być na czacie: Conduit zamknął się podczas wysyłania. Sprawdź, zanim wyślesz ją ponownie."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esta mensagem de voz talvez já esteja no chat: o Conduit fechou enquanto a enviava. Confira antes de enviá-la de novo."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Возможно, это голосовое сообщение уже в чате: Conduit закрылся во время отправки. Проверьте, прежде чем отправлять его снова."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu sesli mesaj sohbette olabilir: Conduit gönderirken kapandı. Yeniden göndermeden önce kontrol edin."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这条语音消息可能已经在聊天中：Conduit 在发送时关闭了。再次发送前请先查看。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這則語音訊息可能已在聊天中：Conduit 在傳送時關閉了。再次傳送前請先確認。"
-          }
-        }
-      }
-    },
-    "This voice message wasn't sent: Conduit closed before it went." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Sprachnachricht wurde nicht gesendet: Conduit wurde geschlossen, bevor sie rausging."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Este mensaje de voz no se envió: Conduit se cerró antes de que saliera."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce message vocal n'a pas été envoyé : Conduit s'est fermé avant son départ."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pesan suara ini belum terkirim: Conduit tertutup sebelum pesan terkirim."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Questo messaggio vocale non è stato inviato: Conduit si è chiuso prima che partisse."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このボイスメッセージは送信されていません。送信前にConduitが終了しました。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 음성 메시지는 보내지지 않았어요. 보내기 전에 Conduit이 닫혔어요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ta wiadomość głosowa nie została wysłana: Conduit zamknął się, zanim wyszła."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esta mensagem de voz não foi enviada: o Conduit fechou antes de ela sair."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Это голосовое сообщение не отправлено: Conduit закрылся до отправки."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu sesli mesaj gönderilmedi: Conduit, mesaj gitmeden kapandı."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这条语音消息未发送：Conduit 在发出前关闭了。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這則語音訊息未傳送：Conduit 在送出前關閉了。"
-          }
-        }
-      }
-    },
     "Dictation saved · %@" : {
       "localizations" : {
         "de" : {
@@ -54819,6 +54655,252 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Conduit 無法確認你的語音訊息已送出。它在你錄製它的聊天裡等著。"
+          }
+        }
+      }
+    },
+    "This voice message may already be in the chat: Conduit couldn't confirm it went. Check before you send it again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Sprachnachricht ist vielleicht schon im Chat: Conduit konnte nicht bestätigen, dass sie gesendet wurde. Sieh nach, bevor du sie noch einmal sendest."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puede que este mensaje de voz ya esté en el chat: Conduit no pudo confirmar que se enviara. Compruébalo antes de volver a enviarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce message vocal est peut-être déjà dans la discussion : Conduit n’a pas pu confirmer son envoi. Vérifiez avant de le renvoyer."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pesan suara ini mungkin sudah ada di obrolan: Conduit tidak dapat memastikan pesan itu terkirim. Periksa sebelum Anda mengirimnya lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo messaggio vocale potrebbe essere già nella chat: Conduit non ha potuto confermarne l’invio. Controlla prima di inviarlo di nuovo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このボイスメッセージはすでにチャットにあるかもしれません。送信されたか確認できませんでした。もう一度送る前に確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 음성 메시지는 이미 채팅에 있을 수 있습니다. 전송되었는지 확인하지 못했습니다. 다시 보내기 전에 확인하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta wiadomość głosowa może już być w czacie: Conduit nie mógł potwierdzić jej wysłania. Sprawdź, zanim wyślesz ją ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta mensagem de voz talvez já esteja no chat: o Conduit não conseguiu confirmar que ela foi enviada. Confira antes de enviá-la de novo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Возможно, это голосовое сообщение уже в чате: Conduit не смог подтвердить отправку. Проверьте, прежде чем отправлять его снова."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sesli mesaj sohbette olabilir: Conduit gönderildiğini doğrulayamadı. Yeniden göndermeden önce kontrol edin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这条语音消息可能已经在聊天里了：Conduit 无法确认它已发出。再次发送前请先查看。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這則語音訊息可能已經在聊天裡了：Conduit 無法確認它已送出。再次傳送前請先查看。"
+          }
+        }
+      }
+    },
+    "This voice message wasn't sent. It's ready to send." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Sprachnachricht wurde nicht gesendet. Sie ist bereit zum Senden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este mensaje de voz no se envió. Está listo para enviarse."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce message vocal n’a pas été envoyé. Il est prêt à être envoyé."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pesan suara ini tidak terkirim. Pesan siap dikirim."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo messaggio vocale non è stato inviato. È pronto per l’invio."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このボイスメッセージは送信されていません。送信できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 음성 메시지는 전송되지 않았습니다. 보낼 준비가 되었습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta wiadomość głosowa nie została wysłana. Jest gotowa do wysłania."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta mensagem de voz não foi enviada. Ela está pronta para enviar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это голосовое сообщение не отправлено. Его можно отправить."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sesli mesaj gönderilmedi. Göndermeye hazır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这条语音消息没有发出。可以发送了。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這則語音訊息沒有送出。可以傳送了。"
+          }
+        }
+      }
+    },
+    "Your voice message wasn't sent. It's waiting in the chat you recorded it in." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Sprachnachricht wurde nicht gesendet. Sie wartet im Chat, in dem du sie aufgenommen hast."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu mensaje de voz no se envió. Te espera en el chat donde lo grabaste."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre message vocal n’a pas été envoyé. Il vous attend dans la discussion où vous l’avez enregistré."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pesan suara Anda tidak terkirim. Pesan itu menunggu di obrolan tempat Anda merekamnya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il messaggio vocale non è stato inviato. Ti aspetta nella chat in cui l’hai registrato."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボイスメッセージは送信されませんでした。録音したチャットで待っています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음성 메시지가 전송되지 않았습니다. 녹음한 채팅에서 기다리고 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wiadomość głosowa nie została wysłana. Czeka w czacie, w którym ją nagrano."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sua mensagem de voz não foi enviada. Ela está esperando no chat em que você a gravou."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Голосовое сообщение не отправлено. Оно ждёт в чате, где вы его записали."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sesli mesajınız gönderilmedi. Kaydettiğiniz sohbette bekliyor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的语音消息没有发出。它在你录制它的聊天里等着。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的語音訊息沒有送出。它在你錄製它的聊天裡等著。"
           }
         }
       }

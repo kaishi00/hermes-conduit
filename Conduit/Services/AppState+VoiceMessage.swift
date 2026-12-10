@@ -115,8 +115,7 @@ extension AppState {
             }
             let kept = recorder.keptFor
             if let handedOff = recorder.handOff() {
-                keepVoiceMessageForItsChat(handedOff, kept: kept, recorder: recorder)
-                if recorder.recording?.url != handedOff.url { errorMessage = reason }
+                keepVoiceMessageForItsChat(handedOff, kept: kept, recorder: recorder, reason: reason)
             }
             return false
         }
@@ -201,9 +200,9 @@ extension AppState {
         let kept = recorder.keptFor
         guard let recording = recorder.handOff() else { return false }
         var attachment = staged
-        func notSent() -> Bool {
+        func notSent(_ reason: String? = nil) -> Bool {
             if let copy = attachment.flatMap({ URL(string: $0.uri) }) { try? FileManager.default.removeItem(at: copy) }
-            keepVoiceMessageForItsChat(recording, kept: kept, recorder: recorder)
+            keepVoiceMessageForItsChat(recording, kept: kept, recorder: recorder, reason: reason)
             return false
         }
         guard let target, let kept, let client else { return notSent() }
@@ -217,8 +216,15 @@ extension AppState {
                 && durableComposerSessionID(for: target) == kept.sessionID
         }
         guard stillWhereItWasRecorded() else { return notSent() }
-        if attachment == nil, case .staged(let copy) = await Self.stageVoiceMessage(recording, limitMegabytes: limitMegabytes) {
-            attachment = copy
+        if attachment == nil {
+            switch await Self.stageVoiceMessage(recording, limitMegabytes: limitMegabytes) {
+            case .staged(let copy):
+                attachment = copy
+            case .tooLarge:
+                return notSent(AttachmentSizeLimit.voiceTooLargeMessage(megabytes: limitMegabytes))
+            case .failed:
+                return notSent(AppLocalization.string("Couldn't prepare the voice message.", table: .voice))
+            }
         }
         guard let file = attachment, stillWhereItWasRecorded() else { return notSent() }
         let fileReferences: [String]
@@ -274,20 +280,28 @@ extension AppState {
     private func keepVoiceMessageForItsChat(
         _ recording: VoiceMessageRecorder.Recording,
         kept: ComposerDraftKey?,
-        recorder: VoiceMessageRecorder
+        recorder: VoiceMessageRecorder,
+        reason: String? = nil
     ) {
         recorder.endHandOff(recording, sent: false)
         // Said only when it is kept: its description written.
-        guard kept != nil, recorder.keptMessageStore.message(for: recording.url) != nil else { return }
+        guard kept != nil, let keptCopy = recorder.keptMessageStore.message(for: recording.url) else { return }
         // Its chat may be the one on screen again by now, where it comes
         // back with its own note; otherwise the composer's error line says
-        // where it waits, even while another recording runs. It may have
-        // landed (a send whose answer was lost), so it says so.
+        // why it didn't go (`reason`), or where it waits, even while another
+        // recording runs: that it may have landed only once its send had
+        // started (a send whose answer was lost).
         restoreKeptVoiceMessage(recorder: recorder)
         if recorder.recording?.url != recording.url {
-            errorMessage = AppLocalization.string(
-                "Conduit couldn't confirm your voice message went. It's waiting in the chat you recorded it in.", table: .voice
-            )
+            errorMessage = reason ?? (keptCopy.sendStarted
+                ? AppLocalization.string(
+                    "Conduit couldn't confirm your voice message went. It's waiting in the chat you recorded it in.", table: .voice
+                )
+                : AppLocalization.string(
+                    "Your voice message wasn't sent. It's waiting in the chat you recorded it in.", table: .voice
+                ))
+        } else if let reason {
+            recorder.errorMessage = reason
         }
     }
 

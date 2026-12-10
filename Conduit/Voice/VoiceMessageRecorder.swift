@@ -537,9 +537,11 @@ final class VoiceMessageRecorder: ObservableObject {
         recordedBefore = kept.duration
         recording = Recording(url: url, duration: kept.duration, transcript: kept.transcript, transcriptIsComplete: kept.wordsSettled)
         phase = .recorded
+        // Kept after a relaunch or after a send that failed while Conduit
+        // ran: the note fits both.
         errorMessage = kept.sendStarted
-            ? AppLocalization.string("This voice message may already be in the chat: Conduit closed while it was sending. Check before you send it again.", table: .voice)
-            : AppLocalization.string("This voice message wasn't sent: Conduit closed before it went.", table: .voice)
+            ? AppLocalization.string("This voice message may already be in the chat: Conduit couldn't confirm it went. Check before you send it again.", table: .voice)
+            : AppLocalization.string("This voice message wasn't sent. It's ready to send.", table: .voice)
         return true
     }
 
