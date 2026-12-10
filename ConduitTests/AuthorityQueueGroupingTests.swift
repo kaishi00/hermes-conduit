@@ -53,11 +53,22 @@ final class AuthorityQueueGroupingTests: XCTestCase {
         XCTAssertEqual(QueuedPromptGroup.grouped(rows).map(\.count), [1, 1])
     }
 
+    /// Read in the source language, whatever the simulator's.
     func testTheSummaryCountsYoursAndAutomated() {
+        let defaults = UserDefaults.standard
+        let previous = defaults.string(forKey: AppLanguageStore.defaultsKey)
+        defaults.set(AppLanguage.source.rawValue, forKey: AppLanguageStore.defaultsKey)
+        defer {
+            if let previous {
+                defaults.set(previous, forKey: AppLanguageStore.defaultsKey)
+            } else {
+                defaults.removeObject(forKey: AppLanguageStore.defaultsKey)
+            }
+        }
         let mine = QueuedPrompt(admissionID: "u", text: "mine", status: .queued)
         let auto = QueuedPrompt(admissionID: "g", text: goal, status: .queued)
         XCTAssertEqual(AuthorityQueueText.counts([mine, mine]), "2")
-        XCTAssertTrue(AuthorityQueueText.counts([mine, auto, auto]).contains("1"))
-        XCTAssertTrue(AuthorityQueueText.counts([mine, auto, auto]).contains("2"))
+        XCTAssertEqual(AuthorityQueueText.counts([mine, auto, auto]), "Yours: 1 · Automated: 2")
+        XCTAssertEqual(AuthorityQueueText.counts([auto]), "Automated: 1")
     }
 }

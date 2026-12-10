@@ -171,7 +171,7 @@ struct AuthorityQueueDock: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(Color.conduitAccent)
-            .accessibilityHint(Text(AppLocalization.string("Opens the whole queue.", table: .chat)))
+            .accessibilityHint(Text(AppLocalization.string("Opens the waiting messages.", table: .chat)))
         }
         .padding(.leading, 12)
         .padding(.trailing, 4)
