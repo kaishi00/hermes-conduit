@@ -1206,10 +1206,39 @@ enum BotWorkLinks {
         ranges.contains { NSLocationInRange(range.location, $0) }
     }
 
+    /// Whether a ref is named in the reply's own words, outside its work links.
+    private static func namesRef(_ text: String, _ ref: String) -> Bool {
+        let words = NSMutableString(string: text)
+        pattern.replaceMatches(in: words, range: NSRange(location: 0, length: words.length), withTemplate: "")
+        return (words as String).range(of: #"(?<![\w/\[])"# + ref + #"\b(?!\]\(|\.\w)"#, options: .regularExpression) != nil
+    }
+
+    /// A list item's or a quote's marks at a line's start.
+    private static let lineMarks = try! NSRegularExpression(pattern: #"^\s*(?:>\s?)*(?:[-*+]\s+|\d+[.)]\s+)?"#)
+
+    /// Whether a sentence reads through the link at `location`, so its ref
+    /// stays in the words (desktop issue 1519): words before it on its line
+    /// that don't end a sentence, the ref named nowhere else in the reply,
+    /// and no "(…)" of its own around it (an aside the sentence reads
+    /// without). A link alone on its line, or after a full stop, is card only.
+    private static func readsThrough(_ text: String, at location: Int, ref: String, wrapped: Bool) -> Bool {
+        if wrapped || namesRef(text, ref) { return false }
+        let ns = text as NSString
+        let newline = ns.range(of: "\n", options: .backwards, range: NSRange(location: 0, length: location))
+        let start = newline.location == NSNotFound ? 0 : NSMaxRange(newline)
+        let line = NSMutableString(string: ns.substring(with: NSRange(location: start, length: location - start)))
+        pattern.replaceMatches(in: line, range: NSRange(location: 0, length: line.length), withTemplate: "")
+        lineMarks.replaceMatches(in: line, range: NSRange(location: 0, length: line.length), withTemplate: "")
+        guard let last = (line as String).trimmingCharacters(in: .whitespacesAndNewlines).last else { return false }
+        return !".!?".contains(last)
+    }
+
     /// The reply's text without those links (and Desktop's references to
-    /// them), and the links in order (each workstream once); nil when it has
-    /// none. A link quoted in code stays there as written, a reply showing
-    /// the link's format included (Eric 2026-11-20, matching the desktop).
+    /// them), or with a link's ref where a sentence reads through it
+    /// ("I sent the fix to W53.", desktop issue 1519), and the links in order
+    /// (each workstream once); nil when it has none. A link quoted in code
+    /// stays there as written, a reply showing the link's format included
+    /// (Eric 2026-11-20, matching the desktop).
     static func split(_ original: String) -> (text: String, links: [Link])? {
         guard original.contains("conduit://session/") else { return nil }
         var text = original
@@ -1239,6 +1268,13 @@ enum BotWorkLinks {
             let ref = String(text[refRange])
             if !links.contains(where: { $0.ref == ref }) {
                 links.insert(Link(ref: ref, sessionID: id, profile: profile, url: url), at: 0)
+            }
+            let ns = text as NSString
+            let wrapped = match.range.location > 0 && NSMaxRange(match.range) < ns.length
+                && ns.character(at: match.range.location - 1) == 0x28 && ns.character(at: NSMaxRange(match.range)) == 0x29
+            if readsThrough(text, at: match.range.location, ref: ref, wrapped: wrapped) {
+                kept.replaceSubrange(whole, with: ref)
+                continue
             }
             // The spaces before it go too, and the "(…)" around it once it's
             // empty; the rest of the reply stays as written.
