@@ -662,8 +662,8 @@ extension AppState {
     }
 
     /// The saved notes' ids that `matches` takes.
-    func localNoteIDs(where matches: (String) -> Bool) -> [String] {
-        cachedLocalNotes().map(\.id).filter(matches)
+    func localNotes(where matches: (LocalChatNoteRecord) -> Bool) -> [LocalChatNoteRecord] {
+        cachedLocalNotes().filter(matches)
     }
 
     private func cachedLocalNotes() -> [LocalChatNoteRecord] {

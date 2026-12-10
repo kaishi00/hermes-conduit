@@ -9,8 +9,9 @@ extension AppState {
     /// it; never sent to the agent. A notice for a chat not on screen isn't
     /// shown.
     func applyHermesNotice(_ notice: HermesNotice, sessionId: String) {
+        // One naming no chat is the screen's dashboard's only.
         guard let active = activeSessionId, !active.isEmpty,
-              sessionId.isEmpty || eventBelongsToActiveSession(sessionId) else { return }
+              sessionId.isEmpty ? chatOnScreenIsInScope : eventBelongsToActiveSession(sessionId) else { return }
         let chat = reviewRecordSessionID(eventSessionId: active)
         let id = Self.noticeRowID(notice, chat: chat)
         let timestamp: String
@@ -52,14 +53,18 @@ extension AppState {
     /// account recovered.
     func clearHermesNotice(key: String, sessionId: String, everyChat: Bool = false) {
         if everyChat {
-            let suffix = "-\(key)"
-            let ids = Set(messages.lazy.map(\.id).filter { $0.hasPrefix("slash-notice-") && $0.hasSuffix(suffix) })
-                .union(localNoteIDs(where: { $0.hasPrefix("slash-notice-") && $0.hasSuffix(suffix) }))
+            // The key whole: each saved note's id is its own chat's row id for it.
+            var ids = Set(localNotes(where: { $0.id == HermesNotice.rowID(forKey: key, chat: $0.sessionId) }).map(\.id))
+            if let active = activeSessionId, !active.isEmpty, chatOnScreenIsInScope {
+                let onScreen = HermesNotice.rowID(forKey: key, chat: reviewRecordSessionID(eventSessionId: active))
+                if messages.contains(where: { $0.id == onScreen }) { ids.insert(onScreen) }
+            }
             for id in ids { removeLocalNote(id: id) }
             return
         }
         var chats: Set<String> = []
-        if let active = activeSessionId, !active.isEmpty, sessionId.isEmpty || eventBelongsToActiveSession(sessionId) {
+        if let active = activeSessionId, !active.isEmpty,
+           sessionId.isEmpty ? chatOnScreenIsInScope : eventBelongsToActiveSession(sessionId) {
             chats.insert(reviewRecordSessionID(eventSessionId: active))
         }
         if let named = ChatScrollIdentityNormalization.sessionID(sessionId) {

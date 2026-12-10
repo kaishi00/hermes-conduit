@@ -10,6 +10,7 @@ struct HermesNoticeRow: View {
     let level: HermesNotice.Level
     @Environment(\.chatRowActions) private var rowActions
     @Environment(\.chatRowState) private var rowState
+    @Environment(\.chatRowDisclosure) private var disclosure
     @State private var showsDetail = false
 
     private var detail: String? {
@@ -67,6 +68,8 @@ struct HermesNoticeRow: View {
         .contentShape(Rectangle())
         .onTapGesture {
             guard detail != nil else { return }
+            // Tells the scroller first, as every row that opens does.
+            disclosure?.willToggle(message.id, to: !showsDetail)
             showsDetail.toggle()
         }
         .accessibilityElement(children: .combine)
