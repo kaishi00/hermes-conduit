@@ -11579,13 +11579,13 @@ desktop-plugins, in a folder named for it, or the desktop half of an agent plugi
 Conduit for desktop as it is written: Conduit gives it the three modules it
 may import (@hermes/plugin-sdk, `react`, react/jsx-runtime), and what it
 registers lands in Conduit's own place for that kind of thing. So far that
-is a plugin's pages, with their buttons at the foot of the rail, its
+is a plugin's pages, with their buttons on the rail under Conduit's sections (sorted and pinned like them), its
 settings page under Plugins at the foot of Settings, its themes and its
 cards in Settings, Appearance, its commands and shortcuts in the
 Keyboard Shortcuts sheet, its status bar and title bar items in a list
 behind one more button on the rail, its panes as tabs of the side panel
 beside a chat, its pieces around the message box (above it, beside it, in
-its buttons, below it), the words it reads before a send, its attach
+its buttons, below it, under the composer), the words it reads before a send, its attach
 entries beside Attach, and its marks on chat rows. What it draws, it draws with Hermes Desktop's own
 controls.
 
@@ -11593,7 +11593,7 @@ controls.
 `/desktop-plugins/source` (how the desktop finds the files on every kind of
 host; Hermes' own `/api/desktop-plugins` is the fallback) and its
 `desktop-plugins` capability · Settings, Plugins, Hermes Desktop plugins (the
-per-plugin switch and its caption) · the rail's plugin buttons and the page
+per-plugin switch and its caption) · the rail's plugin buttons, their order and pins, the rail's menu that lists them, and the page
 they open · the rail's Plugin items button and its list (a plugin's status
 bar and title bar items) · the side panel's tabs, where a plugin's panes come
 after Work, In This Chat, Files and Browser (the tab kept per bot, see Shared
@@ -11607,7 +11607,7 @@ to the shown dashboard) · the directive cards of Cards made for Hermes
 Desktop (still placeholder cards) · the notifier's README section · the
 phone, which runs none of this
 
-**Desktop app:** partly (desktop#1508, desktop#1512, desktop#1515, desktop#1518, desktop#1522, desktop#1524, desktop#1525, desktop#1532): pages (`routes`) and their rail buttons (`sidebar.nav`), settings pages (`settings.plugins`), Appearance cards (`appearance.extra`), themes (`themes`), commands and shortcuts (`palette`, `keybinds`), status bar and title bar items (`statusBar.*`, `titleBar.*`) panes (`panes`), the composer's spots (`composer.top`, `composer.leading`, `composer.actions`, `composer.bottom`, `composer.underside`), `composer.middleware`, attach entries (`composer.attachments`) and chat row marks (`sessionRow.leading`, `sessionRow.trailing`) are drawn, with the SDK's state, requests, events, storage, strings, React Query, Hermes Desktop's own controls, a plugin's Tailwind classes and its codicons; every other area a plugin registers is kept and not drawn yet, see Open gaps (`desktop/src/renderer/src/plugins/manager.ts`, `desktop/src/renderer/src/plugins/sdk.tsx`).
+**Desktop app:** partly (desktop#1508, desktop#1512, desktop#1515, desktop#1518, desktop#1522, desktop#1524, desktop#1525, desktop#1532, desktop#1552): pages (`routes`) and their rail buttons (`sidebar.nav`, sorted and pinned by the user), settings pages (`settings.plugins`), Appearance cards (`appearance.extra`), themes (`themes`), commands and shortcuts (`palette`, `keybinds`), status bar and title bar items (`statusBar.*`, `titleBar.*`) panes (`panes`), the composer's spots (`composer.top`, `composer.leading`, `composer.actions`, `composer.bottom`, `composer.underside`), `composer.middleware`, attach entries (`composer.attachments`) and chat row marks (`sessionRow.leading`, `sessionRow.trailing`) are drawn, with the SDK's state, requests, events, storage, strings, React Query, Hermes Desktop's own controls, a plugin's Tailwind classes and its codicons; every other area a plugin registers is kept and not drawn yet, see Open gaps (`desktop/src/renderer/src/plugins/manager.ts`, `desktop/src/renderer/src/plugins/sdk.tsx`).
 
 **Code**
 - Found and read on the host: `notifier/dashboard/api/desktop_plugins.py` (read-only; a standalone plugin first, then a package's half in the default home, then each profile's; `conduit_push` left out), the capability in `notifier/dashboard/api/capabilities.py`
@@ -11620,8 +11620,9 @@ phone, which runs none of this
 - Composer and chat rows: `desktop/src/renderer/src/plugins/composerPieces.ts` (each spot's pieces, the middleware chain and its per-handler limit, the rule for when a waited send still goes, attach entries, row marks), `desktop/src/renderer/src/components/PluginSlots.tsx`, the spots in `desktop/src/renderer/src/components/Composer.tsx` and `desktop/src/renderer/src/components/ChatList.tsx`
 - Themes: `desktop/src/renderer/src/plugins/themes.ts` (a theme's palette onto Conduit's tokens, the kept choice, what a value may hold), the picker in `desktop/src/renderer/src/components/AppearancePage.tsx`
 - Commands and shortcuts: `desktop/src/renderer/src/plugins/commands.ts` (which key a keybind gets), `desktop/src/renderer/src/state/shortcuts.ts` (`reservedCombos`, the keys Conduit holds), `desktop/src/renderer/src/components/ShortcutsSheet.tsx`
+- The rail's order and pins: `desktop/src/renderer/src/plugins/railOrder.ts`, the menu and buttons in `desktop/src/renderer/src/components/SectionRail.tsx`
 - Drawn: `desktop/src/renderer/src/components/HermesPluginPage.tsx`, `desktop/src/renderer/src/components/DesktopPluginsSection.tsx`, `desktop/src/renderer/src/components/SectionRail.tsx`
-- Tests: `desktop/test/hermesPlugins.test.ts`, `desktop/test/pluginSettingsPages.test.ts`, `desktop/test/pluginBarItems.test.ts`, `desktop/test/pluginPanes.test.ts`, `desktop/test/pluginComposerPieces.test.ts`, `desktop/test/hermesKit.test.ts` (Conduit's kit against the names Hermes' SDK exports, `desktop/src/vendor/hermes-ui/sdk-exports.json`, with the list of names not there yet), `notifier/tests/test_desktop_plugins.py`
+- Tests: `desktop/test/hermesPlugins.test.ts`, `desktop/test/pluginSettingsPages.test.ts`, `desktop/test/pluginBarItems.test.ts`, `desktop/test/pluginPanes.test.ts`, `desktop/test/pluginComposerPieces.test.ts`, `desktop/test/pluginRailOrder.test.ts`, `desktop/test/pluginBarButton.test.ts`, `desktop/test/hermesKit.test.ts` (Conduit's kit against the names Hermes' SDK exports, `desktop/src/vendor/hermes-ui/sdk-exports.json`, with the list of names not there yet), `notifier/tests/test_desktop_plugins.py`
 
 **Rulings**
 - Supported properly, themes included, not a pages-only subset: people can make Conduit how they want, which answers niche requests better than building each one (Eric, 2026-12-08, notifier issue 1409). It lands in stages, each a step to that.
@@ -11636,10 +11637,11 @@ phone, which runs none of this
 - Conduit has no status bar and no title bar of its own, so what a plugin puts in Hermes Desktop's shows in one list, opened from a button at the foot of the rail, above Settings. The button shows only while a turned-on plugin has such an item, and carries the sum of their counts. Title bar items come first, then the status bar's. The list stays in the page while closed, since Hermes Desktop keeps a title bar piece running for as long as it is registered (Eric, 2026-12-09, desktop#1518).
 - A plugin's pane is a tab of the side panel beside a chat, after Conduit's own tabs, whatever side its `placement` or `dock` names: Hermes Desktop's left, top and bottom zones don't exist in Conduit, and a pane is written to sit by the conversation. Its declared width and height aren't used, since the panel's width is the user's. The tab is kept per bot like Conduit's own, and `host.paneVisibility` is true only while the pane is the shown tab and the chats are on screen; a pane whose plugin is turned off closes like a closed tab (Eric, 2026-12-09, desktop#1522, desktop#1524).
 - A plugin's composer pieces and chat row marks sit in the same spots as in Hermes Desktop, since Conduit's composer and chat rows have them too: above the box, before it, among its buttons, below it and under the composer, and before or after a row's title (given the chat's lasting id). A `composer.middleware` handler reads a typed send's words and may rewrite them or stop the send, which leaves the draft as it was; a handler that doesn't answer in 5 seconds is passed over, and a send doesn't go if, when the handlers have answered, the composer shows another chat or a draft other than the one they read (a draft carried to the chat's new key still counts). Attach entries are buttons beside Attach, and the words one inserts join the draft as it is then, in the chat it was clicked from (2026-12-10, desktop#1525, desktop#1532).
+- A plugin page's rail button sorts and pins like a Conduit section: drag it, or Move up and Move down in its menu, among the other plugin pages, which stay under the sections; the rail's menu lists every plugin page after the sections to pin or unpin it, and an unpinned page stays while it is open. The order and pins are kept by the page's id, so a page keeps its slot while unpinned or while its plugin is off, and Reset Sections clears them (2026-12-10, desktop#1552).
 
 **Open gaps**
 - A chat's own window loads no plugins, so it has no pane tabs, and neither does a chat docked from another dashboard, whose frame is a chat window and takes the side panel's place: panes show beside the main window's own chats only. A chat window's composer carries no plugin pieces either: those show in the main window only.
-- Not drawn yet: `composer.microActions`, `composer.atCompletions`, `composer.modelPill`, `composer.contextMenu`, `host.composer` and `host.sessions`, transcript directives and tool media (a directive still shows its placeholder card), pinning and reordering the rail's plugin buttons.
+- Not drawn yet: `composer.microActions`, `composer.atCompletions`, `composer.modelPill`, `composer.contextMenu`, `host.composer` and `host.sessions`, transcript directives and tool media (a directive still shows its placeholder card).
 - `ctx.files`, `ctx.preview` and `ctx.pet` refuse; `ctx.os` answers little. No hot reload: a changed file loads at the next refresh.
 - Checked in the demo build (Hermes' official Security Workbench and Memory Wiki, then the demo's own Tide Table) and from a development build against a real host (stages 1 and 2; stage 3's settings pages, bar items, panes, composer pieces and row marks in the demo build only), not yet in the packaged app.
 - A single-palette dark theme under Light leaves the few rules Conduit writes for light only as they are. A plugin shortcut that lost every default to a held key has no key, and nothing lets the user give it one.
@@ -11647,7 +11649,7 @@ phone, which runs none of this
 - Conduit's kit has 120 of the 219 names Hermes' SDK exports; a plugin that imports another gets a stand-in that draws nothing. `desktop/test/hermesKit.test.ts` lists the rest: the places not drawn yet, Hermes Desktop's own screens, its marks and icon sets, color math, `useI18n`.
 - `composer.middleware` reads only a typed send: a voice message and a suggested reply go without it. A row mark sits inside the row's button, so it should be a mark, not a control: a button in it would open the chat too.
 
-**Checked:** 2026-12-10, #4277 with desktop#1525 and desktop#1532 (notifier issue 1409, stage 3: a plugin's composer pieces, middleware, attach entries and chat row marks).
+**Checked:** 2026-12-10, #4298 with desktop#1552 (notifier issue 1409, stage 3: the rail's plugin buttons sorted and pinned like sections).
 
 ## HTML written in replies
 
