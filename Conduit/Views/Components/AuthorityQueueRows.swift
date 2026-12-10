@@ -160,7 +160,7 @@ struct AuthorityQueueRows: View {
         // Bound to the chat the batch began in, whichever opens meanwhile.
         Task {
             if let keptChat {
-                for row in rows { await appState.cancelKeptChatQueuedPrompt(keptChat, row) }
+                await appState.cancelKeptChatQueuedPrompts(keptChat, rows)
             } else {
                 await appState.cancelQueuedPrompts(rows)
             }

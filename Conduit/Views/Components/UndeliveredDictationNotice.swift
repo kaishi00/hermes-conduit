@@ -126,7 +126,7 @@ struct UndeliveredDictationNotice: View {
                     Spacer(minLength: 0)
                 }
                 .foregroundStyle(.secondary)
-                .frame(minHeight: 32)
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -142,7 +142,7 @@ struct UndeliveredDictationNotice: View {
                     onRetry(clip)
                 } label: {
                     Text(AppLocalization.string("Retry"))
-                        .frame(minHeight: 32)
+                        .frame(minHeight: 44)
                         .padding(.horizontal, 4)
                         .contentShape(Rectangle())
                 }

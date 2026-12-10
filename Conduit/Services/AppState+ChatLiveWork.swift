@@ -152,7 +152,7 @@ extension AppState {
         guard authorityQueue.row(admissionID) == nil else { return }
         let rows = authorityQueue.sessionID == chatID ? authorityQueue.rows : []
         let row = QueuedPrompt(admissionID: admissionID, text: text, status: .queued,
-                               sequence: (rows.map(\.sequence).max() ?? 0) + 1)
+                               sequence: (rows.map(\.sequence).max() ?? 0) + 1, automated: false)
         authorityQueue.apply(rows + [row], for: chatID, readOnly: true)
     }
 

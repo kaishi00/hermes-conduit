@@ -45,6 +45,8 @@ extension AppState {
             authorityQueue.notice = AppLocalization.string("Hermes isn't connected. Try again once it is.")
             return
         }
+        // Cleared once: a later row's success never hides an earlier one's refusal.
+        authorityQueue.notice = nil
         for row in rows {
             await queueAction(row, pinned: (client, sessionID)) { client, sessionID in
                 _ = try await client.cancelQueuedPrompt(sessionID, admissionID: row.admissionID)
@@ -202,7 +204,7 @@ extension AppState {
             authorityQueue.notice = AppLocalization.string("Hermes isn't connected. Try again once it is.")
             return false
         }
-        if open == sessionID { authorityQueue.notice = nil }
+        if pinned == nil, open == sessionID { authorityQueue.notice = nil }
         authorityQueue.setWorking(row.admissionID, true)
         defer { authorityQueue.setWorking(row.admissionID, false) }
         do {

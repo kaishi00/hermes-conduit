@@ -87,8 +87,9 @@ struct QueuedPrompt: Equatable, Identifiable {
             canSendNow: controls.contains("steer"),
             canEdit: controls.contains("replace"),
             steering: object["steering"]?.boolValue == true,
-            automated: object["automation"]?.boolValue == true || object["display_kind"]?.stringValue == "hidden"
-                ? true : nil
+            // Hermes' own word wins, false included; the goal's prefix
+            // only speaks for a Hermes that says nothing.
+            automated: object["display_kind"]?.stringValue == "hidden" ? true : object["automation"]?.boolValue
         )
     }
 

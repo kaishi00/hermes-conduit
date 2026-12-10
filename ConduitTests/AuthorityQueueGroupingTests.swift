@@ -22,9 +22,12 @@ final class AuthorityQueueGroupingTests: XCTestCase {
             .object(["admission_id": .string("a3"), "status": .string("queued"), "text": .string("pulse"),
                      "display_kind": .string("hidden"), "sequence": .number(3)]),
             // A Hermes before `automation`: a goal's continuation is told by its words.
-            .object(["admission_id": .string("a4"), "status": .string("queued"), "text": .string(goal), "sequence": .number(4)])
+            .object(["admission_id": .string("a4"), "status": .string("queued"), "text": .string(goal), "sequence": .number(4)]),
+            // Hermes says it's the user's: pasted goal words stay theirs.
+            .object(["admission_id": .string("a5"), "status": .string("queued"), "text": .string(goal),
+                     "automation": .bool(false), "sequence": .number(5)])
         ]))
-        XCTAssertEqual(rows?.map(\.automated), [false, true, true, true])
+        XCTAssertEqual(rows?.map(\.automated), [false, true, true, true, false])
     }
 
     func testARunOfTheSameAutomatedWordsFoldsAndKeepsEveryRowInOrder() {
