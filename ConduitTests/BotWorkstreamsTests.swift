@@ -885,6 +885,8 @@ extension BotModeTests {
         XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("He said \"Done.\" [Open W53](conduit://session/w53)")).text,
                        "He said \"Done.\"")
         XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("送りました。[Open W53](conduit://session/w53)")).text, "送りました。")
+        XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("Handed off (all done.) [Open W53](conduit://session/w53)")).text,
+                       "Handed off (all done.)")
         XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("Handed off (\t[Open W53](conduit://session/w53)).")).text, "Handed off.")
         // The kept words open the chat its card opens: ChatView mends a miscopied id and names a far chat's dashboard.
         let mended = try XCTUnwrap(BotWorkLinks.split("I sent the fix to [Open W32](conduit://session/trunc?profile=furina).") { link in

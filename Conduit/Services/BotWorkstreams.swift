@@ -1239,9 +1239,9 @@ enum BotWorkLinks {
         let line = NSMutableString(string: ns.substring(with: NSRange(location: start, length: location - start)))
         pattern.replaceMatches(in: line, range: NSRange(location: 0, length: line.length), withTemplate: "")
         lineMarks.replaceMatches(in: line, range: NSRange(location: 0, length: line.length), withTemplate: "")
-        // Closing emphasis or a closing quote after a full stop ("**Handed off.**") still ends the sentence.
+        // Closing emphasis, a quote or a bracket after a full stop ("**Handed off.**", "(done.)") still ends the sentence.
         let words = (line as String).trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: #"[*_~`"'”’]+$"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"[*_~`"'”’)\]]+$"#, with: "", options: .regularExpression)
         guard let last = words.last else { return false }
         // The full stops of the shipped languages too ("送りました。").
         return !".!?。！？؟".contains(last)

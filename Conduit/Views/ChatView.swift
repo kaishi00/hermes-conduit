@@ -1487,10 +1487,9 @@ struct MessageBubble: View, Equatable {
         let items = (work.snapshot(profile)?.items ?? []) + (work.resolvedList(profile)?.items ?? [])
         let listDashboard = (appState.farChatDashboardID ?? appState.activeDashboardID)?.uuidString
         let link = BotWorkLinks.target(written, items: items, listDashboard: listDashboard)
-        guard let farID = appState.farChatDashboardID,
-              case .session(let id, let named, let dashboard) = ConduitAppLink(url: link.url), dashboard == nil
-        else { return link.url }
-        return ConduitAppLink.session(id: id, profile: named, dashboard: farID.uuidString).url
+        // In another dashboard's chat the card opens on that dashboard, whatever the link named, with its profile.
+        guard let farID = appState.farChatDashboardID else { return link.url }
+        return ConduitAppLink.session(id: link.sessionID, profile: link.profile ?? profile, dashboard: farID.uuidString).url
     }
 
     let message: ChatMessage
