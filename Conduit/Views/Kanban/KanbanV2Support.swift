@@ -595,8 +595,8 @@ enum KanbanBlockedQuestion {
     /// (done or archived). Hermes promotes a dependency wait by itself, but
     /// keeps a block a worker (`kanban_block`) or a person set, or a task
     /// created Blocked, until someone unblocks it (`recompute_ready`'s sticky
-    /// rule), so the screen says why it still waits. A blocker the board
-    /// doesn't show (nil) isn't known to be finished.
+    /// rule), so the screen says why it still waits. A blocker whose status
+    /// isn't known (nil) isn't counted as finished.
     static func blockersFinished(_ parentStatuses: [String?]) -> Bool {
         !parentStatuses.isEmpty && parentStatuses.allSatisfy { $0 == "done" || $0 == "archived" }
     }
