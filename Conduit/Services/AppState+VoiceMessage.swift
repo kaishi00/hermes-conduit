@@ -126,7 +126,11 @@ extension AppState {
             if let staged = URL(string: attachment.uri) { try? FileManager.default.removeItem(at: staged) }
             return false
         }
-        let text = VoiceMessage.promptText(duration: recording.duration, transcript: recording.transcript)
+        let text = VoiceMessage.promptText(
+            duration: recording.duration,
+            transcript: recording.transcript,
+            complete: recording.transcriptIsComplete
+        )
         Haptics.medium()
         recorder.noteSendStarted()
         let sent = await submitComposer(text: text, attachments: [attachment], context: context)

@@ -50,6 +50,10 @@ extension ComposerFullEditorTests {
         let parsed = try XCTUnwrap(VoiceMessage.parse(sent))
         XCTAssertEqual(parsed.duration, "0:14")
         XCTAssertEqual(parsed.transcript, "Pick up milk\nand eggs")
+        let partial = try XCTUnwrap(VoiceMessage.parse(VoiceMessage.promptText(duration: 14, transcript: "Pick up", complete: false)))
+        XCTAssertEqual(partial.duration, "0:14")
+        XCTAssertEqual(partial.transcript, "Pick up", "a kept message's words so far still read as its transcript")
+        XCTAssertTrue(VoiceMessage.promptText(duration: 14, transcript: "Pick up", complete: false).contains("Partial transcript"))
         let silent = try XCTUnwrap(VoiceMessage.parse(VoiceMessage.promptText(duration: 3, transcript: "")))
         XCTAssertEqual(silent.transcript, "")
         // Typed text that merely mentions one is not a voice message.

@@ -8859,7 +8859,7 @@ voice message" (done)
 
 **Open gaps**
 - Not a background `URLSession`: past iOS's background time (a slow upload over mobile data, or a long recording) the send stops, and the message comes back to its chat the next time it is open. A true background upload needs a host route that takes the audio and sends the message itself.
-- A message whose words were still on their way when Conduit stopped comes back with the words so far (none for a Hermes engine that hadn't answered); it isn't transcribed again.
+- A message whose words were still on their way when Conduit stopped comes back with the words so far (none for a Hermes engine that hadn't answered), sent as a partial transcript that points at the audio; it isn't transcribed again.
 - Not yet checked on a device: locking right after Send over mobile data, and a message coming back after Conduit was closed from the app switcher.
 
 **Checked:** 2026-12-10, #4288 (added, issue 4223).

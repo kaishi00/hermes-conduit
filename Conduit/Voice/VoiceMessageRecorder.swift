@@ -57,6 +57,9 @@ final class VoiceMessageRecorder: ObservableObject {
         let url: URL
         let duration: TimeInterval
         let transcript: String
+        /// False for a kept message Conduit closed on before its last words
+        /// came back: `transcript` is only the words so far.
+        var transcriptIsComplete = true
     }
 
     /// The longest message: past this the recording stops by itself.
@@ -474,7 +477,7 @@ final class VoiceMessageRecorder: ObservableObject {
         meter.levels = []
         meter.transcript = kept.transcript
         recordedBefore = kept.duration
-        recording = Recording(url: url, duration: kept.duration, transcript: kept.transcript)
+        recording = Recording(url: url, duration: kept.duration, transcript: kept.transcript, transcriptIsComplete: kept.wordsSettled)
         phase = .recorded
         errorMessage = kept.sendStarted
             ? AppLocalization.string("This voice message may already be in the chat: Conduit closed while it was sending. Check before you send it again.", table: .voice)
@@ -584,8 +587,16 @@ final class VoiceMessageRecorder: ObservableObject {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd-HHmmss"
-        let name = "\(VoiceMessage.filePrefix)\(formatter.string(from: Date())).m4a"
-        return directory.appendingPathComponent(name)
+        let stamp = "\(VoiceMessage.filePrefix)\(formatter.string(from: Date()))"
+        // A kept message may already have this second's name (two in one
+        // second, or the clock set back): never write over it.
+        var url = directory.appendingPathComponent("\(stamp).m4a")
+        var copy = 2
+        while FileManager.default.fileExists(atPath: url.path) {
+            url = directory.appendingPathComponent("\(stamp)-\(copy).m4a")
+            copy += 1
+        }
+        return url
     }
 }
 
@@ -721,11 +732,16 @@ enum VoiceMessage {
     static let filePrefix = "voice-message-"
 
     /// The prompt text sent with the audio file.
-    static func promptText(duration: TimeInterval, transcript: String) -> String {
+    /// `complete` false: the words are only those that came back before
+    /// Conduit closed (a kept message, issue 4223), and the prompt says so.
+    static func promptText(duration: TimeInterval, transcript: String, complete: Bool = true) -> String {
         let length = durationLabel(duration)
         let words = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else {
             return "[Voice message, \(length). No transcript: listen to the attached audio file if you can.]"
+        }
+        guard complete else {
+            return "[Voice message, \(length). Partial transcript, the rest is in the attached audio file:]\n\(words)"
         }
         return "[Voice message, \(length). Transcript:]\n\(words)"
     }
