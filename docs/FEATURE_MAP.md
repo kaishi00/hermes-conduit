@@ -8840,7 +8840,7 @@ and live calls (not needed, no voice messages) · strings (done, two in
 Voice.xcstrings, all shipped languages) · docs/VOICE_SETTINGS.md "Record a
 voice message" (done)
 
-**Desktop app:** not needed: a computer doesn't suspend or end Conduit when its window is left or the screen locks, which is what stopped the phone's upload and lost its message; desktop voice messages and dictation share `desktop/src/renderer/src/state/useRecorder.ts`.
+**Desktop app:** not applicable: a computer doesn't suspend or end Conduit when its window is left or the screen locks, which is what stopped the phone's upload and lost its message; desktop voice messages and dictation share `desktop/src/renderer/src/state/useRecorder.ts`.
 
 **Code**
 - Store: `Conduit/Voice/KeptVoiceMessageStore.swift` (KeptVoiceMessage, KeptVoiceMessageStore: save, messages, remove, prune)
