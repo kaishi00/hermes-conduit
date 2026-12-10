@@ -589,6 +589,21 @@ final class KanbanV2Tests: XCTestCase {
         XCTAssertFalse(KanbanBlockedQuestion.blockersFinished(["done", nil]), "a blocker the board doesn't show isn't known to be done")
     }
 
+    func testBlockersFinishedReadsTheDetailsOwnLinkTasks() throws {
+        let json = #"""
+        {"task": {"id": "t", "title": "T", "status": "blocked"},
+         "links": {"parents": ["p1", "p2"], "children": ["c"]},
+         "link_tasks": [{"id": "p1", "title": "P1", "status": "done"}, {"id": "p2", "title": "P2", "status": "archived"}, {"id": "c", "title": "C", "status": "todo"}]}
+        """#
+        let detail = try JSONDecoder().decode(KanbanTaskDetail.self, from: Data(json.utf8))
+        XCTAssertTrue(KanbanBlockedQuestion.blockersFinished(in: detail))
+        var reopened = detail
+        reopened.linkTasks[1].status = "ready"
+        XCTAssertFalse(KanbanBlockedQuestion.blockersFinished(in: reopened))
+        reopened.linkTasks = []
+        XCTAssertFalse(KanbanBlockedQuestion.blockersFinished(in: reopened), "a Hermes that sends no link_tasks shows no note")
+    }
+
     func testCreatedBlockedTaskMovedOnNoLongerWaits() throws {
         let detail = try blockedDetail(events: [
             KanbanEvent(id: "2", taskID: "t", kind: "unblocked", createdAt: 200),

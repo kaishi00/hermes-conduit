@@ -601,6 +601,15 @@ enum KanbanBlockedQuestion {
         !parentStatuses.isEmpty && parentStatuses.allSatisfy { $0 == "done" || $0 == "archived" }
     }
 
+    /// The same, read from the detail itself (Hermes' `link_tasks`), so the
+    /// blockers' statuses come from the read that says the task is Blocked
+    /// and refresh with every detail poll, the task opened over a chat
+    /// included. A Hermes that sends no `link_tasks` shows no note.
+    static func blockersFinished(in detail: KanbanTaskDetail) -> Bool {
+        let statuses = Dictionary(detail.linkTasks.map { ($0.id, $0.status) }, uniquingKeysWith: { first, _ in first })
+        return blockersFinished(detail.links.parents.map { statuses[$0] ?? nil })
+    }
+
     private static func nonEmpty(_ value: String?) -> String? {
         guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
         return trimmed

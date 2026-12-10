@@ -167,8 +167,8 @@ struct KanbanTaskDetailView: View {
     /// block an agent or a person set, so the callout says it won't lift
     /// by itself.
     private var blockersFinished: Bool {
-        guard isBlocked, let parents = detail?.links.parents else { return false }
-        return KanbanBlockedQuestion.blockersFinished(parents.map { linkedTaskStatus(for: $0) })
+        guard isBlocked, let detail else { return false }
+        return KanbanBlockedQuestion.blockersFinished(in: detail)
     }
 
     private var hasUnsavedChanges: Bool {
