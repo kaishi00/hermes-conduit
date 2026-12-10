@@ -83,6 +83,10 @@ final class ComposerDraftStore {
     }
     private var writeTask: Task<Void, Never>?
     private var writeIsSoon = false
+    /// A change the file doesn't hold yet: set by every change, cleared
+    /// once a write or removal goes through, so a flush after a failed
+    /// write (a full disk) tries again.
+    private var unwritten = false
     private var isRestoring = false
 
     init(capacity: Int = 12, fileURL: URL? = nil) {
@@ -235,7 +239,7 @@ final class ComposerDraftStore {
     /// Writes what's waiting now: the app is leaving the screen, and may
     /// be stopped there.
     func flush() {
-        guard writeTask != nil else { return }
+        guard writeTask != nil || unwritten else { return }
         writeTask?.cancel()
         writeTask = nil
         writeToFile()
@@ -245,6 +249,7 @@ final class ComposerDraftStore {
     /// draft, its owner and its place), after the change is done.
     private func scheduleWrite(soon: Bool) {
         guard fileURL != nil, !isRestoring else { return }
+        unwritten = true
         if writeTask != nil, writeIsSoon || !soon { return }
         writeTask?.cancel()
         writeIsSoon = soon
@@ -267,19 +272,26 @@ final class ComposerDraftStore {
         let file = ComposerDraftFile(chats: chats, roomTexts: roomTexts, roomFiles: roomFiles)
         do {
             if file.isEmpty {
-                try? FileManager.default.removeItem(at: fileURL)
+                if FileManager.default.fileExists(atPath: fileURL.path) {
+                    try FileManager.default.removeItem(at: fileURL)
+                }
+                unwritten = false
                 return
             }
             let data = try JSONEncoder().encode(file)
             let folder = fileURL.deletingLastPathComponent()
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            var folderURL = folder
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try? folderURL.setResourceValues(values)
+            if !FileManager.default.fileExists(atPath: folder.path) {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                var folderURL = folder
+                var values = URLResourceValues()
+                values.isExcludedFromBackup = true
+                try? folderURL.setResourceValues(values)
+            }
             try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            unwritten = false
         } catch {
-            // Best effort: the drafts are still in memory for this run.
+            // The drafts are still in memory for this run, and the next
+            // change or the next time the app leaves the screen tries again.
         }
     }
 

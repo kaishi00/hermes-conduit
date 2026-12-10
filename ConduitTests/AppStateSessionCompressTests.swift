@@ -60,7 +60,8 @@ final class AppStateSessionCompressTests: XCTestCase {
 
     /// The compressed transcript holds only Hermes' rows. The chat's own
     /// notes, which Hermes never stores, stay: here the row they followed
-    /// was compressed away, so they land after the new tail.
+    /// was compressed away, so they go by its time, above the summary and
+    /// the newer turns rather than after them (issue 4306).
     func testCompressionKeepsTheChatsLocalNotes() async throws {
         let harness = makeHarness(lifecycleOperations: ChatResumeLifecycleOperations(
             compressSession: { _, _, _ in Self.compressedResult() }
@@ -78,9 +79,9 @@ final class AppStateSessionCompressTests: XCTestCase {
         _ = await harness.appState.submitComposer(text: "/compress")
 
         XCTAssertEqual(harness.appState.messages.map(\.content), [
+            "[btw \"what did we decide?\"]\nShip on Friday.",
             "Summary carrier",
             "Tail answer",
-            "[btw \"what did we decide?\"]\nShip on Friday.",
             "Compressed 13 → 4 messages"
         ])
     }
@@ -2958,6 +2959,27 @@ final class AppStateSessionCompressTests: XCTestCase {
         XCTAssertTrue(harness.appState.showGatewaySheet)
         XCTAssertFalse(harness.appState.gatewaySheetAsksRestart, "no dashboard to restart: the sheet opens on its state")
         XCTAssertEqual(slashExecs, [], "slash.exec refuses /restart for app chats")
+    }
+
+    /// A quick command of the user's own named restart is theirs: Hermes
+    /// runs it before any command of its own or Conduit's, so it goes to
+    /// Hermes rather than opening the Gateway sheet.
+    func testTheUsersOwnRestartCommandGoesToHermes() async throws {
+        var slashExecs: [String] = []
+        let harness = controlHarness { operations in
+            operations.executeSlash = { _, _, command in
+                slashExecs.append(command)
+                return .object(["type": .string("exec"), "output": .string("Restarted the dev server")])
+            }
+        }
+        harness.appState.slashCommands = AppState.builtInSlashCommands.filter { $0.name != "restart" } + [
+            SlashCommand(name: "restart", description: "Restart the dev server", category: AppState.userSlashCommandsCategory)
+        ]
+
+        _ = await harness.appState.submitComposer(text: "/restart")
+
+        XCTAssertFalse(harness.appState.showGatewaySheet)
+        XCTAssertEqual(slashExecs.count, 1)
     }
 
     func testTheDockShowsTheOpenChatsControlsAndNotAnotherChats() async throws {

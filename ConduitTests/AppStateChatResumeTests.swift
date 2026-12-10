@@ -1193,6 +1193,26 @@ final class AppStateChatResumeTests: XCTestCase {
             AppState.keepingLocalNotes(from: [kept, untimed, untimedNote], in: [kept, newer]).map(\.id),
             ["103", "104", "slash-4"]
         )
+        // Notes after one untimed gone row each go by their own time.
+        let first = row("100", .user, "First", "1700000100")
+        let middle = row("300", .user, "Middle", "1700000300")
+        let last = row("400", .user, "Last", "1700000400")
+        let early = row("slash-5", .system, "Early note", "1700000150")
+        let late = row("slash-6", .system, "Late note", "1700000350")
+        XCTAssertEqual(
+            AppState.keepingLocalNotes(from: [first, untimed, early, late, middle, last], in: [first, middle, last]).map(\.id),
+            ["100", "slash-5", "300", "slash-6", "400"]
+        )
+        // A compaction's kept rows can follow its newer ones: the note goes
+        // after the last row timed at or before its row, wherever it stands.
+        let newerFirst = row("350", .assistant, "Newer, listed first", "1700000350")
+        let keptAfter = row("299", .user, "Kept, listed after", "1700000300")
+        let gone = row("320", .assistant, "Folded away", "1700000320")
+        let note7 = row("slash-7", .system, "Note", "1700000321")
+        XCTAssertEqual(
+            AppState.keepingLocalNotes(from: [keptAfter, gone, note7], in: [newerFirst, keptAfter]).map(\.id),
+            ["350", "299", "slash-7"]
+        )
     }
 
     /// The notes belong to their chat: a resume of another one doesn't

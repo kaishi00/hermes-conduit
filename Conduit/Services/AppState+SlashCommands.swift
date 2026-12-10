@@ -92,6 +92,12 @@ extension AppState {
     /// under (Hermes' tui_gateway `command_discovery`).
     static let userSlashCommandsCategory = "User commands"
 
+    /// Whether `name` is one of the user's own quick commands, which Hermes
+    /// runs before any command of its own or Conduit's.
+    static func isUsersOwnCommand(_ name: String, in catalog: [SlashCommand]) -> Bool {
+        catalog.contains { $0.name == name && $0.category == userSlashCommandsCategory }
+    }
+
     static func normalizedSlashCatalog(_ payload: AnyCodable) -> [SlashCommand] {
         let object = payload.objectValue ?? [:]
         var commands: [String: SlashCommand] = [:]
@@ -396,13 +402,24 @@ extension AppState {
             cancelChatResumeRestoration()
             showAgentsSheet = true
             return
-        case "restart":
+        case "restart" where !Self.isUsersOwnCommand("restart", in: slashCommands):
             // Hermes' messaging /restart, which slash.exec refuses for app
             // chats: here it's Restart Gateway, asked first in the Gateway
             // sheet, which then shows how the restart goes (issue 4292).
             // With no restart to offer (none signed in, or one already
-            // under way) the sheet opens on its state.
+            // under way) the sheet opens on its state. A quick command of
+            // the user's own named restart goes to Hermes, which runs it.
             cancelChatResumeRestoration()
+            guard farChatDashboardIDInScope == nil else {
+                // Another combined dashboard's chat: the Gateway sheet and
+                // its restart are the dashboard on screen's, not this
+                // chat's, so nothing is asked here.
+                appendSlashOutput(
+                    AppLocalization.string("This chat is on another dashboard. Switch to it to restart its gateway."),
+                    context: submissionContext
+                )
+                return
+            }
             gatewaySheetAsksRestart = canRestartGateway
             showGatewaySheet = true
             return

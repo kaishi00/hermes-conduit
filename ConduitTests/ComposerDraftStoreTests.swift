@@ -713,9 +713,11 @@ final class ComposerDraftStoreTests: XCTestCase {
         first.save(draft, for: key, owner: "durable-1")
         first.save(ComposerDraft(text: "A new chat", attachments: []), for: newChat)
         first.roomTexts["\(dashboard.uuidString)|room-1"] = "Hello room"
+        first.roomFiles["\(dashboard.uuidString)|room-1"] = [attachment]
         first.flush()
 
         let next = ComposerDraftStore(fileURL: file)
+        XCTAssertEqual(next.roomFiles["\(dashboard.uuidString)|room-1"], [attachment])
         XCTAssertEqual(next.draft(for: key), draft)
         XCTAssertEqual(next.owner(of: key), "durable-1")
         XCTAssertEqual(next.draft(for: newChat).text, "A new chat")
@@ -766,9 +768,13 @@ final class ComposerDraftStoreTests: XCTestCase {
 
         let first = ComposerDraftStore(fileURL: file)
         first.save(ComposerDraft(text: "Look at this", attachments: [attachment]), for: key)
+        first.roomTexts["room"] = "And this"
+        first.roomFiles["room"] = [attachment]
         first.flush()
 
         let next = ComposerDraftStore(fileURL: file)
         XCTAssertEqual(next.draft(for: key), ComposerDraft(text: "Look at this", attachments: []))
+        XCTAssertEqual(next.roomTexts["room"], "And this")
+        XCTAssertTrue(next.roomFiles["room"]?.isEmpty ?? true, "a room's cleared file is left out too")
     }
 }

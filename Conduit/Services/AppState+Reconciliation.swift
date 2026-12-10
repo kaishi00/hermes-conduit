@@ -4541,15 +4541,15 @@ extension AppState {
         // Read only when a note follows a row that's gone: a refresh that
         // finds every anchor parses nothing.
         var rebuiltDates: [Date?]?
-        // The rebuilt row a time goes after: the one before the first row
-        // timed later (a row with no time it can read never decides), -1
-        // when every row is later. Nil when the time can't be read.
+        // The rebuilt row a time goes after: the last one timed at or before
+        // it, wherever it stands, since a compaction's kept rows can follow
+        // its newer ones (a row with no time it can read never decides); -1
+        // when none is. Nil when the time can't be read.
         func place(byTime timestamp: String) -> Int? {
             guard let date = MessageTimestampFormatter.date(from: timestamp) else { return nil }
             let dates = rebuiltDates ?? rebuilt.map { MessageTimestampFormatter.date(from: $0.timestamp) }
             rebuiltDates = dates
-            let later = dates.firstIndex { ($0 ?? .distantPast) > date } ?? rebuilt.count
-            return later - 1
+            return dates.lastIndex { $0.map { $0 <= date } ?? false } ?? -1
         }
         // The notes by the rebuilt row they go after: -1 is the top,
         // rebuilt.count - 1 the end.
@@ -4571,11 +4571,10 @@ extension AppState {
                 continue
             }
             guard rebuiltIndex[message.id] == nil, !rebuiltSystemTexts.contains(message.content) else { continue }
-            if let gone = goneRow {
-                anchor = place(byTime: gone.timestamp) ?? place(byTime: message.timestamp) ?? rebuilt.count - 1
-                goneRow = nil
-            }
-            floor = max(floor, anchor)
+            // Each note after a gone row is placed: one that can't go by
+            // the row's time goes by its own, not by the note before it.
+            let at = goneRow.map { place(byTime: $0.timestamp) ?? place(byTime: message.timestamp) ?? rebuilt.count - 1 } ?? anchor
+            floor = max(floor, at)
             notesAfter[floor, default: []].append(message)
         }
         guard !notesAfter.isEmpty else { return rebuilt }
