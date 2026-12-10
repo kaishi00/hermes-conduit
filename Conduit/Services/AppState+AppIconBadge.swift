@@ -11,7 +11,8 @@ extension AppState {
     /// What moves the number: the list on screen and its read state, All's
     /// rows and whether All is on, every dashboard's waits, the other
     /// combined dashboards' chats, and what the list leaves out (the bots,
-    /// the projects, Filter ▸ Projects and Filter ▸ Sources).
+    /// the projects, Filter ▸ Projects and Filter ▸ Sources, and the pins
+    /// that keep a chat in past them).
     func appIconBadgeChanges() -> AnyCancellable {
         let runtime = $runtimeOnScreen
             .map { runtime in
@@ -22,7 +23,7 @@ extension AppState {
         let waits = Publishers.CombineLatest(needsYou.$items, needsYou.$otherDashboards).map { _ in () }
         // Another combined dashboard's chats, read in place here (issue 3480).
         let far = $combinedDashboardChats.map { _ in () }
-        let listed = shownBotRosterChanged.merge(with: shownBot.$projects.map { _ in () })
+        let listed = shownBotRosterChanged.merge(with: shownBot.$projects.map { _ in () }, $pinnedSessionIDs.map { _ in () })
         // A write can come from any thread; read on the main one.
         let leftOut = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
             .receive(on: DispatchQueue.main)
