@@ -63,15 +63,16 @@ private final class WriteFailingKeychainBackend: KeychainHelper.Backend {
 final class NativeOAuthTests: XCTestCase {
     private var backend: InMemoryKeychainBackend!
 
-    /// A structured `detail` is the reason even when the body also names
-    /// the failure in `error` or `message` (issue 4255).
-    func testAStructuredDetailComesBeforeAnErrorOrMessageString() {
-        let both = Data(#"{"error":"forbidden","message":"Forbidden","detail":{"code":"plugin_off","profile":"work"}}"#.utf8)
-        XCTAssertEqual(NativeOAuthAPIClient.errorDetail(both), #"{"code":"plugin_off","profile":"work"}"#)
+    /// Hermes' own sentence beats a coded `detail` when a body has both:
+    /// the code reads as the plain failure anywhere but the screen that
+    /// sent the request (issue 4255).
+    func testAnErrorOrMessageStringComesBeforeAStructuredDetail() {
+        let both = Data(#"{"error":"Your quota is exhausted","detail":{"code":"quota","profile":"work"}}"#.utf8)
+        XCTAssertEqual(NativeOAuthAPIClient.errorDetail(both), "Your quota is exhausted")
         XCTAssertEqual(NativeOAuthAPIClient.errorDetail(Data(#"{"error":"forbidden","detail":"Not yours"}"#.utf8)), "Not yours")
-        // A detail that is neither text nor a coded object leaves the other two.
-        XCTAssertEqual(NativeOAuthAPIClient.errorDetail(Data(#"{"error":"forbidden","detail":[1]}"#.utf8)), "forbidden")
-        XCTAssertEqual(NativeOAuthAPIClient.errorDetail(Data(#"{"message":"Forbidden"}"#.utf8)), "Forbidden")
+        // Alone, the coded detail is kept as its JSON.
+        XCTAssertEqual(NativeOAuthAPIClient.errorDetail(Data(#"{"detail":{"code":"plugin_off","profile":"work"}}"#.utf8)),
+                       #"{"code":"plugin_off","profile":"work"}"#)
     }
 
     override func setUp() {

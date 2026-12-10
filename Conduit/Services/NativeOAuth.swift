@@ -452,15 +452,17 @@ final class NativeOAuthAPIClient {
         return URLRequest(url: url).applyingProxyHeaders(cloudflare: cloudflareAccess)
     }
 
-    /// Hermes' reason from a JSON error body: `detail` as text, or a
-    /// structured one kept as its JSON, then `error` or `message` as text.
-    /// A structured `detail` comes before those two, which only name the
-    /// failure it explains. The file download reads its error body the
-    /// same way.
+    /// Hermes' reason from a JSON error body: `detail`, `error` or
+    /// `message` as text, or a structured `detail` kept as its JSON. The
+    /// text comes first on purpose: a coded detail is for the screen that
+    /// sent the request to word, and everywhere else it reads as the plain
+    /// "Dashboard request failed", so Hermes' own sentence beats it when
+    /// both are there (the page's requests read theirs the same way). The
+    /// file download reads its error body the same way.
     static func errorDetail(_ data: Data) -> String? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        return json["detail"] as? String ?? DashboardTicketBridgeError.structuredDetail(json["detail"])
-            ?? json["error"] as? String ?? json["message"] as? String
+        return json["detail"] as? String ?? json["error"] as? String ?? json["message"] as? String
+            ?? DashboardTicketBridgeError.structuredDetail(json["detail"])
     }
 }
 
