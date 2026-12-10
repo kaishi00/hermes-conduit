@@ -885,6 +885,8 @@ extension BotModeTests {
         XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("He said \"Done.\" [Open W53](conduit://session/w53)")).text,
                        "He said \"Done.\"")
         XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("送りました。[Open W53](conduit://session/w53)")).text, "送りました。")
+        XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("Handed off (all done.) [Open W53](conduit://session/w53)")).text,
+                       "Handed off (all done.)")
         XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("Handed off (\t[Open W53](conduit://session/w53)).")).text, "Handed off.")
         // The kept words open the chat its card opens: ChatView mends a miscopied id and names a far chat's dashboard.
         let mended = try XCTUnwrap(BotWorkLinks.split("I sent the fix to [Open W32](conduit://session/trunc?profile=furina).") { link in
@@ -959,6 +961,35 @@ extension BotModeTests {
         store.clear()
         XCTAssertNil(store.refusal("furina"))
         XCTAssertFalse(store.isWorkstream(row("20261101_w2")))
+    }
+
+    /// Background processes a bot's chats left running (issue 4125,
+    /// plugin 0.248.0+): the strip counts them, each card names its own,
+    /// and an older plugin that sends neither reads as none.
+    func testTheWorkStripCountsBackgroundProcesses() throws {
+        let before = try XCTUnwrap(BotWorkSnapshot(response: workResponse(), profile: "furina"))
+        XCTAssertEqual(before.backgroundCount, 0)
+        XCTAssertEqual(before.items.map(\.processCount), [0, 0, 0, 0])
+        var response = workResponse()
+        response["counts"] = ["working": 1, "needs_you": 1, "ready": 0, "waiting": 1, "background": 3]
+        var work = try XCTUnwrap(response["work"] as? [[String: Any]])
+        work[0]["processes"] = 1
+        work[2]["processes"] = 4  // an ask out has no chat of its own here
+        work[3]["processes"] = 2  // a finished workstream can leave one running
+        response["work"] = work
+        let snapshot = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
+        XCTAssertEqual(snapshot.backgroundCount, 3)
+        XCTAssertEqual(snapshot.items.map(\.processCount), [1, 0, 0, 2])
+        // A Bot Chat's own process with no workstream still shows the strip, which opens the panel.
+        var alone = workResponse()
+        alone["counts"] = ["working": 0, "needs_you": 0, "ready": 0, "waiting": 0, "background": 1]
+        alone["work"] = [[String: Any]]()
+        alone["resolved_count"] = 0
+        let processesAlone = try XCTUnwrap(BotWorkSnapshot(response: alone, profile: "furina"))
+        XCTAssertTrue(processesAlone.items.isEmpty)
+        XCTAssertNotNil(processesAlone.stripText)
+        alone["counts"] = ["working": 0, "needs_you": 0, "ready": 0, "waiting": 0, "background": 0]
+        XCTAssertNil(try XCTUnwrap(BotWorkSnapshot(response: alone, profile: "furina")).stripText)
     }
 
     func testAQuestionWithChoicesIsAnsweredWithOneAndSaysWhatTheBotGoesAheadWith() throws {

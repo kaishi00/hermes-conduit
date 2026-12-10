@@ -109,6 +109,10 @@ struct BotWorkItem: Identifiable, Equatable {
     /// Its own turn has ended and this many delegate agents it started
     /// still run (plugin 0.162.1+): it stays Working, waiting for them.
     let awaitedAgentCount: Int
+    /// Background processes its chat started that still run (a dev server,
+    /// a build; Hermes' process registry, plugin 0.248.0+), whatever its
+    /// status: a finished workstream can leave one running (issue 4125).
+    let processCount: Int
     /// The model the bot named for it at its start, as the user's words
     /// asked (issue 2788); nil when it runs on the Workstream Model, or
     /// when the row names only a reasoning level.
@@ -151,6 +155,7 @@ struct BotWorkItem: Identifiable, Equatable {
         screenUsedAt = used > 0 ? Date(timeIntervalSince1970: used) : nil
         screenAsk = (row["screen_ask"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         awaitedAgentCount = kind == .workstream ? max(0, (row["agents"] as? NSNumber)?.intValue ?? 0) : 0
+        processCount = kind == .workstream ? max(0, (row["processes"] as? NSNumber)?.intValue ?? 0) : 0
         // A level alone names no model of the bot's: the card stays quiet.
         model = kind == .workstream ? BotWorkSettings.Model(row["model"]).flatMap { $0.followsBotChat ? nil : $0 } : nil
         room = kind == .workstream ? (row["room"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : ""
@@ -511,6 +516,10 @@ struct BotWorkSnapshot: Equatable {
     /// counts them); they're part of `needsYouCount`.
     private(set) var questionCount: Int
     private(set) var readyCount: Int
+    /// Background processes the Bot Chat and its open workstreams started
+    /// that still run (plugin 0.248.0+; 0 before), by the chat that started
+    /// each (issue 4125).
+    let backgroundCount: Int
     private(set) var resolvedCount: Int
     /// Every workstream's chat the plugin knows, resolved ones too.
     let knownSessionIDs: Set<String>
@@ -540,6 +549,7 @@ struct BotWorkSnapshot: Equatable {
         questionCount = max(0, (counts["questions"] as? NSNumber)?.intValue ?? 0)
         needsYouCount = ((counts["needs_you"] as? NSNumber)?.intValue ?? 0) + questionCount
         readyCount = (counts["ready"] as? NSNumber)?.intValue ?? 0
+        backgroundCount = max(0, (counts["background"] as? NSNumber)?.intValue ?? 0)
         resolvedCount = (response["resolved_count"] as? NSNumber)?.intValue ?? 0
         knownSessionIDs = Set((response["workstream_sessions"] as? [String] ?? []).filter { !$0.isEmpty })
         screen = BotScreenUse(response["screen"] as? [String: Any])
@@ -646,8 +656,9 @@ struct BotWorkSnapshot: Equatable {
         if workingCount > 0 { parts.append(AppLocalization.string("\(workingCount) working", table: .bots)) }
         if needsYouCount > 0 { parts.append(AppLocalization.string("\(needsYouCount) needs you", table: .bots)) }
         if readyCount > 0 { parts.append(AppLocalization.string("\(readyCount) ready", table: .bots)) }
-        // Resolved work alone still opens the panel, for its Resolved list.
-        if parts.isEmpty, !items.isEmpty || resolvedCount > 0 { return AppLocalization.string("Work (workstreams)", table: .bots) }
+        // Resolved work alone still opens the panel, for its Resolved list,
+        // and so do processes running with no workstream (issue 4125).
+        if parts.isEmpty, !items.isEmpty || resolvedCount > 0 || backgroundCount > 0 { return AppLocalization.string("Work (workstreams)", table: .bots) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
@@ -1229,9 +1240,9 @@ enum BotWorkLinks {
         let line = NSMutableString(string: ns.substring(with: NSRange(location: start, length: location - start)))
         pattern.replaceMatches(in: line, range: NSRange(location: 0, length: line.length), withTemplate: "")
         lineMarks.replaceMatches(in: line, range: NSRange(location: 0, length: line.length), withTemplate: "")
-        // Closing emphasis or a closing quote after a full stop ("**Handed off.**") still ends the sentence.
+        // Closing emphasis, a quote or a bracket after a full stop ("**Handed off.**", "(done.)") still ends the sentence.
         let words = (line as String).trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: #"[*_~`"'”’]+$"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"[*_~`"'”’)\]]+$"#, with: "", options: .regularExpression)
         guard let last = words.last else { return false }
         // The full stops of the shipped languages too ("送りました。").
         return !".!?。！？؟".contains(last)

@@ -196,9 +196,10 @@ extension AppState {
                     id: record.id,
                     role: .system,
                     content: record.content,
-                    rawContent: nil,
+                    rawContent: record.detail,
                     timestamp: record.timestamp,
-                    author: nil
+                    author: nil,
+                    displayKind: record.displayKind
                 )
             }
         return Self.placingReviews(notes, into: history)
@@ -617,6 +618,8 @@ extension AppState {
     /// Device-local, like the review cache: Hermes never stores the notes.
     func persistLocalNote(_ record: LocalChatNoteRecord) {
         var records = cachedLocalNotes()
+        // A notice Hermes updates in place keeps one record.
+        records.removeAll { $0.id == record.id }
         records.append(record)
         records = Self.trimmedLocalNotes(records)
         if let data = try? JSONEncoder().encode(records) {
@@ -656,6 +659,11 @@ extension AppState {
             bytes -= kept.removeFirst().content.utf8.count
         }
         return kept
+    }
+
+    /// The saved notes' ids that `matches` takes.
+    func localNotes(where matches: (LocalChatNoteRecord) -> Bool) -> [LocalChatNoteRecord] {
+        cachedLocalNotes().filter(matches)
     }
 
     private func cachedLocalNotes() -> [LocalChatNoteRecord] {

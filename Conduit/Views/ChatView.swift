@@ -1487,10 +1487,9 @@ struct MessageBubble: View, Equatable {
         let items = (work.snapshot(profile)?.items ?? []) + (work.resolvedList(profile)?.items ?? [])
         let listDashboard = (appState.farChatDashboardID ?? appState.activeDashboardID)?.uuidString
         let link = BotWorkLinks.target(written, items: items, listDashboard: listDashboard)
-        guard let farID = appState.farChatDashboardID,
-              case .session(let id, let named, let dashboard) = ConduitAppLink(url: link.url), dashboard == nil
-        else { return link.url }
-        return ConduitAppLink.session(id: id, profile: named, dashboard: farID.uuidString).url
+        // In another dashboard's chat the card opens on that dashboard, whatever the link named, with its profile.
+        guard let farID = appState.farChatDashboardID else { return link.url }
+        return ConduitAppLink.session(id: link.sessionID, profile: link.profile ?? profile, dashboard: farID.uuidString).url
     }
 
     let message: ChatMessage
@@ -1737,7 +1736,10 @@ struct MessageBubble: View, Equatable {
             // A call card finds its call through AppState: this redraws it
             // when the links change.
             let _ = rowState.voiceCallLinksRevision
-            if message.displayKind == VoiceCallChatLink.displayKind, let link = appState.voiceCallLink(markerID: message.id) {
+            if let level = HermesNotice.level(displayKind: message.displayKind) {
+                // A notice Hermes showed (issue 4222): a muted line among the steps.
+                HermesNoticeRow(message: message, level: level)
+            } else if message.displayKind == VoiceCallChatLink.displayKind, let link = appState.voiceCallLink(markerID: message.id) {
                 VoiceCallMarkerCard(link: link, origin: false) {
                     appState.openVoiceCallTranscript(markerID: link.markerID)
                 }

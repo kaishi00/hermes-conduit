@@ -1207,6 +1207,70 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(appState.messages.map(\.content), expected, "a refresh doesn't double the note")
     }
 
+    /// Issue 4222: a notice Hermes shows (`notification.show`) is a muted
+    /// row in the chat on screen, updated in place by its key, gone on
+    /// `notification.clear`, and kept for the chat as its own notes are.
+    /// Another chat's notice isn't shown here.
+    func testHermesNoticesAreRowsUpdatedByKeyAndCleared() {
+        let harness = makeHarness()
+        let appState = harness.appState
+        appState.sessions = [session("chat-a"), session("chat-b")]
+        appState.activeSessionId = "chat-a"
+        let earlier = ChatMessage(id: "row-1", role: .user, content: "Hi", timestamp: "1700000000")
+        appState.messages = [earlier]
+
+        let usage = HermesNotice(key: "credits.usage", id: nil, text: "• You've used $10.00 of your $20.00 cap",
+                                 level: .info, detail: nil)
+        appState.handleStreamEvent(.notice(sessionId: "chat-a", notice: usage))
+        XCTAssertEqual(appState.messages.map(\.content), ["Hi", "• You've used $10.00 of your $20.00 cap"])
+        let row = appState.messages.last
+        XCTAssertEqual(row?.role, .system)
+        XCTAssertEqual(HermesNotice.level(displayKind: row?.displayKind), .info)
+
+        // The same key updates the row in place, not a second row.
+        let warning = HermesNotice(key: "credits.usage", id: nil, text: "⚠ You've used $18.00 of your $20.00 cap",
+                                   level: .warn, detail: "Resets Thursday")
+        appState.handleStreamEvent(.notice(sessionId: "chat-a", notice: warning))
+        XCTAssertEqual(appState.messages.count, 2)
+        XCTAssertEqual(appState.messages.last?.id, row?.id)
+        XCTAssertEqual(appState.messages.last?.content, "⚠ You've used $18.00 of your $20.00 cap")
+        XCTAssertEqual(appState.messages.last?.rawContent, "Resets Thursday")
+        XCTAssertEqual(HermesNotice.level(displayKind: appState.messages.last?.displayKind), .warn)
+
+        // Another chat's notice stays out of this one.
+        appState.handleStreamEvent(.notice(sessionId: "chat-b", notice: HermesNotice(
+            key: nil, id: "n1", text: "Other chat", level: .info, detail: nil)))
+        XCTAssertEqual(appState.messages.count, 2)
+
+        // Kept when the chat opens again from no rows.
+        appState.messages = []
+        XCTAssertTrue(appState.applyChatResume(SessionResumeResult(
+            sessionId: "chat-a",
+            messages: [earlier],
+            snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+        )))
+        XCTAssertEqual(appState.messages.map(\.content), ["Hi", "⚠ You've used $18.00 of your $20.00 cap"])
+        XCTAssertEqual(HermesNotice.level(displayKind: appState.messages.last?.displayKind), .warn)
+
+        // A clear takes it away, for good.
+        appState.handleStreamEvent(.noticeClear(sessionId: "chat-a", key: "credits.usage", everyChat: false))
+        XCTAssertEqual(appState.messages.map(\.content), ["Hi"])
+        appState.messages = []
+        XCTAssertTrue(appState.applyChatResume(SessionResumeResult(
+            sessionId: "chat-a",
+            messages: [earlier],
+            snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+        )))
+        XCTAssertEqual(appState.messages.map(\.content), ["Hi"])
+
+        // An account's recovery clears its notice from every chat, not only the one on screen.
+        appState.handleStreamEvent(.notice(sessionId: "chat-a", notice: HermesNotice(
+            key: "credits.depleted", id: nil, text: "✕ Credit access paused", level: .error, detail: nil)))
+        XCTAssertEqual(appState.messages.count, 2)
+        appState.handleStreamEvent(.noticeClear(sessionId: "", key: "credits.depleted", everyChat: true))
+        XCTAssertEqual(appState.messages.map(\.content), ["Hi"])
+    }
+
     /// A note removed from its long-press menu leaves the chat on screen and
     /// the device, so a refresh or a later open doesn't put it back; the
     /// chat's other notes and Hermes' rows stay (issue 3696). Delete Saved

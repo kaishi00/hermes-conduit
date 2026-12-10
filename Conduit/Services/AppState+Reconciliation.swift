@@ -3024,6 +3024,12 @@ extension AppState {
             runtime.contextUsed = 0
             runtime.contextPercent = 0
             runtime.contextIsBaseline = false
+            // So is its folder: Hermes reports it on a later session.info,
+            // often after the first turn, and until then the Folder opened
+            // the chat left's (notifier issue 1432: a project's new chat
+            // showed the home folder). It's the folder asked for, or none
+            // yet for a plain chat, which works in the profile's default.
+            runtime.cwd = cwd?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             keepDelegateAgents(of: [])
             shownChat.newChatOpenedSessionID = runtimeSessionID
             shownChat.newChatOpenedDurableSessionID = created.storedSessionId ?? runtimeSessionID

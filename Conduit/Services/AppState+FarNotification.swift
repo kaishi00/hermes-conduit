@@ -45,6 +45,11 @@ extension AppState {
         }
         // Its Pulse's feed read, or its Pulse chat known some other way.
         guard combinedDashboardPulse[dashboardID] != nil || !farPulseHomes(in: dashboardID).isEmpty else { return nil }
+        // A reply push's chat lands at the reply here too, though the open
+        // in place begins no attempt of its own (issue 4225).
+        let landing = Self.replyLandingIDs(for: target)
+        farNotificationReplyLandingIDs = landing
+        defer { if farNotificationReplyLandingIDs == landing { farNotificationReplyLandingIDs = [] } }
         let requested = target.sessionId
         let attempt = FarNotificationOpenAttempt()
         guard let session = Self.farNotificationChat(
