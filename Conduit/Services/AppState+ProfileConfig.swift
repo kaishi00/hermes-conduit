@@ -158,6 +158,7 @@ extension AppState {
             ReasoningDisplayMode.settingKey: .text(kept.reasoningMode.rawValue),
             "display.tool_progress": .text(kept.showToolProgress ? "all" : "off"),
             ToolCardsOpenMode.settingKey: .text(kept.toolCardsOpenMode.rawValue),
+            ThinkingOpenMode.configKey: .text(kept.openThinking.rawValue),
         ]
         if !kept.showReviews { values["display.memory_notifications"] = .text("off") }
         return values.filter { keys.contains($0.key) }
@@ -551,6 +552,7 @@ extension AppState {
             if key == ReasoningDisplayMode.settingKey, reasoning == nil { return false }
             let toolCardsOpen = key == ToolCardsOpenMode.settingKey ? value.textValue.flatMap(ToolCardsOpenMode.init(rawValue:)) : nil
             if key == ToolCardsOpenMode.settingKey, toolCardsOpen == nil { return false }
+            if key == ThinkingOpenMode.configKey, value.textValue.flatMap(ThinkingOpenMode.init(rawValue:)) == nil { return false }
             try await updateProfileConfig(profile: profile) { [weak self] config in
                 if let reasoning {
                     var display = config["display"] as? [String: Any] ?? [:]
@@ -586,6 +588,10 @@ extension AppState {
             if key == "display.tool_progress" {
                 // The kept choice follows the save, so the offline copy does too.
                 displayPreferences.showToolProgress = value.textValue != "off"
+            }
+            if key == ThinkingOpenMode.configKey {
+                // Thoughts in the chat on screen open or fold with it at once.
+                displayPreferences.openThinking = ThinkingOpenMode(configValue: value.textValue)
             }
             if key == "display.expand_tools", let expand = value.boolValue {
                 displayPreferences.expandToolsByDefault = expand

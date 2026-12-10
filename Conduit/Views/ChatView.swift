@@ -3882,13 +3882,16 @@ struct SettledThinkingCardContent: View, Equatable {
     /// Drawn inside a run's card: no card of its own, its time taken in
     /// place of the clock time.
     var grouped = false
+    /// Settings > Chat's Open thinking opens it until the reader picks
+    /// (ProfileDisplayPreferences.opensThought).
+    var opensByDefault = false
     @Environment(\.chatRowDisclosure) private var disclosure
     /// Nil until tapped here: a rebuilt row (the live card settling, a lazy
     /// row coming back) takes what the reader chose from `disclosure`.
     @State private var expanded: Bool?
 
     private var isExpanded: Bool {
-        expanded ?? disclosure?.isExpanded(message.id, default: false) ?? false
+        expanded ?? disclosure?.isExpanded(message.id, default: opensByDefault) ?? opensByDefault
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -3896,6 +3899,7 @@ struct SettledThinkingCardContent: View, Equatable {
             && lhs.sizeCategory == rhs.sizeCategory
             && lhs.chatTextSize == rhs.chatTextSize
             && lhs.grouped == rhs.grouped
+            && lhs.opensByDefault == rhs.opensByDefault
     }
 
     var body: some View {
@@ -3951,6 +3955,8 @@ struct ThinkingCard: View {
     var grouped = false
     /// Its run's Show thinking, with Settings > Chat's Thinking On request.
     var shownAnyway = false
+    /// Its turn is still going: Open thinking's While running opens it.
+    var live = false
     @Environment(\.chatRowState) private var rowState
     @Environment(\.chatRowActions) private var rowActions
     /// Acted on, not observed: what a row shows comes from `rowState`.
@@ -3964,7 +3970,8 @@ struct ThinkingCard: View {
                 message: message,
                 sizeCategory: sizeCategory,
                 chatTextSize: chatTextSize,
-                grouped: grouped
+                grouped: grouped,
+                opensByDefault: rowState.displayPreferences.opensThought(live: live)
             )
             .equatable()
         }
@@ -5871,7 +5878,8 @@ struct ChatLiveThinkingRow: View {
                     content: segment.content,
                     timestamp: segment.timestamp,
                     author: author
-                )
+                ),
+                live: true
             )
         }
     }

@@ -477,4 +477,52 @@ extension ChatTypographyTests {
         let round = try JSONDecoder().decode(ProfileDisplayPreferences.self, from: JSONEncoder().encode(ProfileDisplayPreferences(display: ["conduit_open_running_steps": false])))
         XCTAssertFalse(round.openRunningSteps)
     }
+
+    /// Open thinking (issue 4257): Conduit's own key, unset or unknown read
+    /// as When I open them; While running opens a thought while its turn
+    /// goes on, and a run with a thought Settings shows opens with it while
+    /// its tool cards keep Open tool cards.
+    func testOpenThinkingReadsItsKeyAndOpensThoughtsApartFromToolCards() throws {
+        XCTAssertEqual(ThinkingOpenMode.configKey, "display.conduit_open_thinking")
+        XCTAssertEqual(ProfileDisplayPreferences(display: [:]).openThinking, .never)
+        XCTAssertEqual(ProfileDisplayPreferences(display: ["conduit_open_thinking": "sometimes"]).openThinking, .never)
+        XCTAssertEqual(ProfileDisplayPreferences(display: ["conduit_open_thinking": " Running "]).openThinking, .running)
+
+        let never = ProfileDisplayPreferences(display: ["conduit_open_running_steps": false])
+        XCTAssertFalse(never.opensThought(live: true))
+        XCTAssertFalse(never.opensStepRun(live: true, showsThoughts: true))
+
+        let running = ProfileDisplayPreferences(display: ["conduit_open_running_steps": false, "conduit_open_thinking": "running"])
+        XCTAssertTrue(running.opensThought(live: true))
+        XCTAssertFalse(running.opensThought(live: false))
+        XCTAssertTrue(running.opensStepRun(live: true, showsThoughts: true), "the live run opens for its thought")
+        XCTAssertFalse(running.opensStepRun(live: true, showsThoughts: false), "a run of tool calls alone stays folded")
+        XCTAssertFalse(running.opensStepRun(live: false, showsThoughts: true))
+        XCTAssertFalse(running.expandToolsByDefault, "its tool cards stay folded")
+
+        let always = ProfileDisplayPreferences(display: ["conduit_open_thinking": "always"])
+        XCTAssertTrue(always.opensThought(live: false))
+        XCTAssertTrue(always.opensStepRun(live: false, showsThoughts: true))
+        XCTAssertFalse(always.opensStepRun(live: false, showsThoughts: false))
+
+        let round = try JSONDecoder().decode(ProfileDisplayPreferences.self, from: JSONEncoder().encode(running))
+        XCTAssertEqual(round.openThinking, .running)
+        let older = #"{"showReasoning":true,"thinkingOnRequest":true,"showToolProgress":true,"expandToolsByDefault":false,"showReviews":true,"openRunningSteps":true}"#
+        XCTAssertEqual(try JSONDecoder().decode(ProfileDisplayPreferences.self, from: Data(older.utf8)).openThinking, .never)
+    }
+
+    /// Unread, Open thinking shows the kept choice.
+    @MainActor
+    func testChatSettingsShowTheKeptOpenThinkingChoiceUnread() async throws {
+        let defaults = makeScratchDefaults("OpenThinkingKeptTests")
+        let kept = ProfileDisplayPreferences(openThinking: .always)
+        defaults.set(["unscoped.default": try JSONEncoder().encode(kept)], forKey: "profileDisplayPreferencesByDashboard")
+        let state = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults)
+        )
+        let settings = await state.loadProfileSettings(keys: [ThinkingOpenMode.configKey])
+        XCTAssertEqual(settings[ThinkingOpenMode.configKey], .text("always"))
+    }
 }
