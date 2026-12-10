@@ -20,6 +20,23 @@ final class QwenLiveSocket: GeminiLiveSocket {
     private let onTrace: (@MainActor (String) -> Void)?
     private var turnTrace = LiveTurnTrace()
 
+    /// How long a call may go without a reply or a settings update before
+    /// the adapter sends its settings again: DashScope ends a session after
+    /// 300 s of that (error `response_idle_timeout`, then close 1007), and
+    /// neither microphone audio nor silence counts (issue 4307). The
+    /// reporter measured a repeated `session.update` keeping one open; a
+    /// `response.create` would make the model speak.
+    static let keepaliveInterval: Duration = .seconds(120)
+    /// The session.update sent at setup, sent again to keep a quiet call open.
+    private var settings: [String: Any]?
+    private var setUp = false
+    private var userSpeaking = false
+    private var lastActivity = ContinuousClock.now
+    /// Keepalive session.updates whose `session.updated` hasn't come:
+    /// theirs isn't a new setup.
+    private var keepaliveAcks = 0
+    private var keepaliveTask: Task<Void, Never>?
+
     init(upstream: GeminiLiveSocket, voice: String = "Tina", onTrace: (@MainActor (String) -> Void)? = nil) {
         self.upstream = upstream
         self.voice = voice
@@ -52,7 +69,35 @@ final class QwenLiveSocket: GeminiLiveSocket {
         guard wantsResponse, !activeResponse, pendingTools.isEmpty else { return }
         wantsResponse = false
         activeResponse = true
+        lastActivity = .now
         try await emit(["type": "response.create"])
+    }
+
+    /// Sends the call's settings again when it has gone `keepaliveInterval`
+    /// without a reply or settings update, so Qwen doesn't end it as idle
+    /// (issue 4307): a quiet user, a muted microphone or a long Hermes job.
+    /// Never while a reply runs or the user is speaking. True when it sent
+    /// them; a failed send shows on the next receive, as any lost socket.
+    @discardableResult
+    func keepAliveIfQuiet(now: ContinuousClock.Instant = .now) async -> Bool {
+        guard let settings, setUp, !activeResponse, !userSpeaking,
+              now - lastActivity >= Self.keepaliveInterval else { return false }
+        lastActivity = now
+        keepaliveAcks += 1
+        onTrace?("Settings sent again to keep the quiet call open")
+        try? await emit(settings)
+        return true
+    }
+
+    private func startKeepalive() {
+        guard keepaliveTask == nil else { return }
+        keepaliveTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(10))
+                guard !Task.isCancelled, let self else { return }
+                await self.keepAliveIfQuiet()
+            }
+        }
     }
 
     func send(_ text: String) async throws {
@@ -61,7 +106,10 @@ final class QwenLiveSocket: GeminiLiveSocket {
             throw QwenLiveError.invalidFrame
         }
         if let setup = frame["setup"] as? [String: Any] {
-            try await emit(Self.sessionUpdate(setup: setup, voice: voice))
+            let update = Self.sessionUpdate(setup: setup, voice: voice)
+            settings = update
+            lastActivity = .now
+            try await emit(update)
         } else if let input = frame["realtimeInput"] as? [String: Any] {
             // The sessions send microphone audio through `sendAudio`; this
             // stays for a frame built whole.
@@ -202,11 +250,19 @@ final class QwenLiveSocket: GeminiLiveSocket {
             var mapped: [String: Any]?
             switch type {
             case "session.updated":
+                // A keepalive's answer: the session was set up already.
+                if keepaliveAcks > 0 {
+                    keepaliveAcks -= 1
+                    return nil
+                }
+                setUp = true
+                startKeepalive()
                 onTrace?("Turn detection: \(GrokLiveProtocol.turnDetectionSummary((event["session"] as? [String: Any])?["turn_detection"]))")
                 mapped = ["setupComplete": [:]]
             case "response.created":
                 onTrace?("Reply started")
                 activeResponse = true
+                lastActivity = .now
             case "response.audio.delta":
                 if let audio = event["delta"] as? String {
                     mapped = ["serverContent": ["modelTurn": ["parts": [["inlineData": [
@@ -224,9 +280,11 @@ final class QwenLiveSocket: GeminiLiveSocket {
             case "input_audio_buffer.speech_started":
                 if let onTrace { onTrace(turnTrace.speechStarted()) }
                 wantsResponse = false
+                userSpeaking = true
                 mapped = ["serverContent": ["interrupted": true]]
             case "input_audio_buffer.speech_stopped":
                 if let onTrace { onTrace(turnTrace.speechStopped()) }
+                userSpeaking = false
             case "response.output_item.added":
                 if let item = event["item"] as? [String: Any], item["type"] as? String == "function_call",
                    let id = item["call_id"] as? String, let name = item["name"] as? String {
@@ -244,6 +302,7 @@ final class QwenLiveSocket: GeminiLiveSocket {
                 }
             case "response.done":
                 activeResponse = false
+                lastActivity = .now
                 // Cancelled responses can end before a call's arguments
                 // arrive. No controller can answer an undelivered call.
                 pendingTools.formIntersection(deliveredTools)
@@ -253,7 +312,14 @@ final class QwenLiveSocket: GeminiLiveSocket {
                 }
                 mapped = ["serverContent": ["turnComplete": true]]
                 try await flushResponse()
-            case "error": throw QwenLiveError.providerFailure
+            case "error":
+                // A quiet session's end: the call reconnects on a new one
+                // instead of failing with a provider error (issue 4307).
+                if Self.isIdleTimeout(event) {
+                    onTrace?("Qwen ended the session after 300 s without activity")
+                    throw QwenLiveIdleClose()
+                }
+                throw QwenLiveError.providerFailure
             default: break
             }
             if let mapped { return try JSONSerialization.data(withJSONObject: mapped) }
@@ -261,7 +327,16 @@ final class QwenLiveSocket: GeminiLiveSocket {
         }
     }
 
-    func close() { upstream.close() }
+    /// Qwen's idle close, from its `error` event (issue 4307).
+    static func isIdleTimeout(_ event: [String: Any]) -> Bool {
+        (event["error"] as? [String: Any])?["code"] as? String == "response_idle_timeout"
+    }
+
+    func close() {
+        keepaliveTask?.cancel()
+        keepaliveTask = nil
+        upstream.close()
+    }
     func serverClose(within timeout: Duration) async -> GeminiLiveServerClose? {
         await upstream.serverClose(within: timeout)
     }
@@ -273,6 +348,12 @@ private enum QwenInbound<T: Sendable>: Sendable {
     case decoded(T)
     case event(Data)
 }
+
+/// Qwen ended a session that went 300 s without activity (issue 4307). Not
+/// a `QwenLiveError`: the session treats it as a dropped connection and
+/// reconnects on a fresh token, restoring the call's context, since a new
+/// session is what fixes it.
+struct QwenLiveIdleClose: Error {}
 
 enum QwenLiveError: LocalizedError {
     case invalidCredential, invalidFrame, providerFailure

@@ -30,9 +30,10 @@ struct GeminiLiveServerClose: Equatable {
     /// upgrade refused as bad, unauthorized, forbidden or not found. An
     /// exhausted quota is final too: every retry would only spend more of
     /// it. Going away, abnormal, internal-error, a bare rate limit (429)
-    /// and 5xx stay retryable.
+    /// and 5xx stay retryable, and so does Qwen's idle close.
     var isRefusal: Bool {
         if isQuotaExhausted { return true }
+        if isIdleTimeout { return false }
         if isHTTPStatus { return [400, 401, 403, 404].contains(code) }
         return [1003, 1007, 1008].contains(code) || (4000...4999).contains(code)
     }
@@ -45,6 +46,13 @@ struct GeminiLiveServerClose: Equatable {
         return text.contains("exceeded your current quota") || text.contains("resource exhausted")
             // gRPC's RESOURCE_EXHAUSTED text.
             || text.contains("resource has been exhausted")
+    }
+
+    /// Qwen's close of a session that went 300 s without activity (1007
+    /// with `response_idle_timeout`, issue 4307): a new session fixes it.
+    var isIdleTimeout: Bool {
+        let text = reason.lowercased()
+        return text.contains("response_idle_timeout") || text.contains("no response was generated")
     }
 
     /// Google no longer has the session a resumption handle named.
