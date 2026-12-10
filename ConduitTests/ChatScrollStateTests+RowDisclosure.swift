@@ -330,6 +330,51 @@ extension ChatScrollStateTests {
         XCTAssertNil(memory.recall(conversation("c1")), "the oldest unread one went")
     }
 
+    /// A saved copy picked in the saved list keeps its own picks apart from
+    /// the live chat's, each found again on the way back (issue 4290).
+    @MainActor
+    func testASavedCopysPicksStayApartFromTheLiveChatsAndComeBack() {
+        let memory = ChatRowDisclosureMemory()
+        var current = conversation("live")
+        var copy = false
+        let disclosure = ChatRowDisclosure(memory: memory)
+        disclosure.currentConversation = { current }
+        disclosure.showsSavedCopy = { copy }
+        disclosure.willToggleGroup("t1", to: true)
+
+        current = conversation("saved")
+        copy = true
+        XCTAssertFalse(disclosure.isGroupExpanded("t1", default: false), "the copy starts from its own")
+        disclosure.willToggleGroup("t2", to: true)
+
+        current = conversation("live")
+        copy = false
+        XCTAssertTrue(disclosure.isGroupExpanded("t1", default: false), "the live chat's pick is back")
+        XCTAssertFalse(disclosure.isGroupExpanded("t2", default: false))
+
+        current = conversation("saved")
+        copy = true
+        XCTAssertTrue(disclosure.isGroupExpanded("t2", default: false), "and the copy's")
+    }
+
+    /// A brand-new chat (no id yet) giving way to a saved copy is a switch:
+    /// its picks never land in the copy's entry (issue 4290).
+    @MainActor
+    func testAnUnnamedChatToASavedCopyIsASwitch() {
+        let memory = ChatRowDisclosureMemory()
+        var current = ChatScrollSessionIdentity(profile: "p", canonicalSessionID: nil, equivalentSessionIDs: [], isReconciling: false, settledRevision: 0)
+        var copy = false
+        let disclosure = ChatRowDisclosure(memory: memory)
+        disclosure.currentConversation = { current }
+        disclosure.showsSavedCopy = { copy }
+        disclosure.willToggleGroup("t1", to: true)
+
+        current = conversation("saved")
+        copy = true
+        XCTAssertFalse(disclosure.isGroupExpanded("t1", default: false))
+        XCTAssertNil(memory.recall(conversation("saved"))?.states["steps:t1"], "kept out of the copy's entry")
+    }
+
     /// A revealed run counts the steps Settings shows, or its thoughts when
     /// Settings shows none of them, never "0 steps".
     @MainActor
