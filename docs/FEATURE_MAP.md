@@ -8787,7 +8787,7 @@ docs/VOICE_SETTINGS.md "Record a voice message" (done)
 - A second tap after the message has gone finds the mic back at Record and starts a new recording.
 - The mic's hold and lock on a phone with the keyboard up (the keyboard going as the field gives way to the bar) is checked in code only (#4283).
 
-**Checked:** 2026-12-10, #4314 (a sent voice message goes to its own chat when another opens before it has gone, kept for it when it can't; desktop#1572 binds the desktop's send as Send is clicked); 2026-12-10, #4283 (issue 4082: hold, lock, Pause/Resume and Send move from the round button to the composer's mic, which holds the composer's layout under the finger; the UI test drives `composer.voiceMessage`; the bar, the recorder and the send are unchanged; Desktop has no hold, not needed); 2026-12-04, #3878 (#3857's reviews: the recorder's own stops keep to their take, a microphone lost while paused is tested, no buzz on a repeat Send; the desktop has no pause, not needed); 2026-12-03, #3857, carrying #3843 by richardkyeung (new entry, issue 3512; tried on an iPhone with its real microphone).
+**Checked:** 2026-12-10, #4316 (#4314's reviews: its audio goes up only while its runtime id is still its chat's; the composer's note says it may have gone only once its send started, else that it wasn't sent or why; a queued send to a chat back on screen mid-reply is tested); 2026-12-10, #4314 (a sent voice message goes to its own chat when another opens before it has gone, kept for it when it can't; desktop#1572 binds the desktop's send as Send is clicked); 2026-12-10, #4283 (issue 4082: hold, lock, Pause/Resume and Send move from the round button to the composer's mic, which holds the composer's layout under the finger; the UI test drives `composer.voiceMessage`; the bar, the recorder and the send are unchanged; Desktop has no hold, not needed); 2026-12-04, #3878 (#3857's reviews: the recorder's own stops keep to their take, a microphone lost while paused is tested, no buzz on a repeat Send; the desktop has no pause, not needed); 2026-12-03, #3857, carrying #3843 by richardkyeung (new entry, issue 3512; tried on an iPhone with its real microphone).
 
 ## Send while dictating
 
@@ -8923,7 +8923,7 @@ voice message" (done)
 - A message whose words were still on their way when Conduit stopped comes back with the words so far (none for a Hermes engine that hadn't answered), sent as a partial transcript that points at the audio; it isn't transcribed again.
 - Not yet checked on a device: locking right after Send over mobile data, and a message coming back after Conduit was closed from the app switcher.
 
-**Checked:** 2026-12-10, #4314 (a sent message that can't reach its chat after another opens is kept for it; one on its way isn't offered again); 2026-12-10, #4288 (added, issue 4223).
+**Checked:** 2026-12-10, #4316 (a restored message's note fits a relaunch and a send that failed while Conduit ran: "may already be in the chat: Conduit couldn't confirm it went" or "wasn't sent"); 2026-12-10, #4314 (a sent message that can't reach its chat after another opens is kept for it; one on its way isn't offered again); 2026-12-10, #4288 (added, issue 4223).
 
 ## Chats top bar and search
 
