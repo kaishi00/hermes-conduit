@@ -115,6 +115,7 @@ final class SecurityBoundaryTests: XCTestCase {
             "http://[2606:4700::1111]",
             "http://[fec0::1]",                     // past fe80::/10
             "http://[fb00::1]",                     // just below fc00::/7
+            "http://[fc::1]",                       // 00fc::, not fc00::/7
             "http://[ff02::1]",                     // multicast
             "http://[::]",
             "http://[::ffff:8.8.8.8]",              // IPv4-mapped public
