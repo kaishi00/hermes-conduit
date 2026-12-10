@@ -150,7 +150,8 @@ struct KanbanTaskDetailView: View {
 
     /// What a blocked task waits on: the worker's question, a task created
     /// Blocked, or a block with no reason. Nil for a dependency block, which
-    /// gets no callout (Dependencies shows what it waits for).
+    /// otherwise gets no callout (Dependencies shows what it waits for); when
+    /// every blocker has finished, the callout shows for the nil wait alone.
     private var blockedWait: KanbanBlockedQuestion.Wait? {
         guard isBlocked, let detail else { return nil }
         return KanbanBlockedQuestion.wait(in: detail)
