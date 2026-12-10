@@ -206,19 +206,24 @@ extension AppState {
             keepVoiceMessageForItsChat(recording, kept: kept, recorder: recorder)
             return false
         }
-        let onScreen = durableComposerDraftKeyOnScreen
-        guard let target, let kept, let client,
-              kept.dashboard == onScreen.dashboard, profilesMatch(kept.profile, activeProfile),
-              durableComposerSessionID(for: target) == kept.sessionID else {
-            return notSent()
+        guard let target, let kept, let client else { return notSent() }
+        // The server, profile and connection it was recorded on, still: a
+        // switch while its audio went up would send it from another. And
+        // its runtime id still its chat's: a read-back may hand that id to
+        // another chat meanwhile, and its audio and words would land there.
+        func stillWhereItWasRecorded() -> Bool {
+            self.client === client && durableComposerDraftKeyOnScreen.dashboard == kept.dashboard
+                && profilesMatch(kept.profile, activeProfile)
+                && durableComposerSessionID(for: target) == kept.sessionID
         }
+        guard stillWhereItWasRecorded() else { return notSent() }
         if attachment == nil, case .staged(let copy) = await Self.stageVoiceMessage(recording, limitMegabytes: limitMegabytes) {
             attachment = copy
         }
-        guard let file = attachment else { return notSent() }
+        guard let file = attachment, stillWhereItWasRecorded() else { return notSent() }
         let fileReferences: [String]
         do {
-            fileReferences = try await stageAttachments([file], client: client, sessionId: target) { true }.fileReferences
+            fileReferences = try await stageAttachments([file], client: client, sessionId: target, isCurrent: stillWhereItWasRecorded).fileReferences
         } catch {
             lifecycleLog.notice("voice message for a left chat: attachment failed \(String(describing: type(of: error)), privacy: .public)")
             return notSent()
@@ -231,16 +236,6 @@ extension AppState {
             ),
             fileReferences: fileReferences
         )
-        // The server, profile and connection it was recorded on, still: a
-        // switch while its audio went up would send it from another. And
-        // its runtime id still its chat's: a read-back may hand that id to
-        // another chat meanwhile, and it would land there.
-        func stillWhereItWasRecorded() -> Bool {
-            self.client === client && durableComposerDraftKeyOnScreen.dashboard == kept.dashboard
-                && profilesMatch(kept.profile, activeProfile)
-                && durableComposerSessionID(for: target) == kept.sessionID
-        }
-        guard stillWhereItWasRecorded() else { return notSent() }
         let reportedOn = activeDashboardID
         await reportTurnSurface(messageTurnSurface(spoken: false), runtimeSessionID: target, text: prompt)?.value
         guard stillWhereItWasRecorded() else {
