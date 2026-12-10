@@ -980,6 +980,16 @@ extension BotModeTests {
         let snapshot = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
         XCTAssertEqual(snapshot.backgroundCount, 3)
         XCTAssertEqual(snapshot.items.map(\.processCount), [1, 0, 0, 2])
+        // A Bot Chat's own process with no workstream still shows the strip, which opens the panel.
+        var alone = workResponse()
+        alone["counts"] = ["working": 0, "needs_you": 0, "ready": 0, "waiting": 0, "background": 1]
+        alone["work"] = [[String: Any]]()
+        alone["resolved_count"] = 0
+        let processesAlone = try XCTUnwrap(BotWorkSnapshot(response: alone, profile: "furina"))
+        XCTAssertTrue(processesAlone.items.isEmpty)
+        XCTAssertNotNil(processesAlone.stripText)
+        alone["counts"] = ["working": 0, "needs_you": 0, "ready": 0, "waiting": 0, "background": 0]
+        XCTAssertNil(try XCTUnwrap(BotWorkSnapshot(response: alone, profile: "furina")).stripText)
     }
 
     func testAQuestionWithChoicesIsAnsweredWithOneAndSaysWhatTheBotGoesAheadWith() throws {

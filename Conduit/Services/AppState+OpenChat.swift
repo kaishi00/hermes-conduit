@@ -1110,6 +1110,8 @@ extension AppState {
             widgetLaunchCoordinator.supersede()
             noteActiveChatSeen()
             clearChatOpenFailure()
+            // A tapped reply push still lands at its reply (issue 4225).
+            if opensAtPushedReply(sessionId, row: nil) { chatReplyStartLandingRequest &+= 1 }
             return Task { true }
         }
         cancelExplicitSessionOpen()
