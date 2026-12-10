@@ -6415,7 +6415,7 @@ and CarPlay (not needed: no composer)
 - A composer that stays expanded keeps the round call button beside it, as the
   resting bar does, rather than sliding it aside while typing; the controls
   row then leaves out its own voice button (the waveform), and keeps its one
-  mic (#4283). With an empty draft its Send shows dimmed, not the lock a
+  mic, but while dictation's Stop holds Send's slot or a tapped voice message has the composer (#4283). With an empty draft its Send shows dimmed, not the lock a
   composer that can't send (reconnecting, an offline copy, a chat still being made) shows (2026-10-29, #1512).
 - Only use opens and closes the composer with its animation; the layout
   rule changing (a chat's first measured width, a window resized) switches
@@ -8730,7 +8730,7 @@ docs/VOICE_SETTINGS.md "Record a voice message" (done)
 - A second Send tap while the message is on its way does nothing, and doesn't buzz.
 
 **Open gaps**
-- Tried on one iPhone with its real microphone (an ad-hoc build of this branch): it works. Haptics weren't checked on their own, and an iPad or Mac wasn't tried on hardware.
+- The round button's hold and lock were tried on one iPhone with its real microphone (an ad-hoc build of #3857): it works. The composer's mic carrying them since #4283 hasn't been tried on a device yet. Haptics weren't checked on their own, and an iPad or Mac wasn't tried on hardware.
 - A second tap after the message has gone finds the mic back at Record and starts a new recording.
 - The mic's hold and lock on a phone with the keyboard up (the keyboard going as the field gives way to the bar) is checked in code only (#4283).
 

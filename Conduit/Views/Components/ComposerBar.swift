@@ -906,7 +906,7 @@ struct ComposerBar: View {
             // it, so a long draft wraps across the full width (#335).
             // Resting (V2), attach and the mic sit beside the field and the
             // row waits.
-            let restingHasTrailingControl = rests && (showsMic || (looksStopOnly && !showsVoiceMessage))
+            let restingHasTrailingControl = rests && (showsMic || (looksStopOnly && (!showsVoiceMessage || micHoldsVoiceMessage)))
             HStack(spacing: Self.restingRowSpacing) {
                 if rests && !showsVoiceMessage {
                     // Capped as in the controls row: at accessibility
@@ -938,7 +938,9 @@ struct ComposerBar: View {
                 }
                 // Its look held through a short resync (`lookAction`);
                 // its tap acts on the live action only.
-                if rests && looksStopOnly && !showsVoiceMessage {
+                // Kept beside a recording held on the mic, so the mic stays
+                // under the finger.
+                if rests && looksStopOnly && (!showsVoiceMessage || micHoldsVoiceMessage) {
                     // Without the mic beside it, its 6 pt hit padding
                     // ends at the field's edge, so a tap in the field
                     // never stops the turn (#2657); beside the mic, the
@@ -2726,7 +2728,12 @@ struct ComposerBar: View {
                 recorder: voiceMessages,
                 canRecord: canDictateFromComposer,
                 looksAvailable: dictateLooksAvailable,
-                start: { await appState.startVoiceMessage() },
+                sessionID: updates.inputs.activeSessionId,
+                start: { session in
+                    guard session == appState.activeSessionId else { return false }
+                    await appState.startVoiceMessage()
+                    return true
+                },
                 sendWhenStopped: { take in _ = await appState.sendVoiceMessageWhenStopped(take: take) },
                 pressChanged: voiceMessagePressChanged
             )

@@ -21,8 +21,11 @@ struct ComposerVoiceMessageButton: View {
     let canRecord: Bool
     /// Looks ready through a short resync, as the dictate button does.
     let looksAvailable: Bool
-    /// Starts a recording for the chat on screen.
-    let start: () async -> Void
+    /// The chat on screen when this was drawn.
+    let sessionID: String?
+    /// Starts a recording for the chat on screen, if it is still the chat
+    /// named (the one the press began in); false when it isn't.
+    let start: (String?) async -> Bool
     /// Stops this take and sends it once.
     let sendWhenStopped: (UInt64) async -> Void
     /// A press began (true) or ended (false), so the composer holds its
@@ -143,7 +146,8 @@ struct ComposerVoiceMessageButton: View {
             return
         }
         Haptics.medium()
-        Task { await start() }
+        let session = sessionID
+        Task { _ = await start(session) }
     }
 
     /// Measured on the screen, not on the button: the composer can move
@@ -155,6 +159,9 @@ struct ComposerVoiceMessageButton: View {
                 guard canAct else { return }
                 if pressBegan == nil {
                     let began = Date()
+                    // A chat opened during the delay never gets this
+                    // press's recording.
+                    let session = sessionID
                     pressBegan = began
                     releaseCancels = false
                     pressChanged(true)
@@ -165,7 +172,7 @@ struct ComposerVoiceMessageButton: View {
                         Haptics.medium()
                         holdStarted = true
                         recorder.isHeld = true
-                        await start()
+                        if !(await start(session)) { recorder.isHeld = false }
                     }
                 }
                 guard recorder.isHeld else { return }

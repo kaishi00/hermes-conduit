@@ -235,7 +235,7 @@ extension AppState {
         ))
         catalog.append(choiceDescriptor(
             key: "voice.chat_button", section: "Conversation", title: "Chat voice button",
-            description: "What the mic in a chat's message box does on this profile, with the keyboard up or down. app: follow the app-wide choice in Settings > Appearance. dictation: type what the user says into the message. voice_message: record an audio message (sent with its transcript). A live call is always its own button at the bottom right.",
+            description: "What the mic in a chat's message box does on this profile, with the keyboard up or down. app: follow the app-wide choice in Settings > Appearance. dictation: type what the user says into the message. voice_message: record an audio message (sent with its transcript). A chat beside the one on screen (the beside pane, a chat window) always dictates. A live call is always its own button: at the bottom right on an iPhone or iPad, in the chat's top bar on a Mac.",
             tier: .small, displayTitle: { AppLocalization.string("Chat voice button") },
             choices: [(value: "app", title: "App setting")]
                 + ChatVoiceButtonAction.offered.map { (value: $0.rawValue, title: $0.title) },
