@@ -1131,9 +1131,11 @@ struct ChatStepLookingBack: View {
 }
 
 /// Show thinking in a run's menu and its reply's ⋯ while Settings > Chat's
-/// Thinking is On request: that run's thoughts, open, for as long as the
-/// chat is on screen (Hide thinking puts the run back as it was). Nothing
-/// is saved and nothing is asked of Hermes: the rows are already loaded.
+/// Thinking is On request: that run's thoughts, open, kept with the
+/// conversation's other picks while Conduit runs (ChatRowDisclosure), so
+/// going back to the list and opening the chat again keeps them; Hide
+/// thinking puts the run back as it was. Nothing is saved to disk and
+/// nothing is asked of Hermes: the rows are already loaded.
 struct ChatThinkingReveal {
     let shown: Bool
     let toggle: () -> Void
