@@ -541,7 +541,7 @@ final class VoiceMessageRecorder: ObservableObject {
         // ran: the note fits both.
         errorMessage = kept.sendStarted
             ? AppLocalization.string("This voice message may already be in the chat: Conduit couldn't confirm it went. Check before you send it again.", table: .voice)
-            : AppLocalization.string("This voice message wasn't sent. It's ready to send.", table: .voice)
+            : AppLocalization.string("This voice message wasn't sent.", table: .voice)
         return true
     }
 

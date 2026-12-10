@@ -200,9 +200,12 @@ extension AppState {
         let kept = recorder.keptFor
         guard let recording = recorder.handOff() else { return false }
         var attachment = staged
+        // Set as its prompt goes: it may have landed even if the kept copy
+        // couldn't be marked.
+        var promptTried = false
         func notSent(_ reason: String? = nil) -> Bool {
             if let copy = attachment.flatMap({ URL(string: $0.uri) }) { try? FileManager.default.removeItem(at: copy) }
-            keepVoiceMessageForItsChat(recording, kept: kept, recorder: recorder, reason: reason)
+            keepVoiceMessageForItsChat(recording, kept: kept, recorder: recorder, reason: reason, mayHaveGone: promptTried)
             return false
         }
         guard let target, let kept, let client else { return notSent() }
@@ -256,6 +259,7 @@ extension AppState {
         // From here it may reach its chat even when the send reports a
         // failure, so a kept copy says it may already be there.
         recorder.noteSendStarted(of: recording)
+        promptTried = true
         do {
             if queued, let sendQueuedPrompt = chatResumeLifecycleOperations.sendQueuedPrompt {
                 _ = try await sendQueuedPrompt(client, target, prompt)
@@ -281,26 +285,30 @@ extension AppState {
         _ recording: VoiceMessageRecorder.Recording,
         kept: ComposerDraftKey?,
         recorder: VoiceMessageRecorder,
-        reason: String? = nil
+        reason: String? = nil,
+        mayHaveGone: Bool = false
     ) {
         recorder.endHandOff(recording, sent: false)
         // Said only when it is kept: its description written.
         guard kept != nil, let keptCopy = recorder.keptMessageStore.message(for: recording.url) else { return }
+        // It may have landed once a send of it started, this one or an
+        // earlier one (a send whose answer was lost): that warning wins over
+        // a reason this attempt stopped for.
+        let uncertain = mayHaveGone || keptCopy.sendStarted
         // Its chat may be the one on screen again by now, where it comes
         // back with its own note; otherwise the composer's error line says
-        // why it didn't go (`reason`), or where it waits, even while another
-        // recording runs: that it may have landed only once its send had
-        // started (a send whose answer was lost).
+        // why it didn't go, or where it waits, even while another
+        // recording runs.
         restoreKeptVoiceMessage(recorder: recorder)
         if recorder.recording?.url != recording.url {
-            errorMessage = reason ?? (keptCopy.sendStarted
+            errorMessage = uncertain
                 ? AppLocalization.string(
                     "Conduit couldn't confirm your voice message went. It's waiting in the chat you recorded it in.", table: .voice
                 )
-                : AppLocalization.string(
+                : reason ?? AppLocalization.string(
                     "Your voice message wasn't sent. It's waiting in the chat you recorded it in.", table: .voice
-                ))
-        } else if let reason {
+                )
+        } else if let reason, !uncertain {
             recorder.errorMessage = reason
         }
     }
