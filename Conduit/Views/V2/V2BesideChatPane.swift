@@ -403,7 +403,7 @@ private struct V2BesideChatRows: View {
                 }
                 if let thinking = chat.liveThinkingRow {
                     // Only while its turn streams reasoning: Open thinking's While running opens it.
-                    ThinkingCard(message: thinking, live: true)
+                    ThinkingCard(message: thinking, live: true, streaming: true)
                 }
                 if !state.streamingBuffer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     StreamingBubble(text: state.streamingBuffer, active: isRunning)

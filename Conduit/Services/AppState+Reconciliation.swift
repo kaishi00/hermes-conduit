@@ -1264,6 +1264,35 @@ extension AppState {
         return true
     }
 
+    /// The socket went with a request still out: the request's answer is
+    /// lost, not refused. A frame whose write failed is answered with the
+    /// socket's own error (a URL or POSIX one) before the read loop reports
+    /// the close, so those count too; a refusal, a timeout or a cancel don't.
+    nonisolated static func connectionDropped(_ error: Error) -> Bool {
+        if let hermes = error as? HermesError {
+            switch hermes {
+            case .connectionClosed, .notConnected: return true
+            default: return false
+            }
+        }
+        if error is RpcError || error is CancellationError { return false }
+        if let url = error as? URLError { return url.code != .cancelled }
+        let domain = (error as NSError).domain
+        return domain == NSPOSIXErrorDomain || domain == NSURLErrorDomain
+    }
+
+    /// The client of the reconnect that replaces `old`, once it's
+    /// connected, or nil when none is within `limit`.
+    func waitForReconnectedClient(replacing old: HermesClient, limit: Duration = .seconds(20)) async -> HermesClient? {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: limit)
+        while clock.now < deadline, !Task.isCancelled {
+            if let current = client, current !== old, isConnected, !isConnecting { return current }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return nil
+    }
+
     func beginReconciliation() -> UUID {
         let token = UUID()
         let bufferedEvents = reconciliation?.bufferedEvents ?? []
@@ -2876,13 +2905,18 @@ extension AppState {
         requiredViewportTransitionGeneration: UInt64? = nil,
         cwd: String? = nil,
         widgetLease: WidgetLaunchLease? = nil,
-        listsBeforeHermes: Bool = false
+        listsBeforeHermes: Bool = false,
+        survivesReconnect: Bool = false
     ) async -> String? {
         guard automaticChatResumeWorkIsCurrent(
             automaticWorkToken,
             syncOperationID: automaticSyncOperationID
         ), chatViewportTransitionIsCurrent(requiredViewportTransitionGeneration),
               widgetLease?.isCurrent != false else { return nil }
+        // A New Chat whose connection drops before Hermes answers goes again
+        // on the next one (`survivesReconnect`), which takes over from here.
+        var client = client
+        var token = token
         do {
             let created: (sessionId: String, storedSessionId: String?, profile: String?)
             if let widgetSessionCreatorOverride {
@@ -2893,7 +2927,30 @@ extension AppState {
                 // No model: a new chat runs on the profile's default model,
                 // not on whatever the chat open before it was switched to
                 // (#916). The model picker switches this chat afterwards.
-                created = try await client.createSession(cwd: cwd)
+                // Its own id, so sent again it is still this one chat.
+                let requestID = survivesReconnect ? UUID().uuidString.lowercased() : nil
+                // The chat on screen as New Chat started, by durable id (the
+                // read-back may bind it a new runtime id): a chat opened
+                // while the create was out is the user going elsewhere.
+                let leftSessionID = activeSessionId.map(durableComposerSessionID)
+                do {
+                    created = try await client.createSession(cwd: cwd, requestID: requestID)
+                } catch let dropped where survivesReconnect && Self.connectionDropped(dropped) {
+                    // The socket dropped with the create out (a host restart,
+                    // issue 4264): the reconnect reads the chat still open
+                    // back meanwhile. Once it's in, the same create goes again,
+                    // unless the user went somewhere else in the meantime, and
+                    // the new chat opens as if nothing happened.
+                    guard let next = await waitForReconnectedClient(replacing: client),
+                          activeSessionId.map(durableComposerSessionID) == leftSessionID,
+                          newSessionCreationsInFlight == 1,
+                          profile == activeProfile, widgetLease?.isCurrent != false else { throw dropped }
+                    noteConnectionStep("New chat sent again after the reconnect")
+                    client = next
+                    token = beginReconciliation()
+                    turnState = .synchronizing
+                    created = try await next.createSession(cwd: cwd, requestID: requestID)
+                }
             }
             guard automaticChatResumeWorkIsCurrent(
                     automaticWorkToken,

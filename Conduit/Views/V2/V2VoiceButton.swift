@@ -181,7 +181,10 @@ struct V2VoiceButtonInputs: Equatable {
         let voiceInUse = appState.isVoiceInUse
         let composerIsEnabled = appState.composerIsEnabled
         let composerEnabledOnceSynced = composerIsEnabled || appState.composerWaitsForResync
-        composerTakesVoice = composerIsEnabled && !voiceInUse
+        // A dictation or a voice message starts while the chat is read back
+        // (issue 4224): the words wait in the draft, the message until the
+        // chat is ready (`sendRecordedVoiceMessage`).
+        composerTakesVoice = composerEnabledOnceSynced && !voiceInUse
         composerTakesVoiceOnceSynced = composerEnabledOnceSynced && !voiceInUse
         unavailableReason = appState.phoneVoiceUnavailableReason
         // A live mode is off while Conduit reconnects, which a resync the
