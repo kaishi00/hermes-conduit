@@ -2061,10 +2061,6 @@ final class AppState: ObservableObject {
         get { shownChat.composerFocusRequest }
         set { shownChat.composerFocusRequest = newValue }
     }
-    var composerDictationRequest: ComposerDictationRequest? {
-        get { shownChat.composerDictationRequest }
-        set { shownChat.composerDictationRequest = newValue }
-    }
     @Published var roomDropRequest: AttachmentDropRequest?
     /// Words added to a room's kept draft from outside its composer (a
     /// dictation Retry). The open room's composer adds them to its field.

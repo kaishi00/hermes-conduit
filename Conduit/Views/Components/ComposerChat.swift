@@ -97,8 +97,6 @@ protocol ComposerChat: AnyObject, Sendable {
     func consumeComposerDropRequest(_ id: UUID) -> Bool
     var composerFocusRequest: ComposerFocusRequest? { get }
     func consumeComposerFocusRequest(_ id: UUID)
-    var composerDictationRequest: ComposerDictationRequest? { get }
-    func consumeComposerDictationRequest(_ id: UUID)
     var composerRestoreRequests: [ComposerRestoreRequest] { get }
     func consumeComposerRestoreRequest(_ id: UUID)
     var predictiveComposerRequest: PredictiveComposerRequest? { get }

@@ -664,9 +664,6 @@ struct ComposerBar: View {
         .onChange(of: updates.inputs.focusRequest) { _, request in
             applyFocusRequest(request)
         }
-        .onChange(of: updates.inputs.dictationRequest) { _, request in
-            applyDictationRequest(request)
-        }
         .onChange(of: updates.inputs.activeSessionId) { _, sessionID in
             // Another chat: a voice message for the last one is dropped.
             // Only the on-screen composer records, so only it lets go.
@@ -2683,32 +2680,6 @@ struct ComposerBar: View {
         // the same update, unfocuses the field.
         Task { @MainActor in
             isFocused = true
-        }
-    }
-
-    /// The chat's big button asked to dictate: start, as the mic does.
-    private func applyDictationRequest(_ request: ComposerDictationRequest?) {
-        guard let request else { return }
-        chat.consumeComposerDictationRequest(request.id)
-        // Left for another chat before it applied: dropped.
-        guard request.sessionID == chat.activeSessionId else { return }
-        // Already dictating: the button's second tap does what the Stop in
-        // Send's place does, a settle included (#1309).
-        if dictationHoldsSendSlot {
-            dictation.tapSlot()
-            return
-        }
-        switch ComposerDictation.tap(
-            isCapturing: dictation.isCapturing,
-            isStarting: dictation.isStarting,
-            canDictate: canDictateFromComposer,
-            isTranscribing: dictation.isTranscribing
-        ) {
-        case .start: beginDictation()
-        // Already dictating: the button's second tap stops it.
-        case .stop: dictation.stop()
-        case .cancelStart: dictation.cancel()
-        case .nothing: break
         }
     }
 

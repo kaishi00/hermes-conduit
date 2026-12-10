@@ -92,22 +92,3 @@ enum ChatVoiceButtonAction: String, CaseIterable, Equatable {
         liveCallInHeader(onMac: onMac)
     }
 }
-
-/// A request for the open chat's composer to start dictating.
-struct ComposerDictationRequest: Equatable {
-    let id = UUID()
-    let sessionID: String?
-}
-
-extension AppState {
-    func requestComposerDictation() {
-        composerDictationRequest = ComposerDictationRequest(sessionID: activeSessionId)
-    }
-
-    /// The composer took the request: it started, or it belongs to another
-    /// chat and dropped it.
-    func consumeComposerDictationRequest(_ id: UUID) {
-        guard composerDictationRequest?.id == id else { return }
-        composerDictationRequest = nil
-    }
-}
