@@ -42,11 +42,15 @@ final class StreamEventParserTests: XCTestCase {
         XCTAssertNil(plain.key)
         XCTAssertNil(parse(#"{"type":"notification.show","payload":{"text":"  "}}"#))
 
-        guard case .noticeClear(let clearedSession, let key) = parse(#"{"type":"notification.clear","session_id":"s1","payload":{"key":"agent_build.slow"}}"#) else {
+        guard case .noticeClear(let clearedSession, let key, let everyChat) = parse(#"{"type":"notification.clear","session_id":"s1","payload":{"key":"agent_build.slow"}}"#) else {
             return XCTFail("expected a clear")
         }
         XCTAssertEqual(clearedSession, "s1")
         XCTAssertEqual(key, "agent_build.slow")
+        XCTAssertFalse(everyChat)
+        guard case .noticeClear(_, _, true) = parse(#"{"type":"notification.clear","payload":{"key":"credits.depleted","scope":"account"}}"#) else {
+            return XCTFail("an account's recovery clears every chat's")
+        }
         XCTAssertNil(parse(#"{"type":"notification.clear","payload":{}}"#))
     }
 

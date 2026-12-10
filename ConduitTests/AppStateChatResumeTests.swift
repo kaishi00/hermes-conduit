@@ -1225,7 +1225,7 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(HermesNotice.level(displayKind: appState.messages.last?.displayKind), .warn)
 
         // A clear takes it away, for good.
-        appState.handleStreamEvent(.noticeClear(sessionId: "chat-a", key: "credits.usage"))
+        appState.handleStreamEvent(.noticeClear(sessionId: "chat-a", key: "credits.usage", everyChat: false))
         XCTAssertEqual(appState.messages.map(\.content), ["Hi"])
         appState.messages = []
         XCTAssertTrue(appState.applyChatResume(SessionResumeResult(
@@ -1233,6 +1233,13 @@ final class AppStateChatResumeTests: XCTestCase {
             messages: [earlier],
             snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
         )))
+        XCTAssertEqual(appState.messages.map(\.content), ["Hi"])
+
+        // An account's recovery clears its notice from every chat, not only the one on screen.
+        appState.handleStreamEvent(.notice(sessionId: "chat-a", notice: HermesNotice(
+            key: "credits.depleted", id: nil, text: "✕ Credit access paused", level: .error, detail: nil)))
+        XCTAssertEqual(appState.messages.count, 2)
+        appState.handleStreamEvent(.noticeClear(sessionId: "", key: "credits.depleted", everyChat: true))
         XCTAssertEqual(appState.messages.map(\.content), ["Hi"])
     }
 

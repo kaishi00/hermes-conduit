@@ -48,8 +48,16 @@ extension AppState {
 
     /// `notification.clear`: the notice under `key` is over (the agent
     /// started, credit access came back), so its row goes, from the chat on
-    /// screen and from the chat it named.
-    func clearHermesNotice(key: String, sessionId: String) {
+    /// screen and from the chat it named, or from every chat once the
+    /// account recovered.
+    func clearHermesNotice(key: String, sessionId: String, everyChat: Bool = false) {
+        if everyChat {
+            let suffix = "-\(key)"
+            let ids = Set(messages.lazy.map(\.id).filter { $0.hasPrefix("slash-notice-") && $0.hasSuffix(suffix) })
+                .union(localNoteIDs(where: { $0.hasPrefix("slash-notice-") && $0.hasSuffix(suffix) }))
+            for id in ids { removeLocalNote(id: id) }
+            return
+        }
         var chats: Set<String> = []
         if let active = activeSessionId, !active.isEmpty, sessionId.isEmpty || eventBelongsToActiveSession(sessionId) {
             chats.insert(reviewRecordSessionID(eventSessionId: active))

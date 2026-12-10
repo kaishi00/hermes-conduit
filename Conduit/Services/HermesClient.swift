@@ -497,8 +497,9 @@ enum StreamEvent {
     case sessionControl(sessionId: String, snapshot: SessionControlSnapshot)
     /// `notification.show`: a notice Hermes shows in the chat (issue 4222).
     case notice(sessionId: String, notice: HermesNotice)
-    /// `notification.clear`: the notice under `key` is over.
-    case noticeClear(sessionId: String, key: String)
+    /// `notification.clear`: the notice under `key` is over, in every chat
+    /// when Hermes says the account recovered (`scope: account`).
+    case noticeClear(sessionId: String, key: String, everyChat: Bool)
     case unparsed(payload: [String: Any])
 }
 

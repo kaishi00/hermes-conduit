@@ -66,8 +66,8 @@ extension AppState {
         case .notice(let sessionId, let notice):
             applyHermesNotice(notice, sessionId: sessionId)
             return
-        case .noticeClear(let sessionId, let key):
-            clearHermesNotice(key: key, sessionId: sessionId)
+        case .noticeClear(let sessionId, let key, let everyChat):
+            clearHermesNotice(key: key, sessionId: sessionId, everyChat: everyChat)
             return
         default:
             break
@@ -379,7 +379,7 @@ extension AppState {
                 .delegateAgent(let sessionId, _), .statusUpdate(let sessionId, _, _),
                 .sideAgentComplete(let sessionId, _, _, _, _),
                 .sessionControl(let sessionId, _),
-                .notice(let sessionId, _), .noticeClear(let sessionId, _):
+                .notice(let sessionId, _), .noticeClear(let sessionId, _, _):
             // `.sessionTitle` and `.statusUpdate` never reach
             // bufferIfReconciling (handleStreamEvent returns early for them).
             return sessionId

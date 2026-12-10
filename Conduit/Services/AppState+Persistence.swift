@@ -661,6 +661,11 @@ extension AppState {
         return kept
     }
 
+    /// The saved notes' ids that `matches` takes.
+    func localNoteIDs(where matches: (String) -> Bool) -> [String] {
+        cachedLocalNotes().map(\.id).filter(matches)
+    }
+
     private func cachedLocalNotes() -> [LocalChatNoteRecord] {
         guard let data = defaults.data(forKey: localChatNoteCacheKey) else { return [] }
         return (try? JSONDecoder().decode([LocalChatNoteRecord].self, from: data)) ?? []

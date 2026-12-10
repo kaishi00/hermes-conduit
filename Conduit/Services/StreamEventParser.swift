@@ -256,7 +256,7 @@ enum StreamEventParser {
         case "notification.clear":
             let key = payload?["key"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             guard !key.isEmpty else { return nil }
-            return .noticeClear(sessionId: sessionId, key: key)
+            return .noticeClear(sessionId: sessionId, key: key, everyChat: payload?["scope"]?.stringValue == "account")
 
         case "cwd.update", "workspace.update":
             let cwd = payload?["cwd"]?.stringValue ?? ""
