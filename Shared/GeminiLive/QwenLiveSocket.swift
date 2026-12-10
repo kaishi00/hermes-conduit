@@ -31,16 +31,21 @@ final class QwenLiveSocket: GeminiLiveSocket {
     private var settings: [String: Any]?
     private var setUp = false
     private var userSpeaking = false
-    private var lastActivity = ContinuousClock.now
+    /// The clock the keepalive reads: injectable for tests.
+    private let now: @MainActor () -> ContinuousClock.Instant
+    private var lastActivity: ContinuousClock.Instant
     /// Keepalive session.updates whose `session.updated` hasn't come:
     /// theirs isn't a new setup.
     private var keepaliveAcks = 0
     private var keepaliveTask: Task<Void, Never>?
 
-    init(upstream: GeminiLiveSocket, voice: String = "Tina", onTrace: (@MainActor (String) -> Void)? = nil) {
+    init(upstream: GeminiLiveSocket, voice: String = "Tina", onTrace: (@MainActor (String) -> Void)? = nil,
+         now: @escaping @MainActor () -> ContinuousClock.Instant = { .now }) {
         self.upstream = upstream
         self.voice = voice
         self.onTrace = onTrace
+        self.now = now
+        lastActivity = now()
     }
 
     static func request(token: GeminiLiveToken) throws -> URLRequest {
@@ -69,7 +74,7 @@ final class QwenLiveSocket: GeminiLiveSocket {
         guard wantsResponse, !activeResponse, pendingTools.isEmpty else { return }
         wantsResponse = false
         activeResponse = true
-        lastActivity = .now
+        lastActivity = now()
         try await emit(["type": "response.create"])
     }
 
@@ -79,10 +84,11 @@ final class QwenLiveSocket: GeminiLiveSocket {
     /// Never while a reply runs or the user is speaking. True when it sent
     /// them; a failed send shows on the next receive, as any lost socket.
     @discardableResult
-    func keepAliveIfQuiet(now: ContinuousClock.Instant = .now) async -> Bool {
+    func keepAliveIfQuiet() async -> Bool {
+        let instant = now()
         guard let settings, setUp, !activeResponse, !userSpeaking,
-              now - lastActivity >= Self.keepaliveInterval else { return false }
-        lastActivity = now
+              instant - lastActivity >= Self.keepaliveInterval else { return false }
+        lastActivity = instant
         keepaliveAcks += 1
         onTrace?("Settings sent again to keep the quiet call open")
         try? await emit(settings)
@@ -108,7 +114,7 @@ final class QwenLiveSocket: GeminiLiveSocket {
         if let setup = frame["setup"] as? [String: Any] {
             let update = Self.sessionUpdate(setup: setup, voice: voice)
             settings = update
-            lastActivity = .now
+            lastActivity = now()
             try await emit(update)
         } else if let input = frame["realtimeInput"] as? [String: Any] {
             // The sessions send microphone audio through `sendAudio`; this
@@ -262,7 +268,7 @@ final class QwenLiveSocket: GeminiLiveSocket {
             case "response.created":
                 onTrace?("Reply started")
                 activeResponse = true
-                lastActivity = .now
+                lastActivity = now()
             case "response.audio.delta":
                 if let audio = event["delta"] as? String {
                     mapped = ["serverContent": ["modelTurn": ["parts": [["inlineData": [
@@ -302,7 +308,7 @@ final class QwenLiveSocket: GeminiLiveSocket {
                 }
             case "response.done":
                 activeResponse = false
-                lastActivity = .now
+                lastActivity = now()
                 // Cancelled responses can end before a call's arguments
                 // arrive. No controller can answer an undelivered call.
                 pendingTools.formIntersection(deliveredTools)

@@ -390,48 +390,63 @@ extension HermesVoiceGatewayTimeoutTests {
     @MainActor
     func testQwenSendsItsSettingsAgainAfterTwoQuietMinutes() async throws {
         let fake = QwenTestSocket()
-        let socket = QwenLiveSocket(upstream: fake)
+        let start = ContinuousClock.now
+        var clock = start
+        let socket = QwenLiveSocket(upstream: fake, now: { clock })
         defer { socket.close() }
+        func at(_ seconds: Int) { clock = start + .seconds(seconds) }
         try await socket.send(GeminiLiveProtocol.encode(GeminiLiveProtocol.setupMessage(
             systemInstruction: "Be brief.", functions: [], resumptionHandle: nil)))
-        let start = ContinuousClock.now
-        let beforeSetup = await socket.keepAliveIfQuiet(now: start + .seconds(600))
+        at(600)
+        let beforeSetup = await socket.keepAliveIfQuiet()
         XCTAssertFalse(beforeSetup, "nothing to keep alive before Qwen set the session up")
+        at(0)
         fake.frames = [["type": "session.updated"]]
         let setupFrame = GeminiLiveProtocol.decode(try await socket.receive())
         XCTAssertEqual(setupFrame, [.setupComplete])
 
-        let early = await socket.keepAliveIfQuiet(now: start + .seconds(60))
+        at(119)
+        let early = await socket.keepAliveIfQuiet()
         XCTAssertFalse(early)
-        let quiet = await socket.keepAliveIfQuiet(now: start + .seconds(120))
+        at(120)
+        let quiet = await socket.keepAliveIfQuiet()
         XCTAssertTrue(quiet)
         XCTAssertEqual(fake.sent.count, 2)
         XCTAssertEqual(fake.sent[1]["type"] as? String, "session.update")
         XCTAssertEqual((fake.sent[1]["session"] as? [String: Any])?["instructions"] as? String,
                        (fake.sent[0]["session"] as? [String: Any])?["instructions"] as? String)
 
-        // Its answer isn't a new setup.
+        // Its answer isn't a new setup, and the next waits another 120 s.
         fake.frames = [["type": "session.updated"], ["type": "response.audio_transcript.delta", "delta": "Hi"]]
         let afterAck = GeminiLiveProtocol.decode(try await socket.receive())
         XCTAssertEqual(afterAck, [.outputTranscription("Hi")])
-        let soon = await socket.keepAliveIfQuiet(now: start + .seconds(200))
+        at(239)
+        let soon = await socket.keepAliveIfQuiet()
         XCTAssertFalse(soon)
 
         // Not while the user speaks.
+        at(400)
         fake.frames = [["type": "input_audio_buffer.speech_started"]]
         _ = try await socket.receive()
-        let speaking = await socket.keepAliveIfQuiet(now: start + .seconds(400))
+        let speaking = await socket.keepAliveIfQuiet()
         XCTAssertFalse(speaking)
+
+        // Nor while a reply runs; a reply's start and end count as activity.
+        at(410)
         fake.frames = [["type": "input_audio_buffer.speech_stopped"], ["type": "response.created"],
                        ["type": "response.audio_transcript.delta", "delta": "Sure"]]
         _ = try await socket.receive()
-        // Nor while a reply runs; its end counts as activity.
-        let replying = await socket.keepAliveIfQuiet(now: start + .seconds(1_000))
+        at(1_000)
+        let replying = await socket.keepAliveIfQuiet()
         XCTAssertFalse(replying)
         fake.frames = [["type": "response.done"]]
         let replyEnd = GeminiLiveProtocol.decode(try await socket.receive())
         XCTAssertEqual(replyEnd, [.turnComplete])
-        let afterReply = await socket.keepAliveIfQuiet(now: start + .seconds(1_000))
+        at(1_119)
+        let justAfterReply = await socket.keepAliveIfQuiet()
+        XCTAssertFalse(justAfterReply, "the reply's end counts as activity")
+        at(1_120)
+        let afterReply = await socket.keepAliveIfQuiet()
         XCTAssertTrue(afterReply)
         XCTAssertEqual(fake.sent.filter { $0["type"] as? String == "session.update" }.count, 3)
     }
