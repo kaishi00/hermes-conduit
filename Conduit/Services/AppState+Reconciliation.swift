@@ -1265,12 +1265,20 @@ extension AppState {
     }
 
     /// The socket went with a request still out: the request's answer is
-    /// lost, not refused.
+    /// lost, not refused. A frame whose write failed is answered with the
+    /// socket's own error (a URL or POSIX one) before the read loop reports
+    /// the close, so those count too; a refusal, a timeout or a cancel don't.
     nonisolated static func connectionDropped(_ error: Error) -> Bool {
-        switch error as? HermesError {
-        case .connectionClosed?, .notConnected?: return true
-        default: return false
+        if let hermes = error as? HermesError {
+            switch hermes {
+            case .connectionClosed, .notConnected: return true
+            default: return false
+            }
         }
+        if error is RpcError || error is CancellationError { return false }
+        if let url = error as? URLError { return url.code != .cancelled }
+        let domain = (error as NSError).domain
+        return domain == NSPOSIXErrorDomain || domain == NSURLErrorDomain
     }
 
     /// The client of the reconnect that replaces `old`, once it's

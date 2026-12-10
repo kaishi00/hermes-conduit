@@ -3354,27 +3354,6 @@ final class HermesClient: ObservableObject {
         return moved.isEmpty ? cwd : moved
     }
 
-    /// Is this socket still alive? Asked when Conduit comes back to the
-    /// foreground with a socket iOS may have killed while it slept (#417).
-    ///
-    /// `gateway.ping` is the heartbeat Hermes answers on the socket's read
-    /// loop itself, ahead of the requests waiting their turn (upstream
-    /// `tui_gateway/ws.py`). Hermes runs a socket's other requests one at a
-    /// time, so the old `ping` waited behind a slow one (`approval.pending`
-    /// for a whole agent build after a restart, issue 4263), timed out, and
-    /// a working socket was closed. It measures the socket, never how long
-    /// a request takes, so it gets a shorter budget than the `session.list`
-    /// it replaced: the 5 s Hermes Desktop gives the same probe. Unscoped,
-    /// because it takes no arguments at all.
-    ///
-    /// Any answer travelled over this socket, so it proves the socket alive
-    /// exactly as a pong would: a gateway that predates `gateway.ping`
-    /// answering "method not found", or any other refusal.
-    ///
-    /// While a request's frame is still being written (a picture going up),
-    /// the ping would wait behind it past its budget and drop a working
-    /// socket: that request's own budget answers for the socket instead
-    /// (#1265).
     /// How long the gateway has sent nothing on this socket.
     var quietInterval: TimeInterval { Date().timeIntervalSince(lastInboundAt) }
 
@@ -3404,6 +3383,27 @@ final class HermesClient: ObservableObject {
         }
     }
 
+    /// Is this socket still alive? Asked when Conduit comes back to the
+    /// foreground with a socket iOS may have killed while it slept (#417).
+    ///
+    /// `gateway.ping` is the heartbeat Hermes answers on the socket's read
+    /// loop itself, ahead of the requests waiting their turn (upstream
+    /// `tui_gateway/ws.py`). Hermes runs a socket's other requests one at a
+    /// time, so the old `ping` waited behind a slow one (`approval.pending`
+    /// for a whole agent build after a restart, issue 4263), timed out, and
+    /// a working socket was closed. It measures the socket, never how long
+    /// a request takes, so it gets a shorter budget than the `session.list`
+    /// it replaced: the 5 s Hermes Desktop gives the same probe. Unscoped,
+    /// because it takes no arguments at all.
+    ///
+    /// Any answer travelled over this socket, so it proves the socket alive
+    /// exactly as a pong would: a gateway that predates `gateway.ping`
+    /// answering "method not found", or any other refusal.
+    ///
+    /// While a request's frame is still being written (a picture going up),
+    /// the ping would wait behind it past its budget and drop a working
+    /// socket: that request's own budget answers for the socket instead
+    /// (#1265).
     func healthCheck() async throws {
         guard requestsBeingWritten.isEmpty else {
             logger.notice("Connection check skipped: a large frame is still being written")
