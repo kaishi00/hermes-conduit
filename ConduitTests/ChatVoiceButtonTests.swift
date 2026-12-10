@@ -418,11 +418,10 @@ extension ComposerFullEditorTests {
         XCTAssertFalse(ComposerBar.showsEmptyDraftSend(action: .unavailable, voiceButtonBeside: true, composerIsEnabled: false))
         XCTAssertFalse(ComposerBar.showsEmptyDraftSend(action: .unavailable, voiceButtonBeside: false, composerIsEnabled: true))
         XCTAssertFalse(ComposerBar.showsEmptyDraftSend(action: .send, voiceButtonBeside: true, composerIsEnabled: true))
-        // The row's mic gives way to a big button that dictates.
-        XCTAssertFalse(ComposerBar.controlsRowShowsDictate(holdsSendSlot: false, voiceButtonBeside: true, showsRestingDictateButton: false))
-        XCTAssertTrue(ComposerBar.controlsRowShowsDictate(holdsSendSlot: false, voiceButtonBeside: true, showsRestingDictateButton: true))
-        XCTAssertTrue(ComposerBar.controlsRowShowsDictate(holdsSendSlot: false, voiceButtonBeside: false, showsRestingDictateButton: false))
-        XCTAssertFalse(ComposerBar.controlsRowShowsDictate(holdsSendSlot: true, voiceButtonBeside: false, showsRestingDictateButton: true))
+        // The row keeps its one mic beside the round call button (issue
+        // 4082), and gives it up only to dictation's Stop.
+        XCTAssertTrue(ComposerBar.showsMic(holdsSendSlot: false, showsVoiceMessage: false, micHoldsVoiceMessage: false))
+        XCTAssertFalse(ComposerBar.showsMic(holdsSendSlot: true, showsVoiceMessage: false, micHoldsVoiceMessage: false))
     }
 
     func testProfileVoicePreferencesKeepTheChatVoiceButton() throws {
