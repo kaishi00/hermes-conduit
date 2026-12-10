@@ -13748,6 +13748,55 @@ Hermes)
 
 **Checked:** 2026-12-02, #3727 (the demo's desktop paths checked, now that desktop#1049 is on main).
 
+## Conduit Studio
+
+Conduit Studio is where the person directs a video that agents make in
+code (a React, HTML or canvas scene in a folder of theirs). The Stage plays
+the scene live; the Cut is the whole film, rendered by Studio from each
+saved version; Your changes gathers decisions made anywhere in the
+production and sends them to an agent as one set; the shelf holds the
+assets agents publish. Stage 1 is the desktop app with agents that speak
+MCP.
+
+**Siblings:** the desktop's Studio window and its rail button (Studio
+section) · agents joining over MCP: Claude Code (told of changes at once
+through its inbox) and any MCP client (told on its next turn) · text that
+describes it: the tools' descriptions, the brief `studio_join` returns and
+the scene kit `studio_kit` writes (`desktop/src/main/studio/server.ts`,
+`desktop/src/main/studio/production.ts`, `desktop/src/main/studio/kit.ts`),
+the desktop README's Conduit Studio section · gaps: Hermes bots (stage 2,
+plugin `studio_*` tools), footage productions (stage 3), Codex and the
+compact panel beside a chat (stage 4) · not needed: the phone app, the
+Watch and CarPlay (Studio is a desktop window for now)
+
+**Desktop app:** has it: it is a desktop feature (desktop#1579).
+
+**Code**
+- A production: `desktop/src/main/studio/production.ts` (scene versions, render queue, Working and Approved Cut, passes, changes and batches, notes, pins, shelf, agents; all kept in the production folder's `.conduit-studio`), shared types in `desktop/src/shared/studio.ts`
+- Renders and the Cut: `desktop/src/main/studio/render.ts` (an offscreen window per render), `desktop/src/main/studio/media.ts` (FFmpeg: frame-exact assembly, frames, music peaks)
+- Agents: `desktop/src/main/studio/server.ts` (the MCP tools and the window's files, on 127.0.0.1 behind a key), `desktop/resources/studio-mcp.js` (the stdio bridge an MCP client starts with Conduit's own executable), `desktop/src/main/studio/reach.ts` (whether a poke reaches a Claude Code session)
+- The window: `desktop/src/main/studio/index.ts` (registry, IPC, FFmpeg discovery), `desktop/src/preload/studio.ts`, `desktop/src/renderer/src/studio/Studio.tsx`, `desktop/src/renderer/src/studio/Stage.tsx`, `desktop/src/renderer/src/studio/Cut.tsx`, `desktop/src/renderer/src/studio/Side.tsx`
+- Tests: `desktop/test/studioServer.test.ts`, `desktop/test/studioMedia.test.ts`
+
+**Rulings**
+- A creative production experience, not an editor: the timeline, tracks, waveforms and source ranges are there to understand and communicate decisions; a drag or a selection composes an instruction for the agent and never edits the film itself. Test for any addition: does it help the person make or communicate a creative decision, or only perform technical labor (Eric, 2026-12-10).
+- Changes gather across the production (Stage frames and regions, Cut ranges, the music, shelf assets) and go together in one agent turn, each carrying its context (scene version, frames, object or region, track); Send now still sends one at once. Three kinds: a change, Keep (pinned; agents never undo it) and Just looking (parked, never sent) (Eric, 2026-12-10).
+- Preview may differ from export in size and quality, never in editorial timing: cuts and crossfades land on the frames the plan names (Eric, 2026-12-10).
+- Three Cuts: the Working Cut (newest previewable version of each scene, approved or not, marked when it lags the Stage), the Approved Cut and saved passes; holding a frame or comparing never follows live updates (Eric, 2026-12-10).
+- A newer shelf version never replaces one the person approved (Eric, 2026-12-09).
+- Outside agents go through adapters that check what the agent can do, fall back to queued notes when a poke can't reach it, deliver each batch once and show whether it is reachable (Eric, 2026-12-10).
+- The production lives in the person's own folder on their own computer; no cloud service (Eric, 2026-12-09).
+- Studio's words that clash with other features take an `@@studio` context in the strings (Cut, Stage, Change), so their translations stay apart from the Edit menu's Cut and git's Stage.
+
+**Open gaps**
+- Hermes bots can't join yet (stage 2: plugin tools relayed by the desktop, a production started from a Bot Chat).
+- Footage productions (sources, used and unused ranges, transcripts) are stage 3; stage 1 renders code scenes only.
+- Codex, the compact panel beside a chat and the Board are stage 4.
+- Renders need FFmpeg installed; Studio says so and names the command, but doesn't install it.
+- A Claude Desktop chat (not Claude Code) hears changes only on its next turn.
+
+**Checked:** 2026-12-10, #4326 (new entry with desktop#1579).
+
 ## Feature map rules
 
 How a change brings its connected features along, and how this map stays
