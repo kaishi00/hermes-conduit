@@ -1258,16 +1258,6 @@ enum BotWorkLinks {
         return before > 0 && after < ns.length && ns.character(at: before - 1) == 0x28 && ns.character(at: after) == 0x29
     }
 
-    /// The reply's text without those links (and Desktop's references to
-    /// them), or with the link's ref as its words where a sentence reads
-    /// through it ("I sent the fix to W53.", desktop issue 1519), and the links in order
-    /// (each workstream once); nil when it has none. A link quoted in code
-    /// stays there as written, a reply showing the link's format included
-    /// (Eric 2026-11-20, matching the desktop).
-    /// `kept` gives the link a kept ref's words open: the chat its card
-    /// opens (ChatView mends it with `target` and, in another dashboard's
-    /// chat, names that dashboard), so the words and the card always agree;
-    /// nil keeps the link as written.
     /// Where a tap on a link among `split`'s words goes. `drawn` maps each
     /// link as the row drew it (with `kept`, as the bot's work list was then)
     /// to its written link, which is mended again with `kept` as the list is
@@ -1283,6 +1273,16 @@ enum BotWorkLinks {
         Dictionary(links.map { (keptLink($0), $0) }, uniquingKeysWith: { first, _ in first })
     }
 
+    /// The reply's text without those links (and Desktop's references to
+    /// them), or with the link's ref as its words where a sentence reads
+    /// through it ("I sent the fix to W53.", desktop issue 1519), and the links in order
+    /// (each workstream once); nil when it has none. A link quoted in code
+    /// stays there as written, a reply showing the link's format included
+    /// (Eric 2026-11-20, matching the desktop).
+    /// `kept` gives the link a kept ref's words open: the chat its card
+    /// opens (ChatView mends it with `target` and, in another dashboard's
+    /// chat, names that dashboard), so the words and the card always agree;
+    /// nil keeps the link as written.
     static func split(_ original: String, kept keptLink: ((Link) -> URL)? = nil) -> (text: String, links: [Link])? {
         guard original.contains("conduit://session/") else { return nil }
         var text = original

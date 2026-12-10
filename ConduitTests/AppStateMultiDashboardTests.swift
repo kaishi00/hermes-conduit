@@ -4427,6 +4427,10 @@ extension AppStateMultiDashboardTests {
         try await held.answer()
         let saved = await save.value
         XCTAssertFalse(saved, "The dashboard it was made on is gone")
+        let write = try XCTUnwrap(held.requests(method: "PUT").last)
+        XCTAssertEqual(write.path, "/api/dashboard/plugin-providers")
+        let body = try XCTUnwrap(write.body.flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] })
+        XCTAssertEqual(body["memory_provider"] as? String, "mem0")
         XCTAssertNil(appState.keptProfileSettings(keys: ["memory.provider"])?["memory.provider"],
                      "The dashboard switched to keeps nothing of it")
         await appState.switchDashboard(to: mac)
