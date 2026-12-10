@@ -225,7 +225,7 @@ private struct LiveVoiceBarRow: View {
                             .lineLimit(1)
                         if usesV2, let startedAt, !isFailed {
                             // The state and how long the call has run.
-                            TimelineView(.animation(minimumInterval: 1)) { context in
+                            TimelineView(ConduitTickSchedule(interval: 1)) { context in
                                 Text(verbatim: "\(status) · \(V2CallHeaderTitle.clock(max(0, context.date.timeIntervalSince(startedAt))))")
                                     .scaledFont(.caption.monospacedDigit())
                                     .foregroundStyle(.secondary)

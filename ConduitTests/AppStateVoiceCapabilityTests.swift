@@ -12,6 +12,7 @@ import Combine
 import XCTest
 @testable import Conduit
 import Metal
+import SwiftUI
 
 @MainActor
 final class AppStateVoiceCapabilityTests: XCTestCase {
@@ -574,6 +575,23 @@ final class AppStateVoiceCapabilityTests: XCTestCase {
                 thermalState: thermalState
             ))
         }
+    }
+
+    /// The backdrop's drift ticks on a timer at its own rate: an
+    /// `.animation` timeline drew on every display refresh (the battery
+    /// report of 2026-12-10). Paused, or in the always-on display's low
+    /// frequency mode, it gives only the start and never ticks again.
+    func testTickScheduleTicksAtItsIntervalAndNotWhilePaused() {
+        let start = Date(timeIntervalSinceReferenceDate: 1_000)
+        let running = ConduitTickSchedule(interval: 0.1)
+        let ticks = Array(running.entries(from: start, mode: .normal).prefix(4))
+        XCTAssertEqual(ticks.count, 4)
+        for (index, tick) in ticks.enumerated() {
+            XCTAssertEqual(tick.timeIntervalSince(start), Double(index) * 0.1, accuracy: 0.000_1)
+        }
+        XCTAssertEqual(Array(ConduitTickSchedule(interval: 0.1, paused: true).entries(from: start, mode: .normal)), [start])
+        XCTAssertEqual(Array(running.entries(from: start, mode: .lowFrequency).prefix(4)), [start])
+        XCTAssertEqual(Array(ConduitTickSchedule(interval: 0).entries(from: start, mode: .normal).prefix(4)), [start])
     }
 
     func testMovingBackgroundStartsOffOnlyOnAMac() {
