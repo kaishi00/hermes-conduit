@@ -115,8 +115,7 @@ extension AppState {
             }
             let kept = recorder.keptFor
             if let handedOff = recorder.handOff() {
-                keepVoiceMessageForItsChat(handedOff, kept: kept, recorder: recorder)
-                if recorder.recording?.url != handedOff.url { errorMessage = reason }
+                keepVoiceMessageForItsChat(handedOff, kept: kept, recorder: recorder, reason: reason)
             }
             return false
         }
@@ -201,24 +200,39 @@ extension AppState {
         let kept = recorder.keptFor
         guard let recording = recorder.handOff() else { return false }
         var attachment = staged
-        func notSent() -> Bool {
+        // Set as its prompt goes: it may have landed even if the kept copy
+        // couldn't be marked.
+        var promptTried = false
+        func notSent(_ reason: String? = nil) -> Bool {
             if let copy = attachment.flatMap({ URL(string: $0.uri) }) { try? FileManager.default.removeItem(at: copy) }
-            keepVoiceMessageForItsChat(recording, kept: kept, recorder: recorder)
+            keepVoiceMessageForItsChat(recording, kept: kept, recorder: recorder, reason: reason, mayHaveGone: promptTried)
             return false
         }
-        let onScreen = durableComposerDraftKeyOnScreen
-        guard let target, let kept, let client,
-              kept.dashboard == onScreen.dashboard, profilesMatch(kept.profile, activeProfile),
-              durableComposerSessionID(for: target) == kept.sessionID else {
-            return notSent()
+        guard let target, let kept, let client else { return notSent() }
+        // The server, profile and connection it was recorded on, still: a
+        // switch while its audio went up would send it from another. And
+        // its runtime id still its chat's: a read-back may hand that id to
+        // another chat meanwhile, and its audio and words would land there.
+        func stillWhereItWasRecorded() -> Bool {
+            self.client === client && durableComposerDraftKeyOnScreen.dashboard == kept.dashboard
+                && profilesMatch(kept.profile, activeProfile)
+                && durableComposerSessionID(for: target) == kept.sessionID
         }
-        if attachment == nil, case .staged(let copy) = await Self.stageVoiceMessage(recording, limitMegabytes: limitMegabytes) {
-            attachment = copy
+        guard stillWhereItWasRecorded() else { return notSent() }
+        if attachment == nil {
+            switch await Self.stageVoiceMessage(recording, limitMegabytes: limitMegabytes) {
+            case .staged(let copy):
+                attachment = copy
+            case .tooLarge:
+                return notSent(AttachmentSizeLimit.voiceTooLargeMessage(megabytes: limitMegabytes))
+            case .failed:
+                return notSent(AppLocalization.string("Couldn't prepare the voice message.", table: .voice))
+            }
         }
-        guard let file = attachment else { return notSent() }
+        guard let file = attachment, stillWhereItWasRecorded() else { return notSent() }
         let fileReferences: [String]
         do {
-            fileReferences = try await stageAttachments([file], client: client, sessionId: target) { true }.fileReferences
+            fileReferences = try await stageAttachments([file], client: client, sessionId: target, isCurrent: stillWhereItWasRecorded).fileReferences
         } catch {
             lifecycleLog.notice("voice message for a left chat: attachment failed \(String(describing: type(of: error)), privacy: .public)")
             return notSent()
@@ -231,16 +245,6 @@ extension AppState {
             ),
             fileReferences: fileReferences
         )
-        // The server, profile and connection it was recorded on, still: a
-        // switch while its audio went up would send it from another. And
-        // its runtime id still its chat's: a read-back may hand that id to
-        // another chat meanwhile, and it would land there.
-        func stillWhereItWasRecorded() -> Bool {
-            self.client === client && durableComposerDraftKeyOnScreen.dashboard == kept.dashboard
-                && profilesMatch(kept.profile, activeProfile)
-                && durableComposerSessionID(for: target) == kept.sessionID
-        }
-        guard stillWhereItWasRecorded() else { return notSent() }
         let reportedOn = activeDashboardID
         await reportTurnSurface(messageTurnSurface(spoken: false), runtimeSessionID: target, text: prompt)?.value
         guard stillWhereItWasRecorded() else {
@@ -255,6 +259,7 @@ extension AppState {
         // From here it may reach its chat even when the send reports a
         // failure, so a kept copy says it may already be there.
         recorder.noteSendStarted(of: recording)
+        promptTried = true
         do {
             if queued, let sendQueuedPrompt = chatResumeLifecycleOperations.sendQueuedPrompt {
                 _ = try await sendQueuedPrompt(client, target, prompt)
@@ -279,20 +284,36 @@ extension AppState {
     private func keepVoiceMessageForItsChat(
         _ recording: VoiceMessageRecorder.Recording,
         kept: ComposerDraftKey?,
-        recorder: VoiceMessageRecorder
+        recorder: VoiceMessageRecorder,
+        reason: String? = nil,
+        mayHaveGone: Bool = false
     ) {
         recorder.endHandOff(recording, sent: false)
-        // Said only when it is kept: its description written.
-        guard kept != nil, recorder.keptMessageStore.message(for: recording.url) != nil else { return }
+        // Said only when it is kept: its description written. Not kept, a
+        // reason it stopped for still shows, without saying where it waits.
+        guard kept != nil, let keptCopy = recorder.keptMessageStore.message(for: recording.url) else {
+            if let reason { errorMessage = reason }
+            return
+        }
+        // It may have landed once a send of it started, this one or an
+        // earlier one (a send whose answer was lost): that warning wins over
+        // a reason this attempt stopped for.
+        let uncertain = mayHaveGone || keptCopy.sendStarted
         // Its chat may be the one on screen again by now, where it comes
         // back with its own note; otherwise the composer's error line says
-        // where it waits, even while another recording runs. It may have
-        // landed (a send whose answer was lost), so it says so.
+        // why it didn't go, or where it waits, even while another
+        // recording runs.
         restoreKeptVoiceMessage(recorder: recorder)
         if recorder.recording?.url != recording.url {
-            errorMessage = AppLocalization.string(
-                "Conduit couldn't confirm your voice message went. It's waiting in the chat you recorded it in.", table: .voice
-            )
+            errorMessage = uncertain
+                ? AppLocalization.string(
+                    "Conduit couldn't confirm your voice message went. It's waiting in the chat you recorded it in.", table: .voice
+                )
+                : reason ?? AppLocalization.string(
+                    "Your voice message wasn't sent. It's waiting in the chat you recorded it in.", table: .voice
+                )
+        } else if let reason, !uncertain {
+            recorder.errorMessage = reason
         }
     }
 

@@ -280,6 +280,90 @@ final class VoiceMessageLockTests: XCTestCase {
         XCTAssertTrue(rig.store.messages().isEmpty)
     }
 
+    func testASentMessageForAChatBackOnScreenMidReplyWaitsItsTurnThere() async throws {
+        let rig = Rig()
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        await harness.appState.startVoiceMessage(recorder: rig.recorder)
+        rig.recorder.isHeld = true
+        rig.recorder.lock()
+        rig.feed(seconds: 1)
+        let take = rig.recorder.take
+
+        let gate = Gate()
+        harness.transport.uploadGate = gate
+        harness.appState.activeSessionId = "chat-b"
+        let send = Task { await harness.appState.sendVoiceMessageWhenStopped(take: take, recorder: rig.recorder) }
+        try await waitUntil { harness.transport.uploads == ["chat-a"] }
+        // Back in chat A while its audio goes up, its reply running.
+        harness.appState.activeSessionId = "chat-a"
+        harness.appState.turnState = .running
+        gate.open()
+        let sent = await send.value
+
+        XCTAssertTrue(sent)
+        XCTAssertEqual(harness.transport.queuedPrompts, ["chat-a"], "queued behind the reply on screen, never steering it")
+    }
+
+    func testASentMessageWhoseIdCameToNameAnotherChatIsKeptNotSent() async throws {
+        let rig = Rig()
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        await harness.appState.startVoiceMessage(recorder: rig.recorder)
+        rig.recorder.isHeld = true
+        rig.recorder.lock()
+        rig.feed(seconds: 1)
+        let take = rig.recorder.take
+
+        let gate = Gate()
+        harness.transport.uploadGate = gate
+        harness.appState.activeSessionId = "chat-b"
+        let send = Task { await harness.appState.sendVoiceMessageWhenStopped(take: take, recorder: rig.recorder) }
+        try await waitUntil { harness.transport.uploads == ["chat-a"] }
+        // A read-back hands chat A's runtime id to another chat meanwhile.
+        harness.appState.sessions = [
+            SessionSummary(
+                id: "chat-c", storedSessionId: nil, alternateIds: ["chat-a"], title: "chat-c", model: "Hermes",
+                updatedLabel: "now", profile: "default", source: .chat, isActive: false, isArchived: false, lineageRootId: nil
+            )
+        ] + harness.appState.sessions.filter { $0.id != "chat-a" }
+        gate.open()
+        let sent = await send.value
+
+        XCTAssertFalse(sent)
+        XCTAssertTrue(harness.transport.prompts.isEmpty, "nothing goes to the chat that now has the id")
+        let kept = try XCTUnwrap(rig.store.messages().first, "kept for its own chat")
+        XCTAssertEqual(kept.sessionID, "chat-a")
+        XCTAssertFalse(kept.sendStarted, "stopped before its send started")
+        rig.store.remove(audioAt: rig.store.audioURL(kept.fileName))
+    }
+
+    func testASentMessageWhoseAudioCouldNotGoUpSaysItWasNotSent() async throws {
+        let rig = Rig()
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        await harness.appState.startVoiceMessage(recorder: rig.recorder)
+        rig.recorder.isHeld = true
+        rig.recorder.lock()
+        rig.feed(seconds: 1)
+        let take = rig.recorder.take
+
+        harness.transport.refusesUploads = true
+        harness.appState.activeSessionId = "chat-b"
+        let sent = await harness.appState.sendVoiceMessageWhenStopped(take: take, recorder: rig.recorder)
+
+        XCTAssertFalse(sent)
+        XCTAssertTrue(harness.transport.prompts.isEmpty)
+        XCTAssertEqual(
+            harness.appState.errorMessage,
+            AppLocalization.string("Your voice message wasn't sent. It's waiting in the chat you recorded it in.", table: .voice),
+            "nothing went, so it doesn't say it may be there"
+        )
+        let kept = try XCTUnwrap(rig.store.messages().first, "kept for its chat")
+        XCTAssertFalse(kept.sendStarted)
+        rig.store.remove(audioAt: rig.store.audioURL(kept.fileName))
+    }
+
     func testASentMessageThatCouldNotReachItsChatWaitsThereForTheNextSend() async throws {
         let rig = Rig()
         let harness = makeHarness()
@@ -297,7 +381,11 @@ final class VoiceMessageLockTests: XCTestCase {
         XCTAssertFalse(sent)
         XCTAssertTrue(harness.transport.prompts.isEmpty, "nothing went anywhere")
         XCTAssertEqual(rig.recorder.phase, .idle, "chat B's composer isn't given chat A's message")
-        XCTAssertNotNil(harness.appState.errorMessage, "the composer says where it waits")
+        XCTAssertEqual(
+            harness.appState.errorMessage,
+            AppLocalization.string("Conduit couldn't confirm your voice message went. It's waiting in the chat you recorded it in.", table: .voice),
+            "its send had started, so it may be there"
+        )
         let kept = try XCTUnwrap(rig.store.messages().first, "kept for its chat")
         XCTAssertEqual(kept.sessionID, "chat-a")
         XCTAssertTrue(kept.sendStarted, "its send was handed over, so it may be there")
@@ -611,7 +699,9 @@ final class VoiceMessageLockTests: XCTestCase {
             return .accepted
         }
         operations.uploadAttachment = { _, sessionID, _ in
+            if transport.refusesUploads { throw URLError(.networkConnectionLost) }
             transport.uploads.append(sessionID)
+            await transport.uploadGate?.wait()
             return "@file:/test/voice.m4a"
         }
         let appState = AppState(
@@ -672,6 +762,10 @@ private final class TestTransport {
     var queuedPrompts: [String] = []
     /// Hermes refuses every prompt, as a dropped connection would.
     var refusesPrompts = false
+    /// Every upload fails, before any prompt goes.
+    var refusesUploads = false
+    /// Holds each upload, once it is asked for, until it opens.
+    var uploadGate: Gate?
 }
 
 private final class TestClock: @unchecked Sendable {
