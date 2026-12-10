@@ -784,21 +784,33 @@ final class ComposerDraftStoreTests: XCTestCase {
         let folder = AttachmentStaging.directory
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let held = folder.appendingPathComponent("\(UUID().uuidString)-held.png")
+        let roomHeld = folder.appendingPathComponent("\(UUID().uuidString)-room.png")
         let loose = folder.appendingPathComponent("\(UUID().uuidString)-loose.png")
-        for url in [held, loose] {
+        for url in [held, roomHeld, loose] {
             try Data("x".utf8).write(to: url)
             try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -10 * 24 * 60 * 60)], ofItemAtPath: url.path)
         }
-        addTeardownBlock { try? FileManager.default.removeItem(at: held) }
-        let store = ComposerDraftStore(fileURL: draftsFile())
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: held)
+            try? FileManager.default.removeItem(at: roomHeld)
+        }
+        let file = draftsFile()
+        let first = ComposerDraftStore(fileURL: file)
         let key = ComposerDraftKey(dashboard: UUID(), profile: "default", sessionID: "chat")
-        store.save(ComposerDraft(text: "", attachments: [
+        first.save(ComposerDraft(text: "", attachments: [
             Attachment(id: "a1", name: "held.png", uri: held.absoluteString, mimeType: "image/png", kind: .image)
         ]), for: key)
+        first.roomFiles["room"] = [
+            Attachment(id: "a2", name: "room.png", uri: roomHeld.absoluteString, mimeType: "image/png", kind: .image)
+        ]
+        first.flush()
 
-        AttachmentStaging.sweepStaleFiles(keeping: store.stagedFileNames)
+        // The next launch's store, restored from the file, names them.
+        let next = ComposerDraftStore(fileURL: file)
+        AttachmentStaging.sweepStaleFiles(keeping: next.stagedFileNames)
 
-        XCTAssertTrue(FileManager.default.fileExists(atPath: held.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: held.path), "a chat draft's file stays")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: roomHeld.path), "a room draft's file stays")
         XCTAssertFalse(FileManager.default.fileExists(atPath: loose.path))
     }
 }
