@@ -580,6 +580,20 @@ extension AppState {
     /// call ends, by a transfer that arrives whenever the phone next runs;
     /// one that arrives twice is saved once. It goes to the connection the
     /// call began on, whichever is active when it arrives.
+    /// The bot's Bot Chat an iPhone-run Watch call's requests go to (Eric,
+    /// 2026-12-10, issue 4309), found as the Bots screen finds it: the
+    /// exact-title lookup, at its compression tip. Nil when the bot has none
+    /// yet or the lookup fails: a Watch call never makes a bot's one forever
+    /// chat, which only opening the bot does, after the roster's checks.
+    func watchCallBotChat(profile: String) async -> VoiceThreadTarget? {
+        guard let client,
+              let rows = try? await botChatLookupRows(client, profile: profile),
+              let row = rows.first(where: { $0.isCanonicalTitle() }),
+              let target = row.resumeTargetID, !target.isEmpty else { return nil }
+        return VoiceThreadTarget(runtimeSessionID: target, storedSessionID: target,
+                                 title: BotMode.canonicalChatTitle, profile: jobProfile(for: profile))
+    }
+
     func saveWatchVoiceCall(_ transcript: WatchVoiceWire.DirectTranscript, connection: WatchDirectConnection, saveCalls: Bool, phoneJobs: [WatchVoiceWire.DirectJob] = []) async {
         let profile = connection.profile
         let dashboard = connection.dashboard

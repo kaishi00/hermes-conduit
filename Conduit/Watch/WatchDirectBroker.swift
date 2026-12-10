@@ -1013,6 +1013,8 @@ final class WatchDirectBroker {
         supervisor.callIsLive = { [weak self] in self?.callID == id }
         if ledger.call(id)?.connection.farDashboardID != nil {
             supervisor.refusesPhoneJobs = WatchCallJobSupervisor.farCallPhoneJobRefusal
+        } else {
+            supervisor.findBotChat = { [weak appState] in await appState?.watchCallBotChat(profile: profile) }
         }
         // Only the running call's: a straggler from an ended one gets none.
         if callID == id, let mode = hostToolsMode {
@@ -2020,10 +2022,15 @@ final class WatchCallJobSupervisor: GeminiLiveJobSupervising {
 
     /// Told of each job this call starts.
     var onJobCreated: (@MainActor (UUID) -> Void)?
-    /// The chat this call's first ordinary job made: its later ordinary
-    /// requests run there too, as the relay's do (#1250). The call has no
-    /// attached chat on the phone, so each is still a job of the call.
+    /// The chat this call's ordinary requests run in: the bot's Bot Chat
+    /// (Eric 2026-12-10, issue 4309), else the chat its first ordinary job
+    /// made, as the relay's do (#1250). The call has no attached chat on the
+    /// phone, so each is still a job of the call.
     private(set) var callChat: VoiceThreadTarget?
+    /// The call's bot's Bot Chat, asked for when its first ordinary request
+    /// goes; nil when the bot has none yet or the lookup fails, and that
+    /// request makes a chat of the call's own, as before.
+    var findBotChat: (@MainActor () async -> VoiceThreadTarget?)?
     /// A first ordinary job is being started: ordinary requests said
     /// meanwhile wait for its chat rather than make their own.
     private var startingCallChat = false
@@ -2084,6 +2091,17 @@ final class WatchCallJobSupervisor: GeminiLiveJobSupervising {
                 callChatWaiters = []
                 waiters.forEach { $0.resume() }
             }
+        }
+        if claims, let findBotChat, let botChat = await findBotChat(), !self.base.isDeletedChat(botChat) {
+            // A Watch call to a bot goes into that bot's Bot Chat: its first
+            // request too is that chat's next turn, once a turn typed there
+            // has ended, and the requests waiting for it follow.
+            callChat = botChat
+            return await self.base.continueJob(instructions: instructions, in: botChat, onJobCreated: created, onRuntime: { [weak self] runtimeID in
+                guard let self, var chat = self.callChat, chat == botChat else { return }
+                chat.runtimeSessionID = runtimeID
+                self.callChat = chat
+            })
         }
         var startedID: UUID?
         let base = self.base
