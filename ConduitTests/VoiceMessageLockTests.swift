@@ -364,6 +364,38 @@ final class VoiceMessageLockTests: XCTestCase {
         rig.store.remove(audioAt: rig.store.audioURL(kept.fileName))
     }
 
+    func testAMessageThatCouldNotBePreparedOnScreenSaysWhyUnlessItMayAlreadyHaveGone() async throws {
+        let rig = Rig()
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        await harness.appState.startVoiceMessage(recorder: rig.recorder)
+        rig.recorder.isHeld = true
+        rig.recorder.lock()
+        rig.feed(seconds: 1)
+        let stopped = await rig.recorder.stop()
+        let recording = try XCTUnwrap(stopped)
+        // Its audio gone, so its copy for the send fails.
+        try FileManager.default.removeItem(at: recording.url)
+
+        let sent = await harness.appState.sendRecordedVoiceMessage(recorder: rig.recorder)
+        XCTAssertFalse(sent)
+        XCTAssertTrue(harness.transport.prompts.isEmpty)
+        XCTAssertEqual(
+            rig.recorder.errorMessage,
+            AppLocalization.string("Couldn't prepare the voice message.", table: .voice),
+            "nothing of it went, so it says why"
+        )
+
+        // An earlier send of it had started: it may be in the chat, and
+        // that warning stays over the reason this try stopped for.
+        rig.recorder.noteSendStarted(of: recording)
+        rig.recorder.errorMessage = nil
+        let sentAgain = await harness.appState.sendRecordedVoiceMessage(recorder: rig.recorder)
+        XCTAssertFalse(sentAgain)
+        XCTAssertEqual(rig.recorder.errorMessage, VoiceMessageRecorder.mayAlreadyBeInTheChatNote)
+        rig.store.remove(audioAt: recording.url)
+    }
+
     func testASentMessageThatCouldNotReachItsChatWaitsThereForTheNextSend() async throws {
         let rig = Rig()
         let harness = makeHarness()
