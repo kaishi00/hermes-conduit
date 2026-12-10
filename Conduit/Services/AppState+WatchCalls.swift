@@ -574,6 +574,24 @@ extension AppState {
 
     private static let watchDirectSavedCallsKey = "watchDirect.savedCalls"
 
+    /// The bot's Bot Chat an iPhone-run Watch call's requests go to (Eric,
+    /// 2026-12-10, issue 4309), found as the Bots screen finds it: the
+    /// exact-title lookup, at its compression tip. Nil when the bot has none
+    /// yet or the lookup fails: a Watch call never makes a bot's one forever
+    /// chat, which only opening the bot does, after the roster's checks.
+    func watchCallBotChat(profile: String) async -> VoiceThreadTarget? {
+        guard let client,
+              let rows = try? await botChatLookupRows(client, profile: profile),
+              // The roster's confirmed chat breaks a tie between legacy forks,
+              // as on the Bots screen.
+              case .success(.openExisting(_, let target)) = BotChatResolver.resolve(
+                  rows: rows,
+                  rosterCanonicalID: botRoster.first(where: { $0.name == profile })?.canonicalSessionID
+              ), !target.isEmpty else { return nil }
+        return VoiceThreadTarget(runtimeSessionID: target, storedSessionID: target,
+                                 title: BotMode.canonicalChatTitle, profile: jobProfile(for: profile))
+    }
+
     /// Saves a finished Watch call in voice history through the same
     /// outbox as the phone's calls: queued first, so a save Hermes can't
     /// take now is retried later. The Watch sends the transcript once the

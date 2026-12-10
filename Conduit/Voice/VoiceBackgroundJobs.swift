@@ -2123,6 +2123,8 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             notePromptSent(prompt, for: jobID)
             do {
                 try await backend.submit(sessionID, prompt)
+                // Hermes has it: an error after this is its turn's, not a refusal.
+                if generation == self.generation { update(jobID) { $0.requestTaken = true } }
             } catch {
                 dropTurnSurface(error)
                 // Cancelled meanwhile: Hermes may have taken it before the
