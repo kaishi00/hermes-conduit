@@ -19,14 +19,23 @@ final class WatchDeviceCallUITests: XCTestCase {
         app.launchEnvironment["UITEST_WATCH_DEVICE"] = deviceJSON
         app.launch()
 
-        // Start a Local Live call the way a user does.
+        // Choose Local Live, then actually start the call: selecting the mode
+        // only sets it, and the dial comes from the call button.
         let localLive = app.buttons.matching(NSPredicate(format: "label CONTAINS[cd] %@", "Local Live"))
         XCTAssertTrue(localLive.firstMatch.waitForExistence(timeout: 20),
                       "The Local Live entry never appeared.")
         localLive.firstMatch.tap()
 
-        // A device call lands in well under a second; the live call UI proves it.
+        app.buttons["Start a call"].tap()
+
+        // Leaving the idle phase: a call screen is up. On its own this doesn't
+        // prove the session opened, since End call shows while preparing too.
         XCTAssertTrue(app.buttons["End call"].waitForExistence(timeout: 10),
-                      "The call never left the preparing phase.")
+                      "The call never left the idle phase.")
+
+        // The real proof: the session connected and Hermes answered out loud.
+        let reply = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[cd] %@", "Hermes:"))
+        XCTAssertTrue(reply.firstMatch.waitForExistence(timeout: 30),
+                      "The call screen appeared but no session ever answered.")
     }
 }

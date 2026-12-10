@@ -11,6 +11,11 @@
 //  device key, and the Watch opens it. One HTTPS round trip: no iPhone
 //  anywhere in the path.
 //
+//  Confidentiality: the device key is both the bearer credential and the seal
+//  key, so the relay holds everything needed to open the payload — it can
+//  decrypt the call and dial as the device. It is a routing layer, not a trust
+//  boundary. Anyone who steals the key owns the device until its TTL expires.
+//
 
 import Foundation
 
@@ -23,6 +28,9 @@ enum WatchLocalLiveCallClient {
 
     enum CallError: Error, Equatable {
         case noDevice
+        /// A device is registered, but its key won't parse: re-register
+        /// rather than wait, since waiting on it will never succeed.
+        case badKey
         case transport(String)
         case refused(String)
     }
@@ -39,8 +47,12 @@ enum WatchLocalLiveCallClient {
     /// request id both sides bind the seal to.
     static func call(device: WatchLocalLiveDevice, call: [String: Any] = ["surface": "watch", "engine": WatchAudioBridgeWire.localLive]) async throws -> WatchLocalLiveAnswer {
         guard device.usable() else { throw CallError.noDevice }
-        guard let root = WatchToolSeal.data(base64URL: device.key), let keys = WatchDeviceSeal.Keys(root: root),
-              let url = URL(string: callURL(device: device)) else { throw CallError.noDevice }
+        // A key that fails to parse is not the same as no device: the caller
+        // must know a registration is on hand but poisoned, so it can fall
+        // back or re-register instead of waiting on a device that exists.
+        guard let root = WatchToolSeal.data(base64URL: device.key), let keys = WatchDeviceSeal.Keys(root: root)
+        else { throw CallError.badKey }
+        guard let url = URL(string: callURL(device: device)) else { throw CallError.badKey }
         let rid = WatchToolSeal.newRequestID()
         let sealed: WatchToolSeal.Sealed
         do {
@@ -82,7 +94,8 @@ enum WatchLocalLiveCallClient {
         // The plugin emits expires_at as "%Y-%m-%dT%H:%M:%SZ", which a bare
         // decoder reads as garbage and throws on. The iPhone parses this same
         // field by hand (GeminiLiveTokenClient.date); the Watch declares it.
-        NSLog("[answer] raw: %@", String(decoding: answerData, as: UTF8.self))
+        // The answer is decrypted application data — a raw dump here puts the
+        // grant's persona and instructions in Console.app.
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let answer = try? decoder.decode(WatchLocalLiveAnswer.self, from: answerData)

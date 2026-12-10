@@ -425,6 +425,26 @@ extension AppState {
             }
             throw WatchDirectPrepareError(PluginUpdateAsk.reason(reason) ?? reason)
         }
+        // The same preparation the iPhone's status() does before it sends the
+        // agent, or a cold-launch registration carries no persona and never
+        // declares web lookup: the SOUL.md persona and the search tool would
+        // be missing from every call until a phone call ran first.
+        if callRunsLocalLiveAgent || localLivePersonaLookup != nil {
+            let lookup = claimLocalLivePersonaLookup()
+            let hostContext = geminiLiveTokenClient
+            async let hostTools: Void = prepareVoiceHostTools(for: .localLive)
+            async let personality = callVoicePreferences.localLivePersonality == true ? hostContext.personality() : nil
+            if (callVoicePreferences.geminiLiveSearch ?? .automatic) != .off {
+                localLiveWebLookUps = await hostContext.webSearchAvailable()
+            } else {
+                localLiveWebLookUps = false
+            }
+            let persona = await personality
+            if localLivePersonaLookup == lookup {
+                localLivePersonality = callRunsLocalLiveAgent && voiceCallProfile == profile ? persona : nil
+            }
+            await hostTools
+        }
         guard watchConnectionIsCurrent(connection) else {
             throw WatchDirectPrepareError(WatchVoiceStartFailure.connectionChanged)
         }

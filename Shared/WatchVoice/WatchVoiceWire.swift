@@ -157,7 +157,14 @@ enum WatchVoiceWire {
             relayURL = try either(.relayURL, .relayURLCamel, "")
             key = try c.decode(String.self, forKey: .key)
             watchKey = try either(.watchKey, .watchKeyCamel, "")
-            expiresAt = try either(.expiresAt, .expiresAtCamel, Date(timeIntervalSince1970: 0))
+            // Epoch or ISO: a numeric expiry would throw under .iso8601, and
+            // the either() fallback silently marked the grant expired.
+            let seconds: Double? = try? optional(.expiresAt, .expiresAtCamel)
+            if let seconds {
+                expiresAt = Date(timeIntervalSince1970: seconds)
+            } else {
+                expiresAt = flexibleDate((try? optional(.expiresAt, .expiresAtCamel)) as String?)
+            }
             tools = try c.decode([String].self, forKey: .tools)
             maxCalls = try either(.maxCalls, .maxCallsCamel, 0)
             maxJobs = try optional(.maxJobs, .maxJobsCamel)
@@ -263,6 +270,20 @@ enum WatchVoiceWire {
         var endPhrases: [String]? = nil
     }
 
+    /// A date that may arrive as Unix seconds, an ISO string, or not at all.
+    /// The synthesized `.iso8601` strategy throws on a number, and a throw in
+    /// a `try?` chain silently became an expired 1970 date.
+    static func flexibleDate(_ value: Any?) -> Date? {
+        if value == nil || value is NSNull { return nil }
+        if let number = value as? Double { return Date(timeIntervalSince1970: number) }
+        if let number = value as? Int { return Date(timeIntervalSince1970: Double(number)) }
+        if let stamp = value as? String {
+            if let seconds = Double(stamp) { return Date(timeIntervalSince1970: seconds) }
+            return ISO8601DateFormatter().date(from: stamp)
+        }
+        return nil
+    }
+
     /// One JSON value, for payloads that must survive a Codable round trip
     /// without a declared shape — a tool's parameter schema, for instance.
     enum AnyJSON: Codable, Equatable {
@@ -363,16 +384,16 @@ enum WatchVoiceWire {
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             instructions = try c.decode(String.self, forKey: .instructions)
-            // Each tool object becomes its own JSON Data, the shape the rest
-            // of the wire uses for declarations.
+            // Decode as AnyJSON first: a container advances only after a
+            // successful decode, so a `try?` on [String: AnyJSON] would leave
+            // a null or scalar entry unconsumed and isAtEnd false forever.
             var collected: [Data] = []
             var tools = try c.nestedUnkeyedContainer(forKey: .tools)
             while !tools.isAtEnd {
-                if let object = try? tools.decode([String: AnyJSON].self) {
-                    let any = object.mapValues { $0.value }
-                    if let data = try? JSONSerialization.data(withJSONObject: any) {
-                        collected.append(data)
-                    }
+                guard let element = try? tools.decode(AnyJSON.self) else { break }
+                guard case .object(let object) = element, !object.isEmpty else { continue }
+                if let data = try? JSONSerialization.data(withJSONObject: object.mapValues { $0.value }) {
+                    collected.append(data)
                 }
             }
             functions = collected

@@ -89,6 +89,23 @@ struct WatchLocalLiveDevice: Codable, Equatable {
         }
     }
 
+    /// Encoding must match the decoder above. The synthesized encoder writes
+    /// seconds since 2001 while the decoder reads 1970, so a registration
+    /// that round-tripped through the keychain came back already expired.
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(deviceID, forKey: .deviceID)
+        try c.encode(relayURL, forKey: .relayURL)
+        try c.encode(key, forKey: .key)
+        try c.encode(enabled, forKey: .enabled)
+        try c.encodeIfPresent(profile, forKey: .profile)
+        try c.encodeIfPresent(dashboardID, forKey: .dashboardID)
+        try c.encodeIfPresent(greeting, forKey: .greeting)
+        try c.encodeIfPresent(agentInstructions, forKey: .agentInstructions)
+        try c.encode(endPhrases, forKey: .endPhrases)
+        try c.encodeIfPresent(expiresAt?.timeIntervalSince1970, forKey: .expiresAt)
+    }
+
     /// Whether this device can answer a call now: on, not closing, and the
     /// relay and key readable. A device a hair from its end is skipped —
     /// the iPhone will have a fresh one any moment.

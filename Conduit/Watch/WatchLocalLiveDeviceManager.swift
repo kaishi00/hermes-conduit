@@ -138,22 +138,33 @@ final class WatchLocalLiveDeviceManager: ObservableObject {
         // host that answered is the old one, and pending POST writes survive
         // bridge invalidation.
         let dashboardID = appState.activeDashboardID?.uuidString
+        // Read once: a second read after the await would store what the user
+        // switched to rather than what the request actually carried.
+        let agentSetup = appState.localLiveAgentSetup()
         // The same id while the device lives: a fresh one each refresh would
         // leave the host holding a device per day against maxDevices.
         let previousID = stored?.deviceID
         do {
             var device = try await client.register(registration, deviceID: previousID,
-                                                   agent: appState.localLiveAgentSetup())
-            // The user may have disabled the feature while it was in flight;
-            // the guard above hid it but left the host registration live.
-            guard Self.enabled else { return }
+                                                   agent: agentSetup)
+            // The user may have disabled the feature while it was in flight.
+            // Storing it would resurface a device just switched off, so it
+            // goes back to the host that made it instead of lingering live.
+            guard Self.enabled else {
+                Task { try? await client.revoke(deviceID: device.deviceID, profile: profile) }
+                return
+            }
             device.profile = profile
             device.dashboardID = dashboardID
             device.greeting = plan.greeting
             device.endPhrases = plan.endPhrases
-            device.agentInstructions = appState.localLiveAgentSetup()?.instructions
+            device.agentInstructions = agentSetup?.instructions
             stored = device
             lastFailure = nil
+            // A successful write is also migration's chance to finish: the
+            // UserDefaults copy would otherwise sit until the next boot that
+            // happens to take the migration path.
+            UserDefaults.standard.removeObject(forKey: Self.storedDeviceKey)
         } catch {
             lastFailure = AppLocalization.string("Hermes couldn't register your Watch. Update its Conduit plugin.", table: .watchCarPlay)
             return

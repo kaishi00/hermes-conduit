@@ -240,9 +240,13 @@ final class WatchDirectCallModel: ObservableObject {
     private var sessionRequests = 0
     /// One device dial per call, however many sessions that call opens.
     private var deviceCallFired = false
+    /// The device's key failed to parse: stop trying it for this call.
+    private var deviceCallDisabled = false
     private var sessionAt: TimeInterval?
     private var connectStartedAt: TimeInterval?
     private var firstReadyAt: TimeInterval?
+    /// Leading silence is trimmed from the call's very first uplink only.
+    private var trimmedLeadingSilence = false
     /// Sockets watchOS gave no network (#1346).
     private var noNetwork = WatchNoNetwork()
 
@@ -559,6 +563,7 @@ final class WatchDirectCallModel: ObservableObject {
         // The device dials before anything can block it: a first-install
         // microphone sheet must not delay a call the Watch can start alone.
         deviceCallFired = false
+        deviceCallDisabled = false
         if engine == .localLive { fireDeviceCall() }
         // Before the audio session, to see what activating it changes.
         startPathMonitor()
@@ -791,7 +796,7 @@ final class WatchDirectCallModel: ObservableObject {
     /// Fires the device dial once per call: safe to call from `start()` and
     /// again on a first session without dialing twice.
     private func fireDeviceCall() {
-        guard !deviceCallFired else { return }
+        guard !deviceCallFired, !deviceCallDisabled else { return }
         deviceCallFired = true
         fetchDeviceCall()
     }
@@ -822,6 +827,11 @@ final class WatchDirectCallModel: ObservableObject {
                 }
             } catch {
                 NSLog("[deviceCall] failed: %@", String(describing: error))
+                // A key that won't parse never will: drop the device so the
+                // next registration replaces it instead of failing every call.
+                if (error as? WatchLocalLiveCallClient.CallError) == .badKey {
+                    self?.deviceCallDisabled = true
+                }
                 guard let self, self.callID == id, self.phase == .preparing else { return }
                 WatchCallLog.shared.note("deviceCall", ["session": false, "why": error.localizedDescription, "afterTapMs": Int((self.now - self.callStartedAt) * 1000)])
             }
@@ -3190,7 +3200,11 @@ final class WatchDirectCallModel: ObservableObject {
         // Speech caught before the call connected carries its setup time:
         // the silence leading it is cut, so the model hears the question
         // and not the wait.
-        if firstReadyAt == nil {
+        // The trim applies to the first flush of the call only. A `firstReadyAt
+        // == nil` check never fires: this function runs only once the session is
+        // ready, which is what sets firstReadyAt.
+        if !trimmedLeadingSilence {
+            trimmedLeadingSilence = true
             let silent = Self.leadingSilenceSamples(samples, sampleRate: WatchAudio.captureRate)
             if silent > 0 { samples.removeFirst(silent) }
         }
@@ -3586,6 +3600,7 @@ final class WatchDirectCallModel: ObservableObject {
         sessionAt = nil
         connectStartedAt = nil
         firstReadyAt = nil
+        trimmedLeadingSilence = false
         reconnectStartedAt = nil
         reconnectTimes = []
         connectionReadyAt = nil
