@@ -306,7 +306,9 @@ extension AppState {
     /// cancelled or replaced meanwhile, or another send of it is under way,
     /// so a release, a Send tap and a late start never send twice or send
     /// a newer recording. A start still coming up is waited on for at most
-    /// `startWait`; past that the recording stays, with its controls.
+    /// `startWait`; past that the recording stays, with its controls, in
+    /// its chat, or is thrown away (nothing was recorded) once another
+    /// chat is on screen, so it never records for a chat that's gone.
     @discardableResult
     func sendVoiceMessageWhenStopped(
         take: UInt64,
@@ -322,7 +324,10 @@ extension AppState {
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: startWait)
         while recorder.take == take, recorder.phase == .starting {
-            guard clock.now < deadline else { return false }
+            guard clock.now < deadline else {
+                if !voiceMessageIsForChatOnScreen(recorder) { recorder.cancel() }
+                return false
+            }
             try? await Task.sleep(for: .milliseconds(50))
         }
         guard recorder.take == take else { return false }

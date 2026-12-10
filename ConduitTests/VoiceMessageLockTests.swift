@@ -318,6 +318,30 @@ final class VoiceMessageLockTests: XCTestCase {
         rig.recorder.cancel()
     }
 
+    func testASendWhoseStartNeverCameUpIsThrownAwayOnceAnotherChatIsOpen() async throws {
+        let gate = Gate()
+        let rig = Rig(makeRecognizerGate: gate)
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        let start = Task { await harness.appState.startVoiceMessage(recorder: rig.recorder) }
+        try await waitUntil { rig.recorder.phase == .starting }
+        let take = rig.recorder.take
+        let send = Task {
+            await harness.appState.sendVoiceMessageWhenStopped(take: take, recorder: rig.recorder, startWait: .milliseconds(200))
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        openChat("chat-b", in: harness)
+
+        let sent = await send.value
+        gate.open()
+        await start.value
+
+        XCTAssertFalse(sent)
+        XCTAssertEqual(rig.recorder.phase, .idle, "never records for a chat that's gone")
+        XCTAssertEqual(rig.source.starts, 0)
+        XCTAssertTrue(harness.transport.prompts.isEmpty)
+    }
+
     func testAStartThatAnswersAfterItsCancelDoesNotBringTheRecorderBack() async throws {
         let gate = Gate()
         let rig = Rig(makeRecognizerGate: gate)
