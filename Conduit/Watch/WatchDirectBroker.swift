@@ -2097,11 +2097,13 @@ final class WatchCallJobSupervisor: GeminiLiveJobSupervising {
             // request too is that chat's next turn, once a turn typed there
             // has ended, and the requests waiting for it follow.
             callChat = botChat
+            // A hang-up during the lookup found no job to mark: this one is
+            // kept for a busy chat as the call's other waiting requests are.
             return await self.base.continueJob(instructions: instructions, in: botChat, onJobCreated: created, onRuntime: { [weak self] runtimeID in
                 guard let self, var chat = self.callChat, chat == botChat else { return }
                 chat.runtimeSessionID = runtimeID
                 self.callChat = chat
-            })
+            }, afterHangUp: callIsLive?() == false)
         }
         var startedID: UUID?
         let base = self.base

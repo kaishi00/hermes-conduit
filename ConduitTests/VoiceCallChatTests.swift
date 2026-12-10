@@ -509,6 +509,37 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(watch.callChat, botChat)
     }
 
+    /// A hang-up while the Bot Chat is looked up: the request it then makes
+    /// waits for a busy Bot Chat as the call's other waiting requests do,
+    /// with a hang-up's deadline and background time.
+    func testAWatchRequestWhoseCallEndsDuringTheBotChatLookupWaitsAsAfterAHangUp() async {
+        let fake = FakeVoiceJobBackend()
+        let base = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600), threadWaitInterval: .milliseconds(5))
+        var holds = 0
+        base.holdBackgroundTime = { _ in
+            holds += 1
+            return {}
+        }
+        let watch = WatchCallJobSupervisor(base)
+        var live = true
+        watch.callIsLive = { live }
+        let botChat = VoiceThreadTarget(runtimeSessionID: "bot-tip", storedSessionID: "bot-tip", title: "Bot Chat")
+        watch.findBotChat = {
+            // The call ends while Hermes answers the lookup.
+            live = false
+            base.continuedJobsCallEnded()
+            return botChat
+        }
+        fake.busyThreads = ["bot-tip"]
+        _ = await watch.startJob(instructions: "plan the trip", profile: nil, joinsCall: true, onJobCreated: nil)
+        XCTAssertNotNil(base.jobs.first?.waitsSinceHangUp)
+        XCTAssertTrue(base.hasRequestWaitingSinceHangUp)
+        XCTAssertEqual(holds, 1)
+        fake.busyThreads = []
+        guard await waitForCallChat({ fake.submissions.count == 1 }) else { return }
+        XCTAssertEqual(fake.submissions.first?.0, "bot-tip")
+    }
+
     /// A bot with no Bot Chat yet (or a lookup that failed) keeps a chat of
     /// the call's own: a Watch call never makes the bot's forever chat.
     func testAWatchCallToABotWithNoBotChatMakesAChatOfItsOwn() async {

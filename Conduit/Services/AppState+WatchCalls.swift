@@ -574,12 +574,6 @@ extension AppState {
 
     private static let watchDirectSavedCallsKey = "watchDirect.savedCalls"
 
-    /// Saves a finished Watch call in voice history through the same
-    /// outbox as the phone's calls: queued first, so a save Hermes can't
-    /// take now is retried later. The Watch sends the transcript once the
-    /// call ends, by a transfer that arrives whenever the phone next runs;
-    /// one that arrives twice is saved once. It goes to the connection the
-    /// call began on, whichever is active when it arrives.
     /// The bot's Bot Chat an iPhone-run Watch call's requests go to (Eric,
     /// 2026-12-10, issue 4309), found as the Bots screen finds it: the
     /// exact-title lookup, at its compression tip. Nil when the bot has none
@@ -594,6 +588,12 @@ extension AppState {
                                  title: BotMode.canonicalChatTitle, profile: jobProfile(for: profile))
     }
 
+    /// Saves a finished Watch call in voice history through the same
+    /// outbox as the phone's calls: queued first, so a save Hermes can't
+    /// take now is retried later. The Watch sends the transcript once the
+    /// call ends, by a transfer that arrives whenever the phone next runs;
+    /// one that arrives twice is saved once. It goes to the connection the
+    /// call began on, whichever is active when it arrives.
     func saveWatchVoiceCall(_ transcript: WatchVoiceWire.DirectTranscript, connection: WatchDirectConnection, saveCalls: Bool, phoneJobs: [WatchVoiceWire.DirectJob] = []) async {
         let profile = connection.profile
         let dashboard = connection.dashboard
