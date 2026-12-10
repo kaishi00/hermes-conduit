@@ -1277,8 +1277,11 @@ extension AppState {
         }
         if error is RpcError || error is CancellationError { return false }
         if let url = error as? URLError { return url.code != .cancelled }
-        let domain = (error as NSError).domain
-        return domain == NSPOSIXErrorDomain || domain == NSURLErrorDomain
+        // URLSession may hand back a plain NSError, which doesn't cast to
+        // URLError (ConnectionFailure.swift), so its cancel is read by code.
+        let ns = error as NSError
+        if ns.domain == NSURLErrorDomain, ns.code == URLError.cancelled.rawValue { return false }
+        return ns.domain == NSPOSIXErrorDomain || ns.domain == NSURLErrorDomain
     }
 
     /// Whether a New Chat whose create the socket dropped goes again on the
