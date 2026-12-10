@@ -2257,9 +2257,7 @@ struct V2ChatsView: View {
 
     private func categoryGroups(_ recent: [SessionNesting.Node]) -> CategorizedChats {
         guard sectionsCollapsible, !appState.chatCategories.chats.isEmpty else { return (today: [], headings: [], unfiled: recent) }
-        let split = ChatListSection.aroundHeadings(recent)
-        let filed = appState.chatCategories.sections(split.older) { appState.chatCategory($0.session) }
-        return (today: split.today, headings: filed.headings, unfiled: filed.unfiled)
+        return ChatListSection.categorized(recent, categories: appState.chatCategories, category: { appState.chatCategory($0.session) })
     }
 
     private func isCategoryCollapsed(_ name: String) -> Bool {

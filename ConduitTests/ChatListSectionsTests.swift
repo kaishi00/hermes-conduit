@@ -115,6 +115,28 @@ extension SessionNestingModelTests {
         XCTAssertEqual(split.older.map(\.id), ["yesterday", "old"])
     }
 
+    /// A chat filed and active today is in the Today band only, never also
+    /// under its heading, which keeps the older filed chats.
+    func testAFiledChatActiveTodayLeavesItsHeading() {
+        let categories = ChatCategories(chats: ["default": ["filed-today": "Work", "filed-old": "Work"]])
+        let result = ChatListSection.categorized(
+            [
+                sectionRow("filed-today", activity: at(day: 17, hour: 9)),
+                sectionRow("new", activity: at(day: 17, hour: 8)),
+                sectionRow("filed-old", activity: at(day: 13, hour: 8)),
+                sectionRow("old", activity: at(day: 1, hour: 8)),
+            ],
+            categories: categories,
+            category: { categories.chats["default"]?[$0.id] },
+            now: sectionNow,
+            calendar: sectionCalendar
+        )
+        XCTAssertEqual(result.today.map(\.id), ["filed-today", "new"])
+        XCTAssertEqual(result.headings.map(\.name), ["Work"])
+        XCTAssertEqual(result.headings.first?.items.map(\.id), ["filed-old"])
+        XCTAssertEqual(result.unfiled.map(\.id), ["old"])
+    }
+
     /// Today's roots are Today over the headings, and the older ones in no
     /// category never make a second Today under them.
     func testDayGroupsAroundTheHeadings() {
