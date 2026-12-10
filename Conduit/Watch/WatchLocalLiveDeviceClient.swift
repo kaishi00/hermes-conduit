@@ -68,12 +68,16 @@ final class WatchLocalLiveDeviceClient {
     /// Registers the device (or refreshes it), and returns it for the
     /// application context. Throws when the host or relay can't take one:
     /// the Watch then starts its calls the old way, through this phone.
-    func register(_ registration: Registration, deviceID: String? = nil, ttlS: Int = Int(WatchLocalLiveDeviceClient.deviceTTL)) async throws -> WatchLocalLiveDevice {
+    func register(_ registration: Registration, deviceID: String? = nil, ttlS: Int = Int(WatchLocalLiveDeviceClient.deviceTTL),
+                  agent: LocalLiveProtocol.AgentSetup? = nil) async throws -> WatchLocalLiveDevice {
         var grantBody: [String: Any] = ["tools": registration.tools]
         if let maxJobs = registration.maxJobs { grantBody["max_jobs"] = maxJobs }
         if !registration.jobOptions.isEmpty { grantBody["job_options"] = registration.jobOptions }
         if !registration.jobProfiles.isEmpty { grantBody["job_profiles"] = registration.jobProfiles }
         grantBody["voice_approvals"] = registration.voiceApprovals
+        // The same frame the phone sends as conduit.agent, so a call the
+        // Watch dials answers in agent mode exactly as the phone's does.
+        if let agent { grantBody["agent"] = LocalLiveProtocol.agentConfigure(agent) }
         var body: [String: Any] = [
             "device_id": deviceID ?? Self.newDeviceID(),
             "device_key": WatchToolSeal.base64URL(Data(SymmetricKey(size: .bits256).withUnsafeBytes { Array($0) })),

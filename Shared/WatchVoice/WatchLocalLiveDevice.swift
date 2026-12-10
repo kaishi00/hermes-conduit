@@ -38,19 +38,23 @@ struct WatchLocalLiveDevice: Codable, Equatable {
     /// here so editing them in Settings refreshes the device at once.
     var greeting: String?
     var endPhrases: [String] = []
+    /// The registered agent's instructions: the front model is only as
+    /// current as the device that carries it.
+    var agentInstructions: String?
 
     private enum CodingKeys: String, CodingKey {
         case deviceID = "device_id"
         case relayURL = "relay_url"
         case key
         case expiresAt = "expires_at"
-        case enabled, profile, greeting, endPhrases = "end_phrases"
+        case enabled, profile, greeting, agentInstructions = "agent_instructions"
+        case endPhrases = "end_phrases"
         case dashboardID = "dashboard_id"
     }
 
     init(deviceID: String, relayURL: String, key: String, expiresAt: Date?,
          enabled: Bool = true, profile: String? = nil, dashboardID: String? = nil,
-         greeting: String? = nil, endPhrases: [String] = []) {
+         greeting: String? = nil, endPhrases: [String] = [], agentInstructions: String? = nil) {
         self.deviceID = deviceID
         self.relayURL = relayURL
         self.key = key
@@ -60,6 +64,7 @@ struct WatchLocalLiveDevice: Codable, Equatable {
         self.dashboardID = dashboardID
         self.greeting = greeting
         self.endPhrases = endPhrases
+        self.agentInstructions = agentInstructions
     }
 
     init(from decoder: Decoder) throws {
@@ -71,6 +76,7 @@ struct WatchLocalLiveDevice: Codable, Equatable {
         profile = try c.decodeIfPresent(String.self, forKey: .profile)
         dashboardID = try c.decodeIfPresent(String.self, forKey: .dashboardID)
         greeting = try c.decodeIfPresent(String.self, forKey: .greeting)
+        agentInstructions = try c.decodeIfPresent(String.self, forKey: .agentInstructions)
         endPhrases = try c.decodeIfPresent([String].self, forKey: .endPhrases) ?? []
         // The gateway sends epoch seconds, the iPhone an ISO string, and a
         // hand-written fixture either — accept both rather than throw.

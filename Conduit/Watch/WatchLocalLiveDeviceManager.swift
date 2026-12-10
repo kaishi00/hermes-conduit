@@ -79,7 +79,8 @@ final class WatchLocalLiveDeviceManager: ObservableObject {
     /// another hands-free profile, or older spoken phrases — so the Watch
     /// would dial the wrong host or keep greeting with stale words.
     func needsRefresh(profile: String?, dashboardID: String?,
-                      greeting: String? = nil, endPhrases: [String]? = nil) -> Bool {
+                      greeting: String? = nil, endPhrases: [String]? = nil,
+                      agentInstructions: String? = nil) -> Bool {
         guard needsRefresh else { return false }
         guard let stored else { return true }
         if stored.profile != profile || stored.dashboardID != dashboardID { return true }
@@ -87,6 +88,7 @@ final class WatchLocalLiveDeviceManager: ObservableObject {
         // not changed.
         if let greeting, stored.greeting != greeting { return true }
         if let endPhrases, stored.endPhrases != endPhrases { return true }
+        if let agentInstructions, stored.agentInstructions != agentInstructions { return true }
         return false
     }
 
@@ -97,7 +99,8 @@ final class WatchLocalLiveDeviceManager: ObservableObject {
         guard needsRefresh(profile: appState.handsFreeProfile,
                            dashboardID: appState.activeDashboardID?.uuidString,
                            greeting: preferences.liveVoiceGreeting,
-                           endPhrases: preferences.resolvedSpokenEndConversationPhrases),
+                           endPhrases: preferences.resolvedSpokenEndConversationPhrases,
+                           agentInstructions: appState.localLiveAgentSetup()?.instructions),
               Date().timeIntervalSince(lastAttempt) > Self.attemptInterval else { return }
         Task { await refresh(appState: appState) }
     }
@@ -130,11 +133,13 @@ final class WatchLocalLiveDeviceManager: ObservableObject {
         // leave the host holding a device per day against maxDevices.
         let previousID = stored?.deviceID
         do {
-            var device = try await client.register(registration, deviceID: previousID)
+            var device = try await client.register(registration, deviceID: previousID,
+                                                   agent: appState.localLiveAgentSetup())
             device.profile = profile
             device.dashboardID = appState.activeDashboardID?.uuidString
             device.greeting = plan.greeting
             device.endPhrases = plan.endPhrases
+            device.agentInstructions = appState.localLiveAgentSetup()?.instructions
             stored = device
             lastFailure = nil
         } catch {
