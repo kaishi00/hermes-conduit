@@ -1470,6 +1470,13 @@ final class AppStateChatResumeTests: XCTestCase {
         let huge = AppState.maximumRememberedLocalNoteBytes
         XCTAssertEqual(AppState.trimmedLocalNotes([note(1, bytes: 10), note(2, bytes: huge)]).map(\.id), ["slash-2"])
         XCTAssertEqual(AppState.trimmedLocalNotes([note(3, bytes: huge + 1)]).map(\.id), ["slash-3"])
+
+        // A notice's detail counts too (issue 4222): a detail-heavy older note goes, and once
+        // it's gone the rest fit.
+        var detailed = note(4)
+        detailed.detail = String(repeating: "d", count: huge)
+        XCTAssertEqual(AppState.trimmedLocalNotes([detailed, note(5, bytes: 10), note(6, bytes: 10)]).map(\.id), ["slash-5", "slash-6"])
+        XCTAssertEqual(AppState.trimmedLocalNotes([note(7, bytes: 10), detailed]).map(\.id), ["slash-4"])
     }
 
     func testFreshResumeRestoresInFlightToolAndReconcilesItsCompletion() {

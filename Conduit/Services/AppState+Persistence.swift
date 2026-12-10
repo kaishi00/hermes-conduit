@@ -654,14 +654,16 @@ extension AppState {
     /// The newest notes within both limits; the newest one always stays.
     static func trimmedLocalNotes(_ records: [LocalChatNoteRecord]) -> [LocalChatNoteRecord] {
         var kept = Array(records.suffix(maximumRememberedLocalNotes))
-        var bytes = kept.reduce(0) { $0 + $1.content.utf8.count }
+        // A notice's detail counts too (issue 4222).
+        func size(_ note: LocalChatNoteRecord) -> Int { note.content.utf8.count + (note.detail?.utf8.count ?? 0) }
+        var bytes = kept.reduce(0) { $0 + size($1) }
         while bytes > maximumRememberedLocalNoteBytes, kept.count > 1 {
-            bytes -= kept.removeFirst().content.utf8.count
+            bytes -= size(kept.removeFirst())
         }
         return kept
     }
 
-    /// The saved notes' ids that `matches` takes.
+    /// The saved notes that `matches` takes.
     func localNotes(where matches: (LocalChatNoteRecord) -> Bool) -> [LocalChatNoteRecord] {
         cachedLocalNotes().filter(matches)
     }
