@@ -29,7 +29,8 @@ import SwiftUI
 @MainActor
 final class ChatRowDisclosure {
     weak var scroller: TranscriptScroller?
-    /// The conversation on screen; ChatView reads it from AppState.
+    /// The conversation the transcript draws; ChatView reads it from
+    /// AppState (a saved copy picked in the saved list, else the live chat).
     var currentConversation: @MainActor () -> ChatScrollSessionIdentity = { .none }
     private var conversation = ChatScrollSessionIdentity.none
     private var states: [String: Bool] = [:]
@@ -228,6 +229,10 @@ final class ChatRowDisclosure {
             beforeThinking = kept.beforeThinking
         } else if named, !states.isEmpty || !beforeThinking.isEmpty {
             // A new chat got its id: what was chosen before it is kept too.
+            // If it was another chat opening instead, before this one's id
+            // came, its entry holds this one's picks as well, but they're
+            // keyed by this chat's live row ids, call ids and thought words,
+            // which that chat's rows don't carry, so none is drawn there.
             remember()
         }
     }

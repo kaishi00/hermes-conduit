@@ -1247,8 +1247,20 @@ struct ChatView: View {
         router.appState = appState
         router.scroller = scroller
         rowDisclosure.scroller = scroller
+        // The conversation drawn: a saved copy picked in the saved list
+        // keeps its own choices, not the live chat's.
         rowDisclosure.currentConversation = { [weak appState = appState] in
-            appState?.activeChatScrollSessionIdentity ?? .none
+            guard let appState else { return .none }
+            if let copy = appState.savedCopyScrollSessionKey {
+                return ChatScrollSessionIdentity(
+                    profile: copy.profile,
+                    canonicalSessionID: copy.sessionID,
+                    equivalentSessionIDs: [],
+                    isReconciling: false,
+                    settledRevision: 0
+                )
+            }
+            return appState.activeChatScrollSessionIdentity
         }
         scroller.holdsRepliesAtStart = { ChatReplyStartPreference.isOn }
         scroller.onEvent = { [weak scroller = scroller, weak router] event in
