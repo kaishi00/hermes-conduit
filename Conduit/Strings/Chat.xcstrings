@@ -57172,84 +57172,84 @@
         }
       }
     },
-    "Opens the whole queue." : {
+    "Opens the waiting messages." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Öffnet die ganze Warteschlange."
+            "value" : "Öffnet die wartenden Nachrichten."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abre toda la cola."
+            "value" : "Abre los mensajes en espera."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ouvre toute la file d’attente."
+            "value" : "Ouvre les messages en attente."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Membuka seluruh antrean."
+            "value" : "Membuka pesan yang menunggu."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apre tutta la coda."
+            "value" : "Apre i messaggi in attesa."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "キュー全体を開きます。"
+            "value" : "待機中のメッセージを開きます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "대기열 전체를 엽니다."
+            "value" : "대기 중인 메시지를 엽니다."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Otwiera całą kolejkę."
+            "value" : "Otwiera oczekujące wiadomości."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abre a fila inteira."
+            "value" : "Abre as mensagens em espera."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Открывает всю очередь."
+            "value" : "Открывает ожидающие сообщения."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kuyruğun tamamını açar."
+            "value" : "Bekleyen mesajları açar."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打开整个队列。"
+            "value" : "打开等待中的消息。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打開整個佇列。"
+            "value" : "打開等待中的訊息。"
           }
         }
       }

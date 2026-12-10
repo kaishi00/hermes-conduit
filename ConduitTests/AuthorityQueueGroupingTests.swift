@@ -57,7 +57,7 @@ final class AuthorityQueueGroupingTests: XCTestCase {
         let mine = QueuedPrompt(admissionID: "u", text: "mine", status: .queued)
         let auto = QueuedPrompt(admissionID: "g", text: goal, status: .queued)
         XCTAssertEqual(AuthorityQueueText.counts([mine, mine]), "2")
-        XCTAssertTrue(AuthorityQueueText.counts([mine, auto, auto]).contains("1"))
-        XCTAssertTrue(AuthorityQueueText.counts([mine, auto, auto]).contains("2"))
+        XCTAssertEqual(AuthorityQueueText.counts([mine, auto, auto]), "Yours: 1 · Automated: 2")
+        XCTAssertEqual(AuthorityQueueText.counts([auto]), "Automated: 1")
     }
 }
