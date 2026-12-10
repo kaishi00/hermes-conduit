@@ -132,11 +132,13 @@ extension AppState {
             complete: recording.transcriptIsComplete
         )
         Haptics.medium()
+        // From here the message may reach the chat even when the send
+        // reports a failure (its answer lost on the way), so the mark stays
+        // until the message is sent or thrown away.
         recorder.noteSendStarted()
         let sent = await submitComposer(text: text, attachments: [attachment], context: context)
         guard sent else {
             if recorder.recording == recording {
-                recorder.noteSendStarted(false)
                 recorder.errorMessage = AppLocalization.string("Couldn't send the voice message. Try again.", table: .voice)
             }
             Haptics.error()

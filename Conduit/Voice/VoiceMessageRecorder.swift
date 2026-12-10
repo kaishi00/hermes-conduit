@@ -446,14 +446,14 @@ final class VoiceMessageRecorder: ObservableObject {
         cancel()
     }
 
-    /// The send of the recording on preview has been handed to the chat
-    /// (`started`): an earlier note (a restored message's) goes, and the
-    /// kept copy says the message may be in the chat if Conduit stops
-    /// before the send ends. A send that failed says so again (`false`).
-    func noteSendStarted(_ started: Bool = true) {
-        if started { errorMessage = nil }
-        guard let url = recording?.url, var kept = keptStore.message(for: url), kept.sendStarted != started else { return }
-        kept.sendStarted = started
+    /// The send of the recording on preview has been handed to the chat:
+    /// an earlier note (a restored message's) goes, and the kept copy says
+    /// the message may be in the chat if Conduit stops before it is sent
+    /// or thrown away.
+    func noteSendStarted() {
+        errorMessage = nil
+        guard let url = recording?.url, var kept = keptStore.message(for: url), !kept.sendStarted else { return }
+        kept.sendStarted = true
         keptStore.save(kept)
     }
 
