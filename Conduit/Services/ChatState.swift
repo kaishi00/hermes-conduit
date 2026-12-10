@@ -241,10 +241,6 @@ final class ChatState {
     /// Asks the composer to take focus (a screenshot chat opened with the
     /// keyboard). ComposerBar focuses and then consumes it.
     var composerFocusRequest: ComposerFocusRequest?
-    /// Asks the open chat's composer to start dictating (its big button
-    /// set to Dictation, or Dictate in the button's menu). ComposerBar
-    /// starts and then consumes it.
-    var composerDictationRequest: ComposerDictationRequest?
     /// Words the composer puts back: a waiting message taken back to edit,
     /// or one its chat never took. ComposerBar applies each, then consumes it.
     var composerRestoreRequests: [ComposerRestoreRequest] = []

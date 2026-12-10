@@ -111,8 +111,13 @@ struct ComposerBar: View {
     /// The app's choice for the big button beside the chat (V2); the
     /// profile's own, if any, is in `updates.inputs`.
     @AppStorage(ChatVoiceButtonAction.key) private var appChatVoiceButton = ChatVoiceButtonAction.defaultValue.rawValue
-    /// A voice message recorded from the chat's big button (V2).
+    /// A voice message recorded from the composer's mic.
     @ObservedObject private var voiceMessages = VoiceMessageRecorder.shared
+    /// Whether the composer rested when a press on the voice message mic
+    /// began: it keeps that layout until the press ends, and through a
+    /// recording the press locked, so the mic stays under the finger and
+    /// stays the locked recording's Send (issue 4082).
+    @State private var voiceMessagePressRests: Bool?
     @Namespace private var glassNamespace
     /// The dictate button types into the draft (#290, #335).
     @StateObject private var dictation = ComposerDictationService()
@@ -590,12 +595,9 @@ struct ComposerBar: View {
         // Resting, or staying expanded, the voice button keeps its spot on
         // the trailing side.
         .padding(.leading, rests || keepsVoiceButtonBeside ? 16 : (restsWhenIdle ? 12 : 14))
-        // A voice message recorded while the button is held keeps it too,
-        // and a locked one (the button is its Send).
         .padding(.trailing, Self.trailingInset(
             keepsButtonSpot: rests || keepsVoiceButtonBeside,
             roundButtonBeside: roundButtonBeside,
-            voiceMessageHeld: voiceMessages.isHeld || voiceMessages.isLocked,
             restsWhenIdle: restsWhenIdle
         ))
         .padding(.top, 8)
@@ -662,15 +664,21 @@ struct ComposerBar: View {
         .onChange(of: updates.inputs.focusRequest) { _, request in
             applyFocusRequest(request)
         }
-        .onChange(of: updates.inputs.dictationRequest) { _, request in
-            applyDictationRequest(request)
-        }
         .onChange(of: updates.inputs.activeSessionId) { _, sessionID in
             // Another chat: a voice message for the last one is dropped.
             // Only the on-screen composer records, so only it lets go.
             if writesToChatOnScreen, voiceMessages.isActive, !voiceMessages.isSending, voiceMessages.sessionID != sessionID {
                 voiceMessages.cancel()
             }
+        }
+        // A locked recording sent, cancelled or ended lets go of the
+        // layout its press held.
+        .onChange(of: voiceMessages.isLocked) { _, locked in
+            if !locked, !voiceMessages.isHeld { voiceMessagePressRests = nil }
+        }
+        // And any recording's end does, whatever became of the press.
+        .onChange(of: voiceMessages.isActive) { _, active in
+            if !active { voiceMessagePressRests = nil }
         }
         .onChange(of: voiceMessages.errorMessage) { _, message in
             // A recording that couldn't start or save has no bar to show
@@ -891,61 +899,67 @@ struct ComposerBar: View {
             }
 
             // A voice message being recorded or previewed takes the field's
-            // place; the draft waits underneath.
-            if showsVoiceMessage {
-                VoiceMessageBar(recorder: voiceMessages) {
-                    Task { await appState.sendRecordedVoiceMessage() }
+            // place; the draft waits underneath. The mic that holds it stays
+            // where it was, under the finger (issue 4082).
+            //
+            // The field spans the card; every control sits in the row below
+            // it, so a long draft wraps across the full width (#335).
+            // Resting (V2), attach and the mic sit beside the field and the
+            // row waits.
+            let restingHasTrailingControl = rests && (showsMic || (looksStopOnly && (!showsVoiceMessage || micHoldsVoiceMessage)))
+            HStack(spacing: Self.restingRowSpacing) {
+                if rests && !showsVoiceMessage {
+                    // Capped as in the controls row: at accessibility
+                    // sizes its button chrome grew and left the field
+                    // a few letters a line.
+                    attachmentButton
+                        .conduitFixedGlyph()
+                        .transition(.opacity)
                 }
+                if showsVoiceMessage {
+                    VoiceMessageBar(recorder: voiceMessages) {
+                        Task { await appState.sendRecordedVoiceMessage() }
+                    }
                     .transition(.opacity)
-            } else {
-                // The field spans the card; every control sits in the row
-                // below it, so a long draft wraps across the full width (#335).
-                // Resting (V2), attach and dictate sit beside the field and the
-                // row waits.
-                let restingHasTrailingControl = rests && (looksStopOnly || showsRestingDictateButton)
-                HStack(spacing: Self.restingRowSpacing) {
-                    if rests {
-                        // Capped as in the controls row: at accessibility
-                        // sizes its button chrome grew and left the field
-                        // a few letters a line.
-                        attachmentButton
-                            .conduitFixedGlyph()
-                            .transition(.opacity)
-                    }
+                } else {
                     composerField
-                    // Resting, the plain mic stays in reach: dictating needs no
-                    // tap on the field first. Starting it expands the composer,
-                    // whose controls row has the same button.
-                    if rests && showsRestingDictateButton {
-                        // Spaced like the controls row: each control's 6 pt
-                        // hit padding keeps the 44 pt targets clear of the
-                        // field and Stop.
-                        dictateButton
-                            .conduitFixedGlyph()
-                            .padding(.leading, 2)
-                            .transition(.opacity)
-                    }
-                    // Its look held through a short resync (`lookAction`);
-                    // its tap acts on the live action only.
-                    if rests && looksStopOnly {
-                        // Without the mic beside it, its 6 pt hit padding
-                        // ends at the field's edge, so a tap in the field
-                        // never stops the turn (#2657); beside the mic, the
-                        // two controls' hit paddings make the 12 pt gap.
-                        trailingSlot
-                            .conduitFixedGlyph()
-                            .transition(.opacity)
-                    }
                 }
-                .padding(.leading, 6)
-                .padding(.trailing, restingHasTrailingControl ? 4 : 6)
-                .padding(.vertical, rests ? 6 : 0)
-                .padding(.top, rests ? 0 : 6)
+                // Resting, the mic stays in reach: it needs no tap on the
+                // field first. Dictating expands the composer, whose
+                // controls row has the same button.
+                if rests && showsMic {
+                    // Spaced like the controls row: each control's 6 pt
+                    // hit padding keeps the 44 pt targets clear of the
+                    // field and Stop.
+                    micButton
+                        .conduitFixedGlyph()
+                        .padding(.leading, 2)
+                        .transition(.opacity)
+                }
+                // Its look held through a short resync (`lookAction`);
+                // its tap acts on the live action only.
+                // Kept beside a recording held on the mic, so the mic stays
+                // under the finger.
+                if rests && looksStopOnly && (!showsVoiceMessage || micHoldsVoiceMessage) {
+                    // Without the mic beside it, its 6 pt hit padding
+                    // ends at the field's edge, so a tap in the field
+                    // never stops the turn (#2657); beside the mic, the
+                    // two controls' hit paddings make the 12 pt gap.
+                    trailingSlot
+                        .conduitFixedGlyph()
+                        .transition(.opacity)
+                }
+            }
+            .padding(.leading, showsVoiceMessage ? 0 : 6)
+            .padding(.trailing, restingHasTrailingControl ? 4 : (showsVoiceMessage ? 0 : 6))
+            .padding(.vertical, rests && !showsVoiceMessage ? 6 : 0)
+            .padding(.top, rests || showsVoiceMessage ? 0 : 6)
 
-                if !rests {
-                    controlsRow
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
+            // A recording or preview hides the row, but for the mic that
+            // holds a recording there.
+            if !rests && (!showsVoiceMessage || micHoldsVoiceMessage) {
+                controlsRow
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .background(composerFoundation, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
@@ -1182,8 +1196,9 @@ struct ComposerBar: View {
     }
 
     /// V2's resting composer: attach and the placeholder in a slim bar.
+    /// A press on the voice message mic keeps the layout it began in.
     private var rests: Bool {
-        restsWhenIdle && !staysExpanded && !inUseOrHeld
+        voiceMessagePressRests ?? (restsWhenIdle && !staysExpanded && !inUseOrHeld)
     }
 
     /// What animates the bar open and closed. The layout rule changing (a
@@ -1192,30 +1207,25 @@ struct ComposerBar: View {
         composerInUse || holdsExpanded
     }
 
-    /// V2's composer that stays expanded: the big voice button stays
-    /// beside it, so its own voice and dictate buttons give way to it.
-    /// On a Mac whose button would only start a call, the call is in the
-    /// chat's header instead (`roundButtonBeside`), and these still give
-    /// way to it.
+    /// V2's composer that stays expanded: the round call button stays
+    /// beside it, so its own call (the waveform) gives way to it. On a
+    /// Mac the call is in the chat's header instead (`roundButtonBeside`),
+    /// and the waveform still gives way to it.
     private var keepsVoiceButtonBeside: Bool {
         writesToChatOnScreen && restsWhenIdle && staysExpanded
     }
 
-    /// The round button stands beside the composer: not on a Mac where all
-    /// it would do is the call the header has (issue 1534).
+    /// The round call button stands beside the composer: not on a Mac,
+    /// which calls from the header (issue 1534).
     private var roundButtonBeside: Bool {
-        ChatVoiceButtonAction.roundButtonBeside(ChatVoiceButtonAction.resolved(
-            profile: updates.inputs.chatVoiceButtonOverride,
-            app: appChatVoiceButton
-        ))
+        ChatVoiceButtonAction.roundButtonBeside()
     }
 
     /// The composer's trailing inset: the round button's spot (84 pt)
     /// where it stands beside a resting composer or one that stays
-    /// expanded, or under a voice message held on it; else the 16 pt the
-    /// leading side has there.
-    static func trailingInset(keepsButtonSpot: Bool, roundButtonBeside: Bool, voiceMessageHeld: Bool, restsWhenIdle: Bool) -> CGFloat {
-        if voiceMessageHeld || (keepsButtonSpot && roundButtonBeside) { return 84 }
+    /// expanded; else the 16 pt the leading side has there.
+    static func trailingInset(keepsButtonSpot: Bool, roundButtonBeside: Bool, restsWhenIdle: Bool) -> CGFloat {
+        if keepsButtonSpot && roundButtonBeside { return 84 }
         if keepsButtonSpot { return 16 }
         return restsWhenIdle ? 12 : 14
     }
@@ -1318,15 +1328,13 @@ struct ComposerBar: View {
                     .accessibilityLabel(AppLocalization.string("Delegate agents, \(Int(appState.activeAgents)) active", table: .chat))
                 }
 
-                if Self.controlsRowShowsDictate(
-                    holdsSendSlot: dictationHoldsSendSlot,
-                    voiceButtonBeside: keepsVoiceButtonBeside,
-                    showsRestingDictateButton: showsRestingDictateButton
-                ) {
-                    dictateButton
+                if showsMic {
+                    micButton
                 }
 
+                // Not while a voice message records: it sends with its mic.
                 trailingSlot
+                    .disabled(showsVoiceMessage)
             }
         }
         .padding(.horizontal, 10 - Self.controlHitPadding)
@@ -2680,53 +2688,73 @@ struct ComposerBar: View {
         }
     }
 
-    /// The chat's big button asked to dictate: start, as the mic does.
-    private func applyDictationRequest(_ request: ComposerDictationRequest?) {
-        guard let request else { return }
-        chat.consumeComposerDictationRequest(request.id)
-        // Left for another chat before it applied: dropped.
-        guard request.sessionID == chat.activeSessionId else { return }
-        // Already dictating: the button's second tap does what the Stop in
-        // Send's place does, a settle included (#1309).
-        if dictationHoldsSendSlot {
-            dictation.tapSlot()
-            return
-        }
-        switch ComposerDictation.tap(
-            isCapturing: dictation.isCapturing,
-            isStarting: dictation.isStarting,
-            canDictate: canDictateFromComposer,
-            isTranscribing: dictation.isTranscribing
-        ) {
-        case .start: beginDictation()
-        // Already dictating: the button's second tap stops it.
-        case .stop: dictation.stop()
-        case .cancelStart: dictation.cancel()
-        case .nothing: break
-        }
-    }
-
-    /// The resting bar's mic, unless the big button beside the composer
-    /// already dictates.
-    private var showsRestingDictateButton: Bool {
-        // Beside the open one no big button dictates: the pane keeps its mic.
-        !writesToChatOnScreen || Self.showsRestingDictateButton(
-            chatVoiceButton: ChatVoiceButtonAction.resolved(
-                profile: updates.inputs.chatVoiceButtonOverride,
-                app: appChatVoiceButton
-            )
+    /// What the composer's one mic does, keyboard up or down (Chat voice
+    /// button, issue 4082). A voice message goes to the chat on screen, so
+    /// a chat beside it (the beside pane, a workstream, a chat window)
+    /// dictates.
+    private var micAction: ChatVoiceButtonAction {
+        Self.micAction(
+            ChatVoiceButtonAction.resolved(profile: updates.inputs.chatVoiceButtonOverride, app: appChatVoiceButton),
+            writesToChatOnScreen: writesToChatOnScreen
         )
     }
 
-    static func showsRestingDictateButton(chatVoiceButton: ChatVoiceButtonAction) -> Bool {
-        chatVoiceButton != .dictation
+    static func micAction(_ chosen: ChatVoiceButtonAction, writesToChatOnScreen: Bool) -> ChatVoiceButtonAction {
+        writesToChatOnScreen ? chosen : .dictation
     }
 
-    /// The controls row's mic, unless dictation's Stop holds its slot, or
-    /// the big button beside a composer that stays expanded dictates
-    /// already, as beside the resting bar.
-    static func controlsRowShowsDictate(holdsSendSlot: Bool, voiceButtonBeside: Bool, showsRestingDictateButton: Bool) -> Bool {
-        !holdsSendSlot && (!voiceButtonBeside || showsRestingDictateButton)
+    /// The mic shows, unless dictation's Stop holds Send's slot, or a voice
+    /// message it didn't hold (a tapped one, with its own Stop and Send)
+    /// has the composer.
+    private var showsMic: Bool {
+        Self.showsMic(
+            holdsSendSlot: dictationHoldsSendSlot,
+            showsVoiceMessage: showsVoiceMessage,
+            micHoldsVoiceMessage: micHoldsVoiceMessage
+        )
+    }
+
+    static func showsMic(holdsSendSlot: Bool, showsVoiceMessage: Bool, micHoldsVoiceMessage: Bool) -> Bool {
+        !holdsSendSlot && (!showsVoiceMessage || micHoldsVoiceMessage)
+    }
+
+    /// A voice message held on the mic, or locked from it (the mic is then
+    /// its Send).
+    private var micHoldsVoiceMessage: Bool {
+        micAction == .voiceMessage
+            && (voiceMessages.isHeld || voiceMessages.isLocked)
+            && voiceMessages.sessionID == updates.inputs.activeSessionId
+    }
+
+    @ViewBuilder
+    private var micButton: some View {
+        if micAction == .voiceMessage {
+            ComposerVoiceMessageButton(
+                recorder: voiceMessages,
+                canRecord: canDictateFromComposer,
+                looksAvailable: dictateLooksAvailable,
+                sessionID: updates.inputs.activeSessionId,
+                start: { session in
+                    guard ComposerVoiceMessageButton.pressStarts(pressedIn: session, open: appState.activeSessionId) else { return false }
+                    await appState.startVoiceMessage()
+                    return true
+                },
+                sendWhenStopped: { take in _ = await appState.sendVoiceMessageWhenStopped(take: take) },
+                pressChanged: voiceMessagePressChanged
+            )
+        } else {
+            dictateButton
+        }
+    }
+
+    /// A press on the voice message mic holds the layout it began in until
+    /// it ends, and through the recording it locked.
+    private func voiceMessagePressChanged(_ pressing: Bool) {
+        if pressing {
+            if voiceMessagePressRests == nil { voiceMessagePressRests = rests }
+        } else if !voiceMessages.isLocked {
+            voiceMessagePressRests = nil
+        }
     }
 
     /// A quote from the transcript (#385): selected text joins the draft as

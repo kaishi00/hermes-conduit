@@ -2063,14 +2063,10 @@ final class AppState: ObservableObject {
     /// The same for the open group room's composer, kept apart so a chat's
     /// composer never takes a quote meant for a room.
     @Published var roomQuoteRequest: ComposerQuoteRequest?
-    /// The open chat's composer focus and dictation asks (`ChatState`).
+    /// The open chat's composer focus asks (`ChatState`).
     var composerFocusRequest: ComposerFocusRequest? {
         get { shownChat.composerFocusRequest }
         set { shownChat.composerFocusRequest = newValue }
-    }
-    var composerDictationRequest: ComposerDictationRequest? {
-        get { shownChat.composerDictationRequest }
-        set { shownChat.composerDictationRequest = newValue }
     }
     @Published var roomDropRequest: AttachmentDropRequest?
     /// Words added to a room's kept draft from outside its composer (a
@@ -2232,7 +2228,7 @@ final class AppState: ObservableObject {
     @Published var keepVoiceListeningWhenLocked = false
     /// Push to talk in Classic voice (#886), for the active profile.
     @Published var voicePushToTalkEnabled = false
-    /// The active profile's own choice for the big button beside a chat's
+    /// The active profile's own choice for the mic in a chat's
     /// composer (`ChatVoiceButtonAction` raw value); nil follows the app's.
     @Published var chatVoiceButtonOverride: String?
     @Published var appleSpeechAvailability = AppleOnDeviceSpeechTranscriber.currentAvailability()

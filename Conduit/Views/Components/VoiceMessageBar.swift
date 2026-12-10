@@ -5,8 +5,8 @@
 //  The composer while a voice message is recorded, then previewed: throw
 //  it away, stop, listen back and send. Shown in place of the message
 //  field; the typed draft waits underneath. A recording locked from the
-//  chat's big button (slide up while held) shows a lock and Cancel here,
-//  with Pause/Resume above the button, which becomes its Send.
+//  composer's mic (slide up while held) shows a lock and Cancel here,
+//  with Pause/Resume above the mic, which becomes its Send.
 //
 
 import SwiftUI
@@ -237,10 +237,10 @@ private struct VoiceMessageRecordingRow: View {
     }
 }
 
-/// Above the chat's big button while it records a voice message: the lock
-/// to slide up to while it's held (filling as the finger nears it), then,
-/// once locked, Pause or Resume. The button itself is the locked
-/// recording's Send.
+/// Above the composer's mic while it records a voice message: the lock to
+/// slide up to while it's held (filling as the finger nears it), then,
+/// once locked, Pause or Resume. The mic itself is the locked recording's
+/// Send.
 struct V2VoiceMessageLockAccessory: View {
     @ObservedObject var recorder: VoiceMessageRecorder
     /// How far toward the lock the held finger has slid, 0...1.

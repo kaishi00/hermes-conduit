@@ -105,7 +105,7 @@ struct VoiceProfilePreferences: Codable, Equatable {
     /// Push to talk in Classic voice (#886): hold the main button to speak,
     /// release to send. Silence never ends a held turn. Nil is off.
     var pushToTalk: Bool? = nil
-    /// What the big button beside a chat's composer does on this profile
+    /// What the mic in a chat's composer does on this profile
     /// (`ChatVoiceButtonAction` raw value). Nil follows the app's choice.
     var chatVoiceButton: String? = nil
     /// Spoken phrases that stop the current reply. Nil follows the app

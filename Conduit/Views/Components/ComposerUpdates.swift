@@ -54,7 +54,6 @@ struct ComposerInputs: Equatable {
     let dropRequest: AttachmentDropRequest?
     let predictiveRequest: PredictiveComposerRequest?
     let focusRequest: ComposerFocusRequest?
-    let dictationRequest: ComposerDictationRequest?
     let restoreRequests: [ComposerRestoreRequest]
     let isVoiceInUse: Bool
     let showsVoiceButton: Bool
@@ -115,7 +114,6 @@ struct ComposerInputs: Equatable {
         dropRequest = chat.composerDropRequest
         predictiveRequest = chat.predictiveComposerRequest
         focusRequest = chat.composerFocusRequest
-        dictationRequest = chat.composerDictationRequest
         restoreRequests = chat.composerRestoreRequests
         isVoiceInUse = appState.isVoiceInUse
         showsVoiceButton = appState.showsComposerVoiceButton

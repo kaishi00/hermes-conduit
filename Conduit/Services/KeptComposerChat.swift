@@ -275,11 +275,6 @@ final class KeptComposerChat: ComposerChat {
         if state.composerFocusRequest?.id == id { state.composerFocusRequest = nil }
     }
 
-    var composerDictationRequest: ComposerDictationRequest? { state.composerDictationRequest }
-    func consumeComposerDictationRequest(_ id: UUID) {
-        if state.composerDictationRequest?.id == id { state.composerDictationRequest = nil }
-    }
-
     var composerRestoreRequests: [ComposerRestoreRequest] { state.composerRestoreRequests }
     func consumeComposerRestoreRequest(_ id: UUID) {
         guard let index = state.composerRestoreRequests.firstIndex(where: { $0.id == id }) else { return }
