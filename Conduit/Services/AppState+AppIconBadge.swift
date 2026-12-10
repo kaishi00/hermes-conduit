@@ -41,13 +41,12 @@ extension AppState {
             .sink { [weak self] _ in self?.scheduleAppIconBadgeRefresh() }
     }
 
-    /// Filter ▸ Projects' and Filter ▸ Sources' choices and Pulse's
-    /// remembered home chats and their profiles (which the list leaves out)
-    /// as stored, to see when one changes among the many writes to the
-    /// defaults.
+    /// Filter ▸ Projects' and Filter ▸ Sources' choices as stored, to see
+    /// when one changes among the many writes to the defaults. (Pulse's
+    /// remembered chat, which the list leaves out too, counts again from
+    /// `storePulseHomes`.)
     private static func appIconBadgeLeftOut() -> [NSObject?] {
-        [HiddenChatProjects.key, HiddenChatSources.key, Self.pulseHomesKey, Self.pulseProfilesKey]
-            .map { UserDefaults.standard.object(forKey: $0) as? NSObject }
+        [HiddenChatProjects.key, HiddenChatSources.key].map { UserDefaults.standard.object(forKey: $0) as? NSObject }
     }
 
     /// Counts again a moment from now: a burst of changes counts once.

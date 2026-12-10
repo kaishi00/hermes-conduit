@@ -123,4 +123,30 @@ extension NotificationCopyTests {
         XCTAssertEqual(appState.chatListUnreadRows(in: defaults).map(\.id), ["chat"])
         XCTAssertEqual(badgeIDs(appState.appIconBadgeKnownChats(mode: .chats, defaults: defaults)), ["chat"])
     }
+
+    /// What changes which chat is Pulse's counts the number again: the chat
+    /// remembered across launches (no `pulseHomeChatID` change to follow
+    /// then) and another combined dashboard's Pulse, which All leaves out.
+    @MainActor
+    func testTheBadgeCountsAgainWhenPulsesChatChanges() {
+        let defaults = makeScratchDefaults("BadgePulseRecount")
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.savedDashboardRegistry.activeDashboardID = UUID()
+        func recounts(_ change: () -> Void) -> Bool {
+            appState.appIconBadgeRefresh?.cancel()
+            appState.appIconBadgeRefresh = nil
+            change()
+            defer { appState.appIconBadgeRefresh?.cancel() }
+            return appState.appIconBadgeRefresh != nil
+        }
+
+        XCTAssertNil(appState.pulseHomeChatID)
+        XCTAssertTrue(recounts { appState.rememberPulseHome("pulse", profile: nil) }, "a chat remembered")
+        XCTAssertTrue(recounts { appState.rememberPulseHome("pulse", profile: "atlas") }, "its profile")
+        XCTAssertTrue(recounts { appState.rememberPulseHome(nil, profile: nil) }, "forgotten, as when the plugin drops Pulse")
+        XCTAssertTrue(recounts {
+            appState.combinedDashboardPulse[UUID()] = CombinedDashboardPulse(
+                bridge: ObjectIdentifier(appState), unseen: 0, homeChatID: "far-pulse", profile: nil, at: Date())
+        }, "another dashboard's Pulse chat")
+    }
 }
