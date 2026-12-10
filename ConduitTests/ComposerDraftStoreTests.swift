@@ -777,4 +777,28 @@ final class ComposerDraftStoreTests: XCTestCase {
         XCTAssertEqual(next.roomTexts["room"], "And this")
         XCTAssertTrue(next.roomFiles["room"]?.isEmpty ?? true, "a room's cleared file is left out too")
     }
+
+    /// The launch's sweep of old staged files leaves the ones a kept draft
+    /// holds, however old, and still clears the rest.
+    func testTheLaunchSweepLeavesAKeptDraftsFiles() throws {
+        let folder = AttachmentStaging.directory
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let held = folder.appendingPathComponent("\(UUID().uuidString)-held.png")
+        let loose = folder.appendingPathComponent("\(UUID().uuidString)-loose.png")
+        for url in [held, loose] {
+            try Data("x".utf8).write(to: url)
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -10 * 24 * 60 * 60)], ofItemAtPath: url.path)
+        }
+        addTeardownBlock { try? FileManager.default.removeItem(at: held) }
+        let store = ComposerDraftStore(fileURL: draftsFile())
+        let key = ComposerDraftKey(dashboard: UUID(), profile: "default", sessionID: "chat")
+        store.save(ComposerDraft(text: "", attachments: [
+            Attachment(id: "a1", name: "held.png", uri: held.absoluteString, mimeType: "image/png", kind: .image)
+        ]), for: key)
+
+        AttachmentStaging.sweepStaleFiles(keeping: store.stagedFileNames)
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: held.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: loose.path))
+    }
 }
