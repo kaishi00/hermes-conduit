@@ -140,6 +140,8 @@ extension ChatScrollStateTests {
         XCTAssertFalse(toolsOnly.runIsOpen(preferences: running, isBusy: true, disclosure: disclosure))
         let hidden = ProfileDisplayPreferences(display: ["show_reasoning": false, "conduit_open_running_steps": false, "conduit_open_thinking": "always"])
         XCTAssertFalse(withThought.runIsOpen(preferences: hidden, isBusy: true, disclosure: disclosure))
+    }
+
     /// A running run the reader folded stays folded after they leave the
     /// chat and open it again (a new chat view), though history draws it
     /// under other row ids than the stream did: it is found by its first
