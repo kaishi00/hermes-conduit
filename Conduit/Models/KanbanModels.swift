@@ -620,8 +620,11 @@ struct KanbanTaskDetail: Codable, Equatable {
     var links: KanbanTaskLinks
     var childResults: [KanbanChildResult]
     var runs: [KanbanRun]
+    /// The linked tasks as this same read saw them (Hermes' `link_tasks`:
+    /// id, title, status), so a blocker's status matches the task's own.
+    var linkTasks: [KanbanChildResult]
 
-    init(task: KanbanTask, comments: [KanbanComment] = [], events: [KanbanEvent] = [], attachments: [KanbanAttachment] = [], links: KanbanTaskLinks = KanbanTaskLinks(), childResults: [KanbanChildResult] = [], runs: [KanbanRun] = []) {
+    init(task: KanbanTask, comments: [KanbanComment] = [], events: [KanbanEvent] = [], attachments: [KanbanAttachment] = [], links: KanbanTaskLinks = KanbanTaskLinks(), childResults: [KanbanChildResult] = [], runs: [KanbanRun] = [], linkTasks: [KanbanChildResult] = []) {
         self.task = task
         self.comments = comments
         self.events = events
@@ -629,12 +632,14 @@ struct KanbanTaskDetail: Codable, Equatable {
         self.links = links
         self.childResults = childResults
         self.runs = runs
+        self.linkTasks = linkTasks
     }
 
     enum CodingKeys: String, CodingKey {
         case task, comments, events, attachments, links
         case childResults = "child_results"
         case runs
+        case linkTasks = "link_tasks"
     }
 
     init(from decoder: Decoder) throws {
@@ -646,6 +651,7 @@ struct KanbanTaskDetail: Codable, Equatable {
         links = (try? container.decode(KanbanTaskLinks.self, forKey: .links)) ?? KanbanTaskLinks()
         childResults = container.decodeLossyArray(KanbanChildResult.self, forKey: .childResults)
         runs = container.decodeLossyArray(KanbanRun.self, forKey: .runs)
+        linkTasks = container.decodeLossyArray(KanbanChildResult.self, forKey: .linkTasks)
     }
 }
 

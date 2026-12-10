@@ -9867,6 +9867,88 @@
         }
       }
     },
+    "Everything it was blocked by is done, but Hermes doesn't lift a block an agent or a person set: it stays Blocked until someone moves it on." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles, wodurch die Aufgabe blockiert war, ist fertig. Hermes hebt eine Blockierung, die ein Agent oder eine Person gesetzt hat, aber nicht selbst auf: Sie bleibt blockiert, bis jemand sie weiterschiebt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todo lo que la bloqueaba está terminado, pero Hermes no levanta un bloqueo que puso un agente o una persona: sigue Bloqueada hasta que alguien la mueva."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout ce qui la bloquait est terminé, mais Hermes ne lève pas un blocage posé par un agent ou une personne : elle reste Bloquée jusqu’à ce que quelqu’un la fasse avancer."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Semua yang memblokirnya sudah selesai, tetapi Hermes tidak mencabut blokir yang dipasang agen atau orang: tugas tetap Diblokir sampai ada yang memindahkannya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tutto ciò che la bloccava è completato, ma Hermes non toglie un blocco messo da un agente o da una persona: resta Bloccata finché qualcuno non la sposta avanti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ブロック元はすべて完了していますが、エージェントや人が設定したブロックを Hermes は自動では解除しません。誰かが進めるまでブロック中のままです。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 작업을 막던 항목은 모두 완료됐지만, 에이전트나 사람이 건 차단은 Hermes가 스스로 풀지 않습니다. 누군가 진행시킬 때까지 차단됨 상태로 남습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wszystko, co ją blokowało, jest gotowe, ale Hermes nie zdejmuje blokady ustawionej przez agenta lub osobę: pozostaje Zablokowana, dopóki ktoś jej nie przesunie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tudo o que a bloqueava está concluído, mas o Hermes não remove um bloqueio definido por um agente ou por uma pessoa: ela continua Bloqueada até alguém movê-la adiante."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Всё, что её блокировало, готово, но Hermes сам не снимает блокировку, поставленную агентом или человеком: задача остаётся заблокированной, пока её кто-нибудь не сдвинет."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onu engelleyen her şey tamamlandı, ancak Hermes bir ajanın veya bir kişinin koyduğu engeli kendisi kaldırmaz: biri ilerletene kadar Engellendi olarak kalır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "阻塞它的任务都已完成，但 Hermes 不会自动解除由智能体或用户设置的阻塞：在有人推进之前，它会一直处于已阻塞状态。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "阻擋它的任務都已完成，但 Hermes 不會自動解除由代理或使用者設定的阻擋：在有人推進之前，它會一直維持已阻擋狀態。"
+          }
+        }
+      }
+    },
     "Fold into Empty" : {
       "localizations" : {
         "de" : {
