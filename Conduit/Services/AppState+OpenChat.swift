@@ -2524,7 +2524,8 @@ extension AppState {
     /// Whether the open of `sessionId` (listed as `row`) is a tapped reply
     /// push's, so it lands at the reply.
     func opensAtPushedReply(_ sessionId: String, row: SessionSummary?) -> Bool {
-        guard isOpeningNotificationSession, !notificationReplyLandingIDs.isEmpty else { return false }
+        let landing = isOpeningNotificationSession ? notificationReplyLandingIDs : farNotificationReplyLandingIDs
+        guard !landing.isEmpty else { return false }
         var ids: Set<String> = [sessionId]
         if let row {
             ids.insert(row.id)
@@ -2533,7 +2534,7 @@ extension AppState {
             // A compressed chat's push names its first session.
             if let root = row.lineageRootId { ids.insert(root) }
         }
-        return !ids.isDisjoint(with: notificationReplyLandingIDs)
+        return !ids.isDisjoint(with: landing)
     }
 
     func notificationProfileID(_ notifiedProfile: String?, defaultName: String? = nil) -> String? {

@@ -606,8 +606,9 @@ struct BotWorkPanel: View {
     private var openList: some View {
         List {
             if let snapshot = work.snapshot(profile) {
-                // A question alone is something that needs them: never "No work yet" above its card.
-                if snapshot.items.isEmpty == false || snapshot.questionCount > 0 {
+                // A question alone is something that needs them, and processes still run with no
+                // workstream (a Bot Chat can start one itself): never "No work yet" above either.
+                if snapshot.items.isEmpty == false || snapshot.questionCount > 0 || snapshot.backgroundCount > 0 {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             countChip(AppLocalization.string("Needs you"), snapshot.needsYouCount, tint: .orange)

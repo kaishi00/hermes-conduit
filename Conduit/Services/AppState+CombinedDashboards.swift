@@ -508,7 +508,14 @@ extension AppState {
         guard keptDashboardFollowsChats(id) else { return }
         let turnGeneration = client.deliveringEventGeneration
         let admissionID = client.deliveringEventAdmissionID
-        Task { @MainActor [weak self, weak client] in
+        // Its account recovering clears its notice from the chat it follows,
+        // never every chat's saved one: those are the screen's dashboard's
+        // (issue 4222).
+        var event = event
+        if case .noticeClear(let sessionId, let key, true) = event {
+            event = .noticeClear(sessionId: sessionId, key: key, everyChat: false)
+        }
+        Task { @MainActor [weak self, weak client, event] in
             guard let self, let client, let kept = self.keptDashboardRuntimes[id], kept.client === client else { return }
             self.act(onRuntime: kept.runtime) {
                 self.handleStreamEvent(event, turnGeneration: turnGeneration)

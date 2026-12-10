@@ -353,6 +353,11 @@ final class AppStateWidgetLaunchTests: XCTestCase {
         XCTAssertFalse(appState.opensAtPushedReply("tip-2", row: row), "another chat")
         appState.endNotificationOpenAttempt(id: attempt.id, transitionGeneration: attempt.transition)
         XCTAssertFalse(appState.opensAtPushedReply("runtime-1", row: nil))
+        // A far dashboard's chat opened in place for the push begins no attempt here.
+        appState.farNotificationReplyLandingIDs = AppState.replyLandingIDs(for: reply)
+        XCTAssertTrue(appState.opensAtPushedReply("runtime-1", row: nil))
+        appState.farNotificationReplyLandingIDs = []
+        XCTAssertFalse(appState.opensAtPushedReply("runtime-1", row: nil))
     }
 
     func testWidgetResumeDoesNotAdoptResponseAfterLeaseRevocation() async throws {
