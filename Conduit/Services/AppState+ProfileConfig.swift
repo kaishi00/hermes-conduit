@@ -390,7 +390,13 @@ extension AppState {
             guard let self, let owner, self.ownsDashboardRuntime(owner) else { throw CancellationError() }
             let bridge = owner.bridge
             let removals = self.offlineChatCache.removals
-            var config = try await bridge.requestJSON(path: self.dashboardPath(KeptRoute.config, profile: profile))
+            var config: [String: Any]
+            do {
+                config = try await bridge.requestJSON(path: self.dashboardPath(KeptRoute.config, profile: profile))
+            } catch DashboardTicketBridgeError.answeredAfterSwitch {
+                // Only the read was answered: nothing was written there.
+                throw CancellationError()
+            }
             guard self.ownsDashboardRuntime(owner) else { throw CancellationError() }
             change(&config)
             do {
@@ -547,8 +553,13 @@ extension AppState {
                 let removals = offlineChatCache.removals
                 // Hermes writes the profile config for it: in turn with
                 // every other config save.
-                try await ProfileConfigWriteQueue.runThrowing {
-                    _ = try await dashboardTicketBridge.requestJSON(path: "/api/dashboard/plugin-providers", method: "PUT", body: body)
+                do {
+                    try await ProfileConfigWriteQueue.runThrowing {
+                        _ = try await dashboardTicketBridge.requestJSON(path: "/api/dashboard/plugin-providers", method: "PUT", body: body)
+                    }
+                } catch DashboardTicketBridgeError.answeredAfterSwitch {
+                    // Its own dashboard took it after a switch away: what's
+                    // kept for that dashboard follows below all the same.
                 }
                 // The page opens on it next time, as on a config it saved,
                 // a switch to another profile or dashboard meanwhile included.

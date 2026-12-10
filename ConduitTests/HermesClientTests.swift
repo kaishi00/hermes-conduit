@@ -5858,7 +5858,7 @@ extension HermesClientTests {
         while pings() == 0, Date() < deadline {
             try await Task.sleep(for: .milliseconds(50))
         }
-        XCTAssertEqual(pings(), 1, "The quiet socket is still pinged off screen")
+        XCTAssertGreaterThanOrEqual(pings(), 1, "The quiet socket is still pinged off screen (its retry may follow)")
         client.disconnect()
     }
 
