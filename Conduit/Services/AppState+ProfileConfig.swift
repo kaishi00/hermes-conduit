@@ -571,41 +571,30 @@ extension AppState {
                     self?.setProfileSettingValue(value, in: &config, key: key)
                 }
             }
-            if reasoning != nil || toolCardsOpen != nil || key.hasPrefix("display.") { displayPreferencesWriteRevision &+= 1 }
+            let savesDisplay = reasoning != nil || toolCardsOpen != nil || key.hasPrefix("display.")
+            if savesDisplay { displayPreferencesWriteRevision &+= 1 }
             // The write landed on its own profile; what's mirrored on screen
             // must still be that dashboard's and profile's.
-            guard ownsDashboardRuntime(owner), profile == activeProfile else { return true }
+            guard ownsDashboardRuntime(owner), profile == activeProfile else {
+                // A profile or dashboard switched away from during the save
+                // keeps the choice it saved on the device, so a return there
+                // whose config read fails still draws it.
+                if savesDisplay {
+                    var kept = storedDisplayPreferences(dashboardID: owner.dashboardID, profile: profile) ?? ProfileDisplayPreferences()
+                    kept.applySaved(key, value: value)
+                    rememberDisplayPreferences(kept, dashboardID: owner.dashboardID, profile: profile)
+                }
+                return true
+            }
             // Only the zone on screen voids a settings read's zone: one saved
             // for a profile switched away from leaves the new one's read alone.
             if key == ProfileTimeZone.configKey { timeZoneWriteRevision &+= 1 }
             if key == ProfileTimeZone.configKey, let zone = value.textValue {
                 profileTimeZoneSetting = (profile, zone)
             }
-            if let reasoning {
-                // Thinking in the chat on screen follows at once.
-                displayPreferences.showReasoning = reasoning == .show
-                displayPreferences.thinkingOnRequest = reasoning != .off
-            }
-            if key == "display.memory_notifications" {
-                // Rows already in the chat hide or come back with it.
-                displayPreferences.showReviews = ProfileDisplayPreferences.showsReviews(value.textValue)
-            }
-            if key == "display.tool_progress" {
-                // The kept choice follows the save, so the offline copy does too.
-                displayPreferences.showToolProgress = value.textValue != "off"
-            }
-            if key == ThinkingOpenMode.configKey {
-                // Thoughts in the chat on screen open or fold with it at once.
-                displayPreferences.openThinking = ThinkingOpenMode(configValue: value.textValue)
-            }
-            if key == "display.expand_tools", let expand = value.boolValue {
-                displayPreferences.expandToolsByDefault = expand
-            }
-            if let toolCardsOpen {
-                // Runs in the chat on screen open or fold with it at once.
-                displayPreferences.expandToolsByDefault = toolCardsOpen == .always
-                if toolCardsOpen != .always { displayPreferences.openRunningSteps = toolCardsOpen == .running }
-            }
+            // The chat on screen follows at once: thinking shown or hidden,
+            // review rows, tool progress, thoughts and runs opening.
+            if savesDisplay { displayPreferences.applySaved(key, value: value) }
             if key == "approvals.mode", let mode = value.textValue?.lowercased() {
                 adoptApprovalMode(mode)
             }
@@ -803,6 +792,33 @@ extension AppState {
             busyInputMode = previous
             errorMessage = AppLocalization.string("Could not save message behavior: \(UserFacingError.message(for: error))")
             return false
+        }
+    }
+}
+
+extension ProfileDisplayPreferences {
+    /// What a successful save of Settings' `key` changes here: the chat on
+    /// screen's copy, or the stored one of a profile left during the save.
+    mutating func applySaved(_ key: String, value: ProfileSettingValue) {
+        switch key {
+        case ReasoningDisplayMode.settingKey:
+            guard let reasoning = value.textValue.flatMap(ReasoningDisplayMode.init(rawValue:)) else { return }
+            showReasoning = reasoning == .show
+            thinkingOnRequest = reasoning != .off
+        case "display.memory_notifications":
+            showReviews = Self.showsReviews(value.textValue)
+        case "display.tool_progress":
+            showToolProgress = value.textValue != "off"
+        case ThinkingOpenMode.configKey:
+            openThinking = ThinkingOpenMode(configValue: value.textValue)
+        case "display.expand_tools":
+            if let expand = value.boolValue { expandToolsByDefault = expand }
+        case ToolCardsOpenMode.settingKey:
+            guard let toolCardsOpen = value.textValue.flatMap(ToolCardsOpenMode.init(rawValue:)) else { return }
+            expandToolsByDefault = toolCardsOpen == .always
+            if toolCardsOpen != .always { openRunningSteps = toolCardsOpen == .running }
+        default:
+            break
         }
     }
 }
