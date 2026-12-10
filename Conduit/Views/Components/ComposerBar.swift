@@ -2401,14 +2401,17 @@ struct ComposerBar: View {
     }
 
     /// Dictation transcribes through the chat's own Hermes and profile
-    /// (`makeDictationGateway`), a pane's too since stage 4a.
+    /// (`makeDictationGateway`), a pane's too since stage 4a. It writes into
+    /// the draft, so it starts whenever the field takes text, a chat still
+    /// being read back included (issue 4224): the words wait in the draft
+    /// as typed ones do.
     private var canDictateFromComposer: Bool {
-        chat.composerIsEnabled && !appState.isVoiceInUse
+        chat.composerTakesText && !appState.isVoiceInUse
     }
 
     private var dictateLooksAvailable: Bool {
         Self.dictateLooksAvailable(
-            composerIsEnabled: chat.composerIsEnabled,
+            composerIsEnabled: chat.composerTakesText,
             composerWaitsForResync: chat.composerWaitsForResync,
             isVoiceInUse: appState.isVoiceInUse,
             resyncOutlastedGrace: resyncOutlastedGrace

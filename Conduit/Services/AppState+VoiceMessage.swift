@@ -45,7 +45,15 @@ extension AppState {
         guard let recording = recorder.recording, !recorder.isSending else { return false }
         recorder.isSending = true
         defer { recorder.isSending = false }
-        guard recorder.sessionID == activeSessionId else {
+        // Recorded while the chat was still being read back (issue 4224):
+        // it goes once the chat is ready, as a typed message waits.
+        if composerWaitsForResync {
+            await waitForChatOnScreenToSettle()
+        }
+        // By the chat's durable id: the read-back may have bound it a new
+        // runtime id since the recording started.
+        guard recorder.sessionID == activeSessionId
+                || recorder.sessionID.map(durableComposerSessionID) == activeSessionId.map(durableComposerSessionID) else {
             // Another chat opened meanwhile: not this one's message.
             recorder.cancel()
             return false

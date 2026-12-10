@@ -198,6 +198,14 @@ struct RpcError: Decodable, Error, LocalizedError, Sendable {
     /// Desktop, a terminal) owns this chat.
     var isSessionNotOwned: Bool { reason == "SESSION_NOT_OWNED" }
 
+    /// The session authority takes a turn only from a connection that has
+    /// opened the chat (`session.resume`); one that hasn't (a new socket
+    /// after a reconnect) is refused `permission_denied`, which Hermes
+    /// 0.23.6 logs as `field=subscription detail=resume required`.
+    /// Nothing was admitted, so the send can go again once this socket has
+    /// resumed the chat (notifier issue 1433).
+    var asksForResume: Bool { (reason ?? message) == "permission_denied" }
+
     /// Hermes' contract check refused a key this gateway doesn't know
     /// (`4000 invalid params for <method>: <key>: Extra inputs are not
     /// permitted`), or the session authority's contract check did (`4001`,
@@ -3349,16 +3357,19 @@ final class HermesClient: ObservableObject {
     /// Is this socket still alive? Asked when Conduit comes back to the
     /// foreground with a socket iOS may have killed while it slept (#417).
     ///
-    /// `ping` is Hermes' cheapest probe, answered on the WebSocket reader
-    /// thread even while every agent is mid-turn (upstream
-    /// `tui_gateway/contracts/liveness.py`), so it gets a shorter budget than
-    /// the `session.list` it replaces, which builds a whole session list:
-    /// the 5 s Hermes Desktop gives the same probe. Unscoped, like
-    /// `profiles.list`, because it takes no arguments at all.
+    /// `gateway.ping` is the heartbeat Hermes answers on the socket's read
+    /// loop itself, ahead of the requests waiting their turn (upstream
+    /// `tui_gateway/ws.py`). Hermes runs a socket's other requests one at a
+    /// time, so the old `ping` waited behind a slow one (`approval.pending`
+    /// for a whole agent build after a restart, issue 4263), timed out, and
+    /// a working socket was closed. It measures the socket, never how long
+    /// a request takes, so it gets a shorter budget than the `session.list`
+    /// it replaced: the 5 s Hermes Desktop gives the same probe. Unscoped,
+    /// because it takes no arguments at all.
     ///
-    /// A gateway that predates `ping` answers "method not found". That reply
-    /// travelled over this socket, so it proves the socket alive exactly as a
-    /// pong would; Hermes Desktop reads it the same way.
+    /// Any answer travelled over this socket, so it proves the socket alive
+    /// exactly as a pong would: a gateway that predates `gateway.ping`
+    /// answering "method not found", or any other refusal.
     ///
     /// While a request's frame is still being written (a picture going up),
     /// the ping would wait behind it past its budget and drop a working
@@ -3403,11 +3414,15 @@ final class HermesClient: ObservableObject {
 
     private func ping(timeout: TimeInterval) async throws {
         do {
-            _ = try await rpc("ping", params: nil, timeout: timeout, scoped: false)
-        } catch let error where Self.isMissingRPCMethod(error) {
+            _ = try await rpc(Self.pingMethod, params: nil, timeout: timeout, scoped: false)
+        } catch is RpcError {
+            // Refused, but answered over this socket.
             return
         }
     }
+
+    /// The liveness probe's method (see `healthCheck`).
+    nonisolated static let pingMethod = "gateway.ping"
 
     /// Resumes a session with the compact projection: `omit_messages` asks
     /// the gateway to suppress the persisted transcript copy in the response
@@ -3674,12 +3689,16 @@ final class HermesClient: ObservableObject {
     /// the authority takes its own create fields only: `gui` is Desktop's
     /// surface there, the effort is `reasoning` and Fast is the `fast`
     /// service tier. `profile` routes on both.
-    nonisolated static func createParams(_ params: [String: Any], authority: Bool) -> [String: Any] {
+    /// `requestID` is the create's own identity, for the session authority:
+    /// the same create sent again (its connection dropped before the
+    /// answer) lands on the chat the first one made, never a second one.
+    nonisolated static func createParams(_ params: [String: Any], authority: Bool, requestID: String? = nil) -> [String: Any] {
         guard authority else {
             return params.merging(["cols": 96, "source": "desktop"]) { mine, _ in mine }
         }
         var shaped = params
         shaped["source"] = "gui"
+        if let requestID { shaped["request_id"] = requestID }
         if let effort = shaped.removeValue(forKey: "reasoning_effort") { shaped["reasoning"] = effort }
         if let fast = shaped.removeValue(forKey: "fast") as? Bool, fast { shaped["service_tier"] = "fast" }
         return shaped
@@ -3687,7 +3706,7 @@ final class HermesClient: ObservableObject {
 
     /// `inProfile` creates the session in another profile on the same
     /// gateway (a voice job addressed to a bot); nil uses the client's own.
-    func createSession(model: String? = nil, provider: String? = nil, reasoningEffort: String? = nil, fast: Bool? = nil, cwd: String? = nil, inProfile: String? = nil) async throws -> (sessionId: String, storedSessionId: String?, profile: String?) {
+    func createSession(model: String? = nil, provider: String? = nil, reasoningEffort: String? = nil, fast: Bool? = nil, cwd: String? = nil, inProfile: String? = nil, requestID: String? = nil) async throws -> (sessionId: String, storedSessionId: String?, profile: String?) {
         var params: [String: Any] = [:]
         // Keep this explicit instead of relying solely on the generic RPC
         // scope. Hermes Desktop does the same: a global gateway can otherwise
@@ -3711,7 +3730,7 @@ final class HermesClient: ObservableObject {
         let result: AnyCodable
         do {
             result = try await shapedRPC { authority in
-                GatewayRequest(method: "session.create", params: Self.createParams(params, authority: authority))
+                GatewayRequest(method: "session.create", params: Self.createParams(params, authority: authority, requestID: requestID))
             }
         } catch let error as RpcError where params["cwd_explicit"] != nil && error.refusesUnknownParam("cwd_explicit") {
             // A Hermes from before `cwd_explicit` refuses the unknown key
@@ -3722,7 +3741,7 @@ final class HermesClient: ObservableObject {
             via.gatewayRefusesCwdExplicit = true
             params.removeValue(forKey: "cwd_explicit")
             result = try await via.shapedRPC { authority in
-                GatewayRequest(method: "session.create", params: Self.createParams(params, authority: authority))
+                GatewayRequest(method: "session.create", params: Self.createParams(params, authority: authority, requestID: requestID))
             }
         }
         let object = result.objectValue ?? [:]
@@ -4000,6 +4019,8 @@ final class HermesClient: ObservableObject {
         // An older Hermes refuses one unknown key at a time: each optional
         // key it refuses goes, and the prompt is resent, until it's taken.
         var answer: AnyCodable?
+        // Resumed on this socket once already for this send (`asksForResume`).
+        var resumedForSend = false
         while answer == nil {
             do {
                 let current = params
@@ -4037,6 +4058,20 @@ final class HermesClient: ObservableObject {
                 gatewayRefusesHiddenPrompts = true
                 socketHolder.gatewayRefusesHiddenPrompts = true
                 throw HiddenPromptUnsupportedError()
+            } catch let refusal as RpcError where refusal.asksForResume && !resumedForSend {
+                // This socket never opened the chat (a reconnect since, a
+                // call's own chat in between): it opens it, once, and the
+                // same send goes again, under the same id. The refused one
+                // was never admitted, so it can't run twice (notifier 1433).
+                resumedForSend = true
+                do {
+                    _ = try await socketHolder.resumeSessionObject(sessionId, omitMessages: true)
+                } catch {
+                    if !hidden, Self.unansweredSubmissions[sessionId]?.id == submissionID {
+                        Self.unansweredSubmissions.removeValue(forKey: sessionId)
+                    }
+                    throw refusal
+                }
             } catch let error as RpcError {
                 // Refused: Hermes admitted nothing under that id.
                 if !hidden, Self.unansweredSubmissions[sessionId]?.id == submissionID {
@@ -4160,6 +4195,19 @@ final class HermesClient: ObservableObject {
     /// it before anything runs, and gets them without it.
     private func queueVerb(_ method: String, _ params: [String: Any]) async throws -> QueuedPromptReceipt {
         guard speaksSessionAuthority else { throw QueueVerbsUnsupportedError() }
+        do {
+            return try await queueVerbOnce(method, params)
+        } catch let refusal as RpcError where refusal.asksForResume {
+            // A socket that never opened the chat, as for a send
+            // (`asksForResume`): it opens it, and the verb goes again once.
+            let via = socketHolder
+            guard let sessionId = params["session_id"] as? String,
+                  (try? await via.resumeSessionObject(sessionId, omitMessages: true)) != nil else { throw refusal }
+            return try await via.queueVerbOnce(method, params)
+        }
+    }
+
+    private func queueVerbOnce(_ method: String, _ params: [String: Any]) async throws -> QueuedPromptReceipt {
         let result: AnyCodable
         if gatewayRefusesQueueVerbProfile {
             result = try await rpc(method, params: params, scoped: false)
