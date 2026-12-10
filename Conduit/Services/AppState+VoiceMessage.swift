@@ -105,16 +105,29 @@ extension AppState {
             return false
         }
         let context = composerSubmissionContext()
+        // It couldn't be copied for the send: the reason shows with it, or,
+        // its chat left meanwhile, it is kept for that chat (the recorder
+        // free for the one on screen) and the composer gives the reason.
+        func notStaged(_ reason: String) -> Bool {
+            guard recorder.recording == recording, !voiceMessageIsForChatOnScreen(recorder) else {
+                recorder.errorMessage = reason
+                return false
+            }
+            let kept = recorder.keptFor
+            if let handedOff = recorder.handOff() {
+                keepVoiceMessageForItsChat(handedOff, kept: kept, recorder: recorder)
+                if recorder.recording?.url != handedOff.url { errorMessage = reason }
+            }
+            return false
+        }
         let attachment: Attachment
         switch await Self.stageVoiceMessage(recording, limitMegabytes: limitMegabytes) {
         case .staged(let staged):
             attachment = staged
         case .tooLarge:
-            recorder.errorMessage = AttachmentSizeLimit.voiceTooLargeMessage(megabytes: limitMegabytes)
-            return false
+            return notStaged(AttachmentSizeLimit.voiceTooLargeMessage(megabytes: limitMegabytes))
         case .failed:
-            recorder.errorMessage = AppLocalization.string("Couldn't prepare the voice message.", table: .voice)
-            return false
+            return notStaged(AppLocalization.string("Couldn't prepare the voice message.", table: .voice))
         }
         // Nobody threw it away while it was copied.
         guard recorder.recording == recording else {

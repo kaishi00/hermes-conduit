@@ -8893,7 +8893,9 @@ and is never sent on its own, as a kept voice message isn't) · leaving the
 chat or the composer closing (not changed for an unsent recording, thrown
 away as the person moved on, unless a send of it had started and failed,
 when it is kept for its chat, VoiceMessageRecorder.leaveChat; one whose Send
-was tapped goes on to its own chat, or is kept for it, #4314) · sign-out and a move to another
+was tapped goes on to its own chat, or is kept for it, #4314; one whose
+start never came up within 5 s is thrown away once another chat is open,
+nothing was recorded) · sign-out and a move to another
 server (done, a dashboard's kept voice messages go with its drafts, the
 recorder's too) · group rooms, the Watch, CarPlay
 and live calls (not needed, no voice messages) · strings (done, two in
