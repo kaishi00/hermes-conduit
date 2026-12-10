@@ -8923,7 +8923,7 @@ voice message" (done)
 - A message whose words were still on their way when Conduit stopped comes back with the words so far (none for a Hermes engine that hadn't answered), sent as a partial transcript that points at the audio; it isn't transcribed again.
 - Not yet checked on a device: locking right after Send over mobile data, and a message coming back after Conduit was closed from the app switcher.
 
-**Checked:** 2026-12-10, #4316 (a restored message's note fits a relaunch and a send that failed while Conduit ran: "may already be in the chat: Conduit couldn't confirm it went" or "wasn't sent"; a send that started, this one or an earlier one, keeps that warning over a newer reason); 2026-12-10, #4314 (a sent message that can't reach its chat after another opens is kept for it; one on its way isn't offered again); 2026-12-10, #4288 (added, issue 4223).
+**Checked:** 2026-12-10, #4317 (a retry on screen that fails to prepare keeps the may-have-gone warning when an earlier send started; a take thrown away while it was copied says nothing); 2026-12-10, #4316 (a restored message's note fits a relaunch and a send that failed while Conduit ran: "may already be in the chat: Conduit couldn't confirm it went" or "wasn't sent"; a send that started, this one or an earlier one, keeps that warning over a newer reason); 2026-12-10, #4314 (a sent message that can't reach its chat after another opens is kept for it; one on its way isn't offered again); 2026-12-10, #4288 (added, issue 4223).
 
 ## Chats top bar and search
 
