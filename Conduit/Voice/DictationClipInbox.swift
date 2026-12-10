@@ -34,6 +34,14 @@ final class DictationClipInbox: ObservableObject {
     @Published private(set) var owned: Set<UUID> = []
     /// Recordings a Retry is uploading.
     @Published private(set) var retrying: Set<UUID> = []
+    /// Recordings the person minimized above the composer: one short line
+    /// with Retry, the recording kept as before (Abdullah's report,
+    /// 2026-12-10). Until Conduit quits; a new recording comes in full.
+    @Published private(set) var minimized: Set<UUID> = []
+
+    func setMinimized(_ id: UUID, _ isMinimized: Bool) {
+        if isMinimized { minimized.insert(id) } else { minimized.remove(id) }
+    }
 
     private let store: DictationClipStore
     /// File work runs off the main actor, one operation at a time, in the
@@ -116,6 +124,7 @@ final class DictationClipInbox: ObservableObject {
     func delivered(_ id: UUID) {
         owned.remove(id)
         retrying.remove(id)
+        minimized.remove(id)
         clips.removeAll { $0.id == id }
         onDisk { store in
             store.remove(id)

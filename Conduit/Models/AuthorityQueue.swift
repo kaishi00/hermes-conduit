@@ -43,13 +43,23 @@ struct QueuedPrompt: Equatable, Identifiable {
     let canEdit: Bool
     /// On its way into the running turn.
     let steering: Bool
+    /// The gateway queued it, not a person: a standing goal's next turn, a
+    /// background process's results, a plugin's or bot's wake. Hermes says
+    /// so (`automation`, or a `hidden` row no client shows as the user's,
+    /// v0.23.6+); before that, a goal's continuation is told by its words.
+    let automated: Bool
 
     var id: String { admissionID }
+
+    /// The words Hermes opens a standing goal's next turn with
+    /// (hermes_cli/goals.py, CONTINUATION_PROMPT_TEMPLATE and its kin).
+    static let goalContinuationPrefix = "[Continuing toward your standing goal"
 
     init(
         admissionID: String, inputID: String = "", text: String, status: Status,
         executionGeneration: Int? = nil, sequence: Int = 0,
-        canSendNow: Bool = false, canEdit: Bool = false, steering: Bool = false
+        canSendNow: Bool = false, canEdit: Bool = false, steering: Bool = false,
+        automated: Bool? = nil
     ) {
         self.admissionID = admissionID
         self.inputID = inputID
@@ -60,6 +70,7 @@ struct QueuedPrompt: Equatable, Identifiable {
         self.canSendNow = canSendNow
         self.canEdit = canEdit
         self.steering = steering
+        self.automated = automated ?? text.hasPrefix(Self.goalContinuationPrefix)
     }
 
     init?(object: [String: AnyCodable]) {
@@ -75,7 +86,9 @@ struct QueuedPrompt: Equatable, Identifiable {
             sequence: HermesClient.exactIntValue(object["sequence"]) ?? 0,
             canSendNow: controls.contains("steer"),
             canEdit: controls.contains("replace"),
-            steering: object["steering"]?.boolValue == true
+            steering: object["steering"]?.boolValue == true,
+            automated: object["automation"]?.boolValue == true || object["display_kind"]?.stringValue == "hidden"
+                ? true : nil
         )
     }
 
@@ -86,6 +99,32 @@ struct QueuedPrompt: Equatable, Identifiable {
         guard let rows = value?.arrayValue else { return nil }
         return rows.compactMap { $0.objectValue.flatMap(QueuedPrompt.init(object:)) }
             .sorted { $0.sequence < $1.sequence }
+    }
+}
+
+/// The queue as the dock draws it: in line order, a run of automated rows
+/// with the same words folds into one entry with its count (a standing
+/// goal's continuations, a background result repeated), every row kept in
+/// it and in its place. The user's own rows never fold, even when they
+/// repeat, since each is something the user chose to send.
+struct QueuedPromptGroup: Equatable, Identifiable {
+    let rows: [QueuedPrompt]
+
+    var id: String { rows.first?.admissionID ?? "" }
+    var first: QueuedPrompt { rows[0] }
+    var count: Int { rows.count }
+    var automated: Bool { first.automated }
+
+    static func grouped(_ rows: [QueuedPrompt]) -> [QueuedPromptGroup] {
+        var groups: [[QueuedPrompt]] = []
+        for row in rows {
+            if row.automated, let last = groups.last?.last, last.automated, last.text == row.text {
+                groups[groups.count - 1].append(row)
+            } else {
+                groups.append([row])
+            }
+        }
+        return groups.map(QueuedPromptGroup.init(rows:))
     }
 }
 
