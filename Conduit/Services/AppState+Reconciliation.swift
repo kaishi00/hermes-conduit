@@ -2921,6 +2921,10 @@ extension AppState {
                 // (#916). The model picker switches this chat afterwards.
                 // Its own id, so sent again it is still this one chat.
                 let requestID = survivesReconnect ? UUID().uuidString.lowercased() : nil
+                // The chat on screen as New Chat started, by durable id (the
+                // read-back may bind it a new runtime id): a chat opened
+                // while the create was out is the user going elsewhere.
+                let leftSessionID = activeSessionId.map(durableComposerSessionID)
                 do {
                     created = try await client.createSession(cwd: cwd, requestID: requestID)
                 } catch let dropped where survivesReconnect && Self.connectionDropped(dropped) {
@@ -2929,8 +2933,6 @@ extension AppState {
                     // back meanwhile. Once it's in, the same create goes again,
                     // unless the user went somewhere else in the meantime, and
                     // the new chat opens as if nothing happened.
-                    // By durable id: the read-back may bind it a new runtime id.
-                    let leftSessionID = activeSessionId.map(durableComposerSessionID)
                     guard let next = await waitForReconnectedClient(replacing: client),
                           activeSessionId.map(durableComposerSessionID) == leftSessionID,
                           newSessionCreationsInFlight == 1,
