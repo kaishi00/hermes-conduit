@@ -390,14 +390,27 @@ extension AppState {
             guard let self, let owner, self.ownsDashboardRuntime(owner) else { throw CancellationError() }
             let bridge = owner.bridge
             let removals = self.offlineChatCache.removals
-            var config = try await bridge.requestJSON(path: self.dashboardPath(KeptRoute.config, profile: profile))
+            var config: [String: Any]
+            do {
+                config = try await bridge.requestJSON(path: self.dashboardPath(KeptRoute.config, profile: profile))
+            } catch DashboardTicketBridgeError.answeredAfterSwitch {
+                // Only the read was answered: nothing was written there.
+                throw CancellationError()
+            }
             guard self.ownsDashboardRuntime(owner) else { throw CancellationError() }
             change(&config)
-            _ = try await bridge.requestJSON(
-                path: self.dashboardPath(KeptRoute.config, profile: profile),
-                method: "PUT",
-                body: ["config": config, "profile": profile]
-            )
+            do {
+                _ = try await bridge.requestJSON(
+                    path: self.dashboardPath(KeptRoute.config, profile: profile),
+                    method: "PUT",
+                    body: ["config": config, "profile": profile]
+                )
+            } catch DashboardTicketBridgeError.answeredAfterSwitch {
+                // Its own dashboard took it, after a switch away: what's kept
+                // for that dashboard follows, and the caller still hears it.
+                self.keepWrittenAnswer(config, for: KeptRoute.config, profile: profile, owner: owner, removals: removals)
+                throw DashboardTicketBridgeError.answeredAfterSwitch
+            }
             // What the settings pages open on next is what was just saved.
             self.keepWrittenAnswer(config, for: KeptRoute.config, profile: profile, owner: owner, removals: removals)
         }
@@ -540,8 +553,13 @@ extension AppState {
                 let removals = offlineChatCache.removals
                 // Hermes writes the profile config for it: in turn with
                 // every other config save.
-                try await ProfileConfigWriteQueue.runThrowing {
-                    _ = try await dashboardTicketBridge.requestJSON(path: "/api/dashboard/plugin-providers", method: "PUT", body: body)
+                do {
+                    try await ProfileConfigWriteQueue.runThrowing {
+                        _ = try await dashboardTicketBridge.requestJSON(path: "/api/dashboard/plugin-providers", method: "PUT", body: body)
+                    }
+                } catch DashboardTicketBridgeError.answeredAfterSwitch {
+                    // Its own dashboard took it after a switch away: what's
+                    // kept for that dashboard follows below all the same.
                 }
                 // The page opens on it next time, as on a config it saved,
                 // a switch to another profile or dashboard meanwhile included.
@@ -576,14 +594,7 @@ extension AppState {
             // The write landed on its own profile; what's mirrored on screen
             // must still be that dashboard's and profile's.
             guard ownsDashboardRuntime(owner), profile == activeProfile else {
-                // A profile or dashboard switched away from during the save
-                // keeps the choice it saved on the device, so a return there
-                // whose config read fails still draws it.
-                if savesDisplay {
-                    var kept = storedDisplayPreferences(dashboardID: owner.dashboardID, profile: profile) ?? ProfileDisplayPreferences()
-                    kept.applySaved(key, value: value)
-                    rememberDisplayPreferences(kept, dashboardID: owner.dashboardID, profile: profile)
-                }
+                keepSavedDisplayChoice(key, value: value, savesDisplay: savesDisplay, owner: owner, profile: profile)
                 return true
             }
             // Only the zone on screen voids a settings read's zone: one saved
@@ -599,6 +610,12 @@ extension AppState {
                 adoptApprovalMode(mode)
             }
             return true
+        } catch DashboardTicketBridgeError.answeredAfterSwitch {
+            // The dashboard switched away from took the write: its own
+            // profile keeps the choice, as when only the profile changed.
+            let savesDisplay = key == ReasoningDisplayMode.settingKey || key == ToolCardsOpenMode.settingKey || key.hasPrefix("display.")
+            keepSavedDisplayChoice(key, value: value, savesDisplay: savesDisplay, owner: owner, profile: profile)
+            return true
         } catch is CancellationError {
             // A save queued on a dashboard since switched away from: nothing
             // was sent, and the dashboard on screen has nothing to report.
@@ -608,6 +625,22 @@ extension AppState {
             errorMessage = AppLocalization.string("Could not save \(key): \(UserFacingError.message(for: error))")
             return false
         }
+    }
+
+    /// A profile or dashboard switched away from during a display save
+    /// keeps the choice it saved on the device, so a return there whose
+    /// config read fails still draws it.
+    private func keepSavedDisplayChoice(
+        _ key: String,
+        value: ProfileSettingValue,
+        savesDisplay: Bool,
+        owner: DashboardRuntimeOwner,
+        profile: String
+    ) {
+        guard savesDisplay else { return }
+        var kept = storedDisplayPreferences(dashboardID: owner.dashboardID, profile: profile) ?? ProfileDisplayPreferences()
+        kept.applySaved(key, value: value)
+        rememberDisplayPreferences(kept, dashboardID: owner.dashboardID, profile: profile)
     }
 
     func profileSettingValue(in config: [String: Any], key: String) -> ProfileSettingValue? {
