@@ -25,6 +25,9 @@ extension AppState {
         // Another combined dashboard's chats, read in place here (issue 3480),
         // and which of them is its Pulse's, which All leaves out.
         let far = $combinedDashboardChats.map { _ in () }.merge(with: $combinedDashboardPulse.map { _ in () })
+        // Which chat is Pulse's, which the list leaves out: the feed's here
+        // (a chat remembered across launches counts again from
+        // `storePulseHomes`), and another dashboard's in `far`.
         let listed = shownBotRosterChanged.merge(with: shownBot.$projects.map { _ in () },
                                                  shownBot.$supportsProjects.map { _ in () },
                                                  $pinnedSessionIDs.map { _ in () },
@@ -42,9 +45,7 @@ extension AppState {
     }
 
     /// Filter ▸ Projects' and Filter ▸ Sources' choices as stored, to see
-    /// when one changes among the many writes to the defaults. (Pulse's
-    /// remembered chat, which the list leaves out too, counts again from
-    /// `storePulseHomes`.)
+    /// when one changes among the many writes to the defaults.
     private static func appIconBadgeLeftOut() -> [NSObject?] {
         [HiddenChatProjects.key, HiddenChatSources.key].map { UserDefaults.standard.object(forKey: $0) as? NSObject }
     }
