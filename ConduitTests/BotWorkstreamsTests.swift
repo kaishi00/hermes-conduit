@@ -882,6 +882,8 @@ extension BotModeTests {
         XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("Handed off ( [Open W53](conduit://session/w53) ).")).text, "Handed off.")
         XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("**Handed off.** [Open W53](conduit://session/w53)")).text,
                        "**Handed off.**")
+        XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("He said \"Done.\" [Open W53](conduit://session/w53)")).text,
+                       "He said \"Done.\"")
         XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("W53 has the fix: [Open W53](conduit://session/w53)")).text,
                        "W53 has the fix:")
         // Two links on one line read as cards, not a sentence.
