@@ -2063,7 +2063,12 @@ final class WatchCallJobSupervisor: GeminiLiveJobSupervising {
         while true {
             // Its chat was deleted, before or while this request waited: this
             // request makes the call a new one (issue 1797).
-            if let chat = callChat, base.isDeletedChat(chat) { callChat = nil }
+            if let chat = callChat, base.isDeletedChat(chat) {
+                callChat = nil
+                // A deleted Bot Chat isn't a refusal: the next chat, the call's
+                // own, is never thrown away for its first request's failure.
+                botChatFirstJob = nil
+            }
             // The Bot Chat refused the call's first request (a refused
             // resume or send): the rest of the call keeps a chat of its own,
             // as a bot with none does.
