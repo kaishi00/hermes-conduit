@@ -353,6 +353,17 @@ final class PagesTests: XCTestCase {
         let outcome = await deleting.value
         XCTAssertNil(outcome)
         XCTAssertTrue(model.rows.isEmpty)
+
+        // A confirmation still up over the reset: its row is no longer on
+        // the list, so nothing is sent and nothing reported.
+        var sent = 0
+        let counting = PagesClient(profile: "default") { _, _, _ in
+            sent += 1
+            return ["ok": true]
+        }
+        let unsent = await model.delete(first, with: counting)
+        XCTAssertNil(unsent)
+        XCTAssertEqual(sent, 0)
     }
 
     func testAFailedReadSaysWhy() async {
