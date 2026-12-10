@@ -4408,6 +4408,32 @@ extension AppStateMultiDashboardTests {
         XCTAssertNil(appState.keptProfileSettings(keys: ["memory.provider"]), "Asked before a save that landed after a dashboard switch")
     }
 
+    /// A memory provider's save that lands after a switch to another
+    /// dashboard keeps the written choice in the config kept for the
+    /// dashboard it was made on, which the page opens on when it's back;
+    /// the dashboard switched to keeps nothing of it.
+    func testAMemoryProviderSaveLandingAfterASwitchIsKeptForItsDashboard() async throws {
+        let (appState, held, vps) = heldSwitchFixture()
+        let mac = try XCTUnwrap(appState.activeDashboardID)
+        let load = Task { await appState.loadProfileSettings(keys: ["memory.provider"]) }
+        try await held.waitForRequests(1)
+        try await held.answer(["memory": ["provider": "builtin"]])
+        _ = await load.value
+        XCTAssertEqual(appState.keptProfileSettings(keys: ["memory.provider"])?["memory.provider"], .text("builtin"))
+
+        let save = Task { await appState.setProfileSetting("memory.provider", value: .text("mem0")) }
+        try await held.waitForRequests(2)       // the plugin providers' write
+        await appState.switchDashboard(to: vps.id)   // its bridge goes: the answer lands after the switch
+        try await held.answer()
+        let saved = await save.value
+        XCTAssertFalse(saved, "The dashboard it was made on is gone")
+        XCTAssertNil(appState.keptProfileSettings(keys: ["memory.provider"])?["memory.provider"],
+                     "The dashboard switched to keeps nothing of it")
+        await appState.switchDashboard(to: mac)
+        XCTAssertEqual(appState.keptProfileSettings(keys: ["memory.provider"])?["memory.provider"], .text("mem0"),
+                       "Its own dashboard opens on the written choice")
+    }
+
     /// Capabilities' kept answers are those of the dashboard they were
     /// made for: a change that lands after a switch to another one changes
     /// that dashboard's copy, which its tabs open on when it's back, and the
