@@ -4423,13 +4423,13 @@ extension AppStateMultiDashboardTests {
 
         let save = Task { await appState.setProfileSetting("memory.provider", value: .text("mem0")) }
         try await held.waitForRequests(2)       // the plugin providers' write
-        appState.selectDashboardTarget(vps.id)
+        await appState.switchDashboard(to: vps.id)   // its bridge goes: the answer lands after the switch
         try await held.answer()
         let saved = await save.value
         XCTAssertFalse(saved, "The dashboard it was made on is gone")
         XCTAssertNil(appState.keptProfileSettings(keys: ["memory.provider"])?["memory.provider"],
                      "The dashboard switched to keeps nothing of it")
-        appState.selectDashboardTarget(mac)
+        await appState.switchDashboard(to: mac)
         XCTAssertEqual(appState.keptProfileSettings(keys: ["memory.provider"])?["memory.provider"], .text("mem0"),
                        "Its own dashboard opens on the written choice")
     }
