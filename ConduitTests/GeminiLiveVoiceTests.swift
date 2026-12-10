@@ -2245,6 +2245,21 @@ extension VoiceConversationControllerTests {
         controller.stop()
     }
 
+    func testAPausedReplyReadsSpeakingUntilItsAudioHasPlayedOut() async {
+        // The tail rule holds when the model pauses to work, too (#4281 review).
+        let (controller, session, _, output, _) = makeGeminiController(clock: Date.init)
+        await controller.start()
+        session.becomeReady()
+        session.onEvent?(.audio(Data([0, 0]), sampleRate: 24_000))
+        session.onEvent?(.replyPaused)
+        XCTAssertTrue(output.isPlaying)
+        XCTAssertEqual(controller.phase, .speaking)
+        output.isPlaying = false
+        await settle(until: { controller.phase == .listening })
+        XCTAssertEqual(controller.phase, .listening)
+        controller.stop()
+    }
+
     func testGeminiLiveHeadsetStaysFullDuplex() async {
         let (controller, session, input, _, _) = makeGeminiController(route: .fullDuplex, clock: Date.init)
         await controller.start()
