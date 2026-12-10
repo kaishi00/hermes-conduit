@@ -1835,6 +1835,9 @@ final class AppState: ObservableObject {
     @Published var sessionUsageTarget: SessionSummary?
     @Published var showWorkspaceSheet = false
     @Published var showGatewaySheet = false
+    /// `/restart` opened the Gateway sheet: it asks to restart the gateway
+    /// as it opens, as its Restart Gateway button does (issue 4292).
+    @Published var gatewaySheetAsksRestart = false
     @Published var showAgentsSheet = false
     @Published var showVoiceSheet = false {
         // Talking to Hermes in Voice shares location, when the user chose to.
@@ -3503,8 +3506,8 @@ final class AppState: ObservableObject {
     /// viewport swap (RootView replaces ChatView wholesale while a room is
     /// open), so a typed draft survives navigating to a room and back — a
     /// per-view store would be destroyed by the very navigation the save
-    /// is meant to survive.
-    let composerDraftStore = ComposerDraftStore()
+    /// is meant to survive. It keeps them between runs too (issue 4311).
+    let composerDraftStore = AppState.makeDefaultComposerDraftStore()
     /// Coalesces presentation-cache flushes during streaming so we
     /// don't serialize and write UserDefaults on every WebSocket frame.
     var presentationCacheFlushTask: Task<Void, Never>?
@@ -4649,15 +4652,22 @@ final class AppState: ObservableObject {
     /// key here; reopening restores it, so the text is never lost and a
     /// retry never mints a second id the gateway could not deduplicate.
     var parkedRoomOutboxes: [String: GroupRoomOutbox] = [:]
-    /// Unsent room composer text, keyed like `parkedRoomOutboxes`.
-    var groupRoomDrafts: [String: String] = [:]
+    /// Unsent room composer text, keyed like `parkedRoomOutboxes`. Kept
+    /// between runs with the chat drafts.
+    var groupRoomDrafts: [String: String] {
+        get { composerDraftStore.roomTexts }
+        set { composerDraftStore.roomTexts = newValue }
+    }
     /// The events of rooms left this run, keyed like `parkedRoomOutboxes`:
     /// a room opened again shows them at once while its tail loads, and the
     /// tail replaces them (#1352).
     var keptRoomReplays: [String: GroupRoomReplay] = [:]
-    /// The files staged in a room's composer, kept with its text. Their
-    /// local copies are deleted when the draft is dropped.
-    var groupRoomAttachments: [String: [Attachment]] = [:]
+    /// The files staged in a room's composer, kept with its text (between
+    /// runs too). Their local copies are deleted when the draft is dropped.
+    var groupRoomAttachments: [String: [Attachment]] {
+        get { composerDraftStore.roomFiles }
+        set { composerDraftStore.roomFiles = newValue }
+    }
     /// The send-failure text currently shown in `errorMessage`, if any, so
     /// a settled send retires its own banner and nothing else.
     var roomSendErrorMessage: String?

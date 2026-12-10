@@ -14,7 +14,7 @@ extension AppState {
         "new", "reset", "clear", "branch", "fork", "agents", "tasks",
         "undo", "retry", "rollback", "compress", "compact",
         "background", "bg", "btw",
-        "reload-mcp", "reload_mcp", "reload-skills", "reload_skills",
+        "reload-mcp", "reload_mcp", "reload-skills", "reload_skills", "restart",
     ]
 
     /// The commands a kept chat's composer suggests: its own dashboard's.

@@ -2938,6 +2938,28 @@ final class AppStateSessionCompressTests: XCTestCase {
         XCTAssertEqual(slashExecs, [], "slash.exec refuses /agents for app chats")
     }
 
+    /// `/restart`, which slash.exec refuses for app chats, opens the
+    /// Gateway sheet, which asks before restarting when a restart can be
+    /// offered (none here: no dashboard sign-in), and suggests itself
+    /// (issue 4292).
+    func testRestartOpensTheGatewaySheetInsteadOfAskingHermes() async throws {
+        var slashExecs: [String] = []
+        let harness = controlHarness { operations in
+            operations.executeSlash = { _, _, command in
+                slashExecs.append(command)
+                return .object([:])
+            }
+        }
+        XCTAssertFalse(AppState.slashCommandsWithoutConduitRoute.contains("restart"))
+        XCTAssertTrue(AppState.builtInSlashCommands.contains { $0.name == "restart" })
+
+        _ = await harness.appState.submitComposer(text: "/restart")
+
+        XCTAssertTrue(harness.appState.showGatewaySheet)
+        XCTAssertFalse(harness.appState.gatewaySheetAsksRestart, "no dashboard to restart: the sheet opens on its state")
+        XCTAssertEqual(slashExecs, [], "slash.exec refuses /restart for app chats")
+    }
+
     func testTheDockShowsTheOpenChatsControlsAndNotAnotherChats() async throws {
         let harness = controlHarness { operations in
             operations.readSessionControl = { _, session in

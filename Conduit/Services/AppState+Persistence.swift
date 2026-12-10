@@ -728,6 +728,23 @@ extension AppState {
         adoptSessionReference(reference, for: profile)
     }
 
+    // MARK: - Composer drafts kept between runs (issue 4311)
+
+    /// The drafts' store, kept in Application Support. Unit tests build many
+    /// AppStates in one process, so theirs stay in memory: no test reads
+    /// another's drafts.
+    static func makeDefaultComposerDraftStore() -> ComposerDraftStore {
+        #if DEBUG
+        if NSClassFromString("XCTestCase") != nil { return ComposerDraftStore() }
+        #endif
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return ComposerDraftStore(
+            fileURL: base.appendingPathComponent("ComposerDrafts", isDirectory: true)
+                .appendingPathComponent("drafts.json")
+        )
+    }
+
     // MARK: - Offline chat cache (#99)
 
     #if DEBUG

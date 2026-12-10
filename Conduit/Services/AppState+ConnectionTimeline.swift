@@ -219,6 +219,9 @@ extension AppState {
         if phase != .active {
             responseHapticConclusionTask?.cancel()
             responseHapticConclusionTask = nil
+            // A room's words typed a moment ago: Conduit may be stopped
+            // while away (issue 4311).
+            composerDraftStore.flush()
         }
         if let effect = responseHaptics.setForegroundActive(
             ResponseHapticPolicy.treatsAsForegroundActive(phase)

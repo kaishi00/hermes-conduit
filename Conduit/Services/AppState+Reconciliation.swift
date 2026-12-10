@@ -4522,8 +4522,13 @@ extension AppState {
     /// The chat's own notes (slash command output, /btw and /background
     /// answers), which Hermes never stores, carried from `previous` into a
     /// transcript of the same chat rebuilt from the gateway's rows. Each goes
-    /// back after the row it followed, or at the end when that row isn't
-    /// among the rebuilt ones; the notes keep their order either way, so a
+    /// back after the row it followed. When that row isn't among the rebuilt
+    /// ones (a compaction folded it into its summary, or Hermes re-keyed it),
+    /// the note goes by that row's time, after the last rebuilt row timed at
+    /// or before it, by its own time when the row has none it can read, and
+    /// at the end only when neither has one, as `mergeLocalNotes` places a
+    /// chat opened again (issue 4306; the desktop places an undrawn anchor by
+    /// its row id, desktop#1342). The notes keep their order either way, so a
     /// note never lands above one that came before it. A note the rebuilt
     /// rows already hold (same id, or a system row with the same text) isn't
     /// added again; two notes with the same text are still two notes.
@@ -4533,19 +4538,43 @@ extension AppState {
             rebuiltIndex[message.id] = index
         }
         let rebuiltSystemTexts = Set(rebuilt.lazy.filter { $0.role == .system }.map(\.content))
+        // Read only when a note follows a row that's gone: a refresh that
+        // finds every anchor parses nothing.
+        var rebuiltDates: [Date?]?
+        // The rebuilt row a time goes after: the one before the first row
+        // timed later (a row with no time it can read never decides), -1
+        // when every row is later. Nil when the time can't be read.
+        func place(byTime timestamp: String) -> Int? {
+            guard let date = MessageTimestampFormatter.date(from: timestamp) else { return nil }
+            let dates = rebuiltDates ?? rebuilt.map { MessageTimestampFormatter.date(from: $0.timestamp) }
+            rebuiltDates = dates
+            let later = dates.firstIndex { ($0 ?? .distantPast) > date } ?? rebuilt.count
+            return later - 1
+        }
         // The notes by the rebuilt row they go after: -1 is the top,
         // rebuilt.count - 1 the end.
         var notesAfter: [Int: [ChatMessage]] = [:]
         // The top until a row has gone by.
         var anchor = -1
+        // The row gone by last when the rebuilt rows don't hold it.
+        var goneRow: ChatMessage?
         // Never above a note already placed.
         var floor = -1
         for message in previous {
             guard message.role == .system, message.id.hasPrefix("slash-") else {
-                anchor = rebuiltIndex[message.id] ?? rebuilt.count - 1
+                if let index = rebuiltIndex[message.id] {
+                    anchor = index
+                    goneRow = nil
+                } else {
+                    goneRow = message
+                }
                 continue
             }
             guard rebuiltIndex[message.id] == nil, !rebuiltSystemTexts.contains(message.content) else { continue }
+            if let gone = goneRow {
+                anchor = place(byTime: gone.timestamp) ?? place(byTime: message.timestamp) ?? rebuilt.count - 1
+                goneRow = nil
+            }
             floor = max(floor, anchor)
             notesAfter[floor, default: []].append(message)
         }

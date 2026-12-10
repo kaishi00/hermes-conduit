@@ -39,6 +39,7 @@ extension AppState {
         SlashCommand(name: "reload-mcp", aliases: ["reload_mcp"], description: AppLocalization.string("Reload MCP servers from config"), category: "Hermes"),
         SlashCommand(name: "reload-skills", aliases: ["reload_skills"], description: AppLocalization.string("Rescan installed skills"), category: "Hermes"),
         SlashCommand(name: "queue", aliases: ["q"], description: AppLocalization.string("Queue a prompt for the next turn"), category: "Hermes"),
+        SlashCommand(name: "restart", description: AppLocalization.string("Restart the gateway"), category: "Hermes"),
         SlashCommand(name: "retry", description: AppLocalization.string("Retry the last user message"), category: "Hermes"),
         SlashCommand(name: "rollback", description: AppLocalization.string("List or restore file checkpoints"), category: "Hermes"),
         SlashCommand(name: "status", description: AppLocalization.string("Show current session status"), category: "Hermes"),
@@ -71,7 +72,7 @@ extension AppState {
         "export", "focus", "handoff", "hatch", "generate-pet", "history",
         "image", "import", "indicator", "journey", "learning", "mcp", "memory-graph",
         "mute", "palette", "paste", "pet", "platform", "plugins", "prompt",
-        "compose", "quit", "exit", "redraw", "reload", "restart", "resume", "rewind",
+        "compose", "quit", "exit", "redraw", "reload", "resume", "rewind",
         "save", "sessions", "sethome", "set-home", "skin",
         "snapshot", "snap", "start", "statusbar", "sb", "subscription",
         "upgrade", "timestamps", "ts", "tools", "topic", "update",
@@ -394,6 +395,16 @@ extension AppState {
             // are the Agents sheet, where each can be stopped.
             cancelChatResumeRestoration()
             showAgentsSheet = true
+            return
+        case "restart":
+            // Hermes' messaging /restart, which slash.exec refuses for app
+            // chats: here it's Restart Gateway, asked first in the Gateway
+            // sheet, which then shows how the restart goes (issue 4292).
+            // With no restart to offer (none signed in, or one already
+            // under way) the sheet opens on its state.
+            cancelChatResumeRestoration()
+            gatewaySheetAsksRestart = canRestartGateway
+            showGatewaySheet = true
             return
         case "stop":
             // Desktop's /stop: the running reply, then this chat's
