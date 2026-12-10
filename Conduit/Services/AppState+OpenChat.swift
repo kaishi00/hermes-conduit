@@ -2515,10 +2515,7 @@ extension AppState {
     /// that chat at the reply (issue 4225). Other pushes land as any open.
     static func replyLandingIDs(for target: ConduitNotificationTarget) -> Set<String> {
         guard target.type == "response.ready", target.roomID == nil, !target.isChatLink else { return [] }
-        return Set([target.sessionId, target.durableSessionID].compactMap { id in
-            let trimmed = id?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return trimmed.isEmpty ? nil : trimmed
-        })
+        return Set([target.sessionId, target.durableSessionID].compactMap(ChatScrollIdentityNormalization.sessionID))
     }
 
     /// Whether the open of `sessionId` (listed as `row`) is a tapped reply
@@ -2526,14 +2523,15 @@ extension AppState {
     func opensAtPushedReply(_ sessionId: String, row: SessionSummary?) -> Bool {
         let landing = isOpeningNotificationSession ? notificationReplyLandingIDs : farNotificationReplyLandingIDs
         guard !landing.isEmpty else { return false }
-        var ids: Set<String> = [sessionId]
+        var raw: [String?] = [sessionId]
         if let row {
-            ids.insert(row.id)
-            ids.formUnion(row.alternateIds)
-            if let stored = row.storedSessionId { ids.insert(stored) }
+            raw.append(row.id)
+            raw.append(contentsOf: row.alternateIds)
+            raw.append(row.storedSessionId)
             // A compressed chat's push names its first session.
-            if let root = row.lineageRootId { ids.insert(root) }
+            raw.append(row.lineageRootId)
         }
+        let ids = Set(raw.compactMap(ChatScrollIdentityNormalization.sessionID))
         return !ids.isDisjoint(with: landing)
     }
 

@@ -41,7 +41,7 @@ struct HermesNotice: Equatable {
         self.text = text
         self.key = Self.nonEmpty(payload?["key"]?.stringValue)
         self.id = Self.nonEmpty(payload?["id"]?.stringValue)
-        self.level = Level(rawValue: payload?["level"]?.stringValue?.lowercased() ?? "") ?? .info
+        self.level = Level(rawValue: payload?["level"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? "") ?? .info
         self.detail = Self.nonEmpty(payload?["detail"]?.stringValue)
     }
 

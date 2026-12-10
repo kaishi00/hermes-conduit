@@ -505,16 +505,19 @@ extension AppState {
         // left mid-reply there) takes its turn's events on its own runtime,
         // as the one on screen's chats take theirs (no-switch stage 2).
         // Read while the client delivers this event, as for the screen's.
-        guard keptDashboardFollowsChats(id) else { return }
+        // Its account recovering clears its notice from the chat it names,
+        // never every chat's saved one: those are the screen's dashboard's.
+        // A clear comes through followed or not, so a saved notice doesn't
+        // outlive it (issue 4222).
+        var event = event
+        var isNoticeClear = false
+        if case .noticeClear(let sessionId, let key, _) = event {
+            event = .noticeClear(sessionId: sessionId, key: key, everyChat: false)
+            isNoticeClear = true
+        }
+        guard isNoticeClear || keptDashboardFollowsChats(id) else { return }
         let turnGeneration = client.deliveringEventGeneration
         let admissionID = client.deliveringEventAdmissionID
-        // Its account recovering clears its notice from the chat it follows,
-        // never every chat's saved one: those are the screen's dashboard's
-        // (issue 4222).
-        var event = event
-        if case .noticeClear(let sessionId, let key, true) = event {
-            event = .noticeClear(sessionId: sessionId, key: key, everyChat: false)
-        }
         Task { @MainActor [weak self, weak client, event] in
             guard let self, let client, let kept = self.keptDashboardRuntimes[id], kept.client === client else { return }
             self.act(onRuntime: kept.runtime) {

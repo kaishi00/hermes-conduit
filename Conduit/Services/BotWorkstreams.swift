@@ -656,8 +656,9 @@ struct BotWorkSnapshot: Equatable {
         if workingCount > 0 { parts.append(AppLocalization.string("\(workingCount) working", table: .bots)) }
         if needsYouCount > 0 { parts.append(AppLocalization.string("\(needsYouCount) needs you", table: .bots)) }
         if readyCount > 0 { parts.append(AppLocalization.string("\(readyCount) ready", table: .bots)) }
-        // Resolved work alone still opens the panel, for its Resolved list.
-        if parts.isEmpty, !items.isEmpty || resolvedCount > 0 { return AppLocalization.string("Work (workstreams)", table: .bots) }
+        // Resolved work alone still opens the panel, for its Resolved list,
+        // and so do processes running with no workstream (issue 4125).
+        if parts.isEmpty, !items.isEmpty || resolvedCount > 0 || backgroundCount > 0 { return AppLocalization.string("Work (workstreams)", table: .bots) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
