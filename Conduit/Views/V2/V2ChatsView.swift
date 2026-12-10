@@ -1767,9 +1767,9 @@ struct V2ChatsView: View {
         // Chat categories (issue 3658): once a chat is filed, a heading
         // per category under Pinned; every chat active today, filed or
         // not, over the headings and the older days under them.
-        let categorized: CategorizedChats = byProfile ? ([], [], sections.recent) : categoryGroups(sections.recent)
-        let dateGroups = byProfile
-            ? ([], [])
+        let categorized: CategorizedChats = byProfile ? (today: [], headings: [], unfiled: sections.recent) : categoryGroups(sections.recent)
+        let dateGroups: (above: [ChatListSection.DateGroup], below: [ChatListSection.DateGroup]) = byProfile
+            ? (above: [], below: [])
             : ChatListSection.dayGroups(today: categorized.today, unfiled: categorized.unfiled)
         // Every row's id, section after section in the order the list
         // draws them (rows a collapsed section or a profile's "Show more"
@@ -2256,10 +2256,10 @@ struct V2ChatsView: View {
     )
 
     private func categoryGroups(_ recent: [SessionNesting.Node]) -> CategorizedChats {
-        guard sectionsCollapsible, !appState.chatCategories.chats.isEmpty else { return ([], [], recent) }
+        guard sectionsCollapsible, !appState.chatCategories.chats.isEmpty else { return (today: [], headings: [], unfiled: recent) }
         let split = ChatListSection.aroundHeadings(recent)
         let filed = appState.chatCategories.sections(split.older) { appState.chatCategory($0.session) }
-        return (split.today, filed.headings, filed.unfiled)
+        return (today: split.today, headings: filed.headings, unfiled: filed.unfiled)
     }
 
     private func isCategoryCollapsed(_ name: String) -> Bool {
