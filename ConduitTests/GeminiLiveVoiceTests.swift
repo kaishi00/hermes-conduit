@@ -1657,7 +1657,7 @@ extension VoiceConversationControllerTests {
     }
 
     func testGeminiLivePublishesSpeakingOncePerTurnNotOnEveryAudioChunk() async {
-        let (controller, session, _, _, _) = makeGeminiController(clock: Date.init)
+        let (controller, session, _, output, _) = makeGeminiController(clock: Date.init)
         await controller.start()
         session.becomeReady()
         var published: [GeminiLiveConversationController.Phase] = []
@@ -1666,7 +1666,10 @@ extension VoiceConversationControllerTests {
             session.onEvent?(.audio(Data([0, 0]), sampleRate: 24_000))
         }
         session.onEvent?(.turnComplete)
-        XCTAssertEqual(published, [.speaking, .listening], "each chunk would otherwise redraw the call sheet")
+        XCTAssertEqual(published, [.speaking], "each chunk would otherwise redraw the call sheet; the tail still plays")
+        output.isPlaying = false
+        await settle(until: { controller.phase == .listening })
+        XCTAssertEqual(published, [.speaking, .listening], "listening once, when the reply has played out")
         watch.cancel()
         controller.stop()
     }
