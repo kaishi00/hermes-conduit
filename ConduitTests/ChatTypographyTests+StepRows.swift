@@ -525,4 +525,21 @@ extension ChatTypographyTests {
         let settings = await state.loadProfileSettings(keys: [ThinkingOpenMode.configKey])
         XCTAssertEqual(settings[ThinkingOpenMode.configKey], .text("always"))
     }
+
+    func testKeptPaneKeepsTheRunningTurnsSettledThoughtsLive() {
+        let rows = [
+            ChatMessage(id: "u1", role: .user, content: "First", timestamp: "t"),
+            ChatMessage(id: "r1", role: .reasoning, content: "Old thought", timestamp: "t"),
+            ChatMessage(id: "u2", role: .user, content: "Second", timestamp: "t"),
+            ChatMessage(id: "r2", role: .reasoning, content: "Look it up", timestamp: "t"),
+            ChatMessage(id: "s", role: .user, content: "Skip the config.", timestamp: "t", displayKind: ChatMessage.steerDisplayKind),
+            ChatMessage(id: "r3", role: .reasoning, content: "Skipping it", timestamp: "t"),
+        ]
+        // A steer doesn't start a turn: both of the running turn's thoughts stay live.
+        XCTAssertEqual(BesideChatTurn.runningThoughts(in: rows, isRunning: true), ["r2", "r3"])
+        // Once the turn is done, none is.
+        XCTAssertEqual(BesideChatTurn.runningThoughts(in: rows, isRunning: false), [])
+        // Its prompt past the rows drawn: every thought shown is the turn's.
+        XCTAssertEqual(BesideChatTurn.runningThoughts(in: Array(rows.suffix(3)), isRunning: true), ["r2", "r3"])
+    }
 }

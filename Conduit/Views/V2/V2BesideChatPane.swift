@@ -395,11 +395,19 @@ private struct V2BesideChatRows: View {
         let settled = chat.newestSettledRows(Self.rowLimit)
         let boards = placement.placement(in: settled)
         let hidden = boards.hiddenRows
+        let liveThoughts = BesideChatTurn.runningThoughts(in: settled, isRunning: isRunning)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 ForEach(hidden.isEmpty ? settled : settled.filter { !hidden.contains($0.id) }) { row in
-                    MessageBubble(message: row, gatewayResolver: gatewayResolver)
-                        .equatable()
+                    if liveThoughts.contains(row.id) {
+                        // A thought its turn committed when a tool started: the
+                        // turn still runs, so Open thinking's While running
+                        // keeps it open, as the chat on screen does.
+                        ThinkingCard(message: row, live: true)
+                    } else {
+                        MessageBubble(message: row, gatewayResolver: gatewayResolver)
+                            .equatable()
+                    }
                 }
                 if let thinking = chat.liveThinkingRow {
                     // Only while its turn streams reasoning: Open thinking's While running opens it.
@@ -422,5 +430,17 @@ private struct V2BesideChatRows: View {
         }
         .defaultScrollAnchor(.bottom)
         .chatRowsBeside(profile: chat.profile, isBusy: isRunning, boards: boards)
+    }
+}
+
+/// The kept pane's running turn.
+enum BesideChatTurn {
+    /// The settled thoughts of the turn Hermes is on: those after the row
+    /// that started it (a steer, a correction or a queued prompt starts
+    /// none), or every one shown when that row is past the rows drawn. None
+    /// once the turn is done.
+    static func runningThoughts(in rows: [ChatMessage], isRunning: Bool) -> Set<String> {
+        guard isRunning else { return [] }
+        return Set(rows[ChatMessage.lastTurnStart(in: rows)...].filter { $0.role == .reasoning }.map(\.id))
     }
 }
