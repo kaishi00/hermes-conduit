@@ -1428,6 +1428,10 @@ final class AppState: ObservableObject {
     /// (takeChatReplyStartLanding), also when it mounts after the bump.
     @Published var chatReplyStartLandingRequest = 0
     var chatReplyStartLandingTaken = 0
+    /// The ids a tapped reply push names, while its open runs: that open
+    /// lands at the start of the latest reply as an unread chat's does,
+    /// even when the list hasn't read the reply yet (issue 4225).
+    var notificationReplyLandingIDs: Set<String> = []
 
     /// Bumped on every write to `sessions`.
     var sessionsRevision = 0

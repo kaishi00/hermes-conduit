@@ -323,6 +323,38 @@ final class AppStateWidgetLaunchTests: XCTestCase {
         XCTAssertNil(appState.chatWorkspaceFolder, "a plain chat shows no folder until Hermes reports one")
     }
 
+    /// Issue 4225: a tapped reply push opens its chat at the reply, as an
+    /// unread chat does, by any id the push or the chat's row gives, even
+    /// before the list has read the reply. Other pushes and chat links land
+    /// as any open does.
+    func testATappedReplyPushOpensItsChatAtTheReply() throws {
+        let suite = "AppStateWidgetLaunchTests.reply-push-landing.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let current = dashboard("Current", id: "00000000-0000-0000-0000-0000000000b8")
+        let appState = makeAppState(defaults: defaults, active: current, dashboards: [current])
+        let reply = ConduitNotificationTarget(profile: "default", sessionId: "runtime-1", durableSessionID: "stored-1",
+                                              type: "response.ready")
+        XCTAssertEqual(AppState.replyLandingIDs(for: reply), ["runtime-1", "stored-1"])
+        XCTAssertEqual(AppState.replyLandingIDs(for: ConduitNotificationTarget(profile: nil, sessionId: "s", type: "approval.needed")), [])
+        XCTAssertEqual(AppState.replyLandingIDs(for: ConduitNotificationTarget(profile: nil, sessionId: "s", type: "response.ready",
+                                                                               roomID: "room-1")), [])
+        XCTAssertEqual(AppState.replyLandingIDs(for: ConduitNotificationTarget(profile: nil, sessionId: "s", type: "response.ready",
+                                                                               isChatLink: true)), [])
+
+        var row = SessionSummary(id: "tip-2", alternateIds: [], title: "Plans", model: "Hermes", updatedLabel: "now",
+                                 profile: "default", source: .chat, isActive: false, isArchived: false, lineageRootId: "stored-1")
+        XCTAssertFalse(appState.opensAtPushedReply("tip-2", row: row), "only while a push's open runs")
+        let attempt = appState.beginNotificationOpenAttempt(for: reply)
+        XCTAssertTrue(appState.opensAtPushedReply("runtime-1", row: nil))
+        // A compressed chat's push names its first session; its row lists the tip.
+        XCTAssertTrue(appState.opensAtPushedReply("tip-2", row: row))
+        row.lineageRootId = nil
+        XCTAssertFalse(appState.opensAtPushedReply("tip-2", row: row), "another chat")
+        appState.endNotificationOpenAttempt(id: attempt.id, transitionGeneration: attempt.transition)
+        XCTAssertFalse(appState.opensAtPushedReply("runtime-1", row: nil))
+    }
+
     func testWidgetResumeDoesNotAdoptResponseAfterLeaseRevocation() async throws {
         let suite = "AppStateWidgetLaunchTests.resume-suspension.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
