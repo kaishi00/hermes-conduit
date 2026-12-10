@@ -665,9 +665,12 @@ struct ComposerBar: View {
             applyFocusRequest(request)
         }
         .onChange(of: updates.inputs.activeSessionId) { _, sessionID in
-            // Another chat: a voice message for the last one is dropped.
-            // Only the on-screen composer records, so only it lets go.
-            if writesToChatOnScreen, voiceMessages.isActive, !voiceMessages.isSending, voiceMessages.sessionID != sessionID {
+            // Another chat: an unsent voice message for the last one is
+            // dropped; one whose Send was tapped still goes to its own chat
+            // (sendRecordedVoiceMessage). Only the on-screen composer
+            // records, so only it lets go.
+            if writesToChatOnScreen, voiceMessages.isActive, !voiceMessages.isSending, !voiceMessages.isSendRequested,
+               voiceMessages.sessionID != sessionID {
                 voiceMessages.cancel()
             }
         }
@@ -771,8 +774,10 @@ struct ComposerBar: View {
             // A transcript paste still waiting for focus belongs to this chat.
             ReturnKeyTextView.cancelPendingPaste()
             // The recorder is shared: a pane's composer closing leaves the
-            // chat on screen's recording alone.
-            if writesToChatOnScreen, voiceMessages.isActive, !voiceMessages.isSending { voiceMessages.cancel() }
+            // chat on screen's recording alone, and one sent goes on.
+            if writesToChatOnScreen, voiceMessages.isActive, !voiceMessages.isSending, !voiceMessages.isSendRequested {
+                voiceMessages.cancel()
+            }
             collapseTask?.cancel()
             collapseTask = nil
             // Dependable second hook: whether this view leaves for a room

@@ -97,7 +97,8 @@ final class VoiceMessageRecorder: ObservableObject {
     @Published private(set) var sendRequestedTake: UInt64?
     /// Why the last start failed, for the composer to say.
     @Published var errorMessage: String?
-    /// The chat the message is for: it is dropped if another opens.
+    /// The chat the message is for. Unsent, it is dropped if another
+    /// opens; once Send is tapped it still goes there.
     private(set) var sessionID: String?
 
     private let audioCoordinator: VoiceAudioSessionCoordinator
@@ -123,6 +124,9 @@ final class VoiceMessageRecorder: ObservableObject {
     private let keptStore: KeptVoiceMessageStore
     /// The chat the recording is kept for, by its durable id.
     private var keptKey: ComposerDraftKey?
+    /// Files of messages handed off to their chat (`handOff`), whose
+    /// sends are still under way: never offered again meanwhile.
+    private var handedOff: Set<String> = []
 
     /// `source` makes each recording's audio source (the microphone
     /// unless a test gives its own); `authorize` asks for the microphone,
@@ -376,10 +380,53 @@ final class VoiceMessageRecorder: ObservableObject {
         if take == generation, phase == .recorded { isLocked = false }
     }
 
+    /// The chat the recording is kept for, by its dashboard, profile and
+    /// durable id (nil: kept for no chat).
+    var keptFor: ComposerDraftKey? { keptKey }
+
+    /// Where this recorder keeps its messages until they are sent.
+    var keptMessageStore: KeptVoiceMessageStore { keptStore }
+
     /// Throws the message away, recorded or not.
     func cancel() {
-        generation &+= 1
         let url = recording?.url ?? writer?.url ?? pendingURL
+        endTake()
+        if let url { keptStore.remove(audioAt: url) }
+    }
+
+    /// The recorded message goes on to its chat without the recorder: Send
+    /// was tapped, and another chat opened before it went. The recorder is
+    /// free for the next message; the file stays kept for its chat until
+    /// `endHandOff`, and isn't offered again meanwhile. Nil when nothing
+    /// recorded is on the recorder.
+    func handOff() -> Recording? {
+        guard phase == .recorded, let recording else { return nil }
+        handedOff.insert(recording.url.lastPathComponent)
+        endTake()
+        return recording
+    }
+
+    /// A handed-off message's send ended: sent, its file goes; not sent,
+    /// it stays kept, to come back in its chat.
+    func endHandOff(_ recording: Recording, sent: Bool) {
+        handedOff.remove(recording.url.lastPathComponent)
+        if sent { keptStore.remove(audioAt: recording.url) }
+    }
+
+    /// Whether the kept file `fileName` is a handed-off message on its way.
+    func isHandedOff(_ fileName: String) -> Bool { handedOff.contains(fileName) }
+
+    /// A handed-off message's send is being handed to its chat: its kept
+    /// copy says it may be there if Conduit stops before the send ends.
+    func noteSendStarted(of recording: Recording) {
+        guard var kept = keptStore.message(for: recording.url), !kept.sendStarted else { return }
+        kept.sendStarted = true
+        keptStore.save(kept)
+    }
+
+    /// Ends the take, recorded or not, leaving its file.
+    private func endTake() {
+        generation &+= 1
         ticker?.cancel()
         ticker = nil
         settling?.cancel()
@@ -391,7 +438,6 @@ final class VoiceMessageRecorder: ObservableObject {
         writer = nil
         recognizer?.cancel()
         recognizer = nil
-        if let url { keptStore.remove(audioAt: url) }
         errorMessage = nil
         reset()
     }
@@ -452,9 +498,7 @@ final class VoiceMessageRecorder: ObservableObject {
     /// or thrown away.
     func noteSendStarted() {
         errorMessage = nil
-        guard let url = recording?.url, var kept = keptStore.message(for: url), !kept.sendStarted else { return }
-        kept.sendStarted = true
-        keptStore.save(kept)
+        if let recording { noteSendStarted(of: recording) }
     }
 
     /// Offers a kept message again, ready to preview and send, in the chat

@@ -229,7 +229,34 @@ final class VoiceMessageLockTests: XCTestCase {
         rig.recorder.cancel()
     }
 
-    func testARecordingMadeForAnotherChatIsNotSentToTheOpenOne() async {
+    func testASentMessageGoesToItsOwnChatWhenAnotherOpensBeforeItGoes() async throws {
+        let rig = Rig()
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        await harness.appState.startVoiceMessage(recorder: rig.recorder)
+        rig.recorder.isHeld = true
+        rig.recorder.lock()
+        rig.feed(seconds: 1)
+        let take = rig.recorder.take
+        let file = try XCTUnwrap(rig.newestVoiceMessageFile())
+
+        // Send tapped, then chat B opened before it went.
+        harness.appState.activeSessionId = "chat-b"
+        let sent = await harness.appState.sendVoiceMessageWhenStopped(take: take, recorder: rig.recorder)
+
+        XCTAssertTrue(sent)
+        XCTAssertEqual(harness.transport.uploads, ["chat-a"], "its audio goes up to its own chat")
+        XCTAssertEqual(harness.transport.prompts.map(\.session), ["chat-a"], "nothing goes to chat B")
+        XCTAssertTrue(harness.transport.prompts.first?.text.contains("[Voice message, 0:01. Transcript:]") ?? false,
+                      harness.transport.prompts.first?.text ?? "nothing sent")
+        XCTAssertTrue(harness.transport.prompts.first?.text.contains("@file:/test/voice.m4a") ?? false, "with its audio")
+        XCTAssertEqual(rig.recorder.phase, .idle, "the recorder is free for chat B")
+        XCTAssertTrue(rig.store.messages().isEmpty, "sent: no longer kept")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertNil(rig.recorder.errorMessage)
+    }
+
+    func testASentMessageThatCouldNotReachItsChatWaitsThereForTheNextSend() async throws {
         let rig = Rig()
         let harness = makeHarness()
         openChat("chat-a", in: harness)
@@ -239,12 +266,25 @@ final class VoiceMessageLockTests: XCTestCase {
         rig.feed(seconds: 1)
         let take = rig.recorder.take
 
+        harness.transport.refusesPrompts = true
         harness.appState.activeSessionId = "chat-b"
         let sent = await harness.appState.sendVoiceMessageWhenStopped(take: take, recorder: rig.recorder)
 
         XCTAssertFalse(sent)
-        XCTAssertTrue(harness.transport.prompts.isEmpty, "nothing goes to chat B")
-        XCTAssertEqual(rig.recorder.phase, .idle, "chat A's message is dropped")
+        XCTAssertTrue(harness.transport.prompts.isEmpty, "nothing went anywhere")
+        XCTAssertEqual(rig.recorder.phase, .idle, "chat B's composer isn't given chat A's message")
+        XCTAssertNotNil(rig.recorder.errorMessage, "the composer says where it waits")
+        let kept = try XCTUnwrap(rig.store.messages().first, "kept for its chat")
+        XCTAssertEqual(kept.sessionID, "chat-a")
+        XCTAssertTrue(kept.sendStarted, "its send was handed over, so it may be there")
+
+        // Back in chat A: it comes back, ready to send.
+        rig.recorder.errorMessage = nil
+        harness.appState.activeSessionId = "chat-a"
+        harness.appState.restoreKeptVoiceMessage(recorder: rig.recorder)
+        XCTAssertEqual(rig.recorder.phase, .recorded)
+        XCTAssertEqual(rig.recorder.sessionID, "chat-a")
+        rig.recorder.cancel()
     }
 
     // MARK: - Late answers
@@ -487,6 +527,7 @@ final class VoiceMessageLockTests: XCTestCase {
         let transport = TestTransport()
         var operations = ChatResumeLifecycleOperations(
             sendPrompt: { _, sessionID, text in
+                if transport.refusesPrompts { throw URLError(.networkConnectionLost) }
                 transport.prompts.append((sessionID, text))
                 return .accepted
             }
@@ -549,6 +590,8 @@ final class VoiceMessageLockTests: XCTestCase {
 private final class TestTransport {
     var uploads: [String] = []
     var prompts: [(session: String, text: String)] = []
+    /// Hermes refuses every prompt, as a dropped connection would.
+    var refusesPrompts = false
 }
 
 private final class TestClock: @unchecked Sendable {

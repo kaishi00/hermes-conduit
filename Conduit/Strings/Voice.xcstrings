@@ -54740,6 +54740,88 @@
           }
         }
       }
+    },
+    "Your voice message didn't go. It's waiting in the chat you recorded it in." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Sprachnachricht wurde nicht gesendet. Sie wartet im Chat, in dem du sie aufgenommen hast."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu mensaje de voz no se envió. Te espera en el chat donde lo grabaste."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre message vocal n’est pas parti. Il vous attend dans la discussion où vous l’avez enregistré."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pesan suara Anda tidak terkirim. Pesan itu menunggu di obrolan tempat Anda merekamnya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il messaggio vocale non è partito. Ti aspetta nella chat in cui l’hai registrato."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボイスメッセージは送信されませんでした。録音したチャットで送信を待っています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음성 메시지가 전송되지 않았습니다. 녹음한 채팅에서 기다리고 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wiadomość głosowa nie została wysłana. Czeka w czacie, w którym ją nagrano."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sua mensagem de voz não foi enviada. Ela está esperando no chat em que você a gravou."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Голосовое сообщение не отправилось. Оно ждёт в чате, где вы его записали."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sesli mesajınız gönderilmedi. Kaydettiğiniz sohbette bekliyor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的语音消息没有发出。它在你录制它的聊天里等着。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的語音訊息沒有送出。它在你錄製它的聊天裡等著。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
