@@ -9,8 +9,11 @@ import UserNotifications
 /// push in while Conduit isn't running.
 extension AppState {
     /// What moves the number: the list on screen and its read state, All's
-    /// rows and whether All is on, every dashboard's waits, and the other
-    /// combined dashboards' chats.
+    /// rows and whether All is on, every dashboard's waits, the other
+    /// combined dashboards' chats, and what the list leaves out (the bots,
+    /// the projects and whether Hermes has them, Filter ▸ Projects and
+    /// Filter ▸ Sources, the pins that keep a chat in past them, and which
+    /// chat is Pulse's).
     func appIconBadgeChanges() -> AnyCancellable {
         let runtime = $runtimeOnScreen
             .map { runtime in
@@ -21,8 +24,26 @@ extension AppState {
         let waits = Publishers.CombineLatest(needsYou.$items, needsYou.$otherDashboards).map { _ in () }
         // Another combined dashboard's chats, read in place here (issue 3480).
         let far = $combinedDashboardChats.map { _ in () }
-        return runtime.merge(with: waits, far)
+        let listed = shownBotRosterChanged.merge(with: shownBot.$projects.map { _ in () },
+                                                 shownBot.$supportsProjects.map { _ in () },
+                                                 $pinnedSessionIDs.map { _ in () },
+                                                 pulseHomeChatIDValues.map { _ in () })
+        // A write can come from any thread; read on the main one.
+        let leftOut = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .map { _ in Self.appIconBadgeLeftOut() }
+            .prepend(Self.appIconBadgeLeftOut())
+            .removeDuplicates()
+            .dropFirst()
+            .map { _ in () }
+        return runtime.merge(with: waits, far, listed, leftOut)
             .sink { [weak self] _ in self?.scheduleAppIconBadgeRefresh() }
+    }
+
+    /// Filter ▸ Projects' and Filter ▸ Sources' choices as stored, to see
+    /// when one changes among the many writes to the defaults.
+    private static func appIconBadgeLeftOut() -> [NSObject?] {
+        [HiddenChatProjects.key, HiddenChatSources.key].map { UserDefaults.standard.object(forKey: $0) as? NSObject }
     }
 
     /// Counts again a moment from now: a burst of changes counts once.
@@ -84,8 +105,10 @@ extension AppState {
         }
     }
 
-    /// The listed rows the number reads: the list on screen's, and All's
-    /// other profiles' when All is on (as `profilesWithUnread`).
+    /// The rows whose read state says a notification's chat was read: the
+    /// dashboard on screen's, and All's other profiles' when All is on (as
+    /// `profilesWithUnread`). Only for leaving a notification out; what
+    /// the number counts as unread is the list's Unread (`chatListUnreadRows`).
     private var appIconBadgeRows: [SessionSummary] {
         let others = isAllProfilesChatsOn && allProfilesCatalog.dashboardID == activeDashboardID
             ? allProfilesCatalog.sessions : []
@@ -96,18 +119,25 @@ extension AppState {
         [session.id, session.storedSessionId, session.lineageRootId].compactMap { $0 }
     }
 
+    /// What Needs you lists: this dashboard's waits and the other combined
+    /// dashboards'.
     private var appIconBadgeWaits: [NeedsYouItem] {
-        needsYou.items + needsYou.otherDashboards.values.flatMap { $0 }
+        needsYou.everyItem
     }
 
-    /// The chats this device knows wait on the user: unread rows (not
-    /// under Needs you only) and every dashboard's waits.
-    func appIconBadgeKnownChats(mode: AppIconBadge.Mode) -> [AppIconBadge.Chat] {
+    /// The chats this device knows wait on the user: what the Chats list's
+    /// Unread lists (not under Needs you only) and what Needs you lists,
+    /// and nothing else, so the number never counts a chat no list shows
+    /// (issue 4295): not a Bot Chat's, a workstream's or a hidden bot's
+    /// row, nor one Filter ▸ Projects or Sources leaves out.
+    /// `defaults` is the list's store (V2ShownUpdates' `.standard`), so the
+    /// list and the number read the same Filter ▸ choices.
+    func appIconBadgeKnownChats(mode: AppIconBadge.Mode, defaults: UserDefaults = .standard) -> [AppIconBadge.Chat] {
         var chats = appIconBadgeWaits.map { item in
             AppIconBadge.Chat(ids: item.sessionIDs + (item.roomID.map { ["room:\($0)"] } ?? []), waits: true)
         }
         if mode == .chats {
-            chats += appIconBadgeRows.filter { isSessionUnread($0) }.map { AppIconBadge.Chat(ids: Self.ids($0), waits: false) }
+            chats += chatListUnreadRows(in: defaults).map { AppIconBadge.Chat(ids: Self.ids($0), waits: false) }
         }
         return chats.filter { !$0.ids.isEmpty }
     }

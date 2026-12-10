@@ -409,7 +409,7 @@ struct V2ChatsView: View {
     /// Filter ▸ Projects: projects belong to one profile, so All lists
     /// every project's chats.
     private var filtersProjects: Bool {
-        appState.supportsProjects && !appState.isAllProfilesChatsOn
+        appState.chatListFiltersProjects
     }
 
     /// The projects Filter ▸ Projects leaves out, for the profile in use.
@@ -417,15 +417,7 @@ struct V2ChatsView: View {
     /// hides nothing, and until the projects load every chat would look
     /// like one in no project, so nothing is hidden yet.
     private var hiddenProjects: Set<String> {
-        let projects = filterProjects
-        guard filtersProjects, !projects.isEmpty else { return [] }
-        let stored = HiddenChatProjects.ids(
-            in: updates.defaults.object(forKey: HiddenChatProjects.key),
-            dashboard: AppState.dashboardPreferenceBucket(appState.activeDashboardID),
-            profile: appState.activeProfile
-        )
-        guard !stored.isEmpty else { return [] }
-        return stored.intersection(Set(projects.map(\.id)).union([HiddenChatProjects.noProject]))
+        appState.chatListHiddenProjects(in: updates.defaults)
     }
 
     private func setHiddenProjects(_ ids: Set<String>) {
@@ -443,7 +435,7 @@ struct V2ChatsView: View {
     /// The projects Filter ▸ Projects lists: Home's chats are the ones in
     /// no project, so it stands for those.
     private var filterProjects: [ProjectSummary] {
-        appState.projects.filter { !$0.isHome }
+        appState.chatListFilterProjects
     }
 
     /// How many of the listed choices are hidden.
@@ -648,17 +640,9 @@ struct V2ChatsView: View {
     /// The listed chats and cron runs: the profile in use's, or in All
     /// every included profile's. Worked out once per render.
     private var listed: (sessions: [SessionSummary], cron: [SessionSummary]) {
-        renderMemo.listed {
-            // Pulse's own chat stays behind the Pulse screen, in All too.
-            let sessions = appState.chatListSessions
-            let chats = appState.pulseHomeChat == nil ? sessions : sessions.filter { !appState.isPulseHomeChat($0) }
-            // The other combined dashboards' chats (all-live stage 4b), only
-            // in All: one profile's list holds that profile's chats alone
-            // (Eric, 2026-11-16). Merged in by activity, or grouped by
-            // profile under a section per dashboard of their own.
-            let others = appState.chatListCombinedChats(excluding: Set(chats.map(\.id)))
-            return (others.isEmpty ? chats : V2FilterSelection.mergedByRecency(chats, others), appState.chatListCronSessions)
-        }
+        // The app icon's number reads the same rows (issue 4295). Grouped by
+        // profile, another dashboard's chats get a section of their own.
+        renderMemo.listed { appState.chatListRows }
     }
 
     private var savedSelection: V2FilterSelection {
@@ -1512,41 +1496,21 @@ struct V2ChatsView: View {
         // A search looks through every chat, a hidden project's or
         // source's too, and Needs approval lists every wait, as the amber
         // dot counts them. A source the filter chose lists its chats.
-        let hidden = hiding ? hiddenProjects : []
-        let sources = hiding ? hiddenSourceChoice : HiddenChatSources.Choice.empty
-        guard !searching, !hidden.isEmpty || !sources.isEmpty else { return rows }
+        guard !searching, hiding else { return rows }
+        // What the list leaves out, as the app icon's number reads it
+        // (AppState.chatListHides, issue 4295).
+        let leftOut = appState.chatListHiding(in: updates.defaults)
+        guard !leftOut.hidesNothing else { return rows }
         let listsWaits = selection.contains(.needsApproval)
         let chosenSources = Set(selection.sources.compactMap(\.sessionSource))
-        let voiceChosen = chosenSources.contains(.voice)
-        let dashboard = AppState.dashboardPreferenceBucket(appState.activeDashboardID)
-        let allProfiles = appState.isAllProfilesChatsOn
         return rows.filter { session in
-            let pinned = appState.isSessionPinned(session)
-            let listedWait = listsWaits && hasStatus(.needsApproval, session)
-            if !hidden.isEmpty, HiddenChatProjects.hides(
-                projectID: appState.knownProjectID(for: session),
-                pinned: pinned,
-                listedWait: listedWait,
-                hidden: hidden
-            ) {
-                return false
-            }
-            guard !sources.isEmpty else { return true }
-            let source = category(session)
-            return !HiddenChatSources.hides(
-                source: source,
-                pinned: pinned,
-                listedWait: listedWait,
-                // Voice lists a chat a call was kept with whatever its source.
-                chosen: chosenSources.contains(source) || (voiceChosen && hasVoiceCalls(session)),
-                hidden: sources.hidden(
-                    dashboard: session.combinedDashboardID.map { AppState.dashboardPreferenceBucket($0) } ?? dashboard,
-                    // Another dashboard's row names its own profile; this
-                    // one's is matched to the listed profile's name.
-                    profile: session.combinedDashboardID != nil
-                        ? (session.profile ?? appState.activeProfile)
-                        : allProfiles ? appState.rowProfile(session) : appState.activeProfile
-                )
+            !appState.chatListHides(
+                session,
+                leftOut,
+                listedWait: listsWaits && hasStatus(.needsApproval, session),
+                chosenSources: chosenSources,
+                category: category,
+                hasVoiceCalls: hasVoiceCalls
             )
         }
     }

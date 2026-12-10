@@ -2852,8 +2852,10 @@ removing a dashboard (its host's pairings with this device dropped at the relay,
 The number on Conduit's app icon: how many chats wait on the user, each
 counted once (issue 3458).
 
-**Siblings:** the iPhone and iPad app (counts what it knows: the Chats list's
-unread rows, All's other profiles, every combined dashboard's Needs you) ·
+**Siblings:** the iPhone and iPad app (counts what it knows: what the Chats
+list's Unread lists, All's other profiles and combined dashboards included,
+and what Needs you lists, nothing else) · the Chats list (its rows and what
+Filter ▸ Projects and Filter ▸ Sources leave out, shared with the count) ·
 the notification service extension (counts each push in while Conduit isn't
 running) · Notifications (the pushes it counts, and clearing a chat's once
 it's read) · Needs you · a chat row's unread dot and Mark as read and unread ·
@@ -2861,30 +2863,31 @@ Settings > Notifications > Badge, with its caption · a step timer card's
 permission ask · the Mac (the Dock shows the same number) · README.md · the
 Watch, CarPlay and widgets (not applicable: no app icon number there)
 
-**Desktop app:** has it (desktop#766, #769): Needs you and the listed unread chats on the Mac's Dock, Linux launchers and over the Windows taskbar button, with Settings > Notifications > App icon badge (`desktop/src/renderer/src/state/appBadge.ts`, `desktop/src/main/appBadge.ts`). Kept hosts' unread chats count only once that host is on screen, as on the phone; their Needs you counts. With a dashboard window open (A window per dashboard), its own number joins the main window's, unless its Hermes is combined and live beside it, which the main window counts already (desktop#1382, desktop#1383).
+**Desktop app:** has it (desktop#766, #769): Needs you and the listed unread chats on the Mac's Dock, Linux launchers and over the Windows taskbar button, with Settings > Notifications > App icon badge (`desktop/src/renderer/src/state/appBadge.ts`, `desktop/src/main/appBadge.ts`). Kept hosts' unread chats count only once that host is on screen, as on the phone; their Needs you counts. With a dashboard window open (A window per dashboard), its own number joins the main window's, unless its Hermes is combined and live beside it, which the main window counts already (desktop#1382, desktop#1383). Its count is only what the list's Unread shows, from the list's own scope and leaving out (Show in All, Filter › Projects, Filter › Sources), as on the phone (issue 4295, desktop#1580).
 
 **Code**
 - Counting: `Shared/Notifications/AppIconBadge.swift` (Mode, Chat, Ledger, count, chat(note:), chat(userInfo:), arrived)
-- The app: `Conduit/Services/AppState+AppIconBadge.swift` (appIconBadgeChanges, refreshAppIconBadge, appIconBadgeKnownChats, appIconBadgeKnowsDone; adds the Badges switch to permission given without it), `Conduit/Services/AppState+ConnectionTimeline.swift` (handleScenePhase), `Conduit/Services/AppState+ChatOnScreen.swift` (clearShownChatNotifications)
+- The app: `Conduit/Services/AppState+AppIconBadge.swift` (appIconBadgeChanges, refreshAppIconBadge, appIconBadgeKnownChats, appIconBadgeKnowsDone; adds the Badges switch to permission given without it), `Conduit/Services/AppState+ChatListRows.swift` (chatListRows, chatListHiddenProjects, chatListHiding, chatListHides, chatListUnreadRows: the rows the Chats list holds and leaves out, read by the list and the count alike), `Conduit/Views/V2/V2ChatsView.swift` (listed, hiddenProjects, uncachedFilterRows), `Conduit/Services/AppState+ConnectionTimeline.swift` (handleScenePhase), `Conduit/Services/AppState+ChatOnScreen.swift` (clearShownChatNotifications)
 - Extension: `ConduitNotificationService/NotificationService.swift` (deliver)
 - Settings: `Conduit/Views/AuxiliaryViews.swift` (NotificationsSettingsDetail, the Badge section)
 - Permission: `Conduit/Services/PushNotificationService.swift` (enable), `Conduit/Cards/RichInfoCardViews.swift` (the step timer's Notifier)
 - Docs: `README.md` (Notifications and control)
-- Tests: `ConduitTests/AppIconBadgeTests.swift`
+- Tests: `ConduitTests/AppIconBadgeTests.swift`, `ConduitTests/AppIconBadgeTests+Lists.swift`
 
 **Rulings**
 - The number counts chats, not messages or notifications: a chat with an unseen reply, or with an approval or question waiting, is one, however many pushes it sent. Unread chats (the default) counts both; Needs you only counts waits; Off shows none. The setting is per device, kept in the App Group (Eric, 2026-11-28, issue 3458).
+- What Conduit knows counts only what the Chats list's Unread (with no other filter on) and Needs you list, from the same rows and the same leaving out, so the number never counts a chat no list shows: not a Bot Chat's, a workstream's, Pulse's or a bot left out of All's row, nor one Filter ▸ Projects or Filter ▸ Sources hides. Unread here is the list's scope: the profile in use's chats, or in All every included profile's and the other combined dashboards' (Eric, 2026-12-10, issue 4295; preferred over a readout of what it counts).
 - Unread is the chat row's unread dot (ChatReadState), never only that a turn finished. A notification still in Notification Center counts its chat too, so chats on dashboards Conduit isn't showing count; one for a chat this device lists as read (read on another device, or another combined dashboard's chat read here in place, from that dashboard's kept list), or a wait Needs you no longer names, is left out (issue 3480).
 - Pushes that aren't a chat waiting on the user (Pulse, calls, phone changes, room invites, location) leave the number as it is.
 
 **Open gaps**
 - A keyless pairing's plaintext pushes (no end-to-end encryption) skip the extension unless they're from a group room, so they count only once Conduit next runs.
 - A notification swiped away without opening its chat still counts until Conduit next runs and finds the chat read or not.
-- Another combined dashboard's unread chat counts through its notification; one with no notification left counts once that dashboard is on screen.
+- Outside All, another combined dashboard's unread chat, and another profile's, counts only through its notification, as the list doesn't show it; one with no notification left counts once it's listed.
 - A push the extension runs out of time on is shown uncounted, and counts once Conduit next runs.
 - Two pushes arriving together in separate extension runs can each count from the other's moment; Conduit's next count sets it right.
 
-**Checked:** 2026-11-30, #3606 (issue 3480: another combined dashboard's chat read here in place leaves its notification out of the number, from that dashboard's kept list; `AppIconBadge.isRead` shared by both lists, tested); 2026-11-28, #3474.
+**Checked:** 2026-12-10, #4324 (issue 4295: the count reads the Chats list's Unread and Needs you only, from the rows and leaving out the list itself uses (AppState+ChatListRows), tested; the extension counts from the ledger Conduit writes, so it follows; README says the number counts what Unread in Chats and Needs you list; notifications, Needs you and Settings' caption unchanged (still true); the Watch, CarPlay and widgets have no number; Desktop: done, desktop#1580); 2026-11-30, #3606 (issue 3480: another combined dashboard's chat read here in place leaves its notification out of the number, from that dashboard's kept list; `AppIconBadge.isRead` shared by both lists, tested); 2026-11-28, #3474.
 
 ## A switch during a call
 
