@@ -419,6 +419,19 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - target: Conduit
+  # Watch-side UI: XCUIApplication() launches whatever host app the target
+  # depends on, so a Watch check cannot live in ConduitUITests — it would
+  # launch the iPhone app and never render WatchLink.
+  ConduitWatchUITests:
+    type: bundle.ui-testing
+    platform: watchOS
+    sources:
+      - path: ConduitWatchUITests
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: ConduitWatch
   # App Store screenshots against the demo dashboard; run only by
   # .github/workflows/app-store-screenshots.yml (skips without CONDUIT_DEMO_URL).
   ConduitScreenshots:

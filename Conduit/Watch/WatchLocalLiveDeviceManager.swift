@@ -54,10 +54,12 @@ final class WatchLocalLiveDeviceManager: ObservableObject {
               let device = try? JSONDecoder().decode(WatchLocalLiveDevice.self, from: data) else { return }
         stored = device
         // didSet doesn't fire in init, so write it by hand before clearing.
-        if let encoded = try? JSONEncoder().encode(device) {
-            KeychainHelper.saveWatchLocalLiveDevice(encoded)
+        // Only drop the UserDefaults copy once the keychain has it: deleting
+        // first would lose the registration if the write failed.
+        if let encoded = try? JSONEncoder().encode(device),
+           KeychainHelper.saveWatchLocalLiveDevice(encoded) {
+            UserDefaults.standard.removeObject(forKey: Self.storedDeviceKey)
         }
-        UserDefaults.standard.removeObject(forKey: Self.storedDeviceKey)
     }
 
     /// The device for the Watch's application context: nil when the
@@ -81,15 +83,17 @@ final class WatchLocalLiveDeviceManager: ObservableObject {
     func needsRefresh(profile: String?, dashboardID: String?,
                       greeting: String? = nil, endPhrases: [String]? = nil,
                       agentInstructions: String? = nil) -> Bool {
-        guard needsRefresh else { return false }
+        guard Self.enabled else { return false }
         guard let stored else { return true }
+        // Drift is its own reason: gating it on the TTL would let a device
+        // minted on dashboard A keep getting shared for hours after the user
+        // switched to B, simply because it still had most of its day left.
         if stored.profile != profile || stored.dashboardID != dashboardID { return true }
-        // Only compared where the caller knows them: a nil means unsaid,
-        // not changed.
-        if let greeting, stored.greeting != greeting { return true }
-        if let endPhrases, stored.endPhrases != endPhrases { return true }
-        if let agentInstructions, stored.agentInstructions != agentInstructions { return true }
-        return false
+        if stored.greeting != greeting { return true }
+        if stored.endPhrases != endPhrases { return true }
+        if stored.agentInstructions != agentInstructions { return true }
+        // Nothing changed: wait for the expiry.
+        return needsRefresh
     }
 
     /// Fire and forget, for the paths that share the context: registers
@@ -129,14 +133,22 @@ final class WatchLocalLiveDeviceManager: ObservableObject {
             voiceApprovals: WatchJobSettings.voiceApprovals
         )
         let client = WatchLocalLiveDeviceClient.activeDashboard()
+        // Fixed before the await: switching dashboards mid-registration would
+        // otherwise stamp this device with the new dashboard's id while the
+        // host that answered is the old one, and pending POST writes survive
+        // bridge invalidation.
+        let dashboardID = appState.activeDashboardID?.uuidString
         // The same id while the device lives: a fresh one each refresh would
         // leave the host holding a device per day against maxDevices.
         let previousID = stored?.deviceID
         do {
             var device = try await client.register(registration, deviceID: previousID,
                                                    agent: appState.localLiveAgentSetup())
+            // The user may have disabled the feature while it was in flight;
+            // the guard above hid it but left the host registration live.
+            guard Self.enabled else { return }
             device.profile = profile
-            device.dashboardID = appState.activeDashboardID?.uuidString
+            device.dashboardID = dashboardID
             device.greeting = plan.greeting
             device.endPhrases = plan.endPhrases
             device.agentInstructions = appState.localLiveAgentSetup()?.instructions

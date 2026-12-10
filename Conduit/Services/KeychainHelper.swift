@@ -456,7 +456,8 @@ enum KeychainHelper {
 
     /// The Watch's Local Live device: the blob holds a bearer key for a
     /// public relay, so it stays off UserDefaults.
-    static func saveWatchLocalLiveDevice(_ data: Data) {
+    @discardableResult
+    static func saveWatchLocalLiveDevice(_ data: Data) -> Bool {
         save(data, account: watchLocalLiveDeviceKey)
     }
 
