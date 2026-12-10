@@ -14,6 +14,9 @@
 //
 
 import Foundation
+import os
+
+private let keptVoiceMessageLog = Logger(subsystem: "com.milim.relay", category: "KeptVoiceMessage")
 
 /// One kept voice message: its `.m4a` and `<name>.json` beside it.
 struct KeptVoiceMessage: Codable, Equatable, Sendable {
@@ -72,9 +75,16 @@ struct KeptVoiceMessageStore: Sendable {
     }
 
     /// Writes (or rewrites) a message's description.
+    /// A failed write is logged: the message still sends from its preview,
+    /// but isn't kept if Conduit stops first (and its audio goes with the
+    /// next launch's pruning).
     func save(_ message: KeptVoiceMessage) {
-        guard let data = try? JSONEncoder().encode(message) else { return }
-        try? data.write(to: metadataURL(message.fileName), options: Self.writeOptions)
+        do {
+            let data = try JSONEncoder().encode(message)
+            try data.write(to: metadataURL(message.fileName), options: Self.writeOptions)
+        } catch {
+            keptVoiceMessageLog.error("Couldn't keep a voice message's description: \(String(describing: error), privacy: .public)")
+        }
     }
 
     /// The message whose audio is `url`, if it is kept.

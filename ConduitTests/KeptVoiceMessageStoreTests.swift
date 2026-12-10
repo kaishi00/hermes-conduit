@@ -98,4 +98,16 @@ final class KeptVoiceMessageStoreTests: XCTestCase {
         store.removeMessages(ofDashboard: nil)
         XCTAssertEqual(store.messages().map(\.fileName), ["theirs.m4a"])
     }
+
+    func testANewRecordingNeverTakesAKeptOnesName() throws {
+        let second = Date(timeIntervalSince1970: 1_000_000)
+        let first = VoiceMessageRecorder.newFileURL(in: store.directory, at: second)
+        try Data([1, 2, 3]).write(to: first)
+
+        let next = VoiceMessageRecorder.newFileURL(in: store.directory, at: second)
+        XCTAssertNotEqual(next, first, "the same second (or a clock set back) gets its own name")
+        XCTAssertEqual(next.deletingPathExtension().lastPathComponent, first.deletingPathExtension().lastPathComponent + "-2")
+        XCTAssertEqual(next.pathExtension, "m4a")
+        XCTAssertEqual(try Data(contentsOf: first), Data([1, 2, 3]), "the kept one is untouched")
+    }
 }

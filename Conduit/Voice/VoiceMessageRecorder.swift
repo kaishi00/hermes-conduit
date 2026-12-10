@@ -583,11 +583,13 @@ final class VoiceMessageRecorder: ObservableObject {
         }
     }
 
-    private static func newFileURL(in directory: URL) -> URL {
+    /// A new recording's file in `directory`, named for `date`; never a
+    /// kept message's.
+    nonisolated static func newFileURL(in directory: URL, at date: Date = Date()) -> URL {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd-HHmmss"
-        let stamp = "\(VoiceMessage.filePrefix)\(formatter.string(from: Date()))"
+        let stamp = "\(VoiceMessage.filePrefix)\(formatter.string(from: date))"
         // A kept message may already have this second's name (two in one
         // second, or the clock set back): never write over it.
         var url = directory.appendingPathComponent("\(stamp).m4a")
