@@ -144,6 +144,11 @@ extension AppState {
                 let display = config["display"] as? [String: Any] ?? [:]
                 return (key, .text(ToolCardsOpenMode(display: display).rawValue))
             }
+            if key == ThinkingOpenMode.configKey {
+                // Read as the chats read it: unset or unknown is When I open them.
+                let display = config["display"] as? [String: Any] ?? [:]
+                return (key, .text(ThinkingOpenMode(configValue: display[ThinkingOpenMode.configName]).rawValue))
+            }
             return profileSettingValue(in: config, key: key).map { (key, $0) }
         })
     }
