@@ -540,9 +540,14 @@ final class VoiceMessageRecorder: ObservableObject {
         // Kept after a relaunch or after a send that failed while Conduit
         // ran: the note fits both.
         errorMessage = kept.sendStarted
-            ? AppLocalization.string("This voice message may already be in the chat: Conduit couldn't confirm it went. Check before you send it again.", table: .voice)
+            ? Self.mayAlreadyBeInTheChatNote
             : AppLocalization.string("This voice message wasn't sent.", table: .voice)
         return true
+    }
+
+    /// A kept message whose send started: it may have landed.
+    static var mayAlreadyBeInTheChatNote: String {
+        AppLocalization.string("This voice message may already be in the chat: Conduit couldn't confirm it went. Check before you send it again.", table: .voice)
     }
 
     private func fail(_ message: String) {

@@ -108,9 +108,16 @@ extension AppState {
         // It couldn't be copied for the send: the reason shows with it, or,
         // its chat left meanwhile, it is kept for that chat (the recorder
         // free for the one on screen) and the composer gives the reason.
+        // Thrown away or replaced meanwhile, there's nothing to say.
         func notStaged(_ reason: String) -> Bool {
-            guard recorder.recording == recording, !voiceMessageIsForChatOnScreen(recorder) else {
-                recorder.errorMessage = reason
+            guard recorder.recording == recording else { return false }
+            guard !voiceMessageIsForChatOnScreen(recorder) else {
+                // An earlier send of it started (restored after an answer
+                // that never came): it may be in the chat already, and that
+                // warning stays over this reason.
+                recorder.errorMessage = recorder.keptMessageStore.message(for: recording.url)?.sendStarted == true
+                    ? VoiceMessageRecorder.mayAlreadyBeInTheChatNote
+                    : reason
                 return false
             }
             let kept = recorder.keptFor
@@ -201,7 +208,8 @@ extension AppState {
         guard let recording = recorder.handOff() else { return false }
         var attachment = staged
         // Set as its prompt goes: it may have landed even if the kept copy
-        // couldn't be marked.
+        // couldn't be marked (`noteSendStarted`'s write can fail quietly),
+        // so this, not only the kept copy's `sendStarted`, says so.
         var promptTried = false
         func notSent(_ reason: String? = nil) -> Bool {
             if let copy = attachment.flatMap({ URL(string: $0.uri) }) { try? FileManager.default.removeItem(at: copy) }
@@ -232,6 +240,8 @@ extension AppState {
         guard let file = attachment, stillWhereItWasRecorded() else { return notSent() }
         let fileReferences: [String]
         do {
+            // The check just above covers before its audio goes up;
+            // `isCurrent` covers after (an upload under way isn't stopped).
             fileReferences = try await stageAttachments([file], client: client, sessionId: target, isCurrent: stillWhereItWasRecorded).fileReferences
         } catch {
             lifecycleLog.notice("voice message for a left chat: attachment failed \(String(describing: type(of: error)), privacy: .public)")
