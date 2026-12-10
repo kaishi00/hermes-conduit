@@ -305,6 +305,39 @@ final class VoiceMessageLockTests: XCTestCase {
         XCTAssertEqual(harness.transport.queuedPrompts, ["chat-a"], "queued behind the reply on screen, never steering it")
     }
 
+    func testASentMessageWhoseIdCameToNameAnotherChatIsKeptNotSent() async throws {
+        let rig = Rig()
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        await harness.appState.startVoiceMessage(recorder: rig.recorder)
+        rig.recorder.isHeld = true
+        rig.recorder.lock()
+        rig.feed(seconds: 1)
+        let take = rig.recorder.take
+
+        let gate = Gate()
+        harness.transport.uploadGate = gate
+        harness.appState.activeSessionId = "chat-b"
+        let send = Task { await harness.appState.sendVoiceMessageWhenStopped(take: take, recorder: rig.recorder) }
+        try await waitUntil { harness.transport.uploads == ["chat-a"] }
+        // A read-back hands chat A's runtime id to another chat meanwhile.
+        harness.appState.sessions = [
+            SessionSummary(
+                id: "chat-c", storedSessionId: nil, alternateIds: ["chat-a"], title: "chat-c", model: "Hermes",
+                updatedLabel: "now", profile: "default", source: .chat, isActive: false, isArchived: false, lineageRootId: nil
+            )
+        ] + harness.appState.sessions.filter { $0.id != "chat-a" }
+        gate.open()
+        let sent = await send.value
+
+        XCTAssertFalse(sent)
+        XCTAssertTrue(harness.transport.prompts.isEmpty, "nothing goes to the chat that now has the id")
+        let kept = try XCTUnwrap(rig.store.messages().first, "kept for its own chat")
+        XCTAssertEqual(kept.sessionID, "chat-a")
+        XCTAssertFalse(kept.sendStarted, "stopped before its send started")
+        rig.store.remove(audioAt: rig.store.audioURL(kept.fileName))
+    }
+
     func testASentMessageWhoseAudioCouldNotGoUpSaysItWasNotSent() async throws {
         let rig = Rig()
         let harness = makeHarness()
