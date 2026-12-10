@@ -1077,9 +1077,11 @@ extension AppState {
         if let activeDashboardID {
             forgetDrafts(ofDashboard: activeDashboardID)
             composerDraftStore.removeUnsavedServerDrafts()
+            forgetKeptVoiceMessages(ofDashboard: nil)
         } else {
             composerDraftStore.removeAll()
             composerRestoreRequests = []
+            forgetKeptVoiceMessages(ofDashboard: nil, everyDashboard: true)
         }
         composerNotice = nil
         // So do screenshots waiting for a question.

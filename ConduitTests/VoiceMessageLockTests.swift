@@ -365,6 +365,23 @@ final class VoiceMessageLockTests: XCTestCase {
         rig.recorder.cancel()
     }
 
+    func testASignOutThrowsAwayTheRecorderMessageKeptForThatDashboardOnly() async throws {
+        let rig = Rig()
+        let dashboard = UUID()
+        await rig.recorder.start(sessionID: "chat-a", keptAs: ComposerDraftKey(dashboard: dashboard, profile: "default", sessionID: "a"))
+        rig.feed(seconds: 2)
+        let stopped = await rig.recorder.stop()
+        let recording = try XCTUnwrap(stopped)
+
+        rig.recorder.forgetKept(ofDashboard: UUID())
+        XCTAssertEqual(rig.recorder.phase, .recorded, "another dashboard's sign-out leaves it")
+
+        rig.recorder.forgetKept(ofDashboard: dashboard)
+        XCTAssertEqual(rig.recorder.phase, .idle)
+        XCTAssertTrue(rig.store.messages().isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: recording.url.path))
+    }
+
     func testARecordingWithNoChatToKeepItForIsNotDescribed() async {
         let rig = Rig()
         await rig.recorder.start(sessionID: "chat-a")

@@ -435,6 +435,14 @@ final class VoiceMessageRecorder: ObservableObject {
         ))
     }
 
+    /// Throws away a message kept for `dashboard` (nil: a server not yet
+    /// saved), or any kept one when `everyDashboard`, at a sign-out: it
+    /// belongs to the signed-out user. A recording kept for no chat stays.
+    func forgetKept(ofDashboard dashboard: UUID?, everyDashboard: Bool = false) {
+        guard let keptKey, everyDashboard || keptKey.dashboard == dashboard else { return }
+        cancel()
+    }
+
     /// The send of the recording on preview has started: an earlier note
     /// (a restored message's) goes, and the kept copy says the message may
     /// be in the chat if Conduit stops before the send ends.

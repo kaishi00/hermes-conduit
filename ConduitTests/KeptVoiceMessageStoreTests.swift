@@ -4,7 +4,7 @@
 //
 //  Voice messages kept until sent (issue 4223): a description beside each
 //  recording, listed only with its audio, and pruned when past two weeks or
-//  when a recording never stopped.
+//  when a recording never stopped; a dashboard's go at its sign-out.
 //
 
 import XCTest
@@ -26,9 +26,9 @@ final class KeptVoiceMessageStoreTests: XCTestCase {
         super.tearDown()
     }
 
-    private func message(_ name: String, recordedAt: Date = Date()) -> KeptVoiceMessage {
+    private func message(_ name: String, dashboard: UUID? = nil, recordedAt: Date = Date()) -> KeptVoiceMessage {
         KeptVoiceMessage(
-            fileName: name, dashboard: nil, profile: "default", sessionID: "chat",
+            fileName: name, dashboard: dashboard, profile: "default", sessionID: "chat",
             duration: 3, transcript: "hello", wordsSettled: true, sendStarted: false, recordedAt: recordedAt
         )
     }
@@ -79,5 +79,27 @@ final class KeptVoiceMessageStoreTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: recording.path), "the one recording now stays")
         XCTAssertTrue(FileManager.default.fileExists(atPath: fresh.path), "one that may still be recording stays")
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.directory.appendingPathComponent("gone.m4a.json").path))
+    }
+
+    func testASignOutForgetsOnlyThatDashboardsMessages() throws {
+        let signedOut = UUID()
+        let other = UUID()
+        store.save(message("mine.m4a", dashboard: signedOut))
+        let mine = try writeAudio("mine.m4a")
+        store.save(message("theirs.m4a", dashboard: other))
+        _ = try writeAudio("theirs.m4a")
+        store.save(message("unsaved.m4a"))
+        _ = try writeAudio("unsaved.m4a")
+
+        store.removeMessages(ofDashboard: signedOut)
+        XCTAssertEqual(Set(store.messages().map(\.fileName)), ["theirs.m4a", "unsaved.m4a"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: mine.path), "its audio goes too")
+
+        store.removeMessages(ofDashboard: nil)
+        XCTAssertEqual(store.messages().map(\.fileName), ["theirs.m4a"])
+
+        store.removeAll()
+        XCTAssertTrue(store.messages().isEmpty)
+        XCTAssertTrue(((try? FileManager.default.contentsOfDirectory(atPath: store.directory.path)) ?? []).isEmpty)
     }
 }

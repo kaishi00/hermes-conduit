@@ -8835,7 +8835,9 @@ the voice message bar (done, a restored message shows its preview with why
 it is there) · a waiting send (#417, not changed: it goes back to its chat
 and is never sent on its own, as a kept voice message isn't) · leaving the
 chat or the composer closing (not changed: they still throw an unsent
-recording away, as the person moved on) · group rooms, the Watch, CarPlay
+recording away, as the person moved on) · sign-out and a move to another
+server (done, a dashboard's kept voice messages go with its drafts, the
+recorder's too) · group rooms, the Watch, CarPlay
 and live calls (not needed, no voice messages) · strings (done, two in
 Voice.xcstrings, all shipped languages) · docs/VOICE_SETTINGS.md "Record a
 voice message" (done)
@@ -8843,9 +8845,9 @@ voice message" (done)
 **Desktop app:** not applicable: a computer doesn't suspend or end Conduit when its window is left or the screen locks, which is what stopped the phone's upload and lost its message; desktop voice messages and dictation share `desktop/src/renderer/src/state/useRecorder.ts`.
 
 **Code**
-- Store: `Conduit/Voice/KeptVoiceMessageStore.swift` (KeptVoiceMessage, KeptVoiceMessageStore: save, messages, remove, prune)
-- Recorder: `Conduit/Voice/VoiceMessageRecorder.swift` (start's keptAs, stop's keep before and after the last words, noteSendStarted, restore, cancel removes the description, newFileURL in the store's folder)
-- Send and restore: `Conduit/Services/AppState+VoiceMessage.swift` (startVoiceMessage, restoreKeptVoiceMessage, the BackgroundTaskHold in sendRecordedVoiceMessage and sendVoiceMessageWhenStopped), `Conduit/Views/Components/ComposerBar.swift` (the task on draftKeyOnScreen), `Conduit/ConduitApp.swift` (prune at launch)
+- Store: `Conduit/Voice/KeptVoiceMessageStore.swift` (KeptVoiceMessage, KeptVoiceMessageStore: save, messages, remove, removeMessages(ofDashboard:), removeAll, prune)
+- Recorder: `Conduit/Voice/VoiceMessageRecorder.swift` (start's keptAs, stop's keep before and after the last words, noteSendStarted, restore, forgetKept, cancel removes the description, newFileURL in the store's folder)
+- Send and restore: `Conduit/Services/AppState+VoiceMessage.swift` (startVoiceMessage, restoreKeptVoiceMessage, forgetKeptVoiceMessages, called from forgetDrafts(ofDashboard:) in AppState+Dashboards.swift and disconnect in AppState+Connection.swift, the BackgroundTaskHold in sendRecordedVoiceMessage and sendVoiceMessageWhenStopped), `Conduit/Views/Components/ComposerBar.swift` (the task on draftKeyOnScreen), `Conduit/ConduitApp.swift` (prune at launch)
 - Background time and the request: `Conduit/Voice/DictationRecognizers.swift` (HermesDictationRecognizer.upload's BackgroundTaskHold), `Conduit/Voice/HermesVoiceGateway.swift` (transcribe with readsOnly)
 - Tests: `ConduitTests/KeptVoiceMessageStoreTests.swift`, `ConduitTests/VoiceMessageLockTests.swift` (the tests under "Kept until sent")
 
@@ -8853,6 +8855,7 @@ voice message" (done)
 - A stopped recording is described beside its audio (Application Support, out of backups) as it stops, with the words so far, and again once they settle; it goes when it is sent or thrown away. A recording Conduit ended mid-recording can't be played and is removed after 20 minutes; unsent messages after two weeks (2026-12-10, #4288, issue 4223).
 - A kept message comes back only to its own chat (by its dashboard, profile and durable id), only while nothing else records, as a recorded message ready to preview: never sent on its own, as a waiting send isn't (#417). It says why it is there; one whose send had started says it may already be in the chat (2026-12-10, #4288).
 - Stopping and sending a voice message, and a Hermes engine's upload of what was said, hold iOS's background time (about 30 seconds), so locking the phone or switching apps right after Send doesn't stop them. The transcription request is a POST that changes nothing, so it goes natively with the page's cookies like a read rather than through the dashboard page, which iOS suspends soon after Conduit leaves the screen (2026-12-10, #4288).
+- A dashboard's kept voice messages belong to its signed-in user: they go at its sign-out or move to another server, with its drafts (issue 2702), including one on the recorder and ones not yet offered again; other dashboards' stay (2026-12-10, #4288).
 
 **Open gaps**
 - Not a background `URLSession`: past iOS's background time (a slow upload over mobile data, or a long recording) the send stops, and the message comes back to its chat the next time it is open. A true background upload needs a host route that takes the audio and sends the message itself.

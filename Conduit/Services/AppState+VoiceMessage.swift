@@ -54,6 +54,24 @@ extension AppState {
         recorder.restore(kept, sessionID: activeSessionId)
     }
 
+    /// A dashboard's kept voice messages at its sign-out or move to another
+    /// server, the one on the recorder too (nil: a server not yet saved;
+    /// `everyDashboard` at a sign-out with none saved). The other
+    /// dashboards' stay, as their drafts do.
+    func forgetKeptVoiceMessages(
+        ofDashboard dashboard: UUID?,
+        everyDashboard: Bool = false,
+        recorder: VoiceMessageRecorder = .shared,
+        store: KeptVoiceMessageStore = .shared
+    ) {
+        recorder.forgetKept(ofDashboard: dashboard, everyDashboard: everyDashboard)
+        if everyDashboard {
+            store.removeAll()
+        } else {
+            store.removeMessages(ofDashboard: dashboard)
+        }
+    }
+
     /// Sends the recorder's finished message in the chat it was made for.
     /// Returns false when it couldn't: the recording stays, with a reason,
     /// so it can be sent again or thrown away.

@@ -108,6 +108,22 @@ struct KeptVoiceMessageStore: Sendable {
         if audio { try? FileManager.default.removeItem(at: url) }
     }
 
+    /// Forgets every message kept for `dashboard` (nil: one recorded on a
+    /// server not yet saved), at its sign-out or move to another server:
+    /// what was said belongs to the signed-out user, as its drafts do.
+    func removeMessages(ofDashboard dashboard: UUID?) {
+        for message in messages() where message.dashboard == dashboard {
+            remove(audioAt: audioURL(message.fileName))
+        }
+    }
+
+    /// Forgets every kept message, at a sign-out with no saved dashboard.
+    func removeAll() {
+        for url in files(withExtension: "json") + files(withExtension: "m4a") {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
     /// Removes messages past `maximumAge`, descriptions without audio, and
     /// audio without a description past `orphanAge` except `recording`, the
     /// file the recorder is writing now.
