@@ -17,13 +17,20 @@ final class WatchDeviceCallUITests: XCTestCase {
         XCTAssertFalse(deviceJSON.isEmpty, "No seeded device was passed in.")
 
         app.launchEnvironment["UITEST_WATCH_DEVICE"] = deviceJSON
+        // The simulator has no microphone, so without this the permission
+        // sheet blocks the call from starting.
+        app.launchArguments += ["-UITestAutoStart"]
         app.launch()
 
-        // Choose Local Live, then actually start the call: selecting the mode
-        // only sets it, and the dial comes from the call button.
+        // The default voice is Gemini Live, so Local Live isn't on the home
+        // screen. Open the picker from the voice row first, then choose it.
+        // Tapping the row when Local Live is already current opens the picker
+        // too, so the sequence holds either way.
+        app.buttons.matching(NSPredicate(format: "label CONTAINS[cd] %@", "Voice:")).firstMatch.tap()
+
         let localLive = app.buttons.matching(NSPredicate(format: "label CONTAINS[cd] %@", "Local Live"))
         XCTAssertTrue(localLive.firstMatch.waitForExistence(timeout: 20),
-                      "The Local Live entry never appeared.")
+                      "The Local Live entry never appeared in the picker.")
         localLive.firstMatch.tap()
 
         app.buttons["Start a call"].tap()

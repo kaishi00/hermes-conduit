@@ -56,8 +56,10 @@ final class WatchLocalLiveRealLoginUITests: XCTestCase {
         let run = app.buttons["setup.test.run"]
         if run.waitForExistence(timeout: 15) {
             run.tap()
-            XCTAssertTrue(app.buttons["setup.test.continue"].waitForExistence(timeout: 30),
-                          "The connection test never finished.")
+            // A successful test advances straight to Review, so the page's own
+            // Continue button may never appear: wait for the next real gate.
+            XCTAssertTrue(app.buttons["setup.use-settings"].waitForExistence(timeout: 40),
+                          "The connection test never reached Review.")
         }
         let continueTest = app.buttons["setup.test.continue"]
         if continueTest.waitForExistence(timeout: 5) { continueTest.tap() }

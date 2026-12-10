@@ -3792,8 +3792,11 @@ final class WatchDirectCallModel: ObservableObject {
         timers = []
         handoff?.cancel()
         handoff = nil
-        // Not cancelled: the dial's answer is already minted, and begin()'s
-        // phase guard drops it harmlessly if the call ended first.
+        // Cancelled, not just cleared: if the request is still pending, the
+        // Task keeps running on its own, and reset() can't reach it once the
+        // handle is nil. A minted answer would be dropped by the phase guard
+        // either way, so cancelling costs nothing.
+        deviceCall?.cancel()
         deviceCall = nil
         session?.stop()
         session = nil

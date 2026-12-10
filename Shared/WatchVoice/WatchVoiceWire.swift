@@ -185,7 +185,11 @@ enum WatchVoiceWire {
             try c.encode(relayURL, forKey: .relayURLCamel)
             try c.encode(key, forKey: .key)
             try c.encode(watchKey, forKey: .watchKeyCamel)
-            try c.encode(expiresAt, forKey: .expiresAtCamel)
+            // Seconds since 1970, to match the decoder: a synthesized Date
+            // would go out as seconds since 2001 and arrive 31 years expired.
+            if let expiresAt {
+                try c.encode(expiresAt.timeIntervalSince1970, forKey: .expiresAtCamel)
+            }
             try c.encode(tools, forKey: .tools)
             try c.encode(maxCalls, forKey: .maxCallsCamel)
             try c.encodeIfPresent(maxJobs, forKey: .maxJobsCamel)

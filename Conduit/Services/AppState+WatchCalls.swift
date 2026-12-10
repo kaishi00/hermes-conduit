@@ -429,7 +429,10 @@ extension AppState {
         // agent, or a cold-launch registration carries no persona and never
         // declares web lookup: the SOUL.md persona and the search tool would
         // be missing from every call until a phone call ran first.
-        if callRunsLocalLiveAgent || localLivePersonaLookup != nil {
+        // `localLivePersonaLookup` is an Int counter, so `!= nil` was always
+        // true and prepared the persona on every registration. Zero means no
+        // lookup has been claimed yet — a cold launch with the agent off.
+        if callRunsLocalLiveAgent || localLivePersonaLookup != 0 {
             let lookup = claimLocalLivePersonaLookup()
             let hostContext = geminiLiveTokenClient
             async let hostTools: Void = prepareVoiceHostTools(for: .localLive)
