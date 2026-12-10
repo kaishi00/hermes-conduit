@@ -2014,6 +2014,16 @@ final class CompactResumeTranscriptTests: XCTestCase {
         XCTAssertEqual(resumes.value, 1, "The open chat wasn't resumed again")
         XCTAssertEqual(harness.appState.messages.count, 240, "Nothing Load earlier brought in was dropped")
         XCTAssertFalse(harness.appState.openChatIsSettled(as: "stored-b"), "Another chat still opens")
+        // The re-taps above left the scroll where it was.
+        let landingsBefore = harness.appState.chatReplyStartLandingRequest
+
+        // A tapped reply push for it lands at the reply (issue 4225), a far one's included.
+        harness.appState.farNotificationReplyLandingIDs = ["runtime-a"]
+        let landed = await harness.appState.requestOpenSession("runtime-a").value
+        XCTAssertTrue(landed)
+        XCTAssertEqual(harness.appState.chatReplyStartLandingRequest, landingsBefore &+ 1)
+        harness.appState.farNotificationReplyLandingIDs = []
+        XCTAssertEqual(resumes.value, 1, "Still not resumed again")
 
         // Not connected, a tap opens it as before.
         harness.appState.isConnected = false
