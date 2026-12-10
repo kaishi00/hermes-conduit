@@ -118,6 +118,30 @@ extension ChatScrollStateTests {
         }
     }
 
+    /// Open thinking opens a run with a thought Settings shows, as drawsRow
+    /// keeps its rows; a run of tool calls alone keeps Open tool cards, and
+    /// with Thinking hidden the choice opens nothing (issue 4257).
+    @MainActor
+    func testOpenThinkingOpensARunWithAThoughtItShows() {
+        let disclosure = ChatRowDisclosure()
+        let current = conversation("a")
+        disclosure.currentConversation = { current }
+        let thought = ChatMessage(id: "r1", role: .reasoning, content: "Look it up", timestamp: "now")
+        let search = ChatMessage(id: "t1", role: .tool, content: "", timestamp: "now",
+                                 tool: ToolActivity(id: "t1", name: "web_search", input: nil, output: nil, status: .complete))
+        let fetch = ChatMessage(id: "t2", role: .tool, content: "", timestamp: "now",
+                                tool: ToolActivity(id: "t2", name: "web_extract", input: nil, output: nil, status: .complete))
+        let withThought = ChatStepPlacement(group: ChatStepGroup(members: [ChatStepGroupMember(thought), ChatStepGroupMember(search)], isTrailing: true), index: 1)
+        let toolsOnly = ChatStepPlacement(group: ChatStepGroup(members: [ChatStepGroupMember(search), ChatStepGroupMember(fetch)], isTrailing: true), index: 1)
+        let running = ProfileDisplayPreferences(display: ["conduit_open_running_steps": false, "conduit_open_thinking": "running"])
+        XCTAssertTrue(withThought.runIsOpen(preferences: running, isBusy: true, disclosure: disclosure))
+        XCTAssertTrue(withThought.drawsRow(messageID: "t1", preferences: running, isBusy: true, disclosure: disclosure))
+        XCTAssertFalse(withThought.runIsOpen(preferences: running, isBusy: false, disclosure: disclosure), "folds once the turn is done")
+        XCTAssertFalse(toolsOnly.runIsOpen(preferences: running, isBusy: true, disclosure: disclosure))
+        let hidden = ProfileDisplayPreferences(display: ["show_reasoning": false, "conduit_open_running_steps": false, "conduit_open_thinking": "always"])
+        XCTAssertFalse(withThought.runIsOpen(preferences: hidden, isBusy: true, disclosure: disclosure))
+    }
+
     /// A running run the reader folded stays folded after they leave the
     /// chat and open it again (a new chat view), though history draws it
     /// under other row ids than the stream did: it is found by its first

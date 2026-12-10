@@ -477,4 +477,69 @@ extension ChatTypographyTests {
         let round = try JSONDecoder().decode(ProfileDisplayPreferences.self, from: JSONEncoder().encode(ProfileDisplayPreferences(display: ["conduit_open_running_steps": false])))
         XCTAssertFalse(round.openRunningSteps)
     }
+
+    /// Open thinking (issue 4257): Conduit's own key, unset or unknown read
+    /// as When I open them; While running opens a thought while its turn
+    /// goes on, and a run with a thought Settings shows opens with it while
+    /// its tool cards keep Open tool cards.
+    func testOpenThinkingReadsItsKeyAndOpensThoughtsApartFromToolCards() throws {
+        XCTAssertEqual(ThinkingOpenMode.configKey, "display.conduit_open_thinking")
+        XCTAssertEqual(ProfileDisplayPreferences(display: [:]).openThinking, .never)
+        XCTAssertEqual(ProfileDisplayPreferences(display: ["conduit_open_thinking": "sometimes"]).openThinking, .never)
+        XCTAssertEqual(ProfileDisplayPreferences(display: ["conduit_open_thinking": " Running "]).openThinking, .running)
+
+        let never = ProfileDisplayPreferences(display: ["conduit_open_running_steps": false])
+        XCTAssertFalse(never.opensThought(live: true))
+        XCTAssertFalse(never.opensStepRun(live: true, showsThoughts: true))
+
+        let running = ProfileDisplayPreferences(display: ["conduit_open_running_steps": false, "conduit_open_thinking": "running"])
+        XCTAssertTrue(running.opensThought(live: true))
+        XCTAssertFalse(running.opensThought(live: false))
+        XCTAssertTrue(running.opensStepRun(live: true, showsThoughts: true), "the live run opens for its thought")
+        XCTAssertFalse(running.opensStepRun(live: true, showsThoughts: false), "a run of tool calls alone stays folded")
+        XCTAssertFalse(running.opensStepRun(live: false, showsThoughts: true))
+        XCTAssertFalse(running.expandToolsByDefault, "its tool cards stay folded")
+
+        let always = ProfileDisplayPreferences(display: ["conduit_open_thinking": "always"])
+        XCTAssertTrue(always.opensThought(live: false))
+        XCTAssertTrue(always.opensStepRun(live: false, showsThoughts: true))
+        XCTAssertFalse(always.opensStepRun(live: false, showsThoughts: false))
+
+        let round = try JSONDecoder().decode(ProfileDisplayPreferences.self, from: JSONEncoder().encode(running))
+        XCTAssertEqual(round.openThinking, .running)
+        let older = #"{"showReasoning":true,"thinkingOnRequest":true,"showToolProgress":true,"expandToolsByDefault":false,"showReviews":true,"openRunningSteps":true}"#
+        XCTAssertEqual(try JSONDecoder().decode(ProfileDisplayPreferences.self, from: Data(older.utf8)).openThinking, .never)
+    }
+
+    /// Unread, Open thinking shows the kept choice.
+    @MainActor
+    func testChatSettingsShowTheKeptOpenThinkingChoiceUnread() async throws {
+        let defaults = makeScratchDefaults("OpenThinkingKeptTests")
+        let kept = ProfileDisplayPreferences(openThinking: .always)
+        defaults.set(["unscoped.default": try JSONEncoder().encode(kept)], forKey: "profileDisplayPreferencesByDashboard")
+        let state = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults)
+        )
+        let settings = await state.loadProfileSettings(keys: [ThinkingOpenMode.configKey])
+        XCTAssertEqual(settings[ThinkingOpenMode.configKey], .text("always"))
+    }
+
+    func testKeptPaneKeepsTheRunningTurnsSettledThoughtsLive() {
+        let rows = [
+            ChatMessage(id: "u1", role: .user, content: "First", timestamp: "t"),
+            ChatMessage(id: "r1", role: .reasoning, content: "Old thought", timestamp: "t"),
+            ChatMessage(id: "u2", role: .user, content: "Second", timestamp: "t"),
+            ChatMessage(id: "r2", role: .reasoning, content: "Look it up", timestamp: "t"),
+            ChatMessage(id: "s", role: .user, content: "Skip the config.", timestamp: "t", displayKind: ChatMessage.steerDisplayKind),
+            ChatMessage(id: "r3", role: .reasoning, content: "Skipping it", timestamp: "t"),
+        ]
+        // A steer doesn't start a turn: both of the running turn's thoughts stay live.
+        XCTAssertEqual(BesideChatTurn.runningThoughts(in: rows, isRunning: true), ["r2", "r3"])
+        // Once the turn is done, none is.
+        XCTAssertEqual(BesideChatTurn.runningThoughts(in: rows, isRunning: false), [])
+        // Its prompt past the rows drawn: every thought shown is the turn's.
+        XCTAssertEqual(BesideChatTurn.runningThoughts(in: Array(rows.suffix(3)), isRunning: true), ["r2", "r3"])
+    }
 }

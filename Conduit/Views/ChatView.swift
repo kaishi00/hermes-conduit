@@ -3909,6 +3909,9 @@ struct SettledThinkingCardContent: View, Equatable {
     /// Drawn inside a run's card: no card of its own, its time taken in
     /// place of the clock time.
     var grouped = false
+    /// Settings > Chat's Open thinking opens it until the reader picks
+    /// (ProfileDisplayPreferences.opensThought).
+    var opensByDefault = false
     /// The live card, its words still coming: a pick is kept by its row id
     /// alone until they're done (ChatRowDisclosure.isExpanded(thought:)).
     var streaming = false
@@ -3918,7 +3921,7 @@ struct SettledThinkingCardContent: View, Equatable {
     @State private var expanded: Bool?
 
     private var isExpanded: Bool {
-        expanded ?? disclosure?.isExpanded(thought: message, streaming: streaming, default: false) ?? false
+        expanded ?? disclosure?.isExpanded(thought: message, streaming: streaming, default: opensByDefault) ?? opensByDefault
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -3926,6 +3929,7 @@ struct SettledThinkingCardContent: View, Equatable {
             && lhs.sizeCategory == rhs.sizeCategory
             && lhs.chatTextSize == rhs.chatTextSize
             && lhs.grouped == rhs.grouped
+            && lhs.opensByDefault == rhs.opensByDefault
             && lhs.streaming == rhs.streaming
     }
 
@@ -3982,6 +3986,8 @@ struct ThinkingCard: View {
     var grouped = false
     /// Its run's Show thinking, with Settings > Chat's Thinking On request.
     var shownAnyway = false
+    /// Its turn is still going: Open thinking's While running opens it.
+    var live = false
     /// The running turn's open card (ChatLiveThinkingRow).
     var streaming = false
     @Environment(\.chatRowState) private var rowState
@@ -3998,6 +4004,7 @@ struct ThinkingCard: View {
                 sizeCategory: sizeCategory,
                 chatTextSize: chatTextSize,
                 grouped: grouped,
+                opensByDefault: rowState.displayPreferences.opensThought(live: live),
                 streaming: streaming
             )
             .equatable()
@@ -5906,6 +5913,7 @@ struct ChatLiveThinkingRow: View {
                     timestamp: segment.timestamp,
                     author: author
                 ),
+                live: true,
                 streaming: true
             )
         }
