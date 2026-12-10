@@ -454,6 +454,10 @@ final class NativeOAuthAPIClient {
 
     /// Hermes' reason from a JSON error body: `detail`, `error` or
     /// `message` as text, or a structured `detail` kept as its JSON. The
+    /// text comes first on purpose: a coded detail is for the screen that
+    /// sent the request to word, and everywhere else it reads as the plain
+    /// "Dashboard request failed", so Hermes' own sentence beats it when
+    /// both are there (the page's requests read theirs the same way). The
     /// file download reads its error body the same way.
     static func errorDetail(_ data: Data) -> String? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }

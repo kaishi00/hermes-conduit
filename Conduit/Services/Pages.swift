@@ -310,9 +310,11 @@ final class PagesListModel: ObservableObject {
     }
 
     /// Takes the page off the list at once; it comes back if the host
-    /// keeps it. Returns whether the host deleted it.
+    /// keeps it. Returns whether the host deleted it, or nil for a delete
+    /// that failed after the list was reset (another dashboard): the list
+    /// it was asked of is gone, so there is nothing to say over the next.
     @discardableResult
-    func delete(_ row: PageRow, with client: PagesClient) async -> Bool {
+    func delete(_ row: PageRow, with client: PagesClient) async -> Bool? {
         guard let index = rows.firstIndex(of: row) else { return false }
         // A read that began before the host deleted it would list the page
         // again when it answers, until the next refresh: every read leaves
@@ -330,7 +332,7 @@ final class PagesListModel: ObservableObject {
             if asked == resets { removed[row.id] = generation }
             return true
         } catch {
-            guard asked == resets else { return false }
+            guard asked == resets else { return nil }
             removed[row.id] = nil
             guard sources.contains(row.source), !rows.contains(where: { $0.id == row.id }) else { return false }
             rows.insert(row, at: min(index, rows.count))

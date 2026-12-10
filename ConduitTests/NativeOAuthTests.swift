@@ -63,6 +63,18 @@ private final class WriteFailingKeychainBackend: KeychainHelper.Backend {
 final class NativeOAuthTests: XCTestCase {
     private var backend: InMemoryKeychainBackend!
 
+    /// Hermes' own sentence beats a coded `detail` when a body has both:
+    /// the code reads as the plain failure anywhere but the screen that
+    /// sent the request (issue 4255).
+    func testAnErrorOrMessageStringComesBeforeAStructuredDetail() {
+        let both = Data(#"{"error":"Your quota is exhausted","detail":{"code":"quota","profile":"work"}}"#.utf8)
+        XCTAssertEqual(NativeOAuthAPIClient.errorDetail(both), "Your quota is exhausted")
+        XCTAssertEqual(NativeOAuthAPIClient.errorDetail(Data(#"{"error":"forbidden","detail":"Not yours"}"#.utf8)), "Not yours")
+        // Alone, the coded detail is kept as its JSON.
+        XCTAssertEqual(NativeOAuthAPIClient.errorDetail(Data(#"{"detail":{"code":"plugin_off","profile":"work"}}"#.utf8)),
+                       #"{"code":"plugin_off","profile":"work"}"#)
+    }
+
     override func setUp() {
         super.setUp()
         backend = InMemoryKeychainBackend()
