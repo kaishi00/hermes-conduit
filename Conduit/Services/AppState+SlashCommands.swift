@@ -402,13 +402,14 @@ extension AppState {
             cancelChatResumeRestoration()
             showAgentsSheet = true
             return
-        case "restart" where !Self.isUsersOwnCommand("restart", in: slashCommands):
+        case "restart":
             // Hermes' messaging /restart, which slash.exec refuses for app
             // chats: here it's Restart Gateway, asked first in the Gateway
             // sheet, which then shows how the restart goes (issue 4292).
             // With no restart to offer (none signed in, or one already
             // under way) the sheet opens on its state. A quick command of
             // the user's own named restart goes to Hermes, which runs it.
+            guard !Self.isUsersOwnCommand("restart", in: slashCommands) else { break }
             cancelChatResumeRestoration()
             guard farChatDashboardIDInScope == nil else {
                 // Another combined dashboard's chat: the Gateway sheet and
