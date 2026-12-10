@@ -6,11 +6,12 @@ import Foundation
 /// isn't running; Conduit counts again whenever what it knows changes.
 ///
 /// A chat counts when it has a reply the user hasn't seen or an approval or
-/// question waiting (Needs you). What Conduit knows (its Chats list's unread
-/// rows, Needs you) and the notifications still in Notification Center are
-/// both counted, a chat named by both once. A notification for a chat Conduit
-/// knows is read, or a wait it knows was answered, is left out (`cleared`),
-/// since a chat read on another device keeps its notification here.
+/// question waiting (Needs you). What Conduit knows (what its Chats list's
+/// Unread and Needs you list, nothing else, issue 4295) and the
+/// notifications still in Notification Center are both counted, a chat
+/// named by both once. A notification for a chat Conduit knows is read, or
+/// a wait it knows was answered, is left out (`cleared`), since a chat read
+/// on another device keeps its notification here.
 enum AppIconBadge {
     enum Mode: String, CaseIterable, Identifiable {
         /// Every chat with an unseen reply or a wait.
