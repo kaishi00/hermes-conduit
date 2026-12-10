@@ -5,7 +5,9 @@ import XCTest
 private final class QwenTestSocket: GeminiLiveSocket {
     var frames: [[String: Any]] = []
     var sent: [[String: Any]] = []
+    var failsSends = false
     func send(_ text: String) async throws {
+        if failsSends { throw URLError(.networkConnectionLost) }
         sent.append(try JSONSerialization.jsonObject(with: Data(text.utf8)) as! [String: Any])
     }
     func receive() async throws -> Data {
@@ -392,7 +394,7 @@ extension HermesVoiceGatewayTimeoutTests {
         let fake = QwenTestSocket()
         let start = ContinuousClock.now
         var clock = start
-        let socket = QwenLiveSocket(upstream: fake, now: { clock })
+        let socket = QwenLiveSocket(upstream: fake, now: { clock }, keepsAliveOnItsOwn: false)
         defer { socket.close() }
         func at(_ seconds: Int) { clock = start + .seconds(seconds) }
         try await socket.send(GeminiLiveProtocol.encode(GeminiLiveProtocol.setupMessage(
@@ -451,6 +453,35 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(fake.sent.filter { $0["type"] as? String == "session.update" }.count, 3)
     }
 
+    /// A keepalive whose send fails isn't counted: it isn't traced, and the
+    /// next check tries again instead of waiting another 120 s.
+    @MainActor
+    func testQwenFailedKeepaliveIsNotCounted() async throws {
+        let fake = QwenTestSocket()
+        let start = ContinuousClock.now
+        var clock = start
+        var trace: [String] = []
+        let socket = QwenLiveSocket(upstream: fake, onTrace: { trace.append($0) }, now: { clock }, keepsAliveOnItsOwn: false)
+        defer { socket.close() }
+        try await socket.send(GeminiLiveProtocol.encode(GeminiLiveProtocol.setupMessage(
+            systemInstruction: "Be brief.", functions: [], resumptionHandle: nil)))
+        fake.frames = [["type": "session.updated"]]
+        _ = try await socket.receive()
+        clock = start + .seconds(120)
+        fake.failsSends = true
+        let failed = await socket.keepAliveIfQuiet()
+        XCTAssertFalse(failed)
+        XCTAssertFalse(trace.contains("Settings sent again to keep the quiet call open"))
+        fake.failsSends = false
+        clock = start + .seconds(130)
+        let retried = await socket.keepAliveIfQuiet()
+        XCTAssertTrue(retried, "the next check tries again")
+        // Only the sent one's answer is swallowed: a later session.updated is no keepalive's.
+        fake.frames = [["type": "session.updated"], ["type": "session.updated"]]
+        let afterAck = GeminiLiveProtocol.decode(try await socket.receive())
+        XCTAssertEqual(afterAck, [.setupComplete])
+    }
+
     /// Issue 4307: Qwen's idle close is no provider failure (no "check the
     /// model, workspace and quota"), and its 1007 is no refusal.
     @MainActor
@@ -470,6 +501,8 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertFalse(idle.isRefusal)
         XCTAssertFalse(GeminiLiveServerClose(code: 1007, reason: "response_idle_timeout").isRefusal)
         XCTAssertTrue(GeminiLiveServerClose(code: 1007, reason: "Request contains an invalid argument.").isRefusal)
+        // Only Qwen's 1007 is its idle close: another refusal with those words still ends the call.
+        XCTAssertTrue(GeminiLiveServerClose(code: 1008, reason: "no response was generated").isRefusal)
     }
 
     /// Issue 4307: the call reconnects on a fresh token as a new session,
@@ -489,17 +522,19 @@ extension HermesVoiceGatewayTimeoutTests {
         defer { session.stop() }
         session.start()
         await qwenWait { sockets.count == 1 && !sockets[0].sent.isEmpty }
-        sockets[0].deliver(["type": "session.updated"])
+        let first = try XCTUnwrap(sockets.first)
+        first.deliver(["type": "session.updated"])
         await qwenWait { session.state == .ready }
         XCTAssertEqual(session.state, .ready)
 
-        sockets[0].deliver(qwenIdleError)
+        first.deliver(qwenIdleError)
         await qwenWait { sockets.count == 2 && !sockets[1].sent.isEmpty }
         XCTAssertEqual(sockets.count, 2, "a new connection after the idle close")
-        XCTAssertTrue(sockets[0].closed)
+        let second = try XCTUnwrap(sockets.dropFirst().first)
+        XCTAssertTrue(first.closed)
         if case .failed = session.state { XCTFail("The call failed on the idle close") }
-        XCTAssertEqual(sockets[1].sent.first?["type"] as? String, "session.update")
-        sockets[1].deliver(["type": "session.updated"])
+        XCTAssertEqual(second.sent.first?["type"] as? String, "session.update")
+        second.deliver(["type": "session.updated"])
         await qwenWait { session.state == .ready }
         XCTAssertEqual(session.state, .ready)
         XCTAssertEqual(fresh, [true], "the new session is told the call so far")

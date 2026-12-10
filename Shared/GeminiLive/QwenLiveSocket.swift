@@ -38,10 +38,14 @@ final class QwenLiveSocket: GeminiLiveSocket {
     /// theirs isn't a new setup.
     private var keepaliveAcks = 0
     private var keepaliveTask: Task<Void, Never>?
+    /// Whether the socket checks for quiet on its own, every 10 s; tests
+    /// turn it off and call `keepAliveIfQuiet()` on their own clock.
+    private let keepsAliveOnItsOwn: Bool
 
     init(upstream: GeminiLiveSocket, voice: String = "Tina", onTrace: (@MainActor (String) -> Void)? = nil,
-         now: @escaping @MainActor () -> ContinuousClock.Instant = { .now }) {
+         now: @escaping @MainActor () -> ContinuousClock.Instant = { .now }, keepsAliveOnItsOwn: Bool = true) {
         self.upstream = upstream
+        self.keepsAliveOnItsOwn = keepsAliveOnItsOwn
         self.voice = voice
         self.onTrace = onTrace
         self.now = now
@@ -82,21 +86,31 @@ final class QwenLiveSocket: GeminiLiveSocket {
     /// without a reply or settings update, so Qwen doesn't end it as idle
     /// (issue 4307): a quiet user, a muted microphone or a long Hermes job.
     /// Never while a reply runs or the user is speaking. True when it sent
-    /// them; a failed send shows on the next receive, as any lost socket.
+    /// them. A failed send is not counted (the next check tries again), and
+    /// the lost socket shows on the next receive.
     @discardableResult
     func keepAliveIfQuiet() async -> Bool {
         let instant = now()
         guard let settings, setUp, !activeResponse, !userSpeaking,
               instant - lastActivity >= Self.keepaliveInterval else { return false }
+        let before = lastActivity
         lastActivity = instant
+        // Counted before the send, so an answer that lands at once is
+        // already known as the keepalive's.
         keepaliveAcks += 1
+        do {
+            try await emit(settings)
+        } catch {
+            keepaliveAcks = max(0, keepaliveAcks - 1)
+            if lastActivity == instant { lastActivity = before }
+            return false
+        }
         onTrace?("Settings sent again to keep the quiet call open")
-        try? await emit(settings)
         return true
     }
 
     private func startKeepalive() {
-        guard keepaliveTask == nil else { return }
+        guard keepsAliveOnItsOwn, keepaliveTask == nil else { return }
         keepaliveTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(10))

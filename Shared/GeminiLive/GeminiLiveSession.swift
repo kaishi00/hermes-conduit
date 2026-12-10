@@ -50,7 +50,10 @@ struct GeminiLiveServerClose: Equatable {
 
     /// Qwen's close of a session that went 300 s without activity (1007
     /// with `response_idle_timeout`, issue 4307): a new session fixes it.
+    /// Only with 1007, so another close that happens to use those words
+    /// keeps its own meaning.
     var isIdleTimeout: Bool {
+        guard code == 1007, !isHTTPStatus else { return false }
         let text = reason.lowercased()
         return text.contains("response_idle_timeout") || text.contains("no response was generated")
     }
