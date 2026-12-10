@@ -126,10 +126,27 @@ enum ChatListSection: String, CaseIterable, Hashable {
         return (today, older)
     }
 
+    /// The recent roots once a chat is filed: today's, filed or not, for
+    /// the band over the headings; the older filed ones under their
+    /// headings; the older ones in none, for the day sections under them.
+    /// Only the older roots are filed, so a chat is never in both places.
+    static func categorized(
+        _ nodes: [SessionNesting.Node],
+        categories: ChatCategories,
+        category: (SessionNesting.Node) -> String?,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> (today: [SessionNesting.Node], headings: [BotCategorySection<SessionNesting.Node>], unfiled: [SessionNesting.Node]) {
+        let split = aroundHeadings(nodes, now: now, calendar: calendar)
+        let filed = categories.sections(split.older, category: category)
+        return (today: split.today, headings: filed.headings, unfiled: filed.unfiled)
+    }
+
     /// The day sections around the headings: today's roots, filed or not,
     /// as Today over them; the older roots in no category by day under
-    /// them (none of them in Today, so a root without a timestamp at their
-    /// top joins Yesterday).
+    /// them. With a Today band none of those is in Today, so a root without
+    /// a timestamp at their top joins Yesterday; with none, the day
+    /// sections are as before.
     static func dayGroups(
         today: [SessionNesting.Node],
         unfiled: [SessionNesting.Node],
