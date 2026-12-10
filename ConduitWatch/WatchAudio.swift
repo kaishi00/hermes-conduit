@@ -85,7 +85,10 @@ final class WatchAudio {
     static func requestPermission() async -> Bool {
         // The simulator has no microphone and its TCC store doesn't hold a
         // grant for the watchOS target, so the sheet blocks the test run.
-        if UserDefaults.standard.bool(forKey: "UITestAutoStart") { return true }
+        // Checked the same way ConduitWatchApp checks it: a bare
+        // -UITestAutoStart argument is a *presence* test, and UserDefaults.bool
+        // needs name=value, so the flag alone wouldn't trip this bypass.
+        if ProcessInfo.processInfo.arguments.contains("-UITestAutoStart") { return true }
         return await AVAudioApplication.requestRecordPermission()
     }
 

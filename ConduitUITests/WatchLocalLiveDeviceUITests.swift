@@ -42,6 +42,29 @@ final class WatchLocalLiveDeviceUITests: XCTestCase {
             app.buttons[Id.next].tap()
         }
 
+        // `setup.next` only exists on the details and credentials steps. The
+        // second tap runs the staged connection test, which lands on Review —
+        // so finish the flow here or the app never reaches its shell.
+        let run = app.buttons["setup.test.run"]
+        if run.waitForExistence(timeout: 15) {
+            run.tap()
+            XCTAssertTrue(app.buttons["setup.test.continue"].waitForExistence(timeout: 30),
+                          "The connection test never finished.")
+        }
+        let continueTest = app.buttons["setup.test.continue"]
+        if continueTest.waitForExistence(timeout: 5) { continueTest.tap() }
+        let useSettings = app.buttons["setup.use-settings"]
+        if useSettings.waitForExistence(timeout: 10) { useSettings.tap() }
+
+        // The setting lives inside CarPlay & Watch, not on the home screen.
+        let carplay = app.buttons["settings.carplay-watch"]
+        if !carplay.waitForExistence(timeout: 5) {
+            app.buttons["Settings"].tap()
+            XCTAssertTrue(carplay.waitForExistence(timeout: 15),
+                          "CarPlay & Watch never opened from Settings.")
+        }
+        carplay.tap()
+
         // The toggle exists and the app knows about the device.
         XCTAssertTrue(app.otherElements[Id.deviceStart]
                         .waitForExistence(timeout: 25)

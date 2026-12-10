@@ -242,6 +242,10 @@ final class WatchDirectCallModel: ObservableObject {
     private var deviceCallFired = false
     /// The device's key failed to parse: stop trying it for this call.
     private var deviceCallDisabled = false
+    /// Audio has started and has its timers: safe for `begin` to run.
+    private var audioInitialized = false
+    /// A device answer that arrived before audio was ready, held for it.
+    private var pendingDeviceCall: WatchVoiceWire.LocalLiveCall?
     private var sessionAt: TimeInterval?
     private var connectStartedAt: TimeInterval?
     private var firstReadyAt: TimeInterval?
@@ -564,6 +568,8 @@ final class WatchDirectCallModel: ObservableObject {
         // microphone sheet must not delay a call the Watch can start alone.
         deviceCallFired = false
         deviceCallDisabled = false
+        audioInitialized = false
+        pendingDeviceCall = nil
         if engine == .localLive { fireDeviceCall() }
         // Before the audio session, to see what activating it changes.
         startPathMonitor()
@@ -619,6 +625,13 @@ final class WatchDirectCallModel: ObservableObject {
                 MainActor.assumeIsolated { self?.tick() }
             },
         ]
+        // Audio and its timers exist: release any device answer held back.
+        audioInitialized = true
+        if let held = pendingDeviceCall {
+            pendingDeviceCall = nil
+            // The call may have ended during initialisation: don't revive it.
+            if callID == id, phase == .preparing { begin(held) }
+        }
         requestSession()
     }
 
@@ -821,7 +834,16 @@ final class WatchDirectCallModel: ObservableObject {
                 switch answer.outcome {
                 case .call(let call):
                     WatchCallLog.shared.note("deviceCall", ["session": true, "afterTapMs": Int((self.now - self.callStartedAt) * 1000)])
-                    self.begin(call)
+                    // `begin` flips the phase to `.connecting`, and the guards
+                    // that follow `requestPermission` and `activateAudioSession`
+                    // return on anything but `.preparing`. An answer that lands
+                    // mid-initialisation would connect a call with no mic
+                    // capture and no timers, so it waits for audio instead.
+                    if self.audioInitialized {
+                        self.begin(call)
+                    } else {
+                        self.pendingDeviceCall = call
+                    }
                 case .refused(let reason):
                     WatchCallLog.shared.note("deviceCall", ["session": false, "why": reason, "afterTapMs": Int((self.now - self.callStartedAt) * 1000)])
                     NSLog("[deviceCall] refused: %@", reason)

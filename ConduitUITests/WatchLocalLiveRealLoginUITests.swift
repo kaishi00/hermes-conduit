@@ -51,7 +51,28 @@ final class WatchLocalLiveRealLoginUITests: XCTestCase {
         pass.typeText(pw)
         app.buttons[Id.next].tap()
 
-        // Step 3: signed in — the setting is reachable.
+        // `setup.next` stops existing after credentials: the staged connection
+        // test runs next and lands on Review. Drive it to the end.
+        let run = app.buttons["setup.test.run"]
+        if run.waitForExistence(timeout: 15) {
+            run.tap()
+            XCTAssertTrue(app.buttons["setup.test.continue"].waitForExistence(timeout: 30),
+                          "The connection test never finished.")
+        }
+        let continueTest = app.buttons["setup.test.continue"]
+        if continueTest.waitForExistence(timeout: 5) { continueTest.tap() }
+        let useSettings = app.buttons["setup.use-settings"]
+        if useSettings.waitForExistence(timeout: 10) { useSettings.tap() }
+
+        // Step 3: signed in — open CarPlay & Watch, where the setting lives.
+        let carplay = app.buttons["settings.carplay-watch"]
+        if !carplay.waitForExistence(timeout: 5) {
+            app.buttons["Settings"].tap()
+            XCTAssertTrue(carplay.waitForExistence(timeout: 15),
+                          "CarPlay & Watch never opened from Settings.")
+        }
+        carplay.tap()
+
         let reached = app.otherElements[Id.deviceStart].waitForExistence(timeout: 30)
             || app.switches[Id.deviceStart].waitForExistence(timeout: 5)
             || app.cells[Id.deviceStart].waitForExistence(timeout: 5)
