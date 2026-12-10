@@ -4,7 +4,10 @@
 //
 //  Sending a recorded voice message (VoiceMessageRecorder) in the open
 //  chat: the audio goes as a file attachment, like any file the composer
-//  attaches, and the prompt carries what was said.
+//  attaches, and the prompt carries what was said. Its last words and the
+//  send keep going for a while once Conduit leaves the screen, and a
+//  message Conduit stopped before sending comes back to its chat, ready
+//  to send (issue 4223).
 //
 
 import Foundation
@@ -28,8 +31,27 @@ extension AppState {
         guard !recorder.isActive else { return }
         await recorder.start(
             sessionID: activeSessionId,
+            keptAs: durableComposerDraftKeyOnScreen,
             hermesGateway: { [weak self] in self?.makeVoiceGateway() }
         )
+    }
+
+    /// Offers the chat on screen's kept voice message again, one Conduit
+    /// stopped before it was sent, when nothing else is recording. Never
+    /// sent on its own: the person sends it or throws it away.
+    func restoreKeptVoiceMessage(
+        recorder: VoiceMessageRecorder = .shared,
+        store: KeptVoiceMessageStore = .shared
+    ) {
+        guard !recorder.isActive else { return }
+        let key = durableComposerDraftKeyOnScreen
+        let kept = store.messages().first { message in
+            let keptKey = ComposerDraftKey(dashboard: message.dashboard, profile: message.profile, sessionID: message.sessionID)
+            return keptKey.dashboard == key.dashboard && keptKey.profile == key.profile
+                && composerDraftKeysAreSameChat(keptKey, key)
+        }
+        guard let kept else { return }
+        recorder.restore(kept, sessionID: activeSessionId)
     }
 
     /// Sends the recorder's finished message in the chat it was made for.
@@ -45,6 +67,10 @@ extension AppState {
         guard let recording = recorder.recording, !recorder.isSending else { return false }
         recorder.isSending = true
         defer { recorder.isSending = false }
+        // Locked or left right after Send: the send goes on in iOS's
+        // background time (issue 4223).
+        let endBackgroundTime = BackgroundTaskHold.begin("conduit.voiceMessage.send")
+        defer { endBackgroundTime() }
         guard recorder.sessionID == activeSessionId else {
             // Another chat opened meanwhile: not this one's message.
             recorder.cancel()
@@ -55,6 +81,7 @@ extension AppState {
             return false
         }
         let context = composerSubmissionContext()
+        recorder.noteSendStarted()
         let name = recording.url.lastPathComponent
         let source = recording.url
         let outcome = await Task.detached(priority: .userInitiated) {
@@ -116,6 +143,10 @@ extension AppState {
     ) async -> Bool {
         guard recorder.requestSend(take: take) else { return false }
         defer { recorder.endSendRequest(take: take) }
+        // Its last words settle and it goes even once Conduit is locked or
+        // left (issue 4223).
+        let endBackgroundTime = BackgroundTaskHold.begin("conduit.voiceMessage.stopAndSend")
+        defer { endBackgroundTime() }
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: startWait)
         while recorder.take == take, recorder.phase == .starting {

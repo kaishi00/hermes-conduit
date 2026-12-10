@@ -445,6 +445,10 @@ final class HermesDictationRecognizer: DictationRecognizer {
             return
         }
         let audio = VoiceCapturedAudio.dictation(pcm16: recorded, sampleRate: Self.sampleRate)
+        // Locked or left right after the dictation or voice message stopped:
+        // the upload goes on in iOS's background time (issue 4223).
+        let endBackgroundTime = BackgroundTaskHold.begin("conduit.dictation.upload")
+        defer { endBackgroundTime() }
         do {
             let text: String
             if let clips, let clip {

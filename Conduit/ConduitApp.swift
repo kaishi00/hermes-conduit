@@ -92,6 +92,9 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         }
         Task.detached(priority: .background) {
             AttachmentStaging.sweepStaleFiles()
+            // Unsent voice messages past two weeks, and recordings Conduit
+            // ended before they stopped (issue 4223).
+            KeptVoiceMessageStore.shared.prune()
         }
         // iOS's daily usage and hang reports, kept on this device for
         // Diagnostics & logs. Subscribes on its own background queue.

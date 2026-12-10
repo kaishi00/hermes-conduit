@@ -8804,6 +8804,7 @@ dictation)
 - Tests: `ConduitTests/DictationClipStoreTests.swift`, `ConduitTests/DictationClipInboxTests.swift`
 
 **Rulings**
+- Its upload holds iOS's background time (about 30 seconds) and goes natively like a read, so locking the phone or switching apps once the dictation stops doesn't stall it; past that the recording waits for Retry as before (2026-12-10, #PRNUM, issue 4223, see Voice message kept until sent).
 - The recording is on disk (Application Support, out of backups) before the upload starts, and goes once its words reach the draft; a long recording Hermes answers empty for is kept too (2026-10-27, #1380).
 - An upload that fails on the connection or a busy host is tried again after 5, 15, 30 and 60 seconds while the Stop reads Transcribing (a dropped connection, a timeout, 408, 429 or a 5xx other than 501); a sign-in, any other 4xx or Hermes' own error isn't (2026-10-27, #1380). The settle watchdog (the longest single upload plus 10 seconds) isn't stretched to cover every retry: it still bounds how long Send waits, and a dictation it ends keeps its recording for Retry (2026-10-27, #1385).
 - A recording whose words never came is offered above the chat composer and the group room composer for its own host and profile, with Retry (one upload; the words go into the draft that was on screen) and Delete (asks first). One kept from a dictation still listening when it ended counts when 2 seconds or longer (2026-10-27, #1380).
@@ -8815,7 +8816,50 @@ dictation)
 - A recording is written when the dictation stops, not while it runs: Conduit ending mid-dictation still loses it.
 - Recordings over about 9 minutes exceed the host's 25 MB transcription limit once base64-encoded, so their upload and Retry fail the same way.
 
-**Checked:** 2026-12-06, #4053 (recorded: a kept chat's composer (the beside pane, a Work panel workstream, a chat window) dictates through its chat's own Hermes and profile and retries into its own field, #4044; a recording on its way to one isn't offered again by the chat on screen's composer or a group room's, which read the same set, #4049); 2026-11-22, #3091 (#3086 (a retry from another combined dashboard's chat, open in place, names that chat's dashboard, so its composer takes it) recorded here); 2026-11-18, #2766 (#2757's review: the late Retry asks the send path's draftKeyToKeep, tested); 2026-11-18, #2757 (issue 2744: a Retry landing after Sign Out drops its words; the group room composer's Retry already refuses a signed-out dashboard's room, not needed); 2026-11-18, #2723 (the transient-failure rule it cites moved to DashboardTicketBridgeError.isTransient, shared with Tasks' first load, issue 2719; no change here); 2026-11-02, #1672 (its retry rule also decides which Predictive follow-up checks are asked again; Code); 2026-11-01, #1628 (its retry rule also decides which reconnect renewals retry quietly, so a change to it reaches Reconnecting to Hermes); 2026-10-27, at #1385.
+**Checked:** 2026-12-10, #PRNUM (issue 4223: the upload holds background time and its request goes natively; voice messages kept until sent in their own entry; group rooms and kept chats share the recognizer; Desktop not needed, a computer doesn't suspend Conduit); 2026-12-06, #4053 (recorded: a kept chat's composer (the beside pane, a Work panel workstream, a chat window) dictates through its chat's own Hermes and profile and retries into its own field, #4044; a recording on its way to one isn't offered again by the chat on screen's composer or a group room's, which read the same set, #4049); 2026-11-22, #3091 (#3086 (a retry from another combined dashboard's chat, open in place, names that chat's dashboard, so its composer takes it) recorded here); 2026-11-18, #2766 (#2757's review: the late Retry asks the send path's draftKeyToKeep, tested); 2026-11-18, #2757 (issue 2744: a Retry landing after Sign Out drops its words; the group room composer's Retry already refuses a signed-out dashboard's room, not needed); 2026-11-18, #2723 (the transient-failure rule it cites moved to DashboardTicketBridgeError.isTransient, shared with Tasks' first load, issue 2719; no change here); 2026-11-02, #1672 (its retry rule also decides which Predictive follow-up checks are asked again; Code); 2026-11-01, #1628 (its retry rule also decides which reconnect renewals retry quietly, so a change to it reaches Reconnecting to Hermes); 2026-10-27, at #1385.
+
+
+## Voice message kept until sent
+
+A voice message's last words and its send keep going for a while once
+Conduit is locked or left, and a message Conduit stopped before it went
+(iOS reclaiming it in the background, or the person closing it) comes back
+to its chat, ready to send, instead of being lost (issue 4223).
+
+**Siblings:** voice messages from the composer and from the chat's big
+voice button set to Voice message (done, one recorder and one send) · Hermes
+dictation's upload (done, the same background time, see Hermes dictation
+kept until transcribed) · Classic utterances' transcription (done, it shares
+the gateway's transcription request, which now goes natively like a read) ·
+the voice message bar (done, a restored message shows its preview with why
+it is there) · a waiting send (#417, not changed: it goes back to its chat
+and is never sent on its own, as a kept voice message isn't) · leaving the
+chat or the composer closing (not changed: they still throw an unsent
+recording away, as the person moved on) · group rooms, the Watch, CarPlay
+and live calls (not needed, no voice messages) · strings (done, two in
+Voice.xcstrings, all shipped languages) · docs/VOICE_SETTINGS.md "Record a
+voice message" (done)
+
+**Desktop app:** not needed: a computer doesn't suspend or end Conduit when its window is left or the screen locks, which is what stopped the phone's upload and lost its message; desktop voice messages and dictation share `desktop/src/renderer/src/state/useRecorder.ts`.
+
+**Code**
+- Store: `Conduit/Voice/KeptVoiceMessageStore.swift` (KeptVoiceMessage, KeptVoiceMessageStore: save, messages, remove, prune)
+- Recorder: `Conduit/Voice/VoiceMessageRecorder.swift` (start's keptAs, stop's keep before and after the last words, noteSendStarted, restore, cancel removes the description, newFileURL in the store's folder)
+- Send and restore: `Conduit/Services/AppState+VoiceMessage.swift` (startVoiceMessage, restoreKeptVoiceMessage, the BackgroundTaskHold in sendRecordedVoiceMessage and sendVoiceMessageWhenStopped), `Conduit/Views/Components/ComposerBar.swift` (the task on draftKeyOnScreen), `Conduit/ConduitApp.swift` (prune at launch)
+- Background time and the request: `Conduit/Voice/DictationRecognizers.swift` (HermesDictationRecognizer.upload's BackgroundTaskHold), `Conduit/Voice/HermesVoiceGateway.swift` (transcribe with readsOnly)
+- Tests: `ConduitTests/KeptVoiceMessageStoreTests.swift`, `ConduitTests/VoiceMessageLockTests.swift` (the tests under "Kept until sent")
+
+**Rulings**
+- A stopped recording is described beside its audio (Application Support, out of backups) as it stops, with the words so far, and again once they settle; it goes when it is sent or thrown away. A recording Conduit ended mid-recording can't be played and is removed after 20 minutes; unsent messages after two weeks (2026-12-10, #PRNUM, issue 4223).
+- A kept message comes back only to its own chat (by its dashboard, profile and durable id), only while nothing else records, as a recorded message ready to preview: never sent on its own, as a waiting send isn't (#417). It says why it is there; one whose send had started says it may already be in the chat (2026-12-10, #PRNUM).
+- Stopping and sending a voice message, and a Hermes engine's upload of what was said, hold iOS's background time (about 30 seconds), so locking the phone or switching apps right after Send doesn't stop them. The transcription request is a POST that changes nothing, so it goes natively with the page's cookies like a read rather than through the dashboard page, which iOS suspends soon after Conduit leaves the screen (2026-12-10, #PRNUM).
+
+**Open gaps**
+- Not a background `URLSession`: past iOS's background time (a slow upload over mobile data, or a long recording) the send stops, and the message comes back to its chat the next time it is open. A true background upload needs a host route that takes the audio and sends the message itself.
+- A message whose words were still on their way when Conduit stopped comes back with the words so far (none for a Hermes engine that hadn't answered); it isn't transcribed again.
+- Not yet checked on a device: locking right after Send over mobile data, and a message coming back after Conduit was closed from the app switcher.
+
+**Checked:** 2026-12-10, #PRNUM (added, issue 4223).
 
 ## Chats top bar and search
 
