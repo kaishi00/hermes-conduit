@@ -15,11 +15,15 @@ import SwiftUI
 ///
 /// Not observable: a row reads it when it is built and writes it when
 /// tapped, so a toggle re-renders only that row. One instance per chat view,
-/// so the environment value never changes identity. Choices last for one
+/// so the environment value never changes identity. Choices are kept per
 /// conversation: message ids are not unique across them (rows resumed
 /// without an id are numbered from 0, "0-reasoning" and so on), so another
-/// conversation starts from the defaults. Another spelling of the same
-/// conversation (a new chat getting its id) keeps them. Rows without a
+/// conversation starts from its own choices or the defaults. Another
+/// spelling of the same conversation (a new chat getting its id) keeps
+/// them. A chat's choices outlast its view (ChatRowDisclosureMemory): a
+/// running run the reader folded stays folded when they go back to the
+/// list and open the chat again, as Open tool cards' ruling says a run the
+/// reader opened or closed keeps that choice. Rows without a
 /// message id ("Show all" in a long reply, the review summary) only tell
 /// the scroller and keep their own state as before.
 @MainActor
@@ -31,6 +35,13 @@ final class ChatRowDisclosure {
     private var states: [String: Bool] = [:]
     /// What Show thinking changed, per run, so Hide thinking puts it back.
     private var beforeThinking: [String: [String: Bool?]] = [:]
+    /// Where each conversation's choices outlast this view; nil keeps them
+    /// for this instance only.
+    private let memory: ChatRowDisclosureMemory?
+
+    init(memory: ChatRowDisclosureMemory? = nil) {
+        self.memory = memory
+    }
 
     func isExpanded(_ id: String, default defaultValue: Bool) -> Bool {
         followConversation()
@@ -43,6 +54,7 @@ final class ChatRowDisclosure {
         guard let id else { return }
         followConversation()
         states[id] = expanded
+        remember()
     }
 
     /// A turn's run of steps, or a run of reviews, opens and closes as one
@@ -59,6 +71,7 @@ final class ChatRowDisclosure {
         scroller?.userWillToggleRow(id)
         followConversation()
         states[Self.groupKey(id)] = expanded
+        remember()
         groupToggles.revision &+= 1
     }
 
@@ -89,6 +102,7 @@ final class ChatRowDisclosure {
             }
             states[flag] = false
         }
+        remember()
         groupToggles.revision &+= 1
     }
 
@@ -100,11 +114,63 @@ final class ChatRowDisclosure {
         let switched = current.profile != conversation.profile
             || (!conversation.equivalentSessionIDs.isEmpty
                 && conversation.equivalentSessionIDs.isDisjoint(with: current.equivalentSessionIDs))
-        if switched {
-            states.removeAll()
-            beforeThinking.removeAll()
-        }
+        let named = current.equivalentSessionIDs != conversation.equivalentSessionIDs
         conversation = current
+        if switched {
+            let kept = memory?.recall(current)
+            states = kept?.states ?? [:]
+            beforeThinking = kept?.beforeThinking ?? [:]
+        } else if named, !states.isEmpty || !beforeThinking.isEmpty {
+            // A new chat got its id: what was chosen before it is kept too.
+            remember()
+        }
+    }
+
+    private func remember() {
+        memory?.keep(states: states, beforeThinking: beforeThinking, for: conversation)
+    }
+}
+
+/// The rows each conversation's reader opened and closed, kept while
+/// Conduit runs, so leaving a chat and coming back finds them as they were
+/// (ChatRowDisclosure). Keyed by profile and the conversation's session
+/// ids, any spelling of them; the most recent conversations only.
+@MainActor
+final class ChatRowDisclosureMemory {
+    static let shared = ChatRowDisclosureMemory()
+    static let conversationLimit = 50
+
+    struct Kept {
+        var profile: String?
+        var sessionIDs: Set<String>
+        var states: [String: Bool]
+        var beforeThinking: [String: [String: Bool?]]
+
+        func matches(_ conversation: ChatScrollSessionIdentity) -> Bool {
+            profile == conversation.profile && !sessionIDs.isDisjoint(with: conversation.equivalentSessionIDs)
+        }
+    }
+
+    /// Oldest first.
+    private(set) var kept: [Kept] = []
+
+    func recall(_ conversation: ChatScrollSessionIdentity) -> Kept? {
+        guard !conversation.equivalentSessionIDs.isEmpty else { return nil }
+        return kept.last { $0.matches(conversation) }
+    }
+
+    func keep(states: [String: Bool], beforeThinking: [String: [String: Bool?]], for conversation: ChatScrollSessionIdentity) {
+        guard !conversation.equivalentSessionIDs.isEmpty else { return }
+        var sessionIDs = conversation.equivalentSessionIDs
+        kept.removeAll { entry in
+            guard entry.matches(conversation) else { return false }
+            sessionIDs.formUnion(entry.sessionIDs)
+            return true
+        }
+        kept.append(Kept(profile: conversation.profile, sessionIDs: sessionIDs, states: states, beforeThinking: beforeThinking))
+        if kept.count > Self.conversationLimit {
+            kept.removeFirst(kept.count - Self.conversationLimit)
+        }
     }
 }
 

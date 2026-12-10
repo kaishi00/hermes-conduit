@@ -51,7 +51,7 @@ struct ChatView: View {
     @StateObject private var scroller = TranscriptScroller()
     /// Not observable on purpose: one stable instance rows read when built
     /// and write when tapped (see ChatRowDisclosure).
-    @State private var rowDisclosure = ChatRowDisclosure()
+    @State private var rowDisclosure = ChatRowDisclosure(memory: .shared)
     /// A run of steps opened or closed: its rows join or leave the stack.
     @State private var stepToggleRevision: UInt64 = 0
     /// Decides the transcript's rows (TranscriptModel), updated in the body.

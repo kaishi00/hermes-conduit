@@ -118,6 +118,65 @@ extension ChatScrollStateTests {
         }
     }
 
+    /// A running run the reader folded stays folded after they leave the
+    /// chat and open it again (a new chat view), under any spelling of the
+    /// conversation, while another conversation keeps its own defaults.
+    @MainActor
+    func testAFoldedRunningRunStaysFoldedWhenTheChatOpensAgain() {
+        let memory = ChatRowDisclosureMemory()
+        func step(_ id: String) -> ChatMessage {
+            ChatMessage(id: id, role: .tool, content: "", timestamp: "now",
+                        tool: ToolActivity(id: id, name: "web_search", input: nil, output: nil, status: .running))
+        }
+        let group = ChatStepGroup(members: [ChatStepGroupMember(step("t1")), ChatStepGroupMember(step("t2"))], isTrailing: true)
+        let second = ChatStepPlacement(group: group, index: 1)
+        let preferences = ProfileDisplayPreferences()
+        XCTAssertEqual(preferences.toolCardsOpenMode, .running)
+
+        let first = ChatRowDisclosure(memory: memory)
+        first.currentConversation = { self.conversation("a") }
+        XCTAssertTrue(second.runIsOpen(preferences: preferences, isBusy: true, disclosure: first), "While running opens it")
+        first.willToggleGroup("t1", to: false)
+        first.willToggle("t1", to: true)
+
+        let again = ChatRowDisclosure(memory: memory)
+        again.currentConversation = {
+            ChatScrollSessionIdentity(profile: "p", canonicalSessionID: "a-server", equivalentSessionIDs: ["a", "a-server"], isReconciling: false, settledRevision: 1)
+        }
+        XCTAssertFalse(second.runIsOpen(preferences: preferences, isBusy: true, disclosure: again), "the reader's fold is kept")
+        XCTAssertFalse(second.drawsRow(messageID: "t2", preferences: preferences, isBusy: true, disclosure: again))
+        XCTAssertTrue(again.isExpanded("t1", default: false), "an opened card is kept too")
+
+        let other = ChatRowDisclosure(memory: memory)
+        other.currentConversation = { self.conversation("b") }
+        XCTAssertTrue(second.runIsOpen(preferences: preferences, isBusy: true, disclosure: other), "another chat starts from Settings")
+
+        let unkept = ChatRowDisclosure()
+        unkept.currentConversation = { self.conversation("a") }
+        XCTAssertTrue(second.runIsOpen(preferences: preferences, isBusy: true, disclosure: unkept), "without the memory, choices last for the view")
+    }
+
+    /// A new chat's choices made before Hermes named it are kept once it has
+    /// its id; the memory keeps only the most recent conversations.
+    @MainActor
+    func testANewChatsChoicesAreKeptOnceItIsNamedAndOldOnesGo() {
+        let memory = ChatRowDisclosureMemory()
+        var current = ChatScrollSessionIdentity(profile: "p", canonicalSessionID: nil, equivalentSessionIDs: [], isReconciling: false, settledRevision: 0)
+        let disclosure = ChatRowDisclosure(memory: memory)
+        disclosure.currentConversation = { current }
+        disclosure.willToggleGroup("t1", to: false)
+        XCTAssertNil(memory.recall(current))
+        current = conversation("new")
+        XCTAssertFalse(disclosure.isGroupExpanded("t1", default: true))
+        XCTAssertEqual(memory.recall(conversation("new"))?.states["steps:t1"], false)
+
+        for index in 0..<ChatRowDisclosureMemory.conversationLimit {
+            memory.keep(states: ["x": true], beforeThinking: [:], for: conversation("c\(index)"))
+        }
+        XCTAssertNil(memory.recall(conversation("new")), "the oldest goes")
+        XCTAssertEqual(memory.kept.count, ChatRowDisclosureMemory.conversationLimit)
+    }
+
     /// A revealed run counts the steps Settings shows, or its thoughts when
     /// Settings shows none of them, never "0 steps".
     @MainActor
