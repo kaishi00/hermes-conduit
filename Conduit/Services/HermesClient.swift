@@ -495,6 +495,10 @@ enum StreamEvent {
     /// `session.control.update`: the session's goal, loop and heartbeat
     /// after a change, whichever client made it.
     case sessionControl(sessionId: String, snapshot: SessionControlSnapshot)
+    /// `notification.show`: a notice Hermes shows in the chat (issue 4222).
+    case notice(sessionId: String, notice: HermesNotice)
+    /// `notification.clear`: the notice under `key` is over.
+    case noticeClear(sessionId: String, key: String)
     case unparsed(payload: [String: Any])
 }
 

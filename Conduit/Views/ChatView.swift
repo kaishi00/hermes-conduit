@@ -1737,7 +1737,10 @@ struct MessageBubble: View, Equatable {
             // A call card finds its call through AppState: this redraws it
             // when the links change.
             let _ = rowState.voiceCallLinksRevision
-            if message.displayKind == VoiceCallChatLink.displayKind, let link = appState.voiceCallLink(markerID: message.id) {
+            if let level = HermesNotice.level(displayKind: message.displayKind) {
+                // A notice Hermes showed (issue 4222): a muted line among the steps.
+                HermesNoticeRow(message: message, level: level)
+            } else if message.displayKind == VoiceCallChatLink.displayKind, let link = appState.voiceCallLink(markerID: message.id) {
                 VoiceCallMarkerCard(link: link, origin: false) {
                     appState.openVoiceCallTranscript(markerID: link.markerID)
                 }

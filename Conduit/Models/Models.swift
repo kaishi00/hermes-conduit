@@ -318,6 +318,10 @@ struct LocalChatNoteRecord: Codable, Identifiable, Equatable {
     var sessionId: String
     var timestamp: String
     var content: String
+    /// A Hermes notice's look (`HermesNotice.displayKind`), nil for a command's note.
+    var displayKind: String? = nil
+    /// A Hermes notice's longer explanation.
+    var detail: String? = nil
 }
 
 struct ClarifyChoice: Codable, Equatable, Identifiable {

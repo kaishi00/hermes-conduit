@@ -21,6 +21,35 @@ final class StreamEventParserTests: XCTestCase {
         return StreamEventParser.parse(params: AnyCodable.from(obj))
     }
 
+    // MARK: - Hermes notices (issue 4222)
+
+    func testNotificationShowAndClearParseIntoNotices() {
+        let event = parse(#"{"type":"notification.show","session_id":"s1","payload":{"text":"⚠ Low disk (3.2 GB free) · /autoprune on|off|later","level":"warn","kind":"sticky","key":"sessions.auto_prune","detail":"Sessions: 2.1 GB"}}"#)
+        guard case .notice(let sessionId, let notice) = event else { return XCTFail("expected a notice, got \(String(describing: event))") }
+        XCTAssertEqual(sessionId, "s1")
+        XCTAssertEqual(notice.key, "sessions.auto_prune")
+        XCTAssertEqual(notice.level, .warn)
+        XCTAssertEqual(notice.detail, "Sessions: 2.1 GB")
+        XCTAssertEqual(HermesNotice.shownText(notice.text), "Low disk (3.2 GB free) · /autoprune on|off|later")
+        XCTAssertEqual(HermesNotice.shownText("⚠️ Large model"), "Large model")
+        XCTAssertEqual(HermesNotice.shownText("Still starting the agent"), "Still starting the agent")
+
+        // An unknown level reads as info; no text is no notice.
+        guard case .notice(_, let plain) = parse(#"{"type":"notification.show","payload":{"text":"Hi","level":"loud"}}"#) else {
+            return XCTFail("expected a notice")
+        }
+        XCTAssertEqual(plain.level, .info)
+        XCTAssertNil(plain.key)
+        XCTAssertNil(parse(#"{"type":"notification.show","payload":{"text":"  "}}"#))
+
+        guard case .noticeClear(let clearedSession, let key) = parse(#"{"type":"notification.clear","session_id":"s1","payload":{"key":"agent_build.slow"}}"#) else {
+            return XCTFail("expected a clear")
+        }
+        XCTAssertEqual(clearedSession, "s1")
+        XCTAssertEqual(key, "agent_build.slow")
+        XCTAssertNil(parse(#"{"type":"notification.clear","payload":{}}"#))
+    }
+
     // MARK: - Silence markers (issue 2700)
 
     /// What the filter passes on, flattened to text: deltas joined, then
