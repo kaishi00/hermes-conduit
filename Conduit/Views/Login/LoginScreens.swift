@@ -1187,7 +1187,7 @@ struct LoginFailureCard: View {
                     Button(AppLocalization.string("Cancel"), role: .cancel) {}
                 } message: {
                     Text(verbatim: AppLocalization.string(
-                        "Conduit will reach \(LoginAddress.displayHost(offer)) without encryption. Anyone on a network between this device and Hermes could read your password and chats, or change what Hermes sends. Use it only on a network you trust. Conduit asks once for this address.",
+                        "Conduit will reach \(LoginAddress.warningHost(offer)) without encryption. Anyone on a network between this device and Hermes could read your password and chats, or change what Hermes sends. Use it only on a network you trust. Conduit asks once for this address.",
                         table: .connection
                     ))
                 }
