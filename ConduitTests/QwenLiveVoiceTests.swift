@@ -398,7 +398,8 @@ extension HermesVoiceGatewayTimeoutTests {
         let beforeSetup = await socket.keepAliveIfQuiet(now: start + .seconds(600))
         XCTAssertFalse(beforeSetup, "nothing to keep alive before Qwen set the session up")
         fake.frames = [["type": "session.updated"]]
-        XCTAssertEqual(GeminiLiveProtocol.decode(try await socket.receive()), [.setupComplete])
+        let setupFrame = GeminiLiveProtocol.decode(try await socket.receive())
+        XCTAssertEqual(setupFrame, [.setupComplete])
 
         let early = await socket.keepAliveIfQuiet(now: start + .seconds(60))
         XCTAssertFalse(early)
@@ -411,7 +412,8 @@ extension HermesVoiceGatewayTimeoutTests {
 
         // Its answer isn't a new setup.
         fake.frames = [["type": "session.updated"], ["type": "response.audio_transcript.delta", "delta": "Hi"]]
-        XCTAssertEqual(GeminiLiveProtocol.decode(try await socket.receive()), [.outputTranscription("Hi")])
+        let afterAck = GeminiLiveProtocol.decode(try await socket.receive())
+        XCTAssertEqual(afterAck, [.outputTranscription("Hi")])
         let soon = await socket.keepAliveIfQuiet(now: start + .seconds(200))
         XCTAssertFalse(soon)
 
@@ -427,7 +429,8 @@ extension HermesVoiceGatewayTimeoutTests {
         let replying = await socket.keepAliveIfQuiet(now: start + .seconds(1_000))
         XCTAssertFalse(replying)
         fake.frames = [["type": "response.done"]]
-        XCTAssertEqual(GeminiLiveProtocol.decode(try await socket.receive()), [.turnComplete])
+        let replyEnd = GeminiLiveProtocol.decode(try await socket.receive())
+        XCTAssertEqual(replyEnd, [.turnComplete])
         let afterReply = await socket.keepAliveIfQuiet(now: start + .seconds(1_000))
         XCTAssertTrue(afterReply)
         XCTAssertEqual(fake.sent.filter { $0["type"] as? String == "session.update" }.count, 3)
