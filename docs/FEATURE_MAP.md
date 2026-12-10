@@ -13147,7 +13147,9 @@ board (upstream) · motion: a card arriving in a lane eases in and one leaving e
 A Kanban task in Blocked waits on the operator. Its screen says what it
 waits on in plain words and how to move it on: the worker's question with
 Reply & unblock, or, for a task created already Blocked or blocked with no
-reason, that nobody asked anything and Status › Ready moves it on.
+reason, that nobody asked anything and Status › Ready moves it on. When
+every task it was blocked by is done, it says Hermes still won't lift the
+block by itself.
 
 **Siblings:** the task screen's callout and comment buttons (iPhone, iPad and
 Mac share one view) · the board's Blocked lane, grouped by why it waits
@@ -13156,26 +13158,27 @@ worker's task (see Pulse; it opens this screen) · Hermes' own board drawer
 (upstream) · Hermes' kanban tools that block a task (`kanban_create`'s
 `initial_status`, `kanban_block`'s reason; upstream, nothing in the notifier)
 
-**Desktop app:** has it: blocked tasks on the board, grouped by block kind (`desktop/src/renderer/src/components/KanbanBoard.tsx`, desktop#19, desktop#1122); the task panel's The worker asks callout from the same question logic, a created-Blocked or no-reason block saying nobody asked anything, Reply and unblock at the panel's foot (`desktop/src/renderer/src/state/kanban.ts` blockedWait, desktop#1122). The desktop keeps a plain Unblock for a block with no question, where the phone points to Status › Ready.
+**Desktop app:** has it: blocked tasks on the board, grouped by block kind (`desktop/src/renderer/src/components/KanbanBoard.tsx`, desktop#19, desktop#1122); the task panel's The worker asks callout from the same question logic, a created-Blocked or no-reason block saying nobody asked anything, Reply and unblock at the panel's foot (`desktop/src/renderer/src/state/kanban.ts` blockedWait, desktop#1122); a block that outlasted its finished blockers says so beside Unblock (blockersFinished, desktop#1529). The desktop keeps a plain Unblock for a block with no question, where the phone points to Status › Ready.
 
 **Code**
-- What it waits on: `Conduit/Views/Kanban/KanbanV2Support.swift` (KanbanBlockedQuestion: wait, reason, createdBlockedReason)
-- The screen: `Conduit/Views/Kanban/KanbanTaskDetailView.swift` (blockedWait, blockedQuestion, blockedCallout, commentButtons, replyAndUnblock)
+- What it waits on: `Conduit/Views/Kanban/KanbanV2Support.swift` (KanbanBlockedQuestion: wait, reason, createdBlockedReason, blockersFinished)
+- The screen: `Conduit/Views/Kanban/KanbanTaskDetailView.swift` (blockedWait, blockersFinished, blockedQuestion, blockedCallout, commentButtons, replyAndUnblock)
 - Activity rows: `Conduit/Views/Kanban/KanbanV2Support.swift` (KanbanActivityFormatter's `created` and `blocked` rows)
 - The board's groups: `Conduit/Models/KanbanModels.swift` (KanbanTask.blockKind, Hermes' `block_kind`), `Conduit/Views/Kanban/KanbanV2Support.swift` (KanbanCalmBoardPolicy.BlockGroup, blockedGroups), `Conduit/Views/KanbanViews.swift` (laneRows)
-- Tests: `ConduitTests/KanbanV2Tests.swift` (the Blocked question tests, testTaskCreatedBlockedWaitsOnYouWithoutAQuestion, testCreatedBlockedActivityRowsReadInWords)
+- Tests: `ConduitTests/KanbanV2Tests.swift` (the Blocked question tests, testTaskCreatedBlockedWaitsOnYouWithoutAQuestion, testBlockersFinishedOnlyWhenEveryBlockerIsKnownDone, testCreatedBlockedActivityRowsReadInWords)
 
 **Rulings**
 - `initial_status`, the one block reason Hermes writes itself (its `blocked` event for a task created with `initial_status="blocked"`), is never shown as the worker's question: it reads "Created as Blocked". Hermes' dependency codes (`parent_not_done`) come on `dependency_wait` and `status` rows, never as a block reason, so any other reason is shown as the worker's words. Only a question gets Reply & unblock; a task created Blocked, or blocked with no reason (a manual block, or a blocked run with no summary), gets a callout that says nobody asked anything and to set Status to Ready and save (2026-11-01, #1603, issue #1601 from a tester).
 - The question's callout says what each button does: Reply & unblock posts the answer and moves the task back to Ready; Add comment only posts it and the task stays Blocked (2026-11-01, #1603, issue #1601). Reply & unblock acts only on the board shown when tapped: a board change before the reply sends nothing, and one after it leaves the reply posted, the task Blocked and the partial success shown, on the board when the change closed the sheet (2026-11-18, #2733 and its follow-up #2737; see How often Tasks reads Hermes); a step that fails outright while the sheet is being swiped away says so on the leaving sheet only (#2757, issue 2746). The reason given is that the board changed, not that it is still switching, and it shows on the board whenever the board changed or reloaded, or the sheet moved on to another task, since the sheet may be gone (#2742), or the person swiped the sheet away (#2745).
 - The comment buttons sit side by side when every label fits on one line and stack full width when one doesn't, so a long translation never wraps a pill word by word (2026-11-01, #1603, issue #1601).
 - A dependency block (a `status` row that parks the task behind a parent) gets no callout: Dependencies shows what it waits for.
+- Hermes promotes a dependency wait by itself once its parents finish (`recompute_ready`), but keeps a block an agent set with `kanban_block`, a block set by hand, or a task created Blocked, until someone unblocks it (its sticky rule, Hermes #28712). Conduit doesn't unblock for it: when every blocker is done or archived, the callout adds that the block stays until someone moves it on, and shows for that alone, with the Status › Ready step, when no other wait is known; the desktop says it beside Unblock. A blocker the board doesn't show isn't counted as done (2026-12-10, #4275 with desktop#1529, from a tester's build 296 screenshots).
 - The board groups Blocked by Hermes' `block_kind`, what waits on you first: Needs your answer (`needs_input`), Waiting on another task (`dependency`), No access (`capability`), Flaky failure (`transient`), then Other (no kind: a block by hand, or a kind Conduit doesn't know). Empty groups are left out, and a lane with no kind Conduit knows (an older Hermes sends none) stays one plain list, since one Other heading over all of it would say nothing. Hermes parks a dependency wait in To Do, so Waiting on another task holds only blocks from before that (Eric's go on desktop issue 1055's mockups, 2026-12-02, desktop#1122, #3782).
 
 **Open gaps**
 - Conduit sends no push when a task goes Blocked; the board's Blocked column is where the operator finds one.
 
-**Checked:** 2026-12-03, #3788 (#3782's review leftovers: the ruling says a lane of only unknown kinds stays one list, as both boards do; the desktop's matched already). Earlier 2026-12-02, #3782 (Blocked grouped by block kind on both boards; the desktop panel shows the worker's question, desktop#1122). Earlier 2026-11-18, #2757 (issue 2746: a step failing outright mid-swipe is said on the leaving sheet only); 2026-11-18, #2745 (a swiped-away sheet's refused unblock shows on the board); 2026-11-18, #2742 (a refused unblock says the board changed or reloaded, and shows on the board too); 2026-11-18, #2737 (Reply & unblock keeps to the board it started on, from #2733's reviews); 2026-11-05, #1793 (Kanban's task sheets built from Settings' pieces, see Sheets in Settings' look); 2026-11-01, #1603 (seeded; issue #1601; review: only `initial_status` is read as a code).
+**Checked:** 2026-12-10, #4275 with desktop#1529 (a tester's build 296 screenshots: a task Blocked by a Done task stayed Blocked, Hermes' sticky rule; the callout says so on both apps; the board, Activity, Pulse and the notifier needed no change). Earlier 2026-12-03, #3788 (#3782's review leftovers: the ruling says a lane of only unknown kinds stays one list, as both boards do; the desktop's matched already). Earlier 2026-12-02, #3782 (Blocked grouped by block kind on both boards; the desktop panel shows the worker's question, desktop#1122). Earlier 2026-11-18, #2757 (issue 2746: a step failing outright mid-swipe is said on the leaving sheet only); 2026-11-18, #2745 (a swiped-away sheet's refused unblock shows on the board); 2026-11-18, #2742 (a refused unblock says the board changed or reloaded, and shows on the board too); 2026-11-18, #2737 (Reply & unblock keeps to the board it started on, from #2733's reviews); 2026-11-05, #1793 (Kanban's task sheets built from Settings' pieces, see Sheets in Settings' look); 2026-11-01, #1603 (seeded; issue #1601; review: only `initial_status` is read as a code).
 
 ## How often Tasks reads Hermes
 
