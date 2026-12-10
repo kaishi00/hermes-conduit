@@ -45,6 +45,24 @@ final class DictationClipInboxTests: XCTestCase {
         XCTAssertEqual(inbox.offered(for: Self.identity).map(\.id), [clip.id])
     }
 
+    func testAMinimizedRecordingIsStillOfferedAndANewOneComesInFull() async throws {
+        let inbox = makeInbox()
+        let clip = try await keepRecording(in: inbox)
+        inbox.release(clip.id)
+        inbox.setMinimized(clip.id, true)
+
+        XCTAssertEqual(inbox.offered(for: Self.identity).map(\.id), [clip.id], "Minimized keeps Retry")
+        XCTAssertEqual(inbox.minimized, [clip.id])
+        let next = try await keepRecording(in: inbox)
+        XCTAssertFalse(inbox.minimized.contains(next.id))
+
+        inbox.setMinimized(clip.id, false)
+        XCTAssertTrue(inbox.minimized.isEmpty)
+        inbox.setMinimized(clip.id, true)
+        inbox.delivered(clip.id)
+        XCTAssertTrue(inbox.minimized.isEmpty, "Its words are in: nothing left to fold")
+    }
+
     func testOnlyItsOwnHostAndProfileOfferIt() async throws {
         let inbox = makeInbox()
         let clip = try await keepRecording(in: inbox)
