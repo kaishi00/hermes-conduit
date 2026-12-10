@@ -293,6 +293,36 @@ final class AppStateWidgetLaunchTests: XCTestCase {
         XCTAssertNotEqual(appState.sessions.first?.model, "minimax-m3")
     }
 
+    /// Notifier issue 1432: a project's new chat opened the Folder at the
+    /// chat it left's folder until Hermes reported its own, after the first
+    /// turn. It starts with the folder it was made in, and a plain chat
+    /// with none.
+    func testANewChatStartsWithItsOwnFolder() async throws {
+        let suite = "AppStateWidgetLaunchTests.new-chat-folder.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let current = dashboard("Current", id: "00000000-0000-0000-0000-0000000000b7")
+        let appState = makeAppState(defaults: defaults, active: current, dashboards: [current])
+        let connection = HermesConnection(baseUrl: current.normalizedURL, ticket: "test")
+        appState.connection = connection
+        appState.client = HermesClient(connection: connection, profile: "default")
+        appState.isConnected = true
+        appState.activeSessionId = "existing-session"
+        appState.runtime.cwd = "/home/hermes"
+        appState.widgetSessionCreatorOverride = { _, _ in ("project-runtime", "project-stored", "default") }
+
+        await appState.createNewSession(cwd: "/srv/projects/atlas")
+
+        XCTAssertEqual(appState.activeSessionId, "project-runtime")
+        XCTAssertEqual(appState.chatWorkspaceFolder, "/srv/projects/atlas")
+        XCTAssertEqual(appState.workspaceRoots(includingChat: true).first?.path, "/srv/projects/atlas")
+
+        appState.widgetSessionCreatorOverride = { _, _ in ("plain-runtime", "plain-stored", "default") }
+        await appState.createNewSession()
+        XCTAssertEqual(appState.activeSessionId, "plain-runtime")
+        XCTAssertNil(appState.chatWorkspaceFolder, "a plain chat shows no folder until Hermes reports one")
+    }
+
     func testWidgetResumeDoesNotAdoptResponseAfterLeaseRevocation() async throws {
         let suite = "AppStateWidgetLaunchTests.resume-suspension.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
