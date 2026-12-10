@@ -1600,10 +1600,16 @@ struct V2ChatsView: View {
 
     /// A project's chat names its project while searching or filtering,
     /// or when Settings lists project chats here, since the main list
-    /// doesn't otherwise say where it lives.
-    private func rowProjectTitle(_ item: V2ChatsListItem, namesProjects: Bool) -> String? {
-        guard namesProjects, case .session(let node) = item.kind else { return nil }
-        return projectTitle(for: node.session)
+    /// doesn't otherwise say where it lives. A filed chat in a day section
+    /// names its category too, so one active today, listed over the
+    /// headings, still says where it's filed (Eric, 2026-12-10).
+    private func rowProjectTitle(_ item: V2ChatsListItem, namesProjects: Bool, namesCategories: Bool) -> String? {
+        guard case .session(let node) = item.kind else { return nil }
+        let names = [
+            namesProjects ? projectTitle(for: node.session) : nil,
+            namesCategories ? appState.chatCategory(node.session) : nil,
+        ].compactMap { $0 }
+        return names.isEmpty ? nil : names.joined(separator: " · ")
     }
 
     private func projectTitle(for session: SessionSummary) -> String? {
@@ -1759,11 +1765,12 @@ struct V2ChatsView: View {
         let profiles = byProfile ? profileGroups(sections) : []
         let dashboards = byProfile ? combinedDashboardGroups(sections) : []
         // Chat categories (issue 3658): once a chat is filed, a heading
-        // per category under Pinned; today's unfiled chats over the
-        // headings and the older days under them.
-        let categorized: (headings: [BotCategorySection<SessionNesting.Node>], unfiled: [SessionNesting.Node]) =
-            byProfile ? ([], sections.recent) : categoryGroups(sections.recent)
-        let dateGroups = ChatListSection.aroundHeadings(byProfile ? [] : ChatListSection.byDate(categorized.unfiled))
+        // per category under Pinned; every chat active today, filed or
+        // not, over the headings and the older days under them.
+        let categorized: CategorizedChats = byProfile ? ([], [], sections.recent) : categoryGroups(sections.recent)
+        let dateGroups = byProfile
+            ? ([], [])
+            : ChatListSection.dayGroups(today: categorized.today, unfiled: categorized.unfiled)
         // Every row's id, section after section in the order the list
         // draws them (rows a collapsed section or a profile's "Show more"
         // hides included): a chat with a new message moving into Today,
@@ -2026,7 +2033,7 @@ struct V2ChatsView: View {
         let items = V2ChatsListItem.items(nodes, expanded: expanded, rowID: rowID, disclosureID: disclosureID)
         return Section {
             if !isCollapsed(section) {
-                listRows(items, movesPinned: section == .pinned && dragsPinned)
+                listRows(items, movesPinned: section == .pinned && dragsPinned, namesCategories: section != .pinned)
             }
         } header: {
             if section == .pinned {
@@ -2237,14 +2244,22 @@ struct V2ChatsView: View {
 
     // MARK: - Chat categories (issue 3658)
 
-    /// The recent roots under their categories' headings and the rest, in
-    /// list order. A search or a status filter is a lookup and lists every
-    /// match by day, as does a list with nothing filed.
-    private func categoryGroups(
-        _ recent: [SessionNesting.Node]
-    ) -> (headings: [BotCategorySection<SessionNesting.Node>], unfiled: [SessionNesting.Node]) {
-        guard sectionsCollapsible, !appState.chatCategories.chats.isEmpty else { return ([], recent) }
-        return appState.chatCategories.sections(recent) { appState.chatCategory($0.session) }
+    /// The recent roots active today, filed or not, over the headings
+    /// (Eric, 2026-12-10); the older ones under their categories' headings;
+    /// and the older ones in none, in list order. A search or a status
+    /// filter is a lookup and lists every match by day, as does a list
+    /// with nothing filed.
+    private typealias CategorizedChats = (
+        today: [SessionNesting.Node],
+        headings: [BotCategorySection<SessionNesting.Node>],
+        unfiled: [SessionNesting.Node]
+    )
+
+    private func categoryGroups(_ recent: [SessionNesting.Node]) -> CategorizedChats {
+        guard sectionsCollapsible, !appState.chatCategories.chats.isEmpty else { return ([], [], recent) }
+        let split = ChatListSection.aroundHeadings(recent)
+        let filed = appState.chatCategories.sections(split.older) { appState.chatCategory($0.session) }
+        return (split.today, filed.headings, filed.unfiled)
     }
 
     private func isCategoryCollapsed(_ name: String) -> Bool {
@@ -2557,10 +2572,11 @@ struct V2ChatsView: View {
             }
             return
         }
+        let days = ChatListSection.dayGroups(today: categorized.today, unfiled: categorized.unfiled)
         guard let section = ChatListSection.section(
             of: active,
             pinned: sections.pinned,
-            recent: ChatListSection.byDate(categorized.unfiled)
+            recent: days.above + days.below
         ) else { return }
         pendingSectionReveal = nil
         if collapsedSections.contains(section) {
@@ -2787,7 +2803,7 @@ struct V2ChatsView: View {
     /// `movesPinned`: the section's pinned chats move by dragging, a hold
     /// then a move (issue 1354); a hold that stays still opens the menu,
     /// and a swipe starts before either.
-    private func listRows(_ items: [V2ChatsListItem], movesPinned: Bool = false) -> some View {
+    private func listRows(_ items: [V2ChatsListItem], movesPinned: Bool = false, namesCategories: Bool = false) -> some View {
         // Read once, not once per row. A search or a filter looks through
         // project chats whatever the setting, so it names them too.
         let namesProjects = isSearching || !selection.isEmpty || projectChats != .hidden
@@ -2827,7 +2843,7 @@ struct V2ChatsView: View {
         return ForEach(items) { item in
             V2ChatsRow(
                 item: item,
-                projectTitle: rowProjectTitle(item, namesProjects: namesProjects),
+                projectTitle: rowProjectTitle(item, namesProjects: namesProjects, namesCategories: namesCategories),
                 profileBadge: profileBadge(for:),
                 onRename: { sessionPendingRename = $0 },
                 onDelete: { sessionPendingDeletion = $0 },
