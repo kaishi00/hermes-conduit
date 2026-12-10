@@ -424,9 +424,12 @@ final class VoiceMessageRecorder: ObservableObject {
         keptStore.save(kept)
     }
 
-    /// Ends the take, recorded or not, leaving its file.
+    /// Ends the take, recorded or not, leaving its file. A send of it
+    /// still under way no longer holds the recorder (its own `isSending`
+    /// clear checks the take).
     private func endTake() {
         generation &+= 1
+        isSending = false
         ticker?.cancel()
         ticker = nil
         settling?.cancel()

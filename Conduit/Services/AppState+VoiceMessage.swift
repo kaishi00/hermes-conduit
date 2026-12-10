@@ -84,7 +84,10 @@ extension AppState {
         )
         guard let recording = recorder.recording, !recorder.isSending else { return false }
         recorder.isSending = true
-        defer { recorder.isSending = false }
+        // Only this take's: one handed off to its chat frees the recorder,
+        // and a newer take's send is its own.
+        let sendTake = recorder.take
+        defer { if recorder.take == sendTake { recorder.isSending = false } }
         // Locked or left right after Send: the send goes on in iOS's
         // background time (issue 4223).
         let endBackgroundTime = BackgroundTaskHold.begin("conduit.voiceMessage.send")
@@ -134,12 +137,15 @@ extension AppState {
         recorder.noteSendStarted()
         let sent = await submitComposer(text: text, attachments: [attachment], context: context)
         guard sent else {
-            // Another chat opened before Hermes had it: it goes to its own.
-            // One whose answer was lost may have landed, so it stays here.
-            // Staged again from the recording: the failed send may have
-            // used its copy.
-            if recorder.recording == recording, composerSubmissionStoppedQuietly(context) {
-                return await sendVoiceMessageToItsChat(recorder: recorder, limitMegabytes: limitMegabytes)
+            // Another chat opened while it was on its way: it may have
+            // reached Hermes all the same, so it isn't sent again on its
+            // own. It waits in its chat, saying it may already be there.
+            if recorder.recording == recording, !voiceMessageIsForChatOnScreen(recorder) {
+                let kept = recorder.keptFor
+                if let handedOff = recorder.handOff() {
+                    keepVoiceMessageForItsChat(handedOff, kept: kept, recorder: recorder)
+                }
+                return false
             }
             if recorder.recording == recording {
                 recorder.errorMessage = AppLocalization.string("Couldn't send the voice message. Try again.", table: .voice)
@@ -180,17 +186,7 @@ extension AppState {
         var attachment = staged
         func notSent() -> Bool {
             if let copy = attachment.flatMap({ URL(string: $0.uri) }) { try? FileManager.default.removeItem(at: copy) }
-            recorder.endHandOff(recording, sent: false)
-            guard kept != nil else { return false }
-            // Its chat may be the one on screen again by now, where it
-            // comes back with its own note; elsewhere the composer says
-            // where it waits.
-            restoreKeptVoiceMessage(recorder: recorder)
-            if !recorder.isActive {
-                recorder.errorMessage = AppLocalization.string(
-                    "Your voice message didn't go. It's waiting in the chat you recorded it in.", table: .voice
-                )
-            }
+            keepVoiceMessageForItsChat(recording, kept: kept, recorder: recorder)
             return false
         }
         let onScreen = durableComposerDraftKeyOnScreen
@@ -217,13 +213,29 @@ extension AppState {
             ),
             fileReferences: fileReferences
         )
+        // The server, profile and connection it was recorded on, still: a
+        // switch while its audio went up would send it from another.
+        func stillWhereItWasRecorded() -> Bool {
+            self.client === client && durableComposerDraftKeyOnScreen.dashboard == kept.dashboard
+                && profilesMatch(kept.profile, activeProfile)
+        }
+        guard stillWhereItWasRecorded() else { return notSent() }
         let reportedOn = activeDashboardID
         await reportTurnSurface(messageTurnSurface(spoken: false), runtimeSessionID: target, text: prompt)?.value
+        guard stillWhereItWasRecorded() else {
+            discardTurnSurface(runtimeSessionID: target, text: prompt, after: CancellationError(), reportedOn: reportedOn)
+            return notSent()
+        }
+        // Its chat's reply still running (left mid-reply and followed): it
+        // waits its turn as files do (#1146), never steering the reply.
+        let queued = backgroundChats.contains { $0.sessionIDs.contains(target) && $0.isRunning }
         // From here it may reach its chat even when the send reports a
         // failure, so a kept copy says it may already be there.
         recorder.noteSendStarted(of: recording)
         do {
-            if let sendPrompt = chatResumeLifecycleOperations.sendPrompt {
+            if queued {
+                _ = try await client.sendPrompt(target, text: prompt, queued: true)
+            } else if let sendPrompt = chatResumeLifecycleOperations.sendPrompt {
                 _ = try await sendPrompt(client, target, prompt)
             } else {
                 _ = try await client.sendPrompt(target, text: prompt)
@@ -234,6 +246,26 @@ extension AppState {
         }
         recorder.endHandOff(recording, sent: true)
         return true
+    }
+
+    /// A handed-off message that didn't go to its chat: kept for it, to
+    /// come back there ready to send (never sent on its own), and the
+    /// composer says where it waits unless it's back on screen already.
+    private func keepVoiceMessageForItsChat(
+        _ recording: VoiceMessageRecorder.Recording,
+        kept: ComposerDraftKey?,
+        recorder: VoiceMessageRecorder
+    ) {
+        recorder.endHandOff(recording, sent: false)
+        guard kept != nil else { return }
+        // Its chat may be the one on screen again by now, where it comes
+        // back with its own note.
+        restoreKeptVoiceMessage(recorder: recorder)
+        if !recorder.isActive {
+            recorder.errorMessage = AppLocalization.string(
+                "Your voice message didn't go. It's waiting in the chat you recorded it in.", table: .voice
+            )
+        }
     }
 
     /// The recording's copy staged as the message's attachment, off the
