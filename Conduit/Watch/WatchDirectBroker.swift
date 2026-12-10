@@ -2105,7 +2105,13 @@ final class WatchCallJobSupervisor: GeminiLiveJobSupervising {
                 waiters.forEach { $0.resume() }
             }
         }
-        if claims, !botChatRefused, let findBotChat, let botChat = await findBotChat(), !self.base.isDeletedChat(botChat) {
+        // A profile switch during the lookup ends the call and resets the
+        // jobs: its request then goes nowhere, on neither profile.
+        let ledger = self.base.ledgerGeneration
+        var botChat: VoiceThreadTarget?
+        if claims, !botChatRefused, let findBotChat { botChat = await findBotChat() }
+        if self.base.ledgerGeneration != ledger { return "The call ended before Hermes took this request." }
+        if let botChat, !self.base.isDeletedChat(botChat) {
             // A Watch call to a bot goes into that bot's Bot Chat: its first
             // request too is that chat's next turn, once a turn typed there
             // has ended, and the requests waiting for it follow.

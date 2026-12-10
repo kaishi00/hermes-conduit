@@ -496,6 +496,7 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(fake.submissions.first?.0, "bot-tip")
         XCTAssertTrue(fake.submissions.first?.1.hasSuffix("plan the trip") == true)
         guard await waitForCallChat({ base.jobs.first?.status == .running }) else { return }
+        XCTAssertEqual(base.jobs.first?.requestTaken, true, "Hermes took it: a later error isn't a refusal")
         base.observe(.messageComplete(sessionId: "bot-tip", messageId: nil, content: "Plan.", reasoning: nil))
 
         _ = await watch.startJob(instructions: "and book the hotel", profile: nil, joinsCall: true, onJobCreated: nil)
@@ -563,6 +564,21 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(fake.created, 1, "a chat of the call's own")
         XCTAssertEqual(watch.callChat?.runtimeSessionID, "rt-1")
         XCTAssertEqual(lookups, 1, "the Bot Chat isn't tried again")
+    }
+
+    /// A profile switch while the Bot Chat is looked up resets the jobs: the
+    /// request starts nothing, on the old profile or the new one.
+    func testAWatchRequestWhoseJobsResetDuringTheBotChatLookupStartsNothing() async {
+        let fake = FakeVoiceJobBackend()
+        let base = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600), threadWaitInterval: .milliseconds(5))
+        let watch = WatchCallJobSupervisor(base)
+        watch.findBotChat = {
+            base.reset()
+            return nil
+        }
+        _ = await watch.startJob(instructions: "plan the trip", profile: nil, joinsCall: true, onJobCreated: nil)
+        XCTAssertEqual(fake.created, 0)
+        XCTAssertTrue(base.jobs.isEmpty)
     }
 
     /// A bot with no Bot Chat yet (or a lookup that failed) keeps a chat of
