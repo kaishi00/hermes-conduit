@@ -2451,7 +2451,7 @@ Watch, with temporary credentials the notifier mints.
 **Siblings:** phone direct voice · Watch direct voice · CarPlay · incoming
 Hermes calls · tools and jobs · consent · saved transcripts · notifier tokens
 
-**Desktop app:** has it: Qwen Live calls (`desktop/src/renderer/src/state/qwenLive.ts`, desktop#35).
+**Desktop app:** has it: Qwen Live calls (`desktop/src/renderer/src/state/qwenLive.ts`, desktop#35), with the quiet call's keepalive and the idle close's reconnect (`QwenAdapter.keepAlive`, `QwenIdleClose`, `desktop/src/shared/liveReconnect.ts` isIdleClose, desktop#1583).
 
 **Code**
 - Adapter: `Shared/GeminiLive/QwenLiveSocket.swift`, `Shared/GeminiLive/GeminiLiveSession.swift`
@@ -2498,6 +2498,16 @@ Hermes calls · tools and jobs · consent · saved transcripts · notifier token
   frame, which the adapter turns into `input_image_buffer.append` (see
   Showing a voice conversation a photo).
 
+- A quiet Qwen call stays connected: DashScope ends a session after 300 s
+  with no reply or settings update (`response_idle_timeout`, close 1007),
+  and microphone audio doesn't count. After 120 s without either the
+  adapter sends the call's settings again (`session.update`, not
+  `response.create`, which would make the model speak), never while a reply
+  runs or the user speaks, and its answer is no new setup. An idle close
+  that still comes reconnects as a dropped connection does (a fresh token, a
+  new session with the call's context), is no refusal, and never says to
+  check the model, workspace or quota (2026-12-10, #4330, issue 4307).
+
 **Open gaps**
 - Real credentials, entitlement, voice availability and Watch background
   behavior need device testing; mocked tests cannot establish them.
@@ -2505,7 +2515,7 @@ Hermes calls · tools and jobs · consent · saved transcripts · notifier token
   `Conduit/Services/AppState+ScreenQuestion.swift` (ScreenQuestionVoiceRouting.liveEngines)
   lists GPT-Live, Gemini and Grok only, until Qwen is device-tested there.
 
-**Checked:** 2026-11-12, #2302 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2301 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2300 (map paths for code moved out of AppState.swift, issue 828); 2026-11-12, #2296 (the code it lists moved out of AppState.swift, issue 828); 2026-11-11, #2243 (a photo from the call screen's Camera goes to Qwen's image buffer); 2026-10-28, #1462 (the notifier code it lists moved from dashboard/plugin_api.py to dashboard/api/, one module per feature, notifier #449); 2026-10-28, #1424 (QwenLiveSocket traces turn detection and speech start and end); 2026-10-26, #1247 (the Watch broker's token answers keep Conduit running through BackgroundTaskHold); 2026-10-25, voice.qwen.* and save_calls naming Qwen, the Watch's qwen_live_token, a token minted after consent was withdrawn, provider precedence and the screen-question gap, at #1182, carried in #1235; 2026-10-24, #1182: independent provider routes and regression tests.
+**Checked:** 2026-12-10, #4330 with desktop#1583 (issue 4307: a quiet call's keepalive and the idle close's reconnect in `QwenLiveSocket` (keepAliveIfQuiet, QwenLiveIdleClose) and `GeminiLiveServerClose.isIdleTimeout`; the Watch, CarPlay and calls from Hermes run the same shared session, done; docs/QWEN_LIVE.md says it; consent, transcripts and the notifier's tokens needed nothing); 2026-11-12, #2302 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2301 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2300 (map paths for code moved out of AppState.swift, issue 828); 2026-11-12, #2296 (the code it lists moved out of AppState.swift, issue 828); 2026-11-11, #2243 (a photo from the call screen's Camera goes to Qwen's image buffer); 2026-10-28, #1462 (the notifier code it lists moved from dashboard/plugin_api.py to dashboard/api/, one module per feature, notifier #449); 2026-10-28, #1424 (QwenLiveSocket traces turn detection and speech start and end); 2026-10-26, #1247 (the Watch broker's token answers keep Conduit running through BackgroundTaskHold); 2026-10-25, voice.qwen.* and save_calls naming Qwen, the Watch's qwen_live_token, a token minted after consent was withdrawn, provider precedence and the screen-question gap, at #1182, carried in #1235; 2026-10-24, #1182: independent provider routes and regression tests.
 
 ## Texting someone for the user
 
@@ -8101,12 +8111,13 @@ Classic (no live connection: not needed) · desktop's calls
 - GPT-Live can't take an ICE restart: OpenAI's call endpoint takes one offer per call and no renegotiation. WebRTC's temporary `.disconnected` is kept for 6 s (a blip comes back by itself; a changed network address never does), then the call, or one WebRTC failed, opens a new session through the host with the turns so far (the chat it was seeded with, then the call's own, within a resume's word-for-word budget) as its history. The new session gets the briefing again, never the greeting, and a speakable note that it's back and that words said during the drop weren't heard. Job notices and replies on their way go back and are delivered once it's ready; a held request (asking first) is dropped, as on the other modes' new sessions. An API-key call's time limit keeps counting from the call's start. A drop while saying goodbye ends the call (2026-12-04, #3881, issue 3874). A reconnect's session request asks for no greeting or call opening, and one that closes before it starts counts as a failed attempt (2026-12-04, #3881); an opening the first session never sent stays unsent, and its fallback ends with the dropped session (#3890).
 - What the user says while any live call reconnects reaches the model once it's back (Eric, 2026-12-04, issue 3874). The phone keeps the microphone's audio from the drop until the call is ready (at most 60 s, the start kept; nothing while muted; silence and road noise dropped), transcribes it with Apple's on-device recognizer only when speech recognition is already allowed (a call never asks mid-drive, and the audio never leaves the phone), waits at most 5 s for it, and gives the model a note quoting the words; the words also go in the call's transcript as the user's. Without words the model only hears that words were lost (GPT-Live in its rejoin note; the other modes in a short note, only when speech was recorded). A drop that comes before the last one's words are back keeps them: they go with the next rejoin, in order. On Gemini, Qwen, Grok and Local Live a reconnect that comes back while the call is paused for other audio finishes its gap when the pause ends; GPT-Live finishes it when the new session is ready (nothing is recorded during a pause either way). Gemini, Qwen, Grok and Local Live keep their own capture's chunks; GPT-Live's new session holds WebRTC's audio while a capture of its own records, then hands the microphone back. A soft two-note cue plays once per drop (2026-12-04, #3890).
 - A gap recording that an audio interruption (a phone call, Siri) stops while GPT-Live reconnects records again once the audio comes back, if the call is still reconnecting (issue 3896).
+- Qwen's close of a session that went 300 s without activity (`response_idle_timeout`) is a drop like any other, on the phone, the Watch and the computer, not a provider failure; a quiet call's keepalive keeps it rare (see Qwen direct voice; 2026-12-10, #4330 with desktop#1583, issue 4307).
 
 **Open gaps**
 - The Watch's own live calls (WatchDirectCallModel) don't keep the words said while they rejoin, or play the drop cue: Eric's choice named the phone and the computer.
 - Grok and Local Live's new sessions on the phone get no recap of the call (GPT-Live's and Gemini's fresh sessions do).
 
-**Checked:** 2026-12-04, #3911 (issue 3896: GPT-Live's gap recording starts again after an audio interruption mid-reconnect; tested in GPTLiveVoiceTests; the other live modes share the recorder and stop their capture on the same interruption, not needed; desktop has no audio interruptions, not applicable); 2026-12-04, #3890 (issue 3874: the words said while a call reconnects and the drop cue in every live mode, phone and desktop#1229; CarPlay and a call from Hermes run the same controllers; the Watch's own calls left as a gap; before that #3881: GPT-Live reconnects as a new session, desktop in desktop#1218).
+**Checked:** 2026-12-10, #4330 with desktop#1583 (issue 4307: Qwen's idle close reconnects as a drop instead of failing, through the shared session on the phone, the Watch, CarPlay and calls from Hermes; the other modes' closes unchanged); 2026-12-04, #3911 (issue 3896: GPT-Live's gap recording starts again after an audio interruption mid-reconnect; tested in GPTLiveVoiceTests; the other live modes share the recorder and stop their capture on the same interruption, not needed; desktop has no audio interruptions, not applicable); 2026-12-04, #3890 (issue 3874: the words said while a call reconnects and the drop cue in every live mode, phone and desktop#1229; CarPlay and a call from Hermes run the same controllers; the Watch's own calls left as a gap; before that #3881: GPT-Live reconnects as a new session, desktop in desktop#1218).
 
 ## Live call trace
 

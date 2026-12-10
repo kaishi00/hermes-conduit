@@ -46,6 +46,11 @@ Saved calls use `qwen-live`; Gemini calls keep `gemini-live`.
 Qwen native search is incompatible with function tools, so it uses Hermes
 web search or Hermes jobs. Input is 16 kHz mono PCM; output is 24 kHz PCM.
 Qwen reconnects start a new provider session and restore available context.
+DashScope ends a session after 300 s with no reply or settings update, and
+microphone audio, silent or not, doesn't count. So a quiet call (a quiet
+user, a muted microphone or a long Hermes job) sends its settings again
+after two quiet minutes, and an idle close that still comes reconnects like
+a dropped connection.
 
 Incoming-call signaling still uses relay/APNs. Once answered, audio uses
 the selected provider's direct connection. CarPlay and Watch reuse the
