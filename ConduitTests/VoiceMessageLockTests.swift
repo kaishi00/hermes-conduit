@@ -382,6 +382,47 @@ final class VoiceMessageLockTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: recording.url.path))
     }
 
+    func testOnlyTheChatOnScreenGetsItsKeptMessageBack() async throws {
+        let suite = "VoiceMessageLockTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.activeProfile = "default"
+        let rig = Rig()
+        let screen = appState.activeDashboardID
+        func keep(_ name: String, dashboard: UUID?, profile: String, sessionID: String) throws {
+            try Data([1, 2, 3]).write(to: rig.store.audioURL(name))
+            rig.store.save(KeptVoiceMessage(
+                fileName: name, dashboard: dashboard, profile: profile, sessionID: sessionID,
+                duration: 2, transcript: name, wordsSettled: true, sendStarted: false, recordedAt: Date()
+            ))
+        }
+        _ = rig.store.prepareDirectory()
+        try keep("other-dashboard.m4a", dashboard: UUID(), profile: "default", sessionID: "chat-a")
+        try keep("other-profile.m4a", dashboard: screen, profile: "work", sessionID: "chat-a")
+        try keep("other-chat.m4a", dashboard: screen, profile: "default", sessionID: "chat-b")
+
+        appState.activeSessionId = "chat-a"
+        appState.restoreKeptVoiceMessage(recorder: rig.recorder, store: rig.store)
+        XCTAssertEqual(rig.recorder.phase, .idle, "another dashboard's, profile's or chat's message stays where it is")
+
+        try keep("this-chat.m4a", dashboard: screen, profile: "default", sessionID: "chat-a")
+        appState.restoreKeptVoiceMessage(recorder: rig.recorder, store: rig.store)
+        XCTAssertEqual(rig.recorder.phase, .recorded)
+        XCTAssertEqual(rig.recorder.recording?.url.lastPathComponent, "this-chat.m4a")
+        XCTAssertEqual(rig.recorder.sessionID, "chat-a")
+
+        // Already showing one: another chat's isn't swapped in.
+        appState.activeSessionId = "chat-b"
+        appState.restoreKeptVoiceMessage(recorder: rig.recorder, store: rig.store)
+        XCTAssertEqual(rig.recorder.recording?.url.lastPathComponent, "this-chat.m4a")
+
+        // Leaving the server it was kept for throws it away, the recorder's too.
+        appState.forgetKeptVoiceMessages(ofDashboard: screen, recorder: rig.recorder, store: rig.store)
+        XCTAssertEqual(rig.recorder.phase, .idle)
+        XCTAssertEqual(rig.store.messages().map(\.fileName), ["other-dashboard.m4a"])
+    }
+
     func testARecordingWithNoChatToKeepItForIsNotDescribed() async {
         let rig = Rig()
         await rig.recorder.start(sessionID: "chat-a")

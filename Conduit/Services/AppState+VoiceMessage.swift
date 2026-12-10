@@ -55,21 +55,16 @@ extension AppState {
     }
 
     /// A dashboard's kept voice messages at its sign-out or move to another
-    /// server, the one on the recorder too (nil: a server not yet saved;
-    /// `everyDashboard` at a sign-out with none saved). The other
-    /// dashboards' stay, as their drafts do.
+    /// server, the one on the recorder too (nil: a server not yet saved,
+    /// at its sign-out or a move away from it). The other dashboards'
+    /// stay, as their drafts do.
     func forgetKeptVoiceMessages(
         ofDashboard dashboard: UUID?,
-        everyDashboard: Bool = false,
         recorder: VoiceMessageRecorder = .shared,
         store: KeptVoiceMessageStore = .shared
     ) {
-        recorder.forgetKept(ofDashboard: dashboard, everyDashboard: everyDashboard)
-        if everyDashboard {
-            store.removeAll()
-        } else {
-            store.removeMessages(ofDashboard: dashboard)
-        }
+        recorder.forgetKept(ofDashboard: dashboard)
+        store.removeMessages(ofDashboard: dashboard)
     }
 
     /// Sends the recorder's finished message in the chat it was made for.
@@ -99,7 +94,6 @@ extension AppState {
             return false
         }
         let context = composerSubmissionContext()
-        recorder.noteSendStarted()
         let name = recording.url.lastPathComponent
         let source = recording.url
         let outcome = await Task.detached(priority: .userInitiated) {
@@ -134,9 +128,11 @@ extension AppState {
         }
         let text = VoiceMessage.promptText(duration: recording.duration, transcript: recording.transcript)
         Haptics.medium()
+        recorder.noteSendStarted()
         let sent = await submitComposer(text: text, attachments: [attachment], context: context)
         guard sent else {
             if recorder.recording == recording {
+                recorder.noteSendStarted(false)
                 recorder.errorMessage = AppLocalization.string("Couldn't send the voice message. Try again.", table: .voice)
             }
             Haptics.error()

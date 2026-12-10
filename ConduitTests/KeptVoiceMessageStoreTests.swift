@@ -97,9 +97,5 @@ final class KeptVoiceMessageStoreTests: XCTestCase {
 
         store.removeMessages(ofDashboard: nil)
         XCTAssertEqual(store.messages().map(\.fileName), ["theirs.m4a"])
-
-        store.removeAll()
-        XCTAssertTrue(store.messages().isEmpty)
-        XCTAssertTrue(((try? FileManager.default.contentsOfDirectory(atPath: store.directory.path)) ?? []).isEmpty)
     }
 }

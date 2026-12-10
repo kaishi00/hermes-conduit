@@ -373,7 +373,12 @@ final class HermesDictationRecognizer: DictationRecognizer {
     }
 
     func endAudio() {
+        // Locked or left right after the dictation or voice message stopped:
+        // its live words, and the upload behind them, go on in iOS's
+        // background time (issue 4223).
         finishing = Task { [weak self] in
+            let endBackgroundTime = BackgroundTaskHold.begin("conduit.dictation.finish")
+            defer { endBackgroundTime() }
             guard let self else { return }
             // The microphone is closed: the recording is whole. On disk
             // first, so nothing below can lose it.
@@ -445,10 +450,6 @@ final class HermesDictationRecognizer: DictationRecognizer {
             return
         }
         let audio = VoiceCapturedAudio.dictation(pcm16: recorded, sampleRate: Self.sampleRate)
-        // Locked or left right after the dictation or voice message stopped:
-        // the upload goes on in iOS's background time (issue 4223).
-        let endBackgroundTime = BackgroundTaskHold.begin("conduit.dictation.upload")
-        defer { endBackgroundTime() }
         do {
             let text: String
             if let clips, let clip {

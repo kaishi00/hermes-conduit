@@ -117,13 +117,6 @@ struct KeptVoiceMessageStore: Sendable {
         }
     }
 
-    /// Forgets every kept message, at a sign-out with no saved dashboard.
-    func removeAll() {
-        for url in files(withExtension: "json") + files(withExtension: "m4a") {
-            try? FileManager.default.removeItem(at: url)
-        }
-    }
-
     /// Removes messages past `maximumAge`, descriptions without audio, and
     /// audio without a description past `orphanAge` except `recording`, the
     /// file the recorder is writing now.
