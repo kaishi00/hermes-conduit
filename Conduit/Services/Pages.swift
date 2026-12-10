@@ -212,6 +212,10 @@ struct PageSource: Equatable, Hashable {
 struct PageRow: Identifiable, Equatable, Hashable {
     let source: PageSource
     let page: PageSummary
+    /// The list's reset it was read under: the dashboard on screen has no
+    /// id of its own in `source`, so this tells its page from another
+    /// dashboard's of the same profile and id after a switch.
+    var listing = 0
 
     var id: String { "\(source.dashboardID?.uuidString ?? "")|\(source.profile)|\(page.id)" }
 }
@@ -290,7 +294,7 @@ final class PagesListModel: ObservableObject {
             do {
                 let pages = try await client(source).list()
                 guard reading == generation else { return }
-                read += pages.map { PageRow(source: source, page: $0) }
+                read += pages.map { PageRow(source: source, page: $0, listing: resets) }
                 answered += 1
             } catch {
                 guard reading == generation, !(error is CancellationError) else { return }
@@ -310,29 +314,35 @@ final class PagesListModel: ObservableObject {
     }
 
     /// Takes the page off the list at once; it comes back if the host
-    /// keeps it. Returns whether the host deleted it, or nil for a delete
-    /// that failed after the list was reset (another dashboard): the list
-    /// it was asked of is gone, so there is nothing to say over the next.
+    /// keeps it. Returns whether the host deleted it, or nil when there is
+    /// nothing to say: a delete that failed after the list was reset
+    /// (another dashboard), or one asked for a page the list no longer
+    /// holds (a confirmation still up over that reset, or a page a refresh
+    /// already took off), which is never sent. The page is found by its
+    /// id: a refresh under the confirmation may have changed its title or
+    /// date, and it is still the page asked for; one listed since a reset
+    /// is another dashboard's, never it.
     @discardableResult
-    func delete(_ row: PageRow, with client: PagesClient) async -> Bool? {
-        guard let index = rows.firstIndex(of: row) else { return false }
+    func delete(_ asked: PageRow, with client: PagesClient) async -> Bool? {
+        guard let index = rows.firstIndex(where: { $0.id == asked.id && $0.listing == asked.listing }) else { return nil }
+        let row = rows[index]
         // A read that began before the host deleted it would list the page
         // again when it answers, until the next refresh: every read leaves
         // it out while the delete is under way, and those begun by the time
         // it finished do after.
         removed[row.id] = .max
         rows.remove(at: index)
-        let asked = resets
+        let began = resets
         do {
             try await client.delete(row.page.id)
-            if asked == resets { removed[row.id] = generation }
+            if began == resets { removed[row.id] = generation }
             return true
         } catch PagesClient.Failure.gone {
             // Gone already, as asked.
-            if asked == resets { removed[row.id] = generation }
+            if began == resets { removed[row.id] = generation }
             return true
         } catch {
-            guard asked == resets else { return nil }
+            guard began == resets else { return nil }
             removed[row.id] = nil
             guard sources.contains(row.source), !rows.contains(where: { $0.id == row.id }) else { return false }
             rows.insert(row, at: min(index, rows.count))

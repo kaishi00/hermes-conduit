@@ -4,6 +4,19 @@ import XCTest
 
 @MainActor
 final class AppStateChatResumeTests: XCTestCase {
+    /// Issue 4264: a New Chat whose socket went as the create was out goes
+    /// again on the next one, whichever report of the drop lands first: the
+    /// read loop's close or the failed frame write's own socket error.
+    func testADroppedCreateIsToldFromARefusal() {
+        XCTAssertTrue(AppState.connectionDropped(HermesError.connectionClosed))
+        XCTAssertTrue(AppState.connectionDropped(HermesError.notConnected))
+        XCTAssertTrue(AppState.connectionDropped(URLError(.networkConnectionLost)))
+        XCTAssertTrue(AppState.connectionDropped(NSError(domain: NSPOSIXErrorDomain, code: 57)))
+        XCTAssertFalse(AppState.connectionDropped(URLError(.cancelled)))
+        XCTAssertFalse(AppState.connectionDropped(HermesError.timeout("session.create")))
+        XCTAssertFalse(AppState.connectionDropped(CancellationError()))
+    }
+
     /// #3443's review: a Bot Chat tail read behind an unconfirmed send
     /// settles only on a page proving the chat empty; a page of hidden rows
     /// only (raw rows that all normalize away) is asked again.

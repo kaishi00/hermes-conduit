@@ -533,9 +533,12 @@ struct ChatStepGroupMember: Equatable {
     let running: Bool
     let timestamp: String
     let duration: TimeInterval?
+    /// A thought's keys for the reader's picks (ChatRowDisclosure.thoughtKeys).
+    let thoughtKeys: [String]
 
     init(_ message: ChatMessage) {
         messageID = message.id
+        thoughtKeys = message.role == .tool ? [] : ChatRowDisclosure.thoughtKeys(id: message.id, content: message.content)
         toolName = message.role == .tool ? message.tool?.name : nil
         toolID = message.role == .tool ? message.tool?.id : nil
         running = message.tool?.status == .running
@@ -610,7 +613,7 @@ struct ChatStepPlacement: Equatable {
         disclosure: ChatRowDisclosure
     ) -> Bool {
         let showReasoning = preferences.showReasoning
-            || (preferences.offersShowThinking && disclosure.showsThinking(in: group.id))
+            || (preferences.offersShowThinking && disclosure.showsThinking(in: group))
         let visible = group.visibleMembers(showReasoning: showReasoning, showTools: preferences.showToolProgress)
         guard let position = visible.firstIndex(where: { $0.messageID == messageID }) else { return false }
         guard visible.count >= 2, position > 0 else { return true }
@@ -623,7 +626,7 @@ struct ChatStepPlacement: Equatable {
     /// transcript keeps rows for is the run the body opens.
     @MainActor
     func runIsOpen(preferences: ProfileDisplayPreferences, isBusy: Bool, disclosure: ChatRowDisclosure) -> Bool {
-        disclosure.isGroupExpanded(group.id, default: preferences.opensStepRun(live: group.isTrailing && isBusy))
+        disclosure.isGroupExpanded(group, default: preferences.opensStepRun(live: group.isTrailing && isBusy))
     }
 }
 
@@ -799,7 +802,7 @@ private struct ChatStepRowBody: View {
 
     /// The reader asked to see this run's thinking (its menu or its reply's).
     private var thinkingShown: Bool {
-        offersShowThinking && disclosure.showsThinking(in: placement.group.id)
+        offersShowThinking && disclosure.showsThinking(in: placement.group)
     }
 
     /// Show thinking or Hide thinking, while Settings > Chat's Thinking is
@@ -911,7 +914,7 @@ private struct ChatStepRowBody: View {
     private func toggle(_ group: ChatStepGroup, to expanded: Bool) {
         withAnimation(ConduitMotion.response) {
             Haptics.light()
-            disclosure.willToggleGroup(group.id, to: expanded)
+            disclosure.willToggleGroup(group, to: expanded)
         }
     }
 }
@@ -1128,16 +1131,18 @@ struct ChatStepLookingBack: View {
 }
 
 /// Show thinking in a run's menu and its reply's ⋯ while Settings > Chat's
-/// Thinking is On request: that run's thoughts, open, for as long as the
-/// chat is on screen (Hide thinking puts the run back as it was). Nothing
-/// is saved and nothing is asked of Hermes: the rows are already loaded.
+/// Thinking is On request: that run's thoughts, open, kept with the
+/// conversation's other picks while Conduit runs (ChatRowDisclosure), so
+/// going back to the list and opening the chat again keeps them; Hide
+/// thinking puts the run back as it was. Nothing is saved to disk and
+/// nothing is asked of Hermes: the rows are already loaded.
 struct ChatThinkingReveal {
     let shown: Bool
     let toggle: () -> Void
 
     @MainActor
     init(group: ChatStepGroup, disclosure: ChatRowDisclosure) {
-        let shown = disclosure.showsThinking(in: group.id)
+        let shown = disclosure.showsThinking(in: group)
         self.shown = shown
         toggle = {
             withAnimation(ConduitMotion.response) {

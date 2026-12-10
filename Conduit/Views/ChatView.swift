@@ -51,7 +51,7 @@ struct ChatView: View {
     @StateObject private var scroller = TranscriptScroller()
     /// Not observable on purpose: one stable instance rows read when built
     /// and write when tapped (see ChatRowDisclosure).
-    @State private var rowDisclosure = ChatRowDisclosure()
+    @State private var rowDisclosure = ChatRowDisclosure(memory: .shared)
     /// A run of steps opened or closed: its rows join or leave the stack.
     @State private var stepToggleRevision: UInt64 = 0
     /// Decides the transcript's rows (TranscriptModel), updated in the body.
@@ -1247,8 +1247,20 @@ struct ChatView: View {
         router.appState = appState
         router.scroller = scroller
         rowDisclosure.scroller = scroller
+        // The conversation drawn: a saved copy picked in the saved list
+        // keeps its own choices, not the live chat's.
         rowDisclosure.currentConversation = { [weak appState = appState] in
-            appState?.activeChatScrollSessionIdentity ?? .none
+            guard let appState else { return .none }
+            if let copy = appState.savedCopyScrollSessionKey {
+                return ChatScrollSessionIdentity(
+                    profile: copy.profile,
+                    canonicalSessionID: copy.sessionID,
+                    equivalentSessionIDs: [],
+                    isReconciling: false,
+                    settledRevision: 0
+                )
+            }
+            return appState.activeChatScrollSessionIdentity
         }
         scroller.holdsRepliesAtStart = { ChatReplyStartPreference.isOn }
         scroller.onEvent = { [weak scroller = scroller, weak router] event in
@@ -1466,6 +1478,21 @@ enum ChatTitleScrollViewportSnapshot {
 /// row. What a row shows from AppState comes through `rowState`, which
 /// redraws it on its own.
 struct MessageBubble: View, Equatable {
+    /// Where a work ref kept in a sentence's words opens (desktop issue
+    /// 1519): the chat its card opens, mended by `target` and, in another
+    /// dashboard's chat, on that dashboard, as the card's own open goes.
+    private func keptWorkLinkURL(_ written: BotWorkLinks.Link) -> URL {
+        let profile = written.profile ?? appState.composerOwnerProfile
+        let work = appState.chatBotWork
+        let items = (work.snapshot(profile)?.items ?? []) + (work.resolvedList(profile)?.items ?? [])
+        let listDashboard = (appState.farChatDashboardID ?? appState.activeDashboardID)?.uuidString
+        let link = BotWorkLinks.target(written, items: items, listDashboard: listDashboard)
+        guard let farID = appState.farChatDashboardID,
+              case .session(let id, let named, let dashboard) = ConduitAppLink(url: link.url), dashboard == nil
+        else { return link.url }
+        return ConduitAppLink.session(id: id, profile: named, dashboard: farID.uuidString).url
+    }
+
     let message: ChatMessage
     let gatewayResolver: GatewayMediaDataURLResolver?
     /// A thinking or tool row's place in its turn's run of steps, which
@@ -1558,7 +1585,7 @@ struct MessageBubble: View, Equatable {
                     gatewayResolver: gatewayResolver
                 )
             }
-        } else if let split = BotWorkLinks.split(message.content) {
+        } else if let split = BotWorkLinks.split(message.content, kept: keptWorkLinkURL) {
             // A Bot Chat reply's links to its work: cards under the
             // reply, not plain links among its words.
             VStack(alignment: .leading, spacing: 8) {
@@ -3882,13 +3909,16 @@ struct SettledThinkingCardContent: View, Equatable {
     /// Drawn inside a run's card: no card of its own, its time taken in
     /// place of the clock time.
     var grouped = false
+    /// The live card, its words still coming: a pick is kept by its row id
+    /// alone until they're done (ChatRowDisclosure.isExpanded(thought:)).
+    var streaming = false
     @Environment(\.chatRowDisclosure) private var disclosure
     /// Nil until tapped here: a rebuilt row (the live card settling, a lazy
     /// row coming back) takes what the reader chose from `disclosure`.
     @State private var expanded: Bool?
 
     private var isExpanded: Bool {
-        expanded ?? disclosure?.isExpanded(message.id, default: false) ?? false
+        expanded ?? disclosure?.isExpanded(thought: message, streaming: streaming, default: false) ?? false
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -3896,6 +3926,7 @@ struct SettledThinkingCardContent: View, Equatable {
             && lhs.sizeCategory == rhs.sizeCategory
             && lhs.chatTextSize == rhs.chatTextSize
             && lhs.grouped == rhs.grouped
+            && lhs.streaming == rhs.streaming
     }
 
     var body: some View {
@@ -3903,7 +3934,7 @@ struct SettledThinkingCardContent: View, Equatable {
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 let opens = !isExpanded
-                disclosure?.willToggle(message.id, to: opens)
+                disclosure?.willToggle(thought: message, streaming: streaming, to: opens)
                 withAnimation(ConduitMotion.response) {
                     expanded = opens
                 }
@@ -3951,6 +3982,8 @@ struct ThinkingCard: View {
     var grouped = false
     /// Its run's Show thinking, with Settings > Chat's Thinking On request.
     var shownAnyway = false
+    /// The running turn's open card (ChatLiveThinkingRow).
+    var streaming = false
     @Environment(\.chatRowState) private var rowState
     @Environment(\.chatRowActions) private var rowActions
     /// Acted on, not observed: what a row shows comes from `rowState`.
@@ -3964,7 +3997,8 @@ struct ThinkingCard: View {
                 message: message,
                 sizeCategory: sizeCategory,
                 chatTextSize: chatTextSize,
-                grouped: grouped
+                grouped: grouped,
+                streaming: streaming
             )
             .equatable()
         }
@@ -4171,7 +4205,7 @@ private struct SettledToolCardContent: View, Equatable {
     /// on appear: a row that grows after its first layout moves everything
     /// below it.
     private var expanded: Bool {
-        tapped ?? disclosure?.isExpanded(message.id, default: expandToolsByDefault) ?? expandToolsByDefault
+        tapped ?? disclosure?.isExpanded(toolCard: message, default: expandToolsByDefault) ?? expandToolsByDefault
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -4230,7 +4264,7 @@ private struct SettledToolCardContent: View, Equatable {
             VStack(alignment: .leading, spacing: 0) {
                 Button {
                     let opens = !expanded
-                    disclosure?.willToggle(message.id, to: opens)
+                    disclosure?.willToggle(toolCard: message, to: opens)
                     withAnimation(ConduitMotion.response) {
                         Haptics.light()
                         tapped = opens
@@ -5871,7 +5905,8 @@ struct ChatLiveThinkingRow: View {
                     content: segment.content,
                     timestamp: segment.timestamp,
                     author: author
-                )
+                ),
+                streaming: true
             )
         }
     }

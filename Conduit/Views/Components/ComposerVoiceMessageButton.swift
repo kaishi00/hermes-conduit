@@ -102,8 +102,8 @@ struct ComposerVoiceMessageButton: View {
                 guard !pressing else { return }
                 Task { @MainActor in finishPress(cancelled: true) }
             }
-            .opacity(looksAvailable || canAct ? 1 : 0.55)
-            .allowsHitTesting(looksAvailable || canAct)
+            .opacity((ownsRecording && looksAvailable) || canAct ? 1 : 0.55)
+            .allowsHitTesting((ownsRecording && looksAvailable) || canAct)
             .accessibilityElement(children: .ignore)
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel(label)

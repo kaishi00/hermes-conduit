@@ -42468,6 +42468,334 @@
           }
         }
       }
+    },
+    "Use HTTP Anyway…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trotzdem HTTP verwenden…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar HTTP de todos modos…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utiliser HTTP quand même…"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tetap gunakan HTTP…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa comunque HTTP…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTPで続ける…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그래도 HTTP 사용…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mimo to użyj HTTP…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar HTTP mesmo assim…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Всё равно использовать HTTP…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yine de HTTP kullan…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仍然使用 HTTP…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仍然使用 HTTP…"
+          }
+        }
+      }
+    },
+    "Use plain HTTP?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unverschlüsseltes HTTP verwenden?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Usar HTTP sin cifrar?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utiliser HTTP non chiffré ?"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gunakan HTTP tanpa enkripsi?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usare HTTP non cifrato?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暗号化なしのHTTPを使いますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "암호화되지 않은 HTTP를 사용할까요?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Użyć nieszyfrowanego HTTP?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar HTTP sem criptografia?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Использовать HTTP без шифрования?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Şifresiz HTTP kullanılsın mı?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用未加密的 HTTP？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用未加密的 HTTP？"
+          }
+        }
+      }
+    },
+    "Use HTTP" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP verwenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar HTTP"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utiliser HTTP"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gunakan HTTP"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa HTTP"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTPを使う"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP 사용"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Użyj HTTP"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar HTTP"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Использовать HTTP"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP kullan"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 HTTP"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 HTTP"
+          }
+        }
+      }
+    },
+    "Conduit will reach %@ without encryption. Anyone on a network between this device and Hermes could read your password and chats, or change what Hermes sends. Use it only on a network you trust. Conduit asks once for this address." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit erreicht %@ ohne Verschlüsselung. Jeder in einem Netzwerk zwischen diesem Gerät und Hermes könnte dein Passwort und deine Chats lesen oder ändern, was Hermes sendet. Verwende das nur in einem Netzwerk, dem du vertraust. Conduit fragt für diese Adresse nur einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit se conectará a %@ sin cifrado. Cualquiera en una red entre este dispositivo y Hermes podría leer tu contraseña y tus chats, o cambiar lo que envía Hermes. Úsalo solo en una red de confianza. Conduit lo pregunta una vez para esta dirección."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit joindra %@ sans chiffrement. Toute personne sur un réseau entre cet appareil et Hermes pourrait lire votre mot de passe et vos discussions, ou modifier ce qu’envoie Hermes. Utilisez-le uniquement sur un réseau de confiance. Conduit ne le demande qu’une fois pour cette adresse."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit akan menghubungi %@ tanpa enkripsi. Siapa pun di jaringan antara perangkat ini dan Hermes bisa membaca kata sandi dan obrolan Anda, atau mengubah apa yang dikirim Hermes. Gunakan hanya di jaringan yang Anda percaya. Conduit hanya bertanya sekali untuk alamat ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit raggiungerà %@ senza cifratura. Chiunque su una rete tra questo dispositivo e Hermes potrebbe leggere la tua password e le tue chat, o modificare ciò che Hermes invia. Usalo solo su una rete di cui ti fidi. Conduit lo chiede una sola volta per questo indirizzo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduitは%@に暗号化なしで接続します。このデバイスとHermesの間のネットワーク上の誰でも、パスワードやチャットを読んだり、Hermesが送る内容を書き換えたりできます。信頼できるネットワークでのみ使ってください。このアドレスについて確認するのは一度だけです。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit가 %@에 암호화 없이 연결합니다. 이 기기와 Hermes 사이 네트워크에 있는 누구나 암호와 채팅을 읽거나 Hermes가 보내는 내용을 바꿀 수 있습니다. 신뢰하는 네트워크에서만 사용하세요. 이 주소에 대해서는 한 번만 묻습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit połączy się z %@ bez szyfrowania. Każdy w sieci między tym urządzeniem a Hermesem mógłby odczytać Twoje hasło i czaty albo zmienić to, co wysyła Hermes. Używaj tego tylko w zaufanej sieci. Conduit pyta o ten adres tylko raz."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Conduit vai acessar %@ sem criptografia. Qualquer pessoa em uma rede entre este dispositivo e o Hermes poderia ler sua senha e seus chats, ou alterar o que o Hermes envia. Use apenas em uma rede de confiança. O Conduit pergunta uma vez para este endereço."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit подключится к %@ без шифрования. Любой в сети между этим устройством и Hermes сможет прочитать ваш пароль и чаты или изменить то, что отправляет Hermes. Используйте это только в доверенной сети. Для этого адреса Conduit спросит один раз."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit %@ adresine şifreleme olmadan bağlanacak. Bu cihazla Hermes arasındaki bir ağdaki herkes parolanızı ve sohbetlerinizi okuyabilir ya da Hermes’in gönderdiklerini değiştirebilir. Yalnızca güvendiğiniz bir ağda kullanın. Conduit bu adres için yalnızca bir kez sorar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 将以未加密方式连接 %@。此设备与 Hermes 之间网络上的任何人都可能读取你的密码和聊天，或篡改 Hermes 发送的内容。请只在你信任的网络上使用。Conduit 对此地址只询问一次。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 將以未加密方式連線至 %@。此裝置與 Hermes 之間網路上的任何人都可能讀取你的密碼和聊天，或竄改 Hermes 傳送的內容。請只在你信任的網路上使用。Conduit 對此位址只詢問一次。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

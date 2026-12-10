@@ -812,7 +812,9 @@ struct SettingsView: View {
                         agent: appState.isLocalLiveAgent,
                         setAgent: { appState.setLocalLiveAgent($0) },
                         personality: appState.localLivePersonalityEnabled,
-                        setPersonality: { appState.setLocalLivePersonalityEnabled($0) }
+                        setPersonality: { appState.setLocalLivePersonalityEnabled($0) },
+                        speakerBargeIn: appState.liveVoiceSpeakerBargeInEnabled,
+                        setSpeakerBargeIn: { appState.setLiveVoiceSpeakerBargeInEnabled($0) }
                     ),
                     // Local Live's agent mode reads the style too; its
                     // hands-free option (Hermes answers each turn) doesn't.

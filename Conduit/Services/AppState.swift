@@ -338,6 +338,13 @@ final class AppState: ObservableObject {
     /// server.
     @Published var savedDashboardRegistry: SavedDashboardRegistry {
         didSet {
+            // Plain HTTP approved after the warning goes with the last saved
+            // dashboard at its origin, removed or moved away (issue 4269).
+            // Only origins a saved dashboard left: an approval made for a
+            // sign-in still under way isn't saved anywhere yet.
+            if oldValue.dashboards != savedDashboardRegistry.dashboards {
+                PlainHTTPApprovals.shared.revokeOrigins(leftBy: oldValue.dashboards, keeping: savedDashboardRegistry.dashboards)
+            }
             if oldValue.activeDashboardID != savedDashboardRegistry.activeDashboardID {
                 // A switch makes the chat on screen this dashboard's until
                 // it clears it, as before.

@@ -207,14 +207,19 @@ from Hermes opens Local Live and the fast model says it.
   Apple Watch), or Hermes lacks
   the dashboard token-route support the model address's key needs. Update Hermes and the
   plugin.
-- **The reply hears itself on the speaker**: use headphones for now. Echo
-  cancellation and talking over the reply on the speaker are being worked on
-  for Local Live. Muting the mic on the server also works, but then you
-  can't talk over the reply. The Interrupt button still stops it: Conduit
-  sends your server a `response.cancel`, so a server that keeps its mic shut
-  while it speaks can listen again right away. On a server that only reads
-  text back, the cancel reaches it after a sentence it already finished
-  from plugin 0.88.
+- **Your server hears nothing while its reply plays**: on the phone's
+  speaker or in the car, Conduit closes the microphone while the reply
+  plays, so the reply isn't heard as you talking over it. Headphones and
+  AirPods keep it open. To talk over the reply on the speaker, turn on
+  "Talk over it on the speaker" under Live > Local (the same switch as the
+  other live modes' and Classic's): the microphone then stays open with
+  iOS echo cancellation, and your server gets your audio while it speaks.
+  Calls from Hermes never use it. The Interrupt button stops the reply
+  either way, for as long as it plays: Conduit sends your server a
+  `response.cancel`, so a server that keeps its mic shut while it speaks
+  can listen again right away. On a server that only reads text back, the
+  cancel reaches it after a sentence it already finished from plugin 0.88
+  (issue 4234).
 - **Silence while Hermes works, though your server says a filler**: on a
   server that only reads text back, a line it says on its own while Hermes
   works ("let me look that up") plays from plugin 0.134.8, and Hermes'

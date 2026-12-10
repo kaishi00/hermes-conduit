@@ -83,6 +83,148 @@ final class SecurityBoundaryTests: XCTestCase {
         XCTAssertFalse(ConnectionURLPolicy.isAllowedTransport(URL(string: "http://192.168.attacker.1")))
     }
 
+    func testPlainHTTPAllowsPrivateIPv6Literals() {
+        // Issue 4269: an IPv6-only network reaches Hermes over its own
+        // prefix, so a private IPv6 address is a private LAN address.
+        for allowed in [
+            "http://[fd12:3456:789a::5]:9119",      // unique local fc00::/7
+            "http://[FC00::1]",
+            "http://[fd7a:115c:a1e0::1234]:9119",   // Tailscale's IPv6
+            "http://[fe80::1]:9119",                // link-local
+            "http://[febf::1]",
+            "http://[::1]:9119",
+            "http://[::ffff:192.168.1.5]:9119",     // IPv4-mapped private
+            "http://[::ffff:100.64.0.1]",
+        ] {
+            XCTAssertTrue(ConnectionURLPolicy.isAllowedTransport(URL(string: allowed)), allowed)
+            XCTAssertNoThrow(try ConnectionURLPolicy.normalizedBaseURL(allowed), allowed)
+        }
+        XCTAssertEqual(
+            try ConnectionURLPolicy.normalizedBaseURL("http://[fd00::5]:9119/"),
+            "http://[fd00::5]:9119"
+        )
+        XCTAssertEqual(
+            try ConnectionURLPolicy.webSocketURL(baseURL: "http://[fd00::5]:9119", path: "/api/ws").absoluteString,
+            "ws://[fd00::5]:9119/api/ws"
+        )
+    }
+
+    func testPlainHTTPRefusesPublicAndMalformedIPv6() {
+        for refused in [
+            "http://[2001:db8::1]:9119",            // global unicast
+            "http://[2606:4700::1111]",
+            "http://[fec0::1]",                     // past fe80::/10
+            "http://[fb00::1]",                     // just below fc00::/7
+            "http://[fc::1]",                       // 00fc::, not fc00::/7
+            "http://[ff02::1]",                     // multicast
+            "http://[::]",
+            "http://[::ffff:8.8.8.8]",              // IPv4-mapped public
+            "http://[fd00::1%25en0]",               // a zone only on link-local
+            "http://[fe80::1%25]",
+            "http://[fd00::g]",
+            "http://[fd00:::1]",
+            "http://fd00.attacker.example",
+        ] {
+            XCTAssertFalse(ConnectionURLPolicy.isAllowedTransport(URL(string: refused)), refused)
+            XCTAssertThrowsError(try ConnectionURLPolicy.normalizedBaseURL(refused), refused)
+        }
+        // HTTPS to any IPv6 address is unchanged.
+        XCTAssertTrue(ConnectionURLPolicy.isAllowedTransport(URL(string: "https://[2001:db8::1]:9119")))
+    }
+
+    func testTypedPrivateIPv6AddressTriesPlainHTTPFirst() {
+        XCTAssertEqual(
+            LoginAddress.candidates("[fd00::5]:9119"),
+            ["http://[fd00::5]:9119", "https://[fd00::5]:9119"]
+        )
+        XCTAssertEqual(LoginAddress.candidates("[2001:db8::1]:9119"), ["https://[2001:db8::1]:9119"])
+    }
+
+    func testPlainHTTPApprovalsKeepOnlyApprovableOrigins() {
+        let approvals = PlainHTTPApprovals(defaults: UserDefaults(suiteName: "PlainHTTPApprovalsTests-\(UUID().uuidString)")!)
+        XCTAssertTrue(approvals.approve("http://[2001:db8::5]:9119"))
+        XCTAssertTrue(approvals.isApproved(host: "2001:db8::5", port: 9119))
+        XCTAssertTrue(approvals.isApproved(host: "[2001:DB8::5]", port: 9119))
+        XCTAssertFalse(approvals.isApproved(host: "2001:db8::5", port: 9120), "an approval is for its port")
+        XCTAssertTrue(approvals.approve("http://203.0.113.7"))
+        XCTAssertTrue(approvals.isApproved(host: "203.0.113.7", port: nil))
+        XCTAssertTrue(approvals.isApproved(host: "203.0.113.7", port: 80))
+        XCTAssertTrue(approvals.approve("http://hermes.local:9119"))
+        XCTAssertTrue(approvals.approve("http://nas:9119"))
+        // App Transport Security refuses plain HTTP to a DNS name, so the
+        // warning can't open one.
+        XCTAssertFalse(approvals.approve("http://hermes.example.com:9119"))
+        XCTAssertFalse(approvals.approve("http://hermes.home.arpa"))
+        XCTAssertFalse(approvals.approve("https://[2001:db8::5]:9119"))
+        XCTAssertFalse(approvals.approve("http://user@203.0.113.8"))
+        XCTAssertFalse(approvals.approve("http://010.0.0.1"))
+        approvals.revoke("http://[2001:db8::5]:9119/")
+        XCTAssertFalse(approvals.isApproved(host: "2001:db8::5", port: 9119))
+    }
+
+    func testAnApprovalGoesWithTheLastDashboardThatLeavesItsOrigin() {
+        let approvals = PlainHTTPApprovals(defaults: UserDefaults(suiteName: "PlainHTTPApprovalsTests-\(UUID().uuidString)")!)
+        let id = UUID()
+        let onHTTP = SavedDashboard(id: id, label: "Home", normalizedURL: "http://[2001:db8::7]:9119")
+        let twin = SavedDashboard(id: UUID(), label: "Twin", normalizedURL: "http://[2001:db8::7]:9119/hermes")
+        XCTAssertTrue(approvals.approve(onHTTP.normalizedURL))
+        XCTAssertTrue(approvals.approve("http://203.0.113.9"), "a sign-in under way, saved nowhere yet")
+
+        // Another dashboard still at the origin keeps it.
+        approvals.revokeOrigins(leftBy: [onHTTP, twin], keeping: [twin])
+        XCTAssertTrue(approvals.isApproved(host: "2001:db8::7", port: 9119))
+
+        // Moved to https: the old origin is left.
+        var moved = onHTTP
+        moved.normalizedURL = "https://[2001:db8::7]:9119"
+        approvals.revokeOrigins(leftBy: [onHTTP], keeping: [moved])
+        XCTAssertFalse(approvals.isApproved(host: "2001:db8::7", port: 9119))
+        XCTAssertTrue(approvals.isApproved(host: "203.0.113.9", port: nil), "an unsaved approval stays")
+
+        // A pending address counts as saved.
+        XCTAssertTrue(approvals.approve("http://203.0.113.10"))
+        var pending = moved
+        pending.pendingURL = "http://203.0.113.10"
+        approvals.revokeOrigins(leftBy: [pending], keeping: [pending])
+        XCTAssertTrue(approvals.isApproved(host: "203.0.113.10", port: nil))
+        approvals.revokeOrigins(leftBy: [pending], keeping: [])
+        XCTAssertFalse(approvals.isApproved(host: "203.0.113.10", port: nil))
+    }
+
+    func testApprovedPlainHTTPAddressPassesThePolicyUntilRevoked() {
+        let address = "http://[2001:db8::4269]:9119"
+        // The policy reads the shared store: start and end without this one.
+        PlainHTTPApprovals.shared.revoke(address)
+        defer { PlainHTTPApprovals.shared.revoke(address) }
+        XCTAssertFalse(ConnectionURLPolicy.isAllowedTransport(URL(string: address)))
+        XCTAssertEqual(LoginAddress.plainHTTPOffer("[2001:db8::4269]:9119"), address)
+        XCTAssertEqual(LoginAddress.plainHTTPOffer(address + "/"), address)
+        XCTAssertTrue(PlainHTTPApprovals.shared.approve(address))
+        XCTAssertTrue(ConnectionURLPolicy.isAllowedTransport(URL(string: address)))
+        XCTAssertEqual(try ConnectionURLPolicy.normalizedBaseURL(address + "/"), address)
+        XCTAssertFalse(ConnectionURLPolicy.isAllowedTransport(URL(string: "http://[2001:db8::4269]:9120")))
+        XCTAssertNil(LoginAddress.plainHTTPOffer(address), "an approved address needs no offer")
+        XCTAssertEqual(LoginAddress.candidates("[2001:db8::4269]:9119").first, address)
+        PlainHTTPApprovals.shared.revoke(address)
+        XCTAssertFalse(ConnectionURLPolicy.isAllowedTransport(URL(string: address)))
+    }
+
+    func testTheWarningBracketsAnIPv6Host() {
+        XCTAssertEqual(LoginAddress.warningHost("http://[2001:db8::5]:9119"), "[2001:db8::5]:9119")
+        XCTAssertEqual(LoginAddress.warningHost("http://203.0.113.7"), "203.0.113.7")
+        XCTAssertEqual(LoginAddress.warningHost("http://hermes.local:9119"), "hermes.local:9119")
+    }
+
+    func testPlainHTTPOfferOnlyForRefusedApprovableAddresses() {
+        XCTAssertNil(LoginAddress.plainHTTPOffer("http://192.168.1.5:9119"), "already allowed")
+        XCTAssertNil(LoginAddress.plainHTTPOffer("[fd00::5]:9119"), "already allowed")
+        XCTAssertNil(LoginAddress.plainHTTPOffer("https://203.0.113.7"))
+        XCTAssertNil(LoginAddress.plainHTTPOffer("hermes.example.com"))
+        XCTAssertNil(LoginAddress.plainHTTPOffer(""))
+        XCTAssertEqual(LoginAddress.plainHTTPOffer("203.0.113.7:9119"), "http://203.0.113.7:9119")
+        XCTAssertEqual(LoginAddress.plainHTTPOffer("hermes.local:9119"), "http://hermes.local:9119")
+    }
+
     func testInsecureTransportErrorExplainsAllowedLocalNetworks() {
         XCTAssertEqual(
             ConnectionURLPolicyError.insecureTransport.errorDescription,
