@@ -357,7 +357,7 @@ struct V2ProfileStrip: View {
                 if stripStyle == .allChip {
                     allChip
                 } else {
-                    chip(appState.activeProfile, unread: !unread.isEmpty)
+                    chip(appState.activeProfile, unread: !unread.isEmpty, order: .fixed)
                 }
             }
             .padding(.vertical, 2)
@@ -367,9 +367,10 @@ struct V2ProfileStrip: View {
             // ViewThatFits still measures it as it is.
             .frame(maxWidth: scrolls ? .infinity : nil, alignment: .leading)
         } else if scrolls {
+            let order = rowOrder
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
-                    chips
+                    chips(order)
                         .padding(.horizontal, edgeBleed)
                 }
                 .scrollClipDisabled()
@@ -382,27 +383,28 @@ struct V2ProfileStrip: View {
                 // starts at the first profile; bring the selected one in.
                 // After the first layout pass, or the scroll does nothing.
                 .onAppear {
-                    Task { @MainActor in proxy.scrollTo(selectedChipID, anchor: .center) }
+                    let id = selectedChipID(order)
+                    Task { @MainActor in proxy.scrollTo(id, anchor: .center) }
                 }
                 // In a group, the chip is the dashboard's and the profile's:
                 // a switch to another dashboard on the same profile name
                 // scrolls to that dashboard's, never the one just left
                 // (Eric, 2026-11-16: the strip bounced off the pick).
-                .onChange(of: selectedChipID) { _, id in
+                .onChange(of: selectedChipID(order)) { _, id in
                     withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
                         proxy.scrollTo(id, anchor: .center)
                     }
                 }
             }
         } else {
-            chips
+            chips(rowOrder)
                 .padding(.trailing, widestNameSlack)
         }
     }
 
     /// The selected profile's chip: in a group, keyed by its dashboard too.
-    private var selectedChipID: String {
-        groupChips.isEmpty ? appState.activeProfile
+    private func selectedChipID(_ order: RowOrder) -> String {
+        order.group.isEmpty ? appState.activeProfile
             : CombinedBotsHomeOrder.key(appState.activeDashboardID, appState.activeProfile)
     }
 
@@ -416,8 +418,8 @@ struct V2ProfileStrip: View {
         return chips.contains(where: \.isOther) ? chips : []
     }
 
-    private var chips: some View {
-        let group = groupChips
+    private func chips(_ order: RowOrder) -> some View {
+        let group = order.group
         return HStack(spacing: 8) {
             if showsAllChip {
                 allChip
@@ -425,23 +427,23 @@ struct V2ProfileStrip: View {
             }
             if group.isEmpty {
                 ForEach(profiles, id: \.self) { profile in
-                    chip(profile, unread: unread.contains(profile))
-                        .modifier(dragging(profile, picture: picture(profile, name: appState.profileDisplayName(profile))))
+                    chip(profile, unread: unread.contains(profile), order: order)
+                        .modifier(dragging(profile, order: order, picture: picture(profile, name: appState.profileDisplayName(profile))))
                         .id(profile)
                 }
             } else {
                 let avatars = otherAvatars(group)
                 ForEach(group) { item in
                     if item.isOther, let dashboardID = item.dashboardID {
-                        otherChip(item.profile, in: dashboardID, avatar: avatars[item.id])
-                            .modifier(dragging(item.id, picture: ProfileAvatarView(
+                        otherChip(item.profile, in: dashboardID, avatar: avatars[item.id], order: order)
+                            .modifier(dragging(item.id, order: order, picture: ProfileAvatarView(
                                 profile: item.profile, displayName: item.profile, url: avatars[item.id],
                                 size: pictureSize, dashboardID: dashboardID
                             )))
                             .id(item.id)
                     } else {
-                        chip(item.profile, unread: unread.contains(item.profile), badge: item.dashboardID)
-                            .modifier(dragging(item.id, picture: picture(item.profile, name: appState.profileDisplayName(item.profile))))
+                        chip(item.profile, unread: unread.contains(item.profile), badge: item.dashboardID, order: order)
+                            .modifier(dragging(item.id, order: order, picture: picture(item.profile, name: appState.profileDisplayName(item.profile))))
                             .id(item.id)
                     }
                 }
@@ -458,14 +460,30 @@ struct V2ProfileStrip: View {
     /// dashboard's profiles (Settings > Profiles' order), or in a group
     /// every chip's key (the group's one order, Bots Home's).
     private var arrangedKeys: [String] {
-        let group = groupChips
-        return group.isEmpty ? profiles : group.map(\.id)
+        rowOrder.keys
     }
 
-    /// Only the scrolling or fixed row of every profile arranges: one chip
-    /// has nowhere to go.
-    private var arranges: Bool {
-        stripStyle == .strip && arrangedKeys.count > 1
+    /// The row's chips, their keys in its order and whether it arranges,
+    /// worked out once for a whole drawing of the row and handed to each
+    /// chip. In a group the chips come from `combinedProfileStrip`, which
+    /// reads every list of the group, so asking it again for each chip's
+    /// drag, menu and moves redid that read many times on every list
+    /// refresh (the battery report of 2026-12-10).
+    struct RowOrder {
+        let group: [CombinedProfileChip]
+        let keys: [String]
+        /// Only the scrolling or fixed row of every profile arranges: one
+        /// chip has nowhere to go.
+        let arranges: Bool
+
+        /// The lone chip of a row that doesn't arrange.
+        static let fixed = RowOrder(group: [], keys: [], arranges: false)
+    }
+
+    private var rowOrder: RowOrder {
+        let group = groupChips
+        let keys = group.isEmpty ? profiles : group.map(\.id)
+        return RowOrder(group: group, keys: keys, arranges: stripStyle == .strip && keys.count > 1)
     }
 
     /// The chip `key` dropped on `target`'s: it takes that one's place.
@@ -489,9 +507,9 @@ struct V2ProfileStrip: View {
 
     /// Move Earlier (-1) or Move Later (1) for the chip `key`, or nil at
     /// that end of the row.
-    private func step(_ key: String, by step: Int) -> (() -> Void)? {
-        let keys = arrangedKeys
-        guard arranges, let index = keys.firstIndex(of: key), keys.indices.contains(index + step) else { return nil }
+    private func step(_ key: String, by step: Int, in order: RowOrder) -> (() -> Void)? {
+        let keys = order.keys
+        guard order.arranges, let index = keys.firstIndex(of: key), keys.indices.contains(index + step) else { return nil }
         let target = keys[index + step]
         let dashboard = appState.activeDashboardID
         return { move(key, onto: target, from: dashboard) }
@@ -500,9 +518,9 @@ struct V2ProfileStrip: View {
     /// A chip's drag and drop, while the row arranges. A drop whose text
     /// is read late (its drag let go of the item) lands only on the
     /// dashboard it started on.
-    private func dragging<Picture: View>(_ key: String, picture: Picture) -> ProfileChipDrag<some View> {
+    private func dragging<Picture: View>(_ key: String, order: RowOrder, picture: Picture) -> ProfileChipDrag<some View> {
         let dashboard = appState.activeDashboardID
-        return ProfileChipDrag(key: key, enabled: arranges, onDrop: { move($0, onto: key, from: dashboard) }) {
+        return ProfileChipDrag(key: key, enabled: order.arranges, onDrop: { move($0, onto: key, from: dashboard) }) {
             // A drag preview is drawn outside the view's environment: the
             // picture gets AppState handed in (BotPortraitDrag's build 248).
             picture.environmentObject(appState)
@@ -519,7 +537,7 @@ struct V2ProfileStrip: View {
 
     /// What a chip's menu says and does: its profile's name over its
     /// model, Overview, and the moves along the row.
-    private func menuItems(_ profile: String, key: String, in dashboardID: UUID? = nil) -> ProfileChipMenuItems {
+    private func menuItems(_ profile: String, key: String, in dashboardID: UUID? = nil, order: RowOrder) -> ProfileChipMenuItems {
         let bot = bot(profile, in: dashboardID)
         let model = bot?.model?.trimmingCharacters(in: .whitespacesAndNewlines)
         return ProfileChipMenuItems(
@@ -527,8 +545,8 @@ struct V2ProfileStrip: View {
             name: bot?.displayLabel ?? dashboardID.map { appState.farBotName(profile, on: $0) } ?? appState.profileDisplayName(profile),
             model: model?.isEmpty == false ? model : nil,
             onOverview: bot.map { bot -> () -> Void in { showOverview(bot, in: dashboardID) } },
-            onMoveEarlier: step(key, by: -1),
-            onMoveLater: step(key, by: 1)
+            onMoveEarlier: step(key, by: -1, in: order),
+            onMoveLater: step(key, by: 1, in: order)
         )
     }
 
@@ -656,11 +674,11 @@ struct V2ProfileStrip: View {
     /// unselected chip, with the dashboard's badge and what waits there. A
     /// tap switches to that dashboard (through its kept connection), then
     /// to the profile, as a pick on one dashboard does.
-    private func otherChip(_ profile: String, in dashboardID: UUID, avatar: URL?) -> some View {
+    private func otherChip(_ profile: String, in dashboardID: UUID, avatar: URL?, order: RowOrder) -> some View {
         let waiting = (needsYou.otherDashboards[dashboardID] ?? [])
             .filter { appState.profilesMatch($0.profile, profile) }.count
         let dashboardName = appState.combinedDashboardBadge(dashboardID)?.name ?? ""
-        let items = menuItems(profile, key: CombinedBotsHomeOrder.key(dashboardID, profile), in: dashboardID)
+        let items = menuItems(profile, key: CombinedBotsHomeOrder.key(dashboardID, profile), in: dashboardID, order: order)
         return Button {
             Haptics.selection()
             // Of two far picks in a row, from any tab's strip, only the
@@ -712,7 +730,7 @@ struct V2ProfileStrip: View {
         .accessibilityHint(AppLocalization.string("Switches to that dashboard and this profile", table: .chat))
     }
 
-    private func chip(_ profile: String, unread: Bool, badge: UUID? = nil) -> some View {
+    private func chip(_ profile: String, unread: Bool, badge: UUID? = nil, order: RowOrder) -> some View {
         let name = appState.profileDisplayName(profile)
         let isSelected = !allSelected && profile == appState.activeProfile
         let waiting = needsYou.count(for: profile, matches: appState.profilesMatch)
@@ -722,7 +740,7 @@ struct V2ProfileStrip: View {
         let unreadValue = unread
             ? AppLocalization.string(currentOnly ? "Unread in another profile" : "Unread")
             : nil
-        let items = menuItems(profile, key: badge.map { CombinedBotsHomeOrder.key($0, profile) } ?? profile)
+        let items = menuItems(profile, key: badge.map { CombinedBotsHomeOrder.key($0, profile) } ?? profile, order: order)
         return Button {
             // While a switch runs, every chip is a pick the shell keeps for
             // when it ends (`V2QueuedProfilePick`), the one on screen too.
