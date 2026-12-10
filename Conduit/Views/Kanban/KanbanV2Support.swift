@@ -591,6 +591,16 @@ enum KanbanBlockedQuestion {
         return superseded ? nil : wait
     }
 
+    /// True when a blocked task lists blockers and every one is finished
+    /// (done or archived). Hermes promotes a dependency wait by itself, but
+    /// keeps a block a worker (`kanban_block`) or a person set, or a task
+    /// created Blocked, until someone unblocks it (`recompute_ready`'s sticky
+    /// rule), so the screen says why it still waits. A blocker the board
+    /// doesn't show (nil) isn't known to be finished.
+    static func blockersFinished(_ parentStatuses: [String?]) -> Bool {
+        !parentStatuses.isEmpty && parentStatuses.allSatisfy { $0 == "done" || $0 == "archived" }
+    }
+
     private static func nonEmpty(_ value: String?) -> String? {
         guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
         return trimmed

@@ -578,6 +578,17 @@ final class KanbanV2Tests: XCTestCase {
         XCTAssertNil(KanbanBlockedQuestion.reason(in: detail), "initial_status is not a question, so no Reply & unblock")
     }
 
+    // A tester's build 296 screenshots: Hermes keeps a block an agent or a
+    // person set after its blockers finish, so the screen says so, but only
+    // once every blocker is known to be done or archived.
+    func testBlockersFinishedOnlyWhenEveryBlockerIsKnownDone() {
+        XCTAssertTrue(KanbanBlockedQuestion.blockersFinished(["done"]))
+        XCTAssertTrue(KanbanBlockedQuestion.blockersFinished(["done", "archived"]))
+        XCTAssertFalse(KanbanBlockedQuestion.blockersFinished([]), "no blockers at all")
+        XCTAssertFalse(KanbanBlockedQuestion.blockersFinished(["done", "running"]))
+        XCTAssertFalse(KanbanBlockedQuestion.blockersFinished(["done", nil]), "a blocker the board doesn't show isn't known to be done")
+    }
+
     func testCreatedBlockedTaskMovedOnNoLongerWaits() throws {
         let detail = try blockedDetail(events: [
             KanbanEvent(id: "2", taskID: "t", kind: "unblocked", createdAt: 200),

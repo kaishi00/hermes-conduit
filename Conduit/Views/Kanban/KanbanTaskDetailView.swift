@@ -163,6 +163,14 @@ struct KanbanTaskDetailView: View {
         return nil
     }
 
+    /// A blocked task whose blockers have all finished: Hermes keeps a
+    /// block an agent or a person set, so the callout says it won't lift
+    /// by itself.
+    private var blockersFinished: Bool {
+        guard isBlocked, let parents = detail?.links.parents else { return false }
+        return KanbanBlockedQuestion.blockersFinished(parents.map { linkedTaskStatus(for: $0) })
+    }
+
     private var hasUnsavedChanges: Bool {
         KanbanDetailDraftPolicy.isDirty(
             draftTitle: title,
@@ -218,8 +226,8 @@ struct KanbanTaskDetailView: View {
                         // worker's question (when it asked one) and the reply
                         // box sit together up top.
                         if isBlocked {
-                            if let wait = blockedWait {
-                                blockedCallout(wait)
+                            if blockedWait != nil || blockersFinished {
+                                blockedCallout(blockedWait, blockersFinished: blockersFinished)
                             }
                             commentsSection
                         }
@@ -766,21 +774,36 @@ struct KanbanTaskDetailView: View {
 
     /// Says in plain words what the task waits on and how to move it on;
     /// never a code Hermes wrote, such as `initial_status` (issue #1601).
-    private func blockedCallout(_ wait: KanbanBlockedQuestion.Wait) -> some View {
+    private func blockedCallout(_ wait: KanbanBlockedQuestion.Wait?, blockersFinished: Bool) -> some View {
         let tint = KanbanStatusPresentation.forStatus("blocked").tint
+        let finishedNote = AppLocalization.string("Everything it was blocked by is done, but Hermes doesn't lift a block an agent or a person set: it stays Blocked until someone moves it on.", table: .tasks)
         return VStack(alignment: .leading, spacing: 6) {
             switch wait {
-            case .question(let question):
+            case nil:
+                Label("Waiting on you", systemImage: "hand.raised")
+                    .scaledFont(.subheadline.weight(.semibold))
+                    .foregroundStyle(tint)
+                Text(finishedNote)
+                    .scaledFont(.footnote)
+                Text("When it can go ahead, set its status to Ready and save. Add a comment first if the worker needs to know something.")
+                    .scaledFont(.caption2)
+                    .foregroundStyle(.secondary)
+            case .question(let question)?:
                 Label("The agent needs you", systemImage: "questionmark.bubble")
                     .scaledFont(.subheadline.weight(.semibold))
                     .foregroundStyle(tint)
                 Text(question)
                     .scaledFont(.footnote)
                     .textSelection(.enabled)
+                if blockersFinished {
+                    Text(finishedNote)
+                        .scaledFont(.caption2)
+                        .foregroundStyle(.secondary)
+                }
                 Text("Reply & unblock posts your answer and moves the task back to Ready, so the next run sees it. Add comment only posts it, and the task stays Blocked.")
                     .scaledFont(.caption2)
                     .foregroundStyle(.secondary)
-            case .createdBlocked, .noReason:
+            case .createdBlocked?, .noReason?:
                 Label("Waiting on you", systemImage: "hand.raised")
                     .scaledFont(.subheadline.weight(.semibold))
                     .foregroundStyle(tint)
@@ -788,6 +811,10 @@ struct KanbanTaskDetailView: View {
                      ? AppLocalization.string("This task was created as Blocked, so no worker starts it until you move it on. The agent didn't ask a question: the description says what the task is for.", table: .tasks)
                      : AppLocalization.string("No reason was given for this block, and the agent didn't ask a question.", table: .tasks))
                     .scaledFont(.footnote)
+                if blockersFinished {
+                    Text(finishedNote)
+                        .scaledFont(.footnote)
+                }
                 Text("When it can go ahead, set its status to Ready and save. Add a comment first if the worker needs to know something.")
                     .scaledFont(.caption2)
                     .foregroundStyle(.secondary)
