@@ -67,8 +67,13 @@ extension AppState {
     /// What an agent-mode call gives the host's fast model: the live
     /// instructions and Grok Live's tools, run here, with the phone's own
     /// tools the user lets Local Live use. Nil outside agent mode.
-    func localLiveAgentSetup() -> LocalLiveProtocol.AgentSetup? {
-        guard callRunsLocalLiveAgent else { return nil }
+    /// `profile` resolves the agent toggle from that profile's own
+    /// preferences. Passing none reads the phone's active call, which is the
+    /// wrong answer for a Watch call aimed at a different profile.
+    func localLiveAgentSetup(for profile: String? = nil) -> LocalLiveProtocol.AgentSetup? {
+        let enabled = profile.map { loadVoiceProfilePreferences(profile: $0).localLiveAgent }
+            ?? callRunsLocalLiveAgent
+        guard enabled else { return nil }
         let supervisor = voiceBackgroundJobSupervisor
         var tail: String = LocalLiveProtocol.agentInstructions
         tail += GrokLiveProtocol.clockInstructions(now: Date(), timeZone: .current)

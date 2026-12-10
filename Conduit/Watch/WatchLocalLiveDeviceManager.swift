@@ -138,9 +138,9 @@ final class WatchLocalLiveDeviceManager: ObservableObject {
         // host that answered is the old one, and pending POST writes survive
         // bridge invalidation.
         let dashboardID = appState.activeDashboardID?.uuidString
-        // Read once: a second read after the await would store what the user
-        // switched to rather than what the request actually carried.
-        let agentSetup = appState.localLiveAgentSetup()
+        // From the plan, so it carries the selected profile's agent and not
+        // whatever the phone's active call happens to be running.
+        let agentSetup = plan.agentSetup
         // The same id while the device lives: a fresh one each refresh would
         // leave the host holding a device per day against maxDevices.
         let previousID = stored?.deviceID

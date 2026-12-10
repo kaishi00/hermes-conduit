@@ -393,6 +393,9 @@ extension AppState {
         let connection: WatchDirectConnection
         let saveCalls: Bool
         let endPhrases: [String]
+        /// The agent the selected profile runs, built from that profile's own
+        /// preferences rather than the phone's active call.
+        var agentSetup: LocalLiveProtocol.AgentSetup? = nil
         /// The chat of the call from Hermes whose waiting question or
         /// approval the user's words answer on the host, or none.
         var answerSessions: [String] = []
@@ -429,10 +432,8 @@ extension AppState {
         // agent, or a cold-launch registration carries no persona and never
         // declares web lookup: the SOUL.md persona and the search tool would
         // be missing from every call until a phone call ran first.
-        // `localLivePersonaLookup` is an Int counter, so `!= nil` was always
-        // true and prepared the persona on every registration. Zero means no
-        // lookup has been claimed yet — a cold launch with the agent off.
-        if callRunsLocalLiveAgent || localLivePersonaLookup != 0 {
+        // The profile's own agent toggle, not the phone's active call.
+        if preferences.localLiveAgent || localLivePersonaLookup != 0 {
             let lookup = claimLocalLivePersonaLookup()
             let hostContext = geminiLiveTokenClient
             async let hostTools: Void = prepareVoiceHostTools(for: .localLive)
@@ -444,7 +445,7 @@ extension AppState {
             }
             let persona = await personality
             if localLivePersonaLookup == lookup {
-                localLivePersonality = callRunsLocalLiveAgent && voiceCallProfile == profile ? persona : nil
+                localLivePersonality = preferences.localLiveAgent && voiceCallProfile == profile ? persona : nil
             }
             await hostTools
         }
@@ -468,6 +469,8 @@ extension AppState {
             connection: connection,
             saveCalls: preferences.saveVoiceCalls ?? true,
             endPhrases: preferences.resolvedSpokenEndConversationPhrases,
+            // Built from this profile's preferences, not the phone's active call.
+            agentSetup: localLiveAgentSetup(for: profile),
             answerSessions: hermesCall == nil ? [] : waiting?.sessionIDs ?? []
         )
     }
