@@ -1277,8 +1277,27 @@ extension AppState {
         }
         if error is RpcError || error is CancellationError { return false }
         if let url = error as? URLError { return url.code != .cancelled }
-        let domain = (error as NSError).domain
-        return domain == NSPOSIXErrorDomain || domain == NSURLErrorDomain
+        // URLSession may hand back a plain NSError, which doesn't cast to
+        // URLError (ConnectionFailure.swift), so its cancel is read by code.
+        let ns = error as NSError
+        if ns.domain == NSURLErrorDomain, ns.code == URLError.cancelled.rawValue { return false }
+        return ns.domain == NSPOSIXErrorDomain || ns.domain == NSURLErrorDomain
+    }
+
+    /// Whether a New Chat whose create the socket dropped goes again on the
+    /// reconnect that came (issue 4264): only when the user is still on the
+    /// chat they left (by durable id), no other New Chat started meanwhile,
+    /// and the profile and any widget launch are still the same.
+    nonisolated static func newChatGoesAgain(
+        leftChat: String?,
+        chatNow: String?,
+        creationsInFlight: Int,
+        profile: String,
+        activeProfile: String,
+        leaseCurrent: Bool
+    ) -> Bool {
+        leftChat == chatNow && creationsInFlight == 1
+            && profile == activeProfile && leaseCurrent
     }
 
     /// The client of the reconnect that replaces `old`, once it's
@@ -2941,10 +2960,15 @@ extension AppState {
                     // back meanwhile. Once it's in, the same create goes again,
                     // unless the user went somewhere else in the meantime, and
                     // the new chat opens as if nothing happened.
-                    guard let next = await waitForReconnectedClient(replacing: client),
-                          activeSessionId.map(durableComposerSessionID) == leftSessionID,
-                          newSessionCreationsInFlight == 1,
-                          profile == activeProfile, widgetLease?.isCurrent != false else { throw dropped }
+                    let next = await waitForReconnectedClient(replacing: client)
+                    guard let next, Self.newChatGoesAgain(
+                        leftChat: leftSessionID,
+                        chatNow: activeSessionId.map(durableComposerSessionID),
+                        creationsInFlight: newSessionCreationsInFlight,
+                        profile: profile,
+                        activeProfile: activeProfile,
+                        leaseCurrent: widgetLease?.isCurrent != false
+                    ) else { throw dropped }
                     noteConnectionStep("New chat sent again after the reconnect")
                     client = next
                     token = beginReconciliation()
