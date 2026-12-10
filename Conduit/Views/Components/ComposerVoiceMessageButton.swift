@@ -54,9 +54,29 @@ struct ComposerVoiceMessageButton: View {
     /// Down on the button; resets on release and on a cancelled press.
     @GestureState private var isPressing = false
 
+    /// The recorder's take is this chat's. Another chat's recording (one
+    /// still sending after a switch) leaves this mic dimmed as Record,
+    /// never showing that chat's Send.
+    private var ownsRecording: Bool {
+        Self.ownsRecording(recorderSession: recorder.sessionID, isActive: recorder.isActive, sessionID: sessionID)
+    }
+
+    static func ownsRecording(recorderSession: String?, isActive: Bool, sessionID: String?) -> Bool {
+        !isActive || recorderSession == sessionID
+    }
+
+    private var isHeld: Bool { recorder.isHeld && ownsRecording }
+    private var isLocked: Bool { recorder.isLocked && ownsRecording }
+
     /// Held, it takes the release; locked, it is the message's Send.
     private var canAct: Bool {
-        Self.canAct(canRecord: canRecord, isActive: recorder.isActive, isHeld: recorder.isHeld, isLocked: recorder.isLocked)
+        Self.canAct(canRecord: canRecord, isActive: recorder.isActive, isHeld: isHeld, isLocked: isLocked)
+    }
+
+    /// A held press's delayed start records only if the chat it began in
+    /// is still the one open.
+    static func pressStarts(pressedIn: String?, open: String?) -> Bool {
+        pressedIn == open
     }
 
     static func canAct(canRecord: Bool, isActive: Bool, isHeld: Bool, isLocked: Bool) -> Bool {
@@ -64,11 +84,11 @@ struct ComposerVoiceMessageButton: View {
     }
 
     private var isRecordingHeld: Bool {
-        recorder.isHeld && (recorder.phase == .starting || recorder.phase == .recording)
+        isHeld && (recorder.phase == .starting || recorder.phase == .recording)
     }
 
     private var label: String {
-        recorder.isLocked
+        isLocked
             ? AppLocalization.string("Send voice message", table: .voice)
             : AppLocalization.string("Record voice message", table: .voice)
     }
@@ -87,13 +107,13 @@ struct ComposerVoiceMessageButton: View {
             .accessibilityElement(children: .ignore)
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel(label)
-            .accessibilityHint(recorder.isLocked || !canAct
+            .accessibilityHint(isLocked || !canAct
                 ? ""
                 : AppLocalization.string("Records a voice message. Or touch and hold to record, and let go to send.", table: .voice))
             .accessibilityAction { tap() }
             .accessibilityIdentifier("composer.voiceMessage")
             .accessibilityShowsLargeContentViewer {
-                Label(label, systemImage: recorder.isLocked ? "arrow.up" : ChatVoiceButtonAction.voiceMessage.symbol)
+                Label(label, systemImage: isLocked ? "arrow.up" : ChatVoiceButtonAction.voiceMessage.symbol)
             }
             .macTooltip(label)
             // Above the button, outside its press: the lock to slide to
@@ -106,7 +126,7 @@ struct ComposerVoiceMessageButton: View {
 
     private var face: some View {
         Group {
-            if recorder.isLocked {
+            if isLocked {
                 if recorder.isSendRequested || recorder.isSending {
                     ProgressView().tint(Color.black.opacity(0.82))
                 } else {
@@ -125,7 +145,7 @@ struct ComposerVoiceMessageButton: View {
         .frame(width: ComposerBar.controlSize, height: ComposerBar.controlSize)
         .conduitGlassControl(
             cornerRadius: ComposerBar.controlSize / 2,
-            tint: recorder.isLocked
+            tint: isLocked
                 ? Color.conduitAccent
                 : (isRecordingHeld ? .red.opacity(0.16) : .primary.opacity(0.025)),
             interactive: false
@@ -136,7 +156,7 @@ struct ComposerVoiceMessageButton: View {
 
     private func tap() {
         guard canAct else { return }
-        if recorder.isLocked {
+        if isLocked {
             // Recording or paused: stops, and goes once. A second tap
             // while it's on its way does nothing, so it doesn't buzz.
             guard !recorder.isSendRequested else { return }

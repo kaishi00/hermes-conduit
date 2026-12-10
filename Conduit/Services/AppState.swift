@@ -2056,7 +2056,7 @@ final class AppState: ObservableObject {
     /// The same for the open group room's composer, kept apart so a chat's
     /// composer never takes a quote meant for a room.
     @Published var roomQuoteRequest: ComposerQuoteRequest?
-    /// The open chat's composer focus and dictation asks (`ChatState`).
+    /// The open chat's composer focus asks (`ChatState`).
     var composerFocusRequest: ComposerFocusRequest? {
         get { shownChat.composerFocusRequest }
         set { shownChat.composerFocusRequest = newValue }

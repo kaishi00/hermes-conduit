@@ -27,6 +27,10 @@ enum ChatVoiceButtonAction: String, CaseIterable, Equatable {
     /// the call has its own button now, and that mic dictated.
     static let defaultValue = ChatVoiceButtonAction.dictation
 
+    /// What a build before issue 4082 stored when the round button was
+    /// the call.
+    static let olderBuildsLiveCall = "live_call"
+
     /// The choices Settings offers.
     static var offered: [ChatVoiceButtonAction] {
         allCases.filter(\.isAvailable)
@@ -41,6 +45,9 @@ enum ChatVoiceButtonAction: String, CaseIterable, Equatable {
     /// older one's `live_call`) reads as the next one down, then the
     /// default.
     static func resolved(profile: String?, app: String?) -> ChatVoiceButtonAction {
+        // A profile that chose the call had a dictating mic beside it, so
+        // it keeps dictating rather than taking the app's choice.
+        if profile == Self.olderBuildsLiveCall { return defaultValue }
         if let profile, let action = ChatVoiceButtonAction(rawValue: profile), action.isAvailable {
             return action
         }
@@ -51,8 +58,10 @@ enum ChatVoiceButtonAction: String, CaseIterable, Equatable {
     }
 
     /// A stored profile choice as Settings offers it: nil for none, or
-    /// for one this build can't do.
+    /// for one this build can't do. An older build's call shows as the
+    /// Dictation it now reads as.
     static func offeredChoice(_ raw: String?) -> ChatVoiceButtonAction? {
+        if raw == olderBuildsLiveCall { return defaultValue }
         guard let raw, let action = ChatVoiceButtonAction(rawValue: raw), action.isAvailable else { return nil }
         return action
     }

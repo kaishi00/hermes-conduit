@@ -2732,7 +2732,7 @@ struct ComposerBar: View {
                 looksAvailable: dictateLooksAvailable,
                 sessionID: updates.inputs.activeSessionId,
                 start: { session in
-                    guard session == appState.activeSessionId else { return false }
+                    guard ComposerVoiceMessageButton.pressStarts(pressedIn: session, open: appState.activeSessionId) else { return false }
                     await appState.startVoiceMessage()
                     return true
                 },

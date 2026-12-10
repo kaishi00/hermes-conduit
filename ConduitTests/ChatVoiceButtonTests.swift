@@ -39,9 +39,25 @@ extension ComposerFullEditorTests {
         // composer's mic dictating beside it: that mic still dictates, and
         // the call is the round button's whatever the choice.
         XCTAssertEqual(ChatVoiceButtonAction.resolved(profile: "live_call", app: nil), .dictation)
-        XCTAssertEqual(ChatVoiceButtonAction.resolved(profile: "live_call", app: "voice_message"), .voiceMessage)
+        XCTAssertEqual(ChatVoiceButtonAction.resolved(profile: "live_call", app: "voice_message"), .dictation)
         XCTAssertEqual(ChatVoiceButtonAction.resolved(profile: nil, app: "live_call"), .dictation)
-        XCTAssertNil(ChatVoiceButtonAction.offeredChoice("live_call"))
+        XCTAssertEqual(ChatVoiceButtonAction.offeredChoice("live_call"), .dictation)
+    }
+
+    func testAHeldPressRecordsOnlyForTheChatItBeganIn() {
+        // A chat opened during the hold's delay never gets the recording.
+        XCTAssertTrue(ComposerVoiceMessageButton.pressStarts(pressedIn: "a", open: "a"))
+        XCTAssertFalse(ComposerVoiceMessageButton.pressStarts(pressedIn: "a", open: "b"))
+        XCTAssertFalse(ComposerVoiceMessageButton.pressStarts(pressedIn: "a", open: nil))
+    }
+
+    func testAnotherChatsRecordingNeverShowsAsThisMicsSend() {
+        // A locked message still sending after a switch stays that chat's:
+        // the open chat's mic is Record, dimmed, not the other's Send.
+        XCTAssertTrue(ComposerVoiceMessageButton.ownsRecording(recorderSession: nil, isActive: false, sessionID: "b"))
+        XCTAssertTrue(ComposerVoiceMessageButton.ownsRecording(recorderSession: "b", isActive: true, sessionID: "b"))
+        XCTAssertFalse(ComposerVoiceMessageButton.ownsRecording(recorderSession: "a", isActive: true, sessionID: "b"))
+        XCTAssertFalse(ComposerVoiceMessageButton.canAct(canRecord: true, isActive: true, isHeld: false, isLocked: false))
     }
 
     func testTheComposersOneMicFollowsTheChoiceKeyboardUpOrDown() {
