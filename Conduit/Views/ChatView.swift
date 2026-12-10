@@ -1478,6 +1478,21 @@ enum ChatTitleScrollViewportSnapshot {
 /// row. What a row shows from AppState comes through `rowState`, which
 /// redraws it on its own.
 struct MessageBubble: View, Equatable {
+    /// Where a work ref kept in a sentence's words opens (desktop issue
+    /// 1519): the chat its card opens, mended by `target` and, in another
+    /// dashboard's chat, on that dashboard, as the card's own open goes.
+    private func keptWorkLinkURL(_ written: BotWorkLinks.Link) -> URL {
+        let profile = written.profile ?? appState.composerOwnerProfile
+        let work = appState.chatBotWork
+        let items = (work.snapshot(profile)?.items ?? []) + (work.resolvedList(profile)?.items ?? [])
+        let listDashboard = (appState.farChatDashboardID ?? appState.activeDashboardID)?.uuidString
+        let link = BotWorkLinks.target(written, items: items, listDashboard: listDashboard)
+        guard let farID = appState.farChatDashboardID,
+              case .session(let id, let named, let dashboard) = ConduitAppLink(url: link.url), dashboard == nil
+        else { return link.url }
+        return ConduitAppLink.session(id: id, profile: named, dashboard: farID.uuidString).url
+    }
+
     let message: ChatMessage
     let gatewayResolver: GatewayMediaDataURLResolver?
     /// A thinking or tool row's place in its turn's run of steps, which
@@ -1570,7 +1585,7 @@ struct MessageBubble: View, Equatable {
                     gatewayResolver: gatewayResolver
                 )
             }
-        } else if let split = BotWorkLinks.split(message.content) {
+        } else if let split = BotWorkLinks.split(message.content, kept: keptWorkLinkURL) {
             // A Bot Chat reply's links to its work: cards under the
             // reply, not plain links among its words.
             VStack(alignment: .leading, spacing: 8) {
