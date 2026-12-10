@@ -1099,12 +1099,14 @@ extension AppState {
     }
 
     /// A dashboard's unsent drafts, its rooms' words, files and sends on
-    /// their way, and words on their way back to them, at its sign-out or
+    /// their way, words on their way back to them and its kept voice
+    /// messages, at its sign-out or
     /// move to another server. The other dashboards' stay.
     func forgetDrafts(ofDashboard id: UUID) {
         composerDraftStore.removeDrafts(forDashboard: id)
         composerRestoreRequests.removeAll { $0.dashboardID == id }
         forgetRoomDrafts(dashboardID: id)
+        forgetKeptVoiceMessages(ofDashboard: id)
     }
 
     /// Sign Out of This Dashboard: clears the dashboard's reusable

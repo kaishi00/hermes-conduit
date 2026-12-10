@@ -1077,9 +1077,13 @@ extension AppState {
         if let activeDashboardID {
             forgetDrafts(ofDashboard: activeDashboardID)
             composerDraftStore.removeUnsavedServerDrafts()
+            forgetKeptVoiceMessages(ofDashboard: nil)
         } else {
             composerDraftStore.removeAll()
             composerRestoreRequests = []
+            // Only the unsaved server's: the saved dashboards' wait for
+            // their own sign-out.
+            forgetKeptVoiceMessages(ofDashboard: nil)
         }
         composerNotice = nil
         // So do screenshots waiting for a question.

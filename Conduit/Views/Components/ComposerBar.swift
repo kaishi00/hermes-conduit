@@ -804,6 +804,13 @@ struct ComposerBar: View {
             guard writesToChatOnScreen else { return }
             await appState.refreshPlanLimits(maxAge: AppState.planLimitsRingMaxAge)
         }
+        .task(id: updates.inputs.draftKeyOnScreen) {
+            // A voice message Conduit stopped before it went is offered
+            // again in its chat (issue 4223). The recorder is shared: only
+            // the chat on screen's composer brings it back.
+            guard writesToChatOnScreen else { return }
+            appState.restoreKeptVoiceMessage()
+        }
         .task(id: updates.inputs.activeSessionId) {
             let sessionID = chat.activeSessionId
             guard sessionID != nil else { return }

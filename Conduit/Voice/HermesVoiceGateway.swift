@@ -86,7 +86,12 @@ final class HermesVoiceGateway: VoiceGatewayService {
             body: ["data_url": dataURL, "mime_type": "audio/wav"],
             timeoutMilliseconds: Self.transcriptionRequestTimeoutMilliseconds(
                 dataURLCharacterCount: dataURL.utf8.count
-            )
+            ),
+            // A POST that changes nothing: it goes natively with the page's
+            // cookies, like a read, so it isn't held up by (or with) the
+            // dashboard page, which iOS suspends soon after Conduit leaves
+            // the screen (issue 4223).
+            readsOnly: true
         )
         if let error = response["error"] as? String, !error.isEmpty {
             throw DashboardTicketBridgeError.requestFailed(HermesSpeechFailure.message(error))

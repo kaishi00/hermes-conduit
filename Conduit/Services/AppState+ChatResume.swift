@@ -831,6 +831,9 @@ extension AppState {
             // load from here on.
             composerDraftStore.removeUnsavedServerDrafts()
         }
+        // Its kept voice messages too, which another unsaved server's
+        // chat ids could match (issue 4223).
+        forgetKeptVoiceMessages(ofDashboard: nil)
         return true
     }
 }

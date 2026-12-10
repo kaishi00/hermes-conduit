@@ -147,6 +147,10 @@ final class DictationClipInbox: ObservableObject {
             dictationClipLog.error("Couldn't read a kept dictation for Retry: \(String(describing: error), privacy: .private)")
             throw DictationClipUnreadable()
         }
+        // Locked or left right after Retry: the upload goes on in iOS's
+        // background time, as the first one does (issue 4223).
+        let endBackgroundTime = BackgroundTaskHold.begin("conduit.dictation.retry")
+        defer { endBackgroundTime() }
         do {
             let words = try await transcribe(.dictation(pcm16: pcm16, sampleRate: clip.sampleRate))
             // Nothing heard: a short recording goes, a long one stays, as

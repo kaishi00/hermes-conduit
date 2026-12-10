@@ -293,6 +293,145 @@ final class VoiceMessageLockTests: XCTestCase {
         XCTAssertNil(rig.recorder.errorMessage)
     }
 
+    // MARK: - Kept until sent (issue 4223)
+
+    func testAStoppedRecordingIsKeptForItsChatUntilItIsThrownAway() async throws {
+        let rig = Rig()
+        let key = ComposerDraftKey(dashboard: UUID(), profile: "default", sessionID: "durable-a")
+        await rig.recorder.start(sessionID: "chat-a", keptAs: key)
+        rig.feed(seconds: 2)
+        let stopped = await rig.recorder.stop()
+        let recording = try XCTUnwrap(stopped)
+
+        let kept = try XCTUnwrap(rig.store.messages().first, "kept as it stops")
+        XCTAssertEqual(kept.fileName, recording.url.lastPathComponent)
+        XCTAssertEqual(kept.dashboard, key.dashboard)
+        XCTAssertEqual(kept.sessionID, "durable-a", "by the chat's durable id")
+        XCTAssertEqual(kept.transcript, recording.transcript)
+        XCTAssertTrue(kept.wordsSettled)
+        XCTAssertFalse(kept.sendStarted)
+
+        rig.recorder.noteSendStarted()
+        XCTAssertEqual(rig.store.messages().first?.sendStarted, true)
+
+        rig.recorder.cancel()
+        XCTAssertTrue(rig.store.messages().isEmpty, "thrown away (or sent): gone")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: recording.url.path))
+    }
+
+    func testAKeptMessageComesBackReadyToSendWithWhyItIsThere() async throws {
+        let rig = Rig()
+        let key = ComposerDraftKey(dashboard: nil, profile: "default", sessionID: "durable-a")
+        await rig.recorder.start(sessionID: "chat-a", keptAs: key)
+        rig.feed(seconds: 2)
+        let stopped = await rig.recorder.stop()
+        let recording = try XCTUnwrap(stopped)
+        let kept = try XCTUnwrap(rig.store.messages().first)
+
+        // As after a relaunch: a new recorder over the same folder.
+        let restored = VoiceMessageRecorder(source: { _ in TestVoiceSource() }, authorize: { true }, keptStore: rig.store)
+        XCTAssertTrue(restored.restore(kept, sessionID: "chat-a-runtime"))
+        XCTAssertEqual(restored.phase, .recorded, "ready to preview and send, never sent on its own")
+        XCTAssertEqual(restored.sessionID, "chat-a-runtime")
+        XCTAssertEqual(restored.recording?.url, recording.url)
+        XCTAssertEqual(restored.recording?.transcript, recording.transcript)
+        XCTAssertNotNil(restored.errorMessage, "it says why it is there")
+        XCTAssertFalse(restored.restore(kept, sessionID: "chat-a-runtime"), "once")
+
+        restored.noteSendStarted()
+        XCTAssertNil(restored.errorMessage, "the note goes as it is sent")
+        restored.cancel()
+        XCTAssertTrue(rig.store.messages().isEmpty)
+    }
+
+    func testAKeptMessageWhoseSendHadStartedSaysItMayAlreadyBeInTheChat() async throws {
+        let rig = Rig()
+        await rig.recorder.start(sessionID: "chat-a", keptAs: ComposerDraftKey(dashboard: nil, profile: "default", sessionID: "a"))
+        rig.feed(seconds: 2)
+        _ = await rig.recorder.stop()
+        rig.recorder.noteSendStarted()
+        let kept = try XCTUnwrap(rig.store.messages().first)
+        let notSent = try XCTUnwrap(rig.store.messages().first.map { message -> KeptVoiceMessage in
+            var copy = message
+            copy.sendStarted = false
+            return copy
+        })
+
+        let restored = VoiceMessageRecorder(source: { _ in TestVoiceSource() }, authorize: { true }, keptStore: rig.store)
+        restored.restore(kept, sessionID: "chat-a")
+        let other = VoiceMessageRecorder(source: { _ in TestVoiceSource() }, authorize: { true }, keptStore: rig.store)
+        other.restore(notSent, sessionID: "chat-a")
+        XCTAssertNotEqual(restored.errorMessage, other.errorMessage, "a send that started may have landed")
+        rig.recorder.cancel()
+    }
+
+    func testASignOutThrowsAwayTheRecorderMessageKeptForThatDashboardOnly() async throws {
+        let rig = Rig()
+        let dashboard = UUID()
+        await rig.recorder.start(sessionID: "chat-a", keptAs: ComposerDraftKey(dashboard: dashboard, profile: "default", sessionID: "a"))
+        rig.feed(seconds: 2)
+        let stopped = await rig.recorder.stop()
+        let recording = try XCTUnwrap(stopped)
+
+        rig.recorder.forgetKept(ofDashboard: UUID())
+        XCTAssertEqual(rig.recorder.phase, .recorded, "another dashboard's sign-out leaves it")
+
+        rig.recorder.forgetKept(ofDashboard: dashboard)
+        XCTAssertEqual(rig.recorder.phase, .idle)
+        XCTAssertTrue(rig.store.messages().isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: recording.url.path))
+    }
+
+    func testOnlyTheChatOnScreenGetsItsKeptMessageBack() async throws {
+        let suite = "VoiceMessageLockTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.activeProfile = "default"
+        let rig = Rig()
+        let screen = appState.activeDashboardID
+        func keep(_ name: String, dashboard: UUID?, profile: String, sessionID: String) throws {
+            try Data([1, 2, 3]).write(to: rig.store.audioURL(name))
+            rig.store.save(KeptVoiceMessage(
+                fileName: name, dashboard: dashboard, profile: profile, sessionID: sessionID,
+                duration: 2, transcript: name, wordsSettled: true, sendStarted: false, recordedAt: Date()
+            ))
+        }
+        _ = rig.store.prepareDirectory()
+        try keep("other-dashboard.m4a", dashboard: UUID(), profile: "default", sessionID: "chat-a")
+        try keep("other-profile.m4a", dashboard: screen, profile: "work", sessionID: "chat-a")
+        try keep("other-chat.m4a", dashboard: screen, profile: "default", sessionID: "chat-b")
+
+        appState.activeSessionId = "chat-a"
+        appState.restoreKeptVoiceMessage(recorder: rig.recorder, store: rig.store)
+        XCTAssertEqual(rig.recorder.phase, .idle, "another dashboard's, profile's or chat's message stays where it is")
+
+        try keep("this-chat.m4a", dashboard: screen, profile: "default", sessionID: "chat-a")
+        appState.restoreKeptVoiceMessage(recorder: rig.recorder, store: rig.store)
+        XCTAssertEqual(rig.recorder.phase, .recorded)
+        XCTAssertEqual(rig.recorder.recording?.url.lastPathComponent, "this-chat.m4a")
+        XCTAssertEqual(rig.recorder.sessionID, "chat-a")
+
+        // Already showing one: another chat's isn't swapped in.
+        appState.activeSessionId = "chat-b"
+        appState.restoreKeptVoiceMessage(recorder: rig.recorder, store: rig.store)
+        XCTAssertEqual(rig.recorder.recording?.url.lastPathComponent, "this-chat.m4a")
+
+        // Leaving the server it was kept for throws it away, the recorder's too.
+        appState.forgetKeptVoiceMessages(ofDashboard: screen, recorder: rig.recorder, store: rig.store)
+        XCTAssertEqual(rig.recorder.phase, .idle)
+        XCTAssertEqual(rig.store.messages().map(\.fileName), ["other-dashboard.m4a"])
+    }
+
+    func testARecordingWithNoChatToKeepItForIsNotDescribed() async {
+        let rig = Rig()
+        await rig.recorder.start(sessionID: "chat-a")
+        rig.feed(seconds: 2)
+        _ = await rig.recorder.stop()
+        XCTAssertTrue(rig.store.messages().isEmpty)
+        rig.recorder.cancel()
+    }
+
     // MARK: - Harness
 
     @MainActor
@@ -300,6 +439,10 @@ final class VoiceMessageLockTests: XCTestCase {
         let clock = TestClock()
         let source = TestVoiceSource()
         let recorder: VoiceMessageRecorder
+        /// This rig's own folder for the recordings and their descriptions.
+        let store = KeptVoiceMessageStore(
+            directory: FileManager.default.temporaryDirectory.appendingPathComponent("VoiceMessages-\(UUID().uuidString)", isDirectory: true)
+        )
 
         init(makeRecognizerGate: Gate? = nil) {
             let source = source
@@ -315,7 +458,8 @@ final class VoiceMessageLockTests: XCTestCase {
                     await gate?.wait()
                     return FrameCountingRecognizer()
                 },
-                now: { clock.now }
+                now: { clock.now },
+                keptStore: store
             )
         }
 
@@ -326,8 +470,8 @@ final class VoiceMessageLockTests: XCTestCase {
         }
 
         func newestVoiceMessageFile() -> URL? {
-            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("VoiceMessages", isDirectory: true)
-            let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+            let files = ((try? FileManager.default.contentsOfDirectory(at: store.directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
+                .filter { $0.pathExtension == "m4a" }
             return files.max {
                 let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
                 let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
