@@ -815,7 +815,8 @@ final class WatchDirectCallModel: ObservableObject {
         deviceCall = Task { [weak self] in
             do {
                 let answer = try await WatchLocalLiveCallClient.call(device: device, call: payload)
-                NSLog("[deviceCall] answer arrived: %@", String(describing: answer.outcome))
+                NSLog("[deviceCall] answer arrived: ok=%@ grant=%@",
+                      answer.ok ? "yes" : "no", answer.grant == nil ? "no" : "yes")
                 guard let self, self.callID == id, self.phase == .preparing else { return }
                 switch answer.outcome {
                 case .call(let call):

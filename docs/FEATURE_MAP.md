@@ -1896,8 +1896,8 @@ capability, which an older relay refuses cleanly · `tests/test_watch_local_live
 **Rulings**
 - The device's answer is the *full grant*, not a token: the same `LocalLiveCall` the iPhone's `localLiveStart` sends. That makes the device path a start-path swap only — everything after `begin` is unchanged.
 - The device is registered, not granted: a per-call grant needs the iPhone to open it, which is the very wait being removed. A day-long device (refreshed while the app runs) lets the Watch ask for its own grant.
-- The raw key goes to the Watch and the host; the relay keeps only its SHA-256. So the relay can authenticate a call but never read one.
-- Three answers race and the first begins the call — the link, the relay handoff, and the device — with the device failing silent, since the iPhone's answer still lands when it wakes.
+- The raw key goes to the Watch and the host; the relay keeps only its SHA-256. The relay can therefore authenticate a call but not read *that device's* payloads — with one exception: the device's own calls carry `device.key` as the bearer token, and that key derives the sealing keys, so for its own traffic the relay can both authenticate and decrypt. Confidentiality comes from the key never being stored on the relay, not from the transport.
+- Three answers race and the first begins the call — the link, the relay handoff, and the device — with the device failing silent, since the iPhone's answer still lands when it wakes. The device fails silent only when it can't answer at all; a grant that decodes with an unparseable key used to reach `begin` and end the call, which discarded the iPhone's later answer. That key now throws before `begin` and disables the device for the call, so the fallback survives it.
 - Scoped to Local Live: Qwen, Gemini, Grok and GPT-Live still route their token through the iPhone, which holds their provider credentials.
 
 **Open gaps**
