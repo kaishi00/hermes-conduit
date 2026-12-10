@@ -54740,6 +54740,88 @@
           }
         }
       }
+    },
+    "Conduit couldn't confirm your voice message went. It's waiting in the chat you recorded it in." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit konnte nicht bestätigen, dass deine Sprachnachricht gesendet wurde. Sie wartet im Chat, in dem du sie aufgenommen hast."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit no pudo confirmar que tu mensaje de voz se enviara. Te espera en el chat donde lo grabaste."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit n’a pas pu confirmer l’envoi de votre message vocal. Il vous attend dans la discussion où vous l’avez enregistré."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit tidak dapat memastikan pesan suara Anda terkirim. Pesan itu menunggu di obrolan tempat Anda merekamnya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit non ha potuto confermare l’invio del messaggio vocale. Ti aspetta nella chat in cui l’hai registrato."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボイスメッセージが送信されたか確認できませんでした。録音したチャットで待っています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음성 메시지가 전송되었는지 확인하지 못했습니다. 녹음한 채팅에서 기다리고 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit nie mógł potwierdzić wysłania wiadomości głosowej. Czeka w czacie, w którym ją nagrano."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Conduit não conseguiu confirmar que sua mensagem de voz foi enviada. Ela está esperando no chat em que você a gravou."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit не смог подтвердить, что голосовое сообщение отправлено. Оно ждёт в чате, где вы его записали."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit sesli mesajınızın gönderildiğini doğrulayamadı. Kaydettiğiniz sohbette bekliyor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 无法确认你的语音消息已发出。它在你录制它的聊天里等着。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 無法確認你的語音訊息已送出。它在你錄製它的聊天裡等著。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

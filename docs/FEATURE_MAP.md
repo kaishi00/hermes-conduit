@@ -8765,11 +8765,11 @@ same gesture under a pointer (not checked separately) · strings
 (done, four in Voice.xcstrings, all shipped languages) ·
 docs/VOICE_SETTINGS.md "Record a voice message" (done)
 
-**Desktop app:** partly: a voice message records from a click, hands-free, with Cancel and Send, so there's no hold to lock (`desktop/src/renderer/src/state/useRecorder.ts`); gap: no Pause/Resume.
+**Desktop app:** partly: a voice message records from a click, hands-free, with Cancel and Send, so there's no hold to lock (`desktop/src/renderer/src/state/useRecorder.ts`); its send goes to the chat Send was clicked in, the words following once Hermes has heard them (`desktop/src/renderer/src/components/Composer.tsx` sendVoice, `desktop/src/renderer/src/state/useChat.ts` voiceWords, desktop#1572); gap: no Pause/Resume.
 
 **Code**
 - Recorder: `Conduit/Voice/VoiceMessageRecorder.swift` (lock, pause, resume, recordedDuration, requestSend and endSendRequest, take; the sink drops buffers while paused), `Conduit/Voice/VoiceMessageAudioSource.swift` (MicrophoneVoiceMessageSource: pause stops the engine and with it the microphone)
-- Send: `Conduit/Services/AppState+VoiceMessage.swift` (sendVoiceMessageWhenStopped, sendRecordedVoiceMessage)
+- Send: `Conduit/Services/AppState+VoiceMessage.swift` (sendVoiceMessageWhenStopped, sendRecordedVoiceMessage, voiceMessageIsForChatOnScreen, sendVoiceMessageToItsChat for a chat left after Send), `Conduit/Voice/VoiceMessageRecorder.swift` (handOff, endHandOff, isHandedOff, leaveChat), `Conduit/Views/Components/ComposerBar.swift` (the activeSessionId and closing handlers leave a recording whose Send was tapped)
 - Button: `Conduit/Views/Components/ComposerVoiceMessageButton.swift` (slideToLockDistance, lockProgress, tap and finishPress, the drag in global coordinates), `Conduit/Views/Components/VoiceMessageBar.swift` (the locked bar, V2VoiceMessageLockAccessory: the lock while held, Pause/Resume once locked)
 - Layout: `Conduit/Views/Components/ComposerBar.swift` (voiceMessagePressRests, voiceMessagePressChanged, micHoldsVoiceMessage, showsMic, the field row that swaps the field for the bar beside the mic)
 - Tests: `ConduitTests/VoiceMessageLockTests.swift`, `ConduitUITests/VoiceMessageLockUITests.swift` (through `Conduit/Services/VoiceMessageUITestFixture.swift`, DEBUG only: a generated tone for the microphone, synthetic words, AppState's test transport)
@@ -8780,13 +8780,14 @@ docs/VOICE_SETTINGS.md "Record a voice message" (done)
 - A send belongs to the recording it was asked for (its take) and the chat it was made in: it goes once, from recording or paused; a cancel, a late release or a start that answers after its cancel never sends or brings a recording back (issue 3512).
 - A stop the recorder starts on its own (the microphone gone, recording or paused; the length cap; a Resume that can't get the microphone back) belongs to its take too: a Cancel and a new recording before it runs leave the new one alone. A recording stopped that way is kept, ready to send.
 - A second Send tap while the message is on its way does nothing, and doesn't buzz.
+- Once Send is tapped the message goes to the chat it was recorded in, whatever chat opens before it has gone: a chat switch doesn't drop it, and the chat on screen never gets it. If its chat is no longer on screen, it goes to that chat's session by id, as a kept chat's message does, and the recorder is free at once. If it can't get there (no session yet, another server or profile on screen, a failed send), it is kept for its chat and comes back there (see Voice message kept until sent), and the message box says so. An unsent recording is still dropped when the chat is left (2026-12-10, #4314, desktop#1572, a user's report to Eric: on the desktop it landed in the chat opened meanwhile, on the phone it was dropped).
 
 **Open gaps**
 - The round button's hold and lock were tried on one iPhone with its real microphone (an ad-hoc build of #3857): it works. The composer's mic carrying them since #4283 hasn't been tried on a device yet. Haptics weren't checked on their own, and an iPad or Mac wasn't tried on hardware.
 - A second tap after the message has gone finds the mic back at Record and starts a new recording.
 - The mic's hold and lock on a phone with the keyboard up (the keyboard going as the field gives way to the bar) is checked in code only (#4283).
 
-**Checked:** 2026-12-10, #4283 (issue 4082: hold, lock, Pause/Resume and Send move from the round button to the composer's mic, which holds the composer's layout under the finger; the UI test drives `composer.voiceMessage`; the bar, the recorder and the send are unchanged; Desktop has no hold, not needed); 2026-12-04, #3878 (#3857's reviews: the recorder's own stops keep to their take, a microphone lost while paused is tested, no buzz on a repeat Send; the desktop has no pause, not needed); 2026-12-03, #3857, carrying #3843 by richardkyeung (new entry, issue 3512; tried on an iPhone with its real microphone).
+**Checked:** 2026-12-10, #4314 (a sent voice message goes to its own chat when another opens before it has gone, kept for it when it can't; desktop#1572 binds the desktop's send as Send is clicked); 2026-12-10, #4283 (issue 4082: hold, lock, Pause/Resume and Send move from the round button to the composer's mic, which holds the composer's layout under the finger; the UI test drives `composer.voiceMessage`; the bar, the recorder and the send are unchanged; Desktop has no hold, not needed); 2026-12-04, #3878 (#3857's reviews: the recorder's own stops keep to their take, a microphone lost while paused is tested, no buzz on a repeat Send; the desktop has no pause, not needed); 2026-12-03, #3857, carrying #3843 by richardkyeung (new entry, issue 3512; tried on an iPhone with its real microphone).
 
 ## Send while dictating
 
@@ -8889,8 +8890,12 @@ the gateway's transcription request, which now goes natively like a read) ·
 the voice message bar (done, a restored message shows its preview with why
 it is there) · a waiting send (#417, not changed: it goes back to its chat
 and is never sent on its own, as a kept voice message isn't) · leaving the
-chat or the composer closing (not changed: they still throw an unsent
-recording away, as the person moved on) · sign-out and a move to another
+chat or the composer closing (not changed for an unsent recording, thrown
+away as the person moved on, unless a send of it had started and failed,
+when it is kept for its chat, VoiceMessageRecorder.leaveChat; one whose Send
+was tapped goes on to its own chat, or is kept for it, #4314; one whose
+start never came up within 5 s is thrown away once another chat is open,
+nothing was recorded) · sign-out and a move to another
 server (done, a dashboard's kept voice messages go with its drafts, the
 recorder's too) · group rooms, the Watch, CarPlay
 and live calls (not needed, no voice messages) · strings (done, two in
@@ -8918,7 +8923,7 @@ voice message" (done)
 - A message whose words were still on their way when Conduit stopped comes back with the words so far (none for a Hermes engine that hadn't answered), sent as a partial transcript that points at the audio; it isn't transcribed again.
 - Not yet checked on a device: locking right after Send over mobile data, and a message coming back after Conduit was closed from the app switcher.
 
-**Checked:** 2026-12-10, #4288 (added, issue 4223).
+**Checked:** 2026-12-10, #4314 (a sent message that can't reach its chat after another opens is kept for it; one on its way isn't offered again); 2026-12-10, #4288 (added, issue 4223).
 
 ## Chats top bar and search
 
