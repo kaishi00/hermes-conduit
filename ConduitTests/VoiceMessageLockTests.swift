@@ -273,7 +273,7 @@ final class VoiceMessageLockTests: XCTestCase {
         XCTAssertFalse(sent)
         XCTAssertTrue(harness.transport.prompts.isEmpty, "nothing went anywhere")
         XCTAssertEqual(rig.recorder.phase, .idle, "chat B's composer isn't given chat A's message")
-        XCTAssertNotNil(rig.recorder.errorMessage, "the composer says where it waits")
+        XCTAssertNotNil(harness.appState.errorMessage, "the composer says where it waits")
         let kept = try XCTUnwrap(rig.store.messages().first, "kept for its chat")
         XCTAssertEqual(kept.sessionID, "chat-a")
         XCTAssertTrue(kept.sendStarted, "its send was handed over, so it may be there")

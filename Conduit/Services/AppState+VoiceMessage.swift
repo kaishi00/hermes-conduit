@@ -161,8 +161,11 @@ extension AppState {
     /// durable id too, since the read-back may have bound it a new runtime
     /// id since the recording started.
     func voiceMessageIsForChatOnScreen(_ recorder: VoiceMessageRecorder) -> Bool {
-        recorder.sessionID == activeSessionId
-            || recorder.sessionID.map(durableComposerSessionID) == activeSessionId.map(durableComposerSessionID)
+        voiceMessageIsForChat(recorder.sessionID, onScreen: activeSessionId)
+    }
+
+    private func voiceMessageIsForChat(_ sessionID: String?, onScreen: String?) -> Bool {
+        sessionID == onScreen || sessionID.map(durableComposerSessionID) == onScreen.map(durableComposerSessionID)
     }
 
     /// Sends the recorder's message to the chat it was recorded in after
@@ -228,7 +231,9 @@ extension AppState {
         }
         // Its chat's reply still running (left mid-reply and followed): it
         // waits its turn as files do (#1146), never steering the reply.
+        // Back on screen meanwhile, its own turn state says so.
         let queued = backgroundChats.contains { $0.sessionIDs.contains(target) && $0.isRunning }
+            || (voiceMessageIsForChat(target, onScreen: activeSessionId) && turnState.isRunning)
         // From here it may reach its chat even when the send reports a
         // failure, so a kept copy says it may already be there.
         recorder.noteSendStarted(of: recording)
@@ -257,13 +262,16 @@ extension AppState {
         recorder: VoiceMessageRecorder
     ) {
         recorder.endHandOff(recording, sent: false)
-        guard kept != nil else { return }
+        // Said only when it is kept: its description written.
+        guard kept != nil, recorder.keptMessageStore.message(for: recording.url) != nil else { return }
         // Its chat may be the one on screen again by now, where it comes
-        // back with its own note.
+        // back with its own note; otherwise the composer's error line says
+        // where it waits, even while another recording runs. It may have
+        // landed (a send whose answer was lost), so it says so.
         restoreKeptVoiceMessage(recorder: recorder)
-        if !recorder.isActive {
-            recorder.errorMessage = AppLocalization.string(
-                "Your voice message didn't go. It's waiting in the chat you recorded it in.", table: .voice
+        if recorder.recording?.url != recording.url {
+            errorMessage = AppLocalization.string(
+                "Conduit couldn't confirm your voice message went. It's waiting in the chat you recorded it in.", table: .voice
             )
         }
     }
