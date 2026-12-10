@@ -83,7 +83,10 @@ struct ChatLiveWork: Equatable {
                 inputID: row["input_id"] as? String ?? "",
                 text: row["text"] as? String ?? "",
                 status: status,
-                sequence: (row["sequence"] as? NSNumber)?.intValue ?? 0
+                sequence: (row["sequence"] as? NSNumber)?.intValue ?? 0,
+                // Hermes queued it itself (plugin 0.249.3+); older plugins
+                // leave it to the goal-continuation prefix.
+                automated: (row["automation"] as? Bool) == true ? true : nil
             )
         }
         .sorted { $0.sequence < $1.sequence }

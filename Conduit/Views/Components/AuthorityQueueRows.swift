@@ -157,9 +157,12 @@ struct AuthorityQueueRows: View {
     }
 
     private func remove(_ rows: [QueuedPrompt]) {
+        // Bound to the chat the batch began in, whichever opens meanwhile.
         Task {
-            for row in rows {
-                if let keptChat { await appState.cancelKeptChatQueuedPrompt(keptChat, row) } else { await appState.cancelQueuedPrompt(row) }
+            if let keptChat {
+                for row in rows { await appState.cancelKeptChatQueuedPrompt(keptChat, row) }
+            } else {
+                await appState.cancelQueuedPrompts(rows)
             }
         }
     }

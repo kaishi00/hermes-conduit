@@ -41,6 +41,21 @@ final class ChatLiveWorkTests: XCTestCase {
         XCTAssertFalse(ChatLiveWork(response: ["running": false, "queued": []]).isActive)
     }
 
+    func testTheDashboardSaysWhichRowsHermesQueuedItself() {
+        let work = ChatLiveWork(response: [
+            "running": true,
+            "queued": [
+                ["admission_id": "adm-1", "text": "[IMPORTANT: 3 background process results]", "status": "queued",
+                 "sequence": 1, "automation": true],
+                ["admission_id": "adm-2", "text": "mine", "status": "queued", "sequence": 2, "automation": false],
+                // An older plugin sends no flag: a goal's continuation still reads as automated.
+                ["admission_id": "adm-3", "text": "[Continuing toward your standing goal] Goal: x", "status": "queued",
+                 "sequence": 3]
+            ]
+        ])
+        XCTAssertEqual(work.queued.map(\.automated), [true, false, true])
+    }
+
     func testTheRouteNamesTheChat() {
         XCTAssertEqual(ChatLiveWork.route(sessionID: "api 1"), "/api/plugins/conduit_push/sessions/live-work?session_id=api%201")
     }

@@ -31,6 +31,30 @@ extension AppState {
         }
     }
 
+    /// Withdraws several queued messages of the open chat (Keep One, Remove
+    /// the Rest; Remove All). The chat, its dashboard and its client are
+    /// taken once, so opening another chat midway never withdraws its rows.
+    func cancelQueuedPrompts(_ rows: [QueuedPrompt]) async {
+        guard rows.count > 1 else {
+            if let row = rows.first { await cancelQueuedPrompt(row) }
+            return
+        }
+        if await onChatRuntime(unreachable: (), { await self.cancelQueuedPrompts(rows) }) != nil { return }
+        guard let sessionID = authorityQueue.sessionID else { return }
+        guard let client, client.speaksSessionAuthority else {
+            authorityQueue.notice = AppLocalization.string("Hermes isn't connected. Try again once it is.")
+            return
+        }
+        for row in rows {
+            await queueAction(row, pinned: (client, sessionID)) { client, sessionID in
+                _ = try await client.cancelQueuedPrompt(sessionID, admissionID: row.admissionID)
+                HermesClient.forgetUnansweredSubmission(row.inputID, for: sessionID)
+                _ = self.takeQueuedSendRow(admissionID: row.admissionID)
+                self.authorityQueue.drop(row.admissionID)
+            }
+        }
+    }
+
     /// New words for a queued message. Hermes queues the edit at the back
     /// of the line in place of the old one.
     func editQueuedPrompt(_ row: QueuedPrompt, text: String) async {
@@ -167,15 +191,18 @@ extension AppState {
     @discardableResult
     private func queueAction(
         _ row: QueuedPrompt,
+        pinned: (client: HermesClient, sessionID: String)? = nil,
         onUnreachable: (@MainActor () -> Void)? = nil,
         _ action: @escaping @MainActor (HermesClient, String) async throws -> Void
     ) async -> Bool {
-        guard let sessionID = authorityQueue.sessionID, !authorityQueue.working.contains(row.admissionID) else { return false }
-        guard let client, client.speaksSessionAuthority else {
+        // A batch passes the chat it began in: the rows stay bound to it.
+        let open = authorityQueue.sessionID
+        guard let sessionID = pinned?.sessionID ?? open, !authorityQueue.working.contains(row.admissionID) else { return false }
+        guard let client = pinned?.client ?? self.client, client.speaksSessionAuthority else {
             authorityQueue.notice = AppLocalization.string("Hermes isn't connected. Try again once it is.")
             return false
         }
-        authorityQueue.notice = nil
+        if open == sessionID { authorityQueue.notice = nil }
         authorityQueue.setWorking(row.admissionID, true)
         defer { authorityQueue.setWorking(row.admissionID, false) }
         do {
