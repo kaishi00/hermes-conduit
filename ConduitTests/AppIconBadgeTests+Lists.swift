@@ -72,4 +72,81 @@ extension NotificationCopyTests {
         XCTAssertEqual(Set(appState.chatListUnreadRows(in: defaults).map(\.id)), ["chat", "telegram"])
         XCTAssertEqual(badgeIDs(appState.appIconBadgeKnownChats(mode: .chats, defaults: defaults)), ["chat", "telegram"])
     }
+
+    /// A project Filter ▸ Projects leaves out (Home standing for the chats
+    /// in none) leaves the number too; a pinned chat stays in both.
+    @MainActor
+    func testTheBadgeLeavesOutWhatFilterProjectsHides() {
+        let defaults = makeScratchDefaults("BadgeHiddenProjects")
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        let profile = appState.activeProfile
+        let inWork = badgeRow("in-work", profile: profile)
+        appState.supportsProjects = true
+        appState.projects = [
+            ProjectSummary(id: "home", title: "Home", isHome: true, sessionCount: 0, previewSessions: []),
+            ProjectSummary(id: "work", title: "Work", isHome: false, sessionCount: 1, previewSessions: [inWork]),
+        ]
+        appState.sessions = [inWork, badgeRow("loose", profile: profile)]
+        XCTAssertEqual(badgeIDs(appState.appIconBadgeKnownChats(mode: .chats, defaults: defaults)), ["in-work", "loose"])
+
+        let bucket = AppState.dashboardPreferenceBucket(appState.activeDashboardID)
+        func hide(_ ids: Set<String>) {
+            defaults.set(HiddenChatProjects.setting(ids, dashboard: bucket, profile: profile, in: nil),
+                         forKey: HiddenChatProjects.key)
+        }
+        hide(["work"])
+        XCTAssertEqual(appState.chatListUnreadRows(in: defaults).map(\.id), ["loose"])
+        XCTAssertEqual(badgeIDs(appState.appIconBadgeKnownChats(mode: .chats, defaults: defaults)), ["loose"])
+
+        hide(["work", HiddenChatProjects.noProject])
+        XCTAssertTrue(appState.appIconBadgeKnownChats(mode: .chats, defaults: defaults).isEmpty,
+                      "Home hidden leaves out the chats in no project")
+
+        appState.pinnedSessionIDs = ["loose"]
+        XCTAssertEqual(appState.chatListUnreadRows(in: defaults).map(\.id), ["loose"])
+        XCTAssertEqual(badgeIDs(appState.appIconBadgeKnownChats(mode: .chats, defaults: defaults)), ["loose"])
+    }
+
+    /// Pulse's own chat is a card on the Pulse screen, not a Chats row, so
+    /// it counts in neither.
+    @MainActor
+    func testTheBadgeLeavesOutPulsesOwnChat() {
+        let defaults = makeScratchDefaults("BadgePulseHome")
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        let profile = appState.activeProfile
+        let pulse = badgeRow("pulse", profile: profile, title: "Pulse")
+        appState.sessions = [badgeRow("chat", profile: profile), pulse]
+        XCTAssertEqual(badgeIDs(appState.appIconBadgeKnownChats(mode: .chats, defaults: defaults)), ["chat", "pulse"])
+
+        appState.pulseHomeChatID = "pulse"
+        XCTAssertTrue(appState.isPulseHomeChat(pulse), "the feed names it Pulse's chat")
+        XCTAssertEqual(appState.chatListUnreadRows(in: defaults).map(\.id), ["chat"])
+        XCTAssertEqual(badgeIDs(appState.appIconBadgeKnownChats(mode: .chats, defaults: defaults)), ["chat"])
+    }
+
+    /// What changes which chat is Pulse's counts the number again: the chat
+    /// remembered across launches (no `pulseHomeChatID` change to follow
+    /// then) and another combined dashboard's Pulse, which All leaves out.
+    @MainActor
+    func testTheBadgeCountsAgainWhenPulsesChatChanges() {
+        let defaults = makeScratchDefaults("BadgePulseRecount")
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.savedDashboardRegistry.activeDashboardID = UUID()
+        func recounts(_ change: () -> Void) -> Bool {
+            appState.appIconBadgeRefresh?.cancel()
+            appState.appIconBadgeRefresh = nil
+            change()
+            defer { appState.appIconBadgeRefresh?.cancel() }
+            return appState.appIconBadgeRefresh != nil
+        }
+
+        XCTAssertNil(appState.pulseHomeChatID)
+        XCTAssertTrue(recounts { appState.rememberPulseHome("pulse", profile: nil) }, "a chat remembered")
+        XCTAssertTrue(recounts { appState.rememberPulseHome("pulse", profile: "atlas") }, "its profile")
+        XCTAssertTrue(recounts { appState.rememberPulseHome(nil, profile: nil) }, "forgotten, as when the plugin drops Pulse")
+        XCTAssertTrue(recounts {
+            appState.combinedDashboardPulse[UUID()] = CombinedDashboardPulse(
+                bridge: ObjectIdentifier(appState), unseen: 0, homeChatID: "far-pulse", profile: nil, at: Date())
+        }, "another dashboard's Pulse chat")
+    }
 }

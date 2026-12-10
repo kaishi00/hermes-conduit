@@ -308,12 +308,17 @@ extension AppState {
         objectWillChange.send()
         pulseRememberedHomes = homes
         defaults.set(homes, forKey: Self.pulseHomesKey)
+        // The Chats list leaves Pulse's chat out, and so does the app icon's
+        // number (issue 4295); after a launch this changes it with no
+        // `pulseHomeChatID` change to follow.
+        scheduleAppIconBadgeRefresh()
     }
 
     private func storePulseProfiles(_ profiles: [String: String]) {
         objectWillChange.send()
         pulseRememberedProfiles = profiles
         defaults.set(profiles, forKey: Self.pulseProfilesKey)
+        scheduleAppIconBadgeRefresh()
     }
 
     static let pulseFoldedBriefsKey = "conduit.pulse.foldedBriefs"

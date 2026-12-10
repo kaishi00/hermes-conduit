@@ -22,8 +22,9 @@ extension AppState {
             }
             .switchToLatest()
         let waits = Publishers.CombineLatest(needsYou.$items, needsYou.$otherDashboards).map { _ in () }
-        // Another combined dashboard's chats, read in place here (issue 3480).
-        let far = $combinedDashboardChats.map { _ in () }
+        // Another combined dashboard's chats, read in place here (issue 3480),
+        // and which of them is its Pulse's, which All leaves out.
+        let far = $combinedDashboardChats.map { _ in () }.merge(with: $combinedDashboardPulse.map { _ in () })
         let listed = shownBotRosterChanged.merge(with: shownBot.$projects.map { _ in () },
                                                  shownBot.$supportsProjects.map { _ in () },
                                                  $pinnedSessionIDs.map { _ in () },
@@ -41,7 +42,9 @@ extension AppState {
     }
 
     /// Filter ▸ Projects' and Filter ▸ Sources' choices as stored, to see
-    /// when one changes among the many writes to the defaults.
+    /// when one changes among the many writes to the defaults. (Pulse's
+    /// remembered chat, which the list leaves out too, counts again from
+    /// `storePulseHomes`.)
     private static func appIconBadgeLeftOut() -> [NSObject?] {
         [HiddenChatProjects.key, HiddenChatSources.key].map { UserDefaults.standard.object(forKey: $0) as? NSObject }
     }
