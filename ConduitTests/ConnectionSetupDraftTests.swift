@@ -45,6 +45,33 @@ final class ConnectionSetupDraftTests: XCTestCase {
         }
     }
 
+    func testLANTakesPrivateIPv6AddressesBareOrBracketed() throws {
+        // Issue 4269: an IPv6-only network.
+        var draft = ConnectionSetupDraft()
+        draft.accessMethod = .lan
+        draft.lan.port = "9119"
+        for host in ["fd00::5", "[fd00::5]", "FD00::5"] {
+            draft.lan.host = host
+            XCTAssertEqual(try ConnectionSetupAddressBuilder.build(draft), "http://[fd00::5]:9119", host)
+        }
+        draft.lan.host = "2001:db8::5"
+        XCTAssertThrowsError(try ConnectionSetupAddressBuilder.build(draft)) {
+            XCTAssertEqual($0 as? ConnectionSetupValidationError, .policy(.insecureTransport))
+        }
+        for host in ["fd00:::5", "[fd00::5", "fe80::1%en0", "fd00::g"] {
+            draft.lan.host = host
+            XCTAssertThrowsError(try ConnectionSetupAddressBuilder.build(draft), host)
+        }
+    }
+
+    func testTailscaleTakesItsIPv6Address() throws {
+        var draft = ConnectionSetupDraft()
+        draft.accessMethod = .tailscale
+        draft.tailscale.host = "fd7a:115c:a1e0::1234"
+        draft.tailscaleScheme = .http
+        XCTAssertEqual(try ConnectionSetupAddressBuilder.build(draft), "http://[fd7a:115c:a1e0::1234]")
+    }
+
     func testTailscaleServeUsesHTTPSWithoutInsertingAPort() throws {
         var draft = ConnectionSetupDraft()
         draft.accessMethod = .tailscale
