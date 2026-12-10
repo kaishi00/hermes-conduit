@@ -2718,7 +2718,9 @@ struct ComposerBar: View {
     /// A voice message held on the mic, or locked from it (the mic is then
     /// its Send).
     private var micHoldsVoiceMessage: Bool {
-        micAction == .voiceMessage && (voiceMessages.isHeld || voiceMessages.isLocked)
+        micAction == .voiceMessage
+            && (voiceMessages.isHeld || voiceMessages.isLocked)
+            && voiceMessages.sessionID == updates.inputs.activeSessionId
     }
 
     @ViewBuilder

@@ -6366,7 +6366,7 @@ model chip, the context ring, agents, the mic and Send.
 · group rooms' composer (done, #1512) · the chat's voice button beside it
 (done, #1512: it stays beside a composer that stays expanded, level with its
 bottom, and the composer's own voice button gives way to it; since #4283 it
-is always the call and the mic always shows, see Starting a call) · the composer bar the transcript fades under (not needed:
+is always the call and the row's mic keeps its place, see Starting a call) · the composer bar the transcript fades under (not needed:
 the bar takes the composer's height, see Bars lists scroll under) · the
 drawer shell's chat (not needed: its chat composer never rests; its rooms'
 composer follows the same rule, #1512) · iPhone, iPad and Mac · text:

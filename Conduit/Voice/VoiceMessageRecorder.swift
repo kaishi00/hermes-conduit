@@ -11,7 +11,7 @@
 //  dropped connection, a time limit) never stops the recording: the
 //  message goes with the words so far, or none.
 //
-//  A recording held on the chat's big button can be locked (slide up), so
+//  A recording held on the composer's mic can be locked (slide up), so
 //  it goes on hands-free once the finger lifts, and a locked one can be
 //  paused: capture stops (the microphone with it) and resumes into the
 //  same file, so the message's length and words are only what was said.
@@ -23,7 +23,7 @@ import os
 
 @MainActor
 final class VoiceMessageRecorder: ObservableObject {
-    /// One recorder for the app: the chat's big button starts it and the
+    /// One recorder for the app: the composer's mic starts it and the
     /// composer shows it.
     static let shared: VoiceMessageRecorder = {
         #if DEBUG
