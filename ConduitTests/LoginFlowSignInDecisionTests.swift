@@ -101,6 +101,37 @@ final class LoginFlowSignInDecisionTests: XCTestCase {
         XCTAssertFalse(PlainHTTPApprovals.shared.isApproved(host: "flow-plain.local", port: 9119))
     }
 
+    /// A dashboard saved at the approved origin, or one moving there, keeps
+    /// the approval when the flow that made it closes unfinished.
+    func testAnAbandonedSignInLeavesAnApprovalADashboardThereStillUses() async throws {
+        for movesThere in [false, true] {
+            let (flow, appState) = makeWireFlow()
+            let address = "http://flow-plain-kept.local:9119"
+            PlainHTTPApprovals.shared.revoke(address)
+            defer { PlainHTTPApprovals.shared.revoke(address) }
+            flow.address = address
+            await flow.continueFromAddress()
+            await flow.usePlainHTTPAnyway()
+            XCTAssertTrue(PlainHTTPApprovals.shared.isApproved(host: "flow-plain-kept.local", port: 9119))
+
+            if movesThere {
+                let id = appState.registerDashboard(forNormalizedURL: "http://192.168.1.9:9119")
+                var registry = appState.savedDashboardRegistry
+                let index = try XCTUnwrap(registry.dashboards.firstIndex { $0.id == id })
+                registry.dashboards[index].pendingURL = address
+                appState.savedDashboardRegistry = registry
+            } else {
+                _ = appState.registerDashboard(forNormalizedURL: address)
+            }
+
+            flow.discardUnfinishedDashboards()
+            XCTAssertTrue(
+                PlainHTTPApprovals.shared.isApproved(host: "flow-plain-kept.local", port: 9119),
+                movesThere ? "a dashboard moving there keeps it" : "a dashboard saved there keeps it"
+            )
+        }
+    }
+
     // MARK: - Discovery outcomes
 
     func testAddressOnlyContinueOpensTheSignInStepWithoutAPasswordRequest() async {

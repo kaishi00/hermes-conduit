@@ -158,6 +158,8 @@ final class SecurityBoundaryTests: XCTestCase {
         XCTAssertFalse(approvals.approve("https://[2001:db8::5]:9119"))
         XCTAssertFalse(approvals.approve("http://user@203.0.113.8"))
         XCTAssertFalse(approvals.approve("http://010.0.0.1"))
+        XCTAssertFalse(approvals.approve("http://203.0.113.07"), "a part with a leading zero")
+        XCTAssertTrue(approvals.approve("http://203.0.113.0"), "a lone zero is a part")
         approvals.revoke("http://[2001:db8::5]:9119/")
         XCTAssertFalse(approvals.isApproved(host: "2001:db8::5", port: 9119))
     }
@@ -213,6 +215,10 @@ final class SecurityBoundaryTests: XCTestCase {
         XCTAssertEqual(LoginAddress.warningHost("http://[2001:db8::5]:9119"), "[2001:db8::5]:9119")
         XCTAssertEqual(LoginAddress.warningHost("http://203.0.113.7"), "203.0.113.7")
         XCTAssertEqual(LoginAddress.warningHost("http://hermes.local:9119"), "hermes.local:9119")
+        XCTAssertEqual(LoginAddress.warningHost("http://[2001:db8::5]"), "[2001:db8::5]")
+        // The lists show an IPv6 host the same way, its path after it.
+        XCTAssertEqual(LoginAddress.displayHost("http://[2001:db8::5]:9119"), "[2001:db8::5]:9119")
+        XCTAssertEqual(LoginAddress.displayHost("http://[2001:db8::5]:9119/hermes/"), "[2001:db8::5]:9119/hermes")
     }
 
     func testPlainHTTPOfferOnlyForRefusedApprovableAddresses() {

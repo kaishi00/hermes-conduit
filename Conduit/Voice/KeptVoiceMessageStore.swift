@@ -83,7 +83,7 @@ struct KeptVoiceMessageStore: Sendable {
             let data = try JSONEncoder().encode(message)
             try data.write(to: metadataURL(message.fileName), options: Self.writeOptions)
         } catch {
-            keptVoiceMessageLog.error("Couldn't keep a voice message's description: \(String(describing: error), privacy: .public)")
+            keptVoiceMessageLog.error("Couldn't keep a voice message's description: \(LogRedaction.describing(error), privacy: .public)")
         }
     }
 

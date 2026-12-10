@@ -3023,6 +3023,24 @@ extension AppStateMultiDashboardTests {
         XCTAssertEqual(appState.displayPreferences.openThinking, .never, "the dashboard switched to keeps its own")
     }
 
+    /// A save whose config read is answered after a switch writes nothing,
+    /// so it keeps no choice for the profile left and isn't reported saved.
+    func testADisplaySaveWhoseReadLandsAfterASwitchKeepsNothing() async throws {
+        let (appState, held, vps) = heldSwitchFixture()
+        let mac = appState.activeDashboardID
+        let profile = appState.activeProfile
+        let save = Task { await appState.setProfileSetting(ThinkingOpenMode.configKey, value: .text("always")) }
+        try await held.waitForRequests(1, method: "GET")         // the config read, on its way
+
+        await appState.switchDashboard(to: vps.id)
+        try await held.answer(["display": [String: Any]()])   // the read lands after the switch
+        let saved = await save.value
+
+        XCTAssertFalse(saved)
+        XCTAssertTrue(held.requests(method: "PUT").isEmpty, "nothing written")
+        XCTAssertNotEqual(appState.storedDisplayPreferences(dashboardID: mac, profile: profile)?.openThinking, .always)
+    }
+
     /// A settings save queued behind one that outlives a switch is never
     /// sent to the dashboard switched to, which has its own profile of the
     /// same name.
