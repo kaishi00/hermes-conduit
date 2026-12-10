@@ -289,8 +289,12 @@ extension AppState {
         mayHaveGone: Bool = false
     ) {
         recorder.endHandOff(recording, sent: false)
-        // Said only when it is kept: its description written.
-        guard kept != nil, let keptCopy = recorder.keptMessageStore.message(for: recording.url) else { return }
+        // Said only when it is kept: its description written. Not kept, a
+        // reason it stopped for still shows, without saying where it waits.
+        guard kept != nil, let keptCopy = recorder.keptMessageStore.message(for: recording.url) else {
+            if let reason { errorMessage = reason }
+            return
+        }
         // It may have landed once a send of it started, this one or an
         // earlier one (a send whose answer was lost): that warning wins over
         // a reason this attempt stopped for.
