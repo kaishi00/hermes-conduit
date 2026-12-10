@@ -623,7 +623,7 @@ struct ChatStepPlacement: Equatable {
     /// transcript keeps rows for is the run the body opens.
     @MainActor
     func runIsOpen(preferences: ProfileDisplayPreferences, isBusy: Bool, disclosure: ChatRowDisclosure) -> Bool {
-        disclosure.isGroupExpanded(group.id, default: preferences.opensStepRun(live: group.isTrailing && isBusy))
+        disclosure.isGroupExpanded(group, default: preferences.opensStepRun(live: group.isTrailing && isBusy))
     }
 }
 
@@ -911,7 +911,7 @@ private struct ChatStepRowBody: View {
     private func toggle(_ group: ChatStepGroup, to expanded: Bool) {
         withAnimation(ConduitMotion.response) {
             Haptics.light()
-            disclosure.willToggleGroup(group.id, to: expanded)
+            disclosure.willToggleGroup(group, to: expanded)
         }
     }
 }

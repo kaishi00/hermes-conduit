@@ -48,6 +48,26 @@ final class ChatRowDisclosure {
         return states[id] ?? defaultValue
     }
 
+    /// A tool card: kept under its call's id too, where that id is one of
+    /// a kind, as a run is (isGroupExpanded).
+    func isExpanded(toolCard message: ChatMessage, default defaultValue: Bool) -> Bool {
+        followConversation()
+        let keys = Self.toolCardKeys(message)
+        guard let picked = keys.lazy.compactMap({ self.states[$0] }).first else { return defaultValue }
+        if keys.contains(where: { states[$0] == nil }) {
+            for key in keys { states[key] = picked }
+            remember()
+        }
+        return picked
+    }
+
+    func willToggle(toolCard message: ChatMessage, to expanded: Bool) {
+        scroller?.userWillToggleRow(message.id)
+        followConversation()
+        for key in Self.toolCardKeys(message) { states[key] = expanded }
+        remember()
+    }
+
     /// Call before changing the row's height, inside the same tap.
     func willToggle(_ id: String?, to expanded: Bool) {
         scroller?.userWillToggleRow(id)
@@ -65,6 +85,30 @@ final class ChatRowDisclosure {
     func isGroupExpanded(_ id: String, default defaultValue: Bool) -> Bool {
         followConversation()
         return states[Self.groupKey(id)] ?? defaultValue
+    }
+
+    /// A turn's run of steps: kept under its first tool call's id too
+    /// (ChatStepGroup.summaryKey), the same live and in history, since a
+    /// live row's id (`tool-start-…`) isn't the one history draws it under
+    /// when the chat opens again. A pick made before a call joined the run
+    /// moves to that key as it is read.
+    func isGroupExpanded(_ group: ChatStepGroup, default defaultValue: Bool) -> Bool {
+        followConversation()
+        let keys = Self.groupKeys(group)
+        guard let picked = keys.lazy.compactMap({ self.states[$0] }).first else { return defaultValue }
+        if keys.contains(where: { states[$0] == nil }) {
+            for key in keys { states[key] = picked }
+            remember()
+        }
+        return picked
+    }
+
+    func willToggleGroup(_ group: ChatStepGroup, to expanded: Bool) {
+        scroller?.userWillToggleRow(group.id)
+        followConversation()
+        for key in Self.groupKeys(group) { states[key] = expanded }
+        remember()
+        groupToggles.revision &+= 1
     }
 
     func willToggleGroup(_ id: String, to expanded: Bool) {
@@ -91,7 +135,7 @@ final class ChatRowDisclosure {
         let flag = Self.thinkingKey(group.id)
         if shown {
             if states[flag] != true {
-                let opened = [Self.groupKey(group.id)] + group.members.filter(\.isThinking).map(\.messageID)
+                let opened = Self.groupKeys(group) + group.members.filter(\.isThinking).map(\.messageID)
                 beforeThinking[group.id] = Dictionary(opened.map { ($0, states[$0]) }, uniquingKeysWith: { first, _ in first })
                 for key in opened { states[key] = true }
             }
@@ -106,7 +150,14 @@ final class ChatRowDisclosure {
         groupToggles.revision &+= 1
     }
 
+    private static func toolCardKeys(_ message: ChatMessage) -> [String] {
+        let callKey = ChatStepSummaries.key(toolIDs: [message.tool?.id]).map { "call:" + $0 }
+        return [callKey, message.id].compactMap { $0 }
+    }
     private static func groupKey(_ id: String) -> String { "steps:" + id }
+    private static func groupKeys(_ group: ChatStepGroup) -> [String] {
+        [group.summaryKey.map { "steps:call:" + $0 }, groupKey(group.id)].compactMap { $0 }
+    }
     private static func thinkingKey(_ id: String) -> String { "thinking:" + id }
 
     private func followConversation() {
@@ -154,9 +205,14 @@ final class ChatRowDisclosureMemory {
     /// Oldest first.
     private(set) var kept: [Kept] = []
 
+    /// A conversation recalled is recent again, so one opened often stays
+    /// among those kept.
     func recall(_ conversation: ChatScrollSessionIdentity) -> Kept? {
-        guard !conversation.equivalentSessionIDs.isEmpty else { return nil }
-        return kept.last { $0.matches(conversation) }
+        guard !conversation.equivalentSessionIDs.isEmpty,
+              let index = kept.lastIndex(where: { $0.matches(conversation) }) else { return nil }
+        let entry = kept.remove(at: index)
+        kept.append(entry)
+        return entry
     }
 
     func keep(states: [String: Bool], beforeThinking: [String: [String: Bool?]], for conversation: ChatScrollSessionIdentity) {

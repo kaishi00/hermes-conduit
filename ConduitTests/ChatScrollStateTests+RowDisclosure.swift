@@ -119,41 +119,68 @@ extension ChatScrollStateTests {
     }
 
     /// A running run the reader folded stays folded after they leave the
-    /// chat and open it again (a new chat view), under any spelling of the
-    /// conversation, while another conversation keeps its own defaults.
+    /// chat and open it again (a new chat view), though history draws it
+    /// under other row ids than the stream did: it is found by its first
+    /// tool call's id. Another conversation keeps its own defaults.
     @MainActor
     func testAFoldedRunningRunStaysFoldedWhenTheChatOpensAgain() {
         let memory = ChatRowDisclosureMemory()
-        func step(_ id: String) -> ChatMessage {
+        func step(_ id: String, call: String) -> ChatMessage {
             ChatMessage(id: id, role: .tool, content: "", timestamp: "now",
-                        tool: ToolActivity(id: id, name: "web_search", input: nil, output: nil, status: .running))
+                        tool: ToolActivity(id: call, name: "web_search", input: nil, output: nil, status: .running))
         }
-        let group = ChatStepGroup(members: [ChatStepGroupMember(step("t1")), ChatStepGroupMember(step("t2"))], isTrailing: true)
-        let second = ChatStepPlacement(group: group, index: 1)
+        func run(_ first: ChatMessage, _ second: ChatMessage) -> ChatStepPlacement {
+            let group = ChatStepGroup(members: [ChatStepGroupMember(first), ChatStepGroupMember(second)], isTrailing: true)
+            return ChatStepPlacement(group: group, index: 1)
+        }
+        let liveFirst = step("tool-start-1765325000.1", call: "call_abcdef123456")
+        let live = run(liveFirst, step("tool-start-1765325004.2", call: "call_zyxwvu654321"))
+        let historyFirst = step("msg-41-tool-0", call: "call_abcdef123456")
+        let restored = run(historyFirst, step("msg-41-tool-1", call: "call_zyxwvu654321"))
         let preferences = ProfileDisplayPreferences()
         XCTAssertEqual(preferences.toolCardsOpenMode, .running)
 
         let first = ChatRowDisclosure(memory: memory)
         first.currentConversation = { self.conversation("a") }
-        XCTAssertTrue(second.runIsOpen(preferences: preferences, isBusy: true, disclosure: first), "While running opens it")
-        first.willToggleGroup("t1", to: false)
-        first.willToggle("t1", to: true)
+        XCTAssertTrue(live.runIsOpen(preferences: preferences, isBusy: true, disclosure: first), "While running opens it")
+        first.willToggleGroup(live.group, to: false)
+        first.willToggle(toolCard: liveFirst, to: true)
 
         let again = ChatRowDisclosure(memory: memory)
         again.currentConversation = {
             ChatScrollSessionIdentity(profile: "p", canonicalSessionID: "a-server", equivalentSessionIDs: ["a", "a-server"], isReconciling: false, settledRevision: 1)
         }
-        XCTAssertFalse(second.runIsOpen(preferences: preferences, isBusy: true, disclosure: again), "the reader's fold is kept")
-        XCTAssertFalse(second.drawsRow(messageID: "t2", preferences: preferences, isBusy: true, disclosure: again))
-        XCTAssertTrue(again.isExpanded("t1", default: false), "an opened card is kept too")
+        XCTAssertFalse(restored.runIsOpen(preferences: preferences, isBusy: true, disclosure: again), "the reader's fold is kept")
+        XCTAssertFalse(restored.drawsRow(messageID: "msg-41-tool-1", preferences: preferences, isBusy: true, disclosure: again))
+        XCTAssertTrue(again.isExpanded(toolCard: historyFirst, default: false), "an opened card is kept too")
 
         let other = ChatRowDisclosure(memory: memory)
         other.currentConversation = { self.conversation("b") }
-        XCTAssertTrue(second.runIsOpen(preferences: preferences, isBusy: true, disclosure: other), "another chat starts from Settings")
+        XCTAssertTrue(restored.runIsOpen(preferences: preferences, isBusy: true, disclosure: other), "another chat starts from Settings")
 
         let unkept = ChatRowDisclosure()
         unkept.currentConversation = { self.conversation("a") }
-        XCTAssertTrue(second.runIsOpen(preferences: preferences, isBusy: true, disclosure: unkept), "without the memory, choices last for the view")
+        XCTAssertTrue(restored.runIsOpen(preferences: preferences, isBusy: true, disclosure: unkept), "without the memory, choices last for the view")
+    }
+
+    /// Ids a provider numbers per turn (`functions.web_search:0`) repeat
+    /// across turns, so a run keyed by one would fold the next turn's run:
+    /// such a run keeps its pick by its row only.
+    @MainActor
+    func testARunWithNumberedCallIDsKeepsItsPickByRowOnly() {
+        func step(_ id: String, call: String) -> ChatMessage {
+            ChatMessage(id: id, role: .tool, content: "", timestamp: "now",
+                        tool: ToolActivity(id: call, name: "web_search", input: nil, output: nil, status: .complete))
+        }
+        func group(_ prefix: String) -> ChatStepGroup {
+            ChatStepGroup(members: [ChatStepGroupMember(step(prefix + "-0", call: "functions.web_search:0")),
+                                    ChatStepGroupMember(step(prefix + "-1", call: "functions.web_search:1"))], isTrailing: false)
+        }
+        let disclosure = ChatRowDisclosure(memory: ChatRowDisclosureMemory())
+        disclosure.currentConversation = { self.conversation("a") }
+        disclosure.willToggleGroup(group("turn1"), to: true)
+        XCTAssertTrue(disclosure.isGroupExpanded(group("turn1"), default: false))
+        XCTAssertFalse(disclosure.isGroupExpanded(group("turn2"), default: false))
     }
 
     /// A new chat's choices made before Hermes named it are kept once it has
@@ -175,6 +202,12 @@ extension ChatScrollStateTests {
         }
         XCTAssertNil(memory.recall(conversation("new")), "the oldest goes")
         XCTAssertEqual(memory.kept.count, ChatRowDisclosureMemory.conversationLimit)
+
+        // A conversation recalled is recent again.
+        XCTAssertNotNil(memory.recall(conversation("c0")))
+        memory.keep(states: ["x": true], beforeThinking: [:], for: conversation("newest"))
+        XCTAssertNotNil(memory.recall(conversation("c0")), "recalled, so it stayed")
+        XCTAssertNil(memory.recall(conversation("c1")), "the oldest unread one went")
     }
 
     /// A revealed run counts the steps Settings shows, or its thoughts when

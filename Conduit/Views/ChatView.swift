@@ -4171,7 +4171,7 @@ private struct SettledToolCardContent: View, Equatable {
     /// on appear: a row that grows after its first layout moves everything
     /// below it.
     private var expanded: Bool {
-        tapped ?? disclosure?.isExpanded(message.id, default: expandToolsByDefault) ?? expandToolsByDefault
+        tapped ?? disclosure?.isExpanded(toolCard: message, default: expandToolsByDefault) ?? expandToolsByDefault
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -4230,7 +4230,7 @@ private struct SettledToolCardContent: View, Equatable {
             VStack(alignment: .leading, spacing: 0) {
                 Button {
                     let opens = !expanded
-                    disclosure?.willToggle(message.id, to: opens)
+                    disclosure?.willToggle(toolCard: message, to: opens)
                     withAnimation(ConduitMotion.response) {
                         Haptics.light()
                         tapped = opens
