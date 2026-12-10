@@ -15,6 +15,34 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertFalse(AppState.connectionDropped(URLError(.cancelled)))
         XCTAssertFalse(AppState.connectionDropped(HermesError.timeout("session.create")))
         XCTAssertFalse(AppState.connectionDropped(CancellationError()))
+        // A refusal came back over the socket: nothing to wait out a reconnect for.
+        XCTAssertFalse(AppState.connectionDropped(RpcError(code: 4001, message: "permission_denied", reason: "permission_denied")))
+        XCTAssertFalse(AppState.connectionDropped(NSError(domain: NSURLErrorDomain, code: URLError.cancelled.rawValue)))
+    }
+
+    /// Issue 4264: the dropped New Chat goes again only on a reconnect, with
+    /// the user still on the chat they left and nothing else started since.
+    func testADroppedNewChatGoesAgainOnlyWhereTheUserLeftIt() {
+        func goes(
+            now: String? = "stored-a", inFlight: Int = 1,
+            activeProfile: String = "default", lease: Bool = true
+        ) -> Bool {
+            AppState.newChatGoesAgain(
+                leftChat: "stored-a", chatNow: now,
+                creationsInFlight: inFlight, profile: "default",
+                activeProfile: activeProfile, leaseCurrent: lease
+            )
+        }
+        XCTAssertTrue(goes())
+        XCTAssertFalse(goes(now: "stored-b"), "another chat opened meanwhile")
+        XCTAssertFalse(goes(now: nil), "the chat was closed meanwhile")
+        XCTAssertFalse(goes(inFlight: 2), "another New Chat started meanwhile")
+        XCTAssertFalse(goes(activeProfile: "furina"), "the profile changed")
+        XCTAssertFalse(goes(lease: false), "the widget launch was superseded")
+        XCTAssertTrue(AppState.newChatGoesAgain(
+            leftChat: nil, chatNow: nil, creationsInFlight: 1,
+            profile: "default", activeProfile: "default", leaseCurrent: true
+        ), "New Chat from no chat, still on none")
     }
 
     /// #3443's review: a Bot Chat tail read behind an unconfirmed send
