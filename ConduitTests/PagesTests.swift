@@ -366,6 +366,33 @@ final class PagesTests: XCTestCase {
         XCTAssertEqual(sent, 0)
     }
 
+    /// A refresh under the confirmation changed the page's title: it is
+    /// still the page asked for, so the delete is sent (#4273's review).
+    func testADeleteFindsAPageARefreshRetitled() async {
+        let stub = PagesStub()
+        stub.answers["GET \(base)?profile=default"] = .success(["ok": true, "pages": [
+            page("first-aaa", title: "First", updated: 200),
+        ]])
+        let model = PagesListModel()
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+        let asked = model.rows[0]
+        stub.answers["GET \(base)?profile=default"] = .success(["ok": true, "pages": [
+            page("first-aaa", title: "Renamed", updated: 300),
+        ]])
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+        XCTAssertNotEqual(model.rows[0], asked)
+
+        var sent = 0
+        let counting = PagesClient(profile: "default") { _, _, _ in
+            sent += 1
+            return ["ok": true, "deleted": "first-aaa"]
+        }
+        let deleted = await model.delete(asked, with: counting)
+        XCTAssertEqual(deleted, true)
+        XCTAssertEqual(sent, 1)
+        XCTAssertTrue(model.rows.isEmpty)
+    }
+
     func testAFailedReadSaysWhy() async {
         let stub = PagesStub()
         stub.answers["GET \(base)?profile=default"] = .failure(DashboardTicketBridgeError.http(status: 500, detail: "Broken"))
