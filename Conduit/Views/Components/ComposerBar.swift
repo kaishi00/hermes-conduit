@@ -666,12 +666,13 @@ struct ComposerBar: View {
         }
         .onChange(of: updates.inputs.activeSessionId) { _, sessionID in
             // Another chat: an unsent voice message for the last one is
-            // dropped; one whose Send was tapped still goes to its own chat
+            // dropped (kept for it if a send had started, leaveChat); one
+            // whose Send was tapped still goes to its own chat
             // (sendRecordedVoiceMessage). Only the on-screen composer
             // records, so only it lets go.
             if writesToChatOnScreen, voiceMessages.isActive, !voiceMessages.isSending, !voiceMessages.isSendRequested,
                voiceMessages.sessionID != sessionID {
-                voiceMessages.cancel()
+                voiceMessages.leaveChat()
             }
         }
         // A locked recording sent, cancelled or ended lets go of the
@@ -776,7 +777,7 @@ struct ComposerBar: View {
             // The recorder is shared: a pane's composer closing leaves the
             // chat on screen's recording alone, and one sent goes on.
             if writesToChatOnScreen, voiceMessages.isActive, !voiceMessages.isSending, !voiceMessages.isSendRequested {
-                voiceMessages.cancel()
+                voiceMessages.leaveChat()
             }
             collapseTask?.cancel()
             collapseTask = nil

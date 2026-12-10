@@ -8769,7 +8769,7 @@ docs/VOICE_SETTINGS.md "Record a voice message" (done)
 
 **Code**
 - Recorder: `Conduit/Voice/VoiceMessageRecorder.swift` (lock, pause, resume, recordedDuration, requestSend and endSendRequest, take; the sink drops buffers while paused), `Conduit/Voice/VoiceMessageAudioSource.swift` (MicrophoneVoiceMessageSource: pause stops the engine and with it the microphone)
-- Send: `Conduit/Services/AppState+VoiceMessage.swift` (sendVoiceMessageWhenStopped, sendRecordedVoiceMessage, voiceMessageIsForChatOnScreen, sendVoiceMessageToItsChat for a chat left after Send), `Conduit/Voice/VoiceMessageRecorder.swift` (handOff, endHandOff, isHandedOff), `Conduit/Views/Components/ComposerBar.swift` (the activeSessionId and closing handlers leave a recording whose Send was tapped)
+- Send: `Conduit/Services/AppState+VoiceMessage.swift` (sendVoiceMessageWhenStopped, sendRecordedVoiceMessage, voiceMessageIsForChatOnScreen, sendVoiceMessageToItsChat for a chat left after Send), `Conduit/Voice/VoiceMessageRecorder.swift` (handOff, endHandOff, isHandedOff, leaveChat), `Conduit/Views/Components/ComposerBar.swift` (the activeSessionId and closing handlers leave a recording whose Send was tapped)
 - Button: `Conduit/Views/Components/ComposerVoiceMessageButton.swift` (slideToLockDistance, lockProgress, tap and finishPress, the drag in global coordinates), `Conduit/Views/Components/VoiceMessageBar.swift` (the locked bar, V2VoiceMessageLockAccessory: the lock while held, Pause/Resume once locked)
 - Layout: `Conduit/Views/Components/ComposerBar.swift` (voiceMessagePressRests, voiceMessagePressChanged, micHoldsVoiceMessage, showsMic, the field row that swaps the field for the bar beside the mic)
 - Tests: `ConduitTests/VoiceMessageLockTests.swift`, `ConduitUITests/VoiceMessageLockUITests.swift` (through `Conduit/Services/VoiceMessageUITestFixture.swift`, DEBUG only: a generated tone for the microphone, synthetic words, AppState's test transport)
@@ -8891,8 +8891,9 @@ the voice message bar (done, a restored message shows its preview with why
 it is there) · a waiting send (#417, not changed: it goes back to its chat
 and is never sent on its own, as a kept voice message isn't) · leaving the
 chat or the composer closing (not changed for an unsent recording, thrown
-away as the person moved on; one whose Send was tapped goes on to its own
-chat, or is kept for it, #4314) · sign-out and a move to another
+away as the person moved on, unless a send of it had started and failed,
+when it is kept for its chat, VoiceMessageRecorder.leaveChat; one whose Send
+was tapped goes on to its own chat, or is kept for it, #4314) · sign-out and a move to another
 server (done, a dashboard's kept voice messages go with its drafts, the
 recorder's too) · group rooms, the Watch, CarPlay
 and live calls (not needed, no voice messages) · strings (done, two in

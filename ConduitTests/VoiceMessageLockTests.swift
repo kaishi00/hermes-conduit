@@ -359,6 +359,29 @@ final class VoiceMessageLockTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: recording.url.path))
     }
 
+    func testLeavingTheChatKeepsAMessageWhoseSendHadStartedAndDropsOneThatHadNot() async throws {
+        let rig = Rig()
+        let key = ComposerDraftKey(dashboard: nil, profile: "default", sessionID: "a")
+        await rig.recorder.start(sessionID: "chat-a", keptAs: key)
+        rig.feed(seconds: 2)
+        let first = try XCTUnwrap(await rig.recorder.stop())
+        rig.recorder.leaveChat()
+        XCTAssertEqual(rig.recorder.phase, .idle)
+        XCTAssertTrue(rig.store.messages().isEmpty, "never sent: dropped with the chat")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: first.url.path))
+
+        await rig.recorder.start(sessionID: "chat-a", keptAs: key)
+        rig.feed(seconds: 2)
+        let second = try XCTUnwrap(await rig.recorder.stop())
+        rig.recorder.noteSendStarted()
+        rig.recorder.leaveChat()
+        XCTAssertEqual(rig.recorder.phase, .idle, "the recorder is free")
+        XCTAssertEqual(rig.store.messages().first?.fileName, second.url.lastPathComponent,
+                       "its send started, so it may be there: kept for its chat")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: second.url.path))
+        rig.store.remove(audioAt: second.url)
+    }
+
     func testAKeptMessageComesBackReadyToSendWithWhyItIsThere() async throws {
         let rig = Rig()
         let key = ComposerDraftKey(dashboard: nil, profile: "default", sessionID: "durable-a")

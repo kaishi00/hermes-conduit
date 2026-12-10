@@ -394,6 +394,17 @@ final class VoiceMessageRecorder: ObservableObject {
         if let url { keptStore.remove(audioAt: url) }
     }
 
+    /// Its chat was left with the message unsent: thrown away, unless a
+    /// send of it had started (it may be in the chat), when it stays kept
+    /// and comes back in its chat, saying so.
+    func leaveChat() {
+        if let recording, keptStore.message(for: recording.url)?.sendStarted == true {
+            endTake()
+        } else {
+            cancel()
+        }
+    }
+
     /// The recorded message goes on to its chat without the recorder: Send
     /// was tapped, and another chat opened before it went. The recorder is
     /// free for the next message; the file stays kept for its chat until
