@@ -403,10 +403,10 @@ private struct PressableButtonLabel: View {
 
 /// A timeline that ticks on a timer at `interval`, or not at all while
 /// `paused`. For motion that runs at a few frames a second or less (the
-/// backdrop's drift, a call's running time): an `.animation` timeline runs
-/// on the display's frame clock at its full rate whatever its
-/// `minimumInterval`, so the app woke and drew on every refresh. On Gridania
-/// the backdrop's 10 fps drift drew about 60 times a second, about 135
+/// backdrop's drift, a call's running time). As an `.animation` timeline
+/// with a 0.1 s `minimumInterval`, Gridania's traces showed SwiftUI's
+/// display link driving the backdrop's 10 fps drift and drawing it about 60
+/// times a second, about 135
 /// wakeups a second and 5-6% CPU with the display server near 15%, for the
 /// two minutes after each return to the app until the idle pause (the
 /// battery report of 2026-12-10). On a timer it draws only on its ticks.
