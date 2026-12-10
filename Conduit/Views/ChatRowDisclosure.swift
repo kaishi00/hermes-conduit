@@ -106,6 +106,10 @@ final class ChatRowDisclosure {
     /// moves to that key as it is read.
     func isGroupExpanded(_ group: ChatStepGroup, default defaultValue: Bool) -> Bool {
         followConversation()
+        // A thought opened while it streamed is kept by its row id alone;
+        // settled in a folded run, its card isn't drawn to move the pick to
+        // its words, so the run does (each settled member's keys).
+        for member in group.members where member.isThinking { _ = pick(member.thoughtKeys) }
         return pick(Self.groupKeys(group)) ?? defaultValue
     }
 

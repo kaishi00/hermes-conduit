@@ -230,8 +230,13 @@ extension ChatScrollStateTests {
         let other = ChatMessage(id: "reasoning-8", role: .reasoning, content: "I'll check the", timestamp: "now")
         XCTAssertFalse(disclosure.isExpanded(thought: other, default: false), "another thought with the same words so far stays as Settings says")
 
+        // Settled into a run that folds: only the run is drawn, and it moves
+        // the pick to the thought's words.
         let settled = ChatMessage(id: "reasoning-7", role: .reasoning, content: "I'll check the config.", timestamp: "now")
-        XCTAssertTrue(disclosure.isExpanded(thought: settled, default: false))
+        let call = ChatMessage(id: "tool-start-9", role: .tool, content: "", timestamp: "now",
+                               tool: ToolActivity(id: "call_abcdef123456", name: "terminal", input: nil, output: nil, status: .complete))
+        let run = ChatStepGroup(members: [ChatStepGroupMember(settled), ChatStepGroupMember(call)], isTrailing: false)
+        XCTAssertFalse(disclosure.isGroupExpanded(run, default: false))
         let again = ChatRowDisclosure(memory: memory)
         again.currentConversation = { self.conversation("a") }
         let history = ChatMessage(id: "msg-3-reasoning", role: .reasoning, content: "I'll check the config.", timestamp: "now")
