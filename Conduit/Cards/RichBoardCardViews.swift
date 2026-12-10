@@ -235,7 +235,7 @@ struct RichTableCard: View {
                 } action: { _, edges in
                     hiddenEdges = edges
                 }
-                .mask(edgeFade)
+                .mask { edgeFade }
                 if rows.count > Self.shownRows {
                     Button(showsAll ? AppLocalization.string("Show fewer") : AppLocalization.string("Show all")) {
                         showsAll.toggle()

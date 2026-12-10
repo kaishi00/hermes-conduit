@@ -95,7 +95,7 @@ struct GatewayDiagnosticsSheet: View {
         }
         .gatewayRestartConfirmation(isPresented: $confirmingRestart)
         // `/restart` asks as the sheet opens (issue 4292).
-        .onAppear(perform: takeRestartAsk)
+        .onAppear { takeRestartAsk() }
         .onChange(of: appState.gatewaySheetAsksRestart) { _, _ in takeRestartAsk() }
         // Opening only reloads: the chat's sheet is already up, and the
         // sign-in screen has no gateway to ask.
