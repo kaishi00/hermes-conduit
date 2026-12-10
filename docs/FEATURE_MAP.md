@@ -10418,7 +10418,7 @@ HTTP note under Connecting)
 - An approval made on the first sign-in screen (not Add Dashboard) whose sign-in is left unfinished stays until a dashboard there is saved and removed; Add Dashboard gives it back when it closes.
 - Not tried on a device: an approved public IPv6 or IPv4 address over plain HTTP. Apple's docs say NSAllowsLocalNetworking lets IP literals through.
 
-**Checked:** 2026-12-10, #NEWPR (#4279's review leftovers: an approval whose Add Dashboard sign-in is abandoned goes when the sheet closes, the warning brackets an IPv6 host, a flow-level test of the offer and the approval); 2026-12-10, #4279 (issue 4269: private IPv6 over plain HTTP, Use HTTP Anyway… with its warning, the assistant's IPv6 addresses, README; desktop#1538 picks http for private IPv6).
+**Checked:** 2026-12-10, #4287 (#4279's review leftovers: an approval whose Add Dashboard sign-in is abandoned goes when the sheet closes, the warning brackets an IPv6 host, a flow-level test of the offer and the approval); 2026-12-10, #4279 (issue 4269: private IPv6 over plain HTTP, Use HTTP Anyway… with its warning, the assistant's IPv6 addresses, README; desktop#1538 picks http for private IPv6).
 
 ## Connection failure messages
 
