@@ -162,6 +162,17 @@ enum LoginAddress {
         return shown
     }
 
+    /// The host and port a warning names, an IPv6 host in brackets so its
+    /// port can't be read as part of it ([2001:db8::5]:9119).
+    static func warningHost(_ url: String) -> String {
+        guard let components = URLComponents(string: url), var host = components.host, !host.isEmpty else {
+            return url
+        }
+        if host.contains(":"), !host.hasPrefix("[") { host = "[\(host)]" }
+        if let port = components.port { host += ":\(port)" }
+        return host
+    }
+
     /// The plain `http://` form of a typed address that Conduit refuses
     /// only because it isn't local, and that the user may choose to use
     /// anyway after the warning (issue 4269): an IP address, a `.local` or
@@ -248,6 +259,9 @@ final class LoginFlowModel {
     /// The typed address's plain `http://` form that the address step's
     /// failure offers to use anyway, after the warning (issue 4269).
     private(set) var plainHTTPOffer: String?
+    /// Addresses approved for plain HTTP in this flow: one no dashboard was
+    /// saved at by the time the flow closes gives its approval back.
+    @ObservationIgnored private var approvedThisFlow: [String] = []
     /// Whether the failed saved connection can be repaired, worked out when
     /// the failure arrives (the takeover itself waits for the tap).
     private(set) var savedRepairAvailable = false
@@ -426,6 +440,7 @@ final class LoginFlowModel {
     func usePlainHTTPAnyway() async {
         guard let offer = plainHTTPOffer, !isWorking else { return }
         guard PlainHTTPApprovals.shared.approve(offer) else { return }
+        approvedThisFlow.append(offer)
         Self.logger.notice("Plain HTTP approved for a dashboard address after the warning")
         address = offer
         await continueFromAddress()
@@ -894,6 +909,18 @@ final class LoginFlowModel {
                   id != appState.activeDashboardID,
                   appState.savedSignIn(for: id) == .signInNeeded else { continue }
             appState.removeDashboard(id)
+        }
+        // A plain-HTTP approval whose sign-in was abandoned (a password
+        // step closed unanswered) leaves with the flow, as one a removed
+        // dashboard had does (issue 4269).
+        let approved = approvedThisFlow
+        approvedThisFlow = []
+        let saved = Set(appState.savedDashboardRegistry.dashboards
+            .flatMap { [$0.normalizedURL, $0.pendingURL].compactMap { $0 } }
+            .compactMap { PlainHTTPApprovals.originKey(httpAddress: $0) })
+        for address in approved {
+            guard let origin = PlainHTTPApprovals.originKey(httpAddress: address), !saved.contains(origin) else { continue }
+            PlainHTTPApprovals.shared.revoke(address)
         }
     }
 

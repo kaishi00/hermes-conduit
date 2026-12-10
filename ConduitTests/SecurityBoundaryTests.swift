@@ -193,6 +193,8 @@ final class SecurityBoundaryTests: XCTestCase {
 
     func testApprovedPlainHTTPAddressPassesThePolicyUntilRevoked() {
         let address = "http://[2001:db8::4269]:9119"
+        // The policy reads the shared store: start and end without this one.
+        PlainHTTPApprovals.shared.revoke(address)
         defer { PlainHTTPApprovals.shared.revoke(address) }
         XCTAssertFalse(ConnectionURLPolicy.isAllowedTransport(URL(string: address)))
         XCTAssertEqual(LoginAddress.plainHTTPOffer("[2001:db8::4269]:9119"), address)
@@ -205,6 +207,12 @@ final class SecurityBoundaryTests: XCTestCase {
         XCTAssertEqual(LoginAddress.candidates("[2001:db8::4269]:9119").first, address)
         PlainHTTPApprovals.shared.revoke(address)
         XCTAssertFalse(ConnectionURLPolicy.isAllowedTransport(URL(string: address)))
+    }
+
+    func testTheWarningBracketsAnIPv6Host() {
+        XCTAssertEqual(LoginAddress.warningHost("http://[2001:db8::5]:9119"), "[2001:db8::5]:9119")
+        XCTAssertEqual(LoginAddress.warningHost("http://203.0.113.7"), "203.0.113.7")
+        XCTAssertEqual(LoginAddress.warningHost("http://hermes.local:9119"), "hermes.local:9119")
     }
 
     func testPlainHTTPOfferOnlyForRefusedApprovableAddresses() {
