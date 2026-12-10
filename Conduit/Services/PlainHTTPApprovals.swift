@@ -74,6 +74,12 @@ final class PlainHTTPApprovals: @unchecked Sendable {
         }
         var storage = in_addr()
         if host.allSatisfy({ $0.isNumber || $0 == "." }) {
+            // Dotted decimal only: Darwin's inet_pton takes a part with a
+            // leading zero ("010"), which other readers take as octal, so
+            // the address approved could differ from the one reached.
+            let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+            guard parts.count == 4,
+                  parts.allSatisfy({ $0.count == 1 || ($0.count <= 3 && $0.first != "0") }) else { return false }
             return inet_pton(AF_INET, host, &storage) == 1
         }
         let labels = host.split(separator: ".", omittingEmptySubsequences: false)

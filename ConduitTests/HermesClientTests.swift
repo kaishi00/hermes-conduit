@@ -5826,7 +5826,7 @@ extension HermesClientTests {
         let alive = await client.checkLiveness()
         XCTAssertFalse(alive)
         XCTAssertTrue(socket.cancelled)
-        XCTAssertEqual(socket.sentTexts.filter { $0.contains("\"ping\"") }.count, 1)
+        XCTAssertEqual(socket.sentTexts.filter { $0.contains("\"gateway.ping\"") }.count, 1)
         client.disconnect()
     }
 
@@ -5851,7 +5851,7 @@ extension HermesClientTests {
     func testOffScreenTheKeepalivePingsLessOften() async throws {
         let (client, socket) = try await connectKeepaliveClient(backgroundInterval: 1.5)
         client.setKeepaliveBackgrounded(true)
-        func pings() -> Int { socket.sentTexts.filter { $0.contains("\"ping\"") }.count }
+        func pings() -> Int { socket.sentTexts.filter { $0.contains("\"gateway.ping\"") }.count }
         try await Task.sleep(for: .seconds(0.8))
         XCTAssertEqual(pings(), 0, "Off screen the 0.3 s interval gives way to the longer one")
         let deadline = Date().addingTimeInterval(5)
@@ -5877,7 +5877,7 @@ extension HermesClientTests {
         socket.onSend = nil
         // Past the quiet interval and two ping budgets.
         try await Task.sleep(for: .seconds(2.5))
-        XCTAssertFalse(socket.sentTexts.contains { $0.contains("\"ping\"") }, "No ping behind a frame still being written")
+        XCTAssertFalse(socket.sentTexts.contains { $0.contains("\"gateway.ping\"") }, "No ping behind a frame still being written")
         XCTAssertFalse(socket.cancelled, "The upload's socket stays open")
 
         socket.finishHeldSends()
@@ -5906,7 +5906,7 @@ extension HermesClientTests {
         client.networkPathChanged()
         // Past two 0.3 s ping budgets.
         try await Task.sleep(for: .seconds(1))
-        XCTAssertFalse(socket.sentTexts.contains { $0.contains("\"ping\"") }, "No probe behind the upload")
+        XCTAssertFalse(socket.sentTexts.contains { $0.contains("\"gateway.ping\"") }, "No probe behind the upload")
         XCTAssertFalse(socket.cancelled, "The upload's socket stays open")
         upload.cancel()
         socket.finishHeldSends()
@@ -5932,7 +5932,7 @@ extension HermesClientTests {
         socket.onSend = nil
 
         try await client.healthCheck()
-        XCTAssertFalse(socket.sentTexts.contains { $0.contains("\"ping\"") }, "No ping behind the upload")
+        XCTAssertFalse(socket.sentTexts.contains { $0.contains("\"gateway.ping\"") }, "No ping behind the upload")
         upload.cancel()
         socket.finishHeldSends()
         client.disconnect()

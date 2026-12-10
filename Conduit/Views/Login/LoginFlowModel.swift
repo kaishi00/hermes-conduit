@@ -150,13 +150,13 @@ enum LoginAddress {
         return true
     }
 
-    /// The address as the lists show it: the host, its port and any path.
+    /// The address as the lists show it: the host, its port and any path,
+    /// an IPv6 host in brackets as in `warningHost`.
     static func displayHost(_ url: String) -> String {
-        guard let components = URLComponents(string: url), let host = components.host, !host.isEmpty else {
+        guard let components = URLComponents(string: url), components.host?.isEmpty == false else {
             return url
         }
-        var shown = host
-        if let port = components.port { shown += ":\(port)" }
+        var shown = warningHost(url)
         let path = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         if !path.isEmpty { shown += "/" + path }
         return shown
