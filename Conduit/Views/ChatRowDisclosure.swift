@@ -52,13 +52,21 @@ final class ChatRowDisclosure {
     /// a kind, as a run is (isGroupExpanded).
     func isExpanded(toolCard message: ChatMessage, default defaultValue: Bool) -> Bool {
         followConversation()
-        let keys = Self.toolCardKeys(message)
-        guard let picked = keys.lazy.compactMap({ self.states[$0] }).first else { return defaultValue }
-        if keys.contains(where: { states[$0] == nil }) {
-            for key in keys { states[key] = picked }
-            remember()
-        }
-        return picked
+        return pick(Self.toolCardKeys(message)) ?? defaultValue
+    }
+
+    /// A thought: kept under its words too, as history draws it under
+    /// another row id (`…-reasoning`) than the stream did (`reasoning-…`).
+    func isExpanded(thought message: ChatMessage, default defaultValue: Bool) -> Bool {
+        followConversation()
+        return pick(Self.thoughtKeys(id: message.id, content: message.content)) ?? defaultValue
+    }
+
+    func willToggle(thought message: ChatMessage, to expanded: Bool) {
+        scroller?.userWillToggleRow(message.id)
+        followConversation()
+        for key in Self.thoughtKeys(id: message.id, content: message.content) { states[key] = expanded }
+        remember()
     }
 
     func willToggle(toolCard message: ChatMessage, to expanded: Bool) {
@@ -94,13 +102,7 @@ final class ChatRowDisclosure {
     /// moves to that key as it is read.
     func isGroupExpanded(_ group: ChatStepGroup, default defaultValue: Bool) -> Bool {
         followConversation()
-        let keys = Self.groupKeys(group)
-        guard let picked = keys.lazy.compactMap({ self.states[$0] }).first else { return defaultValue }
-        if keys.contains(where: { states[$0] == nil }) {
-            for key in keys { states[key] = picked }
-            remember()
-        }
-        return picked
+        return pick(Self.groupKeys(group)) ?? defaultValue
     }
 
     func willToggleGroup(_ group: ChatStepGroup, to expanded: Bool) {
@@ -120,10 +122,11 @@ final class ChatRowDisclosure {
     }
 
     /// Thinking the reader asked to see in one run while Settings > Chat's
-    /// Thinking is On request (ChatThinkingReveal).
-    func showsThinking(in groupID: String) -> Bool {
+    /// Thinking is On request (ChatThinkingReveal), kept by the run's
+    /// tool call's id too, as its fold is.
+    func showsThinking(in group: ChatStepGroup) -> Bool {
         followConversation()
-        return states[Self.thinkingKey(groupID)] ?? false
+        return pick(Self.thinkingKeys(group)) ?? false
     }
 
     /// Showing it opens the run and its thoughts too, so what appears is
@@ -132,24 +135,60 @@ final class ChatRowDisclosure {
     func willShowThinking(in group: ChatStepGroup, _ shown: Bool) {
         scroller?.userWillToggleRow(group.id)
         followConversation()
-        let flag = Self.thinkingKey(group.id)
+        let flags = Self.thinkingKeys(group)
+        let before = Self.runKey(group)
         if shown {
-            if states[flag] != true {
-                let opened = Self.groupKeys(group) + group.members.filter(\.isThinking).map(\.messageID)
-                beforeThinking[group.id] = Dictionary(opened.map { ($0, states[$0]) }, uniquingKeysWith: { first, _ in first })
+            if pick(flags) != true {
+                let opened = Self.groupKeys(group) + group.members.filter(\.isThinking).flatMap(\.thoughtKeys)
+                beforeThinking[before] = Dictionary(opened.map { ($0, states[$0]) }, uniquingKeysWith: { first, _ in first })
                 for key in opened { states[key] = true }
             }
-            states[flag] = true
+            for flag in flags { states[flag] = true }
         } else {
-            for (key, value) in beforeThinking.removeValue(forKey: group.id) ?? [:] {
+            let saved = beforeThinking.removeValue(forKey: before) ?? [:]
+            for (key, value) in saved {
                 states[key] = value
             }
-            states[flag] = false
+            // Drawn again under other ids since (the chat opened again):
+            // the run's and its thoughts' keys now take what was saved under
+            // any of their keys then.
+            let aliases = [Self.groupKeys(group)] + group.members.filter(\.isThinking).map(\.thoughtKeys)
+            for keys in aliases {
+                guard let savedKey = keys.first(where: { saved.keys.contains($0) }) else { continue }
+                let value = saved[savedKey] ?? nil
+                for key in keys { states[key] = value }
+            }
+            for flag in flags { states[flag] = false }
         }
         remember()
         groupToggles.revision &+= 1
     }
 
+    /// The first of `keys` the reader picked; a pick found under one key
+    /// is copied to the others (a run a call joined since, or a row drawn
+    /// again under history's ids).
+    private func pick(_ keys: [String]) -> Bool? {
+        guard let picked = keys.lazy.compactMap({ self.states[$0] }).first else { return nil }
+        if keys.contains(where: { states[$0] == nil }) {
+            for key in keys { states[key] = picked }
+            remember()
+        }
+        return picked
+    }
+
+    /// A thought's keys: its row id, then its words (a hash for this run
+    /// of Conduit, which is as long as the memory lasts).
+    nonisolated static func thoughtKeys(id: String, content: String) -> [String] {
+        let words = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        return [id] + (words.isEmpty ? [] : ["thought:\(words.hashValue)"])
+    }
+
+    private static func runKey(_ group: ChatStepGroup) -> String {
+        group.summaryKey.map { "call:" + $0 } ?? group.id
+    }
+    private static func thinkingKeys(_ group: ChatStepGroup) -> [String] {
+        [group.summaryKey.map { "thinking:call:" + $0 }, thinkingKey(group.id)].compactMap { $0 }
+    }
     private static func toolCardKeys(_ message: ChatMessage) -> [String] {
         let callKey = ChatStepSummaries.key(toolIDs: [message.tool?.id]).map { "call:" + $0 }
         return [callKey, message.id].compactMap { $0 }
@@ -171,6 +210,12 @@ final class ChatRowDisclosure {
             let kept = memory?.recall(current)
             states = kept?.states ?? [:]
             beforeThinking = kept?.beforeThinking ?? [:]
+        } else if named, let kept = memory?.recall(current) {
+            // Ids that name a chat already kept: that chat opened, not this
+            // one named, so its own choices apply and the ones here stay
+            // out of its entry.
+            states = kept.states
+            beforeThinking = kept.beforeThinking
         } else if named, !states.isEmpty || !beforeThinking.isEmpty {
             // A new chat got its id: what was chosen before it is kept too.
             remember()

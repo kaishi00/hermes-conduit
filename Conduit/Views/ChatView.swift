@@ -3888,7 +3888,7 @@ struct SettledThinkingCardContent: View, Equatable {
     @State private var expanded: Bool?
 
     private var isExpanded: Bool {
-        expanded ?? disclosure?.isExpanded(message.id, default: false) ?? false
+        expanded ?? disclosure?.isExpanded(thought: message, default: false) ?? false
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -3903,7 +3903,7 @@ struct SettledThinkingCardContent: View, Equatable {
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 let opens = !isExpanded
-                disclosure?.willToggle(message.id, to: opens)
+                disclosure?.willToggle(thought: message, to: opens)
                 withAnimation(ConduitMotion.response) {
                     expanded = opens
                 }

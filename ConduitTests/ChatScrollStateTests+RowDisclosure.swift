@@ -65,7 +65,7 @@ extension ChatScrollStateTests {
         XCTAssertTrue(draws(tool, "t"))
 
         disclosure.willShowThinking(in: group, true)
-        XCTAssertTrue(disclosure.showsThinking(in: "r"))
+        XCTAssertTrue(disclosure.showsThinking(in: group))
         XCTAssertTrue(draws(thought, "r"))
         XCTAssertTrue(draws(tool, "t"), "the run opens, so its other rows draw too")
         XCTAssertTrue(disclosure.isExpanded("r", default: false), "the thought opens on its text")
@@ -90,7 +90,7 @@ extension ChatScrollStateTests {
         preferences.thinkingOnRequest = true
 
         current = conversation("b")
-        XCTAssertFalse(disclosure.showsThinking(in: "r"), "another conversation starts hidden")
+        XCTAssertFalse(disclosure.showsThinking(in: group), "another conversation starts hidden")
     }
 
     /// Open tool cards opens a run as drawsRow keeps its rows, live and
@@ -161,6 +161,54 @@ extension ChatScrollStateTests {
         let unkept = ChatRowDisclosure()
         unkept.currentConversation = { self.conversation("a") }
         XCTAssertTrue(restored.runIsOpen(preferences: preferences, isBusy: true, disclosure: unkept), "without the memory, choices last for the view")
+    }
+
+    /// A thought opened by hand, and thinking shown on request, stay so when
+    /// the chat opens again, though history draws the thought under another
+    /// row id than the stream did (`…-reasoning` for `reasoning-…`).
+    @MainActor
+    func testAThoughtAndShownThinkingStayWhenTheChatOpensAgain() {
+        let memory = ChatRowDisclosureMemory()
+        func run(thought: String, tool: String) -> (ChatStepGroup, ChatMessage) {
+            let thinking = ChatMessage(id: thought, role: .reasoning, content: "Check the config first.\n", timestamp: "now")
+            let call = ChatMessage(id: tool, role: .tool, content: "", timestamp: "now",
+                                   tool: ToolActivity(id: "call_abcdef123456", name: "terminal", input: nil, output: nil, status: .complete))
+            return (ChatStepGroup(members: [ChatStepGroupMember(thinking), ChatStepGroupMember(call)], isTrailing: false), thinking)
+        }
+        let (liveGroup, liveThought) = run(thought: "reasoning-1765325000.1", tool: "tool-start-1765325001.0")
+        let (historyGroup, historyThought) = run(thought: "msg-41-reasoning", tool: "msg-41-tool-0")
+
+        let first = ChatRowDisclosure(memory: memory)
+        first.currentConversation = { self.conversation("a") }
+        first.willToggle(thought: liveThought, to: true)
+        first.willShowThinking(in: liveGroup, true)
+
+        let again = ChatRowDisclosure(memory: memory)
+        again.currentConversation = { self.conversation("a") }
+        let restoredThought = ChatMessage(id: historyThought.id, role: .reasoning, content: "Check the config first.", timestamp: "now")
+        XCTAssertTrue(again.isExpanded(thought: restoredThought, default: false), "found by its words")
+        XCTAssertTrue(again.showsThinking(in: historyGroup), "found by the run's call id")
+        XCTAssertTrue(again.isGroupExpanded(historyGroup, default: false), "the run shown open")
+        again.willShowThinking(in: historyGroup, false)
+        XCTAssertFalse(again.showsThinking(in: historyGroup))
+        XCTAssertFalse(again.isGroupExpanded(historyGroup, default: false), "Hide thinking puts the run back")
+        XCTAssertTrue(again.isExpanded(thought: restoredThought, default: false), "and the thought the reader had opened stays open")
+    }
+
+    /// A chat left before Hermes named it, then another chat opened: the
+    /// left one's picks don't land in the other chat's kept choices.
+    @MainActor
+    func testAnUnnamedChatsPicksStayOutOfTheNextChatOpened() {
+        let memory = ChatRowDisclosureMemory()
+        memory.keep(states: ["steps:b1": true], beforeThinking: [:], for: conversation("b"))
+        var current = ChatScrollSessionIdentity(profile: "p", canonicalSessionID: nil, equivalentSessionIDs: [], isReconciling: false, settledRevision: 0)
+        let disclosure = ChatRowDisclosure(memory: memory)
+        disclosure.currentConversation = { current }
+        disclosure.willToggleGroup("n1", to: false)
+        current = conversation("b")
+        XCTAssertTrue(disclosure.isGroupExpanded("b1", default: false), "b's own choices")
+        XCTAssertTrue(disclosure.isGroupExpanded("n1", default: true), "the unnamed chat's pick isn't b's")
+        XCTAssertNil(memory.recall(conversation("b"))?.states["steps:n1"])
     }
 
     /// Ids a provider numbers per turn (`functions.web_search:0`) repeat
