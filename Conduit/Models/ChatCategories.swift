@@ -8,9 +8,11 @@
 //  chat filed the Chats list is as before, newest first by day; once one
 //  is, each category is a heading under Pinned, its chats newest first,
 //  and the chats in none keep their day sections under it (Eric,
-//  2026-12-01: "just group into categories if categories exist"), today's
-//  over the headings so a new chat isn't listed below them all (Eric,
-//  2026-12-05, over chips above the list, desktop#1337). A folded heading,
+//  2026-12-01: "just group into categories if categories exist"). Every
+//  chat active today, filed or not, sits over the headings, which hold
+//  the older filed chats, so the list opens on what just happened (Eric,
+//  2026-12-05 for unfiled chats, over chips above the list, desktop#1337;
+//  2026-12-10 for filed ones, issue 4197). A folded heading,
 //  or one past Show more, marks an unread chat and an approval waiting in
 //  what it hides (`hiddenMarks`).
 //

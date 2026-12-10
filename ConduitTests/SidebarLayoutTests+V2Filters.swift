@@ -1300,23 +1300,17 @@ extension SidebarLayoutTests {
             filterRow("middle", source: .chat, at: 20),
             filterRow("oldest", source: .chat, at: 5)
         ]
-        func inputs(_ context: V2VoiceContext, _ style: V2VoiceButton.Style = .circle) -> V2VoiceButtonInputs {
-            V2VoiceButtonInputs(
-                appState: state, context: context, style: style,
-                appChatVoiceButton: ChatVoiceButtonAction.dictation.rawValue
-            )
+        func inputs(_ context: V2VoiceContext) -> V2VoiceButtonInputs {
+            V2VoiceButtonInputs(appState: state, context: context)
         }
         let home = inputs(.home)
         XCTAssertEqual(home.recentChats.map(\.id), ["newest", "middle", "old"])
-        XCTAssertEqual(home.chatAction, .liveCall, "only the chat's big button follows the setting")
         XCTAssertTrue(home.callableBots.isEmpty)
         XCTAssertEqual(home.conversationCallLabel, "")
         // Only Home lists recents; only the chat names its call.
         let chat = inputs(.conversation)
         XCTAssertTrue(chat.recentChats.isEmpty)
-        XCTAssertEqual(chat.chatAction, .dictation)
         XCTAssertFalse(chat.conversationCallLabel.isEmpty)
-        XCTAssertEqual(inputs(.conversation, .toolbar).chatAction, .liveCall)
 
         // A publish that changes nothing the button shows.
         state.errorMessage = "Something else went wrong"

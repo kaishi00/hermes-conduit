@@ -23,7 +23,7 @@ enum ConnectionURLPolicy {
               let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               components.user == nil,
               components.password == nil else { return false }
-        return scheme == "https" || (scheme == "http" && isInsecureTransportAllowed(host))
+        return scheme == "https" || (scheme == "http" && isInsecureTransportAllowed(host, port: url.port))
     }
 
     /// The `about:` documents Cloudflare's Turnstile WebView requirements
@@ -72,7 +72,7 @@ enum ConnectionURLPolicy {
         guard scheme == "https" || scheme == "http" else {
             throw ConnectionURLPolicyError.invalidURL
         }
-        if scheme == "http" && !isInsecureTransportAllowed(host) {
+        if scheme == "http" && !isInsecureTransportAllowed(host, port: components.port) {
             throw ConnectionURLPolicyError.insecureTransport
         }
 
@@ -169,9 +169,60 @@ enum ConnectionURLPolicy {
         }
     }
 
-    private static func isInsecureTransportAllowed(_ value: String) -> Bool {
+    /// Plain HTTP goes to local addresses, and to an address the user
+    /// approved after Conduit's warning (`PlainHTTPApprovals`).
+    private static func isInsecureTransportAllowed(_ value: String, port: Int?) -> Bool {
+        isLocalPlainHTTPHost(value) || PlainHTTPApprovals.shared.isApproved(host: value, port: port)
+    }
+
+    /// The hosts plain HTTP always reaches: loopback, private IPv4, Tailscale
+    /// and private IPv6. Another address needs the user's approval.
+    static func isLocalPlainHTTPHost(_ value: String) -> Bool {
         let host = value.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
         return isLoopbackHost(host) || isPrivateLANHost(host) || isTailscaleHost(host)
+            || isPrivateIPv6Host(host)
+    }
+
+    /// An IPv6 literal on a local network: unique local fc00::/7 (home and
+    /// office networks' own prefix, Tailscale's fd7a:115c:a1e0::/48
+    /// included), link-local fe80::/10 (with or without its %zone), the
+    /// loopback ::1, and an IPv4-mapped ::ffff:a.b.c.d whose IPv4 address
+    /// the other rules accept. A global address (2000::/3) is never taken:
+    /// nothing in it says the network is private (issue 4269).
+    private static func isPrivateIPv6Host(_ value: String) -> Bool {
+        guard value.contains(":") else { return false }
+        var address = value
+        var zone: Substring?
+        // A link-local address carries its interface after %, which a URL
+        // spells %25.
+        if let percent = address.firstIndex(of: "%") {
+            zone = address[address.index(after: percent)...]
+            address = String(address[..<percent])
+        }
+        guard let bytes = ipv6Bytes(address) else { return false }
+        let isLinkLocal = bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80
+        if let zone {
+            let name = zone.hasPrefix("25") ? zone.dropFirst(2) : zone
+            guard isLinkLocal, !name.isEmpty,
+                  name.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "_" || $0 == "-") })
+            else { return false }
+            return true
+        }
+        if isLinkLocal || (bytes[0] & 0xfe) == 0xfc { return true }
+        if bytes[0..<15].allSatisfy({ $0 == 0 }) && bytes[15] == 1 { return true }
+        // ::ffff:a.b.c.d reaches that IPv4 address.
+        if bytes[0..<10].allSatisfy({ $0 == 0 }) && bytes[10] == 0xff && bytes[11] == 0xff {
+            let mapped = bytes[12..<16].map { String($0) }.joined(separator: ".")
+            return isLoopbackHost(mapped) || isPrivateLANHost(mapped) || isTailscaleHost(mapped)
+        }
+        return false
+    }
+
+    /// The 16 bytes of an IPv6 literal, or nil when it isn't one.
+    private static func ipv6Bytes(_ value: String) -> [UInt8]? {
+        var storage = in6_addr()
+        guard inet_pton(AF_INET6, value, &storage) == 1 else { return nil }
+        return withUnsafeBytes(of: &storage) { Array($0) }
     }
 
     private static func isLoopbackHost(_ value: String) -> Bool {

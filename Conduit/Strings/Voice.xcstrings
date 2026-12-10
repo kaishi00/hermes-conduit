@@ -15563,334 +15563,6 @@
         }
       }
     },
-    "Experimental. Keeps the microphone open while Gemini talks on the phone's speaker or in the car, with iOS echo cancellation, so you can cut in by speaking. Headphones and AirPods always allow this. Turn it off if Gemini keeps cutting itself off. Shared by Qwen Live, Gemini Live, Grok Live and Classic voice. Applies to the next conversation." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Experimentell. Hält das Mikrofon offen, während Gemini über den Lautsprecher des iPhone oder im Auto spricht, mit der Echounterdrückung von iOS, damit du durch Sprechen unterbrechen kannst. Mit Kopfhörern und AirPods geht das immer. Schalte es aus, wenn Gemini sich ständig selbst unterbricht. Gilt gemeinsam für Qwen Live, Gemini Live, Grok Live und den klassischen Sprachmodus. Gilt ab der nächsten Unterhaltung."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Experimental. Mantiene el micrófono abierto mientras Gemini habla por el altavoz del teléfono o en el coche, con la cancelación de eco de iOS, para que puedas interrumpir hablando. Con auriculares y AirPods siempre es posible. Desactívalo si Gemini se corta solo una y otra vez. Compartido por Qwen Live, Gemini Live, Grok Live y la voz clásica. Se aplica a la próxima conversación."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Expérimental. Garde le micro ouvert pendant que Gemini parle sur le haut-parleur du téléphone ou dans la voiture, avec l'annulation d'écho d'iOS, pour que vous puissiez l'interrompre en parlant. C'est toujours possible avec des écouteurs et des AirPods. Désactivez cette option si Gemini n'arrête pas de se couper la parole. Partagé par Qwen Live, Gemini Live, Grok Live et la voix Classique. S'applique à la prochaine conversation."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eksperimental. Mikrofon tetap terbuka saat Gemini berbicara melalui speaker ponsel atau di mobil, dengan peredam gema iOS, sehingga Anda dapat menyela dengan berbicara. Headphone dan AirPods selalu mengizinkan ini. Matikan jika Gemini terus memotong ucapannya sendiri. Digunakan bersama oleh Qwen Live, Gemini Live, Grok Live, dan suara Klasik. Berlaku mulai percakapan berikutnya."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sperimentale. Tiene aperto il microfono mentre Gemini parla dall'altoparlante del telefono o in auto, con la cancellazione dell'eco di iOS, così puoi interromperlo parlando. Con cuffie e AirPods è sempre possibile. Disattiva l'opzione se Gemini continua a interrompersi da solo. Condiviso da Qwen Live, Gemini Live, Grok Live e voce Classica. Vale dalla prossima conversazione."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "試験的な機能です。GeminiがiPhoneのスピーカーや車内で話している間もマイクをオンのままにし、iOSのエコーキャンセルを使って、話しかけるだけで割り込めるようにします。ヘッドフォンとAirPodsでは常に割り込めます。Geminiの発話が勝手に途切れる場合はオフにしてください。Qwen Live、Gemini Live、Grok Live、クラシック音声で共通の設定です。次の会話から適用されます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "실험적 기능이에요. Gemini가 iPhone 스피커나 차량에서 말하는 동안에도 iOS 에코 제거를 사용해 마이크를 켜 두므로 말해서 끼어들 수 있어요. 헤드폰과 AirPods에서는 항상 가능해요. Gemini가 계속 스스로 말을 끊는다면 끄세요. Qwen Live, Gemini Live, Grok Live, 클래식 음성에 공통으로 적용돼요. 다음 대화부터 적용돼요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Funkcja eksperymentalna. Mikrofon pozostaje włączony, gdy Gemini mówi przez głośnik telefonu lub w samochodzie (z redukcją echa iOS), więc możesz mu przerwać, mówiąc. Ze słuchawkami i AirPods jest to zawsze możliwe. Wyłącz, jeśli Gemini ciągle sam sobie przerywa. Wspólne dla Qwen Live, Gemini Live, Grok Live i klasycznego trybu głosowego. Obowiązuje od następnej rozmowy."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Experimental. Mantém o microfone aberto enquanto o Gemini fala pelo alto-falante do telefone ou no carro, com o cancelamento de eco do iOS, para você poder interromper falando. Fones de ouvido e AirPods sempre permitem isso. Desative se o Gemini ficar se interrompendo. Compartilhado pelo Qwen Live, Gemini Live, Grok Live e modo de voz Clássico. Vale a partir da próxima conversa."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Экспериментальная функция. Микрофон остаётся включённым, пока Gemini говорит через динамик телефона или в автомобиле, а iOS подавляет эхо, — так можно перебить, просто заговорив. В наушниках и AirPods это работает всегда. Выключите, если Gemini постоянно прерывает сам себя. Общая настройка для Qwen Live, Gemini Live, Grok Live и классического голосового режима. Действует со следующего разговора."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deneysel. Gemini telefonun hoparlöründen veya arabada konuşurken iOS yankı engellemesiyle mikrofonu açık tutar; böylece konuşarak araya girebilirsiniz. Kulaklıklarda ve AirPods'ta bu her zaman mümkündür. Gemini kendi sözünü kesip duruyorsa bunu kapatın. Qwen Live, Gemini Live, Grok Live ve Klasik ses için ortaktır. Sonraki konuşmada geçerli olur."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "实验功能。Gemini 通过手机扬声器或在车内说话时保持麦克风开启，并使用 iOS 回声消除，让你可以直接开口打断。耳机和 AirPods 始终支持此功能。如果 Gemini 不断打断自己，请关闭此选项。Qwen Live、Gemini Live、Grok Live 与经典语音共用此设置。从下一次对话开始生效。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "實驗性功能。Gemini 透過手機揚聲器或在車上說話時，麥克風會保持開啟並使用 iOS 回音消除，讓你可以直接開口插話。使用耳機和 AirPods 時一律可以這樣做。若 Gemini 一直打斷自己，請關閉此選項。Qwen Live、Gemini Live、Grok Live 和經典語音共用此設定。下次對話起生效。"
-          }
-        }
-      }
-    },
-    "Experimental. Keeps the microphone open while Grok talks on the phone's speaker or in the car, with iOS echo cancellation, so you can cut in by speaking. Headphones and AirPods always allow this. Turn it off if Grok keeps cutting itself off. Shared by Qwen Live, Gemini Live, Grok Live and Classic voice. Applies to the next conversation." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Experimentell. Hält das Mikrofon offen, während Grok über den Lautsprecher des iPhone oder im Auto spricht, mit der Echounterdrückung von iOS, damit du durch Sprechen unterbrechen kannst. Mit Kopfhörern und AirPods geht das immer. Schalte es aus, wenn Grok sich ständig selbst unterbricht. Gilt gemeinsam für Qwen Live, Gemini Live, Grok Live und den klassischen Sprachmodus. Gilt ab der nächsten Unterhaltung."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Experimental. Mantiene el micrófono abierto mientras Grok habla por el altavoz del teléfono o en el coche, con la cancelación de eco de iOS, para que puedas interrumpir hablando. Con auriculares y AirPods siempre es posible. Desactívalo si Grok se corta solo una y otra vez. Compartido por Qwen Live, Gemini Live, Grok Live y la voz clásica. Se aplica a la próxima conversación."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Expérimental. Garde le micro ouvert pendant que Grok parle sur le haut-parleur du téléphone ou dans la voiture, avec l'annulation d'écho d'iOS, pour que vous puissiez l'interrompre en parlant. C'est toujours possible avec des écouteurs et des AirPods. Désactivez cette option si Grok n'arrête pas de se couper la parole. Partagé par Qwen Live, Gemini Live, Grok Live et la voix Classique. S'applique à la prochaine conversation."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eksperimental. Mikrofon tetap terbuka saat Grok berbicara melalui speaker ponsel atau di mobil, dengan peredam gema iOS, sehingga Anda dapat menyela dengan berbicara. Headphone dan AirPods selalu mengizinkan ini. Matikan jika Grok terus memotong ucapannya sendiri. Digunakan bersama oleh Qwen Live, Gemini Live, Grok Live, dan suara Klasik. Berlaku mulai percakapan berikutnya."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sperimentale. Tiene aperto il microfono mentre Grok parla dall'altoparlante del telefono o in auto, con la cancellazione dell'eco di iOS, così puoi interromperlo parlando. Con cuffie e AirPods è sempre possibile. Disattiva l'opzione se Grok continua a interrompersi da solo. Condiviso da Qwen Live, Gemini Live, Grok Live e voce Classica. Vale dalla prossima conversazione."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "試験的な機能です。GrokがiPhoneのスピーカーや車内で話している間もマイクをオンのままにし、iOSのエコーキャンセルを使って、話しかけるだけで割り込めるようにします。ヘッドフォンとAirPodsでは常に割り込めます。Grokの発話が勝手に途切れる場合はオフにしてください。Qwen Live、Gemini Live、Grok Live、クラシック音声で共通の設定です。次の会話から適用されます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "실험적 기능이에요. Grok이 iPhone 스피커나 차량에서 말하는 동안에도 iOS 에코 제거를 사용해 마이크를 켜 두므로 말해서 끼어들 수 있어요. 헤드폰과 AirPods에서는 항상 가능해요. Grok이 계속 스스로 말을 끊는다면 끄세요. Qwen Live, Gemini Live, Grok Live, 클래식 음성에 공통으로 적용돼요. 다음 대화부터 적용돼요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Funkcja eksperymentalna. Mikrofon pozostaje włączony, gdy Grok mówi przez głośnik telefonu lub w samochodzie (z redukcją echa iOS), więc możesz mu przerwać, mówiąc. Ze słuchawkami i AirPods jest to zawsze możliwe. Wyłącz, jeśli Grok ciągle sam sobie przerywa. Wspólne dla Qwen Live, Gemini Live, Grok Live i klasycznego trybu głosowego. Obowiązuje od następnej rozmowy."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Experimental. Mantém o microfone aberto enquanto o Grok fala pelo alto-falante do telefone ou no carro, com o cancelamento de eco do iOS, para você poder interromper falando. Fones de ouvido e AirPods sempre permitem isso. Desative se o Grok ficar se interrompendo. Compartilhado pelo Qwen Live, Gemini Live, Grok Live e modo de voz Clássico. Vale a partir da próxima conversa."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Экспериментальная функция. Микрофон остаётся включённым, пока Grok говорит через динамик телефона или в автомобиле, а iOS подавляет эхо, — так можно перебить, просто заговорив. В наушниках и AirPods это работает всегда. Выключите, если Grok постоянно прерывает сам себя. Общая настройка для Qwen Live, Gemini Live, Grok Live и классического голосового режима. Действует со следующего разговора."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deneysel. Grok telefonun hoparlöründen veya arabada konuşurken iOS yankı engellemesiyle mikrofonu açık tutar; böylece konuşarak araya girebilirsiniz. Kulaklıklarda ve AirPods'ta bu her zaman mümkündür. Grok kendi sözünü kesip duruyorsa bunu kapatın. Qwen Live, Gemini Live, Grok Live ve Klasik ses için ortaktır. Sonraki konuşmada geçerli olur."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "实验功能。Grok 通过手机扬声器或在车内说话时保持麦克风开启，并使用 iOS 回声消除，让你可以直接开口打断。耳机和 AirPods 始终支持此功能。如果 Grok 不断打断自己，请关闭此选项。Qwen Live、Gemini Live、Grok Live 与经典语音共用此设置。从下一次对话开始生效。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "實驗性功能。Grok 透過手機揚聲器或在車上說話時，麥克風會保持開啟並使用 iOS 回音消除，讓你可以直接開口插話。使用耳機和 AirPods 時一律可以這樣做。若 Grok 一直打斷自己，請關閉此選項。Qwen Live、Gemini Live、Grok Live 和經典語音共用此設定。下次對話起生效。"
-          }
-        }
-      }
-    },
-    "Experimental. Keeps the microphone open while Hermes reads its reply on the phone's speaker or in the car, with iOS echo cancellation, so you can speak over it to start a new turn. Headphones and AirPods always allow this. Turn it off if Hermes keeps cutting itself off. Shared with Gemini Live and Grok Live. Applies to the next conversation." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Experimentell. Hält das Mikrofon offen, während Hermes seine Antwort über den Lautsprecher des iPhone oder im Auto vorliest, mit der Echounterdrückung von iOS, damit du dazwischensprechen und einen neuen Durchgang beginnen kannst. Mit Kopfhörern und AirPods geht das immer. Schalte es aus, wenn Hermes sich ständig selbst unterbricht. Gilt gemeinsam mit Gemini Live und Grok Live. Gilt ab der nächsten Unterhaltung."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Experimental. Mantiene el micrófono abierto mientras Hermes lee su respuesta por el altavoz del teléfono o en el coche, con la cancelación de eco de iOS, para que puedas hablar encima e iniciar un nuevo turno. Con auriculares y AirPods siempre es posible. Desactívalo si Hermes se corta solo una y otra vez. Compartido con Gemini Live y Grok Live. Se aplica a la próxima conversación."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Expérimental. Garde le micro ouvert pendant qu'Hermes lit sa réponse sur le haut-parleur du téléphone ou dans la voiture, avec l'annulation d'écho d'iOS, pour que vous puissiez parler par-dessus et commencer un nouveau tour. C'est toujours possible avec des écouteurs et des AirPods. Désactivez cette option si Hermes n'arrête pas de se couper la parole. Partagé avec Gemini Live et Grok Live. S'applique à la prochaine conversation."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eksperimental. Mikrofon tetap terbuka saat Hermes membacakan balasannya melalui speaker ponsel atau di mobil, dengan peredam gema iOS, sehingga Anda dapat berbicara menyelanya untuk memulai giliran baru. Headphone dan AirPods selalu mengizinkan ini. Matikan jika Hermes terus memotong ucapannya sendiri. Digunakan bersama dengan Gemini Live dan Grok Live. Berlaku mulai percakapan berikutnya."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sperimentale. Tiene aperto il microfono mentre Hermes legge la risposta dall'altoparlante del telefono o in auto, con la cancellazione dell'eco di iOS, così puoi parlarci sopra per iniziare un nuovo turno. Con cuffie e AirPods è sempre possibile. Disattiva l'opzione se Hermes continua a interrompersi da solo. Condiviso con Gemini Live e Grok Live. Vale dalla prossima conversazione."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "試験的な機能です。HermesがiPhoneのスピーカーや車内で返信を読み上げている間もマイクをオンのままにし、iOSのエコーキャンセルを使って、話しかけるだけで割り込んで新しいターンを始められるようにします。ヘッドフォンとAirPodsでは常に割り込めます。Hermesの読み上げが勝手に途切れる場合はオフにしてください。Gemini LiveおよびGrok Liveと共通の設定です。次の会話から適用されます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "실험적 기능이에요. Hermes가 iPhone 스피커나 차량에서 답장을 읽어 주는 동안에도 iOS 에코 제거를 사용해 마이크를 켜 두므로 말해서 새 턴을 시작할 수 있어요. 헤드폰과 AirPods에서는 항상 가능해요. Hermes가 계속 스스로 말을 끊는다면 끄세요. Gemini Live, Grok Live와 공통으로 적용돼요. 다음 대화부터 적용돼요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Funkcja eksperymentalna. Mikrofon pozostaje włączony, gdy Hermes czyta odpowiedź przez głośnik telefonu lub w samochodzie (z redukcją echa iOS), więc możesz mu przerwać i zacząć nową wypowiedź. Ze słuchawkami i AirPods jest to zawsze możliwe. Wyłącz, jeśli Hermes ciągle sam sobie przerywa. Wspólne z Gemini Live i Grok Live. Obowiązuje od następnej rozmowy."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Experimental. Mantém o microfone aberto enquanto o Hermes lê a resposta pelo alto-falante do telefone ou no carro, com o cancelamento de eco do iOS, para você poder falar por cima e iniciar um novo turno. Fones de ouvido e AirPods sempre permitem isso. Desative se o Hermes ficar se interrompendo. Compartilhado com o Gemini Live e o Grok Live. Vale a partir da próxima conversa."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Экспериментальная функция. Микрофон остаётся включённым, пока Hermes читает ответ через динамик телефона или в автомобиле, а iOS подавляет эхо, — так можно заговорить поверх и начать новую реплику. В наушниках и AirPods это работает всегда. Выключите, если Hermes постоянно прерывает сам себя. Общая настройка с Gemini Live и Grok Live. Действует со следующего разговора."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deneysel. Hermes yanıtını telefonun hoparlöründen veya arabada okurken iOS yankı engellemesiyle mikrofonu açık tutar; böylece yeni bir tur başlatmak için araya girip konuşabilirsiniz. Kulaklıklarda ve AirPods'ta bu her zaman mümkündür. Hermes kendi sözünü kesip duruyorsa bunu kapatın. Gemini Live ve Grok Live ile ortaktır. Sonraki konuşmada geçerli olur."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "实验功能。Hermes 通过手机扬声器或在车内朗读回复时保持麦克风开启，并使用 iOS 回声消除，让你可以直接开口打断并开始新一轮对话。耳机和 AirPods 始终支持此功能。如果 Hermes 不断打断自己，请关闭此选项。与 Gemini Live 和 Grok Live 共用此设置。从下一次对话开始生效。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "實驗性功能。Hermes 透過手機揚聲器或在車上朗讀回覆時，麥克風會保持開啟並使用 iOS 回音消除，讓你可以直接插話，開始新的回合。使用耳機和 AirPods 時一律可以這樣做。若 Hermes 一直打斷自己，請關閉此選項。與 Gemini Live 和 Grok Live 共用此設定。下次對話起生效。"
-          }
-        }
-      }
-    },
-    "Experimental. Keeps the microphone open while Qwen talks on the phone's speaker or in the car, with iOS echo cancellation, so you can cut in by speaking. Headphones and AirPods always allow this. Turn it off if Qwen keeps cutting itself off. Shared by Qwen Live, Gemini Live, Grok Live and Classic voice. Applies to the next conversation." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Experimentell. Hält das Mikrofon offen, während Qwen über den Lautsprecher des iPhone oder im Auto spricht, mit der Echounterdrückung von iOS, damit du durch Sprechen unterbrechen kannst. Mit Kopfhörern und AirPods geht das immer. Schalte es aus, wenn Qwen sich ständig selbst unterbricht. Gilt gemeinsam für Qwen Live, Gemini Live, Grok Live und den klassischen Sprachmodus. Gilt ab der nächsten Unterhaltung."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Experimental. Mantiene el micrófono abierto mientras Qwen habla por el altavoz del teléfono o en el coche, con la cancelación de eco de iOS, para que puedas interrumpir hablando. Con auriculares y AirPods siempre es posible. Desactívalo si Qwen se corta solo una y otra vez. Compartido por Qwen Live, Gemini Live, Grok Live y la voz clásica. Se aplica a la próxima conversación."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Expérimental. Garde le micro ouvert pendant que Qwen parle sur le haut-parleur du téléphone ou dans la voiture, avec l'annulation d'écho d'iOS, pour que vous puissiez l'interrompre en parlant. C'est toujours possible avec des écouteurs et des AirPods. Désactivez cette option si Qwen n'arrête pas de se couper la parole. Partagé par Qwen Live, Gemini Live, Grok Live et la voix Classique. S'applique à la prochaine conversation."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eksperimental. Mikrofon tetap terbuka saat Qwen berbicara melalui speaker ponsel atau di mobil, dengan peredam gema iOS, sehingga Anda dapat menyela dengan berbicara. Headphone dan AirPods selalu mengizinkan ini. Matikan jika Qwen terus memotong ucapannya sendiri. Digunakan bersama oleh Qwen Live, Gemini Live, Grok Live, dan suara Klasik. Berlaku mulai percakapan berikutnya."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sperimentale. Tiene aperto il microfono mentre Qwen parla dall'altoparlante del telefono o in auto, con la cancellazione dell'eco di iOS, così puoi interromperlo parlando. Con cuffie e AirPods è sempre possibile. Disattiva l'opzione se Qwen continua a interrompersi da solo. Condiviso da Qwen Live, Gemini Live, Grok Live e voce Classica. Vale dalla prossima conversazione."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "試験的な機能です。QwenがiPhoneのスピーカーや車内で話している間もマイクをオンのままにし、iOSのエコーキャンセルを使って、話しかけるだけで割り込めるようにします。ヘッドフォンとAirPodsでは常に割り込めます。Qwenの発話が勝手に途切れる場合はオフにしてください。Qwen Live、Gemini Live、Grok Live、クラシック音声で共通の設定です。次の会話から適用されます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "실험적 기능이에요. Qwen가 iPhone 스피커나 차량에서 말하는 동안에도 iOS 에코 제거를 사용해 마이크를 켜 두므로 말해서 끼어들 수 있어요. 헤드폰과 AirPods에서는 항상 가능해요. Qwen가 계속 스스로 말을 끊는다면 끄세요. Qwen Live, Gemini Live, Grok Live, 클래식 음성에 공통으로 적용돼요. 다음 대화부터 적용돼요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Funkcja eksperymentalna. Mikrofon pozostaje włączony, gdy Qwen mówi przez głośnik telefonu lub w samochodzie (z redukcją echa iOS), więc możesz mu przerwać, mówiąc. Ze słuchawkami i AirPods jest to zawsze możliwe. Wyłącz, jeśli Qwen ciągle sam sobie przerywa. Wspólne dla Qwen Live, Gemini Live, Grok Live i klasycznego trybu głosowego. Obowiązuje od następnej rozmowy."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Experimental. Mantém o microfone aberto enquanto o Qwen fala pelo alto-falante do telefone ou no carro, com o cancelamento de eco do iOS, para você poder interromper falando. Fones de ouvido e AirPods sempre permitem isso. Desative se o Qwen ficar se interrompendo. Compartilhado pelo Qwen Live, Gemini Live, Grok Live e modo de voz Clássico. Vale a partir da próxima conversa."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Экспериментальная функция. Микрофон остаётся включённым, пока Qwen говорит через динамик телефона или в автомобиле, а iOS подавляет эхо, — так можно перебить, просто заговорив. В наушниках и AirPods это работает всегда. Выключите, если Qwen постоянно прерывает сам себя. Общая настройка для Qwen Live, Gemini Live, Grok Live и классического голосового режима. Действует со следующего разговора."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deneysel. Qwen telefonun hoparlöründen veya arabada konuşurken iOS yankı engellemesiyle mikrofonu açık tutar; böylece konuşarak araya girebilirsiniz. Kulaklıklarda ve AirPods'ta bu her zaman mümkündür. Qwen kendi sözünü kesip duruyorsa bunu kapatın. Qwen Live, Gemini Live, Grok Live ve Klasik ses için ortaktır. Sonraki konuşmada geçerli olur."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "实验功能。Qwen 通过手机扬声器或在车内说话时保持麦克风开启，并使用 iOS 回声消除，让你可以直接开口打断。耳机和 AirPods 始终支持此功能。如果 Qwen 不断打断自己，请关闭此选项。Qwen Live、Gemini Live、Grok Live 与经典语音共用此设置。从下一次对话开始生效。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "實驗性功能。Qwen 透過手機揚聲器或在車上說話時，麥克風會保持開啟並使用 iOS 回音消除，讓你可以直接開口插話。使用耳機和 AirPods 時一律可以這樣做。若 Qwen 一直打斷自己，請關閉此選項。Qwen Live、Gemini Live、Grok Live 和經典語音共用此設定。下次對話起生效。"
-          }
-        }
-      }
-    },
     "Firm" : {
       "localizations" : {
         "de" : {
@@ -21961,88 +21633,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "持續聆聽，直到你再次點兩下傳送"
-          }
-        }
-      }
-    },
-    "Live call" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Live-Anruf"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Llamada en directo"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Appel en direct"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Panggilan langsung"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chiamata dal vivo"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ライブ通話"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "실시간 통화"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rozmowa na żywo"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chamada ao vivo"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Живой звонок"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Canlı arama"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "实时通话"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "即時通話"
           }
         }
       }
@@ -37159,88 +36749,6 @@
         }
       }
     },
-    "Touch and hold to dictate instead" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gedrückt halten, um stattdessen zu diktieren"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mantén pulsado para dictar en su lugar"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Touchez longuement pour dicter à la place"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sentuh lama untuk dikte saja"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tieni premuto per dettare invece"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "長押しで代わりに音声入力"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "길게 눌러 대신 받아쓰기"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Przytrzymaj, aby zamiast tego dyktować"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toque e segure para ditar em vez disso"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Нажмите и удерживайте, чтобы диктовать"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bunun yerine dikte etmek için dokunup basılı tutun"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按住以改为听写"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按住以改為聽寫"
-          }
-        }
-      }
-    },
     "Transcribed: %@" : {
       "localizations" : {
         "de" : {
@@ -37729,88 +37237,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開啟後即可與 %@ 對話。Conduit 會要求麥克風和語音辨識權限，並用這支 iPhone 聽你說話、朗讀回覆。Hermes 上無需任何設定。"
-          }
-        }
-      }
-    },
-    "Types what you say into the message. Touch and hold for a live call." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Schreibt, was du sagst, in die Nachricht. Gedrückt halten für einen Live-Anruf."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Escribe en el mensaje lo que dices. Mantén pulsado para una llamada en directo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saisit ce que vous dites dans le message. Touchez longuement pour un appel en direct."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mengetikkan ucapan Anda ke dalam pesan. Sentuh lama untuk panggilan langsung."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scrive nel messaggio ciò che dici. Tieni premuto per una chiamata dal vivo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "話した内容をメッセージに入力します。長押しでライブ通話。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "말한 내용을 메시지에 입력해요. 길게 누르면 실시간 통화를 시작해요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wpisuje do wiadomości to, co mówisz. Przytrzymaj, aby rozpocząć rozmowę na żywo."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Digita na mensagem o que você fala. Toque e segure para uma chamada ao vivo."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Вводит в сообщение то, что вы говорите. Нажмите и удерживайте для живого звонка."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Söylediklerinizi mesaja yazar. Canlı arama için dokunup basılı tutun."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "将你说的话输入到消息中。按住可开始实时通话。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "將你說的話輸入到訊息中。按住可開始即時通話。"
           }
         }
       }
@@ -54409,6 +53835,416 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你在此儀表板的登入已過期，因此沒有響鈴。請重新登入後再試一次。"
+          }
+        }
+      }
+    },
+    "Experimental. Keeps the microphone open while Grok talks on the phone's speaker or in the car, with iOS echo cancellation, so you can cut in by speaking. Headphones and AirPods always allow this. Turn it off if Grok keeps cutting itself off. Shared by Qwen Live, Gemini Live, Grok Live, Local Live and Classic voice. Applies to the next conversation." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Experimentell. Hält das Mikrofon offen, während Grok über den Lautsprecher des iPhone oder im Auto spricht, mit der Echounterdrückung von iOS, damit du durch Sprechen unterbrechen kannst. Mit Kopfhörern und AirPods geht das immer. Schalte es aus, wenn Grok sich ständig selbst unterbricht. Gilt gemeinsam für Qwen Live, Gemini Live, Grok Live, Local Live und den klassischen Sprachmodus. Gilt ab der nächsten Unterhaltung."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Experimental. Mantiene el micrófono abierto mientras Grok habla por el altavoz del teléfono o en el coche, con la cancelación de eco de iOS, para que puedas interrumpir hablando. Con auriculares y AirPods siempre es posible. Desactívalo si Grok se corta solo una y otra vez. Compartido por Qwen Live, Gemini Live, Grok Live, Local Live y la voz clásica. Se aplica a la próxima conversación."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expérimental. Garde le micro ouvert pendant que Grok parle sur le haut-parleur du téléphone ou dans la voiture, avec l'annulation d'écho d'iOS, pour que vous puissiez l'interrompre en parlant. C'est toujours possible avec des écouteurs et des AirPods. Désactivez cette option si Grok n'arrête pas de se couper la parole. Partagé par Qwen Live, Gemini Live, Grok Live, Local Live et la voix Classique. S'applique à la prochaine conversation."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eksperimental. Mikrofon tetap terbuka saat Grok berbicara melalui speaker ponsel atau di mobil, dengan peredam gema iOS, sehingga Anda dapat menyela dengan berbicara. Headphone dan AirPods selalu mengizinkan ini. Matikan jika Grok terus memotong ucapannya sendiri. Digunakan bersama oleh Qwen Live, Gemini Live, Grok Live, Local Live, dan suara Klasik. Berlaku mulai percakapan berikutnya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sperimentale. Tiene aperto il microfono mentre Grok parla dall'altoparlante del telefono o in auto, con la cancellazione dell'eco di iOS, così puoi interromperlo parlando. Con cuffie e AirPods è sempre possibile. Disattiva l'opzione se Grok continua a interrompersi da solo. Condiviso da Qwen Live, Gemini Live, Grok Live, Local Live e voce Classica. Vale dalla prossima conversazione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "試験的な機能です。GrokがiPhoneのスピーカーや車内で話している間もマイクをオンのままにし、iOSのエコーキャンセルを使って、話しかけるだけで割り込めるようにします。ヘッドフォンとAirPodsでは常に割り込めます。Grokの発話が勝手に途切れる場合はオフにしてください。Qwen Live、Gemini Live、Grok Live、Local Live、クラシック音声で共通の設定です。次の会話から適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실험적 기능이에요. Grok이 iPhone 스피커나 차량에서 말하는 동안에도 iOS 에코 제거를 사용해 마이크를 켜 두므로 말해서 끼어들 수 있어요. 헤드폰과 AirPods에서는 항상 가능해요. Grok이 계속 스스로 말을 끊는다면 끄세요. Qwen Live, Gemini Live, Grok Live, Local Live, 클래식 음성에 공통으로 적용돼요. 다음 대화부터 적용돼요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Funkcja eksperymentalna. Mikrofon pozostaje włączony, gdy Grok mówi przez głośnik telefonu lub w samochodzie (z redukcją echa iOS), więc możesz mu przerwać, mówiąc. Ze słuchawkami i AirPods jest to zawsze możliwe. Wyłącz, jeśli Grok ciągle sam sobie przerywa. Wspólne dla Qwen Live, Gemini Live, Grok Live, Local Live i klasycznego trybu głosowego. Obowiązuje od następnej rozmowy."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Experimental. Mantém o microfone aberto enquanto o Grok fala pelo alto-falante do telefone ou no carro, com o cancelamento de eco do iOS, para você poder interromper falando. Fones de ouvido e AirPods sempre permitem isso. Desative se o Grok ficar se interrompendo. Compartilhado pelo Qwen Live, Gemini Live, Grok Live, Local Live e modo de voz Clássico. Vale a partir da próxima conversa."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Экспериментальная функция. Микрофон остаётся включённым, пока Grok говорит через динамик телефона или в автомобиле, а iOS подавляет эхо, — так можно перебить, просто заговорив. В наушниках и AirPods это работает всегда. Выключите, если Grok постоянно прерывает сам себя. Общая настройка для Qwen Live, Gemini Live, Grok Live, Local Live и классического голосового режима. Действует со следующего разговора."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deneysel. Grok telefonun hoparlöründen veya arabada konuşurken iOS yankı engellemesiyle mikrofonu açık tutar; böylece konuşarak araya girebilirsiniz. Kulaklıklarda ve AirPods'ta bu her zaman mümkündür. Grok kendi sözünü kesip duruyorsa bunu kapatın. Qwen Live, Gemini Live, Grok Live, Local Live ve Klasik ses için ortaktır. Sonraki konuşmada geçerli olur."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实验功能。Grok 通过手机扬声器或在车内说话时保持麦克风开启，并使用 iOS 回声消除，让你可以直接开口打断。耳机和 AirPods 始终支持此功能。如果 Grok 不断打断自己，请关闭此选项。Qwen Live、Gemini Live、Grok Live、Local Live 与经典语音共用此设置。从下一次对话开始生效。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "實驗性功能。Grok 透過手機揚聲器或在車上說話時，麥克風會保持開啟並使用 iOS 回音消除，讓你可以直接開口插話。使用耳機和 AirPods 時一律可以這樣做。若 Grok 一直打斷自己，請關閉此選項。Qwen Live、Gemini Live、Grok Live、Local Live 和經典語音共用此設定。下次對話起生效。"
+          }
+        }
+      }
+    },
+    "Experimental. Keeps the microphone open while Gemini talks on the phone's speaker or in the car, with iOS echo cancellation, so you can cut in by speaking. Headphones and AirPods always allow this. Turn it off if Gemini keeps cutting itself off. Shared by Qwen Live, Gemini Live, Grok Live, Local Live and Classic voice. Applies to the next conversation." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Experimentell. Hält das Mikrofon offen, während Gemini über den Lautsprecher des iPhone oder im Auto spricht, mit der Echounterdrückung von iOS, damit du durch Sprechen unterbrechen kannst. Mit Kopfhörern und AirPods geht das immer. Schalte es aus, wenn Gemini sich ständig selbst unterbricht. Gilt gemeinsam für Qwen Live, Gemini Live, Grok Live, Local Live und den klassischen Sprachmodus. Gilt ab der nächsten Unterhaltung."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Experimental. Mantiene el micrófono abierto mientras Gemini habla por el altavoz del teléfono o en el coche, con la cancelación de eco de iOS, para que puedas interrumpir hablando. Con auriculares y AirPods siempre es posible. Desactívalo si Gemini se corta solo una y otra vez. Compartido por Qwen Live, Gemini Live, Grok Live, Local Live y la voz clásica. Se aplica a la próxima conversación."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expérimental. Garde le micro ouvert pendant que Gemini parle sur le haut-parleur du téléphone ou dans la voiture, avec l'annulation d'écho d'iOS, pour que vous puissiez l'interrompre en parlant. C'est toujours possible avec des écouteurs et des AirPods. Désactivez cette option si Gemini n'arrête pas de se couper la parole. Partagé par Qwen Live, Gemini Live, Grok Live, Local Live et la voix Classique. S'applique à la prochaine conversation."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eksperimental. Mikrofon tetap terbuka saat Gemini berbicara melalui speaker ponsel atau di mobil, dengan peredam gema iOS, sehingga Anda dapat menyela dengan berbicara. Headphone dan AirPods selalu mengizinkan ini. Matikan jika Gemini terus memotong ucapannya sendiri. Digunakan bersama oleh Qwen Live, Gemini Live, Grok Live, Local Live, dan suara Klasik. Berlaku mulai percakapan berikutnya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sperimentale. Tiene aperto il microfono mentre Gemini parla dall'altoparlante del telefono o in auto, con la cancellazione dell'eco di iOS, così puoi interromperlo parlando. Con cuffie e AirPods è sempre possibile. Disattiva l'opzione se Gemini continua a interrompersi da solo. Condiviso da Qwen Live, Gemini Live, Grok Live, Local Live e voce Classica. Vale dalla prossima conversazione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "試験的な機能です。GeminiがiPhoneのスピーカーや車内で話している間もマイクをオンのままにし、iOSのエコーキャンセルを使って、話しかけるだけで割り込めるようにします。ヘッドフォンとAirPodsでは常に割り込めます。Geminiの発話が勝手に途切れる場合はオフにしてください。Qwen Live、Gemini Live、Grok Live、Local Live、クラシック音声で共通の設定です。次の会話から適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실험적 기능이에요. Gemini가 iPhone 스피커나 차량에서 말하는 동안에도 iOS 에코 제거를 사용해 마이크를 켜 두므로 말해서 끼어들 수 있어요. 헤드폰과 AirPods에서는 항상 가능해요. Gemini가 계속 스스로 말을 끊는다면 끄세요. Qwen Live, Gemini Live, Grok Live, Local Live, 클래식 음성에 공통으로 적용돼요. 다음 대화부터 적용돼요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Funkcja eksperymentalna. Mikrofon pozostaje włączony, gdy Gemini mówi przez głośnik telefonu lub w samochodzie (z redukcją echa iOS), więc możesz mu przerwać, mówiąc. Ze słuchawkami i AirPods jest to zawsze możliwe. Wyłącz, jeśli Gemini ciągle sam sobie przerywa. Wspólne dla Qwen Live, Gemini Live, Grok Live, Local Live i klasycznego trybu głosowego. Obowiązuje od następnej rozmowy."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Experimental. Mantém o microfone aberto enquanto o Gemini fala pelo alto-falante do telefone ou no carro, com o cancelamento de eco do iOS, para você poder interromper falando. Fones de ouvido e AirPods sempre permitem isso. Desative se o Gemini ficar se interrompendo. Compartilhado pelo Qwen Live, Gemini Live, Grok Live, Local Live e modo de voz Clássico. Vale a partir da próxima conversa."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Экспериментальная функция. Микрофон остаётся включённым, пока Gemini говорит через динамик телефона или в автомобиле, а iOS подавляет эхо, — так можно перебить, просто заговорив. В наушниках и AirPods это работает всегда. Выключите, если Gemini постоянно прерывает сам себя. Общая настройка для Qwen Live, Gemini Live, Grok Live, Local Live и классического голосового режима. Действует со следующего разговора."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deneysel. Gemini telefonun hoparlöründen veya arabada konuşurken iOS yankı engellemesiyle mikrofonu açık tutar; böylece konuşarak araya girebilirsiniz. Kulaklıklarda ve AirPods'ta bu her zaman mümkündür. Gemini kendi sözünü kesip duruyorsa bunu kapatın. Qwen Live, Gemini Live, Grok Live, Local Live ve Klasik ses için ortaktır. Sonraki konuşmada geçerli olur."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实验功能。Gemini 通过手机扬声器或在车内说话时保持麦克风开启，并使用 iOS 回声消除，让你可以直接开口打断。耳机和 AirPods 始终支持此功能。如果 Gemini 不断打断自己，请关闭此选项。Qwen Live、Gemini Live、Grok Live、Local Live 与经典语音共用此设置。从下一次对话开始生效。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "實驗性功能。Gemini 透過手機揚聲器或在車上說話時，麥克風會保持開啟並使用 iOS 回音消除，讓你可以直接開口插話。使用耳機和 AirPods 時一律可以這樣做。若 Gemini 一直打斷自己，請關閉此選項。Qwen Live、Gemini Live、Grok Live、Local Live 和經典語音共用此設定。下次對話起生效。"
+          }
+        }
+      }
+    },
+    "Experimental. Keeps the microphone open while Qwen talks on the phone's speaker or in the car, with iOS echo cancellation, so you can cut in by speaking. Headphones and AirPods always allow this. Turn it off if Qwen keeps cutting itself off. Shared by Qwen Live, Gemini Live, Grok Live, Local Live and Classic voice. Applies to the next conversation." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Experimentell. Hält das Mikrofon offen, während Qwen über den Lautsprecher des iPhone oder im Auto spricht, mit der Echounterdrückung von iOS, damit du durch Sprechen unterbrechen kannst. Mit Kopfhörern und AirPods geht das immer. Schalte es aus, wenn Qwen sich ständig selbst unterbricht. Gilt gemeinsam für Qwen Live, Gemini Live, Grok Live, Local Live und den klassischen Sprachmodus. Gilt ab der nächsten Unterhaltung."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Experimental. Mantiene el micrófono abierto mientras Qwen habla por el altavoz del teléfono o en el coche, con la cancelación de eco de iOS, para que puedas interrumpir hablando. Con auriculares y AirPods siempre es posible. Desactívalo si Qwen se corta solo una y otra vez. Compartido por Qwen Live, Gemini Live, Grok Live, Local Live y la voz clásica. Se aplica a la próxima conversación."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expérimental. Garde le micro ouvert pendant que Qwen parle sur le haut-parleur du téléphone ou dans la voiture, avec l'annulation d'écho d'iOS, pour que vous puissiez l'interrompre en parlant. C'est toujours possible avec des écouteurs et des AirPods. Désactivez cette option si Qwen n'arrête pas de se couper la parole. Partagé par Qwen Live, Gemini Live, Grok Live, Local Live et la voix Classique. S'applique à la prochaine conversation."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eksperimental. Mikrofon tetap terbuka saat Qwen berbicara melalui speaker ponsel atau di mobil, dengan peredam gema iOS, sehingga Anda dapat menyela dengan berbicara. Headphone dan AirPods selalu mengizinkan ini. Matikan jika Qwen terus memotong ucapannya sendiri. Digunakan bersama oleh Qwen Live, Gemini Live, Grok Live, Local Live, dan suara Klasik. Berlaku mulai percakapan berikutnya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sperimentale. Tiene aperto il microfono mentre Qwen parla dall'altoparlante del telefono o in auto, con la cancellazione dell'eco di iOS, così puoi interromperlo parlando. Con cuffie e AirPods è sempre possibile. Disattiva l'opzione se Qwen continua a interrompersi da solo. Condiviso da Qwen Live, Gemini Live, Grok Live, Local Live e voce Classica. Vale dalla prossima conversazione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "試験的な機能です。QwenがiPhoneのスピーカーや車内で話している間もマイクをオンのままにし、iOSのエコーキャンセルを使って、話しかけるだけで割り込めるようにします。ヘッドフォンとAirPodsでは常に割り込めます。Qwenの発話が勝手に途切れる場合はオフにしてください。Qwen Live、Gemini Live、Grok Live、Local Live、クラシック音声で共通の設定です。次の会話から適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실험적 기능이에요. Qwen가 iPhone 스피커나 차량에서 말하는 동안에도 iOS 에코 제거를 사용해 마이크를 켜 두므로 말해서 끼어들 수 있어요. 헤드폰과 AirPods에서는 항상 가능해요. Qwen가 계속 스스로 말을 끊는다면 끄세요. Qwen Live, Gemini Live, Grok Live, Local Live, 클래식 음성에 공통으로 적용돼요. 다음 대화부터 적용돼요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Funkcja eksperymentalna. Mikrofon pozostaje włączony, gdy Qwen mówi przez głośnik telefonu lub w samochodzie (z redukcją echa iOS), więc możesz mu przerwać, mówiąc. Ze słuchawkami i AirPods jest to zawsze możliwe. Wyłącz, jeśli Qwen ciągle sam sobie przerywa. Wspólne dla Qwen Live, Gemini Live, Grok Live, Local Live i klasycznego trybu głosowego. Obowiązuje od następnej rozmowy."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Experimental. Mantém o microfone aberto enquanto o Qwen fala pelo alto-falante do telefone ou no carro, com o cancelamento de eco do iOS, para você poder interromper falando. Fones de ouvido e AirPods sempre permitem isso. Desative se o Qwen ficar se interrompendo. Compartilhado pelo Qwen Live, Gemini Live, Grok Live, Local Live e modo de voz Clássico. Vale a partir da próxima conversa."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Экспериментальная функция. Микрофон остаётся включённым, пока Qwen говорит через динамик телефона или в автомобиле, а iOS подавляет эхо, — так можно перебить, просто заговорив. В наушниках и AirPods это работает всегда. Выключите, если Qwen постоянно прерывает сам себя. Общая настройка для Qwen Live, Gemini Live, Grok Live, Local Live и классического голосового режима. Действует со следующего разговора."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deneysel. Qwen telefonun hoparlöründen veya arabada konuşurken iOS yankı engellemesiyle mikrofonu açık tutar; böylece konuşarak araya girebilirsiniz. Kulaklıklarda ve AirPods'ta bu her zaman mümkündür. Qwen kendi sözünü kesip duruyorsa bunu kapatın. Qwen Live, Gemini Live, Grok Live, Local Live ve Klasik ses için ortaktır. Sonraki konuşmada geçerli olur."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实验功能。Qwen 通过手机扬声器或在车内说话时保持麦克风开启，并使用 iOS 回声消除，让你可以直接开口打断。耳机和 AirPods 始终支持此功能。如果 Qwen 不断打断自己，请关闭此选项。Qwen Live、Gemini Live、Grok Live、Local Live 与经典语音共用此设置。从下一次对话开始生效。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "實驗性功能。Qwen 透過手機揚聲器或在車上說話時，麥克風會保持開啟並使用 iOS 回音消除，讓你可以直接開口插話。使用耳機和 AirPods 時一律可以這樣做。若 Qwen 一直打斷自己，請關閉此選項。Qwen Live、Gemini Live、Grok Live、Local Live 和經典語音共用此設定。下次對話起生效。"
+          }
+        }
+      }
+    },
+    "Experimental. Keeps the microphone open while Hermes reads its reply on the phone's speaker or in the car, with iOS echo cancellation, so you can speak over it to start a new turn. Headphones and AirPods always allow this. Turn it off if Hermes keeps cutting itself off. Shared with Qwen Live, Gemini Live, Grok Live and Local Live. Applies to the next conversation." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Experimentell. Hält das Mikrofon offen, während Hermes seine Antwort über den Lautsprecher des iPhone oder im Auto vorliest, mit der Echounterdrückung von iOS, damit du dazwischensprechen und einen neuen Durchgang beginnen kannst. Mit Kopfhörern und AirPods geht das immer. Schalte es aus, wenn Hermes sich ständig selbst unterbricht. Gilt gemeinsam mit Qwen Live, Gemini Live, Grok Live und Local Live. Gilt ab der nächsten Unterhaltung."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Experimental. Mantiene el micrófono abierto mientras Hermes lee su respuesta por el altavoz del teléfono o en el coche, con la cancelación de eco de iOS, para que puedas hablar encima e iniciar un nuevo turno. Con auriculares y AirPods siempre es posible. Desactívalo si Hermes se corta solo una y otra vez. Compartido con Qwen Live, Gemini Live, Grok Live y Local Live. Se aplica a la próxima conversación."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expérimental. Garde le micro ouvert pendant qu'Hermes lit sa réponse sur le haut-parleur du téléphone ou dans la voiture, avec l'annulation d'écho d'iOS, pour que vous puissiez parler par-dessus et commencer un nouveau tour. C'est toujours possible avec des écouteurs et des AirPods. Désactivez cette option si Hermes n'arrête pas de se couper la parole. Partagé avec Qwen Live, Gemini Live, Grok Live et Local Live. S'applique à la prochaine conversation."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eksperimental. Mikrofon tetap terbuka saat Hermes membacakan balasannya melalui speaker ponsel atau di mobil, dengan peredam gema iOS, sehingga Anda dapat berbicara menyelanya untuk memulai giliran baru. Headphone dan AirPods selalu mengizinkan ini. Matikan jika Hermes terus memotong ucapannya sendiri. Digunakan bersama dengan Qwen Live, Gemini Live, Grok Live dan Local Live. Berlaku mulai percakapan berikutnya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sperimentale. Tiene aperto il microfono mentre Hermes legge la risposta dall'altoparlante del telefono o in auto, con la cancellazione dell'eco di iOS, così puoi parlarci sopra per iniziare un nuovo turno. Con cuffie e AirPods è sempre possibile. Disattiva l'opzione se Hermes continua a interrompersi da solo. Condiviso con Qwen Live, Gemini Live, Grok Live e Local Live. Vale dalla prossima conversazione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "試験的な機能です。HermesがiPhoneのスピーカーや車内で返信を読み上げている間もマイクをオンのままにし、iOSのエコーキャンセルを使って、話しかけるだけで割り込んで新しいターンを始められるようにします。ヘッドフォンとAirPodsでは常に割り込めます。Hermesの読み上げが勝手に途切れる場合はオフにしてください。Qwen Live、Gemini Live、Grok LiveおよびLocal Liveと共通の設定です。次の会話から適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실험적 기능이에요. Hermes가 iPhone 스피커나 차량에서 답장을 읽어 주는 동안에도 iOS 에코 제거를 사용해 마이크를 켜 두므로 말해서 새 턴을 시작할 수 있어요. 헤드폰과 AirPods에서는 항상 가능해요. Hermes가 계속 스스로 말을 끊는다면 끄세요. Qwen Live, Gemini Live, Grok Live, Local Live와 공통으로 적용돼요. 다음 대화부터 적용돼요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Funkcja eksperymentalna. Mikrofon pozostaje włączony, gdy Hermes czyta odpowiedź przez głośnik telefonu lub w samochodzie (z redukcją echa iOS), więc możesz mu przerwać i zacząć nową wypowiedź. Ze słuchawkami i AirPods jest to zawsze możliwe. Wyłącz, jeśli Hermes ciągle sam sobie przerywa. Wspólne z Qwen Live, Gemini Live, Grok Live i Local Live. Obowiązuje od następnej rozmowy."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Experimental. Mantém o microfone aberto enquanto o Hermes lê a resposta pelo alto-falante do telefone ou no carro, com o cancelamento de eco do iOS, para você poder falar por cima e iniciar um novo turno. Fones de ouvido e AirPods sempre permitem isso. Desative se o Hermes ficar se interrompendo. Compartilhado com o Qwen Live, Gemini Live, Grok Live e o Local Live. Vale a partir da próxima conversa."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Экспериментальная функция. Микрофон остаётся включённым, пока Hermes читает ответ через динамик телефона или в автомобиле, а iOS подавляет эхо, — так можно заговорить поверх и начать новую реплику. В наушниках и AirPods это работает всегда. Выключите, если Hermes постоянно прерывает сам себя. Общая настройка с Qwen Live, Gemini Live, Grok Live и Local Live. Действует со следующего разговора."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deneysel. Hermes yanıtını telefonun hoparlöründen veya arabada okurken iOS yankı engellemesiyle mikrofonu açık tutar; böylece yeni bir tur başlatmak için araya girip konuşabilirsiniz. Kulaklıklarda ve AirPods'ta bu her zaman mümkündür. Hermes kendi sözünü kesip duruyorsa bunu kapatın. Qwen Live, Gemini Live, Grok Live ve Local Live ile ortaktır. Sonraki konuşmada geçerli olur."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实验功能。Hermes 通过手机扬声器或在车内朗读回复时保持麦克风开启，并使用 iOS 回声消除，让你可以直接开口打断并开始新一轮对话。耳机和 AirPods 始终支持此功能。如果 Hermes 不断打断自己，请关闭此选项。与 Qwen Live、Gemini Live、Grok Live 和 Local Live 共用此设置。从下一次对话开始生效。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "實驗性功能。Hermes 透過手機揚聲器或在車上朗讀回覆時，麥克風會保持開啟並使用 iOS 回音消除，讓你可以直接插話，開始新的回合。使用耳機和 AirPods 時一律可以這樣做。若 Hermes 一直打斷自己，請關閉此選項。與 Qwen Live、Gemini Live、Grok Live 和 Local Live 共用此設定。下次對話起生效。"
+          }
+        }
+      }
+    },
+    "Experimental. Keeps the microphone open while your speech server talks on the phone's speaker or in the car, with iOS echo cancellation, so you can cut in by speaking. Headphones and AirPods always allow this. Turn it off if the call keeps cutting itself off. Shared by Qwen Live, Gemini Live, Grok Live, Local Live and Classic voice. Applies to the next conversation." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Experimentell. Hält das Mikrofon offen, während dein Sprachserver über den Lautsprecher des iPhone oder im Auto spricht, mit der Echounterdrückung von iOS, sodass du einfach dazwischensprechen kannst. Mit Kopfhörern und AirPods geht das immer. Schalte es aus, wenn sich der Anruf ständig selbst unterbricht. Gilt gemeinsam für Qwen Live, Gemini Live, Grok Live, Local Live und den klassischen Sprachmodus. Gilt ab der nächsten Unterhaltung."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Experimental. Mantiene el micrófono abierto mientras tu servidor de voz habla por el altavoz del teléfono o en el coche, con la cancelación de eco de iOS, para que puedas interrumpir hablando. Con auriculares y AirPods siempre es posible. Desactívalo si la llamada se corta sola una y otra vez. Compartido por Qwen Live, Gemini Live, Grok Live, Local Live y la voz clásica. Se aplica a la próxima conversación."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expérimental. Garde le micro ouvert pendant que votre serveur vocal parle sur le haut-parleur du téléphone ou en voiture, avec l'annulation d'écho d'iOS, pour que vous puissiez l'interrompre en parlant. Avec des écouteurs ou des AirPods, c'est toujours possible. Désactivez cette option si l'appel n'arrête pas de se couper la parole. Partagé par Qwen Live, Gemini Live, Grok Live, Local Live et la voix Classique. S'applique à la prochaine conversation."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eksperimental. Mikrofon tetap terbuka saat server suara Anda berbicara lewat speaker ponsel atau di mobil, dengan peredam gema iOS, sehingga Anda bisa menyela dengan berbicara. Headphone dan AirPods selalu memungkinkan ini. Matikan jika panggilan terus memotong ucapannya sendiri. Digunakan bersama oleh Qwen Live, Gemini Live, Grok Live, Local Live, dan suara Klasik. Berlaku mulai percakapan berikutnya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sperimentale. Tiene il microfono aperto mentre il tuo server vocale parla dall'altoparlante del telefono o in auto, con la cancellazione dell'eco di iOS, così puoi interromperlo parlando. Con cuffie e AirPods è sempre possibile. Disattiva l'opzione se la chiamata continua a interrompersi da sola. Condiviso da Qwen Live, Gemini Live, Grok Live, Local Live e voce Classica. Vale dalla prossima conversazione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "実験的な機能です。音声サーバーがiPhoneのスピーカーや車内で話している間もマイクをオンのままにし、iOSのエコーキャンセルを使って、話しかけるだけで割り込めるようにします。ヘッドフォンとAirPodsでは常に割り込めます。通話の発話が勝手に途切れる場合はオフにしてください。Qwen Live、Gemini Live、Grok Live、Local Live、クラシック音声で共通の設定です。次の会話から適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실험적 기능이에요. 음성 서버가 휴대폰 스피커나 차에서 말하는 동안 iOS 에코 제거를 사용해 마이크를 켜 두므로 말해서 끼어들 수 있어요. 헤드폰과 AirPods에서는 항상 가능해요. 통화가 계속 스스로 말을 끊는다면 끄세요. Qwen Live, Gemini Live, Grok Live, Local Live, 클래식 음성에 공통으로 적용돼요. 다음 대화부터 적용돼요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eksperymentalne. Utrzymuje otwarty mikrofon, gdy Twój serwer mowy mówi przez głośnik telefonu lub w samochodzie, z redukcją echa iOS, więc możesz wtrącić się, mówiąc. Ze słuchawkami i AirPods jest to zawsze możliwe. Wyłącz, jeśli rozmowa ciągle sama sobie przerywa. Wspólne dla Qwen Live, Gemini Live, Grok Live, Local Live i klasycznego trybu głosowego. Obowiązuje od następnej rozmowy."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Experimental. Mantém o microfone aberto enquanto seu servidor de voz fala pelo alto-falante do telefone ou no carro, com o cancelamento de eco do iOS, para que você possa interromper falando. Fones de ouvido e AirPods sempre permitem isso. Desative se a chamada ficar se interrompendo. Compartilhado pelo Qwen Live, Gemini Live, Grok Live, Local Live e modo de voz Clássico. Vale a partir da próxima conversa."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Экспериментально. Микрофон остаётся включённым, пока ваш речевой сервер говорит через динамик телефона или в машине, с эхоподавлением iOS, так что его можно перебить голосом. С наушниками и AirPods это работает всегда. Выключите, если звонок постоянно прерывает сам себя. Общая настройка для Qwen Live, Gemini Live, Grok Live, Local Live и классического голосового режима. Действует со следующего разговора."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deneysel. Konuşma sunucunuz telefonun hoparlöründen veya arabada konuşurken iOS yankı engelleme ile mikrofonu açık tutar, böylece konuşarak araya girebilirsiniz. Kulaklık ve AirPods ile bu her zaman mümkündür. Arama kendi sözünü kesip duruyorsa bunu kapatın. Qwen Live, Gemini Live, Grok Live, Local Live ve Klasik ses için ortaktır. Sonraki konuşmada geçerli olur."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实验功能。你的语音服务器通过手机扬声器或在车内说话时保持麦克风开启，并使用 iOS 回声消除，让你可以直接开口打断。耳机和 AirPods 始终支持此功能。如果通话不断打断自己，请关闭此选项。Qwen Live、Gemini Live、Grok Live、Local Live 与经典语音共用此设置。从下一次对话开始生效。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "實驗性功能。你的語音伺服器透過手機揚聲器或在車上說話時，麥克風會保持開啟並使用 iOS 回音消除，讓你可以直接開口插話。使用耳機和 AirPods 時一律可以這樣做。若通話一直打斷自己，請關閉此選項。Qwen Live、Gemini Live、Grok Live、Local Live 和經典語音共用此設定。下次對話起生效。"
           }
         }
       }

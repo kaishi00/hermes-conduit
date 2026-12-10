@@ -2,7 +2,8 @@
 //  ChatVoiceButtonTests.swift
 //  ConduitTests
 //
-//  What the big button beside a chat's composer does (Chat voice button).
+//  What the composer's mic does (Chat voice button), and where the
+//  chat's call is.
 //  An extension of an existing class, so CI plans no new test class.
 //
 
@@ -12,25 +13,80 @@ import XCTest
 @testable import Conduit
 
 extension ComposerFullEditorTests {
-    func testChatVoiceButtonDefaultsToALiveCall() {
-        XCTAssertEqual(ChatVoiceButtonAction.resolved(profile: nil, app: nil), .liveCall)
+    func testChatVoiceButtonDefaultsToDictation() {
+        // The mic dictated before it had a choice (issue 4082).
+        XCTAssertEqual(ChatVoiceButtonAction.resolved(profile: nil, app: nil), .dictation)
     }
 
     func testChatVoiceButtonProfileChoiceWinsOverTheApps() {
-        XCTAssertEqual(ChatVoiceButtonAction.resolved(profile: nil, app: "dictation"), .dictation)
-        XCTAssertEqual(ChatVoiceButtonAction.resolved(profile: "live_call", app: "dictation"), .liveCall)
-        XCTAssertEqual(ChatVoiceButtonAction.resolved(profile: "dictation", app: "live_call"), .dictation)
+        XCTAssertEqual(ChatVoiceButtonAction.resolved(profile: nil, app: "voice_message"), .voiceMessage)
+        XCTAssertEqual(ChatVoiceButtonAction.resolved(profile: "dictation", app: "voice_message"), .dictation)
+        XCTAssertEqual(ChatVoiceButtonAction.resolved(profile: "voice_message", app: "dictation"), .voiceMessage)
     }
 
     func testChatVoiceButtonSkipsChoicesThisBuildCantDo() {
         // A newer build's value reads as the next choice down.
-        XCTAssertEqual(ChatVoiceButtonAction.resolved(profile: "telepathy", app: "dictation"), .dictation)
-        XCTAssertEqual(ChatVoiceButtonAction.resolved(profile: "telepathy", app: "telepathy"), .liveCall)
-        XCTAssertEqual(ChatVoiceButtonAction.resolved(profile: "voice_message", app: nil), .voiceMessage)
+        XCTAssertEqual(ChatVoiceButtonAction.resolved(profile: "telepathy", app: "voice_message"), .voiceMessage)
+        XCTAssertEqual(ChatVoiceButtonAction.resolved(profile: "telepathy", app: "telepathy"), .dictation)
         XCTAssertNil(ChatVoiceButtonAction.offeredChoice("telepathy"))
         XCTAssertNil(ChatVoiceButtonAction.offeredChoice(nil))
         XCTAssertEqual(ChatVoiceButtonAction.offeredChoice("dictation"), .dictation)
-        XCTAssertEqual(ChatVoiceButtonAction.offered, [.liveCall, .voiceMessage, .dictation])
+        XCTAssertEqual(ChatVoiceButtonAction.offered, [.dictation, .voiceMessage])
+    }
+
+    func testAnOlderBuildsLiveCallChoiceReadsAsTheMicsDictation() {
+        // Before issue 4082 the round button could be the call, with the
+        // composer's mic dictating beside it: that mic still dictates, and
+        // the call is the round button's whatever the choice.
+        XCTAssertEqual(ChatVoiceButtonAction.resolved(profile: "live_call", app: nil), .dictation)
+        XCTAssertEqual(ChatVoiceButtonAction.resolved(profile: "live_call", app: "voice_message"), .dictation)
+        XCTAssertEqual(ChatVoiceButtonAction.resolved(profile: nil, app: "live_call"), .dictation)
+        XCTAssertEqual(ChatVoiceButtonAction.offeredChoice("live_call"), .dictation)
+    }
+
+    func testAHeldPressRecordsOnlyForTheChatItBeganIn() {
+        // A chat opened during the hold's delay never gets the recording.
+        XCTAssertTrue(ComposerVoiceMessageButton.pressStarts(pressedIn: "a", open: "a"))
+        XCTAssertFalse(ComposerVoiceMessageButton.pressStarts(pressedIn: "a", open: "b"))
+        XCTAssertFalse(ComposerVoiceMessageButton.pressStarts(pressedIn: "a", open: nil))
+    }
+
+    func testAnotherChatsRecordingNeverShowsAsThisMicsSend() {
+        // A locked message still sending after a switch stays that chat's:
+        // the open chat's mic is Record, dimmed, not the other's Send.
+        XCTAssertTrue(ComposerVoiceMessageButton.ownsRecording(recorderSession: nil, isActive: false, sessionID: "b"))
+        XCTAssertTrue(ComposerVoiceMessageButton.ownsRecording(recorderSession: "b", isActive: true, sessionID: "b"))
+        XCTAssertFalse(ComposerVoiceMessageButton.ownsRecording(recorderSession: "a", isActive: true, sessionID: "b"))
+        XCTAssertFalse(ComposerVoiceMessageButton.canAct(canRecord: true, isActive: true, isHeld: false, isLocked: false))
+    }
+
+    func testTheComposersOneMicFollowsTheChoiceKeyboardUpOrDown() {
+        // Issue 3807: one mic, doing what Chat voice button says; a chat
+        // beside the one on screen dictates, as voice messages go to the
+        // chat on screen.
+        XCTAssertEqual(ComposerBar.micAction(.voiceMessage, writesToChatOnScreen: true), .voiceMessage)
+        XCTAssertEqual(ComposerBar.micAction(.dictation, writesToChatOnScreen: true), .dictation)
+        XCTAssertEqual(ComposerBar.micAction(.voiceMessage, writesToChatOnScreen: false), .dictation)
+        // It shows but while dictation's Stop holds Send's slot, or while a
+        // tapped voice message, with its own Stop and Send, has the composer.
+        XCTAssertTrue(ComposerBar.showsMic(holdsSendSlot: false, showsVoiceMessage: false, micHoldsVoiceMessage: false))
+        XCTAssertFalse(ComposerBar.showsMic(holdsSendSlot: true, showsVoiceMessage: false, micHoldsVoiceMessage: false))
+        XCTAssertFalse(ComposerBar.showsMic(holdsSendSlot: false, showsVoiceMessage: true, micHoldsVoiceMessage: false))
+        // One held or locked on it keeps it, under the finger, as its Send.
+        XCTAssertTrue(ComposerBar.showsMic(holdsSendSlot: false, showsVoiceMessage: true, micHoldsVoiceMessage: true))
+        // A voice message's glyph isn't a mic, so it never reads as the
+        // keyboard's dictation.
+        XCTAssertNotEqual(ChatVoiceButtonAction.voiceMessage.symbol, ChatVoiceButtonAction.dictation.symbol)
+    }
+
+    func testTheVoiceMessageMicTakesAPressOnlyForItsOwnRecording() {
+        XCTAssertTrue(ComposerVoiceMessageButton.canAct(canRecord: true, isActive: false, isHeld: false, isLocked: false))
+        XCTAssertFalse(ComposerVoiceMessageButton.canAct(canRecord: false, isActive: false, isHeld: false, isLocked: false))
+        // A tapped recording is the bar's to stop and send.
+        XCTAssertFalse(ComposerVoiceMessageButton.canAct(canRecord: true, isActive: true, isHeld: false, isLocked: false))
+        // Held, it takes the release; locked, it is the Send.
+        XCTAssertTrue(ComposerVoiceMessageButton.canAct(canRecord: true, isActive: true, isHeld: true, isLocked: false))
+        XCTAssertTrue(ComposerVoiceMessageButton.canAct(canRecord: true, isActive: true, isHeld: false, isLocked: true))
     }
 
     func testVoiceMessagePromptCarriesItsLengthAndWords() {
@@ -73,11 +129,6 @@ extension ComposerFullEditorTests {
         XCTAssertEqual(UserMessageCopyButton.copyText(for: message), "Call Mona")
     }
 
-    func testRestingComposerHidesItsMicWhenTheBigButtonDictates() {
-        XCTAssertTrue(ComposerBar.showsRestingDictateButton(chatVoiceButton: .liveCall))
-        XCTAssertFalse(ComposerBar.showsRestingDictateButton(chatVoiceButton: .dictation))
-    }
-
     func testBigButtonCentresOnATallerRestingComposer() {
         // Level with a one-line bar, as before.
         XCTAssertEqual(V2ConversationScreen.voiceButtonBottomPadding(restingComposerHeight: 0), 10)
@@ -115,17 +166,12 @@ extension ComposerFullEditorTests {
     func testMacCallsFromTheHeaderAndKeepsTheRoundButtonForItsOtherJobs() {
         // Issue 1534: on a Mac the call is in the chat's header, as a
         // desktop client has it, and the round button goes.
-        XCTAssertTrue(ChatVoiceButtonAction.headerCallButton(.liveCall, onMac: true))
-        XCTAssertFalse(ChatVoiceButtonAction.roundButtonBeside(.liveCall, onMac: true))
-        // A voice message or dictation keeps its round button there.
-        XCTAssertTrue(ChatVoiceButtonAction.roundButtonBeside(.voiceMessage, onMac: true))
-        XCTAssertTrue(ChatVoiceButtonAction.roundButtonBeside(.dictation, onMac: true))
-        XCTAssertTrue(ChatVoiceButtonAction.headerCallButton(.dictation, onMac: true))
-        // An iPhone or iPad: the round button calls, and the header has no
-        // second call button unless the round one does something else.
-        XCTAssertTrue(ChatVoiceButtonAction.roundButtonBeside(.liveCall, onMac: false))
-        XCTAssertFalse(ChatVoiceButtonAction.headerCallButton(.liveCall, onMac: false))
-        XCTAssertTrue(ChatVoiceButtonAction.headerCallButton(.voiceMessage, onMac: false))
+        XCTAssertTrue(ChatVoiceButtonAction.headerCallButton(onMac: true))
+        XCTAssertFalse(ChatVoiceButtonAction.roundButtonBeside(onMac: true))
+        // An iPhone or iPad: the round button is always the call (issue
+        // 4082), and the header has no second call button.
+        XCTAssertTrue(ChatVoiceButtonAction.roundButtonBeside(onMac: false))
+        XCTAssertFalse(ChatVoiceButtonAction.headerCallButton(onMac: false))
     }
 
     func testRoundComposerControlsTapAt44PointsWithoutOverlapping() {
@@ -315,14 +361,13 @@ extension ComposerFullEditorTests {
 
     func testComposerKeepsTheRoundButtonsSpotOnlyWhereItStands() {
         // Beside a resting or expanded composer, the button's 84 pt.
-        XCTAssertEqual(ComposerBar.trailingInset(keepsButtonSpot: true, roundButtonBeside: true, voiceMessageHeld: false, restsWhenIdle: true), 84)
+        XCTAssertEqual(ComposerBar.trailingInset(keepsButtonSpot: true, roundButtonBeside: true, restsWhenIdle: true), 84)
         // A Mac whose call is in the header: the leading side's 16 pt.
-        XCTAssertEqual(ComposerBar.trailingInset(keepsButtonSpot: true, roundButtonBeside: false, voiceMessageHeld: false, restsWhenIdle: true), 16)
-        // A voice message held on the button keeps it under the finger.
-        XCTAssertEqual(ComposerBar.trailingInset(keepsButtonSpot: false, roundButtonBeside: true, voiceMessageHeld: true, restsWhenIdle: true), 84)
-        // A composer in use, or V1's, as before.
-        XCTAssertEqual(ComposerBar.trailingInset(keepsButtonSpot: false, roundButtonBeside: true, voiceMessageHeld: false, restsWhenIdle: true), 12)
-        XCTAssertEqual(ComposerBar.trailingInset(keepsButtonSpot: false, roundButtonBeside: true, voiceMessageHeld: false, restsWhenIdle: false), 14)
+        XCTAssertEqual(ComposerBar.trailingInset(keepsButtonSpot: true, roundButtonBeside: false, restsWhenIdle: true), 16)
+        // A composer in use, or V1's, as before. A voice message held on
+        // the composer's mic needs no spot beside it (issue 4082).
+        XCTAssertEqual(ComposerBar.trailingInset(keepsButtonSpot: false, roundButtonBeside: true, restsWhenIdle: true), 12)
+        XCTAssertEqual(ComposerBar.trailingInset(keepsButtonSpot: false, roundButtonBeside: true, restsWhenIdle: false), 14)
     }
 
     func testChatKeepsTheOnlyCallBarWhileTypingBesideTheList() {
@@ -389,11 +434,10 @@ extension ComposerFullEditorTests {
         XCTAssertFalse(ComposerBar.showsEmptyDraftSend(action: .unavailable, voiceButtonBeside: true, composerIsEnabled: false))
         XCTAssertFalse(ComposerBar.showsEmptyDraftSend(action: .unavailable, voiceButtonBeside: false, composerIsEnabled: true))
         XCTAssertFalse(ComposerBar.showsEmptyDraftSend(action: .send, voiceButtonBeside: true, composerIsEnabled: true))
-        // The row's mic gives way to a big button that dictates.
-        XCTAssertFalse(ComposerBar.controlsRowShowsDictate(holdsSendSlot: false, voiceButtonBeside: true, showsRestingDictateButton: false))
-        XCTAssertTrue(ComposerBar.controlsRowShowsDictate(holdsSendSlot: false, voiceButtonBeside: true, showsRestingDictateButton: true))
-        XCTAssertTrue(ComposerBar.controlsRowShowsDictate(holdsSendSlot: false, voiceButtonBeside: false, showsRestingDictateButton: false))
-        XCTAssertFalse(ComposerBar.controlsRowShowsDictate(holdsSendSlot: true, voiceButtonBeside: false, showsRestingDictateButton: true))
+        // The row keeps its one mic beside the round call button (issue
+        // 4082), and gives it up only to dictation's Stop.
+        XCTAssertTrue(ComposerBar.showsMic(holdsSendSlot: false, showsVoiceMessage: false, micHoldsVoiceMessage: false))
+        XCTAssertFalse(ComposerBar.showsMic(holdsSendSlot: true, showsVoiceMessage: false, micHoldsVoiceMessage: false))
     }
 
     func testProfileVoicePreferencesKeepTheChatVoiceButton() throws {

@@ -812,7 +812,9 @@ struct SettingsView: View {
                         agent: appState.isLocalLiveAgent,
                         setAgent: { appState.setLocalLiveAgent($0) },
                         personality: appState.localLivePersonalityEnabled,
-                        setPersonality: { appState.setLocalLivePersonalityEnabled($0) }
+                        setPersonality: { appState.setLocalLivePersonalityEnabled($0) },
+                        speakerBargeIn: appState.liveVoiceSpeakerBargeInEnabled,
+                        setSpeakerBargeIn: { appState.setLiveVoiceSpeakerBargeInEnabled($0) }
                     ),
                     // Local Live's agent mode reads the style too; its
                     // hands-free option (Hermes answers each turn) doesn't.
@@ -4193,19 +4195,20 @@ private struct AppearanceSettingsDetail: View {
                         .tint(.conduitAccent)
                 }
 
-                // The big button beside a chat's composer. A profile can
-                // choose its own in Settings > Voice.
+                // The composer's mic, keyboard up or down (issue 4082). A
+                // profile can choose its own in Settings > Voice.
                 ConduitSettingsSection(title: AppLocalization.string("Chat voice button"), symbol: "mic.circle", tint: .conduitAccent) {
-                    Text("Choose what the round button beside a chat's message box does. A live call stays in the chat's top bar and in the button's touch-and-hold menu. Each profile can choose its own in Voice settings.")
-                        .scaledFont(.footnote)
-                        .foregroundStyle(.secondary)
                     // A Mac calls from the chat's header (issue 1534).
                     if ChatVoiceButtonAction.liveCallInHeader() {
-                        Text("On a Mac a live call is always in the chat's top bar, so the round button shows only for a voice message or dictation.")
+                        Text("Choose what the mic in a chat's message box does. A live call is the call button in the chat's top bar. Each profile can choose its own in Voice settings.")
+                            .scaledFont(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("Choose what the mic in a chat's message box does, with the keyboard up or down. A live call is always the button at the bottom right. Each profile can choose its own in Voice settings.")
                             .scaledFont(.footnote)
                             .foregroundStyle(.secondary)
                     }
-                    // Three choices whose names run long in some languages:
+                    // Choices whose names run long in some languages:
                     // Settings' dropdown field, not a segmented control.
                     ConduitMenuPicker(
                         value: ChatVoiceButtonAction.resolved(profile: nil, app: chatVoiceButton),

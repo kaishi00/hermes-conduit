@@ -210,13 +210,4 @@ final class ChatCategoriesTests: XCTestCase {
         )
         XCTAssertEqual(twinMarks.unreadCount, 1)
     }
-
-    /// Today's unfiled chats sit over the headings, older days under them.
-    func testTodayGoesAboveTheHeadings() {
-        let groups = [ChatListSection.today, .yesterday, .older].map { ChatListSection.DateGroup(section: $0, nodes: []) }
-        let split = ChatListSection.aroundHeadings(groups)
-        XCTAssertEqual(split.above.map(\.section), [.today])
-        XCTAssertEqual(split.below.map(\.section), [.yesterday, .older])
-        XCTAssertTrue(ChatListSection.aroundHeadings(Array(groups.dropFirst())).above.isEmpty)
-    }
 }
