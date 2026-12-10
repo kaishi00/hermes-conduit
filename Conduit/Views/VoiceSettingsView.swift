@@ -1657,10 +1657,10 @@ struct VoiceSettingsView: View {
 
     // MARK: Conversation
 
-    /// The big button beside this profile's chats, or the app's choice.
+    /// The mic in this profile's chats, or the app's choice.
     private func chatVoiceButtonSection(_ model: ChatVoiceButtonSettingsModel) -> some View {
         ConduitSettingsSection(title: AppLocalization.string("Chat voice button"), symbol: "mic.circle", tint: .conduitAccent) {
-            Text("What the round button beside this profile's chats does. App setting follows Settings > Appearance.")
+            Text("What the mic in this profile's chats does, with the keyboard up or down. App setting follows Settings > Appearance.")
                 .settingsCaption()
             ConduitMenuPicker(
                 value: chatVoiceButtonOverride,
@@ -1680,7 +1680,7 @@ struct VoiceSettingsView: View {
         }
     }
 
-    /// The app's choice first, named, then each button action.
+    /// The app's choice first, named, then each thing the mic can do.
     static func chatVoiceButtonChoices(appChoice: ChatVoiceButtonAction) -> [(id: ChatVoiceButtonAction?, title: String)] {
         let appSetting: (id: ChatVoiceButtonAction?, title: String) = (
             id: nil,

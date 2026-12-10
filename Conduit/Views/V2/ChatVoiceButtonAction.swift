@@ -2,26 +2,30 @@
 //  ChatVoiceButtonAction.swift
 //  Conduit
 //
-//  What the big round button beside a chat's composer does: start a live
-//  call (as it always has), record a voice message, or dictate into the
-//  draft. One app-wide choice (Settings > Appearance), which a profile can
-//  override (Settings > Voice). A live call stays one tap away in the
-//  chat's top bar and in the button's touch-and-hold menu. On a Mac the
-//  call is always in the top bar, and the round button shows only for a
-//  voice message or dictation (issue 1534).
+//  What the mic in a chat's composer does: dictate into the draft, or
+//  record a voice message. One app-wide choice (Settings > Appearance),
+//  which a profile can override (Settings > Voice), and it holds whether
+//  the keyboard is up or down. The composer has that one mic and no other.
+//  A live call is always the round button beside the resting composer on
+//  an iPhone or iPad, and the waveform at the composer's bottom right
+//  while it's open for typing; on a Mac it is the chat's top bar's call
+//  button (issue 1534). Before issue 4082 the round button followed this
+//  choice and the composer kept a second mic that always dictated.
 //
 
 import Foundation
 
 enum ChatVoiceButtonAction: String, CaseIterable, Equatable {
-    case liveCall = "live_call"
-    case voiceMessage = "voice_message"
     case dictation
+    case voiceMessage = "voice_message"
 
     /// The app-wide choice, in UserDefaults (synced as
     /// `app.chat_voice_button`).
     static let key = "conduit.v2.chatVoiceButton"
-    static let defaultValue = ChatVoiceButtonAction.liveCall
+    /// What the composer's mic always did before it had a choice. A
+    /// stored `live_call`, from before issue 4082, reads as this too:
+    /// the call has its own button now, and that mic dictated.
+    static let defaultValue = ChatVoiceButtonAction.dictation
 
     /// The choices Settings offers.
     static var offered: [ChatVoiceButtonAction] {
@@ -33,8 +37,9 @@ enum ChatVoiceButtonAction: String, CaseIterable, Equatable {
     var isAvailable: Bool { true }
 
     /// The profile's override when it has one, else the app's choice. An
-    /// unknown or unavailable value (written by a newer Conduit) reads as
-    /// the next one down, then the default.
+    /// unknown or unavailable value (written by a newer Conduit, or an
+    /// older one's `live_call`) reads as the next one down, then the
+    /// default.
     static func resolved(profile: String?, app: String?) -> ChatVoiceButtonAction {
         if let profile, let action = ChatVoiceButtonAction(rawValue: profile), action.isAvailable {
             return action
@@ -54,17 +59,17 @@ enum ChatVoiceButtonAction: String, CaseIterable, Equatable {
 
     var title: String {
         switch self {
-        case .liveCall: return AppLocalization.string("Live call", table: .voice)
         case .voiceMessage: return AppLocalization.string("Voice message")
         case .dictation: return AppLocalization.string("Dictation", table: .voice)
         }
     }
 
+    /// The mic's glyph: a voice message's is a person speaking, so it
+    /// never reads as the keyboard's dictation mic beside it (issue 3807).
     var symbol: String {
         switch self {
-        case .liveCall: return "waveform"
-        case .voiceMessage: return "mic.fill"
-        case .dictation: return "character.cursor.ibeam"
+        case .voiceMessage: return "person.wave.2"
+        case .dictation: return "mic"
         }
     }
 
@@ -75,16 +80,16 @@ enum ChatVoiceButtonAction: String, CaseIterable, Equatable {
         onMac
     }
 
-    /// Whether the round button stands beside the chat's composer: always,
-    /// but on a Mac when all it would do is the call the header has.
-    static func roundButtonBeside(_ action: ChatVoiceButtonAction, onMac: Bool = ProcessInfo.processInfo.isiOSAppOnMac) -> Bool {
-        !(liveCallInHeader(onMac: onMac) && action == .liveCall)
+    /// Whether the round call button stands beside the chat's composer:
+    /// on an iPhone or iPad, where it is the chat's call.
+    static func roundButtonBeside(onMac: Bool = ProcessInfo.processInfo.isiOSAppOnMac) -> Bool {
+        !liveCallInHeader(onMac: onMac)
     }
 
-    /// Whether the chat's header has the call button: when the round
-    /// button does something else, and always on a Mac.
-    static func headerCallButton(_ action: ChatVoiceButtonAction, onMac: Bool = ProcessInfo.processInfo.isiOSAppOnMac) -> Bool {
-        action != .liveCall || liveCallInHeader(onMac: onMac)
+    /// Whether the chat's header has the call button: on a Mac, where the
+    /// round button doesn't stand.
+    static func headerCallButton(onMac: Bool = ProcessInfo.processInfo.isiOSAppOnMac) -> Bool {
+        liveCallInHeader(onMac: onMac)
     }
 }
 

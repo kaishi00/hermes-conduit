@@ -2225,7 +2225,7 @@ final class AppState: ObservableObject {
     @Published var keepVoiceListeningWhenLocked = false
     /// Push to talk in Classic voice (#886), for the active profile.
     @Published var voicePushToTalkEnabled = false
-    /// The active profile's own choice for the big button beside a chat's
+    /// The active profile's own choice for the mic in a chat's
     /// composer (`ChatVoiceButtonAction` raw value); nil follows the app's.
     @Published var chatVoiceButtonOverride: String?
     @Published var appleSpeechAvailability = AppleOnDeviceSpeechTranscriber.currentAvailability()

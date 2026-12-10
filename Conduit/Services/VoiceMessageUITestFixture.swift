@@ -65,7 +65,7 @@ enum VoiceMessageUITestFixture {
         defaults.removePersistentDomain(forName: suiteName)
         defaults.set(profile, forKey: "conduit.activeProfile")
         defaults.set([profile], forKey: "conduit.knownProfiles.v1")
-        // The chat's big button records voice messages (Settings >
+        // The composer's mic records voice messages (Settings >
         // Appearance > Chat voice button), as a person would pick it.
         UserDefaults.standard.set(ChatVoiceButtonAction.voiceMessage.rawValue, forKey: ChatVoiceButtonAction.key)
 

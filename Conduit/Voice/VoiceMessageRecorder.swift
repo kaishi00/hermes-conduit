@@ -78,7 +78,7 @@ final class VoiceMessageRecorder: ObservableObject {
     let meter = Meter()
     /// A send is on its way: Send waits for it.
     @Published var isSending = false
-    /// Recording while the chat's big button is held: letting go sends.
+    /// Recording while the composer's mic is held: letting go sends.
     @Published var isHeld = false
     /// A held recording slid up to lock: it goes on hands-free, letting go
     /// sends nothing, and the bar offers Send, Pause/Resume and Cancel.

@@ -2,11 +2,12 @@
 //  VoiceMessageLockUITests.swift
 //  ConduitUITests
 //
-//  Voice messages on the chat's big button, end to end in the app (issue
-//  3512): hold and let go sends, slide away cancels, slide up locks so the
-//  recording goes on once the finger lifts, and a locked one pauses,
-//  resumes, sends once (recording or paused) or cancels. Taps and drags are
-//  XCUITest's synthesized touches on the real button.
+//  Voice messages on the composer's mic, end to end in the app (issue
+//  3512; the round button's until issue 4082): hold and let go sends,
+//  slide away cancels, slide up locks so the recording goes on once the
+//  finger lifts, and a locked one pauses, resumes, sends once (recording
+//  or paused) or cancels. Taps and drags are XCUITest's synthesized
+//  touches on the real button.
 //
 //  Runs against VoiceMessageUITestFixture (DEBUG): a generated tone in
 //  place of the microphone, one synthetic word per second of audio heard,
@@ -61,7 +62,7 @@ final class VoiceMessageLockUITests: XCTestCase {
         let pause = app.buttons["Pause recording"]
         XCTAssertTrue(pause.waitForExistence(timeout: 5), "a locked recording offers Pause")
         XCTAssertTrue(app.buttons["voiceMessage.cancel"].exists, "and Cancel")
-        XCTAssertTrue(button.label == "Send voice message", "the big button is its Send: \(button.label)")
+        XCTAssertTrue(button.label == "Send voice message", "the mic is its Send: \(button.label)")
         Thread.sleep(forTimeInterval: 2)
         XCTAssertEqual(sendCount(), 0, "lifting the finger after locking sends nothing")
         let recordingTime = recordingSeconds()
@@ -139,9 +140,10 @@ final class VoiceMessageLockUITests: XCTestCase {
 
     // MARK: - Helpers
 
+    /// The composer's mic, set to Voice message: the same button with the
+    /// keyboard up or down (issue 4082).
     private var button: XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label IN %@", ["Record voice message", "Send voice message"]))
-            .matching(NSPredicate(format: "identifier != 'voiceMessage.cancel'")).firstMatch
+        app.buttons["composer.voiceMessage"].firstMatch
     }
 
     private var sends: String {
@@ -169,7 +171,7 @@ final class VoiceMessageLockUITests: XCTestCase {
         app.returnToV2Tabs(revealing: row)
         XCTAssertTrue(row.waitForExistence(timeout: 15), "the fixture's chat \(title) is listed")
         row.tap()
-        XCTAssertTrue(button.waitForExistence(timeout: 15), "the chat's big button records voice messages")
+        XCTAssertTrue(button.waitForExistence(timeout: 15), "the composer's mic records voice messages")
     }
 
     /// Hold the button, then slide straight up past the lock and let go.
