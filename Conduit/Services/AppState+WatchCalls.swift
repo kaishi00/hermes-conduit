@@ -582,8 +582,12 @@ extension AppState {
     func watchCallBotChat(profile: String) async -> VoiceThreadTarget? {
         guard let client,
               let rows = try? await botChatLookupRows(client, profile: profile),
-              let row = rows.first(where: { $0.isCanonicalTitle() }),
-              let target = row.resumeTargetID, !target.isEmpty else { return nil }
+              // The roster's confirmed chat breaks a tie between legacy forks,
+              // as on the Bots screen.
+              case .success(.openExisting(_, let target)) = BotChatResolver.resolve(
+                  rows: rows,
+                  rosterCanonicalID: botRoster.first(where: { $0.name == profile })?.canonicalSessionID
+              ), !target.isEmpty else { return nil }
         return VoiceThreadTarget(runtimeSessionID: target, storedSessionID: target,
                                  title: BotMode.canonicalChatTitle, profile: jobProfile(for: profile))
     }

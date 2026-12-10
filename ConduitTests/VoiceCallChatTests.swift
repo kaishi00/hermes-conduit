@@ -540,6 +540,31 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(fake.submissions.first?.0, "bot-tip")
     }
 
+    /// The Bot Chat refused the call's first request: the call's later
+    /// requests go to a chat of its own, as for a bot with none, rather than
+    /// failing the same way for the rest of the call.
+    func testAWatchCallWhoseBotChatRefusedItsFirstRequestMakesAChatOfItsOwn() async {
+        let fake = FakeVoiceJobBackend()
+        let base = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600), threadWaitInterval: .milliseconds(5))
+        let watch = WatchCallJobSupervisor(base)
+        var lookups = 0
+        watch.findBotChat = {
+            lookups += 1
+            return VoiceThreadTarget(runtimeSessionID: "bot-tip", storedSessionID: "bot-tip", title: "Bot Chat")
+        }
+        fake.submitError = RpcError(code: 4009, message: "session busy")
+        _ = await watch.startJob(instructions: "plan the trip", profile: nil, joinsCall: true, onJobCreated: nil)
+        guard await waitForCallChat({
+            if case .failed = base.jobs.first?.status { return true }
+            return false
+        }) else { return }
+        fake.submitError = nil
+        _ = await watch.startJob(instructions: "and book the hotel", profile: nil, joinsCall: true, onJobCreated: nil)
+        XCTAssertEqual(fake.created, 1, "a chat of the call's own")
+        XCTAssertEqual(watch.callChat?.runtimeSessionID, "rt-1")
+        XCTAssertEqual(lookups, 1, "the Bot Chat isn't tried again")
+    }
+
     /// A bot with no Bot Chat yet (or a lookup that failed) keeps a chat of
     /// the call's own: a Watch call never makes the bot's forever chat.
     func testAWatchCallToABotWithNoBotChatMakesAChatOfItsOwn() async {

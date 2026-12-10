@@ -2031,6 +2031,10 @@ final class WatchCallJobSupervisor: GeminiLiveJobSupervising {
     /// goes; nil when the bot has none yet or the lookup fails, and that
     /// request makes a chat of the call's own, as before.
     var findBotChat: (@MainActor () async -> VoiceThreadTarget?)?
+    /// The first request sent into the Bot Chat, and whether a failed send
+    /// there gave the call a chat of its own instead (issue 4309's fallback).
+    private var botChatFirstJob: UUID?
+    private var botChatRefused = false
     /// A first ordinary job is being started: ordinary requests said
     /// meanwhile wait for its chat rather than make their own.
     private var startingCallChat = false
@@ -2060,6 +2064,15 @@ final class WatchCallJobSupervisor: GeminiLiveJobSupervising {
             // Its chat was deleted, before or while this request waited: this
             // request makes the call a new one (issue 1797).
             if let chat = callChat, base.isDeletedChat(chat) { callChat = nil }
+            // The Bot Chat refused the call's first request (a refused
+            // resume or send): the rest of the call keeps a chat of its own,
+            // as a bot with none does.
+            if let first = botChatFirstJob, callChat != nil,
+               let job = base.jobs.first(where: { $0.id == first }), case .failed = job.status, !job.requestTaken {
+                callChat = nil
+                botChatFirstJob = nil
+                botChatRefused = true
+            }
             guard joins, callChat == nil, startingCallChat else { break }
             waited = true
             await withCheckedContinuation { callChatWaiters.append($0) }
@@ -2092,14 +2105,17 @@ final class WatchCallJobSupervisor: GeminiLiveJobSupervising {
                 waiters.forEach { $0.resume() }
             }
         }
-        if claims, let findBotChat, let botChat = await findBotChat(), !self.base.isDeletedChat(botChat) {
+        if claims, !botChatRefused, let findBotChat, let botChat = await findBotChat(), !self.base.isDeletedChat(botChat) {
             // A Watch call to a bot goes into that bot's Bot Chat: its first
             // request too is that chat's next turn, once a turn typed there
             // has ended, and the requests waiting for it follow.
             callChat = botChat
             // A hang-up during the lookup found no job to mark: this one is
             // kept for a busy chat as the call's other waiting requests are.
-            return await self.base.continueJob(instructions: instructions, in: botChat, onJobCreated: created, onRuntime: { [weak self] runtimeID in
+            return await self.base.continueJob(instructions: instructions, in: botChat, onJobCreated: { [weak self] jobID in
+                self?.botChatFirstJob = jobID
+                created(jobID)
+            }, onRuntime: { [weak self] runtimeID in
                 guard let self, var chat = self.callChat, chat == botChat else { return }
                 chat.runtimeSessionID = runtimeID
                 self.callChat = chat
