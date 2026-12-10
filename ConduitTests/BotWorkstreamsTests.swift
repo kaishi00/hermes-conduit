@@ -743,6 +743,25 @@ extension BotModeTests {
         XCTAssertFalse(BotWorkLinks.mayNameWork("Nothing running. Weather is fine."))
     }
 
+    /// A tap on a kept ref's link among the words mends it with the list as
+    /// it is at the tap, though the row was drawn before the list loaded
+    /// (issue 4294); a link the row didn't draw from a work link goes as is.
+    func testATapOnAKeptRefsLinkMendsItWithTheListAsItIsNow() throws {
+        let written = try XCTUnwrap(BotWorkLinks.split(
+            "In motion: [Open W32](conduit://session/local-8e11e4767d55f0ce9692dc3ea899f893153eceebc4ef66c1)")?.links.first)
+        var items: [BotWorkItem] = []
+        let kept: (BotWorkLinks.Link) -> URL = { BotWorkLinks.target($0, items: items, listDashboard: nil).url }
+        let drawn = BotWorkLinks.drawn([written], kept: kept)
+        XCTAssertEqual(Array(drawn.keys), [written.url], "drawn before the list loaded: as written")
+        items = [try XCTUnwrap(BotWorkItem(row: [
+            "ref": "W32", "kind": "workstream", "status": "running",
+            "session_id": "local-8e11e4767d55f0ce9692dc3ea839017b33e4848fa899f893153eceebc4ef66c1"]))]
+        let tapped = try XCTUnwrap(BotWorkLinks.tapped(written.url, drawn: drawn, kept: kept))
+        guard case .session(let id, _, _) = ConduitAppLink(url: tapped) else { return XCTFail("not a chat link") }
+        XCTAssertEqual(id, "local-8e11e4767d55f0ce9692dc3ea839017b33e4848fa899f893153eceebc4ef66c1")
+        XCTAssertNil(BotWorkLinks.tapped(try XCTUnwrap(URL(string: "https://example.com")), drawn: drawn, kept: kept))
+    }
+
     /// A work link the bot copied with a wrong id (Furina's W32 lost 16
     /// characters from the middle of its id) opens the workstream its ref
     /// names in the bot's list; one whose id is listed opens as written.

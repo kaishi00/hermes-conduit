@@ -32,6 +32,10 @@ final class ChatRowDisclosure {
     /// The conversation the transcript draws; ChatView reads it from
     /// AppState (a saved copy picked in the saved list, else the live chat).
     var currentConversation: @MainActor () -> ChatScrollSessionIdentity = { .none }
+    /// Whether that conversation is a saved copy picked in the saved list.
+    /// A brand-new chat (no id yet) giving way to one is another chat
+    /// opening, not the new chat getting its id.
+    var showsSavedCopy: @MainActor () -> Bool = { false }
     private var conversation = ChatScrollSessionIdentity.none
     private var states: [String: Bool] = [:]
     /// What Show thinking changed, per run, so Hide thinking puts it back.
@@ -215,6 +219,9 @@ final class ChatRowDisclosure {
         let switched = current.profile != conversation.profile
             || (!conversation.equivalentSessionIDs.isEmpty
                 && conversation.equivalentSessionIDs.isDisjoint(with: current.equivalentSessionIDs))
+            // An unnamed chat to a saved copy: the copy keeps its own picks,
+            // and the new chat's, which have no id to be kept under, go.
+            || (conversation.equivalentSessionIDs.isEmpty && !current.equivalentSessionIDs.isEmpty && showsSavedCopy())
         let named = current.equivalentSessionIDs != conversation.equivalentSessionIDs
         conversation = current
         if switched {

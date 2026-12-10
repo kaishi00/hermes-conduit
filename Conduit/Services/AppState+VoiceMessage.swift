@@ -112,9 +112,9 @@ extension AppState {
         func notStaged(_ reason: String) -> Bool {
             guard recorder.recording == recording else { return false }
             guard !voiceMessageIsForChatOnScreen(recorder) else {
-                // An earlier send of it started (restored after an answer
-                // that never came): it may be in the chat already, and that
-                // warning stays over this reason.
+                // An earlier send of it started (a submit that failed, or a
+                // copy restored after an answer that never came): it may be
+                // in the chat already, and that warning stays over this reason.
                 recorder.errorMessage = recorder.keptMessageStore.message(for: recording.url)?.sendStarted == true
                     ? VoiceMessageRecorder.mayAlreadyBeInTheChatNote
                     : reason
@@ -167,7 +167,11 @@ extension AppState {
                 return false
             }
             if recorder.recording == recording {
-                recorder.errorMessage = AppLocalization.string("Couldn't send the voice message. Try again.", table: .voice)
+                // Its send started: the request may have reached Hermes with
+                // only its answer lost, as the kept copy already says (issue
+                // 4318). An offline or busy chat was refused above, before it
+                // started, so this rarely warns about one that never went.
+                recorder.errorMessage = VoiceMessageRecorder.mayAlreadyBeInTheChatNote
             }
             Haptics.error()
             return false

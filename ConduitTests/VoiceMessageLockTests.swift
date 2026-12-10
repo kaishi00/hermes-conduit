@@ -396,6 +396,27 @@ final class VoiceMessageLockTests: XCTestCase {
         rig.store.remove(audioAt: recording.url)
     }
 
+    /// A send that fails once it started, its chat still on screen, says it
+    /// may already be in the chat rather than to try again: the request may
+    /// have reached Hermes with only its answer lost (issue 4318).
+    func testASendThatFailsOnScreenAfterItStartedSaysItMayAlreadyBeThere() async throws {
+        let rig = Rig()
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        await harness.appState.startVoiceMessage(recorder: rig.recorder)
+        rig.recorder.isHeld = true
+        rig.recorder.lock()
+        rig.feed(seconds: 1)
+        let take = rig.recorder.take
+
+        harness.transport.refusesPrompts = true
+        let sent = await harness.appState.sendVoiceMessageWhenStopped(take: take, recorder: rig.recorder)
+
+        XCTAssertFalse(sent)
+        XCTAssertEqual(rig.recorder.errorMessage, VoiceMessageRecorder.mayAlreadyBeInTheChatNote)
+        rig.recorder.cancel()
+    }
+
     func testASentMessageThatCouldNotReachItsChatWaitsThereForTheNextSend() async throws {
         let rig = Rig()
         let harness = makeHarness()

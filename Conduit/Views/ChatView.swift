@@ -1255,12 +1255,15 @@ struct ChatView: View {
                 return ChatScrollSessionIdentity(
                     profile: copy.profile,
                     canonicalSessionID: copy.sessionID,
-                    equivalentSessionIDs: [],
+                    equivalentSessionIDs: [copy.sessionID],
                     isReconciling: false,
                     settledRevision: 0
                 )
             }
             return appState.activeChatScrollSessionIdentity
+        }
+        rowDisclosure.showsSavedCopy = { [weak appState = appState] in
+            appState?.savedCopyScrollSessionKey != nil
         }
         scroller.holdsRepliesAtStart = { ChatReplyStartPreference.isOn }
         scroller.onEvent = { [weak scroller = scroller, weak router] event in
@@ -1592,7 +1595,14 @@ struct MessageBubble: View, Equatable {
                     PredictiveFollowUpTag(why: why)
                 }
                 if !split.text.isEmpty {
+                    // A kept ref's link is mended again when tapped, as its
+                    // card is (issue 4294).
+                    let drawn = BotWorkLinks.drawn(split.links, kept: keptWorkLinkURL)
                     botChatReply(message.withContent(split.text))
+                        .environment(\.openURL, OpenURLAction { [openURL] url in
+                            openURL(BotWorkLinks.tapped(url, drawn: drawn, kept: keptWorkLinkURL) ?? url)
+                            return .handled
+                        })
                 }
                 ForEach(split.links, id: \.ref) { written in
                     BotWorkLinkCard(work: appState.chatBotWork, link: written,
