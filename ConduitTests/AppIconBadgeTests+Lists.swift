@@ -124,7 +124,7 @@ extension NotificationCopyTests {
         XCTAssertEqual(badgeIDs(appState.appIconBadgeKnownChats(mode: .chats, defaults: defaults)), ["chat"])
     }
 
-    /// What changes which chat is Pulse's counts the number again: the chat
+    /// What changes which chat is Pulse's counts the number again: the feed's, the chat
     /// remembered across launches (no `pulseHomeChatID` change to follow
     /// then) and another combined dashboard's Pulse, which All leaves out.
     @MainActor
@@ -141,6 +141,8 @@ extension NotificationCopyTests {
         }
 
         XCTAssertNil(appState.pulseHomeChatID)
+        XCTAssertTrue(recounts { appState.pulseHomeChatID = "feed-pulse" }, "the feed names one")
+        XCTAssertTrue(recounts { appState.pulseHomeChatID = nil }, "the feed names none")
         XCTAssertTrue(recounts { appState.rememberPulseHome("pulse", profile: nil) }, "a chat remembered")
         XCTAssertTrue(recounts { appState.rememberPulseHome("pulse", profile: "atlas") }, "its profile")
         XCTAssertTrue(recounts { appState.rememberPulseHome(nil, profile: nil) }, "forgotten, as when the plugin drops Pulse")
