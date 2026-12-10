@@ -11698,7 +11698,7 @@ phone, which runs none of this
 - Conduit's kit has 120 of the 219 names Hermes' SDK exports; a plugin that imports another gets a stand-in that draws nothing. `desktop/test/hermesKit.test.ts` lists the rest: the places not drawn yet, Hermes Desktop's own screens, its marks and icon sets, color math, `useI18n`.
 - `composer.middleware` reads only a typed send: a voice message and a suggested reply go without it. A row mark sits inside the row's button, so it should be a mark, not a control: a button in it would open the chat too.
 
-**Checked:** 2026-12-10, #PRNUM with desktop#1557, desktop#1559 and desktop#1560 (notifier issue 1409, stage 3: transcript directives, tool media and `host.composer`).
+**Checked:** 2026-12-10, #4302 with desktop#1557, desktop#1559 and desktop#1560 (notifier issue 1409, stage 3: transcript directives, tool media and `host.composer`).
 
 ## HTML written in replies
 
