@@ -10404,9 +10404,9 @@ HTTP note under Connecting)
 **Code**
 - Rule: `Conduit/Services/ConnectionURLPolicy.swift` (isLocalPlainHTTPHost, isPrivateIPv6Host, isInsecureTransportAllowed)
 - Approvals: `Conduit/Services/PlainHTTPApprovals.swift` (revokeOrigins), `Conduit/Services/AppState.swift` (savedDashboardRegistry's didSet)
-- Offer and warning: `Conduit/Views/Login/LoginFlowModel.swift` (LoginAddress.plainHTTPOffer, usePlainHTTPAnyway), `Conduit/Views/Login/LoginScreens.swift` (LoginFailureCard)
+- Offer and warning: `Conduit/Views/Login/LoginFlowModel.swift` (LoginAddress.plainHTTPOffer, LoginAddress.warningHost, usePlainHTTPAnyway, discardUnfinishedDashboards), `Conduit/Views/Login/LoginScreens.swift` (LoginFailureCard)
 - Assistant: `Conduit/Services/ConnectionSetupDraft.swift` (ConnectionSetupAddressBuilder.ipv6Literal)
-- Tests: `ConduitTests/SecurityBoundaryTests.swift`, `ConduitTests/ConnectionSetupDraftTests.swift`
+- Tests: `ConduitTests/SecurityBoundaryTests.swift`, `ConduitTests/ConnectionSetupDraftTests.swift`, `ConduitTests/LoginFlowSignInDecisionTests.swift`
 
 **Rulings**
 - A refused plain-HTTP address can be used after a warning that says the password and chats cross the network unencrypted. The approval is kept per origin (host and port) until the last saved dashboard there is removed or moves away; an edited address drops the offer (Eric, 2026-12-10, issue 4269, #4279).
@@ -10414,10 +10414,11 @@ HTTP note under Connecting)
 - Private IPv6 is local: unique local fc00::/7 (Tailscale's fd7a:115c:a1e0::/48 sits inside it), link-local fe80::/10 with or without its zone, ::1, and an IPv4-mapped address the IPv4 rules accept. A global address (2000::/3) is not, whatever network it's on; it needs the warning (#4279).
 
 **Open gaps**
-- Settings' Edit Connection, Repair and a connect link refuse an unapproved address without offering the warning. Approving it at sign-in lets them through.
+- Settings' Edit Connection, Repair, a connect link and the setup assistant's LAN and Tailscale branches refuse an unapproved address without offering the warning. Approving it at sign-in lets them through.
+- An approval made on the first sign-in screen (not Add Dashboard) whose sign-in is left unfinished stays until a dashboard there is saved and removed; Add Dashboard gives it back when it closes.
 - Not tried on a device: an approved public IPv6 or IPv4 address over plain HTTP. Apple's docs say NSAllowsLocalNetworking lets IP literals through.
 
-**Checked:** 2026-12-10, #4279 (issue 4269: private IPv6 over plain HTTP, Use HTTP Anyway… with its warning, the assistant's IPv6 addresses, README; desktop#1538 picks http for private IPv6).
+**Checked:** 2026-12-10, #NEWPR (#4279's review leftovers: an approval whose Add Dashboard sign-in is abandoned goes when the sheet closes, the warning brackets an IPv6 host, a flow-level test of the offer and the approval); 2026-12-10, #4279 (issue 4269: private IPv6 over plain HTTP, Use HTTP Anyway… with its warning, the assistant's IPv6 addresses, README; desktop#1538 picks http for private IPv6).
 
 ## Connection failure messages
 
