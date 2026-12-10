@@ -393,6 +393,31 @@ final class PagesTests: XCTestCase {
         XCTAssertTrue(model.rows.isEmpty)
     }
 
+    /// A confirmation still up over a dashboard switch never deletes the
+    /// next dashboard's page of the same profile and id (#4273's review).
+    func testADeleteAskedBeforeAResetLeavesTheNextDashboardsSamePageAlone() async {
+        let stub = PagesStub()
+        stub.answers["GET \(base)?profile=default"] = .success(["ok": true, "pages": [
+            page("first-aaa", title: "First", updated: 200),
+        ]])
+        let model = PagesListModel()
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+        let asked = model.rows[0]
+        model.reset()
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+        XCTAssertEqual(model.rows.map(\.id), [asked.id])
+
+        var sent = 0
+        let counting = PagesClient(profile: "default") { _, _, _ in
+            sent += 1
+            return ["ok": true, "deleted": "first-aaa"]
+        }
+        let outcome = await model.delete(asked, with: counting)
+        XCTAssertNil(outcome)
+        XCTAssertEqual(sent, 0)
+        XCTAssertEqual(model.rows.map(\.page.id), ["first-aaa"])
+    }
+
     func testAFailedReadSaysWhy() async {
         let stub = PagesStub()
         stub.answers["GET \(base)?profile=default"] = .failure(DashboardTicketBridgeError.http(status: 500, detail: "Broken"))
