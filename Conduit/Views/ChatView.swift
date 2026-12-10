@@ -1247,8 +1247,20 @@ struct ChatView: View {
         router.appState = appState
         router.scroller = scroller
         rowDisclosure.scroller = scroller
+        // The conversation drawn: a saved copy picked in the saved list
+        // keeps its own choices, not the live chat's.
         rowDisclosure.currentConversation = { [weak appState = appState] in
-            appState?.activeChatScrollSessionIdentity ?? .none
+            guard let appState else { return .none }
+            if let copy = appState.savedCopyScrollSessionKey {
+                return ChatScrollSessionIdentity(
+                    profile: copy.profile,
+                    canonicalSessionID: copy.sessionID,
+                    equivalentSessionIDs: [],
+                    isReconciling: false,
+                    settledRevision: 0
+                )
+            }
+            return appState.activeChatScrollSessionIdentity
         }
         scroller.holdsRepliesAtStart = { ChatReplyStartPreference.isOn }
         scroller.onEvent = { [weak scroller = scroller, weak router] event in
@@ -1466,6 +1478,20 @@ enum ChatTitleScrollViewportSnapshot {
 /// row. What a row shows from AppState comes through `rowState`, which
 /// redraws it on its own.
 struct MessageBubble: View, Equatable {
+    /// Where a work ref kept in a sentence's words opens (desktop issue
+    /// 1519): the chat its card opens, mended by `target` and, in another
+    /// dashboard's chat, on that dashboard, as the card's own open goes.
+    private func keptWorkLinkURL(_ written: BotWorkLinks.Link) -> URL {
+        let profile = written.profile ?? appState.composerOwnerProfile
+        let work = appState.chatBotWork
+        let items = (work.snapshot(profile)?.items ?? []) + (work.resolvedList(profile)?.items ?? [])
+        let listDashboard = (appState.farChatDashboardID ?? appState.activeDashboardID)?.uuidString
+        let link = BotWorkLinks.target(written, items: items, listDashboard: listDashboard)
+        // In another dashboard's chat the card opens on that dashboard, whatever the link named, with its profile.
+        guard let farID = appState.farChatDashboardID else { return link.url }
+        return ConduitAppLink.session(id: link.sessionID, profile: link.profile ?? profile, dashboard: farID.uuidString).url
+    }
+
     let message: ChatMessage
     let gatewayResolver: GatewayMediaDataURLResolver?
     /// A thinking or tool row's place in its turn's run of steps, which
@@ -1558,7 +1584,7 @@ struct MessageBubble: View, Equatable {
                     gatewayResolver: gatewayResolver
                 )
             }
-        } else if let split = BotWorkLinks.split(message.content) {
+        } else if let split = BotWorkLinks.split(message.content, kept: keptWorkLinkURL) {
             // A Bot Chat reply's links to its work: cards under the
             // reply, not plain links among its words.
             VStack(alignment: .leading, spacing: 8) {
@@ -1710,7 +1736,10 @@ struct MessageBubble: View, Equatable {
             // A call card finds its call through AppState: this redraws it
             // when the links change.
             let _ = rowState.voiceCallLinksRevision
-            if message.displayKind == VoiceCallChatLink.displayKind, let link = appState.voiceCallLink(markerID: message.id) {
+            if let level = HermesNotice.level(displayKind: message.displayKind) {
+                // A notice Hermes showed (issue 4222): a muted line among the steps.
+                HermesNoticeRow(message: message, level: level)
+            } else if message.displayKind == VoiceCallChatLink.displayKind, let link = appState.voiceCallLink(markerID: message.id) {
                 VoiceCallMarkerCard(link: link, origin: false) {
                     appState.openVoiceCallTranscript(markerID: link.markerID)
                 }
@@ -3882,6 +3911,9 @@ struct SettledThinkingCardContent: View, Equatable {
     /// Drawn inside a run's card: no card of its own, its time taken in
     /// place of the clock time.
     var grouped = false
+    /// Settings > Chat's Open thinking opens it until the reader picks
+    /// (ProfileDisplayPreferences.opensThought).
+    var opensByDefault = false
     /// The live card, its words still coming: a pick is kept by its row id
     /// alone until they're done (ChatRowDisclosure.isExpanded(thought:)).
     var streaming = false
@@ -3891,7 +3923,7 @@ struct SettledThinkingCardContent: View, Equatable {
     @State private var expanded: Bool?
 
     private var isExpanded: Bool {
-        expanded ?? disclosure?.isExpanded(thought: message, streaming: streaming, default: false) ?? false
+        expanded ?? disclosure?.isExpanded(thought: message, streaming: streaming, default: opensByDefault) ?? opensByDefault
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -3899,6 +3931,7 @@ struct SettledThinkingCardContent: View, Equatable {
             && lhs.sizeCategory == rhs.sizeCategory
             && lhs.chatTextSize == rhs.chatTextSize
             && lhs.grouped == rhs.grouped
+            && lhs.opensByDefault == rhs.opensByDefault
             && lhs.streaming == rhs.streaming
     }
 
@@ -3955,6 +3988,8 @@ struct ThinkingCard: View {
     var grouped = false
     /// Its run's Show thinking, with Settings > Chat's Thinking On request.
     var shownAnyway = false
+    /// Its turn is still going: Open thinking's While running opens it.
+    var live = false
     /// The running turn's open card (ChatLiveThinkingRow).
     var streaming = false
     @Environment(\.chatRowState) private var rowState
@@ -3971,6 +4006,7 @@ struct ThinkingCard: View {
                 sizeCategory: sizeCategory,
                 chatTextSize: chatTextSize,
                 grouped: grouped,
+                opensByDefault: rowState.displayPreferences.opensThought(live: live),
                 streaming: streaming
             )
             .equatable()
@@ -5879,6 +5915,7 @@ struct ChatLiveThinkingRow: View {
                     timestamp: segment.timestamp,
                     author: author
                 ),
+                live: true,
                 streaming: true
             )
         }

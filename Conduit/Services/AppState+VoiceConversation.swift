@@ -676,7 +676,7 @@ extension AppState {
         return true
     }
 
-    /// The big button beside a chat's composer on this profile: nil
+    /// The mic in a chat's composer on this profile: nil
     /// follows the app's choice (Settings > Appearance).
     @discardableResult
     func setChatVoiceButtonOverride(_ action: ChatVoiceButtonAction?) -> Bool {

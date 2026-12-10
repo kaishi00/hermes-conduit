@@ -1839,6 +1839,7 @@ struct ChatSettingsDetail: View {
         .init(key: "display.personality", label: AppLocalization.string("Personality"), help: AppLocalization.string("Default response style for new conversations.", table: .settings), control: .options([], defaultValue: "")),
         .init(key: ProfileTimeZone.configKey, label: AppLocalization.string("Timezone", table: .settings), help: AppLocalization.string("Used for dates, reminders, and scheduled work.", table: .settings), control: .timeZone),
         .init(key: ReasoningDisplayMode.settingKey, label: AppLocalization.string("Thinking"), help: AppLocalization.string("Show puts Hermes' thinking in every chat. On request hides it, with Show thinking in a run's menu and a reply's ⋯. Off hides it everywhere.", table: .settings), control: .labeledOptions([(value: ReasoningDisplayMode.show.rawValue, label: AppLocalization.string("Show in every chat", table: .settings)), (value: ReasoningDisplayMode.onRequest.rawValue, label: AppLocalization.string("On request", table: .settings)), (value: ReasoningDisplayMode.off.rawValue, label: AppLocalization.string("Off"))], defaultValue: ReasoningDisplayMode.show.rawValue)),
+        .init(key: ThinkingOpenMode.configKey, label: AppLocalization.string("Open thinking", table: .settings), help: AppLocalization.string("Always keeps Hermes' thinking open. While running opens it as Hermes thinks, then folds it when the reply is done. When I open them keeps it folded until you open it. Tool cards follow Open tool cards.", table: .settings), control: .labeledOptions([(value: ThinkingOpenMode.always.rawValue, label: AppLocalization.string("Always")), (value: ThinkingOpenMode.running.rawValue, label: AppLocalization.string("While running", table: .settings)), (value: ThinkingOpenMode.never.rawValue, label: AppLocalization.string("When I open them", table: .settings))], defaultValue: ThinkingOpenMode.never.rawValue)),
         .init(key: "display.tool_progress", label: AppLocalization.string("Tool cards", table: .settings), help: AppLocalization.string("Show tool calls and expandable details in conversations.", table: .settings), control: .textToggle(onValue: "all", offValue: "off", defaultValue: true)),
         .init(key: ToolCardsOpenMode.settingKey, label: AppLocalization.string("Open tool cards", table: .settings), help: AppLocalization.string("Always keeps steps and tool details open. While running opens the steps Hermes is working on, then folds them when the reply is done. When I open them keeps steps folded until you open them.", table: .settings), control: .labeledOptions([(value: ToolCardsOpenMode.always.rawValue, label: AppLocalization.string("Always")), (value: ToolCardsOpenMode.running.rawValue, label: AppLocalization.string("While running", table: .settings)), (value: ToolCardsOpenMode.never.rawValue, label: AppLocalization.string("When I open them", table: .settings))], defaultValue: ToolCardsOpenMode.running.rawValue)),
         .init(key: "display.memory_notifications", label: AppLocalization.string("Self-improvement updates", table: .settings), help: AppLocalization.string("Choose whether Conduit follows Hermes, always shows, or never shows maintenance updates.", table: .settings), control: .labeledOptions([(value: "default", label: AppLocalization.string("Use Hermes default", table: .settings)), (value: "on", label: AppLocalization.string("Always show", table: .settings)), (value: "off", label: AppLocalization.string("Never show", table: .settings))], defaultValue: "default")),
@@ -4195,19 +4196,20 @@ private struct AppearanceSettingsDetail: View {
                         .tint(.conduitAccent)
                 }
 
-                // The big button beside a chat's composer. A profile can
-                // choose its own in Settings > Voice.
+                // The composer's mic, keyboard up or down (issue 4082). A
+                // profile can choose its own in Settings > Voice.
                 ConduitSettingsSection(title: AppLocalization.string("Chat voice button"), symbol: "mic.circle", tint: .conduitAccent) {
-                    Text("Choose what the round button beside a chat's message box does. A live call stays in the chat's top bar and in the button's touch-and-hold menu. Each profile can choose its own in Voice settings.")
-                        .scaledFont(.footnote)
-                        .foregroundStyle(.secondary)
                     // A Mac calls from the chat's header (issue 1534).
                     if ChatVoiceButtonAction.liveCallInHeader() {
-                        Text("On a Mac a live call is always in the chat's top bar, so the round button shows only for a voice message or dictation.")
+                        Text("Choose what the mic in a chat's message box does. A live call is the call button in the chat's top bar. Each profile can choose its own in Voice settings.")
+                            .scaledFont(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("Choose what the mic in a chat's message box does, with the keyboard up or down. A live call is always the button at the bottom right. Each profile can choose its own in Voice settings.")
                             .scaledFont(.footnote)
                             .foregroundStyle(.secondary)
                     }
-                    // Three choices whose names run long in some languages:
+                    // Choices whose names run long in some languages:
                     // Settings' dropdown field, not a segmented control.
                     ConduitMenuPicker(
                         value: ChatVoiceButtonAction.resolved(profile: nil, app: chatVoiceButton),

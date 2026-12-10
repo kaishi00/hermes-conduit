@@ -1110,6 +1110,8 @@ extension AppState {
             widgetLaunchCoordinator.supersede()
             noteActiveChatSeen()
             clearChatOpenFailure()
+            // A tapped reply push still lands at its reply (issue 4225).
+            if opensAtPushedReply(sessionId, row: nil) { chatReplyStartLandingRequest &+= 1 }
             return Task { true }
         }
         cancelExplicitSessionOpen()
@@ -1246,8 +1248,11 @@ extension AppState {
             return (.failed, true, false)
         }
         // Read before the open marks it read: an unread chat lands at the
-        // start of its latest reply once its transcript is in (#365).
-        let opensUnreadReply = listedSession.map { isSessionUnread($0) } ?? false
+        // start of its latest reply once its transcript is in (#365). So
+        // does a tapped reply push's chat, which the list may not know has
+        // a new reply yet (issue 4225).
+        let opensUnreadReply = (listedSession.map { isSessionUnread($0) } ?? false)
+            || opensAtPushedReply(sessionId, row: listedSession)
         let transitionGeneration: UInt64
         if let viewportTransitionGeneration {
             guard chatViewportTransitionIsCurrent(
@@ -2479,6 +2484,7 @@ extension AppState {
         let id = UUID()
         activeNotificationOpenAttemptID = id
         isOpeningNotificationSession = true
+        notificationReplyLandingIDs = Self.replyLandingIDs(for: target)
         // Whether the held failure's screen still showed as this attempt began:
         // a chat the user opened since makes it no longer the route's to say.
         let heldFailureWasCurrent = notificationRouteFailure.map {
@@ -2504,6 +2510,31 @@ extension AppState {
         activeNotificationOpenAttemptID = nil
         if notificationOpenAttemptStart?.id == id { notificationOpenAttemptStart = nil }
         isOpeningNotificationSession = false
+        notificationReplyLandingIDs = []
+    }
+
+    /// The chat a reply push names, by each id it gives: tapping it opens
+    /// that chat at the reply (issue 4225). Other pushes land as any open.
+    static func replyLandingIDs(for target: ConduitNotificationTarget) -> Set<String> {
+        guard target.type == "response.ready", target.roomID == nil, !target.isChatLink else { return [] }
+        return Set([target.sessionId, target.durableSessionID].compactMap(ChatScrollIdentityNormalization.sessionID))
+    }
+
+    /// Whether the open of `sessionId` (listed as `row`) is a tapped reply
+    /// push's, so it lands at the reply.
+    func opensAtPushedReply(_ sessionId: String, row: SessionSummary?) -> Bool {
+        let landing = isOpeningNotificationSession ? notificationReplyLandingIDs : farNotificationReplyLandingIDs
+        guard !landing.isEmpty else { return false }
+        var raw: [String?] = [sessionId]
+        if let row {
+            raw.append(row.id)
+            raw.append(contentsOf: row.alternateIds)
+            raw.append(row.storedSessionId)
+            // A compressed chat's push names its first session.
+            raw.append(row.lineageRootId)
+        }
+        let ids = Set(raw.compactMap(ChatScrollIdentityNormalization.sessionID))
+        return !ids.isDisjoint(with: landing)
     }
 
     func notificationProfileID(_ notifiedProfile: String?, defaultName: String? = nil) -> String? {

@@ -4,6 +4,47 @@ import XCTest
 
 @MainActor
 final class AppStateChatResumeTests: XCTestCase {
+    /// Issue 4264: a New Chat whose socket went as the create was out goes
+    /// again on the next one, whichever report of the drop lands first: the
+    /// read loop's close or the failed frame write's own socket error.
+    func testADroppedCreateIsToldFromARefusal() {
+        XCTAssertTrue(AppState.connectionDropped(HermesError.connectionClosed))
+        XCTAssertTrue(AppState.connectionDropped(HermesError.notConnected))
+        XCTAssertTrue(AppState.connectionDropped(URLError(.networkConnectionLost)))
+        XCTAssertTrue(AppState.connectionDropped(NSError(domain: NSPOSIXErrorDomain, code: 57)))
+        XCTAssertFalse(AppState.connectionDropped(URLError(.cancelled)))
+        XCTAssertFalse(AppState.connectionDropped(HermesError.timeout("session.create")))
+        XCTAssertFalse(AppState.connectionDropped(CancellationError()))
+        // A refusal came back over the socket: nothing to wait out a reconnect for.
+        XCTAssertFalse(AppState.connectionDropped(RpcError(code: 4001, message: "permission_denied", reason: "permission_denied")))
+        XCTAssertFalse(AppState.connectionDropped(NSError(domain: NSURLErrorDomain, code: URLError.cancelled.rawValue)))
+    }
+
+    /// Issue 4264: the dropped New Chat goes again only on a reconnect, with
+    /// the user still on the chat they left and nothing else started since.
+    func testADroppedNewChatGoesAgainOnlyWhereTheUserLeftIt() {
+        func goes(
+            now: String? = "stored-a", inFlight: Int = 1,
+            activeProfile: String = "default", lease: Bool = true
+        ) -> Bool {
+            AppState.newChatGoesAgain(
+                leftChat: "stored-a", chatNow: now,
+                creationsInFlight: inFlight, profile: "default",
+                activeProfile: activeProfile, leaseCurrent: lease
+            )
+        }
+        XCTAssertTrue(goes())
+        XCTAssertFalse(goes(now: "stored-b"), "another chat opened meanwhile")
+        XCTAssertFalse(goes(now: nil), "the chat was closed meanwhile")
+        XCTAssertFalse(goes(inFlight: 2), "another New Chat started meanwhile")
+        XCTAssertFalse(goes(activeProfile: "furina"), "the profile changed")
+        XCTAssertFalse(goes(lease: false), "the widget launch was superseded")
+        XCTAssertTrue(AppState.newChatGoesAgain(
+            leftChat: nil, chatNow: nil, creationsInFlight: 1,
+            profile: "default", activeProfile: "default", leaseCurrent: true
+        ), "New Chat from no chat, still on none")
+    }
+
     /// #3443's review: a Bot Chat tail read behind an unconfirmed send
     /// settles only on a page proving the chat empty; a page of hidden rows
     /// only (raw rows that all normalize away) is asked again.
@@ -1164,6 +1205,70 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(appState.messages.map(\.content), expected)
         XCTAssertTrue(appState.applyChatResume(reopened))
         XCTAssertEqual(appState.messages.map(\.content), expected, "a refresh doesn't double the note")
+    }
+
+    /// Issue 4222: a notice Hermes shows (`notification.show`) is a muted
+    /// row in the chat on screen, updated in place by its key, gone on
+    /// `notification.clear`, and kept for the chat as its own notes are.
+    /// Another chat's notice isn't shown here.
+    func testHermesNoticesAreRowsUpdatedByKeyAndCleared() {
+        let harness = makeHarness()
+        let appState = harness.appState
+        appState.sessions = [session("chat-a"), session("chat-b")]
+        appState.activeSessionId = "chat-a"
+        let earlier = ChatMessage(id: "row-1", role: .user, content: "Hi", timestamp: "1700000000")
+        appState.messages = [earlier]
+
+        let usage = HermesNotice(key: "credits.usage", id: nil, text: "• You've used $10.00 of your $20.00 cap",
+                                 level: .info, detail: nil)
+        appState.handleStreamEvent(.notice(sessionId: "chat-a", notice: usage))
+        XCTAssertEqual(appState.messages.map(\.content), ["Hi", "• You've used $10.00 of your $20.00 cap"])
+        let row = appState.messages.last
+        XCTAssertEqual(row?.role, .system)
+        XCTAssertEqual(HermesNotice.level(displayKind: row?.displayKind), .info)
+
+        // The same key updates the row in place, not a second row.
+        let warning = HermesNotice(key: "credits.usage", id: nil, text: "⚠ You've used $18.00 of your $20.00 cap",
+                                   level: .warn, detail: "Resets Thursday")
+        appState.handleStreamEvent(.notice(sessionId: "chat-a", notice: warning))
+        XCTAssertEqual(appState.messages.count, 2)
+        XCTAssertEqual(appState.messages.last?.id, row?.id)
+        XCTAssertEqual(appState.messages.last?.content, "⚠ You've used $18.00 of your $20.00 cap")
+        XCTAssertEqual(appState.messages.last?.rawContent, "Resets Thursday")
+        XCTAssertEqual(HermesNotice.level(displayKind: appState.messages.last?.displayKind), .warn)
+
+        // Another chat's notice stays out of this one.
+        appState.handleStreamEvent(.notice(sessionId: "chat-b", notice: HermesNotice(
+            key: nil, id: "n1", text: "Other chat", level: .info, detail: nil)))
+        XCTAssertEqual(appState.messages.count, 2)
+
+        // Kept when the chat opens again from no rows.
+        appState.messages = []
+        XCTAssertTrue(appState.applyChatResume(SessionResumeResult(
+            sessionId: "chat-a",
+            messages: [earlier],
+            snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+        )))
+        XCTAssertEqual(appState.messages.map(\.content), ["Hi", "⚠ You've used $18.00 of your $20.00 cap"])
+        XCTAssertEqual(HermesNotice.level(displayKind: appState.messages.last?.displayKind), .warn)
+
+        // A clear takes it away, for good.
+        appState.handleStreamEvent(.noticeClear(sessionId: "chat-a", key: "credits.usage", everyChat: false))
+        XCTAssertEqual(appState.messages.map(\.content), ["Hi"])
+        appState.messages = []
+        XCTAssertTrue(appState.applyChatResume(SessionResumeResult(
+            sessionId: "chat-a",
+            messages: [earlier],
+            snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+        )))
+        XCTAssertEqual(appState.messages.map(\.content), ["Hi"])
+
+        // An account's recovery clears its notice from every chat, not only the one on screen.
+        appState.handleStreamEvent(.notice(sessionId: "chat-a", notice: HermesNotice(
+            key: "credits.depleted", id: nil, text: "✕ Credit access paused", level: .error, detail: nil)))
+        XCTAssertEqual(appState.messages.count, 2)
+        appState.handleStreamEvent(.noticeClear(sessionId: "", key: "credits.depleted", everyChat: true))
+        XCTAssertEqual(appState.messages.map(\.content), ["Hi"])
     }
 
     /// A note removed from its long-press menu leaves the chat on screen and

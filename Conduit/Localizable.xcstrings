@@ -25589,88 +25589,6 @@
         }
       }
     },
-    "Choose what the round button beside a chat's message box does. A live call stays in the chat's top bar and in the button's touch-and-hold menu. Each profile can choose its own in Voice settings." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wähle, was der runde Knopf neben dem Nachrichtenfeld eines Chats tut. Ein Live-Anruf bleibt in der oberen Leiste des Chats und im Menü, das beim Gedrückthalten des Knopfs erscheint. Jedes Profil kann in den Spracheinstellungen eine eigene Wahl treffen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elige qué hace el botón redondo junto al cuadro de mensaje de un chat. La llamada en directo sigue en la barra superior del chat y en el menú que aparece al mantener pulsado el botón. Cada perfil puede elegir el suyo en los ajustes de Voz."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choisissez ce que fait le bouton rond à côté du champ de message d’un chat. L’appel en direct reste dans la barre du haut du chat et dans le menu qui s’ouvre en touchant longuement le bouton. Chaque profil peut faire son propre choix dans les réglages Voix."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pilih fungsi tombol bulat di samping kotak pesan chat. Panggilan langsung tetap ada di bilah atas chat dan di menu yang muncul saat tombol disentuh lama. Setiap profil dapat memilih sendiri di pengaturan Suara."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scegli cosa fa il pulsante rotondo accanto alla casella del messaggio di una chat. La chiamata dal vivo resta nella barra in alto della chat e nel menu che si apre tenendo premuto il pulsante. Ogni profilo può scegliere il proprio nelle impostazioni Voce."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "チャットのメッセージ欄の横にある丸いボタンの動作を選びます。ライブ通話はチャットの上部バーと、ボタンを長押しして開くメニューから引き続き使えます。プロファイルごとに音声設定で個別に選ぶこともできます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "채팅 메시지 입력란 옆의 둥근 버튼이 할 일을 선택해요. 실시간 통화는 채팅 상단 막대와 버튼을 길게 누르면 나오는 메뉴에 계속 있어요. 프로필마다 음성 설정에서 따로 선택할 수 있어요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wybierz, co robi okrągły przycisk obok pola wiadomości w czacie. Rozmowa na żywo zostaje na górnym pasku czatu i w menu otwieranym przytrzymaniem przycisku. Każdy profil może wybrać własne ustawienie w ustawieniach Głosu."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Escolha o que o botão redondo ao lado da caixa de mensagem de um chat faz. A chamada ao vivo continua na barra superior do chat e no menu que aparece ao tocar e segurar o botão. Cada perfil pode escolher o seu nos ajustes de Voz."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выберите, что делает круглая кнопка рядом с полем сообщения в чате. Живой звонок остаётся на верхней панели чата и в меню, которое открывается долгим нажатием на кнопку. Каждый профиль может выбрать своё в настройках голоса."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bir sohbetin mesaj kutusunun yanındaki yuvarlak düğmenin ne yapacağını seçin. Canlı arama, sohbetin üst çubuğunda ve düğmeye dokunup basılı tutunca açılan menüde kalır. Her profil Ses ayarlarında kendi seçimini yapabilir."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "选择聊天输入框旁圆形按钮的功能。实时通话仍在聊天的顶部栏中，也可以按住按钮从菜单中选择。每个配置文件都可以在语音设置中单独选择。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選擇聊天輸入框旁圓形按鈕的功能。即時通話仍在聊天的頂部列中，也可以按住按鈕從選單中選擇。每個設定檔都可以在語音設定中各自選擇。"
-          }
-        }
-      }
-    },
     "Choose what the round button beside the tabs does. The other one moves to the top bar, and a chat keeps its voice button." : {
       "localizations" : {
         "de" : {
@@ -102465,88 +102383,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 CarPlay 上，喚醒功能會透過 iPhone 的麥克風聆聽，讓車內音樂照常播放。如果喚醒詞沒被聽到或音樂聽起來不對，請關閉此選項。"
-          }
-        }
-      }
-    },
-    "On a Mac a live call is always in the chat's top bar, so the round button shows only for a voice message or dictation." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Auf einem Mac ist ein Live-Anruf immer in der oberen Leiste des Chats, daher erscheint der runde Knopf nur für eine Sprachnachricht oder das Diktieren."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En un Mac, la llamada en directo está siempre en la barra superior del chat, así que el botón redondo solo aparece para un mensaje de voz o el dictado."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sur un Mac, l’appel en direct est toujours dans la barre supérieure de la discussion : le bouton rond n’apparaît que pour un message vocal ou la dictée."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Di Mac, panggilan langsung selalu ada di bilah atas chat, jadi tombol bundar hanya muncul untuk pesan suara atau dikte."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Su un Mac la chiamata dal vivo è sempre nella barra superiore della chat, quindi il pulsante rotondo compare solo per un messaggio vocale o la dettatura."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mac ではライブ通話は常にチャットの上部バーにあるため、丸いボタンはボイスメッセージか音声入力のときだけ表示されます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mac에서는 라이브 통화가 항상 채팅 상단 막대에 있으므로, 둥근 버튼은 음성 메시지나 받아쓰기에만 표시됩니다."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Na Macu rozmowa na żywo jest zawsze na górnym pasku czatu, więc okrągły przycisk pojawia się tylko dla wiadomości głosowej lub dyktowania."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No Mac, a chamada ao vivo fica sempre na barra superior do chat, então o botão redondo só aparece para mensagem de voz ou ditado."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "На Mac живой звонок всегда находится на верхней панели чата, поэтому круглая кнопка появляется только для голосового сообщения или диктовки."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mac'te canlı arama her zaman sohbetin üst çubuğundadır, bu yüzden yuvarlak düğme yalnızca sesli mesaj veya dikte için görünür."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 Mac 上，实时通话始终位于聊天的顶部栏，因此圆形按钮只在语音消息或听写时显示。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 Mac 上，即時通話一律位於聊天的頂部列，因此圓形按鈕只會在語音訊息或聽寫時顯示。"
           }
         }
       }
@@ -180298,88 +180134,6 @@
         }
       }
     },
-    "What the round button beside this profile's chats does. App setting follows Settings > Appearance." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Was der runde Knopf neben den Chats dieses Profils tut. App-Einstellung folgt Einstellungen > Erscheinungsbild."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Qué hace el botón redondo junto a los chats de este perfil. Ajuste de la app sigue Ajustes > Apariencia."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce que fait le bouton rond à côté des chats de ce profil. Réglage de l’app suit Réglages > Apparence."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fungsi tombol bulat di samping chat profil ini. Pengaturan aplikasi mengikuti Pengaturan > Tampilan."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cosa fa il pulsante rotondo accanto alle chat di questo profilo. Impostazione dell’app segue Impostazioni > Aspetto."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このプロファイルのチャットの横にある丸いボタンの動作です。「アプリの設定」は設定 > 外観に従います。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 프로필의 채팅 옆 둥근 버튼이 하는 일이에요. 앱 설정은 설정 > 모양을 따라요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Co robi okrągły przycisk obok czatów tego profilu. Ustawienie aplikacji jest zgodne z wyborem w Ustawienia > Wygląd."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O que o botão redondo ao lado dos chats deste perfil faz. Ajuste do app segue Ajustes > Aparência."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Что делает круглая кнопка рядом с чатами этого профиля. «Как в приложении» следует Настройки > Оформление."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu profilin sohbetlerinin yanındaki yuvarlak düğmenin yaptığı şey. Uygulama ayarı, Ayarlar > Görünüm'ü izler."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此配置文件的聊天旁圆形按钮的功能。“跟随应用”使用 设置 > 外观 中的选择。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此設定檔的聊天旁圓形按鈕的功能。「跟隨 App」使用 設定 > 外觀 中的選擇。"
-          }
-        }
-      }
-    },
     "What you and the assistant say will appear here." : {
       "localizations" : {
         "de" : {
@@ -209981,6 +209735,252 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "即時頁面"
+          }
+        }
+      }
+    },
+    "Choose what the mic in a chat's message box does, with the keyboard up or down. A live call is always the button at the bottom right. Each profile can choose its own in Voice settings." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle, was das Mikrofon im Nachrichtenfeld eines Chats tut, ob die Tastatur offen ist oder nicht. Ein Live-Anruf ist immer der Knopf unten rechts. Jedes Profil kann in den Spracheinstellungen eine eigene Wahl treffen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige qué hace el micrófono del cuadro de mensaje de un chat, con el teclado abierto o cerrado. La llamada en directo es siempre el botón de abajo a la derecha. Cada perfil puede elegir el suyo en los ajustes de Voz."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez ce que fait le micro du champ de message d’un chat, clavier ouvert ou fermé. L’appel en direct est toujours le bouton en bas à droite. Chaque profil peut faire son propre choix dans les réglages Voix."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pilih fungsi mikrofon di kotak pesan chat, saat keyboard terbuka maupun tertutup. Panggilan langsung selalu tombol di kanan bawah. Setiap profil dapat memilih sendiri di pengaturan Suara."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scegli cosa fa il microfono nella casella del messaggio di una chat, con la tastiera aperta o chiusa. La chiamata dal vivo è sempre il pulsante in basso a destra. Ogni profilo può scegliere il proprio nelle impostazioni Voce."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャットのメッセージ欄にあるマイクの動作を選びます。キーボードの表示・非表示に関係なく同じです。ライブ通話はいつも右下のボタンです。プロファイルごとに音声設定で個別に選ぶこともできます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "채팅 메시지 입력란의 마이크가 할 일을 선택해요. 키보드가 올라와 있든 내려가 있든 같아요. 실시간 통화는 항상 오른쪽 아래 버튼이에요. 프로필마다 음성 설정에서 따로 선택할 수 있어요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybierz, co robi mikrofon w polu wiadomości czatu, przy otwartej i schowanej klawiaturze. Rozmowa na żywo to zawsze przycisk w prawym dolnym rogu. Każdy profil może wybrać własne ustawienie w ustawieniach Głosu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escolha o que o microfone da caixa de mensagem de um chat faz, com o teclado aberto ou fechado. A chamada ao vivo é sempre o botão no canto inferior direito. Cada perfil pode escolher o seu nos ajustes de Voz."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выберите, что делает микрофон в поле сообщения чата, с открытой клавиатурой и без неё. Живой звонок — всегда кнопка в правом нижнем углу. Каждый профиль может выбрать своё в настройках голоса."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir sohbetin mesaj kutusundaki mikrofonun ne yapacağını seçin; klavye açık da olsa kapalı da olsa aynıdır. Canlı arama her zaman sağ alttaki düğmedir. Her profil Ses ayarlarında kendi seçimini yapabilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择聊天输入框中麦克风的功能，无论键盘是否弹出都一样。实时通话始终是右下角的按钮。每个配置文件都可以在语音设置中单独选择。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇聊天輸入框中麥克風的功能，無論鍵盤是否彈出都一樣。即時通話一律是右下角的按鈕。每個設定檔都可以在語音設定中各自選擇。"
+          }
+        }
+      }
+    },
+    "Choose what the mic in a chat's message box does. A live call is the call button in the chat's top bar. Each profile can choose its own in Voice settings." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle, was das Mikrofon im Nachrichtenfeld eines Chats tut. Ein Live-Anruf ist der Anrufknopf in der oberen Leiste des Chats. Jedes Profil kann in den Spracheinstellungen eine eigene Wahl treffen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige qué hace el micrófono del cuadro de mensaje de un chat. La llamada en directo es el botón de llamada de la barra superior del chat. Cada perfil puede elegir el suyo en los ajustes de Voz."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez ce que fait le micro du champ de message d’un chat. L’appel en direct est le bouton d’appel dans la barre du haut du chat. Chaque profil peut faire son propre choix dans les réglages Voix."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pilih fungsi mikrofon di kotak pesan chat. Panggilan langsung adalah tombol panggil di bilah atas chat. Setiap profil dapat memilih sendiri di pengaturan Suara."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scegli cosa fa il microfono nella casella del messaggio di una chat. La chiamata dal vivo è il pulsante di chiamata nella barra in alto della chat. Ogni profilo può scegliere il proprio nelle impostazioni Voce."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャットのメッセージ欄にあるマイクの動作を選びます。ライブ通話はチャットの上部バーにある通話ボタンです。プロファイルごとに音声設定で個別に選ぶこともできます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "채팅 메시지 입력란의 마이크가 할 일을 선택해요. 실시간 통화는 채팅 상단 막대의 통화 버튼이에요. 프로필마다 음성 설정에서 따로 선택할 수 있어요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybierz, co robi mikrofon w polu wiadomości czatu. Rozmowa na żywo to przycisk połączenia na górnym pasku czatu. Każdy profil może wybrać własne ustawienie w ustawieniach Głosu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escolha o que o microfone da caixa de mensagem de um chat faz. A chamada ao vivo é o botão de chamada na barra superior do chat. Cada perfil pode escolher o seu nos ajustes de Voz."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выберите, что делает микрофон в поле сообщения чата. Живой звонок — кнопка звонка на верхней панели чата. Каждый профиль может выбрать своё в настройках голоса."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir sohbetin mesaj kutusundaki mikrofonun ne yapacağını seçin. Canlı arama, sohbetin üst çubuğundaki arama düğmesidir. Her profil Ses ayarlarında kendi seçimini yapabilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择聊天输入框中麦克风的功能。实时通话是聊天顶部栏中的通话按钮。每个配置文件都可以在语音设置中单独选择。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇聊天輸入框中麥克風的功能。即時通話是聊天頂部列中的通話按鈕。每個設定檔都可以在語音設定中各自選擇。"
+          }
+        }
+      }
+    },
+    "What the mic in this profile's chats does, with the keyboard up or down. App setting follows Settings > Appearance." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was das Mikrofon in den Chats dieses Profils tut, ob die Tastatur offen ist oder nicht. App-Einstellung folgt Einstellungen > Erscheinungsbild."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qué hace el micrófono en los chats de este perfil, con el teclado abierto o cerrado. Ajuste de la app sigue Ajustes > Apariencia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce que fait le micro dans les chats de ce profil, clavier ouvert ou fermé. Réglage de l’app suit Réglages > Apparence."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fungsi mikrofon di chat profil ini, saat keyboard terbuka maupun tertutup. Pengaturan aplikasi mengikuti Pengaturan > Tampilan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cosa fa il microfono nelle chat di questo profilo, con la tastiera aperta o chiusa. Impostazione dell’app segue Impostazioni > Aspetto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプロファイルのチャットにあるマイクの動作です。キーボードの表示・非表示に関係なく同じです。「アプリの設定」は設定 > 外観に従います。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 프로필의 채팅에서 마이크가 하는 일이에요. 키보드가 올라와 있든 내려가 있든 같아요. 앱 설정은 설정 > 모양을 따라요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Co robi mikrofon w czatach tego profilu, przy otwartej i schowanej klawiaturze. Ustawienie aplikacji jest zgodne z wyborem w Ustawienia > Wygląd."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O que o microfone faz nos chats deste perfil, com o teclado aberto ou fechado. Ajuste do app segue Ajustes > Aparência."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Что делает микрофон в чатах этого профиля, с открытой клавиатурой и без неё. «Как в приложении» следует Настройки > Оформление."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu profilin sohbetlerindeki mikrofonun yaptığı şey; klavye açık da olsa kapalı da olsa aynıdır. Uygulama ayarı, Ayarlar > Görünüm'ü izler."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此配置文件的聊天中麦克风的功能，无论键盘是否弹出都一样。“跟随应用”使用 设置 > 外观 中的选择。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此設定檔的聊天中麥克風的功能，無論鍵盤是否彈出都一樣。「跟隨 App」使用 設定 > 外觀 中的選擇。"
           }
         }
       }

@@ -75,30 +75,86 @@ enum ChatListSection: String, CaseIterable, Hashable {
     /// out. A nest files under its newest row, so a parent whose call ran
     /// today sits in Today. A root without a timestamp follows the root
     /// before it, since the list is newest first; one at the very top goes
-    /// in Today.
+    /// in `first`, Today unless the list continues one below Today.
     static func byDate(
         _ nodes: [SessionNesting.Node],
+        first: ChatListSection = .today,
         now: Date = Date(),
         calendar: Calendar = .current
     ) -> [DateGroup] {
         var buckets: [ChatListSection: [SessionNesting.Node]] = [:]
-        var previous = ChatListSection.today
-        for node in nodes {
-            let section = latestActivity(in: node)
-                .map { dateSection(for: $0, now: now, calendar: calendar) } ?? previous
+        for (node, section) in zip(nodes, sectionsOf(nodes, first: first, now: now, calendar: calendar)) {
             buckets[section, default: []].append(node)
-            previous = section
         }
         return dateSections.compactMap { section in
             buckets[section].map { DateGroup(section: section, nodes: $0) }
         }
     }
 
-    /// The day sections around the category headings: today's chats not
-    /// filed yet above them, so a new chat isn't listed under every
-    /// heading, the older days below (Eric, 2026-12-05).
-    static func aroundHeadings(_ groups: [DateGroup]) -> (above: [DateGroup], below: [DateGroup]) {
-        (groups.filter { $0.section == .today }, groups.filter { $0.section != .today })
+    /// Each root's day section, in order: a root without a timestamp
+    /// follows the root before it, and one at the very top is `first`.
+    private static func sectionsOf(
+        _ nodes: [SessionNesting.Node],
+        first: ChatListSection = .today,
+        now: Date,
+        calendar: Calendar
+    ) -> [ChatListSection] {
+        var previous = first
+        return nodes.map { node in
+            let section = latestActivity(in: node)
+                .map { dateSection(for: $0, now: now, calendar: calendar) } ?? previous
+            previous = section
+            return section
+        }
+    }
+
+    /// The recent roots split around the category headings: every root
+    /// active today, filed or not, over them, newest first, so the list
+    /// opens on what just happened (Eric, 2026-12-10, over today's unfiled
+    /// chats alone from 2026-12-05); the rest, older, for the headings and
+    /// the older day sections under them.
+    static func aroundHeadings(
+        _ nodes: [SessionNesting.Node],
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> (today: [SessionNesting.Node], older: [SessionNesting.Node]) {
+        var today: [SessionNesting.Node] = []
+        var older: [SessionNesting.Node] = []
+        for (node, section) in zip(nodes, sectionsOf(nodes, now: now, calendar: calendar)) {
+            if section == .today { today.append(node) } else { older.append(node) }
+        }
+        return (today, older)
+    }
+
+    /// The recent roots once a chat is filed: today's, filed or not, for
+    /// the band over the headings; the older filed ones under their
+    /// headings; the older ones in none, for the day sections under them.
+    /// Only the older roots are filed, so a chat is never in both places.
+    static func categorized(
+        _ nodes: [SessionNesting.Node],
+        categories: ChatCategories,
+        category: (SessionNesting.Node) -> String?,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> (today: [SessionNesting.Node], headings: [BotCategorySection<SessionNesting.Node>], unfiled: [SessionNesting.Node]) {
+        let split = aroundHeadings(nodes, now: now, calendar: calendar)
+        let filed = categories.sections(split.older, category: category)
+        return (today: split.today, headings: filed.headings, unfiled: filed.unfiled)
+    }
+
+    /// The day sections around the headings: today's roots, filed or not,
+    /// as Today over them; the older roots in no category by day under
+    /// them. With a Today band none of those is in Today, so a root without
+    /// a timestamp at their top joins Yesterday; with none, the day
+    /// sections are as before.
+    static func dayGroups(
+        today: [SessionNesting.Node],
+        unfiled: [SessionNesting.Node],
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> (above: [DateGroup], below: [DateGroup]) {
+        guard !today.isEmpty else { return ([], byDate(unfiled, now: now, calendar: calendar)) }
+        return ([DateGroup(section: .today, nodes: today)], byDate(unfiled, first: .yesterday, now: now, calendar: calendar))
     }
 
     /// The section listing the row `active` identifies, its own row or

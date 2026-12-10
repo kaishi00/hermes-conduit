@@ -96,6 +96,69 @@ extension SessionNestingModelTests {
         XCTAssertEqual(sectionLayout(groups), [.today: ["untimed-top"], .older: ["old", "untimed"]])
     }
 
+    /// Every root active today goes over the category headings, filed or
+    /// not (Eric, 2026-12-10); the older ones go to the headings and the
+    /// older days.
+    func testTodaysRootsGoAboveTheHeadingsFiledOrNot() {
+        let split = ChatListSection.aroundHeadings(
+            [
+                sectionRow("filed-today", activity: at(day: 17, hour: 9)),
+                sectionRow("untimed", activity: nil),
+                sectionRow("old-parent", activity: at(day: 2, hour: 8), children: [sectionRow("call", activity: at(day: 17, hour: 8))]),
+                sectionRow("yesterday", activity: at(day: 16, hour: 8)),
+                sectionRow("old", activity: at(day: 1, hour: 8)),
+            ],
+            now: sectionNow,
+            calendar: sectionCalendar
+        )
+        XCTAssertEqual(split.today.map(\.id), ["filed-today", "untimed", "old-parent"])
+        XCTAssertEqual(split.older.map(\.id), ["yesterday", "old"])
+    }
+
+    /// A chat filed and active today is in the Today band only, never also
+    /// under its heading, which keeps the older filed chats.
+    func testAFiledChatActiveTodayLeavesItsHeading() {
+        let categories = ChatCategories(chats: ["default": ["filed-today": "Work", "filed-old": "Work"]])
+        let result = ChatListSection.categorized(
+            [
+                sectionRow("filed-today", activity: at(day: 17, hour: 9)),
+                sectionRow("new", activity: at(day: 17, hour: 8)),
+                sectionRow("filed-old", activity: at(day: 13, hour: 8)),
+                sectionRow("old", activity: at(day: 1, hour: 8)),
+            ],
+            categories: categories,
+            category: { categories.chats["default"]?[$0.id] },
+            now: sectionNow,
+            calendar: sectionCalendar
+        )
+        XCTAssertEqual(result.today.map(\.id), ["filed-today", "new"])
+        XCTAssertEqual(result.headings.map(\.name), ["Work"])
+        XCTAssertEqual(result.headings.first?.items.map(\.id), ["filed-old"])
+        XCTAssertEqual(result.unfiled.map(\.id), ["old"])
+    }
+
+    /// Today's roots are Today over the headings, and the older ones in no
+    /// category never make a second Today under them.
+    func testDayGroupsAroundTheHeadings() {
+        let days = ChatListSection.dayGroups(
+            today: [sectionRow("new", activity: at(day: 17, hour: 9))],
+            unfiled: [sectionRow("untimed", activity: nil), sectionRow("old", activity: at(day: 1, hour: 8))],
+            now: sectionNow,
+            calendar: sectionCalendar
+        )
+        XCTAssertEqual(days.above.map(\.section), [.today])
+        XCTAssertEqual(sectionLayout(days.below), [.yesterday: ["untimed"], .older: ["old"]])
+        // Nothing active today: no band, the day sections as they were.
+        let quiet = ChatListSection.dayGroups(
+            today: [],
+            unfiled: [sectionRow("untimed", activity: nil)],
+            now: sectionNow,
+            calendar: sectionCalendar
+        )
+        XCTAssertTrue(quiet.above.isEmpty)
+        XCTAssertEqual(sectionLayout(quiet.below), [.today: ["untimed"]])
+    }
+
     func testTheReorderValueFollowsTheDateSectionsTheListDraws() {
         // B's message from yesterday, then A, whose own last word was days
         // ago but whose job ran today: the list draws A's nest in Today.

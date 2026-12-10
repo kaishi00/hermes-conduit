@@ -37,6 +37,7 @@ final class ConfigFieldLocalizationTests: XCTestCase {
         "delegation.gateway_mode": ["auto", "inline", "background"],
         ReasoningDisplayMode.settingKey: ["show", "on_request", "off"],
         ToolCardsOpenMode.settingKey: ["always", "running", "never"],
+        ThinkingOpenMode.configKey: ["always", "running", "never"],
         "display.tool_progress": ["all", "off"],
         "updates.non_interactive_local_changes": ["stash", "discard"],
     ]

@@ -797,7 +797,7 @@ extension BotModeTests {
         XCTAssertNil(BotWorkLinks.split("No links here."))
         // Only the link's own place changes: code elsewhere stays as written.
         let code = try XCTUnwrap(BotWorkLinks.split("Run `ls -a .` then f() , see [Open W3](conduit://session/c)"))
-        XCTAssertEqual(code.text, "Run `ls -a .` then f() , see")
+        XCTAssertEqual(code.text, "Run `ls -a .` then f() , see [W3](conduit://session/c)")
         // Desktop's reference after each link (notifier: workstreams open in
         // Hermes Desktop from it) is left out with the link.
         let desktop = try XCTUnwrap(BotWorkLinks.split(
@@ -810,19 +810,19 @@ extension BotModeTests {
         // chat's, stays as written.
         let other = try XCTUnwrap(BotWorkLinks.split(
             "Join with `hermes open @session:furina/w12`, see @session:old1 or [Open W3](conduit://session/c)"))
-        XCTAssertEqual(other.text, "Join with `hermes open @session:furina/w12`, see @session:old1 or")
+        XCTAssertEqual(other.text, "Join with `hermes open @session:furina/w12`, see @session:old1 or [W3](conduit://session/c)")
         // Another session's reference right after a work link, or one after
         // an ordinary chat link, stays too.
         let unrelated = try XCTUnwrap(BotWorkLinks.split(
             "See [an earlier chat](conduit://session/old) @session:old and [Open W3](conduit://session/c) @session:furina/other"))
         XCTAssertEqual(unrelated.text,
-                       "See [an earlier chat](conduit://session/old) @session:old and @session:furina/other")
+                       "See [an earlier chat](conduit://session/old) @session:old and [W3](conduit://session/c) @session:furina/other")
         // A bot that words the link with its title (Zhongli 2026-11-07) still gets the card, Desktop's reference
         // going with it; a title that only mentions a ref further in stays a link.
         let titled = try XCTUnwrap(BotWorkLinks.split(
             "The build is commissioned — [W7: Provision OmniRoute LXC on seele](conduit://session/20261107_w7?profile=zhongli) "
                 + "@session:zhongli/20261107_w7. The rite as ordered."))
-        XCTAssertEqual(titled.text, "The build is commissioned —. The rite as ordered.")
+        XCTAssertEqual(titled.text, "The build is commissioned — [W7](conduit://session/20261107_w7?profile=zhongli). The rite as ordered.")
         XCTAssertEqual(titled.links.map(\.ref), ["W7"])
         XCTAssertEqual(titled.links.first?.profile, "zhongli")
         XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("Done: [W8 — Rotate keys](conduit://session/w8)")).links.map(\.ref), ["W8"])
@@ -851,7 +851,7 @@ extension BotModeTests {
         XCTAssertEqual(quotedRef.links.map(\.ref), ["W3"])
         // A code span in a titled link's label: the card, and Desktop's reference after it goes.
         let titledRef = try XCTUnwrap(BotWorkLinks.split("Done: [W7: fix the `nil` crash](conduit://session/w7) @session:p/w7."))
-        XCTAssertEqual(titledRef.text, "Done:.")
+        XCTAssertEqual(titledRef.text, "Done: [W7](conduit://session/w7).")
         XCTAssertEqual(titledRef.links.map(\.ref), ["W7"])
         // A span opening in the link's title and closing after the reference quotes it: it stays as written.
         let spanRef = try XCTUnwrap(BotWorkLinks.split("Done: [W7: `note](conduit://session/w7) @session:p/w7`"))
@@ -860,6 +860,46 @@ extension BotModeTests {
         // A CRLF blank line ends a paragraph, so a stray backtick before it quotes nothing after.
         let crlfSpan = try XCTUnwrap(BotWorkLinks.split("`note\r\n\r\n[Open W3](conduit://session/c)`"))
         XCTAssertEqual(crlfSpan.links.map(\.ref), ["W3"])
+    }
+
+    /// A work link a sentence reads through leaves its ref in the words, still
+    /// a link to the chat it was written for, and its card (desktop issue
+    /// 1519); one standing alone is card only.
+    func testAWorkLinkASentenceReadsThroughKeepsItsRef() throws {
+        let sent = try XCTUnwrap(BotWorkLinks.split(
+            "I sent the fix to [Open W53](conduit://session/w53?profile=furina) @session:furina/w53."))
+        XCTAssertEqual(sent.text, "I sent the fix to [W53](conduit://session/w53?profile=furina).")
+        XCTAssertEqual(sent.links.map(\.ref), ["W53"])
+        XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split(
+            "- Kai took it: [W8 — Rotate keys](conduit://session/w8) and is on it.")).text,
+                       "- Kai took it: [W8](conduit://session/w8) and is on it.")
+        // Alone on its line or in a list item, after a full stop, in its own "(…)", or beside its ref named in the
+        // words: card only.
+        XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("Handed off.\n\n- [Open W53](conduit://session/w53)")).text,
+                       "Handed off.\n\n-")
+        XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("Handed off. [Open W53](conduit://session/w53)")).text, "Handed off.")
+        XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("Handed off ([Open W53](conduit://session/w53)).")).text, "Handed off.")
+        XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("Handed off ( [Open W53](conduit://session/w53) ).")).text, "Handed off.")
+        XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("**Handed off.** [Open W53](conduit://session/w53)")).text,
+                       "**Handed off.**")
+        XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("He said \"Done.\" [Open W53](conduit://session/w53)")).text,
+                       "He said \"Done.\"")
+        XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("送りました。[Open W53](conduit://session/w53)")).text, "送りました。")
+        XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("Handed off (all done.) [Open W53](conduit://session/w53)")).text,
+                       "Handed off (all done.)")
+        XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("Handed off (\t[Open W53](conduit://session/w53)).")).text, "Handed off.")
+        // The kept words open the chat its card opens: ChatView mends a miscopied id and names a far chat's dashboard.
+        let mended = try XCTUnwrap(BotWorkLinks.split("I sent the fix to [Open W32](conduit://session/trunc?profile=furina).") { link in
+            XCTAssertEqual(link.sessionID, "trunc")
+            return ConduitAppLink.session(id: "20261129_w32", profile: link.profile, dashboard: "far").url
+        })
+        XCTAssertEqual(mended.text, "I sent the fix to [W32](\(ConduitAppLink.session(id: "20261129_w32", profile: "furina", dashboard: "far").url.absoluteString)).")
+        XCTAssertEqual(mended.links.map(\.sessionID), ["trunc"], "the card keeps the link as written; its open mends it")
+        XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("W53 has the fix: [Open W53](conduit://session/w53)")).text,
+                       "W53 has the fix:")
+        // Two links on one line read as cards, not a sentence.
+        XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split(
+            "[Open W1](conduit://session/a) [Open W2](conduit://session/b)")).text, "")
     }
 
     /// A read asked for after an action, while one was under way, makes
@@ -921,6 +961,35 @@ extension BotModeTests {
         store.clear()
         XCTAssertNil(store.refusal("furina"))
         XCTAssertFalse(store.isWorkstream(row("20261101_w2")))
+    }
+
+    /// Background processes a bot's chats left running (issue 4125,
+    /// plugin 0.248.0+): the strip counts them, each card names its own,
+    /// and an older plugin that sends neither reads as none.
+    func testTheWorkStripCountsBackgroundProcesses() throws {
+        let before = try XCTUnwrap(BotWorkSnapshot(response: workResponse(), profile: "furina"))
+        XCTAssertEqual(before.backgroundCount, 0)
+        XCTAssertEqual(before.items.map(\.processCount), [0, 0, 0, 0])
+        var response = workResponse()
+        response["counts"] = ["working": 1, "needs_you": 1, "ready": 0, "waiting": 1, "background": 3]
+        var work = try XCTUnwrap(response["work"] as? [[String: Any]])
+        work[0]["processes"] = 1
+        work[2]["processes"] = 4  // an ask out has no chat of its own here
+        work[3]["processes"] = 2  // a finished workstream can leave one running
+        response["work"] = work
+        let snapshot = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
+        XCTAssertEqual(snapshot.backgroundCount, 3)
+        XCTAssertEqual(snapshot.items.map(\.processCount), [1, 0, 0, 2])
+        // A Bot Chat's own process with no workstream still shows the strip, which opens the panel.
+        var alone = workResponse()
+        alone["counts"] = ["working": 0, "needs_you": 0, "ready": 0, "waiting": 0, "background": 1]
+        alone["work"] = [[String: Any]]()
+        alone["resolved_count"] = 0
+        let processesAlone = try XCTUnwrap(BotWorkSnapshot(response: alone, profile: "furina"))
+        XCTAssertTrue(processesAlone.items.isEmpty)
+        XCTAssertNotNil(processesAlone.stripText)
+        alone["counts"] = ["working": 0, "needs_you": 0, "ready": 0, "waiting": 0, "background": 0]
+        XCTAssertNil(try XCTUnwrap(BotWorkSnapshot(response: alone, profile: "furina")).stripText)
     }
 
     func testAQuestionWithChoicesIsAnsweredWithOneAndSaysWhatTheBotGoesAheadWith() throws {

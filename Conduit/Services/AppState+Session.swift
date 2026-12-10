@@ -1104,7 +1104,8 @@ extension AppState {
             token: token,
             cwd: cwd,
             widgetLease: widgetLease,
-            listsBeforeHermes: true
+            listsBeforeHermes: true,
+            survivesReconnect: true
         )
         // No chat started: the one still open is on screen, not left. A
         // New Chat tapped again meanwhile still leaves it, so it stays until
