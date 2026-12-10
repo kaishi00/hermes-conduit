@@ -174,7 +174,8 @@ extension AppState {
     /// kept beside the open one goes (AppState+KeptChatSend.swift), so it
     /// never lands in the chat on screen. The recorder is free at once for
     /// the next message. When it can't go (its chat has no session yet,
-    /// another server or profile is on screen, or the send failed), it
+    /// another server or profile is on screen, its id now names another
+    /// chat, or the send failed), it
     /// stays kept for its chat and comes back there, ready to send
     /// (issue 4223's KeptVoiceMessageStore), and the composer says so.
     /// `staged`: its attachment, already copied for the send.
@@ -194,7 +195,8 @@ extension AppState {
         }
         let onScreen = durableComposerDraftKeyOnScreen
         guard let target, let kept, let client,
-              kept.dashboard == onScreen.dashboard, profilesMatch(kept.profile, activeProfile) else {
+              kept.dashboard == onScreen.dashboard, profilesMatch(kept.profile, activeProfile),
+              durableComposerSessionID(for: target) == kept.sessionID else {
             return notSent()
         }
         if attachment == nil, case .staged(let copy) = await Self.stageVoiceMessage(recording, limitMegabytes: limitMegabytes) {
@@ -217,10 +219,13 @@ extension AppState {
             fileReferences: fileReferences
         )
         // The server, profile and connection it was recorded on, still: a
-        // switch while its audio went up would send it from another.
+        // switch while its audio went up would send it from another. And
+        // its runtime id still its chat's: a read-back may hand that id to
+        // another chat meanwhile, and it would land there.
         func stillWhereItWasRecorded() -> Bool {
             self.client === client && durableComposerDraftKeyOnScreen.dashboard == kept.dashboard
                 && profilesMatch(kept.profile, activeProfile)
+                && durableComposerSessionID(for: target) == kept.sessionID
         }
         guard stillWhereItWasRecorded() else { return notSent() }
         let reportedOn = activeDashboardID
@@ -238,7 +243,9 @@ extension AppState {
         // failure, so a kept copy says it may already be there.
         recorder.noteSendStarted(of: recording)
         do {
-            if queued {
+            if queued, let sendQueuedPrompt = chatResumeLifecycleOperations.sendQueuedPrompt {
+                _ = try await sendQueuedPrompt(client, target, prompt)
+            } else if queued {
                 _ = try await client.sendPrompt(target, text: prompt, queued: true)
             } else if let sendPrompt = chatResumeLifecycleOperations.sendPrompt {
                 _ = try await sendPrompt(client, target, prompt)

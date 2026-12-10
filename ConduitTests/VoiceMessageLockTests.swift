@@ -256,6 +256,30 @@ final class VoiceMessageLockTests: XCTestCase {
         XCTAssertNil(rig.recorder.errorMessage)
     }
 
+    func testASentMessageForAChatLeftMidReplyWaitsItsTurnThere() async throws {
+        let rig = Rig()
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        await harness.appState.startVoiceMessage(recorder: rig.recorder)
+        rig.recorder.isHeld = true
+        rig.recorder.lock()
+        rig.feed(seconds: 1)
+        let take = rig.recorder.take
+
+        // Chat A left mid-reply, still followed, then chat B opened.
+        harness.appState.backgroundChats = [
+            BackgroundChat(sessionIDs: ["chat-a"], durableSessionID: "chat-a", title: "chat-a", dashboardID: UUID(),
+                           profile: "default", isBotChat: false, rows: [], streamingText: "Working on it")
+        ]
+        harness.appState.activeSessionId = "chat-b"
+        let sent = await harness.appState.sendVoiceMessageWhenStopped(take: take, recorder: rig.recorder)
+
+        XCTAssertTrue(sent)
+        XCTAssertEqual(harness.transport.queuedPrompts, ["chat-a"], "queued behind its chat's reply, never steering it")
+        XCTAssertEqual(harness.transport.prompts.map(\.session), ["chat-a"])
+        XCTAssertTrue(rig.store.messages().isEmpty)
+    }
+
     func testASentMessageThatCouldNotReachItsChatWaitsThereForTheNextSend() async throws {
         let rig = Rig()
         let harness = makeHarness()
@@ -579,6 +603,11 @@ final class VoiceMessageLockTests: XCTestCase {
                 return .accepted
             }
         )
+        operations.sendQueuedPrompt = { _, sessionID, text in
+            transport.queuedPrompts.append(sessionID)
+            transport.prompts.append((sessionID, text))
+            return .accepted
+        }
         operations.uploadAttachment = { _, sessionID, _ in
             transport.uploads.append(sessionID)
             return "@file:/test/voice.m4a"
@@ -637,6 +666,8 @@ final class VoiceMessageLockTests: XCTestCase {
 private final class TestTransport {
     var uploads: [String] = []
     var prompts: [(session: String, text: String)] = []
+    /// The sessions prompts went to queued behind a running reply.
+    var queuedPrompts: [String] = []
     /// Hermes refuses every prompt, as a dropped connection would.
     var refusesPrompts = false
 }
