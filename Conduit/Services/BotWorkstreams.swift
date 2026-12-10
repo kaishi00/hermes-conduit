@@ -1229,13 +1229,26 @@ enum BotWorkLinks {
         let line = NSMutableString(string: ns.substring(with: NSRange(location: start, length: location - start)))
         pattern.replaceMatches(in: line, range: NSRange(location: 0, length: line.length), withTemplate: "")
         lineMarks.replaceMatches(in: line, range: NSRange(location: 0, length: line.length), withTemplate: "")
-        guard let last = (line as String).trimmingCharacters(in: .whitespacesAndNewlines).last else { return false }
+        // Closing emphasis after a full stop ("**Handed off.**") still ends the sentence.
+        let words = (line as String).trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: #"[*_~`]+$"#, with: "", options: .regularExpression)
+        guard let last = words.last else { return false }
         return !".!?".contains(last)
     }
 
+    /// Whether the link at `range` sits in a "(…)" of its own, spaces
+    /// inside it allowed ("( [Open W3](…) )"), as the removal below reads it.
+    private static func wrapped(_ ns: NSString, _ range: NSRange) -> Bool {
+        var before = range.location
+        while before > 0, ns.character(at: before - 1) == 0x20 { before -= 1 }
+        var after = NSMaxRange(range)
+        while after < ns.length, ns.character(at: after) == 0x20 { after += 1 }
+        return before > 0 && after < ns.length && ns.character(at: before - 1) == 0x28 && ns.character(at: after) == 0x29
+    }
+
     /// The reply's text without those links (and Desktop's references to
-    /// them), or with a link's ref where a sentence reads through it
-    /// ("I sent the fix to W53.", desktop issue 1519), and the links in order
+    /// them), or with the link's ref as its words where a sentence reads
+    /// through it ("I sent the fix to W53.", desktop issue 1519), and the links in order
     /// (each workstream once); nil when it has none. A link quoted in code
     /// stays there as written, a reply showing the link's format included
     /// (Eric 2026-11-20, matching the desktop).
@@ -1269,21 +1282,22 @@ enum BotWorkLinks {
             if !links.contains(where: { $0.ref == ref }) {
                 links.insert(Link(ref: ref, sessionID: id, profile: profile, url: url), at: 0)
             }
-            let ns = text as NSString
-            let wrapped = match.range.location > 0 && NSMaxRange(match.range) < ns.length
-                && ns.character(at: match.range.location - 1) == 0x28 && ns.character(at: NSMaxRange(match.range)) == 0x29
-            if readsThrough(text, at: match.range.location, ref: ref, wrapped: wrapped) {
-                kept.replaceSubrange(whole, with: ref)
+            if readsThrough(text, at: match.range.location, ref: ref, wrapped: wrapped(text as NSString, match.range)) {
+                // Still a link to the chat it was written for, so the words and the card
+                // open the same one (a ref re-read from this bot's list could name another).
+                kept.replaceSubrange(whole, with: "[\(ref)](\(url.absoluteString))")
                 continue
             }
             // The spaces before it go too, and the "(…)" around it once it's
             // empty; the rest of the reply stays as written.
             var lower = spacesBefore(whole.lowerBound, in: kept)
             var upper = whole.upperBound
+            var close = upper
+            while close < kept.endIndex, kept[close] == " " { close = kept.index(after: close) }
             if lower > kept.startIndex, kept[kept.index(before: lower)] == "(",
-               upper < kept.endIndex, kept[upper] == ")" {
+               close < kept.endIndex, kept[close] == ")" {
                 lower = spacesBefore(kept.index(before: lower), in: kept)
-                upper = kept.index(after: upper)
+                upper = kept.index(after: close)
             }
             kept.removeSubrange(lower..<upper)
         }
