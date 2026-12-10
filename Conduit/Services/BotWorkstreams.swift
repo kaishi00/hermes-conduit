@@ -1233,16 +1233,17 @@ enum BotWorkLinks {
         let words = (line as String).trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: #"[*_~`"'”’]+$"#, with: "", options: .regularExpression)
         guard let last = words.last else { return false }
-        return !".!?".contains(last)
+        // The full stops of the shipped languages too ("送りました。").
+        return !".!?。！？؟".contains(last)
     }
 
     /// Whether the link at `range` sits in a "(…)" of its own, spaces
     /// inside it allowed ("( [Open W3](…) )"), as the removal below reads it.
     private static func wrapped(_ ns: NSString, _ range: NSRange) -> Bool {
         var before = range.location
-        while before > 0, ns.character(at: before - 1) == 0x20 { before -= 1 }
+        while before > 0, [0x20, 0x09].contains(ns.character(at: before - 1)) { before -= 1 }
         var after = NSMaxRange(range)
-        while after < ns.length, ns.character(at: after) == 0x20 { after += 1 }
+        while after < ns.length, [0x20, 0x09].contains(ns.character(at: after)) { after += 1 }
         return before > 0 && after < ns.length && ns.character(at: before - 1) == 0x28 && ns.character(at: after) == 0x29
     }
 
@@ -1252,7 +1253,11 @@ enum BotWorkLinks {
     /// (each workstream once); nil when it has none. A link quoted in code
     /// stays there as written, a reply showing the link's format included
     /// (Eric 2026-11-20, matching the desktop).
-    static func split(_ original: String) -> (text: String, links: [Link])? {
+    /// `kept` gives the link a kept ref's words open: the chat its card
+    /// opens (ChatView mends it with `target` and, in another dashboard's
+    /// chat, names that dashboard), so the words and the card always agree;
+    /// nil keeps the link as written.
+    static func split(_ original: String, kept keptLink: ((Link) -> URL)? = nil) -> (text: String, links: [Link])? {
         guard original.contains("conduit://session/") else { return nil }
         var text = original
         if text.contains("@session:") {
@@ -1279,13 +1284,15 @@ enum BotWorkLinks {
                   let url = URL(string: String(text[urlRange])),
                   case .session(let id, let profile, _) = ConduitAppLink(url: url) else { continue }
             let ref = String(text[refRange])
+            let link = Link(ref: ref, sessionID: id, profile: profile, url: url)
             if !links.contains(where: { $0.ref == ref }) {
-                links.insert(Link(ref: ref, sessionID: id, profile: profile, url: url), at: 0)
+                links.insert(link, at: 0)
             }
             if readsThrough(text, at: match.range.location, ref: ref, wrapped: wrapped(text as NSString, match.range)) {
-                // Still a link to the chat it was written for, so the words and the card
-                // open the same one (a ref re-read from this bot's list could name another).
-                kept.replaceSubrange(whole, with: "[\(ref)](\(url.absoluteString))")
+                // Still a link to its own chat, the one its card opens (a ref re-read
+                // from this bot's list could name another bot's or dashboard's).
+                let opens = keptLink?(link) ?? url
+                kept.replaceSubrange(whole, with: "[\(ref)](\(opens.absoluteString))")
                 continue
             }
             // The spaces before it go too, and the "(…)" around it once it's
@@ -1293,7 +1300,7 @@ enum BotWorkLinks {
             var lower = spacesBefore(whole.lowerBound, in: kept)
             var upper = whole.upperBound
             var close = upper
-            while close < kept.endIndex, kept[close] == " " { close = kept.index(after: close) }
+            while close < kept.endIndex, kept[close] == " " || kept[close] == "\t" { close = kept.index(after: close) }
             if lower > kept.startIndex, kept[kept.index(before: lower)] == "(",
                close < kept.endIndex, kept[close] == ")" {
                 lower = spacesBefore(kept.index(before: lower), in: kept)
@@ -1367,7 +1374,7 @@ enum BotWorkLinks {
 
     private static func spacesBefore(_ index: String.Index, in text: String) -> String.Index {
         var lower = index
-        while lower > text.startIndex, text[text.index(before: lower)] == " " { lower = text.index(before: lower) }
+        while lower > text.startIndex, [" ", "\t"].contains(text[text.index(before: lower)]) { lower = text.index(before: lower) }
         return lower
     }
 }

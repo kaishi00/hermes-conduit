@@ -884,6 +884,15 @@ extension BotModeTests {
                        "**Handed off.**")
         XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("He said \"Done.\" [Open W53](conduit://session/w53)")).text,
                        "He said \"Done.\"")
+        XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("送りました。[Open W53](conduit://session/w53)")).text, "送りました。")
+        XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("Handed off (\t[Open W53](conduit://session/w53)).")).text, "Handed off.")
+        // The kept words open the chat its card opens: ChatView mends a miscopied id and names a far chat's dashboard.
+        let mended = try XCTUnwrap(BotWorkLinks.split("I sent the fix to [Open W32](conduit://session/trunc?profile=furina).") { link in
+            XCTAssertEqual(link.sessionID, "trunc")
+            return ConduitAppLink.session(id: "20261129_w32", profile: link.profile, dashboard: "far").url
+        })
+        XCTAssertEqual(mended.text, "I sent the fix to [W32](\(ConduitAppLink.session(id: "20261129_w32", profile: "furina", dashboard: "far").url.absoluteString)).")
+        XCTAssertEqual(mended.links.map(\.sessionID), ["trunc"], "the card keeps the link as written; its open mends it")
         XCTAssertEqual(try XCTUnwrap(BotWorkLinks.split("W53 has the fix: [Open W53](conduit://session/w53)")).text,
                        "W53 has the fix:")
         // Two links on one line read as cards, not a sentence.
