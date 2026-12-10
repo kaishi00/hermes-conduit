@@ -961,6 +961,25 @@ extension BotModeTests {
         XCTAssertFalse(store.isWorkstream(row("20261101_w2")))
     }
 
+    /// Background processes a bot's chats left running (issue 4125,
+    /// plugin 0.248.0+): the strip counts them, each card names its own,
+    /// and an older plugin that sends neither reads as none.
+    func testTheWorkStripCountsBackgroundProcesses() throws {
+        let before = try XCTUnwrap(BotWorkSnapshot(response: workResponse(), profile: "furina"))
+        XCTAssertEqual(before.backgroundCount, 0)
+        XCTAssertEqual(before.items.map(\.processCount), [0, 0, 0, 0])
+        var response = workResponse()
+        response["counts"] = ["working": 1, "needs_you": 1, "ready": 0, "waiting": 1, "background": 3]
+        var work = try XCTUnwrap(response["work"] as? [[String: Any]])
+        work[0]["processes"] = 1
+        work[2]["processes"] = 4  // an ask out has no chat of its own here
+        work[3]["processes"] = 2  // a finished workstream can leave one running
+        response["work"] = work
+        let snapshot = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
+        XCTAssertEqual(snapshot.backgroundCount, 3)
+        XCTAssertEqual(snapshot.items.map(\.processCount), [1, 0, 0, 2])
+    }
+
     func testAQuestionWithChoicesIsAnsweredWithOneAndSaysWhatTheBotGoesAheadWith() throws {
         // Questions that don't pause the turn (notifier 0.189.0+, Eric 2026-11-21).
         var response = workResponse()

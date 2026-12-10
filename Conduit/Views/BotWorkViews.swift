@@ -613,6 +613,10 @@ struct BotWorkPanel: View {
                             countChip(AppLocalization.string("Needs you"), snapshot.needsYouCount, tint: .orange)
                             countChip(AppLocalization.string("Working"), snapshot.workingCount, tint: .blue)
                             countChip(AppLocalization.string("Ready"), snapshot.readyCount, tint: .green)
+                            // Processes the bot's chats left running (issue 4125): only while some run.
+                            if snapshot.backgroundCount > 0 {
+                                countChip(AppLocalization.string("Background"), snapshot.backgroundCount, tint: .purple)
+                            }
                         }
                     }
                     .listRowBackground(Color.clear)
@@ -1445,6 +1449,14 @@ private struct BotWorkRow: View {
                 }
                 if item.model != nil {
                     modelLine
+                }
+                if item.processCount > 0 {
+                    // Its chat's background work line lists them, a tap away.
+                    Label(AppLocalization.string("\(item.processCount) background processes running", table: .bots),
+                          systemImage: "terminal")
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if !item.result.isEmpty {
                     Text(BotWorkLook.rendered(item.result))
