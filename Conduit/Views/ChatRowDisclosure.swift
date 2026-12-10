@@ -154,7 +154,9 @@ final class ChatRowDisclosure {
             // any of their keys then.
             let aliases = [Self.groupKeys(group)] + group.members.filter(\.isThinking).map(\.thoughtKeys)
             for keys in aliases {
-                guard let savedKey = keys.first(where: { saved.keys.contains($0) }) else { continue }
+                // A pick saved under any of them wins over none saved.
+                guard let savedKey = keys.first(where: { (saved[$0] ?? nil) != nil })
+                        ?? keys.first(where: { saved.keys.contains($0) }) else { continue }
                 let value = saved[savedKey] ?? nil
                 for key in keys { states[key] = value }
             }

@@ -195,6 +195,27 @@ extension ChatScrollStateTests {
         XCTAssertTrue(again.isExpanded(thought: restoredThought, default: false), "and the thought the reader had opened stays open")
     }
 
+    /// Show thinking on a run whose hidden thought was opened before the
+    /// chat opened again (found only by its words): Hide puts it back open.
+    @MainActor
+    func testHideThinkingKeepsAThoughtOpenedBeforeTheChatOpenedAgain() {
+        let memory = ChatRowDisclosureMemory()
+        let live = ChatMessage(id: "reasoning-1", role: .reasoning, content: "Look first.", timestamp: "now")
+        let first = ChatRowDisclosure(memory: memory)
+        first.currentConversation = { self.conversation("a") }
+        first.willToggle(thought: live, to: true)
+
+        let history = ChatMessage(id: "msg-9-reasoning", role: .reasoning, content: "Look first.", timestamp: "now")
+        let call = ChatMessage(id: "msg-9-tool-0", role: .tool, content: "", timestamp: "now",
+                               tool: ToolActivity(id: "call_abcdef123456", name: "terminal", input: nil, output: nil, status: .complete))
+        let group = ChatStepGroup(members: [ChatStepGroupMember(history), ChatStepGroupMember(call)], isTrailing: false)
+        let again = ChatRowDisclosure(memory: memory)
+        again.currentConversation = { self.conversation("a") }
+        again.willShowThinking(in: group, true)
+        again.willShowThinking(in: group, false)
+        XCTAssertTrue(again.isExpanded(thought: history, default: false))
+    }
+
     /// A chat left before Hermes named it, then another chat opened: the
     /// left one's picks don't land in the other chat's kept choices.
     @MainActor

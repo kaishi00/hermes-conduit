@@ -10221,6 +10221,7 @@ Show thinking in the run's menu and in its reply's ⋯, and Settings > Chat's Th
 - The working line shows what the bot is doing as an orb before the step, the step in the working blue, and the face holds still (Eric, 2026-11-29, #3545; see Orbs: what a bot is doing).
 
 **Open gaps**
+- Two thoughts with the same words in one chat share the reader's pick once the chat opens again: a thought carries no id that live and history rows share, so its words are what finds it (#4274).
 - Summaries are kept on the device that saw the turn end: other devices, the Watch and turns that ended elsewhere show the count only. Sharing them would need the plugin to store them.
 - A turn that ends while another chat is open on this device isn't asked about either; opening its chat later shows the count. Asking then would spend a model call on each old chat opened, so it is left to the run's Explain these steps.
 - An older Hermes without the hidden `/btw` (`prompt.btw`) leaves the count, with no notice that the switch does nothing there.
