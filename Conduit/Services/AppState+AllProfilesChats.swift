@@ -79,11 +79,23 @@ extension AppState {
         }
     }
 
-    private func updateAllProfilesChats(_ change: (inout AllProfilesChatsSettings.Dashboard) -> Void) {
+    /// A dashboard switch picked from the Chats bar while All is the view
+    /// keeps All on the dashboard it goes to (issue 3903): someone who reads
+    /// every profile's chats together lands on the next dashboard's All,
+    /// not on one profile. Its other choices (who's left out, grouping)
+    /// stay that dashboard's own.
+    func carryAllProfilesChats(to dashboardID: UUID) {
+        guard isAllProfilesChatsOn, dashboardID != activeDashboardID else { return }
+        updateAllProfilesChats(on: dashboardID) { $0.isOn = true }
+    }
+
+    private func updateAllProfilesChats(on dashboardID: UUID? = nil,
+                                        _ change: (inout AllProfilesChatsSettings.Dashboard) -> Void) {
+        let dashboardID = dashboardID ?? activeDashboardID
         var settings = allProfilesChatsSettings
-        var dashboard = settings[dashboard: activeDashboardID]
+        var dashboard = settings[dashboard: dashboardID]
         change(&dashboard)
-        settings[dashboard: activeDashboardID] = dashboard
+        settings[dashboard: dashboardID] = dashboard
         guard settings != allProfilesChatsSettings else { return }
         allProfilesChatsSettings = settings
         settings.save(to: defaults)

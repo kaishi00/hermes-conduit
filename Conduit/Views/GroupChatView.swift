@@ -136,11 +136,11 @@ struct GroupChatView: View {
                 .environmentObject(appState)
         }
         .confirmationDialog(
-            AppLocalization.string("Disband this group chat?"),
+            AppLocalization.string("Delete this group chat?"),
             isPresented: $showingDisbandConfirmation,
             titleVisibility: .visible
         ) {
-            Button(AppLocalization.string("Disband"), role: .destructive) {
+            Button(AppLocalization.string("Delete"), role: .destructive) {
                 Task { await appState.disbandActiveRoom() }
             }
             Button(AppLocalization.string("Cancel"), role: .cancel) {}
@@ -681,7 +681,7 @@ struct GroupRoomActionItems: View {
         Button(role: .destructive) {
             onDisband()
         } label: {
-            Label(AppLocalization.string("Disband Group"), systemImage: "trash")
+            Label(AppLocalization.string("Delete Group Chat"), systemImage: "trash")
         }
     }
 }

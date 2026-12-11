@@ -29,6 +29,10 @@ final class PrivacyManifestTests: XCTestCase {
         // avatar copies' file dates (NotificationAvatars.needsCopy).
         "ConduitNotificationService": [userDefaults: ["1C8F.1"], fileTimestamp: ["C617.1"]],
         "ConduitLocationPush": [userDefaults: ["1C8F.1"]],
+        // NotificationE2E.swift, for a relay-started Live Activity's sealed
+        // details (issue 3605), carries the App Group defaults it shares
+        // with the extension.
+        "ConduitWidgets": [userDefaults: ["1C8F.1"]],
         // The composer limit the app publishes in the App Group defaults,
         // and the age of share inbox folders in the App Group container.
         "ConduitShareExtension": [userDefaults: ["1C8F.1"], fileTimestamp: ["C617.1"]],

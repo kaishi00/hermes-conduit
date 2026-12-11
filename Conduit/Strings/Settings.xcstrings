@@ -48766,6 +48766,172 @@
           }
         }
       }
+    },
+    "Messages from your computer" : {
+      "comment" : "Settings > Notifications > Lock Screen: a switch for showing turns sent from Conduit for desktop as a Live Activity (issue 3605).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nachrichten von deinem Computer"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mensajes desde tu ordenador"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messages envoyés depuis votre ordinateur"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pesan dari komputer Anda"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messaggi dal tuo computer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンピュータから送信したメッセージ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컴퓨터에서 보낸 메시지"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wiadomości z Twojego komputera"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mensagens do seu computador"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сообщения с вашего компьютера"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilgisayarınızdan gönderilen mesajlar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "来自电脑的消息"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "來自電腦的訊息"
+          }
+        }
+      }
+    },
+    "Also shows a message you sent from Conduit for desktop, and lights the screen once when it starts. Needs notifications on." : {
+      "comment" : "Caption of the Messages from your computer switch (issue 3605).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeigt auch eine Nachricht, die du in Conduit für Desktop gesendet hast, und schaltet den Bildschirm beim Start einmal ein. Mitteilungen müssen aktiviert sein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "También muestra un mensaje que enviaste desde Conduit para escritorio y enciende la pantalla una vez cuando empieza. Requiere las notificaciones activadas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affiche aussi un message envoyé depuis Conduit pour ordinateur, et allume l’écran une fois lorsqu’il commence. Nécessite les notifications activées."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Juga menampilkan pesan yang Anda kirim dari Conduit untuk desktop, dan menyalakan layar sekali saat dimulai. Memerlukan notifikasi aktif."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra anche un messaggio inviato da Conduit per desktop e accende lo schermo una volta all’inizio. Richiede le notifiche attive."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit デスクトップ版から送信したメッセージも表示し、開始時に一度だけ画面を点灯します。通知をオンにする必要があります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "데스크톱용 Conduit에서 보낸 메시지도 표시하며, 시작할 때 화면을 한 번 켭니다. 알림이 켜져 있어야 합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokazuje też wiadomość wysłaną z Conduit na komputer i raz włącza ekran, gdy praca się zaczyna. Wymaga włączonych powiadomień."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Também mostra uma mensagem que você enviou pelo Conduit para computador e acende a tela uma vez quando ela começa. Requer as notificações ativadas."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Также показывает сообщение, отправленное из Conduit для компьютера, и один раз включает экран, когда работа начинается. Нужны включённые уведомления."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masaüstü için Conduit'ten gönderdiğiniz bir mesajı da gösterir ve başladığında ekranı bir kez açar. Bildirimlerin açık olması gerekir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "也会显示你从桌面版 Conduit 发送的消息，并在开始时点亮一次屏幕。需要开启通知。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "也會顯示你從桌面版 Conduit 傳送的訊息，並在開始時點亮一次螢幕。需要開啟通知。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

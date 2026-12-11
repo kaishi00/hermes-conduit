@@ -4,7 +4,8 @@
 //
 //  Which profiles the Chats list's All view shows, and whether it groups
 //  them. Opened by tapping the selected All chip, the way the selected
-//  profile's chip opens Profiles.
+//  profile's chip opens Profiles, and like Profiles it leads with the
+//  saved dashboards (issue 3903).
 //
 
 import SwiftUI
@@ -16,6 +17,10 @@ struct V2AllProfilesSheet: View {
     /// Profiles: Current only hides the chips, so this sheet is the only
     /// control the bar has left and needs its own way back to one profile.
     @AppStorage(V2SessionsBarPreferences.Profiles.key) private var profilesPreference = V2SessionsBarPreferences.Profiles.defaultValue
+    /// Saved dashboards, read on task and on registry changes (Keychain
+    /// reads stay off the render path).
+    @State private var dashboardRows: [SavedDashboardRowModel] = []
+    @State private var switchingToDashboard: UUID?
 
     var body: some View {
         NavigationStack {
@@ -23,6 +28,11 @@ struct V2AllProfilesSheet: View {
                 ConduitBackdrop(glowTint: appState.profileGlowTint(appState.activeProfile))
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
+                        // As in Profiles: someone who stays in All reaches
+                        // another Hermes from here, and lands on its All.
+                        if SavedDashboardsSwitchSection.shows(dashboardRows) {
+                            SavedDashboardsSwitchSection(rows: dashboardRows, carriesAllProfilesChats: true, switchingTo: $switchingToDashboard) { dismiss() }
+                        }
                         Text(AppLocalization.string("All lists these profiles' chats together, newest first. A new chat asks which profile to use.", table: .chat))
                             .scaledFont(.footnote)
                             .foregroundStyle(.secondary)
@@ -61,8 +71,13 @@ struct V2AllProfilesSheet: View {
                         .settingsCard()
                     }
                     .padding(16)
+                    // The profiles here are the outgoing dashboard's while
+                    // a switch from this sheet runs.
+                    .disabled(switchingToDashboard != nil)
                 }
             }
+            .task { dashboardRows = SavedDashboardRowModel.rows(appState) }
+            .onChange(of: appState.savedDashboardRegistry) { _, _ in dashboardRows = SavedDashboardRowModel.rows(appState) }
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .top, spacing: 0) {
                 ConduitSheetHeader(title: AppLocalization.string("Show in All", table: .chat), close: { dismiss() })
