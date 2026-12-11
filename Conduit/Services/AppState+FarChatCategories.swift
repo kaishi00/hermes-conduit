@@ -130,25 +130,32 @@ extension AppState {
     }
 
     /// A profile's agreed copy as kept. Before each profile had one (issue
-    /// 4367): until the dashboard keeps any profile's, the one copy it kept
-    /// then, for the profile it's on (the one that most likely agreed on
-    /// it; both its own sync and a far send moved it, so it's the newest);
-    /// else what the profile's sync ledger says this phone had right after
-    /// it last synced on screen. Either way a filing taken out here since is
-    /// still a change, not one the host's copy brings back. Nil when this
-    /// phone never agreed on one.
+    /// 4367): what the profile's sync ledger says this phone had right after
+    /// it last synced on screen, which is surely that profile's, else, until
+    /// the dashboard keeps any profile's, the one copy it kept then, for the
+    /// profile it's on (the one that most likely agreed on it). Either way a
+    /// filing taken out here since is still a change, not one the host's
+    /// copy brings back. Nil when this phone never agreed on one.
     private func agreedChatCategories(_ dashboardID: UUID?, profile: String?) -> Any? {
         let bases = chatCategoriesBases(dashboardID)
         if let kept = bases[chatCategoriesBaseProfile(dashboardID, profile)] { return kept }
         let named = profile ?? chatCategoriesSyncProfile(dashboardID)
-        if bases.isEmpty, named.lowercased() == chatCategoriesSyncProfile(dashboardID).lowercased(),
-           let legacy = defaults.object(forKey: ChatCategories.legacyBaseStorageKey(scope: Self.dashboardPreferenceBucket(dashboardID))) {
-            return legacy
+        if let dashboardID, let ledger = syncedPreferences.ledger(for: "\(dashboardID.uuidString)|\(named)") {
+            // A key the ledger lacks had the default: nothing filed.
+            return ledger.lastLocal[ChatCategories.syncKey]
+                .flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } ?? [String: Any]()
         }
-        guard let dashboardID, let ledger = syncedPreferences.ledger(for: "\(dashboardID.uuidString)|\(named)") else { return nil }
-        // A key the ledger lacks had the default: nothing filed.
-        return ledger.lastLocal[ChatCategories.syncKey]
-            .flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } ?? [String: Any]()
+        guard bases.isEmpty, named.lowercased() == chatCategoriesSyncProfile(dashboardID).lowercased() else { return nil }
+        return defaults.object(forKey: ChatCategories.legacyBaseStorageKey(scope: Self.dashboardPreferenceBucket(dashboardID)))
+    }
+
+    /// Whether this phone has agreed on a copy with any of the dashboard's
+    /// profiles (or, before issue 4367, with the dashboard): its own copy
+    /// then holds what was synced, not only what was filed here.
+    func hasAnyChatCategoriesBase(_ dashboardID: UUID?) -> Bool {
+        let bucket = Self.dashboardPreferenceBucket(dashboardID)
+        return !chatCategoriesBases(dashboardID).isEmpty
+            || defaults.object(forKey: ChatCategories.legacyBaseStorageKey(scope: bucket)) != nil
     }
 
     func setChatCategoriesBase(_ categories: ChatCategories?, for dashboardID: UUID?, profile: String? = nil) {
