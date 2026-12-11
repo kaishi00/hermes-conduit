@@ -1408,6 +1408,9 @@ extension AppState {
             advanceSettledRevision: wasReconciling
         )
         releaseHeldSideAgentCompletions(closing: activeReconciliation)
+        // A turn that ended there while this ran: its rows are read now,
+        // under the runtime id the chat is open by.
+        runHeldTurnEndRead()
         return true
     }
 

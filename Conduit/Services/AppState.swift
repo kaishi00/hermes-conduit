@@ -473,6 +473,10 @@ final class AppState: ObservableObject {
     /// Combined dashboards whose quiet sign-in was refused (the password or
     /// the grant turned down): no pass asks again until it's opened.
     var combinedSignInsRefused: Set<UUID> = []
+    /// The combined dashboard on screen that couldn't be reached (issue
+    /// 3898): while it stays down, the group's others sign in beside it
+    /// anyway, and the first that connects opens in its place.
+    var combinedScreenUnreachable: UUID?
     /// The first retry's wait; each one after doubles it, up to
     /// `combinedDashboardRetryMaxDelay`. Shorter in tests.
     var combinedDashboardRetryBaseDelay: TimeInterval = 30
@@ -1967,6 +1971,10 @@ final class AppState: ObservableObject {
             if lastConnectionFailure == nil {
                 quietReconnectFailure = nil
                 quietRenewalFailures = 0
+            } else if let failure = lastConnectionFailure {
+                // A combined dashboard on screen that can't be reached
+                // doesn't hold the rest of the group back (issue 3898).
+                noteCombinedScreenFailure(failure)
             }
         }
     }
@@ -3700,6 +3708,13 @@ final class AppState: ObservableObject {
         set { shownRuntime.latestActiveList = newValue }
     }
     var openChatSyncRead: Task<Void, Never>?
+    /// A turn that ended in the gateway while a reconciliation or a refresh
+    /// of the open chat ran: its newest rows are read once neither runs,
+    /// since that one may have read the chat before the reply was stored.
+    var heldTurnEndRead: String?
+    /// The held read's chat, by every id the catalog knew it by when it
+    /// was held.
+    var heldTurnEndReadChatIDs: Set<String> = []
     /// Why the notification route's last attempt failed, and which tap's
     /// route said it, kept while another attempt is still due: the chat that
     /// opens on the retry should not have been told, in the meantime, that it

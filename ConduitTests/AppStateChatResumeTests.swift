@@ -2862,6 +2862,45 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertNil(harness.appState.errorMessage)
     }
 
+    /// A refresh asked while a reconnect is under way (the live work dock's
+    /// HTTP read on a return, before the new socket is open) leaves the read
+    /// to the reconnect's sync: sent now, it failed "not connected" on the
+    /// socket that died while Conduit was away (notifier issue 1054).
+    func testARefreshDuringAReconnectLeavesTheReadToTheReconnect() async {
+        var requests: [String] = []
+        let row = session("runtime-a", storedID: "stored-a")
+        let harness = makeHarness(
+            lifecycleOperations: ChatResumeLifecycleOperations(
+                loadCatalog: { _, _ in [row] },
+                openSession: { _, sessionID, _ in
+                    requests.append(sessionID)
+                    return SessionResumeResult(
+                        sessionId: "runtime-b",
+                        storedSessionId: sessionID,
+                        messages: [],
+                        snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                    )
+                },
+                refreshContext: { _, _ in }
+            )
+        )
+        installComposerClient(in: harness)
+        harness.appState.sessions = [row]
+        harness.appState.activeSessionId = "runtime-a"
+        harness.appState.isConnecting = true
+
+        await harness.appState.refreshActiveSession()
+
+        XCTAssertEqual(requests, [], "the reconnect's sync reads the chat once its socket is open")
+        XCTAssertNil(harness.appState.chatSyncErrorMessage, "no restore error over the chat")
+        XCTAssertEqual(harness.appState.activeSessionId, "runtime-a")
+
+        // With no reconnect under way, a refresh still reads it.
+        harness.appState.isConnecting = false
+        await harness.appState.refreshActiveSession()
+        XCTAssertEqual(requests, ["stored-a"])
+    }
+
     /// A reopened chat's runtime id may be in neither the list nor the
     /// scroll identity; the stored id its resume recorded still routes the
     /// refresh.

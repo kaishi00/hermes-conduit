@@ -120,7 +120,10 @@ extension WidgetLaunchLinkTests {
     /// the live registry settles it by its chat ids alone, like a card an
     /// older build started.
     func testComputerTurnUnopenedCardGoesByItsChatIDs() throws {
-        let attributes = try computerTurnAttributes()
+        var attributes = try computerTurnAttributes()
+        // Details no key opens (and that no other test's opened copy is
+        // cached under).
+        attributes.sealed?.tok = "0000000000000000"
         let running = HermesTurnAttributes.ContentState(phase: .thinking)
         func verdict(_ live: Set<String>) -> LiveTurnProgress.RegistryVerdict {
             LiveTurnProgress.registryVerdict(attributes: attributes, state: running, liveSessionIDs: live, profile: "work", dashboardID: "D9",
@@ -140,5 +143,67 @@ extension WidgetLaunchLinkTests {
         XCTAssertEqual(HermesTurnGlows.hex(dashboardID: "D2", profile: "furina", url: url), "#778899", "Another dashboard's same-named profile is another bot")
         XCTAssertNil(HermesTurnGlows.hex(dashboardID: "D2", profile: "default", url: url))
         XCTAssertNil(HermesTurnGlows.hex(dashboardID: "D1", profile: nil, url: url))
+        // A color changed after a read is drawn: the file is read again once
+        // its date moves (set here, so the clock's tick doesn't decide).
+        HermesTurnGlows.save(["furina": "#abcdef"], dashboardID: "D1", url: url)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: url.path)
+        XCTAssertEqual(HermesTurnGlows.hex(dashboardID: "D1", profile: "furina", url: url), "#abcdef")
+    }
+
+    /// What the relay is told about the push-to-start token: the token while
+    /// turns from the computer show, none once they don't, and nothing it
+    /// already has.
+    func testComputerTurnStartTokenGoesToTheRelayOnlyWhenItChanges() {
+        typealias Registration = LiveTurnActivities.StartTokenRegistration
+        func target(on: Bool = true, token: String? = "t1", installation: String? = "i1", language: String = "de", sent: Registration? = nil) -> Registration? {
+            LiveTurnActivities.startTokenTarget(startsComputerTurns: on, token: token, installationID: installation, language: language, sent: sent)
+        }
+        let given = Registration(token: "t1", installationID: "i1", language: "de")
+        XCTAssertEqual(target(), given)
+        XCTAssertNil(target(sent: given), "The relay already has it")
+        XCTAssertEqual(target(language: "fr", sent: given), Registration(token: "t1", installationID: "i1", language: "fr"), "Another language goes again")
+        XCTAssertEqual(target(installation: "i2", sent: given), Registration(token: "t1", installationID: "i2", language: "de"), "So does another relay installation")
+        XCTAssertEqual(target(token: "t2", sent: given), Registration(token: "t2", installationID: "i1", language: "de"), "And a new token")
+        XCTAssertNil(target(token: nil), "On, with no token from iOS yet: nothing to say")
+        XCTAssertNil(target(installation: nil), "No relay installation: nothing to say")
+        let none = Registration(token: nil, installationID: "i1", language: nil)
+        XCTAssertEqual(target(on: false, sent: given), none, "Off takes the token back")
+        XCTAssertEqual(target(on: false), none, "Even one an earlier run gave")
+        XCTAssertNil(target(on: false, sent: none))
+    }
+
+    /// A send the relay didn't confirm may still have landed: turned on (off
+    /// confirmed before), then off while the token was on its way, and the
+    /// answer lost, takes the token back at once.
+    func testComputerTurnStartTokenUnconfirmedSendIsFollowedByTheNewState() {
+        typealias Registration = LiveTurnActivities.StartTokenRegistration
+        func resends(on: Bool, token: String? = "t1", attempted: Registration) -> Bool {
+            LiveTurnActivities.resendsAfterFailedSend(attempted: attempted, startsComputerTurns: on, token: token, installationID: "i1", language: "de")
+        }
+        let none = Registration(token: nil, installationID: "i1", language: nil)
+        let put = LiveTurnActivities.startTokenTarget(startsComputerTurns: true, token: "t1", installationID: "i1", language: "de", sent: none)
+        XCTAssertEqual(put, Registration(token: "t1", installationID: "i1", language: "de"))
+        XCTAssertTrue(resends(on: false, attempted: put!), "Off mid-flight: the token the relay may hold goes back")
+        XCTAssertFalse(resends(on: true, attempted: put!), "Nothing changed: the next chance sends again, no loop")
+        XCTAssertTrue(resends(on: true, token: "t2", attempted: put!), "A new token goes at once")
+        XCTAssertFalse(resends(on: true, token: nil, attempted: none), "On, no token yet: nothing to say")
+        XCTAssertTrue(resends(on: true, attempted: none), "On mid-way through taking it back: the token goes")
+    }
+
+    /// The opened details kept for a card's later draws: only for that very
+    /// envelope, and only on a card whose chats they name.
+    func testComputerTurnCachedDetailsAreBoundToTheirEnvelopeAndCard() throws {
+        let records = { [Self.computerTurnRecord()] }
+        let at = Self.computerTurnSealedAt
+        let opened = try XCTUnwrap(HermesTurnSealedCard.cached(Self.computerTurnSealed, sessionIDs: ["stored-1"], records: records, now: at))
+        XCTAssertEqual(opened.title, "Trip plans")
+        XCTAssertEqual(HermesTurnSealedCard.cached(Self.computerTurnSealed, sessionIDs: ["stored-1"], records: { [] }, now: at), opened,
+                       "A later draw takes the opened details without the Keychain")
+        XCTAssertNil(HermesTurnSealedCard.cached(Self.computerTurnSealed, sessionIDs: ["other"], records: records, now: at),
+                     "A hit for a card whose chats it doesn't name gives nothing")
+        var forged = Self.computerTurnSealed
+        forged.ct = String(forged.ct.reversed())
+        XCTAssertNil(HermesTurnSealedCard.cached(forged, sessionIDs: ["stored-1"], records: records, now: at),
+                     "The same kid and msg with another ciphertext isn't the cached card")
     }
 }

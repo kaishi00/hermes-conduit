@@ -440,7 +440,7 @@ struct PulseDateColumn: View {
 
 /// The morning brief in its parts (0.150.0): its summary, then what's on
 /// today and what's still open, each counted, and how many held cards it
-/// brought. A line about one remembered item (plugin 0.251.0) has Done, its
+/// brought. A line about one remembered item (plugin 0.253.0) has Done, its
 /// circle or a long press, and Not now, which keeps the item out of the
 /// brief and the report for a week; each takes Undo the same way.
 struct PulseBriefParts: View {
@@ -539,14 +539,14 @@ struct PulseBriefParts: View {
         .opacity(waiting ? 0.5 : 1)
         .contentShape(Rectangle())
         .contextMenu {
-            if line.mark == nil {
+            if !waiting, line.mark == nil {
                 Button { mark(line, .done(byUser: true)) } label: {
                     Label(AppLocalization.string("Done"), systemImage: "checkmark.circle")
                 }
                 Button { mark(line, .rest) } label: {
                     Label(AppLocalization.string("Not now"), systemImage: "clock")
                 }
-            } else if undoable {
+            } else if !waiting, undoable {
                 Button { mark(line, nil) } label: {
                     Label(line.mark == .rest ? AppLocalization.string("Put back", table: .pulse)
                           : AppLocalization.string("Undo"), systemImage: "arrow.uturn.backward")
@@ -555,6 +555,8 @@ struct PulseBriefParts: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(line.mark == nil ? [] : .isSelected)
+        // The check and the strikethrough are only seen; Not now's caption is read.
+        .accessibilityValue(Self.isDone(line.mark) ? AppLocalization.string("Done") : "")
         .accessibilityActions {
             if !waiting, line.mark == nil {
                 Button(AppLocalization.string("Done")) { mark(line, .done(byUser: true)) }
@@ -564,6 +566,11 @@ struct PulseBriefParts: View {
                        : AppLocalization.string("Undo")) { mark(line, nil) }
             }
         }
+    }
+
+    static func isDone(_ mark: PulseBriefLine.Mark?) -> Bool {
+        if case .done = mark { return true }
+        return false
     }
 
     static func symbol(_ mark: PulseBriefLine.Mark?) -> String {

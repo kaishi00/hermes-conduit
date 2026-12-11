@@ -749,8 +749,10 @@ extension AppState {
         // Beside any dashboard on screen, one left out of the group
         // included: the group connects when Conduit opens.
         guard combinedDashboardsCanConnect, let activeID = activeDashboardID else { return }
-        // The one on screen connected: nothing to say of it or try again.
+        // The one on screen connected: nothing to say of it or try again,
+        // and the group no longer signs in around it as one down.
         clearCombinedDashboardTrouble(activeID)
+        if isConnected { combinedScreenUnreachable = nil }
         // Registry order: the Saved Dashboards list as the user sees it.
         // One whose address was edited signs in on its next switch, which
         // settles the move first.
@@ -799,6 +801,8 @@ extension AppState {
                 self.noteCombinedDashboardFailed(id, trouble)
                 if trouble == .signInNeeded { self.combinedSignInsRefused.insert(id) }
             }
+            // The one on screen can't be reached: this one opens instead.
+            if case .connected = outcome { self.openReachableCombinedDashboardInstead() }
             // Dropped (past the cap meanwhile, or no longer wanted) with
             // no retry waiting: no "trying again" either (issue 2615).
             if case .dropped = outcome, self.keptDashboardRuntimes[id] == nil,
@@ -1074,8 +1078,65 @@ extension AppState {
     /// A pass can sign the others in: Conduit on screen, the one on screen
     /// connected, and a group. Beside any dashboard on screen, one left out
     /// of the group included: the group connects when Conduit opens.
+    /// One on screen that can't be reached counts as connected here, so the
+    /// rest of the group signs in beside it (issue 3898).
     var combinedDashboardsCanConnect: Bool {
-        isSceneActive && isConnected && activeDashboardID != nil && !savedDashboardRegistry.combinedGroupIDs.isEmpty
+        isSceneActive && activeDashboardID != nil && !savedDashboardRegistry.combinedGroupIDs.isEmpty
+            && (isConnected || (combinedScreenUnreachable != nil && combinedScreenUnreachable == activeDashboardID))
+    }
+
+    // MARK: - A dashboard on screen that can't be reached (issue 3898)
+
+    /// Failures that say the dashboard's own Hermes can't be reached, which
+    /// another dashboard of the group may still be. Not this phone being
+    /// offline or refused the local network, where none would answer, and
+    /// not a sign-in turned down, which only a sign-in mends.
+    nonisolated static func failureOpensAnotherCombinedDashboard(_ failure: ConnectionFailure) -> Bool {
+        switch failure {
+        case .hostNotFound, .unreachable, .connectionRefused, .timedOut, .dashboardUnavailable:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// The combined dashboard on screen couldn't be reached, at launch, on
+    /// a return or a switch, or after its reconnects gave up quietly: the
+    /// group's others sign in beside it anyway, and the first that
+    /// connects opens in its place, so one dashboard down never locks the
+    /// group out. The one that's down stays in the group, saying it can't
+    /// connect and tried again as any other down there is (issue 3898).
+    func noteCombinedScreenFailure(_ failure: ConnectionFailure) {
+        guard !isConnected, Self.failureOpensAnotherCombinedDashboard(failure),
+              let id = activeDashboardID, isInCombinedGroup(id) else { return }
+        combinedScreenUnreachable = id
+        if openReachableCombinedDashboardInstead() { return }
+        connectOtherCombinedDashboards()
+    }
+
+    /// While the dashboard on screen is the one that couldn't be reached:
+    /// a combined dashboard kept connected beside it opens in its place,
+    /// taking up its kept socket. Whether a switch started.
+    @discardableResult
+    func openReachableCombinedDashboardInstead() -> Bool {
+        guard !isConnected, isSceneActive, let down = activeDashboardID, combinedScreenUnreachable == down else { return false }
+        guard let reachable = savedDashboardRegistry.dashboards.first(where: {
+            $0.id != down && isInCombinedGroup($0.id) && keptDashboardRuntimes[$0.id]?.client.isConnected == true
+        })?.id else { return false }
+        lifecycleLog.notice("Combined dashboard on screen can't be reached: opening one of the group that connected")
+        let generation = dashboardSwitchGeneration
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.switchDashboard(to: reachable, stillWanted: { [weak self] in
+                // Nothing else moved meanwhile: the one down still on
+                // screen and still down, and no other switch since.
+                guard let self else { return false }
+                return self.dashboardSwitchGeneration == generation && self.activeDashboardID == down && !self.isConnected
+            })
+            // The one left behind is tried again beside it, and says so.
+            self.connectOtherCombinedDashboards()
+        }
+        return true
     }
 
     /// A down dashboard no retry can try for now says nothing ("trying
