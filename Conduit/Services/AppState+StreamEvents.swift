@@ -19,7 +19,12 @@ extension AppState {
 
     /// `turnGeneration`: the execution generation the event names, when
     /// the server numbers turns.
-    func handleStreamEvent(_ event: StreamEvent, turnGeneration: Int? = nil) {
+    /// `turnFailure`: error-card facts riding on a failed `message.complete`.
+    func handleStreamEvent(
+        _ event: StreamEvent,
+        turnGeneration: Int? = nil,
+        turnFailure: TurnFailure? = nil
+    ) {
         // A step summary's answer is never a /btw reply, in any chat.
         if takeStepSummaryAnswer(event) { return }
         // A /btw or /background answer for a chat that left the screen is saved for it.
@@ -76,10 +81,19 @@ extension AppState {
         // A rebound id Hermes has since bound to another chat leaves the
         // open first, so the chat it went to can't take it with it.
         dropReboundIDIfMovedOn(sessionID(for: event))
+        // Capture one immutable failure value before either projection runs so
+        // a followed chat reopened on screen supplies the same failure to both
+        // the background copy and the screen (or reconciliation buffer).
+        let resolvedTurnFailure: TurnFailure?
+        if case .messageComplete(let sessionID, _, _, _, _) = event {
+            resolvedTurnFailure = turnFailure ?? pendingTurnFailures.removeValue(forKey: sessionID)
+        } else {
+            resolvedTurnFailure = nil
+        }
         // A chat left mid-reply follows the rest of it (stage 2).
-        if applyBackgroundChatEvent(event) { return }
-        if bufferIfReconciling(event, turnGeneration: turnGeneration) { return }
-        applyNumberedStreamEvent(event, turnGeneration: turnGeneration)
+        if applyBackgroundChatEvent(event, turnFailure: resolvedTurnFailure) { return }
+        if bufferIfReconciling(event, turnGeneration: turnGeneration, turnFailure: resolvedTurnFailure) { return }
+        applyNumberedStreamEvent(event, turnGeneration: turnGeneration, turnFailure: resolvedTurnFailure)
     }
 
     /// Applies an event with the turn it named, live or replayed after a
@@ -87,6 +101,7 @@ extension AppState {
     func applyNumberedStreamEvent(
         _ event: StreamEvent,
         turnGeneration: Int?,
+        turnFailure: TurnFailure? = nil,
         authoritativeYolo: Bool? = nil,
         authoritativeApprovalsMode: String? = nil
     ) {
@@ -94,6 +109,7 @@ extension AppState {
         defer { handledStreamEventGeneration = nil }
         applyStreamEvent(
             event,
+            turnFailure: turnFailure,
             authoritativeYolo: authoritativeYolo,
             authoritativeApprovalsMode: authoritativeApprovalsMode
         )
@@ -341,7 +357,11 @@ extension AppState {
         }
     }
 
-    private func bufferIfReconciling(_ event: StreamEvent, turnGeneration: Int?) -> Bool {
+    private func bufferIfReconciling(
+        _ event: StreamEvent,
+        turnGeneration: Int?,
+        turnFailure: TurnFailure? = nil
+    ) -> Bool {
         // The open's reconcile is the chat on screen's: another dashboard's
         // events never join it (a far chat's open is its own dashboard's).
         guard chatOnScreenIsInScope, var reconciliation else { return false }
@@ -353,8 +373,12 @@ extension AppState {
         if reconciliation.bufferedGenerations.count != reconciliation.bufferedEvents.count {
             reconciliation.bufferedGenerations = Array(repeating: nil, count: reconciliation.bufferedEvents.count)
         }
+        if reconciliation.bufferedTurnFailures.count != reconciliation.bufferedEvents.count {
+            reconciliation.bufferedTurnFailures = Array(repeating: nil, count: reconciliation.bufferedEvents.count)
+        }
         reconciliation.bufferedEvents.append(event)
         reconciliation.bufferedGenerations.append(turnGeneration)
+        reconciliation.bufferedTurnFailures.append(turnFailure)
         self.reconciliation = reconciliation
         return true
     }
@@ -679,6 +703,7 @@ extension AppState {
 
     func applyStreamEvent(
         _ event: StreamEvent,
+        turnFailure: TurnFailure? = nil,
         authoritativeYolo: Bool? = nil,
         authoritativeApprovalsMode: String? = nil
     ) {
@@ -740,7 +765,8 @@ extension AppState {
                 messageId: messageId,
                 content: content,
                 reasoning: reasoning,
-                alreadyShown: alreadyShown
+                alreadyShown: alreadyShown,
+                turnFailure: turnFailure
             )
             notifyVoiceAssistant(.completed(sessionID: streamSessionId, content: content, alreadyShown: alreadyShown))
 

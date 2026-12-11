@@ -222,7 +222,8 @@ extension AppState {
         messageId: String?,
         content: String?,
         reasoning: String?,
-        alreadyShown: Bool = false
+        alreadyShown: Bool = false,
+        turnFailure: TurnFailure? = nil
     ) {
         // messageComplete is a semantic boundary: the thinking card must show
         // its full buffered reasoning immediately, not one cadence later.
@@ -263,7 +264,7 @@ extension AppState {
         if !finalProjection.isEmpty {
             streamingText = finalProjection
         }
-        let turnFailure = pendingTurnFailures.removeValue(forKey: sessionId)
+        let resolvedFailure = turnFailure ?? pendingTurnFailures.removeValue(forKey: sessionId)
         shownChat.pendingStreamingCompletion = PendingStreamingCompletion(
             sessionId: sessionId,
             messageId: messageId,
@@ -271,7 +272,7 @@ extension AppState {
             reasoning: reasoning,
             shownRowID: shownRowID,
             keepsTurnState: settlesSettledReply,
-            turnFailure: turnFailure
+            turnFailure: resolvedFailure
         )
         // The gateway turn is complete immediately; only its final visual tail
         // remains buffered. This keeps Send/Stop/Steer state truthful. A

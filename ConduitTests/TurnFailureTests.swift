@@ -109,7 +109,9 @@ final class TurnFailureTests: XCTestCase {
         let suite = "TurnFailureTests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite) ?? .standard
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
-        return AppState(defaults: defaults, loadSavedConnection: false)
+        let dashboard = SavedDashboard(id: UUID(), label: "Test", normalizedURL: "https://test.example")
+        let registry = SavedDashboardRegistry(activeDashboardID: dashboard.id, dashboards: [dashboard])
+        return AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: registry)
     }
 
     /// Storing a failure and completing a turn attaches `turnFailure` to the
@@ -321,5 +323,122 @@ final class TurnFailureTests: XCTestCase {
         state.pendingTurnFailures["a"] = failure
         state.handleStreamEvent(.messageStart(sessionId: "a"))
         XCTAssertNil(state.pendingTurnFailures["a"])
+    }
+
+    /// A followed chat reopened on screen while finishing receives the same
+    /// failure on both the followed copy and the screen's own row.
+    @MainActor
+    func testReopenedFollowedChatCompletionAppliesFailureToBothCopyAndScreen() throws {
+        let state = makeAppState()
+        state.sessions = [
+            SessionSummary(
+                id: "a",
+                alternateIds: [],
+                title: "A",
+                model: "Hermes",
+                updatedLabel: "now",
+                profile: "default",
+                source: .chat,
+                isActive: false,
+                isArchived: false,
+                lineageRootId: nil
+            ),
+            SessionSummary(
+                id: "b",
+                alternateIds: [],
+                title: "B",
+                model: "Hermes",
+                updatedLabel: "now",
+                profile: "default",
+                source: .chat,
+                isActive: false,
+                isArchived: false,
+                lineageRootId: nil
+            ),
+        ]
+        state.isConnected = true
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Run", timestamp: "1")]
+        state.turnState = .running
+        state.handleStreamEvent(.messageDelta(sessionId: "a", text: "Working"))
+
+        // Leave chat "a" mid-turn, then reopen it while it is still followed.
+        state.setActiveSessionState(id: "b")
+        state.messages = []
+        state.clearStreamingText()
+        state.turnState = .idle
+        XCTAssertEqual(state.backgroundChats.count, 1)
+
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Run", timestamp: "1")]
+
+        let failure = TurnFailure(
+            kind: .limit,
+            layer: "provider",
+            code: "rate_limit",
+            retryable: true,
+            detail: "HTTP 429",
+            textIsForPeople: false
+        )
+        state.handleStreamEvent(
+            .messageComplete(sessionId: "a", messageId: "r-dual", content: "HTTP 429", reasoning: nil),
+            turnFailure: failure
+        )
+        state.finalizePendingStreamingCompletion()
+
+        let followed = try XCTUnwrap(state.backgroundChats.first)
+        XCTAssertEqual(followed.rows.last?.id, "r-dual")
+        XCTAssertEqual(followed.rows.last?.turnFailure, failure)
+        XCTAssertEqual(state.messages.last?.id, "r-dual")
+        XCTAssertEqual(state.messages.last?.turnFailure, failure)
+    }
+
+    /// Two failed completions buffered inside one reconciliation boundary
+    /// replay with their own failures rather than overwriting each other.
+    @MainActor
+    func testReconciliationBufferedFailuresStayPairedWithTheirCompletions() {
+        let state = makeAppState()
+        state.setActiveSessionState(id: "s1")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.reconciliation = AppState.Reconciliation(
+            token: UUID(),
+            requestedSessionId: "s1",
+            acceptedSessionIDs: ["s1"]
+        )
+
+        let failA = TurnFailure(
+            kind: .limit,
+            layer: "provider",
+            code: "rate_limit",
+            retryable: true,
+            detail: "HTTP 429",
+            textIsForPeople: false
+        )
+        let failB = TurnFailure(
+            kind: .outage,
+            layer: "provider",
+            code: "server_error",
+            retryable: true,
+            detail: "HTTP 503",
+            textIsForPeople: false
+        )
+
+        state.handleStreamEvent(
+            .messageComplete(sessionId: "s1", messageId: "rA", content: "HTTP 429", reasoning: nil),
+            turnFailure: failA
+        )
+        state.handleStreamEvent(.messageStart(sessionId: "s1"))
+        state.handleStreamEvent(
+            .messageComplete(sessionId: "s1", messageId: "rB", content: "HTTP 503", reasoning: nil),
+            turnFailure: failB
+        )
+
+        state.replayForegroundBufferedEntries()
+        state.finalizePendingStreamingCompletion()
+
+        let rowA = state.messages.first(where: { $0.id == "rA" })
+        let rowB = state.messages.first(where: { $0.id == "rB" })
+        XCTAssertEqual(rowA?.turnFailure, failA)
+        XCTAssertEqual(rowB?.turnFailure, failB)
     }
 }
