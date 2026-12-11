@@ -195,8 +195,12 @@ struct V2PulsePage: View {
     /// A brief's lines marked here (Done, Not now or Undo), shown at once
     /// until the next read of the feed has them: "brief card:item".
     @State private var briefLineMarks: [String: BriefLineMark] = [:]
-    /// Items whose brief line mark is on its way.
-    @State private var markingLines: Set<Int> = []
+    /// Items whose brief line mark is on its way, each with its request, so
+    /// an older one finishing after a dashboard switch frees only its own.
+    @State private var markingLines: [Int: UUID] = [:]
+    /// When the feed read the page shows started: an older read that lands
+    /// after it is stale and isn't shown.
+    @State private var shownReadStart = Date.distantPast
     @State private var showsCleared = false
     /// The filter picked (`PulseFilter.key`); All each visit, so a filter
     /// never hides a new card (desktop issue 1060).
@@ -365,7 +369,8 @@ struct V2PulsePage: View {
             ratingCards = []
             finishingCards = []
             briefLineMarks = [:]
-            markingLines = []
+            markingLines = [:]
+            shownReadStart = .distantPast
             actingCard = nil
             showsCleared = false
             expandedBriefs = []
@@ -983,7 +988,7 @@ struct V2PulsePage: View {
                !(parts.summary.isEmpty && parts.today.isEmpty && parts.open.isEmpty && parts.held == 0) {
                 PulseBriefParts(summary: parts.summary, today: briefLines(parts.today, in: brief.card),
                                 open: briefLines(parts.open, in: brief.card), heldCount: parts.held,
-                                mark: { line, mark in markBriefLine(brief.card, line, mark) }, busy: markingLines)
+                                mark: { line, mark in markBriefLine(brief.card, line, mark) }, busy: Set(markingLines.keys))
             } else if !brief.card.news.isEmpty {
                 Text(brief.card.formattedNews)
                     .scaledFont(.subheadline)
@@ -2243,7 +2248,8 @@ struct V2PulsePage: View {
         guard appState.pulseDashboardID == dashboard else { return }
         do {
             let loaded = try await client.feed(proposals: appState.pulseSuggests, looks: appState.pulseLooks)
-            guard appState.pulseDashboardID == dashboard else { return }
+            guard appState.pulseDashboardID == dashboard, started >= shownReadStart else { return }
+            shownReadStart = started
             var shown = loaded
             shown.cards = loaded.cards.map { card in
                 guard let tap = tappedHere[card.id], tap.createdAt == card.createdAt else { return card }
@@ -2433,14 +2439,15 @@ struct V2PulsePage: View {
     /// (plugin 0.251.0): the line shows it at once, and the feed is read
     /// again for how it stands.
     private func markBriefLine(_ card: PulseCard, _ line: PulseBriefLine, _ mark: PulseBriefLine.Mark?) {
-        guard let item = line.item, !markingLines.contains(item) else { return }
-        markingLines.insert(item)
+        guard let item = line.item, markingLines[item] == nil else { return }
+        let request = UUID()
+        markingLines[item] = request
         let key = "\(card.id):\(item)"
         let dashboard = appState.pulseDashboardID
         let client = self.client
         let visit = self.visit
         Task {
-            defer { if appState.pulseDashboardID == dashboard { markingLines.remove(item) } }
+            defer { if markingLines[item] == request { markingLines[item] = nil } }
             do {
                 let changed = try await client.markBriefLine(card: card.id, item: item, mark: mark)
                 guard appState.pulseDashboardID == dashboard else { return }
