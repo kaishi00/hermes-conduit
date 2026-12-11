@@ -369,7 +369,7 @@ private struct DelegateAgentCard: View {
     @State private var steering = false
     @State private var steerText = ""
     @State private var confirmingStop = false
-    @State private var showingTail = false
+    @State private var tailTarget: DelegateAgentTailTarget?
     @State private var working = false
     @State private var note: (text: String, isError: Bool)?
 
@@ -441,11 +441,10 @@ private struct DelegateAgentCard: View {
         } message: {
             Text("The agent stops where it is. The chat carries on without its result.")
         }
-        .sheet(isPresented: $showingTail) {
+        .sheet(item: $tailTarget) { target in
             DelegateAgentTailSheet(
                 title: agent.goal.isEmpty ? AppLocalization.string("Delegate agent", table: .chat) : agent.goal,
-                isRunning: { appState.delegateAgents.first(where: { $0.id == agent.id && $0.sessionId == agent.sessionId })?.status.isActive ?? false },
-                load: { await appState.tailDelegateAgent(agent) }
+                load: { await appState.pollDelegateAgentTail(target) }
             )
         }
     }
@@ -453,7 +452,9 @@ private struct DelegateAgentCard: View {
     private var controlsMenu: some View {
         Menu {
             Button { steering = true } label: { Label("Steer…", systemImage: "arrow.triangle.turn.up.right.circle") }
-            Button { showingTail = true } label: { Label("Live output", systemImage: "text.alignleft") }
+            Button { tailTarget = appState.delegateAgentTailTarget(for: agent) } label: {
+                Label("Live output", systemImage: "text.alignleft")
+            }
             Button(role: .destructive) { confirmingStop = true } label: { Label("Stop agent", systemImage: "stop.circle") }
         } label: {
             Group {
@@ -605,8 +606,7 @@ private struct DelegateAgentTailSheet: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @Environment(\.dismiss) private var dismiss
     let title: String
-    let isRunning: () -> Bool
-    let load: () async -> SubagentTail?
+    let load: () async -> DelegateAgentTailPoll
     @State private var tail: SubagentTail?
     @State private var loaded = false
     @State private var failed = false
@@ -671,11 +671,18 @@ private struct DelegateAgentTailSheet: View {
         }
         .task {
             while !Task.isCancelled {
-                let next = await load()
-                failed = next == nil
-                if let next { tail = next }
-                loaded = true
-                guard isRunning() else { break }
+                let result = await load()
+                guard !Task.isCancelled else { return }
+                switch result {
+                case .stopped:
+                    loaded = true
+                    return
+                case .discarded: break // Keep the last good display during adoption.
+                case .reply(_, let next):
+                    failed = next == nil
+                    if let next { tail = next }
+                    loaded = true
+                }
                 try? await Task.sleep(for: .seconds(2))
             }
         }

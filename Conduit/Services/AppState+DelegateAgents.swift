@@ -14,6 +14,38 @@ import OSLog
 import UIKit
 import WebKit
 
+struct DelegateAgentTailTarget: Identifiable {
+    let id = UUID()
+    let dashboardID: UUID?
+    let endpoint: String?
+    let profile: String
+    let conversationProfile: String
+    let parent: ChatScrollSessionKey
+    let childID: String
+    let initialSessionID: String
+}
+
+enum DelegateAgentTailPoll {
+    case stopped
+    case discarded
+    case reply(sessionID: String, tail: SubagentTail?)
+}
+
+struct DelegateRosterAdoption {
+    let id = UUID()
+    let sessionID: String
+    let parent: ChatScrollSessionKey?
+    let client: ObjectIdentifier
+}
+
+struct DelegateTailPromotion {
+    let dashboardID: UUID?
+    let endpoint: String?
+    let profile: String
+    let runtimeID: String
+    let durableID: String
+}
+
 extension AppState {
     // MARK: - Delegate agents
 
@@ -56,6 +88,27 @@ extension AppState {
             guard reconciled != seen else { continue }
             delegateAgents = reconciled
             activeAgents = DelegateAgentActivity.activeCount(delegateAgents)
+        }
+    }
+
+    /// Lifetime of the resume's roster read, including its existing retry.
+    /// Register synchronously, before a held sheet can see the new runtime.
+    @discardableResult
+    func scheduleDelegateRosterAdoption(for sessionID: String) -> Task<Void, Never>? {
+        guard let client else { return nil }
+        let runtime = shownRuntime
+        let adoption = DelegateRosterAdoption(sessionID: sessionID, parent: activeChatScrollSessionIdentity.canonicalSessionKey,
+                                              client: ObjectIdentifier(client))
+        runtime.delegateRosterAdoption = adoption
+        return Task { [weak self, weak client] in
+            defer {
+                if runtime.delegateRosterAdoption?.id == adoption.id {
+                    runtime.delegateRosterAdoption = nil
+                }
+            }
+            guard let self, let client, !Task.isCancelled, self.shownRuntime === runtime,
+                  self.client === client, self.activeSessionId == sessionID else { return }
+            _ = await self.adoptDelegateRoster(for: sessionID)
         }
     }
 
@@ -192,15 +245,74 @@ extension AppState {
         activeAgents = delegateAgents.filter { $0.status.isActive }.count
     }
 
-    /// The end of one running delegate agent's live transcript (#820), or
-    /// nil when it couldn't be read.
-    func tailDelegateAgent(_ agent: DelegateAgentActivity) async -> SubagentTail? {
-        // On the chat's own runtime: another combined dashboard's chat
-        // opened in place acts there (AppState+FarChat.swift).
-        if let routed = await onChatRuntime(unreachable: SubagentTail?.none, { await self.tailDelegateAgent(agent) }) { return routed }
-        guard let client, agent.hasGatewayID, !agent.sessionId.isEmpty else { return nil }
-        let tail = try? await client.tailSubagent(sessionId: agent.sessionId, subagentId: agent.id)
-        return self.client === client ? tail : nil
+    /// Only called after resume identity admission. A matching child ID or
+    /// alias from the catalog cannot establish continuity by itself.
+    func noteDelegateTailPromotion(from previous: ConversationIdentity, to durableID: String) {
+        guard previous.durableSessionID == nil, let old = previous.runtimeSessionID,
+              activeSessionId == old, previous.contains(old), old != durableID else { return }
+        shownRuntime.delegateTailPromotion = DelegateTailPromotion(dashboardID: activeDashboardID, endpoint: connection?.baseUrl,
+                                                                   profile: previous.profile, runtimeID: old, durableID: durableID)
+    }
+
+    /// Capture the sheet's owner when it opens, not the runtime id of its
+    /// original card. Only the same conversation can supply another route.
+    func delegateAgentTailTarget(for agent: DelegateAgentActivity) -> DelegateAgentTailTarget? {
+        onChatRuntimeValue(unreachable: nil) {
+            guard agent.hasGatewayID, agent.sessionId == activeSessionId,
+                  let parent = activeChatScrollSessionIdentity.canonicalSessionKey else { return nil }
+            let target = DelegateAgentTailTarget(dashboardID: activeDashboardID, endpoint: connection?.baseUrl,
+                                                 profile: activeProfile,
+                                                 conversationProfile: botConversationProfile(for: agent.sessionId) ?? activeProfile,
+                                                 parent: parent, childID: agent.id,
+                                                 initialSessionID: agent.sessionId)
+            guard delegateAgentTailSession(target) != nil,
+                  delegateAgentTailCard(target, sessionID: agent.sessionId)?.status == .running else { return nil }
+            return target
+        }
+    }
+
+    private func delegateAgentTailSession(_ target: DelegateAgentTailTarget) -> String? {
+        let identity = activeChatScrollSessionIdentity
+        guard target.dashboardID == activeDashboardID, target.endpoint == connection?.baseUrl,
+              chatOnScreenIsInScope, chatOnScreenRuntime === shownRuntime,
+              target.profile == activeProfile, let parent = identity.canonicalSessionKey,
+              let open = activeSessionId, identity.contains(open),
+              profilesMatch(target.conversationProfile, botConversationProfile(for: open) ?? activeProfile) else { return nil }
+        if parent != target.parent {
+            guard target.parent.sessionID == target.initialSessionID, identity.contains(target.parent),
+                  let promotion = shownRuntime.delegateTailPromotion,
+                  promotion.dashboardID == target.dashboardID, promotion.endpoint == target.endpoint,
+                  profilesMatch(promotion.profile, target.conversationProfile),
+                  promotion.runtimeID == target.initialSessionID, promotion.durableID == parent.sessionID else { return nil }
+        }
+        return open
+    }
+
+    private func delegateAgentTailCard(_ target: DelegateAgentTailTarget, sessionID: String) -> DelegateAgentActivity? {
+        delegateAgents.first { $0.hasGatewayID && $0.id == target.childID && $0.sessionId == sessionID }
+    }
+
+    func pollDelegateAgentTail(_ target: DelegateAgentTailTarget) async -> DelegateAgentTailPoll {
+        // Resolve again on each poll (and after an await). Never issue a read
+        // for the old runtime or apply its answer after a route change.
+        if let routed = await onChatRuntime(unreachable: DelegateAgentTailPoll.stopped, {
+            await self.pollDelegateAgentTail(target)
+        }) { return routed }
+        guard !Task.isCancelled, let client, let sessionID = delegateAgentTailSession(target) else { return .stopped }
+        guard let card = delegateAgentTailCard(target, sessionID: sessionID) else {
+            // Only an in-flight adoption for this exact route can make the
+            // missing card temporary. No tail or additional roster RPC here.
+            guard let pending = shownRuntime.delegateRosterAdoption, pending.sessionID == sessionID,
+                  pending.client == ObjectIdentifier(client),
+                  pending.parent == activeChatScrollSessionIdentity.canonicalSessionKey else { return .stopped }
+            return .discarded
+        }
+        guard card.status == .running else { return .stopped }
+        let tail = try? await client.tailSubagent(sessionId: sessionID, subagentId: target.childID)
+        guard !Task.isCancelled, self.client === client,
+              delegateAgentTailSession(target) == sessionID,
+              delegateAgentTailCard(target, sessionID: sessionID)?.status == .running else { return .discarded }
+        return .reply(sessionID: sessionID, tail: tail)
     }
 
     /// Whether Hermes is holding new delegate agents, or nil when this

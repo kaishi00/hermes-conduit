@@ -40,6 +40,8 @@ final class DashboardRuntime: ObservableObject {
 
     @Published var connection: HermesConnection?
     @Published var client: HermesClient?
+    var delegateRosterAdoption: DelegateRosterAdoption?
+    var delegateTailPromotion: DelegateTailPromotion?
     @Published var isConnected = false
     @Published var isConnecting = false
     @Published var dashboardTicketBridge: DashboardTicketBridge?
