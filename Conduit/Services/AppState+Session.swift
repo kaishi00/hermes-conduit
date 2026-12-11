@@ -1145,6 +1145,17 @@ extension AppState {
         // opened in place acts there (AppState+FarChat.swift).
         if await onChatRuntime(unreachable: (), { await self.refreshActiveSession() }) != nil { return }
         guard let client, let sessionId = activeSessionId, !isChatRefreshing else { return }
+        // A reconnect under way reads the chat itself, in the sync it runs
+        // once its socket is open. Sent now, the resume went out on the
+        // socket that died while Conduit was away and failed "not
+        // connected", showing a restore error over the chat just before the
+        // reconnect brought it back: the turn read over HTTP on a return
+        // (the live work dock) asks for this read before the socket is up
+        // (notifier issue 1054, a reporter's return trace).
+        if !client.isConnected, isRecoveringConnection {
+            noteConnectionStep("Chat read left to the reconnect")
+            return
+        }
         // The same chat read again, often with no tap (a turn that ended,
         // a far chat's sync): no tap's route stands down for it.
         let transitionGeneration = beginExplicitChatViewportTransition(navigates: false)
