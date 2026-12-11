@@ -17,6 +17,9 @@ struct SavedDashboardsSwitchSection: View {
     /// The saved dashboards, read by the sheet (Keychain reads stay off the
     /// render path).
     let rows: [SavedDashboardRowModel]
+    /// Shown from All (its sheet): a switch carries All to the next
+    /// dashboard. Profiles keeps the next dashboard's own choice.
+    var carriesAllProfilesChats = false
     /// The dashboard a switch from this section is going to, shared with
     /// the sheet so its other rows wait it out.
     @Binding var switchingTo: UUID?
@@ -79,7 +82,7 @@ struct SavedDashboardsSwitchSection: View {
         guard !row.isActive, switchingTo == nil else { return }
         switchingTo = row.id
         // Picked from All, the next dashboard opens on its All too.
-        appState.carryAllProfilesChats(to: row.id)
+        if carriesAllProfilesChats { appState.carryAllProfilesChats(to: row.id) }
         Task {
             await appState.switchDashboard(to: row.id)
             switchingTo = nil

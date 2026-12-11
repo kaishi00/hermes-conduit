@@ -945,7 +945,7 @@ struct V2ProfileStrip: View {
         .buttonStyle(PressableButtonStyle())
         // The lone chip is the bar's selected chip once All is on, so the
         // saved dashboards hang off it as they do the active profile's chip.
-        .modifier(DashboardSwitchMenu(enabled: isSelected))
+        .modifier(DashboardSwitchMenu(enabled: isSelected, carriesAllProfilesChats: true))
         .accessibilityIdentifier("v2.profile.all")
         .accessibilityLabel(AppLocalization.string("All profiles"))
         .accessibilityValue(Self.spokenValue(
@@ -980,6 +980,10 @@ private struct DashboardSwitchMenu: ViewModifier {
     let enabled: Bool
     /// A profile chip's own items (issue 3524), above the saved dashboards.
     var profileItems: ProfileChipMenuItems? = nil
+    /// The All chip's menu: a switch carries All to the next dashboard
+    /// (issue 3903). A profile chip's, in Chats or anywhere else, keeps the
+    /// next dashboard's own choice.
+    var carriesAllProfilesChats = false
     /// A switch picked during a call, waiting on the user's answer (issue 2390).
     @State private var pendingCallEndingSwitch: CallEndingSwitch?
 
@@ -1027,7 +1031,7 @@ private struct DashboardSwitchMenu: ViewModifier {
                             appState.switchEndingCall(to: dashboard.label, dashboard: dashboard.id, pending: &pendingCallEndingSwitch) {
                                 // Picked from All, the next dashboard opens
                                 // on its All too (issue 3903).
-                                appState.carryAllProfilesChats(to: dashboard.id)
+                                if carriesAllProfilesChats { appState.carryAllProfilesChats(to: dashboard.id) }
                                 Task { await appState.switchDashboard(to: dashboard.id) }
                             }
                         } label: {

@@ -1564,6 +1564,58 @@ final class AppStateWidgetLaunchTests: XCTestCase {
         XCTAssertEqual(appState.composerFocusRequest?.sessionID, "shortcut-new", "the shortcut's launch brings the keyboard up")
     }
 
+    /// A Voice Message tapped while the shortcut's New Chat is being made
+    /// (issue 3826, #4353): one chat, and it records rather than bringing
+    /// the keyboard up, where any other repeat keeps the first launch's
+    /// origin.
+    func testAVoiceMessageRepeatingANewChatInFlightRecordsInIt() async throws {
+        let suite = "AppStateWidgetLaunchTests.voice-coalesce.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let current = dashboard("Current", id: "00000000-0000-0000-0000-0000000000cc")
+        let appState = makeAppState(defaults: defaults, active: current, dashboards: [current])
+        appState.newChatFocusesComposer = false
+        // The microphone is refused, so nothing records; the chat it was
+        // asked for is read as it asks.
+        var recorder: VoiceMessageRecorder?
+        var askedFor: String?
+        recorder = VoiceMessageRecorder(authorize: {
+            askedFor = recorder?.sessionID
+            return false
+        })
+        appState.voiceMessageLaunchRecorder = recorder
+        let createEntered = WidgetLaunchTestGate()
+        let createRelease = WidgetLaunchTestGate()
+        var creations = 0
+        appState.widgetSessionCreatorOverride = { _, _ in
+            creations += 1
+            await createEntered.signal()
+            await createRelease.wait()
+            return ("voice-new", "voice-new", "default")
+        }
+        _ = appState.handleScenePhase(.active)
+        appState.showLogin = false
+        let connection = HermesConnection(baseUrl: current.normalizedURL, ticket: "test")
+        appState.connection = connection
+        appState.client = HermesClient(connection: connection, profile: "default")
+        appState.widgetSettledCatalogOwner = WidgetWorkspaceID(dashboardID: current.id, profile: "default")
+        appState.isConnected = true
+
+        XCTAssertTrue(appState.startNewChatFromShortcut(profile: nil))
+        guard await waitForGate(createEntered, "the shortcut's New Chat never reached session creation", retryReadinessIn: appState) else { return }
+
+        XCTAssertTrue(appState.startVoiceMessageFromShortcut(profile: nil))
+        XCTAssertEqual(appState.newChatLaunchOrigin, .voiceMessage)
+        await createRelease.signal()
+        guard await waitForLaunchCompletion(appState) else { return }
+        for _ in 0..<1_000 where askedFor == nil { await Task.yield() }
+
+        XCTAssertEqual(creations, 1, "one chat")
+        XCTAssertEqual(appState.activeSessionId, "voice-new")
+        XCTAssertNil(appState.composerFocusRequest, "it records instead of bringing the keyboard up")
+        XCTAssertEqual(askedFor, "voice-new", "the recording is asked for the chat the launch made")
+    }
+
     /// During a call the shortcut's New Chat is refused, as a widget's is,
     /// in words about the call rather than another workspace or a widget.
     func testNewChatShortcutDuringACallSaysToEndTheCall() async throws {

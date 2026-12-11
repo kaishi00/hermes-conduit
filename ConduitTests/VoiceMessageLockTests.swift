@@ -135,6 +135,56 @@ final class VoiceMessageLockTests: XCTestCase {
         rig.recorder.cancel()
     }
 
+    // MARK: - Voice Message launch (issue 3826)
+
+    /// The Voice Message control's new chat records at once, for that chat.
+    func testAVoiceMessageLaunchRecordsInTheChatItCreated() async throws {
+        let rig = Rig()
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        harness.appState.shownChat.newChatOpenedSessionID = "chat-a"
+
+        harness.appState.startVoiceMessageInNewChat(recorder: rig.recorder)
+        try await waitUntil { rig.recorder.isActive }
+
+        XCTAssertEqual(rig.recorder.sessionID, "chat-a")
+        rig.recorder.cancel()
+    }
+
+    /// Another chat opened before the recording started keeps its own
+    /// composer: nothing records there.
+    func testAVoiceMessageLaunchLeavesAChatOpenedInBetweenAlone() async throws {
+        let rig = Rig()
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        harness.appState.shownChat.newChatOpenedSessionID = "chat-a"
+
+        harness.appState.startVoiceMessageInNewChat(recorder: rig.recorder)
+        harness.appState.activeSessionId = "chat-b"
+        for _ in 0..<100 { await Task.yield() }
+
+        XCTAssertFalse(rig.recorder.isActive)
+        XCTAssertNil(rig.recorder.sessionID)
+    }
+
+    /// A recording already running is left alone.
+    func testAVoiceMessageLaunchLeavesARunningRecordingAlone() async throws {
+        let rig = Rig()
+        let harness = makeHarness()
+        openChat("chat-b", in: harness)
+        await harness.appState.startVoiceMessage(recorder: rig.recorder)
+        openChat("chat-a", in: harness)
+        harness.appState.shownChat.newChatOpenedSessionID = "chat-a"
+        let take = rig.recorder.take
+
+        harness.appState.startVoiceMessageInNewChat(recorder: rig.recorder)
+        for _ in 0..<100 { await Task.yield() }
+
+        XCTAssertEqual(rig.recorder.sessionID, "chat-b")
+        XCTAssertEqual(rig.recorder.take, take, "no new recording started")
+        rig.recorder.cancel()
+    }
+
     // MARK: - Send
 
     func testSendWhilePausedSendsOnceToTheChatItWasRecordedIn() async throws {

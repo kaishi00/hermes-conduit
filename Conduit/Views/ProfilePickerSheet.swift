@@ -66,6 +66,9 @@ struct ProfilePickerSheet: View {
                             }
                             .scaledFont(.footnote.weight(.semibold))
                             .buttonStyle(.plain)
+                            // The switch's section closes the sheet once its
+                            // dashboard connects: Reorder waits it out.
+                            .disabled(switchingToDashboard != nil)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 7)
                             .conduitGlassControl(cornerRadius: 12, tint: .conduitAccent.opacity(0.08))

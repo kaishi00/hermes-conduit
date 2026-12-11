@@ -216,7 +216,7 @@ extension SidebarLayoutTests {
         appState.allProfilesChatsSettings = settings
 
         appState.carryAllProfilesChats(to: next)
-        XCTAssertFalse(appState.allProfilesChatsSettings[dashboard: next].isOn, "one profile on screen: nothing to keep")
+        XCTAssertFalse(appState.allProfilesChatsSettings[dashboard: next].isOn, "All is off on the dashboard left: nothing to carry")
 
         appState.setAllProfilesChatsOn(true)
         appState.carryAllProfilesChats(to: next)

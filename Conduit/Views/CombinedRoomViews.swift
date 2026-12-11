@@ -88,7 +88,7 @@ struct CombinedRoomPortrait: View {
 
     /// Its menu, as this dashboard's rooms' less what needs this
     /// dashboard's sheets: Group Settings, which opens it in place, and
-    /// Disband Group where its Hermes allows it.
+    /// Delete Group Chat where its Hermes allows it.
     @ViewBuilder
     private var menu: some View {
         if isHosted {
