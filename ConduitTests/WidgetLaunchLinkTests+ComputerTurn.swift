@@ -167,6 +167,24 @@ extension WidgetLaunchLinkTests {
         XCTAssertNil(target(on: false, sent: none))
     }
 
+    /// A send the relay didn't confirm may still have landed: turned on (off
+    /// confirmed before), then off while the token was on its way, and the
+    /// answer lost, takes the token back at once.
+    func testComputerTurnStartTokenUnconfirmedSendIsFollowedByTheNewState() {
+        typealias Registration = LiveTurnActivities.StartTokenRegistration
+        func resends(on: Bool, token: String? = "t1", attempted: Registration) -> Bool {
+            LiveTurnActivities.resendsAfterFailedSend(attempted: attempted, startsComputerTurns: on, token: token, installationID: "i1", language: "de")
+        }
+        let none = Registration(token: nil, installationID: "i1", language: nil)
+        let put = LiveTurnActivities.startTokenTarget(startsComputerTurns: true, token: "t1", installationID: "i1", language: "de", sent: none)
+        XCTAssertEqual(put, Registration(token: "t1", installationID: "i1", language: "de"))
+        XCTAssertTrue(resends(on: false, attempted: put!), "Off mid-flight: the token the relay may hold goes back")
+        XCTAssertFalse(resends(on: true, attempted: put!), "Nothing changed: the next chance sends again, no loop")
+        XCTAssertTrue(resends(on: true, token: "t2", attempted: put!), "A new token goes at once")
+        XCTAssertFalse(resends(on: true, token: nil, attempted: none), "On, no token yet: nothing to say")
+        XCTAssertTrue(resends(on: true, attempted: none), "On mid-way through taking it back: the token goes")
+    }
+
     /// The opened details kept for a card's later draws: only for that very
     /// envelope, and only on a card whose chats they name.
     func testComputerTurnCachedDetailsAreBoundToTheirEnvelopeAndCard() throws {

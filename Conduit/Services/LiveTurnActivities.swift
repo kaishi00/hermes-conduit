@@ -359,16 +359,18 @@ final class LiveTurnActivities {
             let took = await PushNotificationService.shared.setLiveActivityStartToken(wanted, language: language)
             guard let self else { return }
             self.startTokenTask = nil
-            // A failed send waits for the next chance (back on screen, a
-            // new token), not a loop; unless what the relay should hold
-            // changed while it was on its way (the switch, a new token).
+            // A failed send may still have reached the relay, so what it
+            // holds is unknown: the next chance (back on screen, a new
+            // token) sends again, not a loop; at once if what the relay
+            // should hold changed while it was on its way (the switch, a
+            // new token).
             guard took == installationID else {
-                let now = Self.startTokenTarget(
-                    startsComputerTurns: Self.startsComputerTurns, token: self.startToken,
+                self.startTokenSent = nil
+                if Self.resendsAfterFailedSend(
+                    attempted: target, startsComputerTurns: Self.startsComputerTurns, token: self.startToken,
                     installationID: PushNotificationService.shared.installationID,
-                    language: AppLanguageStore.shared.selection.rawValue, sent: self.startTokenSent
-                )
-                if let now, now != target { self.syncStartToken() }
+                    language: AppLanguageStore.shared.selection.rawValue
+                ) { self.syncStartToken() }
                 return
             }
             self.startTokenSent = target
@@ -627,6 +629,20 @@ final class LiveTurnActivities {
         guard wanted != nil || !startsComputerTurns else { return nil }
         let target = StartTokenRegistration(token: wanted, installationID: installationID, language: wanted == nil ? nil : language)
         return target == sent ? nil : target
+    }
+
+    /// After a send the relay didn't confirm: whether to send again right
+    /// away, because what it should hold is no longer what was attempted.
+    /// Compared without what the relay last took, since that is unknown now
+    /// (the failed send may have landed): off while a token was on its way
+    /// takes it back.
+    nonisolated static func resendsAfterFailedSend(
+        attempted: StartTokenRegistration, startsComputerTurns: Bool, token: String?, installationID: String?, language: String
+    ) -> Bool {
+        guard let now = startTokenTarget(
+            startsComputerTurns: startsComputerTurns, token: token, installationID: installationID, language: language, sent: nil
+        ) else { return false }
+        return now != attempted
     }
 
     /// "Messages from your computer" was turned on or off (#3605): the relay
