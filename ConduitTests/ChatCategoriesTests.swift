@@ -272,45 +272,55 @@ final class ChatCategoriesTests: XCTestCase {
         kept.runtime.notifierPlugin.state = .reported(version: "9.0.0", capabilities: [SyncedPreferencesEngine.capability])
         appState.keptDashboardRuntimes[vps.id] = kept
 
-        appState.fileChat(chat("a", on: vps.id), under: "Home")
-        XCTAssertTrue(appState.farChatCategoriesUnsent(vps.id))
-        try await farHeld.answer(["ok": true], toPathEnding: SyncedPreferencesEngine.path, status: 200)
-        _ = await appState.farChatCategoriesUploadTail[vps.id]?.value
-        XCTAssertFalse(appState.farChatCategoriesUnsent(vps.id), "its host took it")
-        let put = try XCTUnwrap(farHeld.requests(method: "PUT").last)
-        let body = try XCTUnwrap(put.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] })
-        let changes = try XCTUnwrap(body["changes"] as? [String: Any])
-        XCTAssertEqual(ChatCategories(value: changes[ChatCategories.syncKey]).chats, ["default": ["a": "Home"]])
-
-        // Its host's copy (the desktop filed another chat) wins on a read.
+        // Its host already holds a filing this phone hasn't read: a filing
+        // made before the first read goes over that copy, not in its place.
         var reads = 0
-        let hostCopy: [String: Any] = ["order": ["Desk"], "chats": ["default": ["b": "Desk"]]]
+        var hostCopy: [String: Any] = ["order": ["Desk"], "chats": ["default": ["b": "Desk"]]]
         appState.keptDashboardJSONReader = { _, _ in
             reads += 1
             return ["values": [ChatCategories.syncKey: ["value": hostCopy]]]
         }
-        await appState.readFarChatCategories(dashboardID: vps.id, bridge: farHeld.bridge)
-        XCTAssertEqual(reads, 1)
+        appState.fileChat(chat("a", on: vps.id), under: "Home")
+        XCTAssertTrue(appState.farChatCategoriesUnsent(vps.id))
+        try await farHeld.answer(["ok": true], toPathEnding: SyncedPreferencesEngine.path, status: 200)
+        _ = await appState.farChatCategoriesUploadTail[vps.id]?.value
+        XCTAssertEqual(reads, 1, "read before the first send")
+        XCTAssertFalse(appState.farChatCategoriesUnsent(vps.id), "its host took it")
+        XCTAssertNil(appState.farChatCategoriesPending[vps.id])
+        let put = try XCTUnwrap(farHeld.requests(method: "PUT").last)
+        let body = try XCTUnwrap(put.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] })
+        let changes = try XCTUnwrap(body["changes"] as? [String: Any])
+        XCTAssertEqual(ChatCategories(value: changes[ChatCategories.syncKey]).chats, ["default": ["a": "Home", "b": "Desk"]])
         XCTAssertEqual(appState.chatCategory(chat("b", on: vps.id)), "Desk")
-        XCTAssertNil(appState.chatCategory(chat("a", on: vps.id)))
         await appState.readFarChatCategories(dashboardID: vps.id, bridge: farHeld.bridge)
         XCTAssertEqual(reads, 1, "once per connection")
 
-        // A change its host never took goes out on the next connection's
-        // read, in place of the host's copy.
+        // The next connection's read takes its host's copy (the desktop
+        // filed another chat and took one out).
+        hostCopy = ["order": ["Desk"], "chats": ["default": ["c": "Desk"]]]
         appState.forgetFarChatCategoriesRead(vps.id)
+        await appState.readFarChatCategories(dashboardID: vps.id, bridge: farHeld.bridge)
+        XCTAssertEqual(reads, 2)
+        XCTAssertEqual(appState.chatCategory(chat("c", on: vps.id)), "Desk")
+        XCTAssertNil(appState.chatCategory(chat("a", on: vps.id)))
+
+        // A change its host never took goes out on the next read, in place
+        // of the host's copy, even on a connection already read.
         appState.markFarChatCategoriesUnsent(vps.id, true)
         let read = Task { await appState.readFarChatCategories(dashboardID: vps.id, bridge: farHeld.bridge) }
         try await farHeld.answer(["ok": true], toPathEnding: SyncedPreferencesEngine.path, status: 200)
         await read.value
-        XCTAssertEqual(reads, 1, "sent, not read")
+        XCTAssertEqual(reads, 2, "sent, not read")
         XCTAssertFalse(appState.farChatCategoriesUnsent(vps.id))
-        XCTAssertEqual(appState.chatCategory(chat("b", on: vps.id)), "Desk")
+        XCTAssertEqual(appState.chatCategory(chat("c", on: vps.id)), "Desk")
 
-        // Once it's on screen its own sync takes over.
+        // Once it's on screen, its own sync sends what its host never took.
         appState.markFarChatCategoriesUnsent(vps.id, true)
         appState.loadDashboardLists(dashboardID: vps.id)
-        XCTAssertFalse(appState.farChatCategoriesUnsent(vps.id))
+        XCTAssertTrue(appState.farChatCategoriesUnsent(vps.id), "kept until its own sync sends it")
+        var sent: [String: Any] = [:]
+        XCTAssertTrue(appState.addUnsentFarChatCategories(to: &sent, dashboardID: vps.id))
+        XCTAssertEqual(ChatCategories(value: sent[ChatCategories.syncKey]), appState.chatCategories)
     }
 
     private struct Row: Identifiable { let id: String }

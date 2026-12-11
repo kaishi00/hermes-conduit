@@ -142,7 +142,7 @@ extension AppState {
     /// it's the dashboard on screen, else its saved ones, so a delete
     /// answered after a switch, or run on another combined dashboard's
     /// runtime, still leaves the dashboard it happened on.
-    func changeChatCategories(on dashboardID: UUID?, _ change: (ChatCategories) -> ChatCategories) {
+    func changeChatCategories(on dashboardID: UUID?, _ change: @escaping (ChatCategories) -> ChatCategories) {
         let scope = Self.dashboardPreferenceBucket(dashboardID)
         guard scope != Self.dashboardPreferenceBucket(dashboardIDOnScreen) else {
             let changed = change(chatCategories)

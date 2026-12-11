@@ -72,7 +72,7 @@ extension AppState {
 
     /// Changes the categories on every dashboard the list files: a rename,
     /// a delete or a heading's move reaches each one that has it.
-    func changeListedChatCategories(_ change: (ChatCategories) -> ChatCategories) {
+    func changeListedChatCategories(_ change: @escaping (ChatCategories) -> ChatCategories) {
         for dashboardID in chatCategoryDashboards {
             if let far = dashboardID, far != dashboardIDOnScreen {
                 changeFarChatCategories(far, change)
@@ -97,8 +97,11 @@ extension AppState {
     }
 
     /// Changes another combined dashboard's categories: saved on this phone
-    /// under that dashboard, and sent to its host.
-    func changeFarChatCategories(_ far: UUID, _ change: (ChatCategories) -> ChatCategories) {
+    /// under that dashboard, and sent to its host. The change is kept until
+    /// its host takes it, so a send that comes before this connection has
+    /// read the host's copy lays it over that copy rather than replacing
+    /// filings it hasn't seen.
+    func changeFarChatCategories(_ far: UUID, _ change: @escaping (ChatCategories) -> ChatCategories) {
         let before = chatCategories(forDashboard: far)
         let changed = change(before)
         guard changed != before else { return }
@@ -106,7 +109,27 @@ extension AppState {
         farChatCategoryCache[far] = changed
         changed.save(to: defaults, scope: Self.dashboardPreferenceBucket(far))
         farChatCategoriesRevisions[far, default: 0] &+= 1
+        if syncedPreferences.isEnabled { farChatCategoriesPending[far, default: []].append(change) }
         sendFarChatCategories(far)
+    }
+
+    /// The host's copy read through `bridge`, with this phone's changes it
+    /// hasn't taken laid over it, saved here; false when it couldn't be read.
+    private func layFarChatCategoriesOverHostCopy(_ far: UUID, bridge: DashboardTicketBridge) async -> Bool {
+        let path = DashboardPath.withProfile(SyncedPreferencesEngine.path, profile: farChatCategoriesProfile(far))
+        guard let response = try? await readKeptDashboardJSON(bridge, path: path),
+              keptDashboardRuntimes[far]?.bridge === bridge,
+              let values = response["values"] as? [String: Any] else { return false }
+        farChatCategoriesReadBridges[far] = ObjectIdentifier(bridge)
+        // A host that never kept the key leaves this phone's copy as it is.
+        guard let entry = values[ChatCategories.syncKey] as? [String: Any] else { return true }
+        let laid = (farChatCategoriesPending[far] ?? []).reduce(ChatCategories(value: entry["value"])) { $1($0) }
+        if laid != chatCategories(forDashboard: far) {
+            objectWillChange.send()
+            farChatCategoryCache[far] = laid
+            laid.save(to: defaults, scope: Self.dashboardPreferenceBucket(far))
+        }
+        return true
     }
 
     // MARK: - Its host's copy
@@ -156,7 +179,15 @@ extension AppState {
             _ = await previous?.value
             guard let self, self.keptDashboardRuntimes[far]?.bridge === bridge,
                   self.isInCombinedGroup(far), far != self.dashboardIDOnScreen else { return false }
+            // Changes made before this connection read the host's copy go
+            // over that copy, so filings made elsewhere aren't sent away.
+            if self.farChatCategoriesReadBridges[far] != ObjectIdentifier(bridge),
+               !(self.farChatCategoriesPending[far] ?? []).isEmpty {
+                guard await self.layFarChatCategoriesOverHostCopy(far, bridge: bridge),
+                      self.isInCombinedGroup(far), far != self.dashboardIDOnScreen else { return false }
+            }
             let revision = self.farChatCategoriesRevisions[far] ?? 0
+            let taken = self.farChatCategoriesPending[far]?.count ?? 0
             let value: Any = self.chatCategories(forDashboard: far).value ?? NSNull()
             let body: [String: Any] = [
                 "installation_id": self.agentSettings.installationID,
@@ -173,6 +204,9 @@ extension AppState {
             if (self.farChatCategoriesRevisions[far] ?? 0) == revision {
                 self.markFarChatCategoriesUnsent(far, false)
             }
+            if let pending = self.farChatCategoriesPending[far] {
+                self.farChatCategoriesPending[far] = pending.count > taken ? Array(pending.dropFirst(taken)) : nil
+            }
             return true
         }
         farChatCategoriesUploadTail[far] = task
@@ -187,13 +221,15 @@ extension AppState {
     func readFarChatCategories(dashboardID far: UUID, bridge: DashboardTicketBridge) async {
         guard farChatCategoriesSyncs(far), keptDashboardRuntimes[far]?.bridge === bridge else { return }
         let bridgeID = ObjectIdentifier(bridge)
-        guard farChatCategoriesReadBridges[far] != bridgeID else { return }
+        // A change its host hasn't taken goes first, read already or not, so
+        // a failed send is tried again with the next chats read.
         if farChatCategoriesUnsent(far) {
             if await sendFarChatCategories(far)?.value == true, !farChatCategoriesUnsent(far) {
                 farChatCategoriesReadBridges[far] = bridgeID
             }
             return
         }
+        guard farChatCategoriesReadBridges[far] != bridgeID else { return }
         let revision = farChatCategoriesRevisions[far] ?? 0
         let path = DashboardPath.withProfile(SyncedPreferencesEngine.path, profile: farChatCategoriesProfile(far))
         let response = try? await readKeptDashboardJSON(bridge, path: path)
@@ -216,5 +252,14 @@ extension AppState {
     /// Its kept connection went: the next one reads its host's copy anew.
     func forgetFarChatCategoriesRead(_ far: UUID) {
         farChatCategoriesReadBridges[far] = nil
+    }
+
+    /// The dashboard on screen's categories its host hasn't taken from a
+    /// change made while it was another's: its own sync sends them whatever
+    /// its ledger says, then the mark goes (issue 3899).
+    func addUnsentFarChatCategories(to changes: inout [String: Any], dashboardID: UUID?) -> Bool {
+        guard let dashboardID, farChatCategoriesUnsent(dashboardID) else { return false }
+        changes[ChatCategories.syncKey] = chatCategories.value ?? NSNull()
+        return true
     }
 }

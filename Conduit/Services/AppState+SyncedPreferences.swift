@@ -85,7 +85,9 @@ extension AppState {
                 host = values
             }
             let before = SyncedPreferencesEngine.snapshot(slots)
-            let changes = SyncedPreferencesEngine.changes(slots: slots, ledger: ledger, host: host, start: start)
+            var changes = SyncedPreferencesEngine.changes(slots: slots, ledger: ledger, host: host, start: start)
+            let screenDashboard = dashboardIDOnScreen
+            let sendsUnsentCategories = addUnsentFarChatCategories(to: &changes, dashboardID: screenDashboard)
             // A value held back during a call isn't owed here: syncWhenReleased
             // brings it once the call ends.
             if onlyIfChanged, ledger != nil, changes.isEmpty { return }
@@ -107,6 +109,7 @@ extension AppState {
                 slots: slots, uploaded: Set(changes.keys), ledger: ledger, before: before
             )
             controller.setLedger(entry, for: scope)
+            if sendsUnsentCategories { markFarChatCategoriesUnsent(screenDashboard, false) }
             if !(entry.held?.isEmpty ?? true) {
                 controller.syncWhenReleased(isHeld: { [weak self] in self?.holdsSyncedVoicePreferences ?? false }) { [weak self] in
                     await self?.syncPreferences()
