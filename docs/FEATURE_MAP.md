@@ -7442,6 +7442,39 @@ block, drawn in slices · Copy
 
 **Checked:** 2026-10-30, #1524 (a Desktop card is its own block, counted like a preview; slicing unchanged); 2026-10-24, at #1191.
 
+## Turn errors
+
+A turn that ends on an error (`message.complete` with `status: "error"`):
+a usage limit, a busy or failing provider, a request the provider refused,
+a chat too long for the model, a missing model or a refused sign-in. The
+reply row draws an error card, as Hermes Desktop's error card and the big
+assistants do: what failed in a line, what to do next, when a limit lifts
+in the device's own time, Retry and Switch model where they help, and the
+raw error folded under Details with Copy.
+
+**Siblings:** chats, project chats and Bot Chat (done: one reply row, AssistantBubble) · a chat left mid-turn, settled off screen (partly: the followed chat's live rows — V2 beside pane and chat window — draw the card read-only, while the saved copy and reopened transcript show Hermes' text) · a chat open in place from another combined dashboard (gap: its client's events don't record the failure) · group rooms (not needed: a room's replies come as room events, not `message.complete`) · voice modes, the Watch and CarPlay (not needed: they speak or show the turn's text, which a Hermes that sends `notice` has written for a person; gap for an older Hermes, which may send the raw error as text) · the reply notification (not needed: the notifier sends the text Hermes kept) · a reloaded chat (not needed: the card is live-only, like an input prompt; the reload shows the words Hermes kept) · Text (not needed: no Settings caption, briefing or doc describes failed turns)
+
+**Desktop app:** unchecked: whether its chat draws `message.complete`'s `status: "error"`, `error_surface` and `notice` as a card.
+
+**Code**
+- `Conduit/Models/TurnFailure.swift` (TurnFailure: parse from the payload's `error`, `error_surface` and `notice`; kind(layer:code:); offersRetry, offersSwitchModel; shownText(from:) drops Hermes' reference line; diagnostics(shownText:) for Details)
+- `Conduit/Services/StreamEventParser.swift` (turnFailure(params:)), `Conduit/Services/HermesClient.swift` (DecodedFrame's turnFailure, deliveringTurnFailure read in `onEvent`)
+- `Conduit/Services/AppState+SignIn.swift` (attachClientEvents forwards deliveringTurnFailure into handleStreamEvent), `Conduit/Services/AppState+Lifecycle.swift` and `Conduit/Services/AppState+Reconciliation.swift` (Reconciliation.bufferedTurnFailures, PendingStreamingCompletion.turnFailure), `Conduit/Services/AppState+StreamEvents.swift` and `Conduit/Services/AppState+BackgroundChats.swift` (carry one resolved failure to both followed copy and screen/reconcile buffer), `Conduit/Services/AppState+StreamingText.swift` (scheduleStreamingCompletion stores turnFailure on the pending completion; finalizeStreamingCompletion attaches it to the settled row, creating one for an empty-text or distinct-ID failed turn), `Conduit/Models/Models.swift` (ChatMessage.turnFailure, kept by withID)
+- `Conduit/Views/TurnFailureCard.swift` (the card), `Conduit/Views/ChatView.swift` (AssistantBubble draws it in place of the reply's text; AssistantMessageMoreMenu gates Retry on offersRetry)
+- Tests: `ConduitTests/TurnFailureTests.swift`
+
+**Rulings**
+- Hermes' contract is Hermes Desktop's: `error_surface` (layer, code, retryable, provider, model) names what failed and `error` keeps the raw text. A Hermes that also sends `notice` (kind, ref, reset_at, actions) has written `text` for a person: the card shows it, its reference line moved to Details. Without `notice` the text may be the raw provider error, so the card says it in its own words and the raw text is only under Details.
+- Retry is /retry, offered only on the newest reply while it answers the last message sent, as the reply's ⋯ offers it, and never for a budget, a refusal, a chat too long or a sign-in failure, whatever `retryable` says. Switch model opens the model sheet, offered where another model is the way on.
+- A reset time is drawn in the device's time zone and language, with how long until it, and goes once it has passed.
+- Orange for a wait that ends on its own (a limit, a busy provider, a budget), red for the rest.
+
+**Open gaps**
+- A chat open in place from another combined dashboard draws Hermes' text, not the card; a chat left mid-turn draws the card read-only on its live rows (beside pane and chat window), while its saved copy shows Hermes' text.
+- The Desktop app line is unchecked.
+
+**Checked:** 2026-12-11, #4266 (new: the error card for a failed turn; review follow-ups).
+
 ## Model lists that fail to load
 
 What a model picker shows before Hermes's model catalog has rows: still

@@ -50,7 +50,11 @@ extension AppState {
     /// as the chat on screen. The model, context and other runtime events
     /// are the chat on screen's, and decision cards show once Hermes' rows
     /// land.
-    private func applyLeftChatEvent(_ event: StreamEvent, sessionID: String) {
+    private func applyLeftChatEvent(
+        _ event: StreamEvent,
+        sessionID: String,
+        turnFailure: TurnFailure? = nil
+    ) {
         switch event {
         case .messageStart:
             finalizePendingStreamingCompletion()
@@ -83,7 +87,8 @@ extension AppState {
                 messageId: messageId,
                 content: content,
                 reasoning: reasoning,
-                alreadyShown: alreadyShown
+                alreadyShown: alreadyShown,
+                turnFailure: turnFailure
             )
         case .messageError, .messageInterrupted:
             // A reply that never finished keeps the words that came.
@@ -670,7 +675,7 @@ extension AppState {
     /// events until it knows its own. A followed chat that is on screen
     /// again (its open hasn't landed yet) takes its events too, so it's
     /// current if the open is overtaken, and the screen still gets them.
-    func applyBackgroundChatEvent(_ event: StreamEvent) -> Bool {
+    func applyBackgroundChatEvent(_ event: StreamEvent, turnFailure: TurnFailure? = nil) -> Bool {
         guard !backgroundChats.isEmpty else { return false }
         let id = sessionID(for: event)
         guard !id.isEmpty else { return false }
@@ -712,7 +717,7 @@ extension AppState {
         if onScreen {
             // The chat on screen saves its own copy, once its open lands.
             let wasRunning = chat.isRunning
-            act(on: chat) { applyLeftChatEvent(event, sessionID: id) }
+            act(on: chat) { applyLeftChatEvent(event, sessionID: id, turnFailure: turnFailure) }
             // Its turn's end ends its message read here too (issue 3553).
             if wasRunning, !chat.isRunning { keptTurnElsewhereReads[ObjectIdentifier(chat.state)] = nil }
             // A chat window still drawing it while its open lands (Open in
@@ -733,7 +738,7 @@ extension AppState {
             return false
         }
         let wasRunning = chat.isRunning
-        act(on: chat) { applyLeftChatEvent(event, sessionID: id) }
+        act(on: chat) { applyLeftChatEvent(event, sessionID: id, turnFailure: turnFailure) }
         if isKeptChat(chat) {
             besideChatLive.moved(chat)
             // A turn sent from its message box has a Live Activity too.
