@@ -862,6 +862,7 @@ extension AppState {
         let supervisor = voiceBackgroundJobSupervisor
         let unsentClassicRunContext = classicCallRunContext
         let unsentClassicRun = unsentClassicRunContext == nil ? nil : classicCallRun
+        let unsentClassicRunLines = unsentClassicRunContext == nil ? nil : classicCallRunLines
         let unsentLiveRunContext = supervisor.sideChatHomeTakesNoTurns ? supervisor.sideChatContext : nil
         var home = unsentClassicRun ?? supervisor.sideChatHome
         var homeTakesNoTurns = unsentClassicRun != nil || supervisor.sideChatHomeTakesNoTurns
@@ -877,6 +878,11 @@ extension AppState {
         if let thread, home != nil, choice.engine != nil {
             voiceBackgroundJobSupervisor.pendingSideChat = thread
             voiceBackgroundJobSupervisor.pendingSideChatTakesNoTurns = homeTakesNoTurns
+            // The run isn't the open chat, so the new mode can't read its
+            // turns there: the unsent ones go with its first request.
+            if homeTakesNoTurns {
+                voiceBackgroundJobSupervisor.pendingSideChatContext = unsentClassicRunLines ?? unsentLiveRunContext
+            }
         }
         defer { voiceBackgroundJobSupervisor.pendingSideChat = nil }
         switch choice.engine {
@@ -913,6 +919,7 @@ extension AppState {
                 }
                 if let carried, !carried.isEmpty {
                     classicCallRunContext = carried
+                    classicCallRunLines = unsentClassicRunLines ?? unsentLiveRunContext
                     classicCallRun = home
                 }
             }
@@ -1540,6 +1547,7 @@ extension AppState {
         // A Hermes call's opening never carries over to a later conversation.
         voiceBackgroundJobSupervisor.clearCallOpening()
         classicCallRunContext = nil
+        classicCallRunLines = nil
         classicCallRun = nil
         showVoiceSheet = false
         // Close removes the surface the capture gate was open for, so restate

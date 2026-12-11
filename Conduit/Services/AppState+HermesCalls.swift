@@ -480,12 +480,13 @@ extension AppState {
         // takes no messages (issue 4376): it starts a new conversation, whose
         // first turn carries the run's latest messages, as a live call's
         // first request does.
-        let classicRunContext: String? = call.scheduled ? thread.flatMap { run in
+        let classicRunLines: String? = call.scheduled && thread != nil ? {
             let recent = VoiceResumeContext.chat(messages, runningNotes: nil)?.recent ?? []
-            guard !recent.isEmpty else { return nil }
-            return VoiceBackgroundJobSupervisor.sideChatContextBlock(
-                VoiceResumePlan.transcriptLines(recent), title: run.title, scheduledRun: true)
-        } : nil
+            return recent.isEmpty ? nil : VoiceResumePlan.transcriptLines(recent)
+        }() : nil
+        let classicRunContext: String? = classicRunLines.map {
+            VoiceBackgroundJobSupervisor.sideChatContextBlock($0, title: thread?.title ?? "", scheduledRun: true)
+        }
         hermesCallOpenTask?.cancel()
         let generation = UUID()
         hermesCallOpenGeneration = generation
@@ -519,6 +520,7 @@ extension AppState {
                     opened = await self.openVoiceConversation(PendingVoiceIntent(profile: profile, startsFreshConversation: true, source: .hermesCall))
                     if opened, let classicRunContext {
                         self.classicCallRunContext = classicRunContext
+                        self.classicCallRunLines = classicRunLines
                         self.classicCallRun = thread
                     }
                 } else {

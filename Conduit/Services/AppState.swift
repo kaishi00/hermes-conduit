@@ -2316,6 +2316,8 @@ final class AppState: ObservableObject {
     /// The run that context came from, while it waits: a switch to a live
     /// mode before the first words takes the run as the call's home again.
     var classicCallRun: VoiceThreadTarget?
+    /// That context's bare lines, for a live mode the call switches to.
+    var classicCallRunLines: String?
     /// The phone's change cards waiting when the user last sent words; nil
     /// until they first do in this run. Classic voice's yes answers only a
     /// card asked for since (`noteUserWordsSent`).

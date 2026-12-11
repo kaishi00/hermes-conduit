@@ -2527,12 +2527,13 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     func attachLiveThread(_ thread: VoiceThreadTarget?) {
         let side = thread == nil ? pendingSideChat : nil
         let takesNoTurns = side != nil && pendingSideChatTakesNoTurns
+        let carried = side != nil ? pendingSideChatContext : nil
         pendingSideChat = nil
         detachLiveThread()
         liveThread = thread
         sideChatHome = side
         sideChatHomeTakesNoTurns = takesNoTurns
-        sideChatContext = nil
+        sideChatContext = carried
     }
 
     /// A call that says nothing but its own replies (Local Live) drops what
@@ -2586,8 +2587,17 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// Set just before a call starts: the next attach (with no chat) takes
     /// it as that call's home. Anything else that attaches drops it.
     var pendingSideChat: VoiceThreadTarget? {
-        didSet { if pendingSideChat == nil { pendingSideChatTakesNoTurns = false } }
+        didSet {
+            if pendingSideChat == nil {
+                pendingSideChatTakesNoTurns = false
+                pendingSideChatContext = nil
+            }
+        }
     }
+    /// The pending home's latest turns, when the call that starts can't read
+    /// them from an open chat: a scheduled run's call switching mode before
+    /// its first request carries the run's unsent turns (issue 4376).
+    var pendingSideChatContext: String?
     /// The pending home is a scheduled job's run (sideChatHomeTakesNoTurns).
     var pendingSideChatTakesNoTurns = false
 
@@ -3510,6 +3520,13 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 return
             case .messageComplete(_, _, let content, _, _):
                 if Self.isInterruptionNotice(content) { return }
+                // A turn that ended failed is the request's failure, follow-up
+                // or not: nothing carries on to drop it (issue 4376).
+                if turnFailure != nil {
+                    jobs[index].followUp = nil
+                    jobs[index].heldCompletion = nil
+                    break
+                }
                 guard followUp == .accepted else {
                     jobs[index].heldCompletion = content
                     if followUp == .queued { jobs[index].followUp = .accepted }
