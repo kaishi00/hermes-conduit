@@ -42,7 +42,7 @@ struct OpenVoiceMessageIntent: OpenIntent {
     static let isDiscoverable: Bool = false
 
     @Parameter(title: "Voice Message")
-    var target: TalkControlTarget
+    var target: VoiceMessageControlTarget
 
     init() { target = .voiceMessage }
 
@@ -53,14 +53,23 @@ struct OpenVoiceMessageIntent: OpenIntent {
     }
 }
 
-/// What a control opens.
+/// What the Talk control opens. Each OpenIntent needs a target type of
+/// its own (the App Intents export refuses two sharing one).
 enum TalkControlTarget: String, AppEnum {
     case talk
-    case voiceMessage
 
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Voice"
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Talk"
     static let caseDisplayRepresentations: [TalkControlTarget: DisplayRepresentation] = [
         .talk: "Talk",
+    ]
+}
+
+/// What the Voice Message control opens.
+enum VoiceMessageControlTarget: String, AppEnum {
+    case voiceMessage
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Voice Message"
+    static let caseDisplayRepresentations: [VoiceMessageControlTarget: DisplayRepresentation] = [
         .voiceMessage: "Voice Message",
     ]
 }
