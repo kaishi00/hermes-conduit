@@ -1409,8 +1409,8 @@ extension AppState {
         )
         releaseHeldSideAgentCompletions(closing: activeReconciliation)
         // A turn that ended there while this ran: its rows are read now,
-        // under the runtime id this reconciliation moved the chat to.
-        runHeldTurnEndRead(reboundSessionIDs: activeReconciliation.reboundSessionIDs)
+        // under the runtime id the chat is open by.
+        runHeldTurnEndRead()
         return true
     }
 

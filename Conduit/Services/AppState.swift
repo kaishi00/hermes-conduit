@@ -3701,6 +3701,9 @@ final class AppState: ObservableObject {
     /// of the open chat ran: its newest rows are read once neither runs,
     /// since that one may have read the chat before the reply was stored.
     var heldTurnEndRead: String?
+    /// The held read's chat, by every id the catalog knew it by when it
+    /// was held.
+    var heldTurnEndReadChatIDs: Set<String> = []
     /// Why the notification route's last attempt failed, and which tap's
     /// route said it, kept while another attempt is still due: the chat that
     /// opens on the retry should not have been told, in the meantime, that it

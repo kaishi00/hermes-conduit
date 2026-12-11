@@ -368,12 +368,8 @@ extension AppState {
             }
             return
         }
-        if reconciliation != nil {
-            heldTurnEndRead = sessionID
-            return
-        }
-        guard !isChatRefreshing else {
-            heldTurnEndRead = sessionID
+        if reconciliation != nil || isChatRefreshing {
+            holdTurnEndRead(sessionID)
             return
         }
         if client?.isConnected != true, isRecoveringConnection {
@@ -402,14 +398,23 @@ extension AppState {
         }
     }
 
-    /// The turn-end read held back by a reconciliation or a refresh goes
-    /// once neither runs, on the chat it was for, by the runtime id the chat
-    /// moved to if a reconciliation rebound it.
-    func runHeldTurnEndRead(reboundSessionIDs: [String: String] = [:]) {
-        guard let pending = heldTurnEndRead, reconciliation == nil, !isChatRefreshing else { return }
+    /// Holds the turn-end read until neither a reconciliation nor a refresh
+    /// runs, with the chat's ids as the catalog knows them now, so a resume
+    /// that moves it to a new runtime id still finds it.
+    private func holdTurnEndRead(_ sessionID: String) {
+        heldTurnEndRead = sessionID
+        heldTurnEndReadChatIDs = knownSessionIDs(for: sessionID).union([sessionID])
+    }
+
+    /// The held turn-end read goes once neither runs, on the chat it was
+    /// for, under the id that chat is open by now.
+    func runHeldTurnEndRead() {
+        guard heldTurnEndRead != nil, reconciliation == nil, !isChatRefreshing else { return }
+        let chatIDs = heldTurnEndReadChatIDs
         heldTurnEndRead = nil
+        heldTurnEndReadChatIDs = []
         guard let active = activeSessionId,
-              pending == active || reboundSessionIDs[pending] == active else { return }
+              chatIDs.contains(active) || !knownSessionIDs(for: active).isDisjoint(with: chatIDs) else { return }
         readOpenChatRowsAfterItsTurnEnded(sessionID: active)
     }
 

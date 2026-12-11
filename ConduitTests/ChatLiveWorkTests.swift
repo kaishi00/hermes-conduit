@@ -333,23 +333,42 @@ final class ChatLiveWorkTests: XCTestCase {
     }
 
     /// One that ended while a refresh of the chat ran is held the same way
-    /// and read once the refresh is over; a reconciliation that moved the
-    /// chat to a new runtime id reads it under that id.
+    /// and read once the refresh is over, under the runtime id the refresh's
+    /// resume moved the chat to; one for a chat since left is dropped.
     func testATurnThatEndedDuringARefreshIsReadOnceItsOverUnderTheChatsNewID() async {
         let appState = makeAppState()
+        appState.sessions = [row("stored-1", alternateIds: ["api-1"])]
         appState.activeSessionId = "api-1"
         appState.isChatRefreshing = true
         appState.applyChatLiveWork(ChatLiveWork(running: false), previous: ChatLiveWork(running: true), for: "api-1")
         XCTAssertNil(appState.openChatSyncRead, "Not beside the refresh")
         XCTAssertEqual(appState.heldTurnEndRead, "api-1")
-        appState.isChatRefreshing = false
+        // The refresh's resume: the same chat, under a new runtime id.
+        let reconciliation = appState.beginReconciliation()
+        appState.sessions = [row("stored-1", alternateIds: ["api-2"])]
         appState.activeSessionId = "api-2"
-        appState.runHeldTurnEndRead(reboundSessionIDs: ["api-1": "api-2"])
+        XCTAssertTrue(appState.settleReconciliation(reconciliation))
+        XCTAssertEqual(appState.heldTurnEndRead, "api-1", "Still held while the refresh runs")
+        appState.isChatRefreshing = false
+        appState.runHeldTurnEndRead() // as the refresh's end calls it
         XCTAssertNil(appState.heldTurnEndRead)
         guard let read = appState.openChatSyncRead else {
             return XCTFail("The turn's rows are read under the chat's new runtime id")
         }
         await read.value
+    }
+
+    func testATurnEndReadHeldForAChatSinceLeftIsDropped() {
+        let appState = makeAppState()
+        appState.sessions = [row("stored-1", alternateIds: ["api-1"])]
+        appState.activeSessionId = "api-1"
+        appState.isChatRefreshing = true
+        appState.applyChatLiveWork(ChatLiveWork(running: false), previous: ChatLiveWork(running: true), for: "api-1")
+        appState.isChatRefreshing = false
+        appState.activeSessionId = "other-chat"
+        appState.runHeldTurnEndRead()
+        XCTAssertNil(appState.heldTurnEndRead)
+        XCTAssertNil(appState.openChatSyncRead, "Another chat on screen: nothing read for it")
     }
 
     private func makeAppState() -> AppState {
