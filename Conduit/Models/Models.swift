@@ -1989,13 +1989,6 @@ enum ReasoningDisplayMode: String, CaseIterable {
     }
 }
 
-enum DisplayPreferenceKey: CaseIterable, Identifiable {
-    case toolProgress
-    case expandTools
-
-    var id: Self { self }
-}
-
 /// The small set of value types used by Hermes' profile configuration. The
 /// settings UI intentionally keeps this distinct from arbitrary dashboard JSON
 /// so local controls stay type-safe while AppState owns serialization.

@@ -3971,45 +3971,6 @@ extension AppStateMultiDashboardTests {
         XCTAssertEqual(lookups(), 4)
     }
 
-    func testADisplayPreferenceSaveFailingAfterASwitchSaysNothingOnTheNewDashboard() async throws {
-        let (appState, held, vps) = heldSwitchFixture()
-        let mac = appState.activeDashboardID
-        let profile = appState.activeProfile
-        let save = Task { await appState.setDisplayPreference(.expandTools, enabled: true) }
-        try await held.waitForRequests(1)   // the save's config read
-
-        await appState.switchDashboard(to: vps.id)
-        try await held.answer(["error": "boom"], status: 500)
-        let saved = await save.value
-
-        XCTAssertFalse(saved)
-        XCTAssertNil(appState.errorMessage, "the Mac's failed save isn't reported over the VPS")
-        XCTAssertEqual(appState.storedDisplayPreferences(dashboardID: mac, profile: profile)?.expandToolsByDefault, false,
-                       "the Mac's profile doesn't keep a choice Hermes never got")
-    }
-
-    /// Issue 4372: the optimistic choice is put back for the
-    /// dashboard left when its config read is answered after the switch
-    /// (nothing was sent), so a later offline return there doesn't draw it.
-    func testADisplayPreferenceSaveWhoseReadLandsAfterASwitchKeepsNoChoice() async throws {
-        let (appState, held, vps) = heldSwitchFixture()
-        let mac = appState.activeDashboardID
-        let profile = appState.activeProfile
-        let save = Task { await appState.setDisplayPreference(.toolProgress, enabled: false) }
-        try await held.waitForRequests(1, method: "GET")         // the config read, on its way
-        XCTAssertEqual(appState.storedDisplayPreferences(dashboardID: mac, profile: profile)?.showToolProgress, false,
-                       "remembered at once, as drawn")
-
-        await appState.switchDashboard(to: vps.id)
-        try await held.answer(["display": [String: Any]()])   // the read lands after the switch
-        let saved = await save.value
-
-        XCTAssertFalse(saved)
-        XCTAssertEqual(held.requests(method: "PUT").count, 0, "nothing was written")
-        XCTAssertEqual(appState.storedDisplayPreferences(dashboardID: mac, profile: profile)?.showToolProgress, true,
-                       "the Mac's profile is back on what Hermes has")
-    }
-
     func testAVoiceCallTranscriptOpenOnTheOldDashboardIsClosedBySwitching() async {
         let (appState, _, vps) = heldSwitchFixture()
         appState.chatCallTranscript = VoiceChatCall(callID: "mac-call", turns: [])

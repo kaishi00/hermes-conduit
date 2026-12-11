@@ -334,7 +334,7 @@ extension ShareDraftTests {
             await release.wait()
             return ("shared-new", "shared-new", "default")
         }
-        let envelope = try share(workspace: WidgetWorkspaceID(dashboardID: home.id, profile: "default"))
+        let envelope = try share(workspace: WidgetWorkspaceID(dashboardID: home.id, profile: "default"), file: nil)
         appState.pickUpSharedDrafts()
         XCTAssertEqual(appState.sharedDraftLaunch?.envelopeID, envelope.id)
         guard await waitUntil({
