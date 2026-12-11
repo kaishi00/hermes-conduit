@@ -3091,6 +3091,29 @@ extension AppStateMultiDashboardTests {
         XCTAssertNil(appState.errorMessage, "the Mac's failed save isn't reported over the VPS")
     }
 
+    /// A Model page save whose write its dashboard answers after a switch
+    /// away (issue 4335): kept for that dashboard, so its page opens on it,
+    /// but reported not saved, with nothing said over the dashboard switched to.
+    func testAModelPageSaveAnsweredAfterASwitchIsKeptButNotReportedSaved() async throws {
+        let (appState, held, vps) = heldSwitchFixture()
+        let mac = try XCTUnwrap(appState.activeDashboardID)
+        let save = Task {
+            await appState.setProfileFallbackModels([ProfileFallbackModel(provider: "openrouter", model: "m")])
+        }
+        try await held.answer(["fallback_providers": [Any]()])   // the config read
+        try await held.waitForRequests(1, method: "PUT")          // the write, on its way
+
+        await appState.switchDashboard(to: vps.id)
+        try await held.answer()                                    // the write lands after the switch
+        let saved = await save.value
+
+        XCTAssertFalse(saved, "its page is gone")
+        XCTAssertNil(appState.errorMessage, "nothing said over the VPS")
+        XCTAssertNil(appState.keptProfileFallbackModels(), "nothing of it on the VPS")
+        appState.selectDashboardTarget(mac)
+        XCTAssertEqual(appState.keptProfileFallbackModels()?.map(\.model), ["m"], "the Mac's page opens on its save")
+    }
+
     func testProfileSettingsFailingToLoadAfterASwitchSayNothingOnTheNewDashboard() async throws {
         let (appState, held, vps) = heldSwitchFixture()
         let load = Task { await appState.loadProfileSettings(keys: ["display.skin"]) }

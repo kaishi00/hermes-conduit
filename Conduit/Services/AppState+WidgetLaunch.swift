@@ -40,11 +40,20 @@ extension AppState {
         guard widgetLaunchCoordinator.receive(link) else {
             // A Voice Message repeating a New Chat still being made records
             // in that chat: the chat is the same, and recording is what was
-            // asked for last (issue 3826).
-            if origin != .voiceMessage { newChatLaunchOrigin = previous }
+            // asked for last (issue 3826). Not when that launch brings text
+            // of its own (a link's, a shared draft's): the chat opens with
+            // that text, as it was going to, and records nothing (issue 4356).
+            if origin != .voiceMessage || newChatLaunchBringsText(link) { newChatLaunchOrigin = previous }
             return false
         }
         return true
+    }
+
+    /// Whether the launch carrying `link` puts text of its own in the chat
+    /// it opens: a `conduit://new` link with text, or a shared draft.
+    func newChatLaunchBringsText(_ link: WidgetLaunchLink) -> Bool {
+        if let launch = newChatLinkLaunch, launch.link == link, !launch.request.text.isEmpty { return true }
+        return sharedDraftLaunch?.link == link
     }
 
     /// The New Chat shortcut (Siri, Shortcuts, the Action Button; issue
