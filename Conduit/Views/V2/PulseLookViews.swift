@@ -538,15 +538,17 @@ struct PulseBriefParts: View {
         .foregroundStyle(line.mark == nil ? Color.primary.opacity(0.86) : Color.secondary)
         .opacity(waiting ? 0.5 : 1)
         .contentShape(Rectangle())
-        .contextMenu {
-            if !waiting, line.mark == nil {
+        // Only with something in it: a line whose mark is on its way, or one
+        // done elsewhere, would pop an empty menu on a long press.
+        .briefLineMenu(when: !waiting && (line.mark == nil || undoable)) {
+            if line.mark == nil {
                 Button { mark(line, .done(byUser: true)) } label: {
                     Label(AppLocalization.string("Done"), systemImage: "checkmark.circle")
                 }
                 Button { mark(line, .rest) } label: {
                     Label(AppLocalization.string("Not now"), systemImage: "clock")
                 }
-            } else if !waiting, undoable {
+            } else {
                 Button { mark(line, nil) } label: {
                     Label(line.mark == .rest ? AppLocalization.string("Put back", table: .pulse)
                           : AppLocalization.string("Undo"), systemImage: "arrow.uturn.backward")
@@ -586,6 +588,18 @@ struct PulseBriefParts: View {
         case .none: return Color.secondary
         case .done: return Color.green
         case .rest: return Color.secondary
+        }
+    }
+}
+
+private extension View {
+    /// A long-press menu only while it has items.
+    @ViewBuilder
+    func briefLineMenu<Items: View>(when shown: Bool, @ViewBuilder items: () -> Items) -> some View {
+        if shown {
+            contextMenu(menuItems: items)
+        } else {
+            self
         }
     }
 }
