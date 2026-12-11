@@ -1506,6 +1506,52 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(counts.mints.count, 1, "no new ticket")
     }
 
+    /// A combined dashboard on screen that can't be reached doesn't lock
+    /// the group out: the others sign in beside it anyway, the first that
+    /// connects opens in its place, and the one down is tried again beside
+    /// it, saying so (issue 3898). The phone being offline moves nothing.
+    func testACombinedDashboardOnScreenThatCantBeReachedOpensOneThatCan() async throws {
+        final class Counts { var mints: [String] = [] }
+        let counts = Counts()
+        let socket = ClarifyFakeSocket()
+        socket.refusesEveryRequest = true
+        let transport = ClarifyFakeTransport()
+        transport.nextSocket = { socket }
+        var operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        operations.mintTicket = { baseURL in
+            counts.mints.append(baseURL)
+            // The one on screen (Mac, combinedDashboards' first) is down; the other answers.
+            if baseURL == "https://127.0.0.1:1" { throw DashboardTicketBridgeError.http(status: 503, detail: "") }
+            return "vps-ticket"
+        }
+        operations.makeTransport = { transport }
+        let (appState, mac, vps, outgoing, _) = try await combinedDashboards(operations: operations)
+        XCTAssertEqual(mac.normalizedURL, "https://127.0.0.1:1")
+        appState.combinedDashboardRetryBaseDelay = 60
+        outgoing.disconnect()
+        appState.isConnected = false
+        KeychainHelper.saveConnection(HermesConnection(baseUrl: mac.normalizedURL, ticket: "spent"), dashboardID: mac.id)
+        KeychainHelper.saveConnection(HermesConnection(baseUrl: vps.normalizedURL, ticket: "spent"), dashboardID: vps.id)
+        transport.open(socket)
+
+        // The phone itself offline: no other dashboard would answer either.
+        appState.lastConnectionFailure = .offline
+        XCTAssertTrue(appState.combinedSignInsUnderWay.isEmpty, "nothing tried while the phone is offline")
+        XCTAssertNil(appState.combinedScreenUnreachable)
+
+        appState.lastConnectionFailure = .unreachable
+        XCTAssertEqual(appState.combinedScreenUnreachable, mac.id)
+        await waitUntil { appState.activeDashboardID == vps.id && appState.isConnected }
+
+        XCTAssertEqual(appState.activeDashboardID, vps.id, "the one that connected opens in its place")
+        XCTAssertTrue(appState.client?.isConnected ?? false, "on the socket it signed in with")
+        XCTAssertEqual(counts.mints.filter { $0 == vps.normalizedURL }.count, 1, "the switch took the kept connection up, no second ticket")
+        await waitUntil { appState.combinedDashboardStatus(mac.id) == .down }
+        XCTAssertEqual(appState.combinedDashboardStatus(mac.id), .down, "the one down says it can't connect and is tried again")
+        XCTAssertNotNil(appState.combinedDashboardRetries[mac.id]?.task)
+        XCTAssertNil(appState.combinedScreenUnreachable, "the group no longer signs in around one down")
+    }
+
     /// Turning combine on signs the other dashboard in at once, not first
     /// on the next connect or a switch to it (Eric, 2026-11-16).
     func testTurningCombineOnSignsTheOtherDashboardInAtOnce() async throws {
