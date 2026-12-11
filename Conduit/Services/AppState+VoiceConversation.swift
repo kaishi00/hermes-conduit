@@ -855,11 +855,23 @@ extension AppState {
         // A long chat's call keeps that chat as its home in the new mode
         // (notifier issue 1247): its requests go on in a side chat, not in
         // the side chat they ran in as if it were the call's chat.
-        let home = voiceBackgroundJobSupervisor.sideChatHome
         // A scheduled run's call stays out of the run in the new mode too
-        // (issue 4376).
-        let homeTakesNoTurns = voiceBackgroundJobSupervisor.sideChatHomeTakesNoTurns
+        // (issue 4376): a Classic one whose first words haven't gone yet
+        // takes the run as its home again, and the run's latest messages,
+        // still unsent, go with the new mode's first request.
+        let supervisor = voiceBackgroundJobSupervisor
+        let unsentClassicRunContext = classicCallRunContext
+        let unsentClassicRun = unsentClassicRunContext == nil ? nil : classicCallRun
+        let unsentLiveRunContext = supervisor.sideChatHomeTakesNoTurns ? supervisor.sideChatContext : nil
+        var home = unsentClassicRun ?? supervisor.sideChatHome
+        var homeTakesNoTurns = unsentClassicRun != nil || supervisor.sideChatHomeTakesNoTurns
         guard case .proceed(let handedThread) = await handOffVoiceMode(to: choice) else { return }
+        // Its first request already made the call's own chat: the new mode
+        // goes on there, the run no longer its home.
+        if homeTakesNoTurns, unsentClassicRun == nil, let handedThread, handedThread != home {
+            home = nil
+            homeTakesNoTurns = false
+        }
         let homeLeft: VoiceThreadTarget? = home.flatMap { voiceBackgroundJobSupervisor.isDeletedChat($0) ? nil : $0 }
         let thread = home == nil ? handedThread : homeLeft
         if let thread, home != nil, choice.engine != nil {
@@ -893,6 +905,17 @@ extension AppState {
                 startsFreshConversation: !inChat,
                 source: inChat ? .composer : .newCall
             ))
+            // A scheduled run's call: the run's latest messages go with the
+            // first words, in the new conversation.
+            if started, homeTakesNoTurns, let home {
+                let carried = unsentClassicRunContext ?? unsentLiveRunContext.map {
+                    VoiceBackgroundJobSupervisor.sideChatContextBlock($0, title: home.title, scheduledRun: true)
+                }
+                if let carried, !carried.isEmpty {
+                    classicCallRunContext = carried
+                    classicCallRun = home
+                }
+            }
             // Hermes dropped while the chat opened: say so, not nothing.
             if !started, !isVoiceInUse, errorMessage == nil {
                 errorMessage = AppLocalization.string("Reconnect to Hermes to start voice.")
@@ -1517,6 +1540,7 @@ extension AppState {
         // A Hermes call's opening never carries over to a later conversation.
         voiceBackgroundJobSupervisor.clearCallOpening()
         classicCallRunContext = nil
+        classicCallRun = nil
         showVoiceSheet = false
         // Close removes the surface the capture gate was open for, so restate
         // the gates from bookkeeping rather than leaving the capture gate

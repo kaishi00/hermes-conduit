@@ -517,7 +517,10 @@ extension AppState {
                 self.voiceBackgroundJobSupervisor.queueCallOpening(brief)
                 if call.scheduled {
                     opened = await self.openVoiceConversation(PendingVoiceIntent(profile: profile, startsFreshConversation: true, source: .hermesCall))
-                    if opened { self.classicCallRunContext = classicRunContext }
+                    if opened, let classicRunContext {
+                        self.classicCallRunContext = classicRunContext
+                        self.classicCallRun = thread
+                    }
                 } else {
                     opened = await self.openVoiceConversation(intent)
                 }
