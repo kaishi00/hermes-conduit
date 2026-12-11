@@ -128,7 +128,8 @@ extension AppState {
 
     func setChatCategoriesBase(_ categories: ChatCategories?, for dashboardID: UUID?) {
         let key = ChatCategories.baseStorageKey(scope: Self.dashboardPreferenceBucket(dashboardID))
-        if let value = categories?.value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+        // An agreed empty copy is kept as one, apart from no copy agreed yet.
+        if let categories { defaults.set(categories.value ?? [String: Any](), forKey: key) } else { defaults.removeObject(forKey: key) }
     }
 
     /// The host's copy read through `bridge`, with this phone's changes
@@ -196,7 +197,8 @@ extension AppState {
     /// goes on its next read.
     @discardableResult
     func sendFarChatCategories(_ far: UUID) -> Task<Bool, Never>? {
-        guard syncedPreferences.isEnabled else { return nil }
+        // Marked with sync off too, so turning it on lays the change over
+        // the host's copy instead of taking that copy in its place.
         markFarChatCategoriesUnsent(far, true)
         guard farChatCategoriesSyncs(far), let bridge = keptDashboardRuntimes[far]?.bridge else { return nil }
         let previous = farChatCategoriesUploadTail[far]
@@ -221,6 +223,9 @@ extension AppState {
             } catch {
                 return false
             }
+            // Signed out, taken on screen (its own sync goes on from the mark)
+            // or let go meanwhile: nothing here is that dashboard's to settle.
+            guard self.farChatCategoriesSends(far, over: bridge) else { return false }
             // A change made while it was out has its own send.
             self.setChatCategoriesBase(sent, for: far)
             if (self.farChatCategoriesRevisions[far] ?? 0) == revision {
@@ -256,9 +261,13 @@ extension AppState {
             return
         }
         guard farChatCategoriesReadBridges[far] != bridgeID else { return }
+        let revision = farChatCategoriesRevisions[far] ?? 0
         let path = DashboardPath.withProfile(SyncedPreferencesEngine.path, profile: farChatCategoriesProfile(far))
         let response = try? await readKeptDashboardJSON(bridge, path: path)
+        // A change made here while it was out (its send may have landed
+        // already) is newer than this copy.
         guard let response, farChatCategoriesSends(far, over: bridge), !farChatCategoriesUnsent(far),
+              (farChatCategoriesRevisions[far] ?? 0) == revision,
               let values = SyncedPreferencesEngine.hostValues(response) else { return }
         farChatCategoriesReadBridges[far] = bridgeID
         // The plugin drops a key that's cleared, so a host without it holds
@@ -291,14 +300,14 @@ extension AppState {
     /// `.useDevice` sends this phone's copy as it is. False when it has
     /// none. A host copy that can't be read fails the sync, so its whole
     /// unmerged copy never goes; it stays marked for the next one.
-    func layUnsentChatCategoriesOverHost(_ host: [String: Any]?, start: SyncedPreferencesStart, read: () async throws -> [String: Any]?) async throws -> Bool {
-        guard let screen = dashboardIDOnScreen, farChatCategoriesUnsent(screen) else { return false }
+    func layUnsentChatCategoriesOverHost(_ host: [String: Any]?, start: SyncedPreferencesStart, changedHere: Bool = false, read: () async throws -> [String: Any]?) async throws -> Bool {
+        guard let screen = dashboardIDOnScreen, farChatCategoriesUnsent(screen) || changedHere else { return false }
         guard start != .useDevice else { return true }
         var values = host
         if values == nil { values = try await read() }
         // Not this sync's host or profile any more, or another dashboard on
         // screen meanwhile: it applies nothing.
-        guard let values, dashboardIDOnScreen == screen, farChatCategoriesUnsent(screen) else { return false }
+        guard let values, dashboardIDOnScreen == screen, farChatCategoriesUnsent(screen) || changedHere else { return false }
         // A key the host cleared (the plugin drops it) or never kept holds nothing.
         let hostCopy = ChatCategories(value: values[ChatCategories.syncKey])
         setChatCategories(ChatCategories.merging(local: chatCategories, base: chatCategoriesBase(screen), host: hostCopy))

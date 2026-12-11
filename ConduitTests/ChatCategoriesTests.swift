@@ -210,7 +210,15 @@ final class ChatCategoriesTests: XCTestCase {
     @MainActor
     func testAFarChatIsFiledOnItsOwnDashboardUnderTheSameHeadings() {
         let suite = "ChatCategoriesTests.\(UUID().uuidString)"
-        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let savedFolded = UserDefaults.standard.string(forKey: ChatCategories.foldedKey)
+        defer {
+            UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+            if let savedFolded {
+                UserDefaults.standard.set(savedFolded, forKey: ChatCategories.foldedKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: ChatCategories.foldedKey)
+            }
+        }
         let (appState, mac, vps) = combinedFixture(suite)
         XCTAssertEqual(appState.chatCategoryDashboards, [mac.id, vps.id])
         // One id on both Hermes: two chats.
@@ -400,6 +408,15 @@ final class ChatCategoriesTests: XCTestCase {
         let cleared = try await appState.layUnsentChatCategoriesOverHost([:], start: .useHost) { nil }
         XCTAssertTrue(cleared)
         XCTAssertEqual(appState.chatCategories.chats, ["default": ["f": "Work"]])
+
+        // A change its ledger shows (none marked) goes over the host's copy too.
+        appState.markFarChatCategoriesUnsent(mac.id, false)
+        appState.setChatCategoriesBase(ChatCategories(order: BotOrder(names: []), chats: [:]), for: mac.id)
+        let ledgerChanged = try await appState.layUnsentChatCategoriesOverHost(host, start: .useHost, changedHere: true) { nil }
+        XCTAssertTrue(ledgerChanged)
+        XCTAssertEqual(appState.chatCategories.chats, ["default": ["a": "Work", "d": "Work", "f": "Work"]],
+                       "the host's a and d stay with f filed here")
+        appState.markFarChatCategoriesUnsent(mac.id, true)
 
         let before = appState.chatCategories
         let device = try await appState.layUnsentChatCategoriesOverHost(nil, start: .useDevice) {

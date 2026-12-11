@@ -84,9 +84,15 @@ extension AppState {
                 }
                 host = values
             }
-            // Categories changed while it was another dashboard's go too,
-            // over the host's copy (issue 3899).
-            let sendsUnsentCategories = try await layUnsentChatCategoriesOverHost(host, start: start) {
+            // Categories changed here go over the host's copy (issue 3899):
+            // marked while it was another dashboard's, or since its ledger,
+            // which a far send that landed meanwhile doesn't move.
+            let categoriesChanged = ledger.map { ledger in
+                slots.first { $0.key == ChatCategories.syncKey }.map {
+                    SyncedPreferencesEngine.canonical($0.read()) != ledger.lastLocal[ChatCategories.syncKey]
+                } ?? false
+            } ?? false
+            let sendsUnsentCategories = try await layUnsentChatCategoriesOverHost(host, start: start, changedHere: categoriesChanged) {
                 let response = try await bridge.requestJSON(path: path)
                 guard isCurrent() else { return nil }
                 guard let values = SyncedPreferencesEngine.hostValues(response) else {
