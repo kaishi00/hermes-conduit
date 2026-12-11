@@ -296,6 +296,24 @@ final class ChatLiveWorkTests: XCTestCase {
         XCTAssertEqual(appState.forwardedSendStarting(in: "api-1"), "adm-s", "Its own start still finds it")
     }
 
+    /// A turn that ended in the gateway while the chat sat idle here (often
+    /// the first read on a return) brings its rows by the newest rows read,
+    /// under what's drawn: no refresh, so no spinner over the chat and no
+    /// resume of the whole conversation (issue 4126).
+    func testATurnThatEndedThereIsReadByTheNewestRowsWithoutARefresh() async {
+        let appState = makeAppState()
+        appState.activeSessionId = "api-1"
+        appState.messages = [ChatMessage(id: "row-1", role: .assistant, content: "earlier", timestamp: "1")]
+        appState.applyChatLiveWork(ChatLiveWork(running: false), previous: ChatLiveWork(running: true), for: "api-1")
+        XCTAssertFalse(appState.isChatRefreshing, "No refresh: nothing spins in place of the menu")
+        guard let read = appState.openChatSyncRead else {
+            return XCTFail("The turn's rows are read by the open chat's newest rows read")
+        }
+        await read.value
+        XCTAssertFalse(appState.isChatRefreshing)
+        XCTAssertEqual(appState.messages.map(\.id), ["row-1"], "What's drawn stays while the read finds nothing")
+    }
+
     private func makeAppState() -> AppState {
         let suite = "ChatLiveWorkTests.\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suite) else { fatalError("Failed to create test UserDefaults suite") }

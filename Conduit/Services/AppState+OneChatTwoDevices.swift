@@ -340,6 +340,42 @@ extension AppState {
         }
     }
 
+    /// The open chat's turn in the gateway ended while the chat sat idle
+    /// here (the live work dock's read, often the first read on a return):
+    /// its rows come in by the bounded, read-only tail read a return from
+    /// the background uses, merged under what's drawn, with no spinner and
+    /// no resume of the whole chat. Only an inconclusive read resumes the
+    /// idle chat, once the registry says nothing runs there. It used to
+    /// refresh the chat: a spinner in place of ⋯, a resume that read the
+    /// whole conversation again and redrew it, then the chat list (issue
+    /// 4126). A reconnect under way, or a read already under way, reads the
+    /// chat itself.
+    func readOpenChatRowsAfterItsTurnEnded(sessionID: String) {
+        guard openChatSyncRead == nil, reconciliation == nil, !isChatRefreshing else { return }
+        if client?.isConnected != true, isRecoveringConnection {
+            noteConnectionStep("Chat read left to the reconnect")
+            return
+        }
+        let probe = LiveSessionStatus(runtimeSessionId: sessionID, storedSessionId: sessionID, status: "idle")
+        startOpenChatSyncRead(sessionID: sessionID, expectsRunning: false, callsOffCheck: false) { appState in
+            let token = appState.beginReconciliation()
+            await appState.reconcileForegroundCrossSurfaceActivity(
+                livenessIsRunning: false,
+                requestedSessionID: sessionID,
+                probeRow: probe,
+                reconciliationToken: token,
+                automaticWorkToken: nil,
+                // A turn begun since would lose its stream to a resume.
+                resumeFallbackAllowed: { await appState.openChatIsIdleOnServer(sessionID) }
+            )
+            // A read that failed leaves the turn's reply unread: the chat
+            // is refreshed as before.
+            if appState.transcriptFreshnessIsStale, appState.activeSessionId == sessionID {
+                await appState.refreshActiveSession()
+            }
+        }
+    }
+
     /// Hermes said a stored session row moved (`sessions.changed`): the
     /// catalog is read again, which also tells the open chat whether its
     /// own count moved (#1026).
