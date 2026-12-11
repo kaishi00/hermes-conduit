@@ -3250,8 +3250,9 @@ struct AssistantMessageMoreMenu: View {
             .disabled(rowState.isBusy || rowState.isBranchingChat || rowState.isOffline)
 
             // The newest reply only, while it answers the last message sent:
-            // /retry sends that message again (issue 1420).
-            if message.id == rowState.retryableReplyID {
+            // /retry sends that message again (issue 1420), except on a failed
+            // turn whose kind cannot benefit from retrying unchanged.
+            if message.id == rowState.retryableReplyID, message.turnFailure?.offersRetry != false {
                 Button {
                     if AppState.latestTurnRanTools(in: appState.messages) {
                         confirmsRetry = true
@@ -3454,21 +3455,27 @@ struct AssistantBubble: View {
         let _ = TranscriptPerf.note(.settledBubbleBody)
         let identity = rowState.agentIdentity
         VStack(alignment: .leading, spacing: 6) {
-            SettledAssistantMessageContent(
-                message: shownContent.map(message.withContent) ?? message,
-                identity: identity,
-                gatewayResolver: gatewayResolver,
-                sizeCategory: sizeCategory,
-                chatTextSize: chatTextSize,
-                placedBoards: message.role == .assistant ? rowState.placedBoards(in: message.id) : []
-            )
-            .equatable()
-            // Pin sits in the reply's long-press menu, not its action row
-            // (#918): Pin for the selected passage, Pin reply for all of it
-            // (#1147). A pinned passage's jump flashes it in this text.
-            .environment(\.chatPinReplyAction, rowState.canPinReplies
-                ? ChatPinReplyAction(message: message, appState: appState)
-                : nil)
+            if let failure = message.turnFailure {
+                // The turn ended on an error: a card that says what failed
+                // and what to do, the raw error under Details (Turn errors).
+                TurnFailureCard(message: message, failure: failure)
+            } else {
+                SettledAssistantMessageContent(
+                    message: shownContent.map(message.withContent) ?? message,
+                    identity: identity,
+                    gatewayResolver: gatewayResolver,
+                    sizeCategory: sizeCategory,
+                    chatTextSize: chatTextSize,
+                    placedBoards: message.role == .assistant ? rowState.placedBoards(in: message.id) : []
+                )
+                .equatable()
+                // Pin sits in the reply's long-press menu, not its action row
+                // (#918): Pin for the selected passage, Pin reply for all of it
+                // (#1147). A pinned passage's jump flashes it in this text.
+                .environment(\.chatPinReplyAction, rowState.canPinReplies
+                    ? ChatPinReplyAction(message: message, appState: appState)
+                    : nil)
+            }
 
             if !message.reactions.isEmpty {
                 MessageReactionChips(

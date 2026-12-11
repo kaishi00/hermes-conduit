@@ -52,9 +52,10 @@ extension AppState {
             // and the queued message it ran from.
             let turnGeneration = client?.deliveringEventGeneration
             let admissionID = client?.deliveringEventAdmissionID
+            let turnFailure = client?.deliveringTurnFailure
             Task { @MainActor [weak self] in
                 guard let self, self.activeClientEpoch == epoch else { return }
-                self.handleStreamEvent(event, turnGeneration: turnGeneration)
+                self.handleStreamEvent(event, turnGeneration: turnGeneration, turnFailure: turnFailure)
                 if case .messageStart(let sessionID) = event,
                    let admissionID = self.admissionStarting(named: admissionID, by: client, in: sessionID) {
                     self.noteQueuedTurnStarted(sessionID: sessionID, admissionID: admissionID)
