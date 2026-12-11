@@ -122,6 +122,18 @@ def chain(name):
     return next(r["chain"] for r in reviewers if r["reviewer"] == name)
 
 
+SECOND_REVIEWER = "Muse Ember, then DeepSeek or Beam"
+# The chain's mechanics (a key at its limit, a slow model, a failed review
+# falling through) are tested on a fixed chain of two keys for one model and
+# a last model, so changing the live second reviewer's models (ALL_REVIEWERS)
+# doesn't rewrite these tests; test_every_chain_model_is_in_opencode_json
+# checks the live chains.
+MECHANICS_CHAIN = [
+    {"name": "DeepSeek V4.1 Flash", "model": "go-custom/deepseek-v4.1-flash", "key": "OPENCODE_GO_API_KEY"},
+    {"name": "DeepSeek V4.1 Flash", "model": "commandcode/deepseek/deepseek-v4.1-flash", "key": "COMMANDCODE_API_KEY"},
+    {"name": "Beam", "model": "go-custom/beam-contributor", "key": "OPENCODE_GO_API_KEY"}]
+
+
 def provider_hosts():
     with open(WORKFLOW, encoding="utf-8") as fh:
         return re.search(r'^ +PROVIDER_HOSTS: "([^"]*)"$', fh.read(), re.M).group(1)
@@ -129,7 +141,7 @@ def provider_hosts():
 
 @unittest.skipUnless(shutil.which("jq") and shutil.which("timeout"), "jq or timeout isn't installed")
 class ReviewChainTests(unittest.TestCase):
-    def run_chain(self, reviewer="DeepSeek, then Beam", codes=(), runs=(), unset=(), chain_minutes="70", earlier=None,
+    def run_chain(self, reviewer=None, codes=(), runs=(), unset=(), chain_minutes="70", earlier=None,
                   config=None, no_restore=False, no_copy=False, no_head=False):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
@@ -163,7 +175,7 @@ class ReviewChainTests(unittest.TestCase):
                    CONFIG=os.path.join(work, "opencode.json"), GITHUB_OUTPUT=output,
                    PROVIDER_HOSTS=provider_hosts(),
                    GITHUB_EVENT_PATH="/dev/null", GITHUB_RUN_ID="1", REPO_OWNER="o",
-                   CHAIN=json.dumps(chain(reviewer)), REVIEW_MINUTES="0.03", CHAIN_MINUTES=chain_minutes,
+                   CHAIN=json.dumps(MECHANICS_CHAIN if reviewer is None else chain(reviewer)), REVIEW_MINUTES="0.03", CHAIN_MINUTES=chain_minutes,
                    PROMPT="Start the review with the label: Review by {reviewer}.\nmore")
         env.pop("GITHUB_STEP_SUMMARY", None)
         if earlier is not None:
@@ -386,7 +398,7 @@ class ReviewChainTests(unittest.TestCase):
             providers = json.load(fh)["provider"]
         with open(WORKFLOW, encoding="utf-8") as fh:
             workflow = fh.read()
-        for reviewer in ("DeepSeek, then Beam", "GLM-5.3-Flash"):
+        for reviewer in (SECOND_REVIEWER, "GLM-5.3-Flash"):
             for step in chain(reviewer):
                 provider, model = step["model"].split("/", 1)
                 self.assertIn(model, providers[provider]["models"], step)

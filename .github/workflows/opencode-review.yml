@@ -84,7 +84,8 @@ jobs:
           # until one finishes a review (the review steps' REVIEW_CHAIN_SH).
           # A key names a secret, which the review step passes in.
           ALL_REVIEWERS: >-
-            [{"reviewer": "DeepSeek, then Beam", "chain": [
+            [{"reviewer": "Muse Ember, then DeepSeek or Beam", "chain": [
+               {"name": "Muse Ember 1.1 Free", "model": "go-custom/muse-ember-1.1-free", "key": "OPENCODE_GO_API_KEY"},
                {"name": "DeepSeek V4.1 Flash", "model": "go-custom/deepseek-v4.1-flash", "key": "OPENCODE_GO_API_KEY"},
                {"name": "DeepSeek V4.1 Flash", "model": "commandcode/deepseek/deepseek-v4.1-flash", "key": "COMMANDCODE_API_KEY"},
                {"name": "Beam", "model": "go-custom/beam-contributor", "key": "OPENCODE_GO_API_KEY"}]},
