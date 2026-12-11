@@ -351,7 +351,24 @@ extension AppState {
     /// 4126). A reconnect under way, or a read already under way, reads the
     /// chat itself.
     func readOpenChatRowsAfterItsTurnEnded(sessionID: String) {
-        guard openChatSyncRead == nil, reconciliation == nil, !isChatRefreshing else { return }
+        // Another combined dashboard's chat opened in place: the refresh runs
+        // on that chat's own runtime (AppState+FarChat.swift).
+        guard chatOnScreenIsInScope else {
+            Task { await refreshActiveSession() }
+            return
+        }
+        // A read of the chat already under way may have read it before the
+        // reply was stored: this one goes once it's over. A reconciliation
+        // under way resumes the chat itself.
+        if let earlier = openChatSyncRead {
+            Task { @MainActor [weak self] in
+                await earlier.value
+                guard let self, self.activeSessionId == sessionID, self.openChatSyncRead == nil else { return }
+                self.readOpenChatRowsAfterItsTurnEnded(sessionID: sessionID)
+            }
+            return
+        }
+        guard reconciliation == nil, !isChatRefreshing else { return }
         if client?.isConnected != true, isRecoveringConnection {
             noteConnectionStep("Chat read left to the reconnect")
             return
