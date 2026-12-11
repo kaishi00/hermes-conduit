@@ -84,10 +84,16 @@ extension AppState {
                 }
                 host = values
             }
+            // Categories changed while it was another dashboard's go too,
+            // over the host's copy (issue 3899).
+            let sendsUnsentCategories = try await layUnsentChatCategoriesOverHost(host) {
+                let response = try await bridge.requestJSON(path: path)
+                return isCurrent() ? SyncedPreferencesEngine.hostValues(response) : nil
+            }
+            guard isCurrent() else { return }
             let before = SyncedPreferencesEngine.snapshot(slots)
             var changes = SyncedPreferencesEngine.changes(slots: slots, ledger: ledger, host: host, start: start)
-            let screenDashboard = dashboardIDOnScreen
-            let sendsUnsentCategories = addUnsentFarChatCategories(to: &changes, dashboardID: screenDashboard)
+            if sendsUnsentCategories { changes[ChatCategories.syncKey] = chatCategories.value ?? NSNull() }
             // A value held back during a call isn't owed here: syncWhenReleased
             // brings it once the call ends.
             if onlyIfChanged, ledger != nil, changes.isEmpty { return }
@@ -109,7 +115,7 @@ extension AppState {
                 slots: slots, uploaded: Set(changes.keys), ledger: ledger, before: before
             )
             controller.setLedger(entry, for: scope)
-            if sendsUnsentCategories { markFarChatCategoriesUnsent(screenDashboard, false) }
+            noteScreenChatCategoriesSynced(sentUnsent: sendsUnsentCategories)
             if !(entry.held?.isEmpty ?? true) {
                 controller.syncWhenReleased(isHeld: { [weak self] in self?.holdsSyncedVoicePreferences ?? false }) { [weak self] in
                     await self?.syncPreferences()

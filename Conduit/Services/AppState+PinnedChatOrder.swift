@@ -785,7 +785,6 @@ extension AppState {
         // screen changed its own meanwhile. The one now on screen keeps its
         // unsent mark until its own sync sends that copy (issue 3899).
         farChatCategoryCache = [:]
-        if let dashboardID { farChatCategoriesPending[dashboardID] = nil }
         projectOrder = ProjectOrder(defaults: defaults, scope: scope)
         loadChatReadState(dashboardID: dashboardID)
     }
@@ -825,7 +824,8 @@ extension AppState {
             farChatCategoryCache[dashboardID] = nil
             farChatCategoriesReadBridges[dashboardID] = nil
             markFarChatCategoriesUnsent(dashboardID, false)
-            farChatCategoriesPending[dashboardID] = nil
+            farChatCategoriesUploadTail[dashboardID] = nil
+            setChatCategoriesBase(nil, for: dashboardID)
             farPinnedChatOrders[dashboardID] = nil
             // Anything queued for it before now is from an older lifecycle and
             // must not send through a later connection (desktop#1427 review).

@@ -49,6 +49,32 @@ struct ChatCategories: Equatable {
         scope.map { "\(storageKey).\($0)" } ?? storageKey
     }
 
+    /// The copy last agreed with a host this device files for from another
+    /// dashboard (issue 3899): what a change made here is told apart from.
+    static func baseStorageKey(scope: String?) -> String {
+        "conduit.chatCategories.base.v1." + (scope ?? "default")
+    }
+
+    /// This device's changes since `base` laid over `host`'s copy: a chat
+    /// whose filing differs from `base` takes this device's (filed, moved or
+    /// taken out here), every other chat the host's, and the order likewise,
+    /// so filings made elsewhere stay.
+    static func merging(local: ChatCategories, base: ChatCategories, host: ChatCategories) -> ChatCategories {
+        var chats = host.chats
+        for profile in Set(local.chats.keys).union(base.chats.keys) {
+            let mine = local.chats[profile] ?? [:]
+            let was = base.chats[profile] ?? [:]
+            let key = chats.keys.first { $0.lowercased() == profile.lowercased() } ?? profile
+            var filed = chats[key] ?? [:]
+            for id in Set(mine.keys).union(was.keys) where mine[id] != was[id] {
+                filed[id] = mine[id]
+            }
+            chats[key] = filed.isEmpty ? nil : filed
+        }
+        let order = local.order.names != base.order.names ? local.order : host.order
+        return ChatCategories(order: order, chats: chats)
+    }
+
     /// From a synced or saved value: names cleaned, blank ones dropped.
     init(value: Any?) {
         guard let object = value as? [String: Any] else {

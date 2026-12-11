@@ -72,7 +72,7 @@ extension AppState {
 
     /// Changes the categories on every dashboard the list files: a rename,
     /// a delete or a heading's move reaches each one that has it.
-    func changeListedChatCategories(_ change: @escaping (ChatCategories) -> ChatCategories) {
+    func changeListedChatCategories(_ change: (ChatCategories) -> ChatCategories) {
         for dashboardID in chatCategoryDashboards {
             if let far = dashboardID, far != dashboardIDOnScreen {
                 changeFarChatCategories(far, change)
@@ -97,11 +97,8 @@ extension AppState {
     }
 
     /// Changes another combined dashboard's categories: saved on this phone
-    /// under that dashboard, and sent to its host. The change is kept until
-    /// its host takes it, so a send that comes before this connection has
-    /// read the host's copy lays it over that copy rather than replacing
-    /// filings it hasn't seen.
-    func changeFarChatCategories(_ far: UUID, _ change: @escaping (ChatCategories) -> ChatCategories) {
+    /// under that dashboard, and sent to its host.
+    func changeFarChatCategories(_ far: UUID, _ change: (ChatCategories) -> ChatCategories) {
         let before = chatCategories(forDashboard: far)
         let changed = change(before)
         guard changed != before else { return }
@@ -109,12 +106,23 @@ extension AppState {
         farChatCategoryCache[far] = changed
         changed.save(to: defaults, scope: Self.dashboardPreferenceBucket(far))
         farChatCategoriesRevisions[far, default: 0] &+= 1
-        if syncedPreferences.isEnabled { farChatCategoriesPending[far, default: []].append(change) }
         sendFarChatCategories(far)
     }
 
-    /// The host's copy read through `bridge`, with this phone's changes it
-    /// hasn't taken laid over it, saved here; false when it couldn't be read.
+    /// The copy a dashboard last agreed with its host, kept across launches:
+    /// a change made here is what differs from it.
+    func chatCategoriesBase(_ dashboardID: UUID?) -> ChatCategories {
+        ChatCategories(value: defaults.dictionary(forKey: ChatCategories.baseStorageKey(scope: Self.dashboardPreferenceBucket(dashboardID))))
+    }
+
+    func setChatCategoriesBase(_ categories: ChatCategories?, for dashboardID: UUID?) {
+        let key = ChatCategories.baseStorageKey(scope: Self.dashboardPreferenceBucket(dashboardID))
+        if let value = categories?.value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+    }
+
+    /// The host's copy read through `bridge`, with this phone's changes
+    /// since the copy they last agreed on laid over it, saved here; false
+    /// when it couldn't be read.
     private func layFarChatCategoriesOverHostCopy(_ far: UUID, bridge: DashboardTicketBridge) async -> Bool {
         let path = DashboardPath.withProfile(SyncedPreferencesEngine.path, profile: farChatCategoriesProfile(far))
         guard let response = try? await readKeptDashboardJSON(bridge, path: path),
@@ -123,8 +131,9 @@ extension AppState {
         farChatCategoriesReadBridges[far] = ObjectIdentifier(bridge)
         // A host that never kept the key leaves this phone's copy as it is.
         guard let entry = values[ChatCategories.syncKey] as? [String: Any] else { return true }
-        let laid = (farChatCategoriesPending[far] ?? []).reduce(ChatCategories(value: entry["value"])) { $1($0) }
-        if laid != chatCategories(forDashboard: far) {
+        let local = chatCategories(forDashboard: far)
+        let laid = ChatCategories.merging(local: local, base: chatCategoriesBase(far), host: ChatCategories(value: entry["value"]))
+        if laid != local {
             objectWillChange.send()
             farChatCategoryCache[far] = laid
             laid.save(to: defaults, scope: Self.dashboardPreferenceBucket(far))
@@ -179,16 +188,16 @@ extension AppState {
             _ = await previous?.value
             guard let self, self.keptDashboardRuntimes[far]?.bridge === bridge,
                   self.isInCombinedGroup(far), far != self.dashboardIDOnScreen else { return false }
-            // Changes made before this connection read the host's copy go
-            // over that copy, so filings made elsewhere aren't sent away.
-            if self.farChatCategoriesReadBridges[far] != ObjectIdentifier(bridge),
-               !(self.farChatCategoriesPending[far] ?? []).isEmpty {
+            // Changes made before this connection read the host's copy (a
+            // relaunch keeps only the unsent mark) go over that copy, so
+            // filings made elsewhere aren't sent away.
+            if self.farChatCategoriesReadBridges[far] != ObjectIdentifier(bridge) {
                 guard await self.layFarChatCategoriesOverHostCopy(far, bridge: bridge),
                       self.isInCombinedGroup(far), far != self.dashboardIDOnScreen else { return false }
             }
             let revision = self.farChatCategoriesRevisions[far] ?? 0
-            let taken = self.farChatCategoriesPending[far]?.count ?? 0
-            let value: Any = self.chatCategories(forDashboard: far).value ?? NSNull()
+            let sent = self.chatCategories(forDashboard: far)
+            let value: Any = sent.value ?? NSNull()
             let body: [String: Any] = [
                 "installation_id": self.agentSettings.installationID,
                 "device": SyncedPreferencesController.deviceName,
@@ -201,11 +210,9 @@ extension AppState {
                 return false
             }
             // A change made while it was out has its own send.
+            self.setChatCategoriesBase(sent, for: far)
             if (self.farChatCategoriesRevisions[far] ?? 0) == revision {
                 self.markFarChatCategoriesUnsent(far, false)
-            }
-            if let pending = self.farChatCategoriesPending[far] {
-                self.farChatCategoriesPending[far] = pending.count > taken ? Array(pending.dropFirst(taken)) : nil
             }
             return true
         }
@@ -243,6 +250,7 @@ extension AppState {
         // A host that never kept the key leaves this phone's copy as it is.
         guard let entry = values[ChatCategories.syncKey] as? [String: Any] else { return }
         let synced = ChatCategories(value: entry["value"])
+        setChatCategoriesBase(synced, for: far)
         guard synced != chatCategories(forDashboard: far) else { return }
         objectWillChange.send()
         farChatCategoryCache[far] = synced
@@ -255,11 +263,24 @@ extension AppState {
     }
 
     /// The dashboard on screen's categories its host hasn't taken from a
-    /// change made while it was another's: its own sync sends them whatever
-    /// its ledger says, then the mark goes (issue 3899).
-    func addUnsentFarChatCategories(to changes: inout [String: Any], dashboardID: UUID?) -> Bool {
-        guard let dashboardID, farChatCategoriesUnsent(dashboardID) else { return false }
-        changes[ChatCategories.syncKey] = chatCategories.value ?? NSNull()
+    /// change made while it was another's (issue 3899): laid over the host's
+    /// copy, `host` when its sync read it already, for its own sync to send
+    /// whatever its ledger says. False when it has none.
+    func layUnsentChatCategoriesOverHost(_ host: [String: Any]?, read: () async throws -> [String: Any]?) async rethrows -> Bool {
+        guard let screen = dashboardIDOnScreen, farChatCategoriesUnsent(screen) else { return false }
+        var values = host
+        if values == nil { values = try await read() }
+        if let value = values?[ChatCategories.syncKey] {
+            setChatCategories(ChatCategories.merging(local: chatCategories, base: chatCategoriesBase(screen), host: ChatCategories(value: value)))
+        }
         return true
+    }
+
+    /// Its own sync landed: what it holds now is agreed with its host, and
+    /// an unsent mark it sent goes.
+    func noteScreenChatCategoriesSynced(sentUnsent: Bool) {
+        guard let screen = dashboardIDOnScreen else { return }
+        if sentUnsent { markFarChatCategoriesUnsent(screen, false) }
+        setChatCategoriesBase(chatCategories, for: screen)
     }
 }

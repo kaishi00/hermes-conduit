@@ -863,7 +863,6 @@ final class AppState: ObservableObject {
     var farChatCategoriesRevisions: [UUID: UInt64] = [:]
     /// Per far dashboard, the last send queued, so they reach its host in order.
     var farChatCategoriesUploadTail: [UUID: Task<Bool, Never>] = [:]
-    var farChatCategoriesPending: [UUID: [(ChatCategories) -> ChatCategories]] = [:]
     /// How the Projects list is ordered, Recent, Name or Custom
     /// (ProjectOrder), per dashboard, synced as `projects.order`.
     @Published var projectOrder = ProjectOrder()
