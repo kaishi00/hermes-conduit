@@ -555,6 +555,8 @@ struct PulseBriefParts: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(line.mark == nil ? [] : .isSelected)
+        // The check and the strikethrough are only seen; Not now's caption is read.
+        .accessibilityValue(Self.isDone(line.mark) ? AppLocalization.string("Done") : "")
         .accessibilityActions {
             if !waiting, line.mark == nil {
                 Button(AppLocalization.string("Done")) { mark(line, .done(byUser: true)) }
@@ -564,6 +566,11 @@ struct PulseBriefParts: View {
                        : AppLocalization.string("Undo")) { mark(line, nil) }
             }
         }
+    }
+
+    static func isDone(_ mark: PulseBriefLine.Mark?) -> Bool {
+        if case .done = mark { return true }
+        return false
     }
 
     static func symbol(_ mark: PulseBriefLine.Mark?) -> String {
