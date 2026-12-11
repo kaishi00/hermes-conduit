@@ -314,6 +314,24 @@ final class ChatLiveWorkTests: XCTestCase {
         XCTAssertEqual(appState.messages.map(\.id), ["row-1"], "What's drawn stays while the read finds nothing")
     }
 
+    /// A turn that ended there while a reconciliation of the chat ran (which
+    /// may have read it before the reply was stored) is read once that
+    /// reconciliation settles, not dropped.
+    func testATurnThatEndedDuringAReconciliationIsReadOnceItSettles() async {
+        let appState = makeAppState()
+        appState.activeSessionId = "api-1"
+        let token = appState.beginReconciliation()
+        appState.applyChatLiveWork(ChatLiveWork(running: false), previous: ChatLiveWork(running: true), for: "api-1")
+        XCTAssertNil(appState.openChatSyncRead, "Not beside the reconciliation")
+        XCTAssertEqual(appState.turnEndReadAfterReconciliation, "api-1")
+        XCTAssertTrue(appState.settleReconciliation(token))
+        XCTAssertNil(appState.turnEndReadAfterReconciliation)
+        guard let read = appState.openChatSyncRead else {
+            return XCTFail("The turn's rows are read once the reconciliation settles")
+        }
+        await read.value
+    }
+
     private func makeAppState() -> AppState {
         let suite = "ChatLiveWorkTests.\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suite) else { fatalError("Failed to create test UserDefaults suite") }

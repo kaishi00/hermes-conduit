@@ -358,8 +358,8 @@ extension AppState {
             return
         }
         // A read of the chat already under way may have read it before the
-        // reply was stored: this one goes once it's over. A reconciliation
-        // under way resumes the chat itself.
+        // reply was stored: this one goes once it's over, and once a
+        // reconciliation under way settles.
         if let earlier = openChatSyncRead {
             Task { @MainActor [weak self] in
                 await earlier.value
@@ -368,7 +368,11 @@ extension AppState {
             }
             return
         }
-        guard reconciliation == nil, !isChatRefreshing else { return }
+        if reconciliation != nil {
+            turnEndReadAfterReconciliation = sessionID
+            return
+        }
+        guard !isChatRefreshing else { return }
         if client?.isConnected != true, isRecoveringConnection {
             noteConnectionStep("Chat read left to the reconnect")
             return

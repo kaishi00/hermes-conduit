@@ -1408,6 +1408,11 @@ extension AppState {
             advanceSettledRevision: wasReconciling
         )
         releaseHeldSideAgentCompletions(closing: activeReconciliation)
+        // A turn that ended there while this ran: its rows are read now.
+        if let pending = turnEndReadAfterReconciliation {
+            turnEndReadAfterReconciliation = nil
+            if pending == activeSessionId { readOpenChatRowsAfterItsTurnEnded(sessionID: pending) }
+        }
         return true
     }
 

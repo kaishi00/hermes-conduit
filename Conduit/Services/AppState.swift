@@ -3692,6 +3692,10 @@ final class AppState: ObservableObject {
         set { shownRuntime.latestActiveList = newValue }
     }
     var openChatSyncRead: Task<Void, Never>?
+    /// A turn that ended in the gateway while a reconciliation of the open
+    /// chat ran: its newest rows are read once that reconciliation settles,
+    /// since it may have read the chat before the reply was stored.
+    var turnEndReadAfterReconciliation: String?
     /// Why the notification route's last attempt failed, and which tap's
     /// route said it, kept while another attempt is still due: the chat that
     /// opens on the retry should not have been told, in the meantime, that it
