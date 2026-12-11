@@ -13839,7 +13839,7 @@ Watch and CarPlay (Studio is a desktop window for now)
 - Renders need FFmpeg installed; Studio says so and names the command, but doesn't install it.
 - A Claude Desktop chat (not Claude Code) hears changes only on its next turn.
 
-**Checked:** 2026-12-11, #NNNN (Hermes bots: notifier#1460, desktop#1597).
+**Checked:** 2026-12-11, #4346 (Hermes bots: notifier#1460, desktop#1597).
 
 ## Feature map rules
 
