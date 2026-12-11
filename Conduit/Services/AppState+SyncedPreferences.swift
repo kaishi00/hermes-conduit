@@ -43,6 +43,25 @@ extension AppState {
         return SyncedPreferencesEngine.hostValues(response).map { !$0.isEmpty }
     }
 
+    /// Whether the dashboard on screen's categories (`current`, canonical)
+    /// go over the profile's host copy in its sync, marked or not: changed
+    /// since its ledger, or, with no ledger yet, on a dashboard this phone
+    /// already agreed on a copy with. That one merges the two rather than
+    /// taking the host's in this one's place: the host keeps a copy per
+    /// profile, and this phone's holds the other's synced filings (issue
+    /// 4367). Until a sync of the profile lands, each one merges again (it
+    /// changes nothing the second time), so a first pairing whose PUT failed
+    /// isn't lost once another profile's sync clears the dashboard's unsent
+    /// mark. A dashboard's very first sync takes the host's.
+    func screenChatCategoriesGoOverHost(
+        ledger: SyncedPreferencesLedgerEntry?,
+        start: SyncedPreferencesStart,
+        current: String?
+    ) -> Bool {
+        if let ledger { return current != ledger.lastLocal[ChatCategories.syncKey] }
+        return start == .useHost && hasAnyChatCategoriesBase(dashboardIDOnScreen)
+    }
+
     /// Shares this device's changes and takes the host's. Quiet when sync
     /// is off or the host's plugin predates it. `onlyIfChanged` skips the
     /// request when nothing shared changed here (most preference writes are
@@ -87,12 +106,11 @@ extension AppState {
             // Categories changed here go over the host's copy (issue 3899):
             // marked while it was another dashboard's, or since its ledger,
             // which a far send that landed meanwhile doesn't move.
-            let categoriesChanged = ledger.map { ledger in
-                slots.first { $0.key == ChatCategories.syncKey }.map {
-                    SyncedPreferencesEngine.canonical($0.read()) != ledger.lastLocal[ChatCategories.syncKey]
-                } ?? false
-            } ?? false
-            let sendsUnsentCategories = try await layUnsentChatCategoriesOverHost(host, start: start, changedHere: categoriesChanged) {
+            let categoriesChanged = screenChatCategoriesGoOverHost(
+                ledger: ledger, start: start,
+                current: slots.first { $0.key == ChatCategories.syncKey }.flatMap { SyncedPreferencesEngine.canonical($0.read()) }
+            )
+            let sendsUnsentCategories = try await layUnsentChatCategoriesOverHost(host, start: start, changedHere: categoriesChanged, profile: profile) {
                 let response = try await bridge.requestJSON(path: path)
                 guard isCurrent() else { return nil }
                 guard let values = SyncedPreferencesEngine.hostValues(response) else {
@@ -125,7 +143,7 @@ extension AppState {
                 slots: slots, uploaded: Set(changes.keys), ledger: ledger, before: before
             )
             controller.setLedger(entry, for: scope)
-            noteScreenChatCategoriesSynced(host: values, sentUnsent: sendsUnsentCategories)
+            noteScreenChatCategoriesSynced(host: values, sentUnsent: sendsUnsentCategories, profile: profile)
             if !(entry.held?.isEmpty ?? true) {
                 controller.syncWhenReleased(isHeld: { [weak self] in self?.holdsSyncedVoicePreferences ?? false }) { [weak self] in
                     await self?.syncPreferences()

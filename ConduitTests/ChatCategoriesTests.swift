@@ -436,6 +436,139 @@ final class ChatCategoriesTests: XCTestCase {
                        "the host's answer is what it agrees with")
     }
 
+    /// Issue 4367: the host keeps a copy per profile, so each profile's copy
+    /// is agreed apart, and a profile's first sync on a dashboard already
+    /// synced under another merges the two copies instead of taking the
+    /// host's in this phone's place; switching back lays what the other
+    /// profile brought over the first one's copy, so both converge.
+    @MainActor
+    func testEachProfilesHostCopyIsAgreedApartAndAFirstPairingMerges() async throws {
+        let suite = "ChatCategoriesTests.\(UUID().uuidString)"
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let (appState, mac, _) = combinedFixture(suite)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+
+        // A dashboard's very first sync takes the host's copy, as before.
+        XCTAssertFalse(appState.hasAnyChatCategoriesBase(mac.id))
+        XCTAssertFalse(appState.screenChatCategoriesGoOverHost(ledger: nil, start: .useHost, current: nil))
+
+        // Synced under default: this phone's copy is default's host copy.
+        let filedHere = ChatCategories(order: BotOrder(names: ["Home"]), chats: ["default": ["a": "Home"]])
+        appState.setChatCategories(filedHere)
+        appState.noteScreenChatCategoriesSynced(host: [ChatCategories.syncKey: filedHere.value ?? [:]], sentUnsent: false, profile: "default")
+        XCTAssertTrue(appState.hasChatCategoriesBase(mac.id, profile: "default"))
+        XCTAssertTrue(appState.hasChatCategoriesBase(mac.id, profile: "Default"), "a profile in any case")
+        XCTAssertFalse(appState.hasChatCategoriesBase(mac.id, profile: "work"))
+
+        // Work's first sync, whose host copy another device wrote: merged.
+        XCTAssertTrue(appState.screenChatCategoriesGoOverHost(ledger: nil, start: .useHost, current: nil))
+        XCTAssertFalse(appState.screenChatCategoriesGoOverHost(ledger: nil, start: .useDevice, current: nil),
+                       "this device's copy goes as it is")
+        let workHost: [String: Any] = [ChatCategories.syncKey: ["order": ["Desk"], "chats": ["default": ["b": "Desk"]]]]
+        let laid = try await appState.layUnsentChatCategoriesOverHost(workHost, start: .useHost, changedHere: true, profile: "work") {
+            XCTFail("read already")
+            return nil
+        }
+        XCTAssertTrue(laid, "sent to work's host")
+        XCTAssertEqual(appState.chatCategories.chats, ["default": ["a": "Home", "b": "Desk"]], "neither copy's filings vanish")
+        XCTAssertTrue(appState.farChatCategoriesUnsent(mac.id),
+                      "owed until the host takes it: a failed PUT's retry sends the merge, not the host's copy")
+        appState.noteScreenChatCategoriesSynced(host: [ChatCategories.syncKey: appState.chatCategories.value ?? [:]], sentUnsent: true, profile: "work")
+        XCTAssertFalse(appState.farChatCategoriesUnsent(mac.id), "taken")
+        XCTAssertEqual(appState.chatCategoriesBase(mac.id, profile: "work").chats, ["default": ["a": "Home", "b": "Desk"]])
+        XCTAssertEqual(appState.chatCategoriesBase(mac.id, profile: "default").chats, ["default": ["a": "Home"]],
+                       "default's agreed copy stays default's")
+        let workAgreed = SyncedPreferencesEngine.canonical(appState.chatCategories.value)
+        XCTAssertFalse(appState.screenChatCategoriesGoOverHost(
+            ledger: SyncedPreferencesLedgerEntry(lastLocal: [ChatCategories.syncKey: try XCTUnwrap(workAgreed)]),
+            start: .useHost, current: workAgreed
+        ), "synced now: its ledger says what changed")
+
+        // Back on default, whose ledger last had only a: b goes over its host
+        // copy, where c was filed elsewhere meanwhile.
+        let agreedHere = try XCTUnwrap(SyncedPreferencesEngine.canonical(filedHere.value))
+        let ledger = SyncedPreferencesLedgerEntry(lastLocal: [ChatCategories.syncKey: agreedHere])
+        let current = SyncedPreferencesEngine.canonical(appState.chatCategories.value)
+        XCTAssertTrue(appState.screenChatCategoriesGoOverHost(ledger: ledger, start: .useHost, current: current))
+        let defaultHost: [String: Any] = [ChatCategories.syncKey: ["order": ["Home"], "chats": ["default": ["a": "Home", "c": "Home"]]]]
+        let back = try await appState.layUnsentChatCategoriesOverHost(defaultHost, start: .useHost, changedHere: true, profile: "default") { nil }
+        XCTAssertTrue(back)
+        XCTAssertEqual(appState.chatCategories.chats, ["default": ["a": "Home", "b": "Desk", "c": "Home"]],
+                       "b reaches default's host, c stays")
+
+        // Forgetting the dashboard's lists forgets every profile's copy, and a
+        // copy agreed before issue 4367 still tells the dashboard was synced:
+        // it's the agreed copy of the profile the dashboard is on, so a
+        // filing taken out here since stays out, and no other profile's.
+        appState.forgetChatCategoriesBases(for: mac.id)
+        XCTAssertFalse(appState.hasAnyChatCategoriesBase(mac.id))
+        let legacyKey = ChatCategories.legacyBaseStorageKey(scope: AppState.dashboardPreferenceBucket(mac.id))
+        defaults.set(["order": ["Home"], "chats": ["default": ["a": "Home"]]], forKey: legacyKey)
+        XCTAssertTrue(appState.hasAnyChatCategoriesBase(mac.id))
+        let onScreen = appState.chatCategoriesSyncProfile(mac.id)
+        XCTAssertTrue(appState.hasChatCategoriesBase(mac.id, profile: onScreen))
+        XCTAssertEqual(appState.chatCategoriesBase(mac.id, profile: onScreen).chats, ["default": ["a": "Home"]])
+        XCTAssertFalse(appState.hasChatCategoriesBase(mac.id, profile: onScreen + "-other"), "no other profile's")
+        appState.setChatCategoriesBase(ChatCategories(), for: mac.id, profile: "elsewhere")
+        XCTAssertNil(defaults.object(forKey: legacyKey), "the first profile's copy kept since replaces it")
+        XCTAssertFalse(appState.hasChatCategoriesBase(mac.id, profile: onScreen))
+        appState.forgetChatCategoriesBases(for: mac.id)
+
+        // A profile synced on screen before each profile kept a copy: its
+        // ledger says what this phone had right after, so a filing taken out
+        // here since then is a change the host's copy doesn't bring back.
+        let synced = ChatCategories(order: BotOrder(names: ["Desk"]), chats: ["default": ["b": "Desk"]])
+        appState.syncedPreferences.setLedger(
+            SyncedPreferencesLedgerEntry(lastLocal: [ChatCategories.syncKey: try XCTUnwrap(SyncedPreferencesEngine.canonical(synced.value))]),
+            for: "\(mac.id.uuidString)|work"
+        )
+        XCTAssertTrue(appState.hasChatCategoriesBase(mac.id, profile: "work"))
+        XCTAssertEqual(appState.chatCategoriesBase(mac.id, profile: "work"), synced)
+        let removedHere = ChatCategories(order: BotOrder(names: ["Desk"]), chats: [:])
+        XCTAssertEqual(
+            ChatCategories.merging(local: removedHere, base: appState.chatCategoriesBase(mac.id, profile: "work"), host: synced).chats, [:],
+            "b stays out"
+        )
+        appState.syncedPreferences.setLedger(SyncedPreferencesLedgerEntry(), for: "\(mac.id.uuidString)|work")
+        XCTAssertTrue(appState.hasChatCategoriesBase(mac.id, profile: "work"), "a ledger without the key had nothing filed")
+        XCTAssertTrue(appState.chatCategoriesBase(mac.id, profile: "work").isEmpty)
+    }
+
+    /// Issue 4367 (#4371 review): a first pairing whose PUT failed is laid
+    /// again over the profile's stale host copy, even after another
+    /// profile's sync cleared the dashboard's unsent mark, until a sync of
+    /// the profile lands; the filing is neither lost here nor kept from its
+    /// host.
+    @MainActor
+    func testAFailedFirstPairingMergesAgainAfterAnotherProfilesSync() async throws {
+        let suite = "ChatCategoriesTests.\(UUID().uuidString)"
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let (appState, mac, _) = combinedFixture(suite)
+
+        let filedHere = ChatCategories(order: BotOrder(names: ["Home"]), chats: ["default": ["a": "Home"]])
+        appState.setChatCategories(filedHere)
+        appState.noteScreenChatCategoriesSynced(host: [ChatCategories.syncKey: filedHere.value ?? [:]], sentUnsent: false, profile: "default")
+
+        // Work's first pairing merges, and its PUT fails.
+        let workHost: [String: Any] = [ChatCategories.syncKey: ["order": ["Desk"], "chats": ["default": ["b": "Desk"]]]]
+        let laid = try await appState.layUnsentChatCategoriesOverHost(workHost, start: .useHost, changedHere: true, profile: "work") { nil }
+        XCTAssertTrue(laid)
+        let merged = appState.chatCategories
+        XCTAssertEqual(merged.chats, ["default": ["a": "Home", "b": "Desk"]])
+
+        // Default's sync lands, taking the merge, and clears the mark.
+        appState.noteScreenChatCategoriesSynced(host: [ChatCategories.syncKey: merged.value ?? [:]], sentUnsent: true, profile: "default")
+        XCTAssertFalse(appState.farChatCategoriesUnsent(mac.id))
+
+        // Back on work, still with no ledger: merged again over its stale copy.
+        XCTAssertTrue(appState.screenChatCategoriesGoOverHost(ledger: nil, start: .useHost, current: nil),
+                      "no sync of work landed yet")
+        let again = try await appState.layUnsentChatCategoriesOverHost(workHost, start: .useHost, changedHere: true, profile: "work") { nil }
+        XCTAssertTrue(again, "resent to work's host")
+        XCTAssertEqual(appState.chatCategories, merged, "a stays filed, not taken back to work's host copy")
+        XCTAssertTrue(appState.farChatCategoriesUnsent(mac.id))
+    }
+
     /// Issue 3899: this device's changes since the copy it last agreed with
     /// a host go over the host's copy; the rest is the host's.
     func testCategoriesMergeTakesWhatChangedHereOverTheHostsCopy() {

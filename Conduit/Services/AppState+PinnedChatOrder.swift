@@ -796,6 +796,7 @@ extension AppState {
     /// host's copy rather than sending the empty one there.
     func forgetDashboardLists(dashboardID: UUID?) {
         let scope = Self.dashboardPreferenceBucket(dashboardID)
+        forgetChatCategoriesBases(for: dashboardID)
         if let dashboardID {
             syncedPreferences.forgetLedgerValues(keys: Self.dashboardScopedSyncKeys, onlyDashboard: dashboardID.uuidString)
         }
@@ -825,7 +826,6 @@ extension AppState {
             farChatCategoriesReadBridges[dashboardID] = nil
             markFarChatCategoriesUnsent(dashboardID, false)
             farChatCategoriesUploadTail[dashboardID] = nil
-            setChatCategoriesBase(nil, for: dashboardID)
             farPinnedChatOrders[dashboardID] = nil
             // Anything queued for it before now is from an older lifecycle and
             // must not send through a later connection (desktop#1427 review).
