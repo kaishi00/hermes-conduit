@@ -677,7 +677,7 @@ final class AppState: ObservableObject {
                     // the keyboard comes up on a phone too.
                     case .shortcut: self.focusNewChatComposer(onEveryDevice: true)
                     // Asked for to talk (issue 3826): it records at once.
-                    case .voiceMessage: self.startVoiceMessageInNewChat()
+                    case .voiceMessage: self.startVoiceMessageInNewChat(recorder: self.voiceMessageLaunchRecorder ?? .shared)
                     case .widget: break
                     }
                 }
@@ -727,6 +727,9 @@ final class AppState: ObservableObject {
     /// Tests and the UI fixture: stands in for Hermes creating a chat, for
     /// a widget's New Chat and the app's own alike.
     var widgetSessionCreatorOverride: (@MainActor (HermesClient, String?) async throws -> (sessionId: String, storedSessionId: String?, profile: String?))?
+    /// Tests: the recorder a Voice Message launch's new chat records with,
+    /// so a launch test never reaches the microphone.
+    var voiceMessageLaunchRecorder: VoiceMessageRecorder?
     @Published var cronSessions: [SessionSummary] = [] {
         didSet {
             cronSessionsRevision &+= 1
