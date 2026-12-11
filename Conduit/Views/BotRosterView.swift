@@ -68,7 +68,7 @@ struct BotRosterView: View {
     @State private var showingReorder = false
     /// Reorder Group Chats, from a room's menu on Bots Home.
     @State private var showingRoomReorder = false
-    /// A room whose tile's Disband Group waits for its confirmation.
+    /// A room whose tile's Delete Group Chat waits for its confirmation.
     @State private var pendingDisbandRoom: GroupRoom?
     /// Another combined dashboard's room, disbanded on its own runtime.
     @State private var pendingDisbandFarRoom: CombinedRoomTile?

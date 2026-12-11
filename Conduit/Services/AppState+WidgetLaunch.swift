@@ -38,7 +38,10 @@ extension AppState {
         let previous = newChatLaunchOrigin
         newChatLaunchOrigin = origin
         guard widgetLaunchCoordinator.receive(link) else {
-            newChatLaunchOrigin = previous
+            // A Voice Message repeating a New Chat still being made records
+            // in that chat: the chat is the same, and recording is what was
+            // asked for last (issue 3826).
+            if origin != .voiceMessage { newChatLaunchOrigin = previous }
             return false
         }
         return true

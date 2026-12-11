@@ -31,7 +31,7 @@ struct V2AllProfilesSheet: View {
                         // As in Profiles: someone who stays in All reaches
                         // another Hermes from here, and lands on its All.
                         if SavedDashboardsSwitchSection.shows(dashboardRows) {
-                            SavedDashboardsSwitchSection(rows: dashboardRows, switchingTo: $switchingToDashboard) { dismiss() }
+                            SavedDashboardsSwitchSection(rows: dashboardRows, carriesAllProfilesChats: true, switchingTo: $switchingToDashboard) { dismiss() }
                         }
                         Text(AppLocalization.string("All lists these profiles' chats together, newest first. A new chat asks which profile to use.", table: .chat))
                             .scaledFont(.footnote)
