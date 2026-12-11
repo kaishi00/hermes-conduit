@@ -86,9 +86,13 @@ extension AppState {
             }
             // Categories changed while it was another dashboard's go too,
             // over the host's copy (issue 3899).
-            let sendsUnsentCategories = await layUnsentChatCategoriesOverHost(host, start: start) {
+            let sendsUnsentCategories = try await layUnsentChatCategoriesOverHost(host, start: start) {
                 let response = try await bridge.requestJSON(path: path)
-                return isCurrent() ? SyncedPreferencesEngine.hostValues(response) : nil
+                guard isCurrent() else { return nil }
+                guard let values = SyncedPreferencesEngine.hostValues(response) else {
+                    throw URLError(.cannotParseResponse)
+                }
+                return values
             }
             guard isCurrent() else { return }
             let before = SyncedPreferencesEngine.snapshot(slots)

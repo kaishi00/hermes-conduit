@@ -64,7 +64,7 @@ struct ChatCategories: Equatable {
         for profile in Set(local.chats.keys).union(base.chats.keys) {
             let mine = local.chats[profile] ?? [:]
             let was = base.chats[profile] ?? [:]
-            let key = chats.keys.first { $0.lowercased() == profile.lowercased() } ?? profile
+            let key = chats[profile] != nil ? profile : chats.keys.sorted().first { $0.lowercased() == profile.lowercased() } ?? profile
             var filed = chats[key] ?? [:]
             for id in Set(mine.keys).union(was.keys) where mine[id] != was[id] {
                 filed[id] = mine[id]
