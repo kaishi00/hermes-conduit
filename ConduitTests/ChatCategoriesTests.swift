@@ -394,6 +394,10 @@ final class ChatCategoriesTests: XCTestCase {
         XCTAssertTrue(device)
         XCTAssertEqual(appState.chatCategories, before)
 
+        // A change made while its sync was out stays marked.
+        appState.noteScreenChatCategoriesSynced(host: host, sentUnsent: true)
+        XCTAssertTrue(appState.farChatCategoriesUnsent(mac.id), "this phone holds f, the host's answer doesn't")
+        appState.setChatCategories(ChatCategories(value: host[ChatCategories.syncKey]))
         appState.noteScreenChatCategoriesSynced(host: host, sentUnsent: true)
         XCTAssertFalse(appState.farChatCategoriesUnsent(mac.id))
         XCTAssertEqual(appState.chatCategoriesBase(mac.id).chats, ["default": ["a": "Work", "d": "Work"]],

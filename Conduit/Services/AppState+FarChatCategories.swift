@@ -296,10 +296,17 @@ extension AppState {
     }
 
     /// Its own sync landed: the host's answer is the copy it agrees with
-    /// now, and an unsent mark it sent goes.
+    /// now, and an unsent mark it sent goes. A change made while it was
+    /// out is marked, so it isn't lost to a read of the host's copy if this
+    /// dashboard becomes another's before its next sync.
     func noteScreenChatCategoriesSynced(host values: [String: Any], sentUnsent: Bool) {
         guard let screen = dashboardIDOnScreen else { return }
-        if sentUnsent { markFarChatCategoriesUnsent(screen, false) }
-        setChatCategoriesBase(ChatCategories(value: values[ChatCategories.syncKey]), for: screen)
+        let agreed = ChatCategories(value: values[ChatCategories.syncKey])
+        if chatCategories != agreed {
+            markFarChatCategoriesUnsent(screen, true)
+        } else if sentUnsent {
+            markFarChatCategoriesUnsent(screen, false)
+        }
+        setChatCategoriesBase(agreed, for: screen)
     }
 }
