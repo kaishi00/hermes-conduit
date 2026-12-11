@@ -440,12 +440,20 @@ struct PulseDateColumn: View {
 
 /// The morning brief in its parts (0.150.0): its summary, then what's on
 /// today and what's still open, each counted, and how many held cards it
-/// brought.
+/// brought. A line about one remembered item (plugin 0.251.0) has Done, its
+/// circle or a long press, and Not now, which keeps the item out of the
+/// brief and the report for a week; each takes Undo the same way.
 struct PulseBriefParts: View {
     let summary: String
-    let today: [String]
-    let open: [String]
+    let today: [PulseBriefLine]
+    let open: [PulseBriefLine]
     let heldCount: Int
+    /// Done (`.done(byUser: true)`), Not now (`.rest`) or Undo (nil) on a
+    /// line; nil where the lines can't be marked (another dashboard's
+    /// brief shown read-only, an older plugin).
+    var mark: ((PulseBriefLine, PulseBriefLine.Mark?) -> Void)? = nil
+    /// Items whose mark is on its way: their lines wait.
+    var busy: Set<Int> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -468,23 +476,109 @@ struct PulseBriefParts: View {
         }
     }
 
-    private func section(_ title: String, _ lines: [String]) -> some View {
+    private func section(_ title: String, _ lines: [PulseBriefLine]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(verbatim: title)
                 .scaledFont(.caption.weight(.semibold))
                 .foregroundStyle(Color.conduitAccent)
                 .accessibilityAddTraits(.isHeader)
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(verbatim: "•")
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                    Text(verbatim: line)
-                        .fixedSize(horizontal: false, vertical: true)
+                if let item = line.item, let mark {
+                    markableLine(line, item: item, mark: mark)
+                } else {
+                    plainLine(line.text)
                 }
-                .scaledFont(.subheadline)
-                .foregroundStyle(Color.primary.opacity(0.86))
             }
+        }
+    }
+
+    private func plainLine(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(verbatim: "•")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(verbatim: text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .scaledFont(.subheadline)
+        .foregroundStyle(Color.primary.opacity(0.86))
+    }
+
+    private func markableLine(_ line: PulseBriefLine, item: Int,
+                              mark: @escaping (PulseBriefLine, PulseBriefLine.Mark?) -> Void) -> some View {
+        let waiting = busy.contains(item)
+        // A line done elsewhere (a chat, its card) shows it, with no Undo here.
+        let undoable = line.mark != nil && line.mark != .done(byUser: false)
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Button {
+                guard !waiting else { return }
+                Haptics.light()
+                if line.mark == nil { mark(line, .done(byUser: true)) } else if undoable { mark(line, nil) }
+            } label: {
+                Image(systemName: Self.symbol(line.mark))
+                    .foregroundStyle(Self.tint(line.mark))
+                    .frame(minWidth: 28, minHeight: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .disabled(waiting || (line.mark != nil && !undoable))
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: line.text)
+                    .strikethrough(line.mark == .done(byUser: true) || line.mark == .done(byUser: false))
+                    .fixedSize(horizontal: false, vertical: true)
+                if line.mark == .rest {
+                    Text(AppLocalization.string("Back next week", table: .pulse))
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .scaledFont(.subheadline)
+        .foregroundStyle(line.mark == nil ? Color.primary.opacity(0.86) : Color.secondary)
+        .opacity(waiting ? 0.5 : 1)
+        .contentShape(Rectangle())
+        .contextMenu {
+            if line.mark == nil {
+                Button { mark(line, .done(byUser: true)) } label: {
+                    Label(AppLocalization.string("Done"), systemImage: "checkmark.circle")
+                }
+                Button { mark(line, .rest) } label: {
+                    Label(AppLocalization.string("Not now"), systemImage: "clock")
+                }
+            } else if undoable {
+                Button { mark(line, nil) } label: {
+                    Label(line.mark == .rest ? AppLocalization.string("Put back", table: .pulse)
+                          : AppLocalization.string("Undo"), systemImage: "arrow.uturn.backward")
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(line.mark == nil ? [] : .isSelected)
+        .accessibilityActions {
+            if !waiting, line.mark == nil {
+                Button(AppLocalization.string("Done")) { mark(line, .done(byUser: true)) }
+                Button(AppLocalization.string("Not now")) { mark(line, .rest) }
+            } else if !waiting, undoable {
+                Button(line.mark == .rest ? AppLocalization.string("Put back", table: .pulse)
+                       : AppLocalization.string("Undo")) { mark(line, nil) }
+            }
+        }
+    }
+
+    static func symbol(_ mark: PulseBriefLine.Mark?) -> String {
+        switch mark {
+        case .none: return "circle"
+        case .done: return "checkmark.circle.fill"
+        case .rest: return "clock"
+        }
+    }
+
+    private static func tint(_ mark: PulseBriefLine.Mark?) -> Color {
+        switch mark {
+        case .none: return Color.secondary
+        case .done: return Color.green
+        case .rest: return Color.secondary
         }
     }
 }
