@@ -56,13 +56,13 @@ extension AppState {
             Task { @MainActor [weak self] in
                 guard let self, self.activeClientEpoch == epoch else { return }
                 // Before the completion it rides on, so the row it settles
-                // draws the error card.
-                if let turnFailure, case .messageComplete(let sessionID, _, _, _, _) = event {
+                // draws the error card (and a healthy completion never
+                // inherits a stale failure from an earlier ignored one).
+                // Leftovers from a completion that settled no row are cleared
+                // on the next `.messageStart` after any draining completion
+                // finishes (`applyStreamEvent` / `applyLeftChatEvent`).
+                if case .messageComplete(let sessionID, _, _, _, _) = event {
                     self.pendingTurnFailures[sessionID] = turnFailure
-                } else if case .messageStart(let sessionID) = event {
-                    // A completion that settled no row left its failure:
-                    // never the next turn's.
-                    self.pendingTurnFailures[sessionID] = nil
                 }
                 self.handleStreamEvent(event, turnGeneration: turnGeneration)
                 if case .messageStart(let sessionID) = event,

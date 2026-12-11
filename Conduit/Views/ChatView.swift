@@ -3250,8 +3250,9 @@ struct AssistantMessageMoreMenu: View {
             .disabled(rowState.isBusy || rowState.isBranchingChat || rowState.isOffline)
 
             // The newest reply only, while it answers the last message sent:
-            // /retry sends that message again (issue 1420).
-            if message.id == rowState.retryableReplyID {
+            // /retry sends that message again (issue 1420), except on a failed
+            // turn whose kind cannot benefit from retrying unchanged.
+            if message.id == rowState.retryableReplyID, message.turnFailure?.offersRetry != false {
                 Button {
                     if AppState.latestTurnRanTools(in: appState.messages) {
                         confirmsRetry = true

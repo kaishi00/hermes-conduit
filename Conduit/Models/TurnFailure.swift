@@ -80,7 +80,7 @@ struct TurnFailure: Equatable, Sendable {
             retryable: surface?["retryable"]?.boolValue ?? true,
             provider: surface?["provider"]?.stringValue,
             model: surface?["model"]?.stringValue,
-            detail: payload["error"]?.stringValue ?? "",
+            detail: payload["error"]?.descriptiveStringValue ?? "",
             ref: ref.flatMap { $0.isEmpty ? nil : $0 },
             resetAt: reset,
             textIsForPeople: notice != nil
@@ -158,9 +158,11 @@ struct TurnFailure: Equatable, Sendable {
         return String(text.dropFirst().drop(while: \.isWhitespace))
     }
 
-    /// Details' text, for Copy: what failed, where, and the raw error.
+    /// Details' text, for Copy: technical English for bug reports (what
+    /// failed, where, and the raw error).
     func diagnostics(shownText: String) -> String {
-        [
+        let rawError = detail.isEmpty ? shownText : detail
+        return [
             "── Hermes error details ──",
             layer.map { "layer: \($0)" },
             code.map { "code: \($0)" },
@@ -169,7 +171,7 @@ struct TurnFailure: Equatable, Sendable {
             model.map { "model: \($0)" },
             ref.map { "ref: \($0)" },
             resetAt.map { "resets: \(ISO8601DateFormatter().string(from: $0))" },
-            "error: \(detail.isEmpty ? shownText : detail)",
+            rawError.isEmpty ? nil : "error: \(rawError)",
         ].compactMap { $0 }.joined(separator: "\n")
     }
 }

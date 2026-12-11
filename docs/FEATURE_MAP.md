@@ -7444,15 +7444,15 @@ assistants do: what failed in a line, what to do next, when a limit lifts
 in the device's own time, Retry and Switch model where they help, and the
 raw error folded under Details with Copy.
 
-**Siblings:** chats, project chats and Bot Chat (done: one reply row, AssistantBubble) · a chat left mid-turn, settled off screen (gap: its completion runs in the background chat's own path and draws Hermes' text) · a chat open in place from another combined dashboard (gap: its client's events don't record the failure) · group rooms (not needed: a room's replies come as room events, not `message.complete`) · voice modes, the Watch and CarPlay (not needed: they speak or show the turn's text, which a Hermes that sends `notice` has written for a person; gap for an older Hermes, which may send the raw error as text) · the reply notification (not needed: the notifier sends the text Hermes kept) · a reloaded chat (not needed: the card is live-only, like an input prompt; the reload shows the words Hermes kept) · Text (not needed: no Settings caption, briefing or doc describes failed turns)
+**Siblings:** chats, project chats and Bot Chat (done: one reply row, AssistantBubble) · a chat left mid-turn, settled off screen (partly: the followed chat's live rows — V2 beside pane and chat window — draw the card read-only, while the saved copy and reopened transcript show Hermes' text) · a chat open in place from another combined dashboard (gap: its client's events don't record the failure) · group rooms (not needed: a room's replies come as room events, not `message.complete`) · voice modes, the Watch and CarPlay (not needed: they speak or show the turn's text, which a Hermes that sends `notice` has written for a person; gap for an older Hermes, which may send the raw error as text) · the reply notification (not needed: the notifier sends the text Hermes kept) · a reloaded chat (not needed: the card is live-only, like an input prompt; the reload shows the words Hermes kept) · Text (not needed: no Settings caption, briefing or doc describes failed turns)
 
 **Desktop app:** unchecked: whether its chat draws `message.complete`'s `status: "error"`, `error_surface` and `notice` as a card.
 
 **Code**
 - `Conduit/Models/TurnFailure.swift` (TurnFailure: parse from the payload's `error`, `error_surface` and `notice`; kind(layer:code:); offersRetry, offersSwitchModel; shownText(from:) drops Hermes' reference line; diagnostics(shownText:) for Details)
 - `Conduit/Services/StreamEventParser.swift` (turnFailure(params:)), `Conduit/Services/HermesClient.swift` (DecodedFrame's turnFailure, deliveringTurnFailure read in `onEvent`)
-- `Conduit/Services/AppState+SignIn.swift` (attachClientEvents records it in pendingTurnFailures before the completion, a new turn's start drops a leftover), `Conduit/Services/AppState.swift` (pendingTurnFailures), `Conduit/Services/AppState+StreamingText.swift` (finalizeStreamingCompletion puts it on the reply row), `Conduit/Models/Models.swift` (ChatMessage.turnFailure, kept by withID)
-- `Conduit/Views/TurnFailureCard.swift` (the card), `Conduit/Views/ChatView.swift` (AssistantBubble draws it in place of the reply's text)
+- `Conduit/Services/AppState+SignIn.swift` (attachClientEvents records/clears pendingTurnFailures for each completion), `Conduit/Services/AppState.swift` (pendingTurnFailures), `Conduit/Services/AppState+Lifecycle.swift` (PendingStreamingCompletion.turnFailure), `Conduit/Services/AppState+StreamEvents.swift` and `Conduit/Services/AppState+BackgroundChats.swift` (clear unconsumed pendingTurnFailures on `.messageStart` after finalizing any pending completion), `Conduit/Services/AppState+StreamingText.swift` (scheduleStreamingCompletion captures turnFailure; finalizeStreamingCompletion attaches it to the reply row, creating one if the failed turn had no text), `Conduit/Models/Models.swift` (ChatMessage.turnFailure, kept by withID)
+- `Conduit/Views/TurnFailureCard.swift` (the card), `Conduit/Views/ChatView.swift` (AssistantBubble draws it in place of the reply's text; AssistantMessageMoreMenu gates Retry on offersRetry)
 - Tests: `ConduitTests/TurnFailureTests.swift`
 
 **Rulings**
@@ -7462,10 +7462,10 @@ raw error folded under Details with Copy.
 - Orange for a wait that ends on its own (a limit, a busy provider, a budget), red for the rest.
 
 **Open gaps**
-- A chat left mid-turn and a chat open in place from another combined dashboard draw Hermes' text, not the card.
+- A chat open in place from another combined dashboard draws Hermes' text, not the card; a chat left mid-turn draws the card read-only on its live rows (beside pane and chat window), while its saved copy shows Hermes' text.
 - The Desktop app line is unchecked.
 
-**Checked:** 2026-12-09, #4266 (new: the error card for a failed turn).
+**Checked:** 2026-12-11, #4266 (new: the error card for a failed turn; review follow-ups).
 
 ## Model lists that fail to load
 

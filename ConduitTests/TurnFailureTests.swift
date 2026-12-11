@@ -88,4 +88,238 @@ final class TurnFailureTests: XCTestCase {
         failure.retryable = false
         XCTAssertFalse(failure.offersRetry)
     }
+
+    /// A structured JSON `error` payload still reaches Details and Copy.
+    func testStructuredJSONErrorReachesDetails() throws {
+        let p = params(#"""
+        {"type":"message.complete","session_id":"s","payload":{
+          "text":"Request failed",
+          "status":"error",
+          "error":{"status":400,"message":"bad tool schema"},
+          "error_surface":{"layer":"provider","code":"format_error","retryable":false}}}
+        """#)
+        let failure = try XCTUnwrap(StreamEventParser.turnFailure(params: p))
+        XCTAssertEqual(failure.kind, .rejected)
+        XCTAssertTrue(failure.detail.contains("bad tool schema"))
+        XCTAssertTrue(failure.diagnostics(shownText: "Request failed").contains("bad tool schema"))
+    }
+
+    @MainActor
+    private func makeAppState() -> AppState {
+        let suite = "TurnFailureTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        return AppState(defaults: defaults, loadSavedConnection: false)
+    }
+
+    /// Storing a failure and completing a turn attaches `turnFailure` to the
+    /// settled assistant reply row.
+    @MainActor
+    func testCompletedFailedTurnAttachesFailureToLastAssistantRow() {
+        let state = makeAppState()
+        state.setActiveSessionState(id: "s1")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        let failure = TurnFailure(
+            kind: .limit,
+            layer: "provider",
+            code: "rate_limit",
+            retryable: true,
+            detail: "HTTP 429",
+            textIsForPeople: false
+        )
+        state.pendingTurnFailures["s1"] = failure
+
+        state.handleStreamEvent(.messageComplete(
+            sessionId: "s1",
+            messageId: "r1",
+            content: "API call failed: HTTP 429",
+            reasoning: nil
+        ))
+        state.finalizePendingStreamingCompletion()
+
+        XCTAssertEqual(state.messages.last?.id, "r1")
+        XCTAssertEqual(state.messages.last?.role, .assistant)
+        XCTAssertEqual(state.messages.last?.turnFailure, failure)
+        XCTAssertNil(state.pendingTurnFailures["s1"])
+    }
+
+    /// A `.messageStart` arriving during a failed reply's drain window settles
+    /// the pending completion with its card first; a leftover failure with no
+    /// pending completion is cleared so the next turn never inherits it.
+    @MainActor
+    func testMessageStartDuringDrainPreservesCardAndClearsLeftover() {
+        let state = makeAppState()
+        state.setActiveSessionState(id: "s1")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "First", timestamp: "1")]
+        let failure = TurnFailure(
+            kind: .outage,
+            layer: "provider",
+            code: "server_error",
+            retryable: true,
+            detail: "HTTP 503",
+            textIsForPeople: false
+        )
+        state.pendingTurnFailures["s1"] = failure
+
+        // Completion starts draining on screen; immediately followed by the next
+        // turn's `.messageStart` before the 180-1200 ms drain timer fires.
+        state.handleStreamEvent(.messageComplete(
+            sessionId: "s1",
+            messageId: "r1",
+            content: "HTTP 503",
+            reasoning: nil
+        ))
+        state.handleStreamEvent(.messageStart(sessionId: "s1"))
+
+        XCTAssertEqual(state.messages.last?.id, "r1")
+        XCTAssertEqual(state.messages.last?.turnFailure, failure)
+        XCTAssertNil(state.pendingTurnFailures["s1"])
+
+        // A stale failure left without a pending completion is dropped by
+        // `.messageStart`, so the subsequent healthy completion carries none.
+        state.pendingTurnFailures["s1"] = failure
+        state.handleStreamEvent(.messageStart(sessionId: "s1"))
+        XCTAssertNil(state.pendingTurnFailures["s1"])
+        state.handleStreamEvent(.messageComplete(
+            sessionId: "s1",
+            messageId: "r2",
+            content: "Healthy reply",
+            reasoning: nil
+        ))
+        state.finalizePendingStreamingCompletion()
+
+        XCTAssertEqual(state.messages.last?.id, "r2")
+        XCTAssertNil(state.messages.last?.turnFailure)
+    }
+
+    /// A failed completion with empty reply text still appends an assistant
+    /// row so the error card and Details render.
+    @MainActor
+    func testEmptyTextFailedCompletionCreatesAssistantFailureRow() {
+        let state = makeAppState()
+        state.setActiveSessionState(id: "s1")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        let failure = TurnFailure(
+            kind: .outage,
+            layer: "provider",
+            code: "server_error",
+            retryable: true,
+            detail: "HTTP 503",
+            textIsForPeople: false
+        )
+        state.pendingTurnFailures["s1"] = failure
+
+        state.handleStreamEvent(.messageComplete(
+            sessionId: "s1",
+            messageId: nil,
+            content: "",
+            reasoning: nil
+        ))
+        state.finalizePendingStreamingCompletion()
+
+        XCTAssertEqual(state.messages.count, 2)
+        XCTAssertEqual(state.messages.last?.role, .assistant)
+        XCTAssertEqual(state.messages.last?.content, "HTTP 503")
+        XCTAssertEqual(state.messages.last?.turnFailure, failure)
+    }
+
+    /// A failed completion whose text is a system notice without a message ID
+    /// must never attach its card to an earlier completed assistant reply.
+    @MainActor
+    func testSystemNoticeFailureDoesNotOverwriteEarlierAssistantReply() {
+        let state = makeAppState()
+        state.setActiveSessionState(id: "s1")
+        state.messages = [
+            ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1"),
+            ChatMessage(id: "a1", role: .assistant, content: "Earlier good reply", timestamp: "2"),
+        ]
+        let failure = TurnFailure(
+            kind: .generic,
+            retryable: true,
+            detail: "notice",
+            textIsForPeople: false
+        )
+        state.pendingTurnFailures["s1"] = failure
+
+        state.handleStreamEvent(.messageComplete(
+            sessionId: "s1",
+            messageId: nil,
+            content: "[System: session paused]",
+            reasoning: nil
+        ))
+        state.finalizePendingStreamingCompletion()
+
+        let earlier = state.messages.first(where: { $0.id == "a1" })
+        XCTAssertNil(earlier?.turnFailure)
+        XCTAssertEqual(state.messages.last?.role, .system)
+    }
+
+    /// A chat left mid-turn attaches the failure to its live background row,
+    /// and a later `.messageStart` on that left chat clears any leftover.
+    @MainActor
+    func testLeftChatFailureAndMessageStartCleanup() throws {
+        let state = makeAppState()
+        state.sessions = [
+            SessionSummary(
+                id: "a",
+                alternateIds: [],
+                title: "A",
+                model: "Hermes",
+                updatedLabel: "now",
+                profile: "default",
+                source: .chat,
+                isActive: false,
+                isArchived: false,
+                lineageRootId: nil
+            ),
+            SessionSummary(
+                id: "b",
+                alternateIds: [],
+                title: "B",
+                model: "Hermes",
+                updatedLabel: "now",
+                profile: "default",
+                source: .chat,
+                isActive: false,
+                isArchived: false,
+                lineageRootId: nil
+            ),
+        ]
+        state.isConnected = true
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Run", timestamp: "1")]
+        state.turnState = .running
+        state.handleStreamEvent(.messageDelta(sessionId: "a", text: "Working"))
+
+        // Leave chat "a" mid-turn.
+        state.setActiveSessionState(id: "b")
+        state.messages = []
+        state.clearStreamingText()
+        state.turnState = .idle
+
+        let failure = TurnFailure(
+            kind: .busy,
+            layer: "provider",
+            code: "upstream_rate_limit",
+            retryable: true,
+            detail: "HTTP 429",
+            textIsForPeople: false
+        )
+        state.pendingTurnFailures["a"] = failure
+        state.handleStreamEvent(.messageComplete(
+            sessionId: "a",
+            messageId: "r-bg",
+            content: "HTTP 429",
+            reasoning: nil
+        ))
+
+        let left = try XCTUnwrap(state.backgroundChats.first)
+        XCTAssertEqual(left.rows.last?.id, "r-bg")
+        XCTAssertEqual(left.rows.last?.turnFailure, failure)
+
+        // Leftover failure on a background chat is cleared on `.messageStart`.
+        state.pendingTurnFailures["a"] = failure
+        state.handleStreamEvent(.messageStart(sessionId: "a"))
+        XCTAssertNil(state.pendingTurnFailures["a"])
+    }
 }

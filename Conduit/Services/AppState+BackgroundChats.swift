@@ -54,6 +54,9 @@ extension AppState {
         switch event {
         case .messageStart:
             finalizePendingStreamingCompletion()
+            // Any failure left behind by a completion that settled no row
+            // belongs to the ended turn, never the one starting now.
+            pendingTurnFailures.removeValue(forKey: sessionID)
             // A new turn's reply begins: a settled reply still awaiting its
             // completion is no longer the one this chat streams.
             shownChat.settledReplyAwaitingCompletion = nil

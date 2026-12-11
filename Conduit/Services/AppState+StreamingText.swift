@@ -263,13 +263,15 @@ extension AppState {
         if !finalProjection.isEmpty {
             streamingText = finalProjection
         }
+        let turnFailure = pendingTurnFailures.removeValue(forKey: sessionId)
         shownChat.pendingStreamingCompletion = PendingStreamingCompletion(
             sessionId: sessionId,
             messageId: messageId,
             finalContent: finalContent,
             reasoning: reasoning,
             shownRowID: shownRowID,
-            keepsTurnState: settlesSettledReply
+            keepsTurnState: settlesSettledReply,
+            turnFailure: turnFailure
         )
         // The gateway turn is complete immediately; only its final visual tail
         // remains buffered. This keeps Send/Stop/Steer state truthful. A
@@ -325,7 +327,8 @@ extension AppState {
             finalContent: pendingStreamingCompletion.finalContent,
             reasoning: pendingStreamingCompletion.reasoning,
             shownRowID: pendingStreamingCompletion.shownRowID,
-            keepsTurnState: pendingStreamingCompletion.keepsTurnState
+            keepsTurnState: pendingStreamingCompletion.keepsTurnState,
+            turnFailure: pendingStreamingCompletion.turnFailure
         )
     }
 
@@ -335,7 +338,8 @@ extension AppState {
         finalContent: String,
         reasoning: String?,
         shownRowID: String? = nil,
-        keepsTurnState: Bool = false
+        keepsTurnState: Bool = false,
+        turnFailure: TurnFailure? = nil
     ) {
         // Reasoning that raced the drain window must not be discarded when
         // the pending completion finalizes.
@@ -358,6 +362,7 @@ extension AppState {
         let systemNotice = MessageNormalizer.systemNoticeText(fromText: finalContent)
         let displayContent = systemNotice ?? finalContent
         let displayRole: MessageRole = systemNotice == nil ? .assistant : .system
+        let resolvedFailure = turnFailure ?? pendingTurnFailures.removeValue(forKey: sessionId)
         // In-place finalization only for GATEWAY-SUPPLIED ids: a cross-surface
         // persisted advancement can merge the persisted row before the live
         // completion arrives, and the completion must finalize that row in
@@ -388,15 +393,27 @@ extension AppState {
                 timestamp: Self.localTimestamp(),
                 author: actingProfile
             ))
+        } else if let failure = resolvedFailure, displayContent.isEmpty {
+            // A failed turn whose completion carried no text (e.g. HTTP 503
+            // before any token streamed) still needs a reply row so the card
+            // and its Details render instead of disappearing silently.
+            messages.append(ChatMessage(
+                id: resolvedMessageID,
+                role: .assistant,
+                content: failure.detail,
+                timestamp: Self.localTimestamp(),
+                author: actingProfile
+            ))
         }
 
         // A turn that ended on an error: its reply row draws the error card
-        // (Turn errors), whichever way the row was settled above.
-        if let failure = pendingTurnFailures.removeValue(forKey: sessionId),
-           !displayContent.isEmpty,
+        // (Turn errors), whichever way the row was settled above. Limit the
+        // last-assistant fallback to completions producing an assistant row so
+        // a notice-only system row cannot overwrite an earlier reply.
+        if let failure = resolvedFailure,
            let rowIndex = trimmedMessageID.flatMap({ id in messages.lastIndex { $0.id == id } })
                ?? shownRowID.flatMap({ id in messages.lastIndex { $0.id == id } })
-               ?? messages.lastIndex(where: { $0.role == .assistant }),
+               ?? (displayRole == .assistant ? messages.lastIndex(where: { $0.role == .assistant }) : nil),
            messages[rowIndex].role == .assistant {
             messages[rowIndex].turnFailure = failure
         }

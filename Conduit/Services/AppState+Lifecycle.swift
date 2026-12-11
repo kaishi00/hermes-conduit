@@ -126,6 +126,10 @@ extension AppState {
         /// This completion finalizes a reply already settled into rows; it
         /// must leave whatever turn is running now alone.
         var keepsTurnState = false
+        /// Error card facts for a failed turn (`status: "error"`), captured
+        /// when the completion is scheduled so a racing `.messageStart` or
+        /// later event cannot wipe it during the drain window.
+        var turnFailure: TurnFailure? = nil
     }
 
     /// One live reasoning segment as projected to the UI: the identity and

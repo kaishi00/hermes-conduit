@@ -15,6 +15,7 @@ struct TurnFailureCard: View {
     let failure: TurnFailure
     @Environment(\.chatRowState) private var rowState
     @Environment(\.chatRowActions) private var rowActions
+    @Environment(\.chatRowDisclosure) private var disclosure
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Acted on, not observed: what a row shows comes from `rowState`.
     private var appState: AppState { rowActions.required }
@@ -41,9 +42,12 @@ struct TurnFailureCard: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
 
-            if let resetAt = failure.resetAt {
-                // Redrawn as it nears: "in 2 minutes", then gone once past.
-                TimelineView(.periodic(from: .now, by: 30)) { context in
+            let now = Date()
+            if let resetAt = failure.resetAt, resetAt > now {
+                // Include `now` so the initial render sees the current time,
+                // then fire once at `resetAt` so the line disappears on time
+                // without ticking forever; `.relative` updates itself meanwhile.
+                TimelineView(.explicit([now, resetAt])) { context in
                     if resetAt > context.date {
                         Label {
                             Text(AppLocalization.string("Resets at \(resetAt.formatted(date: .omitted, time: .shortened))", table: .chat))
@@ -152,7 +156,11 @@ struct TurnFailureCard: View {
     private var detailsButton: some View {
         Button {
             Haptics.selection()
-            withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { showsDetails.toggle() }
+            let opens = !showsDetails
+            // Anchor this row in the transcript before resizing, as other
+            // expandable transcript rows do.
+            disclosure?.willToggle(message.id, to: opens)
+            withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { showsDetails = opens }
         } label: {
             Label(
                 AppLocalization.string("Details"),
