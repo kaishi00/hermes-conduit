@@ -13785,19 +13785,24 @@ in code (React, HTML or canvas, in a folder of theirs) and video clips
 the scene live; the Cut is the whole film, rendered by Studio from each
 saved version; Your changes gathers decisions made anywhere in the
 production and sends them to an agent as one set; the shelf holds the
-assets agents publish. Stage 1 is the desktop app with agents that speak
-MCP; it is a mode, on unless turned off in Settings.
+assets agents publish. Agents on the computer join over MCP; Hermes bots
+join through the plugin's `conduit_studio` tool, relayed by the desktop
+(stage 2). It is a mode, on unless turned off in Settings.
 
 **Siblings:** the desktop's Studio window and its rail button (Studio
 section) · its switch in Settings, Browser & this computer, the tip on Studio's home
 that points there, and the lines that point there while it is off (the
 rail's menu, the Mac's File menu) · agents joining over MCP: Claude Code (told of changes at once
-through its inbox) and any MCP client (told on its next turn) · text that
+through its inbox) and any MCP client (told on its next turn) · Hermes bots
+through the plugin's `conduit_studio` tool (notifier#1460: `studio_tool.py`,
+`studio_store.py`, `dashboard/api/studio.py`), relayed by the desktop
+(desktop#1597), told of changes in the chat they last called from · text that
 describes it: the tools' descriptions, the brief `studio_join` returns and
 the scene kit `studio_kit` writes (`desktop/src/main/studio/server.ts`,
 `desktop/src/main/studio/production.ts`, `desktop/src/main/studio/kit.ts`),
-the desktop README's Conduit Studio section · gaps: Hermes bots (stage 2,
-plugin `studio_*` tools), footage productions (stage 3), Codex and the
+the desktop README's Conduit Studio section, `conduit_studio`'s description
+and the remote brief, the plugin README's Conduit Studio section · gaps:
+footage productions (stage 3), Codex and the
 compact panel beside a chat (stage 4) · not needed: the phone app, the
 Watch and CarPlay (Studio is a desktop window for now)
 
@@ -13806,11 +13811,12 @@ Watch and CarPlay (Studio is a desktop window for now)
 **Code**
 - A production: `desktop/src/main/studio/production.ts` (scene versions, render queue, Working and Approved Cut, passes, changes and batches, notes, pins, shelf, agents; all kept in the production folder's `.conduit-studio`), shared types in `desktop/src/shared/studio.ts`
 - Renders and the Cut: `desktop/src/main/studio/render.ts` (an offscreen window per render), `desktop/src/main/studio/media.ts` (FFmpeg: frame-exact assembly, frames, music peaks)
-- Agents: `desktop/src/main/studio/server.ts` (the MCP tools and the window's files, on 127.0.0.1 behind a key), `desktop/resources/studio-mcp.js` (the stdio bridge an MCP client starts with Conduit's own executable), `desktop/src/main/studio/reach.ts` (whether a poke reaches a Claude Code session)
+- Agents: `desktop/src/main/studio/server.ts` (the MCP tools, `studio_plan` included, and the window's files, on 127.0.0.1 behind a key), `desktop/resources/studio-mcp.js` (the stdio bridge an MCP client starts with Conduit's own executable), `desktop/src/main/studio/reach.ts` (whether a poke reaches a Claude Code session)
+- Hermes bots: `studio_tool.py`, `studio_store.py` (one queue per host, in the root home's `conduit-studio/`), `dashboard/api/studio.py` (`/studio/next`, `/studio/result`, `/studio/blob`, `/studio/computer`; capability `studio`), `desktop/src/main/studio/hermes.ts` (the relay, the bots' pokes), `desktop/src/main/connection.ts` (upload, studioFile)
 - The window: `desktop/src/main/studio/index.ts` (registry, IPC, FFmpeg discovery), `desktop/src/preload/studio.ts`, `desktop/src/renderer/src/studio/Studio.tsx`, `desktop/src/renderer/src/studio/Stage.tsx`, `desktop/src/renderer/src/studio/Cut.tsx`, `desktop/src/renderer/src/studio/Side.tsx`
 - The mode (on unless turned off): `desktop/src/main/settings.ts` (studioOn, chooseStudio), `desktop/src/renderer/src/components/StudioSetting.tsx` (the switch), `desktop/src/renderer/src/state/settingsIndex.ts` (browser.studio)
 - The rail's Studio button: `desktop/src/shared/ipc.ts` (RailSection 'studio', openStudio), `desktop/src/renderer/src/components/navGlyphs.tsx` (its clapperboard), `desktop/src/renderer/src/App.tsx` (selectRailSection opens the window)
-- Tests: `desktop/test/studioServer.test.ts`, `desktop/test/studioMedia.test.ts`
+- Tests: `desktop/test/studioServer.test.ts`, `desktop/test/studioMedia.test.ts`, `tests/test_studio.py`
 
 **Rulings**
 - A creative production experience, not an editor: the timeline, tracks, waveforms and source ranges are there to understand and communicate decisions; a drag or a selection composes an instruction for the agent and never edits the film itself. Test for any addition: does it help the person make or communicate a creative decision, or only perform technical labor (Eric, 2026-12-10).
@@ -13822,16 +13828,18 @@ Watch and CarPlay (Studio is a desktop window for now)
 - The production lives in the person's own folder on their own computer; no cloud service (Eric, 2026-12-09).
 - Studio is a mode, on by default with a tip on its home to turn it off; while off, none of its dependencies or services start (no server, no FFmpeg search, no window, not on the rail), and the rail's menu and the Mac's File menu still point to its Settings switch (Eric, 2026-12-10, first opt-in, then on by default).
 - A scene can be a clip: Studio conforms it to its frame rate keeping the clip's timing, and a regenerated clip is a new file the plan points at, so it is the scene's next version (pulled forward from stage 3 for the anime opening, 2026-12-10).
+- A Hermes bot is one agent by its profile on its Hermes, whichever chat calls; the production and its files never leave the person's computer (a bot's file reaches it only by publish, and fetch hands bytes back, never a path); a bot names shelf clips by slot in the plan, which keeps the exact version (Claude's design for stage 2, 2026-12-11).
 - Studio's words that clash with other features take an `@@studio` context in the strings (Cut, Stage, Change), so their translations stay apart from the Edit menu's Cut and git's Stage.
 
 **Open gaps**
-- Hermes bots can't join yet (stage 2: plugin tools relayed by the desktop, a production started from a Bot Chat).
+- A Hermes bot can't write scenes in code yet (its dev server is on its host); it works in clips and the plan.
+- A production a bot starts goes in `Videos/Conduit Studio`; that folder isn't a setting yet.
 - Footage productions beyond clip scenes (sources with used and unused ranges, transcripts, Overview/Detail) are stage 3.
 - Codex, the compact panel beside a chat and the Board are stage 4.
 - Renders need FFmpeg installed; Studio says so and names the command, but doesn't install it.
 - A Claude Desktop chat (not Claude Code) hears changes only on its next turn.
 
-**Checked:** 2026-12-10, #4337 (the new desktop paths in backticks now desktop#1579 is on main; review leftovers desktop#1585).
+**Checked:** 2026-12-11, #NNNN (Hermes bots: notifier#1460, desktop#1597).
 
 ## Feature map rules
 
