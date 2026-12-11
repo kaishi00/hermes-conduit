@@ -2310,6 +2310,14 @@ final class AppState: ObservableObject {
     var qwenLiveMemoryContext: GeminiLiveMemoryContext?
     /// The transcript `submitVoiceTranscript` is submitting, while it is.
     var spokenSubmissionText: String?
+    /// A scheduled run's call answered in Classic (issue 4376): the run's
+    /// latest messages, for the first thing said, which goes to a new chat.
+    var classicCallRunContext: String?
+    /// The run that context came from, while it waits: a switch to a live
+    /// mode before the first words takes the run as the call's home again.
+    var classicCallRun: VoiceThreadTarget?
+    /// That context's bare lines, for a live mode the call switches to.
+    var classicCallRunLines: String?
     /// The phone's change cards waiting when the user last sent words; nil
     /// until they first do in this run. Classic voice's yes answers only a
     /// card asked for since (`noteUserWordsSent`).
@@ -2706,9 +2714,10 @@ final class AppState: ObservableObject {
             // Not after the call ended meanwhile: a new call has its own.
             if resolved.own != own, self.voiceBackgroundJobSupervisor.liveCallID == call {
                 self.localLiveOwnChat = resolved.own
-                // Made for a call from a long chat: its side chat.
+                // Made for a call from a long chat: its side chat; for a
+                // scheduled run's call, the call's own chat (issue 4376).
                 if let made = resolved.own, self.voiceBackgroundJobSupervisor.sideChatHome != nil {
-                    self.noteVoiceCallSideChat(made)
+                    self.keepVoiceCallWithAdoptedChat(made)
                 }
             }
             return resolved.chat
