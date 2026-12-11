@@ -84,8 +84,26 @@ extension AppState {
                 }
                 host = values
             }
+            // Categories changed here go over the host's copy (issue 3899):
+            // marked while it was another dashboard's, or since its ledger,
+            // which a far send that landed meanwhile doesn't move.
+            let categoriesChanged = ledger.map { ledger in
+                slots.first { $0.key == ChatCategories.syncKey }.map {
+                    SyncedPreferencesEngine.canonical($0.read()) != ledger.lastLocal[ChatCategories.syncKey]
+                } ?? false
+            } ?? false
+            let sendsUnsentCategories = try await layUnsentChatCategoriesOverHost(host, start: start, changedHere: categoriesChanged) {
+                let response = try await bridge.requestJSON(path: path)
+                guard isCurrent() else { return nil }
+                guard let values = SyncedPreferencesEngine.hostValues(response) else {
+                    throw URLError(.cannotParseResponse)
+                }
+                return values
+            }
+            guard isCurrent() else { return }
             let before = SyncedPreferencesEngine.snapshot(slots)
-            let changes = SyncedPreferencesEngine.changes(slots: slots, ledger: ledger, host: host, start: start)
+            var changes = SyncedPreferencesEngine.changes(slots: slots, ledger: ledger, host: host, start: start)
+            if sendsUnsentCategories { changes[ChatCategories.syncKey] = chatCategories.value ?? NSNull() }
             // A value held back during a call isn't owed here: syncWhenReleased
             // brings it once the call ends.
             if onlyIfChanged, ledger != nil, changes.isEmpty { return }
@@ -107,6 +125,7 @@ extension AppState {
                 slots: slots, uploaded: Set(changes.keys), ledger: ledger, before: before
             )
             controller.setLedger(entry, for: scope)
+            noteScreenChatCategoriesSynced(host: values, sentUnsent: sendsUnsentCategories)
             if !(entry.held?.isEmpty ?? true) {
                 controller.syncWhenReleased(isHeld: { [weak self] in self?.holdsSyncedVoicePreferences ?? false }) { [weak self] in
                     await self?.syncPreferences()

@@ -861,6 +861,17 @@ final class AppState: ObservableObject {
     /// order (ChatCategories, issue 3658), per dashboard, synced as
     /// `chats.categories`.
     @Published var chatCategories = ChatCategories()
+    /// Each other combined dashboard's chat categories, as saved on this
+    /// phone for it (issue 3899): a cache of its saved copy, filled as
+    /// it's read and published through `objectWillChange` when it changes.
+    var farChatCategoryCache: [UUID: ChatCategories] = [:]
+    /// Which kept bridge each far dashboard's synced categories were read on.
+    var farChatCategoriesReadBridges: [UUID: ObjectIdentifier] = [:]
+    /// Per far dashboard, bumped by each change made here, so a read sent
+    /// before it can't take its place.
+    var farChatCategoriesRevisions: [UUID: UInt64] = [:]
+    /// Per far dashboard, the last send queued, so they reach its host in order.
+    var farChatCategoriesUploadTail: [UUID: Task<Bool, Never>] = [:]
     /// How the Projects list is ordered, Recent, Name or Custom
     /// (ProjectOrder), per dashboard, synced as `projects.order`.
     @Published var projectOrder = ProjectOrder()

@@ -71,7 +71,7 @@ struct ChatCategoryPrompts: ViewModifier {
                 )
             ) {
                 ManageCategoriesSheet(
-                    names: appState.chatCategories.names,
+                    names: appState.listedChatCategories.names,
                     deleteMessage: AppLocalization.string("Its chats go back to the list by date.", table: .chat),
                     onRename: { old, to in
                         appState.renameChatCategory(old, to: to)

@@ -781,6 +781,10 @@ extension AppState {
         botCategoryOrder = BotOrder(defaults: defaults, key: BotCategories.storageKey(scope: scope))
         groupRoomCategories = BotCategories.roomCategories(defaults.dictionary(forKey: BotCategories.roomStorageKey(scope: scope)))
         chatCategories = ChatCategories(defaults: defaults, scope: scope)
+        // The others' are read anew from what's saved: the one that was on
+        // screen changed its own meanwhile. The one now on screen keeps its
+        // unsent mark until its own sync sends that copy (issue 3899).
+        farChatCategoryCache = [:]
         projectOrder = ProjectOrder(defaults: defaults, scope: scope)
         loadChatReadState(dashboardID: dashboardID)
     }
@@ -817,6 +821,11 @@ extension AppState {
         }
         if let dashboardID {
             farSessionStarsByDashboard[dashboardID] = nil
+            farChatCategoryCache[dashboardID] = nil
+            farChatCategoriesReadBridges[dashboardID] = nil
+            markFarChatCategoriesUnsent(dashboardID, false)
+            farChatCategoriesUploadTail[dashboardID] = nil
+            setChatCategoriesBase(nil, for: dashboardID)
             farPinnedChatOrders[dashboardID] = nil
             // Anything queued for it before now is from an older lifecycle and
             // must not send through a later connection (desktop#1427 review).

@@ -19,6 +19,18 @@ extension AppState {
         return (others.isEmpty ? chats : V2FilterSelection.mergedByRecency(chats, others), chatListCronSessions)
     }
 
+    /// The dashboards Filter ▸ Dashboards offers, in Saved Dashboards
+    /// order (issue 3899): every combined dashboard, once All shows their
+    /// chats together.
+    var chatListDashboardChoices: [UUID] {
+        guard isAllProfilesChatsOn, isInCombinedGroup(activeDashboardID) else { return [] }
+        return savedDashboardRegistry.dashboards.map(\.id).filter { isInCombinedGroup($0) }
+    }
+
+    /// Whether the Chats list offers Filter ▸ Dashboards: two or more
+    /// dashboards' chats in one list.
+    var isShowingChatListDashboards: Bool { chatListDashboardChoices.count > 1 }
+
     /// Whether Filter ▸ Projects is offered: All lists every project's chats.
     var chatListFiltersProjects: Bool {
         supportsProjects && !isAllProfilesChatsOn
