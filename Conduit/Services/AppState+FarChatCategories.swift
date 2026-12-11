@@ -59,7 +59,13 @@ extension AppState {
                 order.append(name)
             }
             let bucket = Self.dashboardPreferenceBucket(dashboardID)
-            for (profile, filed) in categories.chats { chats[bucket + "\u{1F}" + profile] = filed }
+            // A name two dashboards spell differently reads as the first one's
+            // spelling, as its heading does.
+            for (profile, filed) in categories.chats {
+                chats[bucket + "\u{1F}" + profile] = filed.mapValues { name in
+                    order.first(where: { BotCategories.same($0, name) }) ?? name
+                }
+            }
         }
         return ChatCategories(order: BotOrder(names: order), chats: chats)
     }

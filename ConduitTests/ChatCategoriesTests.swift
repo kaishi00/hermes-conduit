@@ -230,9 +230,9 @@ final class ChatCategoriesTests: XCTestCase {
                        "saved for the VPS, as it shows when it's on screen")
         XCTAssertEqual(appState.listedChatCategories.names, ["Work", "Home"], "the screen's first, then the VPS's")
 
-        // A name both have is one heading.
+        // A name both have is one heading, in the screen's spelling.
         appState.fileChat(chat("b", on: vps.id), under: "work")
-        XCTAssertEqual(appState.listedChatCategories.names.map { $0.lowercased() }, ["work", "home"])
+        XCTAssertEqual(appState.listedChatCategories.names, ["Work", "Home"])
 
         appState.renameChatCategory("Home", to: "Family")
         XCTAssertEqual(appState.chatCategory(far), "Family")
