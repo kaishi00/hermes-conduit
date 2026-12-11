@@ -62,8 +62,14 @@ extension AppState {
         // shared draft's: that launch's own text would land on top of the
         // link's, so the link starts nothing, as a draft doesn't ride a
         // launch in flight either (issue 2870).
-        if !receiveLaunch(link, origin: .shortcut), sharedDraftLaunch?.link == link { return }
+        let rides = !receiveLaunch(link, origin: .shortcut)
+        if rides, sharedDraftLaunch?.link == link { return }
         newChatLinkLaunch = NewChatLinkLaunch(link: link, request: request)
+        // Riding a Voice Message's launch, a link with text makes it the
+        // link's: the chat opens with the text and the keyboard up, and
+        // records nothing over it (issue 4356, as a Voice Message repeating
+        // a link's launch does).
+        if rides, newChatLaunchOrigin == .voiceMessage, !request.text.isEmpty { newChatLaunchOrigin = .shortcut }
         if showsPendingNewChat { revealChatForWidgetLaunch() }
     }
 
