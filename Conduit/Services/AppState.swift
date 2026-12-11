@@ -1956,7 +1956,10 @@ final class AppState: ObservableObject {
     @Published var presentedRoomInvite: RoomInvite?
     /// A feed's report whose notification was tapped (AppState+Feeds.swift):
     /// RootView shows it.
-    @Published var presentedFeedReport: FeedReportRow?
+    @Published var presentedFeedReport: FeedReportRow? {
+        // It covers the chat: closing it reads what's on screen.
+        didSet { if oldValue != nil, presentedFeedReport == nil { clearShownChatNotifications() } }
+    }
     /// Unread feed reports across the stores the Inbox reads, for its dot.
     @Published private(set) var feedsUnreadCount = 0
     /// The Inbox's feeds (AppState+Feeds.swift), read by its page and its
@@ -2067,6 +2070,14 @@ final class AppState: ObservableObject {
     /// `unknown`, `available`, or `unsupported`: the shell tells a cold
     /// launch that hasn't asked yet from a server that answered `-32601`.
     var inboxAvailability: HermesInboxState.Availability { shownRuntime.hermesInbox.availability }
+    /// The Inbox screen's, which feeds keep too (a Hermes without the
+    /// scheduled-job Inbox): the tab and the launch go by this. Until the
+    /// plugin has said what it keeps, no Inbox isn't known yet.
+    var inboxScreenAvailability: HermesInboxState.Availability {
+        if offersFeeds { return .available }
+        if inboxAvailability == .unsupported, notifierPlugin.state == .unknown { return .unknown }
+        return inboxAvailability
+    }
     /// True once the connected server answered `-32601` for `inbox.list`
     /// (an older Hermes without the Inbox).
     var isHermesInboxUnsupported: Bool { shownRuntime.hermesInbox.unsupported }

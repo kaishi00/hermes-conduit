@@ -30,6 +30,11 @@ private final class FeedsStub {
 
 private let base = "/api/plugins/conduit_push/feeds"
 
+/// A route as the client sends it for the default profile, which it names too.
+private func named(_ path: String, profile: String = "default") -> String {
+    "\(path)\(path.contains("?") ? "&" : "?")profile=\(profile)"
+}
+
 private func feed(_ id: String, name: String, unread: Int = 0, critical: Int = 0, pinned: Bool = false,
                   muted: Bool = false, group: String = "") -> [String: Any] {
     ["id": id, "name": name, "group": group, "token": "tok_secret", "pinned": pinned, "muted": muted,
@@ -71,6 +76,10 @@ final class FeedsTests: XCTestCase {
         XCTAssertEqual(parsed.links.map(\.title), ["Logs"])
         XCTAssertEqual(parsed.links.first?.url.absoluteString, "https://example.com/logs")
         XCTAssertFalse(parsed.read)
+        // Its body's Markdown links open the web only too.
+        XCTAssertTrue(FeedReport.opensOnTap(try XCTUnwrap(URL(string: "HTTPS://example.com"))))
+        XCTAssertFalse(FeedReport.opensOnTap(try XCTUnwrap(URL(string: "otherapp://action"))))
+        XCTAssertFalse(FeedReport.opensOnTap(try XCTUnwrap(URL(string: "conduit://open"))))
     }
 
     func testAListenerOnLoopbackIsHostOnly() {
@@ -85,7 +94,7 @@ final class FeedsTests: XCTestCase {
 
     func testListReadsFeedsAndListenerForItsProfile() async throws {
         let stub = FeedsStub()
-        stub.answers["GET \(base)?profile=work"] = .success([
+        stub.answers["GET \(named(base, profile: "work"))"] = .success([
             "feeds": [feed("f_0123456789ab", name: "Backups"), feed("f_bad", name: "Bad")],
             "listener": ["enabled": true, "host": "0.0.0.0", "port": 8650, "state": "listening"],
         ])
@@ -97,29 +106,42 @@ final class FeedsTests: XCTestCase {
     func testReportsSendTheirFilters() async throws {
         let stub = FeedsStub()
         let path = "\(base)/reports?limit=50&feed=f_0123456789ab&unread=true&severity=critical&before=at:1:r_1"
-        stub.answers["GET \(path)"] = .success(["reports": [report("r_0123456789abcdef")], "next": "at:2:r_2"])
+        stub.answers["GET \(named(path))"] = .success(["reports": [report("r_0123456789abcdef")], "next": "at:2:r_2"])
         let page = try await stub.client().reports(feed: "f_0123456789ab", unread: true, severity: .critical,
                                                    before: "at:1:r_1")
         XCTAssertEqual(page.reports.count, 1)
         XCTAssertEqual(page.next, "at:2:r_2")
     }
 
+    func testAllUnreadLeavesMutedFeedsOutOnTheHost() async throws {
+        let stub = FeedsStub()
+        stub.answers["GET \(named("\(base)/reports?limit=50&unread=true&unmuted=true"))"] = .success(["reports": []])
+        stub.answers["POST \(named("\(base)/reports/read-all"))"] = .success(["ok": true])
+        let page = try await stub.client().reports(feed: nil, unread: true, unmuted: true)
+        XCTAssertTrue(page.reports.isEmpty)
+        XCTAssertNil(page.next)
+        try await stub.client().readAll(feed: nil, upTo: Date(timeIntervalSince1970: 3_000), unmuted: true)
+        XCTAssertEqual(stub.requests[1].body?["unmuted"] as? Bool, true)
+        XCTAssertNil(stub.requests[1].body?["feed"])
+    }
+
     func testMarkAndReadAllPost() async throws {
         let stub = FeedsStub()
-        stub.answers["POST \(base)/reports/mark"] = .success(["ok": true])
-        stub.answers["POST \(base)/reports/read-all"] = .success(["ok": true])
+        stub.answers["POST \(named("\(base)/reports/mark"))"] = .success(["ok": true])
+        stub.answers["POST \(named("\(base)/reports/read-all"))"] = .success(["ok": true])
         try await stub.client().mark(["r_0123456789abcdef"], read: false)
         try await stub.client().readAll(feed: "f_0123456789ab", upTo: Date(timeIntervalSince1970: 3_000))
         XCTAssertEqual(stub.requests[0].body?["read"] as? Bool, false)
         XCTAssertEqual(stub.requests[0].body?["ids"] as? [String], ["r_0123456789abcdef"])
         XCTAssertEqual(stub.requests[1].body?["feed"] as? String, "f_0123456789ab")
         XCTAssertEqual(stub.requests[1].body?["up_to"] as? Double, 3_000)
+        XCTAssertNil(stub.requests[1].body?["unmuted"], "one feed's read-all reads it muted or not")
     }
 
     func testAGoneFeedAndARefusalSayWhy() async {
         let stub = FeedsStub()
-        stub.answers["DELETE \(base)/f_0123456789ab"] = .failure(DashboardTicketBridgeError.http(status: 410, detail: "gone"))
-        stub.answers["POST \(base)"] = .failure(DashboardTicketBridgeError.http(
+        stub.answers["DELETE \(named("\(base)/f_0123456789ab"))"] = .failure(DashboardTicketBridgeError.http(status: 410, detail: "gone"))
+        stub.answers["POST \(named(base))"] = .failure(DashboardTicketBridgeError.http(
             status: 409, detail: #"{"detail": "A feed with that name exists.", "code": "name_taken"}"#))
         do {
             try await stub.client().delete("f_0123456789ab")
@@ -137,14 +159,14 @@ final class FeedsTests: XCTestCase {
 
     // MARK: - The list
 
-    func testTheListOrdersPinnedThenUnreadThenMuted() {
+    func testTheListOrdersPinnedThenUnreadThenMuted() throws {
         let source = FeedSource(profile: "default")
-        let rows = [
-            FeedRow(source: source, feed: FeedSummary(feed("f_00000000000a", name: "Zeta"))!),
-            FeedRow(source: source, feed: FeedSummary(feed("f_00000000000b", name: "Muted", unread: 9, muted: true))!),
-            FeedRow(source: source, feed: FeedSummary(feed("f_00000000000c", name: "Alpha", unread: 1))!),
-            FeedRow(source: source, feed: FeedSummary(feed("f_00000000000d", name: "Pinned", pinned: true))!),
-        ]
+        let rows = try [
+            feed("f_00000000000a", name: "Zeta"),
+            feed("f_00000000000b", name: "Muted", unread: 9, muted: true),
+            feed("f_00000000000c", name: "Alpha", unread: 1),
+            feed("f_00000000000d", name: "Pinned", pinned: true),
+        ].map { FeedRow(source: source, feed: try XCTUnwrap(FeedSummary($0))) }
         XCTAssertEqual(FeedsListModel.ordered(rows).map(\.feed.name), ["Pinned", "Alpha", "Zeta", "Muted"])
         // A muted feed's reports aren't counted.
         XCTAssertEqual(FeedsListModel.unread(rows), 1)
@@ -154,7 +176,7 @@ final class FeedsTests: XCTestCase {
         let here = FeedSource(profile: "default")
         let there = FeedSource(profile: "default", label: "Lab", dashboardID: UUID())
         let stub = FeedsStub()
-        stub.answers["GET \(base)"] = .success(["feeds": [feed("f_0123456789ab", name: "Backups", unread: 2)]])
+        stub.answers["GET \(named(base))"] = .success(["feeds": [feed("f_0123456789ab", name: "Backups", unread: 2)]])
         let model = FeedsListModel()
         await model.reload([here, there], on: nil) { _ in stub.client() }
         XCTAssertEqual(model.rows.count, 2)
@@ -166,14 +188,35 @@ final class FeedsTests: XCTestCase {
     func testAnotherDashboardsReadStartsAfresh() async {
         let source = FeedSource(profile: "default")
         let stub = FeedsStub()
-        stub.answers["GET \(base)"] = .success(["feeds": [feed("f_0123456789ab", name: "Backups")]])
+        stub.answers["GET \(named(base))"] = .success(["feeds": [feed("f_0123456789ab", name: "Backups")]])
         let model = FeedsListModel()
         await model.reload([source], on: UUID()) { _ in stub.client() }
-        stub.answers["GET \(base)"] = .failure(DashboardTicketBridgeError.notReady)
+        XCTAssertEqual(model.rows.map(\.feed.name), ["Backups"], "the first dashboard's read")
+        stub.answers["GET \(named(base))"] = .failure(DashboardTicketBridgeError.notReady)
         await model.reload([source], on: UUID()) { _ in stub.client() }
         // The other dashboard's rows never carry over to this one.
         XCTAssertTrue(model.rows.isEmpty)
         if case .failed = model.phase {} else { XCTFail("expected a failure, got \(model.phase)") }
+    }
+
+    func testAChangeMadeDuringARefreshOutlivesIt() async throws {
+        let here = FeedSource(profile: "default")
+        let there = FeedSource(profile: "default", label: "Lab", dashboardID: UUID())
+        let stub = FeedsStub()
+        stub.answers["GET \(named(base))"] = .success(["feeds": [feed("f_0123456789ab", name: "Backups", unread: 2)]])
+        let model = FeedsListModel()
+        await model.reload([here], on: nil) { _ in stub.client() }
+        let muted = try XCTUnwrap(FeedSummary(feed("f_0123456789ab", name: "Backups", unread: 2, muted: true)))
+        // The mute lands while the refresh, having read this store, reads the next.
+        await model.reload([here, there], on: nil) { source in
+            if source == there { model.replace(muted, in: here) }
+            return stub.client()
+        }
+        XCTAssertEqual(model.rows.first { $0.source == here }?.feed.muted, true)
+        XCTAssertEqual(model.unread, 2, "only the other host's feed counts")
+        // A refresh after it reads the host's copy again.
+        await model.reload([here, there], on: nil) { _ in stub.client() }
+        XCTAssertEqual(model.rows.first { $0.source == here }?.feed.muted, false)
     }
 
     // MARK: - Push, address, Ask Hermes
@@ -219,7 +262,7 @@ final class FeedsTests: XCTestCase {
         XCTAssertTrue(PushNotificationService.resendsFeedReport(relayCapabilities: ["feed-reports"], relayKeepsFeedReport: nil))
         XCTAssertFalse(PushNotificationService.resendsFeedReport(relayCapabilities: ["feed-reports"], relayKeepsFeedReport: true))
         XCTAssertFalse(PushNotificationService.resendsFeedReport(relayCapabilities: ["room-invites"], relayKeepsFeedReport: nil))
-        let answer = #"{"installation": {"preferences": {"feed_report": true}}}"#.data(using: .utf8)!
+        let answer = Data(#"{"installation": {"preferences": {"feed_report": true}}}"#.utf8)
         XCTAssertTrue(PushNotificationService.relayKeepsFeedReport(answer))
     }
 

@@ -83,6 +83,23 @@ extension AppState {
         }
     }
 
+    /// A report's store on the dashboard it was read from: the one on
+    /// screen's own connection while it's still that one, else that
+    /// dashboard's kept connection (none: its requests fail, never reaching
+    /// the dashboard on screen).
+    func feedsClient(for row: FeedReportRow) -> FeedsClient {
+        let dashboard = row.dashboard ?? row.source.dashboardID
+        guard let dashboard, dashboard != activeDashboardID else { return feedsClient(for: row.source) }
+        return feedsClient(for: FeedSource(profile: row.source.profile, label: row.source.label, dashboardID: dashboard))
+    }
+
+    /// Leaving a dashboard (a switch, a sign-out): its feeds, their count
+    /// and a report open from it go with it.
+    func resetFeedsForDashboardLeave() {
+        presentedFeedReport = nil
+        feedsList.reset()
+    }
+
     /// The dashboard's own address, for the address a feed's senders post to.
     func feedDashboardURL(for source: FeedSource) -> String? {
         let id = source.dashboardID ?? activeDashboardID
@@ -120,6 +137,12 @@ extension AppState {
             }
             return .failed
         }
+        // A call's screen comes first, and a switch could end the call: it
+        // opens when the call ends, as a room invite does.
+        guard !isVoiceCallInProgress else {
+            showCallRefusal(AppLocalization.string("This report opens when the call ends."))
+            return .afterCall
+        }
         if case .switchFirst(let dashboardID) = ownership {
             await switchDashboard(to: dashboardID)
             guard activeDashboardID == dashboardID, !showLogin else {
@@ -133,8 +156,10 @@ extension AppState {
                                 label: Self.profilesMatch(target.profile, activeProfile) ? nil : profileDisplayName(target.profile))
         do {
             let report = try await feedsClient(for: source).report(target.reportID)
+            // A newer tap took over meanwhile: it opens instead.
+            guard !Task.isCancelled else { return .waiting }
             guard activeDashboardID == dashboard else { return .retry }
-            presentedFeedReport = FeedReportRow(source: source, report: report)
+            presentedFeedReport = FeedReportRow(source: source, report: report, dashboard: dashboard)
             return .opened
         } catch {
             guard !Task.isCancelled else { return .waiting }
@@ -147,20 +172,34 @@ extension AppState {
     /// Ask Hermes about a report: a new chat in the report's profile (on
     /// its dashboard), the report's words in the composer for the user to
     /// add to and send. Hermes can read the feed itself (conduit_feeds).
-    func askHermes(about row: FeedReportRow) async {
-        presentedFeedReport = nil
-        if let id = row.source.dashboardID, id != activeDashboardID {
+    /// The report stays open until the chat has its words; false when no
+    /// chat started (a call refused the switch, or the chat couldn't start,
+    /// each saying so).
+    @discardableResult
+    func askHermes(about row: FeedReportRow) async -> Bool {
+        if let id = row.dashboard ?? row.source.dashboardID, id != activeDashboardID {
+            guard !refusesCombinedSwitchDuringCall(to: id) else { return false }
             await switchDashboard(to: id)
-            guard activeDashboardID == id else { return }
+            guard activeDashboardID == id else { return false }
         }
         if !Self.profilesMatch(row.source.profile, activeProfile) {
-            guard await switchProfile(to: row.source.profile, reusing: nil),
-                  Self.profilesMatch(row.source.profile, activeProfile) else { return }
+            let refusal = AppLocalization.string("End the call to open a chat in another profile.")
+            guard !isCallEndingProfileSwitch else {
+                showSessionMutationNotice(refusal)
+                return false
+            }
+            guard await switchProfile(to: row.source.profile, reusing: nil, refusingCallsWith: refusal),
+                  Self.profilesMatch(row.source.profile, activeProfile) else { return false }
         }
         guard canStartNewChatNow, !isStartingNewChat, !showsPendingNewChat,
-              let created = await createNewSessionMarkingStart(), activeSessionId == created else { return }
+              let created = await createNewSessionMarkingStart(), activeSessionId == created else {
+            showSessionMutationNotice(AppLocalization.string("Couldn't start a new chat. Check your connection and try again."))
+            return false
+        }
+        presentedFeedReport = nil
         dismissSidebarDrawer()
         prefillComposer(Self.feedReportPrompt(row.report))
+        return true
     }
 
     /// The words Ask Hermes puts in the composer: which feed, the report as
@@ -186,6 +225,8 @@ enum FeedReportOpening: Equatable {
     case opened
     /// Hermes isn't connected yet: the connection tries again.
     case waiting
+    /// A call is up: it opens when the call ends.
+    case afterCall
     /// The dashboard changed while the report was read.
     case retry
     case failed

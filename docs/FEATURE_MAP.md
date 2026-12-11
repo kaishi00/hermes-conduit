@@ -4672,10 +4672,12 @@ button, pill, tab and Duo strip dot, which count feed reports too (a muted
 feed's left out) · a feed's page (its reports newest first, a page at a
 time, swipe read or unread, Unread Only, a severity filter, Mark All as Read
 up to the newest report shown) · All unread (every store's unread reports
-but a muted feed's, newest first) · a report (its body drawn as Markdown,
-its web links only, read on open, Mark as Unread, Copy, Ask Hermes: a new
-chat in the report's profile on its dashboard with the report in the
-composer) · a feed's settings (name, group, pinned, muted, push level, days
+but a muted feed's, newest first, each store a page at a time: the host
+leaves muted feeds out with `unmuted`, and its Mark All as Read leaves them
+unread) · a report (its body drawn as Markdown, its links and its body's
+opening the web only, read on open, Mark as Unread, Copy, Ask Hermes: a new
+chat in the report's profile on the dashboard it was read from, with the
+report in the composer; the report stays open until the chat has it) · a feed's settings (name, group, pinned, muted, push level, days
 kept; the address and token, a curl line to try it; the host's listener:
 on or off, reachable from, its state; a new token now or keeping the old
 one a day; delete) · New Feed (name, push level, the profile it lives in
@@ -4684,7 +4686,9 @@ use, All's other profiles, each bot's profile and every other combined
 dashboard's profiles, each row naming whose it is (see Combined dashboards)
 · the `feed.report` push: the relay sends it only to a Conduit that turns
 `feed_report` on (relay 0.31+, `feed-reports`), its tap opens the report
-over the screen after switching to its dashboard, its banner shows while
+over the screen after switching to its dashboard (one tapped during a call
+opens when the call ends, as a room invite does; leaving a dashboard closes
+its report and clears its feeds' count), its banner shows while
 Conduit is open, its copy (NotificationCopy: titled by the feed's name,
 generic "New report"), Settings > Notifications > Feed reports · the
 notifier (feed_store.py, feed_listener.py, feed_tool.py's `conduit_feeds`
@@ -4706,8 +4710,8 @@ there: the desktop gets no `feed.report` push.
 
 **Code**
 - Models, client, list model, push target: `Conduit/Services/Feeds.swift` (FeedSeverity, FeedPush, FeedSummary, FeedReport, FeedListener, FeedsClient and its routes, address and curl; FeedSource, FeedRow, FeedReportRow; FeedsListModel's reload over every store, reset on another dashboard, ordered, matching, unread; FeedReportTarget.parse)
-- The stores, unread count, a tapped report and Ask Hermes: `Conduit/Services/AppState+Feeds.swift` (supportsFeeds, feedSources, offersFeeds, inboxHasUnread, feedsClient(for:), refreshFeeds, openFeedReport, askHermes(about:), feedReportPrompt); `Conduit/Services/AppState.swift` (feedsList, feedsUnreadCount, presentedFeedReport, showsInboxScreen)
-- Views: `Conduit/Views/V2/V2FeedsViews.swift` (V2InboxFeedsGate, V2FeedsMailbox, V2FeedRowLabel, V2FeedReportsPage, V2FeedReportView, V2FeedReportSheet, V2FeedCreateSheet, V2FeedSettingsForm); `Conduit/Views/V2/V2InboxPage.swift` (jobsOnly, the + and the reader's feeds refresh); `Conduit/Views/V2/V2Shell.swift` (the tab's dot); `Conduit/Views/RootView.swift` (the report's sheet)
+- The stores, unread count, a tapped report and Ask Hermes: `Conduit/Services/AppState+Feeds.swift` (supportsFeeds, feedSources, offersFeeds, inboxHasUnread, feedsClient(for:), refreshFeeds, openFeedReport, askHermes(about:), feedReportPrompt); `Conduit/Services/AppState.swift` (feedsList, feedsUnreadCount, presentedFeedReport, showsInboxScreen, inboxScreenAvailability); resetFeedsForDashboardLeave from `Conduit/Services/AppState+Dashboards.swift` and `Conduit/Services/AppState+Connection.swift`
+- Views: `Conduit/Views/V2/V2FeedsViews.swift` (V2InboxFeedsGate, V2FeedsMailbox, V2FeedRowLabel, V2FeedReportsPage, V2FeedReportView, V2FeedReportSheet, V2FeedCreateSheet, V2FeedSettingsForm); `Conduit/Views/V2/V2InboxPage.swift` (jobsOnly, the + and the reader's feeds refresh); `Conduit/Views/V2/V2Shell.swift` (the tab's dot, and the tab on a host with feeds and no scheduled-job Inbox); `Conduit/Views/RootView.swift` (the report's sheet)
 - Push: `Conduit/Services/PushNotificationService.swift` (feedReport preference, relayKeepsFeedReport, resendsFeedReport, pendingFeedReport, isFeedReportPush, parseFeedReportTarget); `Conduit/ConduitApp.swift` (the banner, feedReportRouteKey); `Shared/Notifications/NotificationCopy.swift` (generic, labelTitle); `Conduit/Views/AuxiliaryViews.swift` (Feed reports switch)
 - The notifier: `notifier/feed_store.py`, `notifier/feed_listener.py`, `notifier/feed_tool.py`, `notifier/dashboard/api/feeds.py`, `notifier/relay/src/server.mjs` (`feed.report`)
 - Tests: `ConduitTests/FeedsTests.swift`; the notifier's `notifier/tests/test_feeds.py`

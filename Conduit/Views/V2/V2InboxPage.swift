@@ -355,9 +355,12 @@ struct V2InboxPage: View {
         }
     }
 
+    /// The whole Inbox reads its feeds again too; Scheduled jobs' own
+    /// page only its runs.
     private func refresh() async {
         refreshing = true
         defer { refreshing = false }
+        if !jobsOnly { await appState.refreshFeeds() }
         await appState.refreshHermesInbox()
     }
 }

@@ -23,8 +23,9 @@ extension FeedSeverity {
     }
 }
 
-/// Shows the mailbox once the stores the Inbox reads have a feed, and the
-/// scheduled jobs' list (`jobs`) until then.
+/// Shows the mailbox once the stores the Inbox reads have a feed (or their
+/// feeds couldn't be read: it says so, with the scheduled jobs still a tap
+/// away), and the scheduled jobs' list (`jobs`) until then.
 struct V2InboxFeedsGate<Jobs: View>: View {
     let appState: AppState
     @ObservedObject var model: FeedsListModel
@@ -32,7 +33,7 @@ struct V2InboxFeedsGate<Jobs: View>: View {
 
     var body: some View {
         Group {
-            if model.rows.isEmpty {
+            if model.rows.isEmpty, !model.phase.isFailed {
                 jobs()
             } else {
                 V2FeedsMailbox(appState: appState, model: model)
@@ -58,6 +59,17 @@ struct V2FeedsMailbox: View {
         let active = shown.filter { !$0.feed.muted }
         let muted = shown.filter(\.feed.muted)
         List {
+            if case .failed(let message) = model.phase, model.rows.isEmpty {
+                Section {
+                    Label(AppLocalization.string("Feeds couldn't load"), systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                    Text(verbatim: message)
+                        .scaledFont(.footnote)
+                        .foregroundStyle(.secondary)
+                    Button("Try Again") { Task { await appState.refreshFeeds() } }
+                }
+                .listRowBackground(Color.primary.opacity(0.04))
+            }
             if query.isEmpty {
                 Section {
                     NavigationLink {
@@ -324,8 +336,10 @@ struct V2FeedReportsPage: View {
     @ObservedObject var model: FeedsListModel
     let scope: Scope
 
-    @State private var reports: [FeedReportRow] = []
-    @State private var next: String?
+    /// What's been read, newest first, across the stores.
+    @State private var loaded: [FeedReportRow] = []
+    /// Each store's next page; a store missing has no more.
+    @State private var cursors: [FeedSource: String] = [:]
     @State private var phase: FeedsListModel.Phase = .idle
     @State private var severity: FeedSeverity?
     @State private var unreadOnly = false
@@ -341,6 +355,17 @@ struct V2FeedReportsPage: View {
 
     private var title: String {
         feedRow?.feed.name ?? AppLocalization.string("All unread")
+    }
+
+    /// What the list shows, newest first: a store with more pages hides
+    /// nothing older than its oldest report read, so another store's older
+    /// ones wait for that store's next page.
+    private var reports: [FeedReportRow] {
+        let floors = cursors.keys.compactMap { source in
+            loaded.lazy.filter { $0.source == source }.map(\.report.at).min()
+        }
+        guard let floor = floors.max() else { return loaded }
+        return loaded.filter { $0.report.at >= floor }
     }
 
     private struct Reading: Equatable {
@@ -418,7 +443,12 @@ struct V2FeedReportsPage: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .refreshable { await load() }
+            .refreshable {
+                // All unread reads the stores the counts name: a store
+                // whose feeds were all read may have new ones.
+                if feedRow == nil { await appState.refreshFeeds() }
+                await load()
+            }
         }
     }
 
@@ -462,67 +492,83 @@ struct V2FeedReportsPage: View {
         return Array(Set(model.rows.filter { !$0.feed.muted && $0.feed.unread > 0 }.map(\.source)))
     }
 
+    /// One page from a store: the feed's, or every unmuted feed's unread.
+    private func readPage(_ source: FeedSource, before: String?) async throws -> FeedReportsPage {
+        try await appState.feedsClient(for: source).reports(
+            feed: feedRow?.feed.id, unread: scope == .allUnread || unreadOnly, severity: severity,
+            unmuted: feedRow == nil, before: before)
+    }
+
     private func load() async {
         generation += 1
         let reading = generation
-        if reports.isEmpty { phase = .loading }
+        if loaded.isEmpty { phase = .loading }
         var read: [FeedReportRow] = []
+        var nextCursors: [FeedSource: String] = [:]
         var failure: Error?
-        var nextCursor: String?
         for source in sources {
             do {
-                let page = try await appState.feedsClient(for: source).reports(
-                    feed: feedRow?.feed.id, unread: scope == .allUnread || unreadOnly, severity: severity,
-                    limit: feedRow == nil ? 100 : 50)
+                let page = try await readPage(source, before: nil)
                 guard reading == generation else { return }
-                // All unread leaves a muted feed's reports out, as its count does.
-                let muted = Set(model.rows.filter { $0.source == source && $0.feed.muted }.map(\.feed.id))
-                read += page.reports.filter { feedRow != nil || !muted.contains($0.feedID) }
-                    .map { FeedReportRow(source: source, report: $0) }
-                if feedRow != nil { nextCursor = page.next }
+                let dashboard = source.dashboardID ?? appState.activeDashboardID
+                read += page.reports.map { FeedReportRow(source: source, report: $0, dashboard: dashboard) }
+                nextCursors[source] = page.next
             } catch {
                 guard reading == generation, !(error is CancellationError) else { return }
                 failure = failure ?? error
             }
         }
         guard reading == generation else { return }
-        reports = read.sorted { $0.report.at > $1.report.at }
-        next = nextCursor
+        loaded = read.sorted { $0.report.at > $1.report.at }
+        cursors = nextCursors
         phase = failure.map { .failed(FeedsListModel.describe($0)) } ?? .loaded
-        if let failure, !reports.isEmpty {
+        if let failure, !loaded.isEmpty {
             appState.showNotice(FeedsListModel.describe(failure), systemImage: "exclamationmark.triangle.fill")
         }
     }
 
+    /// The next page of each store whose oldest report read is the list's
+    /// floor; a failed page keeps its cursor for the next try.
     private func loadMore() async {
-        guard let feedRow, let cursor = next, !loadingMore else { return }
+        guard !loadingMore, !cursors.isEmpty else { return }
         let reading = generation
+        let floors = cursors.keys.map { source in
+            (source, loaded.lazy.filter { $0.source == source }.map(\.report.at).min() ?? Date.distantFuture)
+        }
+        guard let floor = floors.map({ $0.1 }).max() else { return }
         loadingMore = true
         defer { loadingMore = false }
-        do {
-            let page = try await appState.feedsClient(for: feedRow.source).reports(
-                feed: feedRow.feed.id, unread: unreadOnly, severity: severity, before: cursor)
-            guard reading == generation else { return }
-            let have = Set(reports.map(\.id))
-            reports += page.reports.map { FeedReportRow(source: feedRow.source, report: $0) }.filter { !have.contains($0.id) }
-            next = page.next
-        } catch {
-            guard reading == generation, !(error is CancellationError) else { return }
-            next = nil
+        for (source, oldest) in floors where oldest == floor {
+            guard let cursor = cursors[source] else { continue }
+            do {
+                let page = try await readPage(source, before: cursor)
+                guard reading == generation else { return }
+                let have = Set(loaded.map(\.id))
+                let dashboard = source.dashboardID ?? appState.activeDashboardID
+                let more = page.reports.map { FeedReportRow(source: source, report: $0, dashboard: dashboard) }
+                    .filter { !have.contains($0.id) }
+                loaded = (loaded + more).sorted { $0.report.at > $1.report.at }
+                cursors[source] = page.next
+            } catch {
+                guard reading == generation, !(error is CancellationError) else { return }
+                appState.showNotice(FeedsListModel.describe(error), systemImage: "exclamationmark.triangle.fill")
+                return
+            }
         }
     }
 
     /// Shows a report read or unread at once, sends it unless the report's
-    /// own view already did, and reads the counts again.
+    /// own view already did, and reads the counts again. An unread-only
+    /// list keeps a report read here until it's read again, as Mail does.
     private func setRead(_ row: FeedReportRow, _ read: Bool, sent: Bool) {
-        if let index = reports.firstIndex(where: { $0.id == row.id }) { reports[index].report.read = read }
+        if let index = loaded.firstIndex(where: { $0.id == row.id }) { loaded[index].report.read = read }
         if !sent { Haptics.selection() }
         Task {
             if !sent {
                 do {
-                    try await appState.feedsClient(for: row.source).mark([row.report.id], read: read)
+                    try await appState.feedsClient(for: row).mark([row.report.id], read: read)
                 } catch {
-                    if let index = reports.firstIndex(where: { $0.id == row.id }) { reports[index].report.read = !read }
+                    if let index = loaded.firstIndex(where: { $0.id == row.id }) { loaded[index].report.read = !read }
                     appState.showNotice(AppLocalization.string("Couldn't update the read state."),
                                         systemImage: "exclamationmark.triangle.fill")
                 }
@@ -531,15 +577,23 @@ struct V2FeedReportsPage: View {
         }
     }
 
-    /// Marks read what this page shows, up to its newest report per store:
-    /// one filed since stays unread.
+    /// Marks read what this page shows, up to its newest report per store
+    /// as the tap saw it: one filed since stays unread, and All unread
+    /// leaves muted feeds be. Each store's client is made at the tap, so a
+    /// dashboard switch meanwhile stops the rest rather than reaching the
+    /// new one.
     private func markAllRead() async {
         Haptics.selection()
+        let shown = reports
+        let feed = feedRow?.feed.id
+        let marks = Dictionary(grouping: shown, by: \.source).compactMap { _, rows -> (FeedsClient, Date)? in
+            guard let first = rows.first, let newest = rows.map(\.report.at).max() else { return nil }
+            return (appState.feedsClient(for: first), newest)
+        }
         var failed = false
-        for source in Set(reports.map(\.source)) {
-            guard let newest = reports.filter({ $0.source == source }).map(\.report.at).max() else { continue }
+        for (client, newest) in marks {
             do {
-                try await appState.feedsClient(for: source).readAll(feed: feedRow?.feed.id, upTo: newest)
+                try await client.readAll(feed: feed, upTo: newest, unmuted: feed == nil)
             } catch {
                 failed = true
             }
@@ -614,6 +668,7 @@ struct V2FeedReportView: View {
     var onRead: (Bool) -> Void = { _ in }
     /// In a sheet over the app (a tapped push): a Done button.
     var inSheet = false
+    @State private var asking = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
@@ -638,7 +693,14 @@ struct V2FeedReportView: View {
                     .scaledFont(.footnote)
                     .foregroundStyle(.secondary)
                 if !report.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    // Only the web, as the report's links: a sender's
+                    // Markdown link never opens another app's scheme.
                     MarkdownText(source: report.body)
+                        .environment(\.openURL, OpenURLAction { [openURL] url in
+                            guard FeedReport.opensOnTap(url) else { return .discarded }
+                            openURL(url)
+                            return .handled
+                        })
                 }
                 if !report.links.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
@@ -660,13 +722,19 @@ struct V2FeedReportView: View {
                 Button {
                     Haptics.selection()
                     let asked = row
-                    if inSheet { dismiss() }
-                    Task { await appState.askHermes(about: asked) }
+                    // It stays open until the new chat has its words (the
+                    // sheet closes itself then); a refusal says why.
+                    asking = true
+                    Task {
+                        await appState.askHermes(about: asked)
+                        asking = false
+                    }
                 } label: {
                     Label(AppLocalization.string("Ask Hermes"), systemImage: "bubble.left.and.text.bubble.right")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(asking)
                 .padding(.top, 8)
                 .accessibilityIdentifier("feed.report.ask")
             }
@@ -713,7 +781,7 @@ struct V2FeedReportView: View {
         onRead(read)
         Task {
             do {
-                try await appState.feedsClient(for: row.source).mark([row.report.id], read: read)
+                try await appState.feedsClient(for: row).mark([row.report.id], read: read)
             } catch {
                 row.report.read = was
                 onRead(was)
@@ -818,6 +886,9 @@ struct V2FeedCreateSheet: View {
         saving = true
         defer { saving = false }
         failure = nil
+        // The store picked, while the Inbox still reads it; else its first.
+        let sources = appState.feedSources
+        if !sources.contains(source), let first = sources.first { source = first }
         do {
             let feed = try await appState.feedsClient(for: source).create(
                 name: name.trimmingCharacters(in: .whitespacesAndNewlines), push: push)
@@ -861,6 +932,7 @@ struct V2FeedSettingsForm: View {
     @State private var deleting = false
     @State private var failure: String?
     @State private var listenerSaving = false
+    @State private var saving = false
 
     init(appState: AppState, model: FeedsListModel, row: FeedRow, close: @escaping () -> Void) {
         self.appState = appState
@@ -890,9 +962,9 @@ struct V2FeedSettingsForm: View {
         Form {
             Section {
                 TextField(AppLocalization.string("Name"), text: $name)
-                    .onSubmit { save(["name": name.trimmingCharacters(in: .whitespacesAndNewlines)]) }
+                    .onSubmit { saveText() }
                 TextField(AppLocalization.string("Group"), text: $group, prompt: Text(AppLocalization.string("None")))
-                    .onSubmit { save(["group": group.trimmingCharacters(in: .whitespacesAndNewlines)]) }
+                    .onSubmit { saveText() }
                 Toggle(AppLocalization.string("Pinned"), isOn: Binding(get: { feed.pinned }, set: { save(["pinned": $0]) }))
                 Toggle(AppLocalization.string("Muted"), isOn: Binding(get: { feed.muted }, set: { save(["muted": $0]) }))
             } footer: {
@@ -960,10 +1032,14 @@ struct V2FeedSettingsForm: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
+                // It closes once the host took the name and group; a
+                // refusal (a name another feed has) stays to be fixed.
                 Button(AppLocalization.string("Done")) {
-                    saveText()
-                    close()
+                    Task {
+                        if await commitText() { close() }
+                    }
                 }
+                .disabled(saving)
             }
         }
         .confirmationDialog(Text(AppLocalization.string("Make a new token?")), isPresented: $rotating, titleVisibility: .visible) {
@@ -1035,24 +1111,39 @@ struct V2FeedSettingsForm: View {
         }
     }
 
-    private func saveText() {
+    /// Sends a changed name (never an empty one) or group; true when
+    /// there was nothing to send or the host took it.
+    @discardableResult
+    private func commitText() async -> Bool {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedGroup = group.trimmingCharacters(in: .whitespacesAndNewlines)
         var changes: [String: Any] = [:]
         if !trimmedName.isEmpty, trimmedName != feed.name { changes["name"] = trimmedName }
         if trimmedGroup != feed.group { changes["group"] = trimmedGroup }
-        if !changes.isEmpty { save(changes) }
+        guard !changes.isEmpty else { return true }
+        return await send(changes)
+    }
+
+    private func saveText() {
+        Task { await commitText() }
     }
 
     private func save(_ changes: [String: Any]) {
+        Task { await send(changes) }
+    }
+
+    @discardableResult
+    private func send(_ changes: [String: Any]) async -> Bool {
         failure = nil
-        Task {
-            do {
-                let updated = try await appState.feedsClient(for: row.source).update(row.feed.id, changes)
-                model.replace(updated, in: row.source)
-            } catch {
-                failure = FeedsListModel.describe(error)
-            }
+        saving = true
+        defer { saving = false }
+        do {
+            let updated = try await appState.feedsClient(for: row.source).update(row.feed.id, changes)
+            model.replace(updated, in: row.source)
+            return true
+        } catch {
+            failure = FeedsListModel.describe(error)
+            return false
         }
     }
 
@@ -1091,7 +1182,10 @@ struct V2FeedSettingsForm: View {
         Task {
             defer { listenerSaving = false }
             do {
-                _ = try await appState.feedsClient(for: row.source).saveListener(enabled: enabled, bind: bind)
+                // What the host took shows at once; the read after it
+                // brings the feeds' new addresses.
+                let taken = try await appState.feedsClient(for: row.source).saveListener(enabled: enabled, bind: bind)
+                model.setListener(taken, for: row.source)
                 await appState.refreshFeeds()
             } catch {
                 failure = FeedsListModel.describe(error)

@@ -774,16 +774,23 @@ struct ConduitApp: App {
                 }
             }
             // A tapped feed report opens over the screen once Hermes is
-            // connected and the plugin has said what it keeps.
+            // connected and the plugin has said what it keeps; one tapped
+            // during a call opens when the call has ended.
             .task(id: feedReportRouteKey) {
                 guard let report = notifications.pendingFeedReport else { return }
                 var retries = 0
                 while true {
+                    appState.clearCallRefusal()
                     let outcome = await appState.openFeedReport(report)
                     guard !Task.isCancelled, notifications.pendingFeedReport == report else { return }
                     switch outcome {
                     case .waiting:
                         return
+                    case .afterCall:
+                        guard await PushNotificationService.waitForCallToEnd(
+                            interval: Self.callEndRecheckInterval,
+                            isReady: { appState.callWaitCanEnd }
+                        ), !Task.isCancelled, notifications.pendingFeedReport == report else { return }
                     case .retry:
                         retries += 1
                         guard retries < 3 else {

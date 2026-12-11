@@ -123,12 +123,16 @@ struct FeedReport: Identifiable, Hashable {
         severity = (raw["severity"] as? String).flatMap(FeedSeverity.init(rawValue:)) ?? .info
         links = ((raw["links"] as? [[String: Any]]) ?? []).compactMap { link in
             // Only the web: a sender's link never opens another app's scheme.
-            guard let text = link["url"] as? String, let url = URL(string: text),
-                  ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
+            guard let text = link["url"] as? String, let url = URL(string: text), Self.opensOnTap(url) else { return nil }
             let title = (link["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? text
             return FeedLink(title: title, url: url)
         }
         read = raw["read"] as? Bool ?? false
+    }
+
+    /// A link a report may open: the web only, in its links and its body alike.
+    static func opensOnTap(_ url: URL) -> Bool {
+        ["http", "https"].contains(url.scheme?.lowercased() ?? "")
     }
 }
 
@@ -226,13 +230,15 @@ struct FeedsClient {
         _ = try await send(route(id), "DELETE")
     }
 
-    /// Newest first; `feed` nil reads every feed of the profile.
+    /// Newest first; `feed` nil reads every feed of the profile, and
+    /// `unmuted` leaves muted feeds out, as All unread does.
     @MainActor
     func reports(feed: String?, unread: Bool = false, severity: FeedSeverity? = nil, query: String? = nil,
-                 before: String? = nil, limit: Int = 50) async throws -> FeedReportsPage {
+                 unmuted: Bool = false, before: String? = nil, limit: Int = 50) async throws -> FeedReportsPage {
         var items = [URLQueryItem(name: "limit", value: String(limit))]
         if let feed { items.append(URLQueryItem(name: "feed", value: feed)) }
         if unread { items.append(URLQueryItem(name: "unread", value: "true")) }
+        if unmuted { items.append(URLQueryItem(name: "unmuted", value: "true")) }
         if let severity { items.append(URLQueryItem(name: "severity", value: severity.rawValue)) }
         if let query, !query.isEmpty { items.append(URLQueryItem(name: "q", value: query)) }
         if let before { items.append(URLQueryItem(name: "before", value: before)) }
@@ -255,11 +261,13 @@ struct FeedsClient {
         _ = try await send(route("reports", "mark"), "POST", ["ids": ids, "read": read])
     }
 
-    /// Marks read what was filed up to `upTo` (what the user saw), of one feed or every one.
+    /// Marks read what was filed up to `upTo` (what the user saw), of one
+    /// feed or every one (`unmuted`: every one but a muted one).
     @MainActor
-    func readAll(feed: String?, upTo: Date) async throws {
+    func readAll(feed: String?, upTo: Date, unmuted: Bool = false) async throws {
         var body: [String: Any] = ["up_to": upTo.timeIntervalSince1970]
         if let feed { body["feed"] = feed }
+        if unmuted { body["unmuted"] = true }
         _ = try await send(route("reports", "read-all"), "POST", body)
     }
 
@@ -359,6 +367,11 @@ struct FeedRow: Identifiable, Hashable {
 struct FeedReportRow: Identifiable, Hashable {
     let source: FeedSource
     var report: FeedReport
+    /// The dashboard it was read from: its store's for another combined
+    /// dashboard's, else the one on screen then. A switch since doesn't
+    /// move it (Ask Hermes goes back there; a mark reads its kept
+    /// connection or fails).
+    var dashboard: UUID? = nil
 
     var id: String { "\(source.dashboardID?.uuidString ?? "")|\(source.profile)|\(report.id)" }
 }
@@ -371,6 +384,11 @@ final class FeedsListModel: ObservableObject {
         case loading
         case loaded
         case failed(String)
+
+        var isFailed: Bool {
+            if case .failed = self { return true }
+            return false
+        }
     }
 
     @Published private(set) var rows: [FeedRow] = [] {
@@ -382,6 +400,9 @@ final class FeedsListModel: ObservableObject {
     /// profile, so another dashboard's rows never carry over.
     private(set) var dashboard: UUID?
     private var generation = 0
+    /// Each store's changes made here (a mute, a rename): a read that
+    /// started before one keeps the change rather than its older copy.
+    private var edits: [FeedSource: Int] = [:]
     /// AppState's unread count follows the rows.
     var onRowsChange: (([FeedRow]) -> Void)?
 
@@ -430,7 +451,9 @@ final class FeedsListModel: ObservableObject {
         var heard: [FeedSource: FeedListener] = [:]
         var failure: Error?
         var answered = 0
+        var stamps: [FeedSource: Int] = [:]
         for source in sources {
+            stamps[source] = edits[source, default: 0]
             do {
                 let listing = try await client(source).list()
                 guard reading == generation else { return }
@@ -445,6 +468,9 @@ final class FeedsListModel: ObservableObject {
             }
         }
         guard reading == generation else { return }
+        let changed = Set(stamps.filter { edits[$0.key, default: 0] != $0.value }.keys)
+        read = read.filter { !changed.contains($0.source) } + rows.filter { changed.contains($0.source) }
+        for source in changed { heard[source] = listeners[source] }
         rows = Self.ordered(read)
         listeners = heard
         phase = (failure != nil && answered == 0 && !sources.isEmpty) ? .failed(Self.describe(failure!)) : .loaded
@@ -452,6 +478,7 @@ final class FeedsListModel: ObservableObject {
 
     /// A feed the host changed (a rename, a rotate, a setting): shown at once.
     func replace(_ feed: FeedSummary, in source: FeedSource) {
+        edits[source, default: 0] += 1
         guard let index = rows.firstIndex(where: { $0.source == source && $0.feed.id == feed.id }) else {
             rows = Self.ordered(rows + [FeedRow(source: source, feed: feed)])
             return
@@ -461,11 +488,19 @@ final class FeedsListModel: ObservableObject {
     }
 
     func remove(_ feedID: String, in source: FeedSource) {
+        edits[source, default: 0] += 1
         rows.removeAll { $0.source == source && $0.feed.id == feedID }
+    }
+
+    /// The listener as the host took it (turned on, a new port).
+    func setListener(_ listener: FeedListener, for source: FeedSource) {
+        edits[source, default: 0] += 1
+        listeners[source] = listener
     }
 
     func reset() {
         generation += 1
+        edits = [:]
         dashboard = nil
         rows = []
         listeners = [:]
