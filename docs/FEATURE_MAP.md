@@ -13879,6 +13879,7 @@ Watch and CarPlay (Studio is a desktop window for now)
 - A Hermes bot is one agent by its profile on its Hermes, whichever chat calls; the production and its files never leave the person's computer (a bot's file reaches it only by publish, and fetch hands bytes back, never a path); a bot names shelf clips by slot in the plan, which keeps the exact version (Claude's design for stage 2, built on Eric's go of 2026-12-10, 2026-12-11).
 - Studio shows the footage and the song as they are used (sources, used and unused stretches, transcripts, the song's in point) so the person can point at a different stretch; picking one composes a change for an agent, Studio never cuts it (Claude's design for stage 3 under the 2026-12-10 rulings, 2026-12-11).
 - Codex started by Studio may use Studio's own tools without asking; every other ask is declined and its shell and edits stay in the workspace sandbox. The Board is useful, never required (Claude's design for stage 4; the Board's place is Eric's ruling of 2026-12-09, 2026-12-11).
+- An agent's MCP config is added once and never changes: the same block for every production, naming none; the agent joins the production it names, else its folder's, else the one open in Studio, and stays there. The bridge also reads Studio's address from the home folder, so a packaged app's private AppData (Claude desktop on Windows) can't leave it on a stale one (Eric, 2026-12-11, desktop#1623).
 - Studio's words that clash with other features take an `@@studio` context in the strings (Cut, Stage, Change), so their translations stay apart from the Edit menu's Cut and git's Stage.
 
 **Open gaps**
@@ -13890,7 +13891,7 @@ Watch and CarPlay (Studio is a desktop window for now)
 - Renders need FFmpeg installed; Studio says so and names the command, but doesn't install it.
 - A Claude Desktop chat (not Claude Code) hears changes only on its next turn.
 
-**Checked:** 2026-12-11, #4359 (footage, Codex, beside a chat, the Board: desktop#1607, desktop#1608, notifier#1464).
+**Checked:** 2026-12-11, this PR (the MCP config added once, joining by name: desktop#1623).
 
 ## Feature map rules
 
