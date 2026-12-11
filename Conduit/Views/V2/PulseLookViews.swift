@@ -539,14 +539,14 @@ struct PulseBriefParts: View {
         .opacity(waiting ? 0.5 : 1)
         .contentShape(Rectangle())
         .contextMenu {
-            if line.mark == nil {
+            if !waiting, line.mark == nil {
                 Button { mark(line, .done(byUser: true)) } label: {
                     Label(AppLocalization.string("Done"), systemImage: "checkmark.circle")
                 }
                 Button { mark(line, .rest) } label: {
                     Label(AppLocalization.string("Not now"), systemImage: "clock")
                 }
-            } else if undoable {
+            } else if !waiting, undoable {
                 Button { mark(line, nil) } label: {
                     Label(line.mark == .rest ? AppLocalization.string("Put back", table: .pulse)
                           : AppLocalization.string("Undo"), systemImage: "arrow.uturn.backward")

@@ -175,6 +175,20 @@ struct V2PulsePage: View {
     static func isOnScreen(shown: Bool, sceneActive: Bool, visit: UUID, current: UUID) -> Bool {
         shown && sceneActive && visit == current
     }
+
+    /// A feed read is shown only when it started no earlier than the one on
+    /// screen: a poll from before a brief line's Done that lands after the
+    /// Done's own reload would bring the unmarked line back.
+    static func showsRead(started: Date, shownStarted: Date) -> Bool {
+        started >= shownStarted
+    }
+
+    /// A brief line marked here stays drawn marked until a feed read that
+    /// started after the plugin confirmed it lands; an earlier read, or a
+    /// failed one, keeps it.
+    static func keepsLineMark(confirmedAt: Date, readStarted: Date) -> Bool {
+        confirmedAt >= readStarted
+    }
     @ObservedObject var appLanguage = AppLanguageStore.shared
 
     @State private var page: PulseFeedPage?
@@ -2248,7 +2262,7 @@ struct V2PulsePage: View {
         guard appState.pulseDashboardID == dashboard else { return }
         do {
             let loaded = try await client.feed(proposals: appState.pulseSuggests, looks: appState.pulseLooks)
-            guard appState.pulseDashboardID == dashboard, started >= shownReadStart else { return }
+            guard appState.pulseDashboardID == dashboard, Self.showsRead(started: started, shownStarted: shownReadStart) else { return }
             shownReadStart = started
             var shown = loaded
             shown.cards = loaded.cards.map { card in
@@ -2257,7 +2271,7 @@ struct V2PulsePage: View {
             }
             page = shown
             // The read has the brief line marks confirmed before it started.
-            briefLineMarks = briefLineMarks.filter { $0.value.at >= started }
+            briefLineMarks = briefLineMarks.filter { Self.keepsLineMark(confirmedAt: $0.value.at, readStarted: started) }
             if newCards == nil, isOnScreen(in: visit) {
                 newCards = Set(loaded.cards.filter { $0.seenAt == nil && !$0.isCleared }.map(\.id))
             }

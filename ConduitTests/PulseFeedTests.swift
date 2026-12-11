@@ -37,6 +37,18 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertFalse(V2PulsePage.isOnScreen(shown: false, sceneActive: true, visit: tapped, current: tapped), "a chat pushed over it")
     }
 
+    /// A brief line's Done stays drawn until a read that started after the
+    /// plugin confirmed it lands, and an older read landing late isn't shown.
+    func testABriefLineMarkOutlivesOlderReads() {
+        let poll = Date(timeIntervalSince1970: 1000)
+        let confirmed = poll.addingTimeInterval(1)
+        let reload = confirmed.addingTimeInterval(1)
+        XCTAssertTrue(V2PulsePage.keepsLineMark(confirmedAt: confirmed, readStarted: poll), "a poll from before the Done")
+        XCTAssertFalse(V2PulsePage.keepsLineMark(confirmedAt: confirmed, readStarted: reload), "the Done's own reload has it")
+        XCTAssertTrue(V2PulsePage.showsRead(started: reload, shownStarted: poll))
+        XCTAssertFalse(V2PulsePage.showsRead(started: poll, shownStarted: reload), "the older poll landing after the reload")
+    }
+
     private func appState() throws -> AppState {
         let suite = "PulseFeedTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
