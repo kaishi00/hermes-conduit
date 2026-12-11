@@ -45,10 +45,9 @@ struct HermesTurnSealedCard: Equatable {
     ) -> HermesTurnSealedCard? {
         // The whole envelope, and the card's own chats on every hit: a relay
         // can't reuse one card's opened details for another.
-        let key = [sealed.kid, sealed.msg, String(sealed.iat), sealed.tok, String(sealed.z), sealed.n, sealed.ct].joined(separator: ":")
-        if let found = cache.value(for: key) { return sessionIDs.contains(found.sessionID) ? found : nil }
+        if let found = cache.value(for: sealed) { return sessionIDs.contains(found.sessionID) ? found : nil }
         guard let opened = open(sealed, sessionIDs: sessionIDs, records: records(), now: now) else { return nil }
-        cache.store(opened, for: key)
+        cache.store(opened, for: sealed)
         return opened
     }
 
@@ -56,15 +55,15 @@ struct HermesTurnSealedCard: Equatable {
 
     private final class Cache {
         private let lock = NSLock()
-        private var entries: [String: HermesTurnSealedCard] = [:]
+        private var entries: [HermesTurnSealed: HermesTurnSealedCard] = [:]
 
-        func value(for key: String) -> HermesTurnSealedCard? {
+        func value(for key: HermesTurnSealed) -> HermesTurnSealedCard? {
             lock.lock()
             defer { lock.unlock() }
             return entries[key]
         }
 
-        func store(_ card: HermesTurnSealedCard, for key: String) {
+        func store(_ card: HermesTurnSealedCard, for key: HermesTurnSealed) {
             lock.lock()
             defer { lock.unlock() }
             // A handful of cards live at once; a long run never grows it past this.
@@ -96,9 +95,10 @@ enum HermesTurnGlows {
     /// The file's colors, read again only when it changed: a card asks on
     /// every draw.
     private static func read(_ url: URL) -> [String: String]? {
-        let modified = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
         lock.lock()
         defer { lock.unlock() }
+        // Looked at under the lock, so the date kept is the read bytes' own.
+        let modified = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
         if let last, last.url == url, last.modified == modified { return last.glows }
         guard let modified, let data = try? Data(contentsOf: url),
               let glows = try? JSONDecoder().decode([String: String].self, from: data) else { return nil }
