@@ -136,6 +136,29 @@ final class CallSideChatTests: XCTestCase {
         XCTAssertEqual(decoded?.sideChatID, "st-side")
     }
 
+    func testARequestWhoseTurnFailsWhileItGoesPutsTheTurnsBack() async {
+        // The turn failed before submit returned: the call adopts no chat, so
+        // the home's turns stay for its next request (issue 4376).
+        let (supervisor, fake) = makeSupervisor()
+        let home = VoiceThreadTarget(runtimeSessionID: "rt-run", storedSessionID: nil, title: "Traffic check")
+        supervisor.pendingSideChat = home
+        supervisor.pendingSideChatTakesNoTurns = true
+        supervisor.attachLiveThread(nil)
+        supervisor.beginLiveCall()
+        supervisor.noteSideChatContext("Assistant: the bridge is closed")
+        let failure = TurnFailure(kind: .generic, layer: "gateway", code: "provider_error", retryable: true,
+                                  provider: nil, model: nil, detail: "Provider error", ref: nil, resetAt: nil, textIsForPeople: false)
+        fake.onSubmit = { id in
+            supervisor.observe(.messageComplete(sessionId: id, messageId: nil, content: "", reasoning: nil), turnFailure: failure)
+        }
+        _ = await supervisor.startJob(instructions: "check the traffic again", joinsCall: true)
+
+        guard case .failed? = supervisor.jobs.first?.status else { return XCTFail("the failed turn is the job's failure") }
+        XCTAssertTrue((fake.submissions.first?.1 ?? "").contains("the bridge is closed"), "the first request carried them")
+        XCTAssertEqual(supervisor.sideChatHome, home, "no chat adopted")
+        XCTAssertEqual(supervisor.sideChatContext, "Assistant: the bridge is closed", "back for the next request")
+    }
+
     func testTurnsPutBackReachOnlyTheHomeTheyCameFrom() {
         let (supervisor, _) = makeSupervisor()
         let home = VoiceThreadTarget(runtimeSessionID: "rt-home", storedSessionID: nil, title: "Trip")
