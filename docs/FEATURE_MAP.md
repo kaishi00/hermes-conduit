@@ -4693,8 +4693,16 @@ and its description, dashboard/api/feeds.py's routes, events.py and e2e.py's
 needed yet: the Watch, CarPlay and widgets (stage 3 adds read-aloud and an
 Inbox widget), Pulse (stage 3 adds cards for critical reports)
 
-**Desktop app:** gap: the desktop's Inbox has no feeds yet (stage 2's
-desktop PR follows).
+**Desktop app:** has it: the Inbox becomes a mailbox once any dashboard's
+plugin reports `feeds` (All unread, Scheduled jobs, each feed, pinned first and
+muted last, searched past eight), over the same stores as here, every combined
+dashboard's included; a report opens beside the list and is marked read then,
+with Mark All as Read up to what it showed, filters, Load More, Ask Hermes (a
+switch first for another dashboard's feed), New Feed and each feed's settings
+and the host's listener; the rail's badge counts feeds' unread with the Inbox's
+(`desktop/src/renderer/src/components/Feeds.tsx`,
+`desktop/src/renderer/src/state/feeds.ts`, desktop#1651). No notifications
+there: the desktop gets no `feed.report` push.
 
 **Code**
 - Models, client, list model, push target: `Conduit/Services/Feeds.swift` (FeedSeverity, FeedPush, FeedSummary, FeedReport, FeedListener, FeedsClient and its routes, address and curl; FeedSource, FeedRow, FeedReportRow; FeedsListModel's reload over every store, reset on another dashboard, ordered, matching, unread; FeedReportTarget.parse)
