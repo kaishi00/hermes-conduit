@@ -8792,7 +8792,7 @@ same gesture under a pointer (not checked separately) · strings
 (done, four in Voice.xcstrings, all shipped languages) ·
 docs/VOICE_SETTINGS.md "Record a voice message" (done)
 
-**Desktop app:** partly: a voice message records from a click, hands-free, with Cancel and Send, so there's no hold to lock (`desktop/src/renderer/src/state/useRecorder.ts`); its send goes to the chat Send was clicked in, the words following once Hermes has heard them (`desktop/src/renderer/src/components/Composer.tsx` sendVoice, `desktop/src/renderer/src/state/useChat.ts` voiceWords, desktop#1572); gap: no Pause/Resume.
+**Desktop app:** partly: a voice message records from a click, hands-free, with Cancel and Send, so there's no hold to lock (`desktop/src/renderer/src/state/useRecorder.ts`); its send goes to the chat Send was clicked in, the words following once Hermes has heard them (`desktop/src/renderer/src/components/Composer.tsx` sendVoice, `desktop/src/renderer/src/state/useChat.ts` voiceWords, desktop#1572); its calls are pinned to the dashboard it was made on, so a dashboard switch while Hermes hears it refuses the rest of its send rather than sending it to the Hermes shown now, and a send that didn't go comes back to its chat's draft, the recording as its file and the words heard as its text (`useChat.ts` sendRpc/sendHttp, `Composer.tsx` sendVoice's giveBack, desktop#1594, desktop issue 1589); gap: no Pause/Resume.
 
 **Code**
 - Recorder: `Conduit/Voice/VoiceMessageRecorder.swift` (lock, pause, resume, recordedDuration, requestSend and endSendRequest, take; the sink drops buffers while paused), `Conduit/Voice/VoiceMessageAudioSource.swift` (MicrophoneVoiceMessageSource: pause stops the engine and with it the microphone)
@@ -8929,7 +8929,7 @@ and live calls (not needed, no voice messages) · strings (done, two in
 Voice.xcstrings, all shipped languages) · docs/VOICE_SETTINGS.md "Record a
 voice message" (done)
 
-**Desktop app:** gap: a computer doesn't suspend Conduit when its window is left or the screen locks, so the background-time half isn't needed, but a recorded voice message not yet sent is lost if Conduit quits before it goes (it is kept in memory only, `desktop/src/renderer/src/state/useRecorder.ts`); keeping it until sent is the open half.
+**Desktop app:** partly: a computer doesn't suspend Conduit when its window is left or the screen locks, so the background-time half isn't needed, and a voice message whose send failed or was refused comes back to its chat's draft as its file and words, which outlives a quit (desktop#1594, drafts kept since desktop#1584); gap: a recorded voice message whose Send wasn't clicked is lost if Conduit quits (it is kept in memory only, `desktop/src/renderer/src/state/useRecorder.ts`).
 
 **Code**
 - Store: `Conduit/Voice/KeptVoiceMessageStore.swift` (KeptVoiceMessage, KeptVoiceMessageStore: save, messages, remove, removeMessages(ofDashboard:), prune)
