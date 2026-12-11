@@ -11902,7 +11902,7 @@ rooms (the profile in use; each member's name and bubble in its bot's glow
 color, see Bot messages in group rooms) · rooms over Links (the color each
 bot is drawn in goes to the other people's Conduits, see
 Linked Rooms) · Settings and its pages · the Profiles and All
-profiles sheets · the Live Activity's color · Window background (Glow is
+profiles sheets · the Live Activity's color (a card the relay starts for a turn sent from Conduit for desktop reads it from the copy profileGlowColors keeps in the App Group, `HermesTurnGlows`) · Window background (Glow is
 its default; a picture, solid or gradient pick replaces the glow) · Settings
 captions and model-facing text (none describe the glow)
 
@@ -11923,7 +11923,7 @@ captions and model-facing text (none describe the glow)
 - The drawer shell (Appearance, V2 off) draws every chat on the gold backdrop, a Bot Chat included, though the Model and Context sheets over it take the chat's glow.
 - The chat's other sheets (gateway diagnostics, workspace browser, delegate agents, pinned replies) never took a profile glow and stay gold.
 
-**Checked:** 2026-12-04, #3929 (Window background can replace the glow with a picture, solid or gradient; the glow itself unchanged); 2026-11-17, #2665 (a bot with no color in Hermes glows in its starter face's); 2026-11-12, #2291 (the code it lists moved out of AppState.swift, issue 828); 2026-11-08, #2000 (`linked-rooms` merged into main for 2.4.0, as its PRs left this entry); 2026-11-08, #1994 (the backdrop's drift has an entry of its own, Backdrop drift; the glow color is unchanged); 2026-11-07, #1973 (on `linked-rooms`, rooms over Links send each bot's color to the other people's Conduits); 2026-11-06, #1874 (group room names and bubbles take the glow).
+**Checked:** 2026-12-11, #4351 (profileGlowColors also keeps each profile's color in the App Group for the Lock Screen card the relay starts, issue 3605; the glow itself unchanged); 2026-12-04, #3929 (Window background can replace the glow with a picture, solid or gradient; the glow itself unchanged); 2026-11-17, #2665 (a bot with no color in Hermes glows in its starter face's); 2026-11-12, #2291 (the code it lists moved out of AppState.swift, issue 828); 2026-11-08, #2000 (`linked-rooms` merged into main for 2.4.0, as its PRs left this entry); 2026-11-08, #1994 (the backdrop's drift has an entry of its own, Backdrop drift; the glow color is unchanged); 2026-11-07, #1973 (on `linked-rooms`, rooms over Links send each bot's color to the other people's Conduits); 2026-11-06, #1874 (group room names and bubbles take the glow).
 
 ## Backdrop drift
 

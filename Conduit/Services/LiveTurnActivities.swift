@@ -345,13 +345,14 @@ final class LiveTurnActivities {
     /// an earlier run gave may still be there). Sent again when the relay
     /// installation or the app's language changes; one send at a time.
     func syncStartToken() {
-        guard let installationID = PushNotificationService.shared.installationID else { return }
-        let wanted = Self.startsComputerTurns ? startToken : nil
-        // On, and iOS hasn't given the token yet: nothing to say.
-        guard wanted != nil || !Self.startsComputerTurns else { return }
         let language = AppLanguageStore.shared.selection.rawValue
-        let target = StartTokenRegistration(token: wanted, installationID: installationID, language: wanted == nil ? nil : language)
-        guard target != startTokenSent, startTokenTask == nil else { return }
+        guard startTokenTask == nil,
+              let target = Self.startTokenTarget(
+                  startsComputerTurns: Self.startsComputerTurns, token: startToken,
+                  installationID: PushNotificationService.shared.installationID, language: language, sent: startTokenSent
+              ) else { return }
+        let installationID = target.installationID
+        let wanted = target.token
         startTokenTask = Task { [weak self] in
             let endBackground = BackgroundTaskHold.begin("conduit.liveActivity.startToken")
             defer { endBackground() }
@@ -359,8 +360,17 @@ final class LiveTurnActivities {
             guard let self else { return }
             self.startTokenTask = nil
             // A failed send waits for the next chance (back on screen, a
-            // new token), not a loop.
-            guard took == installationID else { return }
+            // new token), not a loop; unless what the relay should hold
+            // changed while it was on its way (the switch, a new token).
+            guard took == installationID else {
+                let now = Self.startTokenTarget(
+                    startsComputerTurns: Self.startsComputerTurns, token: self.startToken,
+                    installationID: PushNotificationService.shared.installationID,
+                    language: AppLanguageStore.shared.selection.rawValue, sent: self.startTokenSent
+                )
+                if let now, now != target { self.syncStartToken() }
+                return
+            }
             self.startTokenSent = target
             self.syncStartToken()
         }
@@ -602,6 +612,21 @@ final class LiveTurnActivities {
         for activity in Activity<HermesTurnAttributes>.activities where !tracked.contains(activity.id) {
             Task { await activity.end(nil, dismissalPolicy: .immediate) }
         }
+    }
+
+    /// What the relay should hold now, or nil when it already does or there
+    /// is nothing to say: this iPhone's token, in its language, while turns
+    /// from the computer show; none once they don't (sent again to a new
+    /// installation, since one an earlier run gave may be there). On, with
+    /// no token from iOS yet, or with no relay installation, says nothing.
+    nonisolated static func startTokenTarget(
+        startsComputerTurns: Bool, token: String?, installationID: String?, language: String, sent: StartTokenRegistration?
+    ) -> StartTokenRegistration? {
+        guard let installationID else { return nil }
+        let wanted = startsComputerTurns ? token : nil
+        guard wanted != nil || !startsComputerTurns else { return nil }
+        let target = StartTokenRegistration(token: wanted, installationID: installationID, language: wanted == nil ? nil : language)
+        return target == sent ? nil : target
     }
 
     /// "Messages from your computer" was turned on or off (#3605): the relay
