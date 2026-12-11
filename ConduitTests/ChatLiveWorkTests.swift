@@ -323,11 +323,31 @@ final class ChatLiveWorkTests: XCTestCase {
         let token = appState.beginReconciliation()
         appState.applyChatLiveWork(ChatLiveWork(running: false), previous: ChatLiveWork(running: true), for: "api-1")
         XCTAssertNil(appState.openChatSyncRead, "Not beside the reconciliation")
-        XCTAssertEqual(appState.turnEndReadAfterReconciliation, "api-1")
+        XCTAssertEqual(appState.heldTurnEndRead, "api-1")
         XCTAssertTrue(appState.settleReconciliation(token))
-        XCTAssertNil(appState.turnEndReadAfterReconciliation)
+        XCTAssertNil(appState.heldTurnEndRead)
         guard let read = appState.openChatSyncRead else {
             return XCTFail("The turn's rows are read once the reconciliation settles")
+        }
+        await read.value
+    }
+
+    /// One that ended while a refresh of the chat ran is held the same way
+    /// and read once the refresh is over; a reconciliation that moved the
+    /// chat to a new runtime id reads it under that id.
+    func testATurnThatEndedDuringARefreshIsReadOnceItsOverUnderTheChatsNewID() async {
+        let appState = makeAppState()
+        appState.activeSessionId = "api-1"
+        appState.isChatRefreshing = true
+        appState.applyChatLiveWork(ChatLiveWork(running: false), previous: ChatLiveWork(running: true), for: "api-1")
+        XCTAssertNil(appState.openChatSyncRead, "Not beside the refresh")
+        XCTAssertEqual(appState.heldTurnEndRead, "api-1")
+        appState.isChatRefreshing = false
+        appState.activeSessionId = "api-2"
+        appState.runHeldTurnEndRead(reboundSessionIDs: ["api-1": "api-2"])
+        XCTAssertNil(appState.heldTurnEndRead)
+        guard let read = appState.openChatSyncRead else {
+            return XCTFail("The turn's rows are read under the chat's new runtime id")
         }
         await read.value
     }

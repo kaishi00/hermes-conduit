@@ -68,7 +68,7 @@ struct BotRosterView: View {
     @State private var showingReorder = false
     /// Reorder Group Chats, from a room's menu on Bots Home.
     @State private var showingRoomReorder = false
-    /// A room whose tile's Disband Group waits for its confirmation.
+    /// A room whose tile's Delete Group Chat waits for its confirmation.
     @State private var pendingDisbandRoom: GroupRoom?
     /// Another combined dashboard's room, disbanded on its own runtime.
     @State private var pendingDisbandFarRoom: CombinedRoomTile?
@@ -210,7 +210,7 @@ struct BotRosterView: View {
         }
         .modifier(GroupRoomPicturePicker(request: $roomPictureRequest, target: pictureRoom))
         .confirmationDialog(
-            AppLocalization.string("Disband this group chat?"),
+            AppLocalization.string("Delete this group chat?"),
             isPresented: Binding(
                 get: { pendingDisbandRoom != nil },
                 set: { if !$0 { pendingDisbandRoom = nil } }
@@ -218,7 +218,7 @@ struct BotRosterView: View {
             titleVisibility: .visible,
             presenting: pendingDisbandRoom
         ) { room in
-            Button(AppLocalization.string("Disband"), role: .destructive) {
+            Button(AppLocalization.string("Delete"), role: .destructive) {
                 pendingDisbandRoom = nil
                 Task {
                     // Bots Home shows no chat error: say it in its notice.
@@ -231,7 +231,7 @@ struct BotRosterView: View {
                                           chatsKept: appState.notifierPlugin.runtime?.roomChatsKept == true))
         }
         .confirmationDialog(
-            AppLocalization.string("Disband this group chat?"),
+            AppLocalization.string("Delete this group chat?"),
             isPresented: Binding(
                 get: { pendingDisbandFarRoom != nil },
                 set: { if !$0 { pendingDisbandFarRoom = nil } }
@@ -239,7 +239,7 @@ struct BotRosterView: View {
             titleVisibility: .visible,
             presenting: pendingDisbandFarRoom
         ) { tile in
-            Button(AppLocalization.string("Disband"), role: .destructive) {
+            Button(AppLocalization.string("Delete"), role: .destructive) {
                 pendingDisbandFarRoom = nil
                 Task {
                     if let failure = await appState.disbandCombinedRoom(tile) { managementNotice = failure }

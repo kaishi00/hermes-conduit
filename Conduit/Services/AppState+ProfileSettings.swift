@@ -388,7 +388,12 @@ extension AppState {
         let picked = profileGlowPicks.compactMapValues(ProfileGlowRGB.init(hex:))
         let colors = ProfileGlowAssignment.assign(order: order, palettes: palettes, picked: picked)
         // A photo that could not be read yet is tried again on a later redraw.
-        if !unreadable { profileGlowCache = (key, colors) }
+        if !unreadable {
+            profileGlowCache = (key, colors)
+            // For the cards the relay starts for turns sent from the
+            // computer, which the widget extension colors (#3605).
+            HermesTurnGlows.save(colors.mapValues(\.hex), dashboardID: dashboardID(of: shownRuntime)?.uuidString)
+        }
         return colors
     }
 

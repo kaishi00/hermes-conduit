@@ -369,10 +369,13 @@ extension AppState {
             return
         }
         if reconciliation != nil {
-            turnEndReadAfterReconciliation = sessionID
+            heldTurnEndRead = sessionID
             return
         }
-        guard !isChatRefreshing else { return }
+        guard !isChatRefreshing else {
+            heldTurnEndRead = sessionID
+            return
+        }
         if client?.isConnected != true, isRecoveringConnection {
             noteConnectionStep("Chat read left to the reconnect")
             return
@@ -390,11 +393,24 @@ extension AppState {
                 resumeFallbackAllowed: { await appState.openChatIsIdleOnServer(sessionID) }
             )
             // A read that failed leaves the turn's reply unread: the chat
-            // is refreshed as before.
-            if appState.transcriptFreshnessIsStale, appState.activeSessionId == sessionID {
+            // is refreshed as before, unless a turn began there since, whose
+            // stream a resume would cut.
+            if appState.transcriptFreshnessIsStale, appState.activeSessionId == sessionID,
+               await appState.openChatIsIdleOnServer(sessionID) {
                 await appState.refreshActiveSession()
             }
         }
+    }
+
+    /// The turn-end read held back by a reconciliation or a refresh goes
+    /// once neither runs, on the chat it was for, by the runtime id the chat
+    /// moved to if a reconciliation rebound it.
+    func runHeldTurnEndRead(reboundSessionIDs: [String: String] = [:]) {
+        guard let pending = heldTurnEndRead, reconciliation == nil, !isChatRefreshing else { return }
+        heldTurnEndRead = nil
+        guard let active = activeSessionId,
+              pending == active || reboundSessionIDs[pending] == active else { return }
+        readOpenChatRowsAfterItsTurnEnded(sessionID: active)
     }
 
     /// Hermes said a stored session row moved (`sessions.changed`): the

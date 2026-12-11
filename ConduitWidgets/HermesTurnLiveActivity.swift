@@ -9,7 +9,7 @@ struct HermesTurnLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: HermesTurnAttributes.self) { context in
             HermesTurnLockScreenView(attributes: context.attributes, state: context.state, isStale: context.isStale)
-                .widgetURL(context.attributes.link)
+                .widgetURL(context.attributes.card.link)
                 .activityBackgroundTint(HermesTurnStyle.glass)
                 .activitySystemActionForegroundColor(HermesTurnStyle.gold)
         } dynamicIsland: { context in
@@ -56,7 +56,7 @@ struct HermesTurnLiveActivity: Widget {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text(verbatim: HermesTurnCopy.status(state, language: attributes.language)))
             }
-            .widgetURL(attributes.link)
+            .widgetURL(attributes.card.link)
             .keylineTint(HermesTurnStyle.tint(for: state.turnPhase))
         }
     }
@@ -94,7 +94,7 @@ enum HermesTurnStyle {
     /// app, whatever the phase (the status disc carries the phase's color).
     /// Gold, like the app's backdrop, when the profile has none.
     static func glow(_ attributes: HermesTurnAttributes) -> Color {
-        guard let rgb = attributes.glowColor else { return gold }
+        guard let rgb = attributes.card.glowColor else { return gold }
         return Color(red: rgb.red, green: rgb.green, blue: rgb.blue)
     }
 }
@@ -156,15 +156,24 @@ private struct HermesTurnHeadline: View {
         }
     }
 
+    /// A card the relay started whose details no key opened has neither
+    /// name nor title: it says Hermes.
     @ViewBuilder
     private var whoLine: some View {
-        if let name = attributes.profileName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
-            (Text(verbatim: name).fontWeight(.semibold).foregroundStyle(.primary)
-                + Text(verbatim: " · ")
-                + Text(verbatim: attributes.chatTitle))
-                .privacySensitive()
+        let card = attributes.card
+        let title = card.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let name = card.profileName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            if title.isEmpty {
+                Text(verbatim: name).fontWeight(.semibold).foregroundStyle(.primary)
+                    .privacySensitive()
+            } else {
+                (Text(verbatim: name).fontWeight(.semibold).foregroundStyle(.primary)
+                    + Text(verbatim: " · ")
+                    + Text(verbatim: title))
+                    .privacySensitive()
+            }
         } else {
-            Text(verbatim: attributes.chatTitle)
+            Text(verbatim: title.isEmpty ? "Hermes" : title)
                 .privacySensitive()
         }
     }

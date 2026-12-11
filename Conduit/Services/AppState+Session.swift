@@ -1161,7 +1161,12 @@ extension AppState {
         let transitionGeneration = beginExplicitChatViewportTransition(navigates: false)
         markChatViewportReplacement()
         isChatRefreshing = true
-        defer { isChatRefreshing = false }
+        defer {
+            isChatRefreshing = false
+            // A turn that ended while this read may have been read before
+            // its reply was stored.
+            runHeldTurnEndRead()
+        }
         let previousMessages = messages
 
         // The open id is the runtime Hermes gave this chat when it was

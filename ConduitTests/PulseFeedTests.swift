@@ -2458,9 +2458,49 @@ final class PulseFeedTests: XCTestCase {
         """)))
         let parts = try XCTUnwrap(page.cards[0].look?.briefParts)
         XCTAssertEqual(parts.summary, "A light day.")
-        XCTAssertEqual(parts.today, ["Dentist at 3"])
-        XCTAssertEqual(parts.open, ["Send Mara the deck", "Renew the passport"])
+        XCTAssertEqual(parts.today.map(\.text), ["Dentist at 3"])
+        XCTAssertEqual(parts.open.map(\.text), ["Send Mara the deck", "Renew the passport"])
+        XCTAssertEqual(parts.open.map(\.item), [nil, nil])
         XCTAssertEqual(parts.held, 3)
+    }
+
+    /// Plugin 0.251.0: each line names the remembered item it's about, and
+    /// the feed says which were marked, here or elsewhere.
+    func testABriefLineCarriesItsItemAndMark() throws {
+        let page = try XCTUnwrap(PulseFeedPage(json: json("""
+        {"cards": [{"id": 9, "kind": "brief", "level": "push", "news": "A light day.", "created_at": 200,
+          "look": {"shape": "brief", "line": "A light day.", "actions": [],
+                   "facts": {"summary": "A light day.", "counts": {"today": 1, "open": 3, "held": 0},
+                             "today": ["Dentist at 3"], "today_items": [12],
+                             "open": ["Send Mara the deck", "Renew the passport", "Call the bank"],
+                             "open_items": [31, null, 40],
+                             "line_marks": {"12": {"what": "done", "at": 300, "by": "user"},
+                                            "31": {"what": "rest", "at": 300, "by": "user"},
+                                            "40": {"what": "done", "by": "pulse"}}}}}]}
+        """)))
+        let parts = try XCTUnwrap(page.cards[0].look?.briefParts)
+        XCTAssertEqual(parts.today, [PulseBriefLine(text: "Dentist at 3", item: 12, mark: .done(byUser: true))])
+        XCTAssertEqual(parts.open, [PulseBriefLine(text: "Send Mara the deck", item: 31, mark: .rest),
+                                    PulseBriefLine(text: "Renew the passport", item: nil, mark: nil),
+                                    PulseBriefLine(text: "Call the bank", item: 40, mark: .done(byUser: false))])
+        // A line that isn't text is skipped without moving the others' items.
+        XCTAssertEqual(PulseBriefLine.lines([NSNull(), "Call the bank"], items: [12, 40], marks: [:]),
+                       [PulseBriefLine(text: "Call the bank", item: 40, mark: nil)])
+    }
+
+    func testABriefLineMarkPostsTheItem() async throws {
+        var bodies: [[String: Any]] = []
+        let client = PulseClient { path, _, body in
+            XCTAssertEqual(path, "\(PulseClient.path)/brief_line")
+            bodies.append(body ?? [:])
+            return ["ok": true, "changed": true]
+        }
+        let changed = try await client.markBriefLine(card: 9, item: 31, mark: .rest)
+        XCTAssertTrue(changed)
+        try await client.markBriefLine(card: 9, item: 31, mark: nil)
+        XCTAssertEqual(bodies.first?["mark"] as? String, "rest")
+        XCTAssertEqual(bodies.first?["item"] as? Int, 31)
+        XCTAssertTrue(bodies.last?["mark"] is NSNull)
     }
 
     func testTheFeedAsksForLooksOnlyWhenThePluginHasThem() async throws {

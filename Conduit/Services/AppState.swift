@@ -680,6 +680,8 @@ final class AppState: ObservableObject {
                     // Asked for to type (the Action Button, issue 2860):
                     // the keyboard comes up on a phone too.
                     case .shortcut: self.focusNewChatComposer(onEveryDevice: true)
+                    // Asked for to talk (issue 3826): it records at once.
+                    case .voiceMessage: self.startVoiceMessageInNewChat(recorder: self.voiceMessageLaunchRecorder ?? .shared)
                     case .widget: break
                     }
                 }
@@ -691,9 +693,9 @@ final class AppState: ObservableObject {
                 switch origin {
                 case .widget:
                     message = widgetMessage
-                case .shortcut where self.isVoiceCallInProgress:
+                case .shortcut where self.isVoiceCallInProgress, .voiceMessage where self.isVoiceCallInProgress:
                     message = AppLocalization.string("End the call to start a new chat.")
-                case .app, .shortcut:
+                case .app, .shortcut, .voiceMessage:
                     message = AppLocalization.string("Couldn't start a new chat. Check your connection and try again.")
                 }
                 self.errorMessage = message
@@ -729,6 +731,9 @@ final class AppState: ObservableObject {
     /// Tests and the UI fixture: stands in for Hermes creating a chat, for
     /// a widget's New Chat and the app's own alike.
     var widgetSessionCreatorOverride: (@MainActor (HermesClient, String?) async throws -> (sessionId: String, storedSessionId: String?, profile: String?))?
+    /// Tests: the recorder a Voice Message launch's new chat records with,
+    /// so a launch test never reaches the microphone.
+    var voiceMessageLaunchRecorder: VoiceMessageRecorder?
     @Published var cronSessions: [SessionSummary] = [] {
         didSet {
             cronSessionsRevision &+= 1
@@ -3692,10 +3697,10 @@ final class AppState: ObservableObject {
         set { shownRuntime.latestActiveList = newValue }
     }
     var openChatSyncRead: Task<Void, Never>?
-    /// A turn that ended in the gateway while a reconciliation of the open
-    /// chat ran: its newest rows are read once that reconciliation settles,
-    /// since it may have read the chat before the reply was stored.
-    var turnEndReadAfterReconciliation: String?
+    /// A turn that ended in the gateway while a reconciliation or a refresh
+    /// of the open chat ran: its newest rows are read once neither runs,
+    /// since that one may have read the chat before the reply was stored.
+    var heldTurnEndRead: String?
     /// Why the notification route's last attempt failed, and which tap's
     /// route said it, kept while another attempt is still due: the chat that
     /// opens on the retry should not have been told, in the meantime, that it

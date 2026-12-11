@@ -52,7 +52,7 @@ struct PulseLook: Equatable {
         /// A card body drawn as a chat's conduit_show card is.
         case drawn(RichCard)
         /// The morning brief's parts (pulse_brief.look).
-        case brief(summary: String, today: [String], open: [String], held: Int)
+        case brief(summary: String, today: [PulseBriefLine], open: [PulseBriefLine], held: Int)
         case plain
     }
 
@@ -177,8 +177,11 @@ struct PulseLook: Equatable {
             return .drawn(card)
         case "brief":
             let counts = facts["counts"] as? [String: Any] ?? [:]
-            return .brief(summary: text("summary"), today: PulseJSON.strings(facts["today"]),
-                          open: PulseJSON.strings(facts["open"]), held: max(0, PulseJSON.int(counts["held"]) ?? 0))
+            let marks = facts["line_marks"] as? [String: Any] ?? [:]
+            return .brief(summary: text("summary"),
+                          today: PulseBriefLine.lines(facts["today"], items: facts["today_items"], marks: marks),
+                          open: PulseBriefLine.lines(facts["open"], items: facts["open_items"], marks: marks),
+                          held: max(0, PulseJSON.int(counts["held"]) ?? 0))
         default:
             return nil
         }
@@ -246,7 +249,7 @@ struct PulseLook: Equatable {
     var offersLater: Bool { actions.contains { $0.does == .later } }
 
     /// Brief: the summary as the brief's first line.
-    var briefParts: (summary: String, today: [String], open: [String], held: Int)? {
+    var briefParts: (summary: String, today: [PulseBriefLine], open: [PulseBriefLine], held: Int)? {
         if case let .brief(summary, today, open, held) = body { return (summary, today, open, held) }
         return nil
     }
@@ -275,5 +278,42 @@ private final class RelativeFormatterCache: @unchecked Sendable {
         made.locale = locale
         kept = made
         return made
+    }
+}
+
+/// One line of the morning brief (pulse_brief.look): its words and, when it
+/// is about one remembered item (plugin 0.251.0), that item, which the line
+/// offers Done and Not now on (`POST /pulse/brief_line`), and how it stands.
+struct PulseBriefLine: Equatable {
+    enum Mark: Equatable {
+        /// Done on this line (`byUser`, which Undo takes back), or the item
+        /// got done elsewhere (a chat, its card).
+        case done(byUser: Bool)
+        /// Not now: out of the brief and the report for a week.
+        case rest
+    }
+
+    let text: String
+    let item: Int?
+    var mark: Mark?
+
+    static func lines(_ texts: Any?, items: Any?, marks: [String: Any]) -> [PulseBriefLine] {
+        let ids = items as? [Any] ?? []
+        // Paired by position before a line that isn't text is skipped, so
+        // no line takes another's item.
+        return (texts as? [Any] ?? []).enumerated().compactMap { index, raw in
+            guard let text = raw as? String else { return nil }
+            let item = index < ids.count ? PulseJSON.int(ids[index]) : nil
+            return PulseBriefLine(text: text, item: item, mark: item.flatMap { parsedMark(marks[String($0)]) })
+        }
+    }
+
+    private static func parsedMark(_ value: Any?) -> Mark? {
+        guard let value = value as? [String: Any] else { return nil }
+        switch value["what"] as? String {
+        case "done": return .done(byUser: (value["by"] as? String) == "user")
+        case "rest": return .rest
+        default: return nil
+        }
     }
 }

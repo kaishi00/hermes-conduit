@@ -1969,6 +1969,29 @@ final class PushNotificationService: ObservableObject {
         await sendLiveActivity(LiveActivityRemoval(pushToken: token), method: "DELETE", registration: registration)
     }
 
+    /// Gives the relay this iPhone's push-to-start token for turn cards
+    /// (#3605), and the language their start alert is written in, so a turn
+    /// sent from Conduit for desktop shows on the Lock Screen. Nil `token`
+    /// takes it back. Returns the installation that took it (or forgot it),
+    /// nil when the relay didn't answer or has no route for it yet.
+    func setLiveActivityStartToken(_ token: String?, language: String) async -> String? {
+        guard let registration else { return nil }
+        do {
+            let path = "/v1/installations/\(registration.installationID)/live-activities/start-token"
+            let request = try jsonRequest(
+                path: path,
+                method: token == nil ? "DELETE" : "PUT",
+                body: LiveActivityStartToken(pushToken: token, language: token == nil ? nil : language),
+                credential: registration.credential
+            )
+            let (_, response) = try await URLSession.shared.data(for: request)
+            guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else { return nil }
+            return registration.installationID
+        } catch {
+            return nil
+        }
+    }
+
     /// Sends a token's registration or removal; for a registration, what
     /// its answer says about the relay's route (nil when it says nothing).
     @discardableResult
@@ -3756,6 +3779,22 @@ private struct LiveActivityRegistration: Encodable {
         case pushToken = "push_token"
         case sessionIDs = "session_ids"
         case startedAgo = "started_ago"
+    }
+}
+
+private struct LiveActivityStartToken: Encodable {
+    let pushToken: String?
+    let language: String?
+
+    enum CodingKeys: String, CodingKey {
+        case pushToken = "push_token"
+        case language
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(pushToken, forKey: .pushToken)
+        try container.encodeIfPresent(language, forKey: .language)
     }
 }
 
