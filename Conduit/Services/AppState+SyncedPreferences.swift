@@ -44,21 +44,22 @@ extension AppState {
     }
 
     /// Whether the dashboard on screen's categories (`current`, canonical)
-    /// go over `profile`'s host copy in its sync, marked or not: changed
-    /// since its ledger, or a profile's first sync on a dashboard this phone
-    /// already agreed on a copy with under another profile. That one merges
-    /// the two rather than taking the host's in this one's place: the host
-    /// keeps a copy per profile, and this phone's holds the other's synced
-    /// filings (issue 4367). A dashboard's very first sync takes the host's.
+    /// go over the profile's host copy in its sync, marked or not: changed
+    /// since its ledger, or, with no ledger yet, on a dashboard this phone
+    /// already agreed on a copy with. That one merges the two rather than
+    /// taking the host's in this one's place: the host keeps a copy per
+    /// profile, and this phone's holds the other's synced filings (issue
+    /// 4367). Until a sync of the profile lands, each one merges again (it
+    /// changes nothing the second time), so a first pairing whose PUT failed
+    /// isn't lost once another profile's sync clears the dashboard's unsent
+    /// mark. A dashboard's very first sync takes the host's.
     func screenChatCategoriesGoOverHost(
         ledger: SyncedPreferencesLedgerEntry?,
         start: SyncedPreferencesStart,
-        profile: String,
         current: String?
     ) -> Bool {
         if let ledger { return current != ledger.lastLocal[ChatCategories.syncKey] }
-        return start == .useHost && !hasChatCategoriesBase(dashboardIDOnScreen, profile: profile)
-            && hasAnyChatCategoriesBase(dashboardIDOnScreen)
+        return start == .useHost && hasAnyChatCategoriesBase(dashboardIDOnScreen)
     }
 
     /// Shares this device's changes and takes the host's. Quiet when sync
@@ -106,7 +107,7 @@ extension AppState {
             // marked while it was another dashboard's, or since its ledger,
             // which a far send that landed meanwhile doesn't move.
             let categoriesChanged = screenChatCategoriesGoOverHost(
-                ledger: ledger, start: start, profile: profile,
+                ledger: ledger, start: start,
                 current: slots.first { $0.key == ChatCategories.syncKey }.flatMap { SyncedPreferencesEngine.canonical($0.read()) }
             )
             let sendsUnsentCategories = try await layUnsentChatCategoriesOverHost(host, start: start, changedHere: categoriesChanged, profile: profile) {
