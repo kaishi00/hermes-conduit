@@ -90,6 +90,8 @@ final class MediaPreviewPresenter {
         let ownedDirectory: URL?
         var onFinish: (@MainActor () -> Void)?
         var didPresent = false
+        /// Where the preview zooms in from and back to; see `show`.
+        var transitionAnchor: UIView?
 
         init(url: URL, title: String, ownedDirectory: URL?) {
             self.url = url
@@ -107,13 +109,28 @@ final class MediaPreviewPresenter {
             .disabled
         }
 
+        /// Answering this is what gives Quick Look its swipe down to close
+        /// (issue 3787): without a view to zoom back to, a video (or any
+        /// file) closed only from its X, unlike a picture in Conduit's own
+        /// viewer.
+        func previewController(_ controller: QLPreviewController, transitionViewFor item: QLPreviewItem) -> UIView? {
+            transitionAnchor
+        }
+
         func previewControllerDidDismiss(_ controller: QLPreviewController) {
             MediaPreviewPresenter.removeDirectory(ownedDirectory)
             // Quick Look calls its delegate on the main thread.
             MainActor.assumeIsolated {
+                removeTransitionAnchor()
                 onFinish?()
                 onFinish = nil
             }
+        }
+
+        @MainActor
+        func removeTransitionAnchor() {
+            transitionAnchor?.removeFromSuperview()
+            transitionAnchor = nil
         }
     }
 
@@ -200,6 +217,7 @@ final class MediaPreviewPresenter {
         }
         let controller = QLPreviewController()
         let key = ObjectIdentifier(controller)
+        session.transitionAnchor = Self.transitionAnchor(over: presenter)
         session.onFinish = { [weak self] in self?.sessions[key] = nil }
         sessions[key] = session
         controller.dataSource = session
@@ -225,10 +243,27 @@ final class MediaPreviewPresenter {
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(5))
             guard !session.didPresent, controller.presentingViewController == nil else { return }
+            session.removeTransitionAnchor()
             self?.sessions[key] = nil
             Self.removeDirectory(session.ownedDirectory)
         }
         return true
+    }
+
+    /// An invisible point in the middle of the screen for Quick Look to zoom
+    /// from and back to: the presenter is a singleton and doesn't know the
+    /// row that was tapped. Quick Look offers its swipe down only with one
+    /// (issue 3787); a view that isn't on screen shows a white frame as it
+    /// closes, so this one is put in the window.
+    private static func transitionAnchor(over presenter: UIViewController) -> UIView? {
+        guard let host = presenter.view.window ?? presenter.view else { return nil }
+        let anchor = UIView(frame: CGRect(x: host.bounds.midX - 1, y: host.bounds.midY - 1, width: 2, height: 2))
+        anchor.backgroundColor = .clear
+        anchor.isUserInteractionEnabled = false
+        anchor.isAccessibilityElement = false
+        anchor.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin, .flexibleTopMargin, .flexibleBottomMargin]
+        host.addSubview(anchor)
+        return anchor
     }
 
     private var galleries: [ObjectIdentifier: ImageGalleryViewController] = [:]

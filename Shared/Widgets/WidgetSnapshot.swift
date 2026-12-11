@@ -13,6 +13,9 @@ enum ConduitWidgetKind {
     static let bots = "com.milim.relay.widgets.bots"
     /// The New Chat control (issue 2860).
     static let newChatControl = "com.milim.relay.widgets.newchat.control"
+    /// The Talk and Voice Message controls (issue 3826).
+    static let talkControl = "com.milim.relay.widgets.talk.control"
+    static let voiceMessageControl = "com.milim.relay.widgets.voicemessage.control"
 }
 
 struct WidgetWorkspaceID: Codable, Hashable {
