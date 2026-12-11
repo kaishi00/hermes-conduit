@@ -707,15 +707,47 @@ extension AppState {
             }
             displayPreferencesWriteRevision &+= 1
             return true
+        } catch DashboardTicketBridgeError.answeredAfterSwitch {
+            // Its dashboard took the write after a switch away: the choice
+            // remembered for that dashboard and profile stands (issue 4335).
+            return false
         } catch {
             // After a dashboard switch the preferences on screen are the next
             // dashboard's (even for a profile of the same name): nothing to
-            // restore over them and nothing to report.
-            guard ownsDashboardRuntime(owner), profile == activeProfile else { return false }
+            // restore over them and nothing to report. Hermes never took the
+            // choice (a config read answered late sends nothing), so the one
+            // remembered for the dashboard and profile left goes back
+            // (issue 4372).
+            guard ownsDashboardRuntime(owner), profile == activeProfile else {
+                forgetUnsentDisplayChoice(key, enabled: enabled, previous: previous, owner: owner, profile: profile)
+                return false
+            }
             displayPreferences = previous
             errorMessage = AppLocalization.string("Could not save display preference: \(UserFacingError.message(for: error))")
             return false
         }
+    }
+
+    /// A display choice remembered for a dashboard or profile switched away
+    /// from before Hermes took it goes back to what it was, unless a read
+    /// there has remembered another since.
+    private func forgetUnsentDisplayChoice(
+        _ key: DisplayPreferenceKey,
+        enabled: Bool,
+        previous: ProfileDisplayPreferences,
+        owner: DashboardRuntimeOwner,
+        profile: String
+    ) {
+        guard var kept = storedDisplayPreferences(dashboardID: owner.dashboardID, profile: profile) else { return }
+        switch key {
+        case .toolProgress:
+            guard kept.showToolProgress == enabled else { return }
+            kept.showToolProgress = previous.showToolProgress
+        case .expandTools:
+            guard kept.expandToolsByDefault == enabled else { return }
+            kept.expandToolsByDefault = previous.expandToolsByDefault
+        }
+        rememberDisplayPreferences(kept, dashboardID: owner.dashboardID, profile: profile)
     }
 
     private func applyDisplayPreference(_ key: DisplayPreferenceKey, enabled: Bool) {
