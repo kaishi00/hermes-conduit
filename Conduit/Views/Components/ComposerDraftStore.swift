@@ -316,6 +316,15 @@ final class ComposerDraftStore {
             .filter { !$0.value.isEmpty }
     }
 
+    /// The staged files the drafts hold, by name: the launch's sweep of old
+    /// staged files leaves them.
+    var stagedFileNames: Set<String> {
+        let attachments = drafts.values.flatMap(\.attachments) + roomFiles.values.flatMap { $0 }
+        return Set(attachments.compactMap { attachment in
+            URL(string: attachment.uri).flatMap { $0.isFileURL ? $0.lastPathComponent : nil }
+        })
+    }
+
     /// A kept draft's file as it is now: its staged copy where it was
     /// written, or by the same name in the staging folder when an update
     /// moved the app's folders. Nil when iOS cleared it meanwhile. A file

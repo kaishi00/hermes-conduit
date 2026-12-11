@@ -91,7 +91,9 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
             Task { await DictationClipInbox.shared.load() }
         }
         Task.detached(priority: .background) {
-            AttachmentStaging.sweepStaleFiles()
+            // Not the files a kept draft still holds.
+            let keptDrafts = await MainActor.run { AppStateRuntimeRegistry.shared.appState.composerDraftStore.stagedFileNames }
+            AttachmentStaging.sweepStaleFiles(keeping: keptDrafts)
             // Unsent voice messages past two weeks, and recordings Conduit
             // ended before they stopped (issue 4223).
             KeptVoiceMessageStore.shared.prune()

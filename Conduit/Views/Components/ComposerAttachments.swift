@@ -360,15 +360,16 @@ enum AttachmentStaging {
     }
 
     /// Staged files outlive their drafts (the sent bubble previews from
-    /// them), so old ones are cleared at launch. Drafts live only in
-    /// memory, so nothing from a previous launch still needs them.
-    static func sweepStaleFiles(olderThan age: TimeInterval = 3 * 24 * 60 * 60, now: Date = Date()) {
+    /// them), so old ones are cleared at launch, except those a draft kept
+    /// between runs still holds (`keeping`, by file name; issue 4311):
+    /// those stay however old, until the draft lets them go.
+    static func sweepStaleFiles(olderThan age: TimeInterval = 3 * 24 * 60 * 60, now: Date = Date(), keeping: Set<String> = []) {
         let fileManager = FileManager.default
         guard let files = try? fileManager.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: [.contentModificationDateKey]
         ) else { return }
-        for file in files {
+        for file in files where !keeping.contains(file.lastPathComponent) {
             let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
             if let modified, now.timeIntervalSince(modified) > age {
                 try? fileManager.removeItem(at: file)
