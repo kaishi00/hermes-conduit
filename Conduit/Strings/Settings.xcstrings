@@ -48602,6 +48602,336 @@
           }
         }
       }
+    },
+    "Open thinking" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denken öffnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir razonamiento"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir la réflexion"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buka pemikiran"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apri il ragionamento"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "思考を開く"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "생각 펼치기"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozwijaj myślenie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir raciocínio"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Раскрывать размышления"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Düşünmeyi aç"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展开思考"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展開思考"
+          }
+        }
+      }
+    },
+    "Always keeps Hermes' thinking open. While running opens it as Hermes thinks, then folds it when the reply is done. When I open them keeps it folded until you open it. Tool cards follow Open tool cards." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Immer hält Hermes' Denken geöffnet. Während der Ausführung öffnet es, während Hermes denkt, und klappt es zu, wenn die Antwort fertig ist. Wenn ich sie öffne hält es zugeklappt, bis du es öffnest. Tool-Karten folgen „Tool-Karten öffnen“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre mantiene abierto el razonamiento de Hermes. Mientras se ejecuta lo abre mientras Hermes piensa y lo pliega cuando la respuesta termina. Cuando las abra lo mantiene plegado hasta que lo abras. Las tarjetas de herramientas siguen «Abrir tarjetas de herramientas»."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toujours garde la réflexion d'Hermes ouverte. Pendant l'exécution l'ouvre pendant qu'Hermes réfléchit, puis la replie quand la réponse est terminée. Quand je les ouvre la garde repliée jusqu'à ce que vous l'ouvriez. Les cartes d'outils suivent « Ouvrir les cartes d'outils »."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selalu membuat pemikiran Hermes tetap terbuka. Saat berjalan membukanya selagi Hermes berpikir, lalu melipatnya saat balasan selesai. Saat saya membukanya membuatnya tetap terlipat sampai Anda membukanya. Kartu alat mengikuti Buka kartu alat."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sempre tiene aperto il ragionamento di Hermes. Durante l'esecuzione lo apre mentre Hermes pensa e lo chiude quando la risposta è pronta. Quando le apro lo tiene chiuso finché non lo apri. Le schede degli strumenti seguono Apri le schede degli strumenti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「常に」は Hermes の思考を開いたままにします。「実行中のみ」は Hermes が考えている間は開き、返信が終わると折りたたみます。「自分で開いたときだけ」は開くまで折りたたんだままにします。ツールカードは「ツールカードを開く」に従います。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "'항상'은 Hermes의 생각을 펼쳐 둡니다. '실행 중에만'은 Hermes가 생각하는 동안 펼치고 답장이 끝나면 접습니다. '직접 펼칠 때만'은 직접 펼칠 때까지 접어 둡니다. 도구 카드는 도구 카드 펼치기를 따릅니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zawsze utrzymuje myślenie Hermesa rozwinięte. Podczas działania rozwija je, gdy Hermes myśli, i zwija po zakończeniu odpowiedzi. Gdy je rozwinę utrzymuje je zwinięte, dopóki go nie rozwiniesz. Karty narzędzi działają według opcji Rozwijaj karty narzędzi."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sempre mantém o raciocínio do Hermes aberto. Durante a execução o abre enquanto o Hermes pensa e o recolhe quando a resposta termina. Quando eu abrir mantém recolhido até você abrir. Os cartões de ferramentas seguem Abrir cartões de ferramentas."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Всегда» держит размышления Hermes раскрытыми. «Во время работы» раскрывает их, пока Hermes думает, и сворачивает, когда ответ готов. «Когда я их раскрою» держит их свёрнутыми, пока вы их не раскроете. Карточки инструментов следуют настройке «Раскрывать карточки инструментов»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her zaman, Hermes'in düşünmesini açık tutar. Çalışırken, Hermes düşünürken açar ve yanıt bitince katlar. Ben açtığımda, siz açana kadar katlı tutar. Araç kartları Araç kartlarını aç ayarını izler."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“始终”让 Hermes 的思考保持展开。“运行时”在 Hermes 思考时展开，回复完成后折叠。“仅在我展开时”保持折叠，直到你展开。工具卡片遵循“展开工具卡片”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「一律」讓 Hermes 的思考保持展開。「執行時」在 Hermes 思考時展開，回覆完成後摺疊。「僅在我展開時」保持摺疊，直到你展開。工具卡片遵循「展開工具卡片」。"
+          }
+        }
+      }
+    },
+    "Messages from your computer" : {
+      "comment" : "Settings > Notifications > Lock Screen: a switch for showing turns sent from Conduit for desktop as a Live Activity (issue 3605).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nachrichten von deinem Computer"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mensajes desde tu ordenador"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messages envoyés depuis votre ordinateur"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pesan dari komputer Anda"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messaggi dal tuo computer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンピュータから送信したメッセージ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컴퓨터에서 보낸 메시지"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wiadomości z Twojego komputera"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mensagens do seu computador"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сообщения с вашего компьютера"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilgisayarınızdan gönderilen mesajlar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "来自电脑的消息"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "來自電腦的訊息"
+          }
+        }
+      }
+    },
+    "Also shows a message you sent from Conduit for desktop, and lights the screen once when it starts. Needs notifications on." : {
+      "comment" : "Caption of the Messages from your computer switch (issue 3605).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeigt auch eine Nachricht, die du in Conduit für Desktop gesendet hast, und schaltet den Bildschirm beim Start einmal ein. Mitteilungen müssen aktiviert sein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "También muestra un mensaje que enviaste desde Conduit para escritorio y enciende la pantalla una vez cuando empieza. Requiere las notificaciones activadas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affiche aussi un message envoyé depuis Conduit pour ordinateur, et allume l’écran une fois lorsqu’il commence. Nécessite les notifications activées."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Juga menampilkan pesan yang Anda kirim dari Conduit untuk desktop, dan menyalakan layar sekali saat dimulai. Memerlukan notifikasi aktif."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra anche un messaggio inviato da Conduit per desktop e accende lo schermo una volta all’inizio. Richiede le notifiche attive."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit デスクトップ版から送信したメッセージも表示し、開始時に一度だけ画面を点灯します。通知をオンにする必要があります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "데스크톱용 Conduit에서 보낸 메시지도 표시하며, 시작할 때 화면을 한 번 켭니다. 알림이 켜져 있어야 합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokazuje też wiadomość wysłaną z Conduit na komputer i raz włącza ekran, gdy praca się zaczyna. Wymaga włączonych powiadomień."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Também mostra uma mensagem que você enviou pelo Conduit para computador e acende a tela uma vez quando ela começa. Requer as notificações ativadas."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Также показывает сообщение, отправленное из Conduit для компьютера, и один раз включает экран, когда работа начинается. Нужны включённые уведомления."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masaüstü için Conduit'ten gönderdiğiniz bir mesajı da gösterir ve başladığında ekranı bir kez açar. Bildirimlerin açık olması gerekir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "也会显示你从桌面版 Conduit 发送的消息，并在开始时点亮一次屏幕。需要开启通知。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "也會顯示你從桌面版 Conduit 傳送的訊息，並在開始時點亮一次螢幕。需要開啟通知。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

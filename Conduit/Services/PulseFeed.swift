@@ -1275,6 +1275,22 @@ extension PulseClient {
         return PulseJSON.bool(response["changed"]) ?? false
     }
 
+    /// Done (`.done`) or Not now (`.rest`) on a morning brief's line about
+    /// a remembered item, or Undo (nil), plugin 0.253.0: Done closes the
+    /// item, Not now keeps it out of the brief and the report for a week;
+    /// whether it changed.
+    @discardableResult
+    func markBriefLine(card: Int, item: Int, mark: PulseBriefLine.Mark?) async throws -> Bool {
+        let value: Any
+        switch mark {
+        case .none: value = NSNull()
+        case .done: value = "done"
+        case .rest: value = "rest"
+        }
+        let response = try await request("\(Self.path)/brief_line", "POST", ["card": card, "item": item, "mark": value])
+        return PulseJSON.bool(response["changed"]) ?? false
+    }
+
     /// Do it on a card: Pulse reads the chat it opened once Hermes has
     /// answered and marks the card done if it got done. Only the card is
     /// named: a new chat Do it started for an item from no chat is found by

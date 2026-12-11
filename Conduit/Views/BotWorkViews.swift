@@ -606,13 +606,18 @@ struct BotWorkPanel: View {
     private var openList: some View {
         List {
             if let snapshot = work.snapshot(profile) {
-                // A question alone is something that needs them: never "No work yet" above its card.
-                if snapshot.items.isEmpty == false || snapshot.questionCount > 0 {
+                // A question alone is something that needs them, and processes still run with no
+                // workstream (a Bot Chat can start one itself): never "No work yet" above either.
+                if snapshot.items.isEmpty == false || snapshot.questionCount > 0 || snapshot.backgroundCount > 0 {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             countChip(AppLocalization.string("Needs you"), snapshot.needsYouCount, tint: .orange)
                             countChip(AppLocalization.string("Working"), snapshot.workingCount, tint: .blue)
                             countChip(AppLocalization.string("Ready"), snapshot.readyCount, tint: .green)
+                            // Processes the bot's chats left running (issue 4125): only while some run.
+                            if snapshot.backgroundCount > 0 {
+                                countChip(AppLocalization.string("Background"), snapshot.backgroundCount, tint: .purple)
+                            }
                         }
                     }
                     .listRowBackground(Color.clear)
@@ -1445,6 +1450,14 @@ private struct BotWorkRow: View {
                 }
                 if item.model != nil {
                     modelLine
+                }
+                if item.processCount > 0 {
+                    // Its chat's background work line lists them, a tap away.
+                    Label(AppLocalization.string("\(item.processCount) background processes running", table: .bots),
+                          systemImage: "terminal")
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if !item.result.isEmpty {
                     Text(BotWorkLook.rendered(item.result))

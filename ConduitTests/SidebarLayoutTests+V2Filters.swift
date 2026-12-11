@@ -84,6 +84,26 @@ extension SidebarLayoutTests {
         XCTAssertEqual(filterIDs(selection, unread: ["chat-old", "voice", "telegram"]), ["chat-old"])
     }
 
+    /// Issue 3899: a dashboard is a filter of its own group, saved by id,
+    /// that sits out when it isn't offered and leaves the others' counts
+    /// narrowed to it.
+    func testV2DashboardFiltersRoundTripAndSitOutWhenNotOffered() {
+        let mac = UUID(), vps = UUID()
+        let selection = V2FilterSelection(filters: [.dashboard(vps), .source(.chat), .unread])
+        XCTAssertEqual(V2FilterSelection(rawValue: selection.rawValue), selection)
+        XCTAssertEqual(selection.dashboards, [vps])
+        XCTAssertEqual(selection.sources, [.source(.chat)], "not a source")
+        XCTAssertTrue(selection.flattens, "Unread still flattens")
+        XCTAssertFalse(V2FilterSelection(filters: [.dashboard(vps)]).flattens, "a dashboard alone is a browse")
+        XCTAssertEqual(selection.keepingDashboards(in: [mac]).dashboards, [], "a dashboard not offered sits out")
+        XCTAssertEqual(selection.withoutDashboards, V2FilterSelection(filters: [.source(.chat), .unread]))
+        XCTAssertEqual(selection.facet(.dashboard(mac)), V2FilterSelection(filters: [.dashboard(mac), .source(.chat), .unread]),
+                       "a dashboard counts its own among the other choices")
+        XCTAssertEqual(selection.facet(.running), V2FilterSelection(filters: [.dashboard(vps), .source(.chat), .running]),
+                       "the others count within the chosen dashboards")
+        XCTAssertEqual(V2SessionFilter(rawValue: "dashboard.not-a-uuid"), .all)
+    }
+
     func testV2FiltersTwoSourcesListEither() {
         XCTAssertEqual(
             filterIDs(V2FilterSelection(filters: [.source(.chat), .source(.telegram)])),
@@ -1300,23 +1320,17 @@ extension SidebarLayoutTests {
             filterRow("middle", source: .chat, at: 20),
             filterRow("oldest", source: .chat, at: 5)
         ]
-        func inputs(_ context: V2VoiceContext, _ style: V2VoiceButton.Style = .circle) -> V2VoiceButtonInputs {
-            V2VoiceButtonInputs(
-                appState: state, context: context, style: style,
-                appChatVoiceButton: ChatVoiceButtonAction.dictation.rawValue
-            )
+        func inputs(_ context: V2VoiceContext) -> V2VoiceButtonInputs {
+            V2VoiceButtonInputs(appState: state, context: context)
         }
         let home = inputs(.home)
         XCTAssertEqual(home.recentChats.map(\.id), ["newest", "middle", "old"])
-        XCTAssertEqual(home.chatAction, .liveCall, "only the chat's big button follows the setting")
         XCTAssertTrue(home.callableBots.isEmpty)
         XCTAssertEqual(home.conversationCallLabel, "")
         // Only Home lists recents; only the chat names its call.
         let chat = inputs(.conversation)
         XCTAssertTrue(chat.recentChats.isEmpty)
-        XCTAssertEqual(chat.chatAction, .dictation)
         XCTAssertFalse(chat.conversationCallLabel.isEmpty)
-        XCTAssertEqual(inputs(.conversation, .toolbar).chatAction, .liveCall)
 
         // A publish that changes nothing the button shows.
         state.errorMessage = "Something else went wrong"

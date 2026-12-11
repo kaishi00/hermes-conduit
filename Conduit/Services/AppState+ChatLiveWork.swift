@@ -107,9 +107,10 @@ extension AppState {
             ? authorityQueue.rows.filter { !waiting.contains($0.admissionID) && shownChat.queuedSendOrder.contains($0.admissionID) }
             : []
         authorityQueue.apply(work.queued + held, for: chatID, readOnly: true)
-        // Its rows are stored now: the chat shows what the turn did.
+        // Its rows are stored now: the chat shows what the turn did, by the
+        // newest rows read (issue 4126).
         if (previous?.running == true && !work.running) || settled, !isBusy {
-            Task { await refreshActiveSession() }
+            readOpenChatRowsAfterItsTurnEnded(sessionID: chatID)
         }
     }
 
@@ -152,7 +153,7 @@ extension AppState {
         guard authorityQueue.row(admissionID) == nil else { return }
         let rows = authorityQueue.sessionID == chatID ? authorityQueue.rows : []
         let row = QueuedPrompt(admissionID: admissionID, text: text, status: .queued,
-                               sequence: (rows.map(\.sequence).max() ?? 0) + 1)
+                               sequence: (rows.map(\.sequence).max() ?? 0) + 1, automated: false)
         authorityQueue.apply(rows + [row], for: chatID, readOnly: true)
     }
 

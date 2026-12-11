@@ -573,7 +573,7 @@ extension VoiceConversationSheet {
                         .lineLimit(1)
                         // VoiceOver hears the profile and mode, not the clock.
                         .accessibilityValue(Text(verbatim: "\(profileDisplayName), \(modeSwitch?.current.title ?? AppLocalization.string("Classic voice"))"))
-                    TimelineView(.animation(minimumInterval: 1)) { context in
+                    TimelineView(ConduitTickSchedule(interval: 1)) { context in
                         Text(verbatim: v2Subtitle(at: context.date))
                             .scaledFont(.footnote.monospacedDigit())
                             .foregroundStyle(.secondary)

@@ -7,9 +7,8 @@
 //  new chat in the open project's folder); touch and hold on a tab lists
 //  the three most recent conversations to talk in instead. While a call is
 //  minimised the button brings it back, its bars moving. Beside a chat's
-//  composer a tap does what Chat voice button says: a call or dictation,
-//  where touch and hold offers the other, or a voice message, recorded
-//  while the button is held.
+//  composer it is the chat's call, whatever Chat voice button says: that
+//  choice is the composer's mic (issue 4082).
 //
 
 import SwiftUI
@@ -62,17 +61,6 @@ struct V2VoiceButton: View {
     /// Faded out (the expanded composer): its bars stop redrawing unseen.
     var isHidden = false
     @EnvironmentObject private var appState: AppState
-    /// What the big button beside a chat does, app-wide (Settings >
-    /// Appearance); a profile can override it.
-    @AppStorage(ChatVoiceButtonAction.key) private var appChatVoiceButton = ChatVoiceButtonAction.defaultValue.rawValue
-
-    /// How long a press lasts before it records while held.
-    static let holdToRecordDelay: TimeInterval = 0.3
-    /// How far the finger slides away before letting go cancels.
-    static let slideToCancelDistance: CGFloat = 80
-    /// How far up the finger slides to lock a held recording: short of the
-    /// cancel distance, so sliding straight up locks before it cancels.
-    static let slideToLockDistance: CGFloat = 60
 
     static let diameter: CGFloat = 56
 
@@ -81,7 +69,7 @@ struct V2VoiceButton: View {
             context: context,
             style: style,
             isHidden: isHidden,
-            inputs: V2VoiceButtonInputs(appState: appState, context: context, style: style, appChatVoiceButton: appChatVoiceButton),
+            inputs: V2VoiceButtonInputs(appState: appState, context: context),
             appState: appState
         )
         .equatable()
@@ -145,17 +133,11 @@ struct V2VoiceButtonInputs: Equatable {
     let returnsToCall: Bool
     /// Voice is off for this profile: the button opens its setup instead.
     let needsSetup: Bool
-    /// What a tap does here. Only the chat's big button follows the
-    /// setting; a top-bar button is always the call.
-    let chatAction: ChatVoiceButtonAction
-    /// The composer takes a dictation or a voice message now.
-    let composerTakesVoice: Bool
     /// A call can start here now, but for a start of this button's own
     /// still in flight.
     let canStartCall: Bool
-    /// `composerTakesVoice` and `canStartCall` once a resync the composer
-    /// waits on is done: the button keeps its look through a short one.
-    let composerTakesVoiceOnceSynced: Bool
+    /// `canStartCall` once a resync the composer waits on is done: the
+    /// button keeps its look through a short one.
     let canStartCallOnceSynced: Bool
     /// Why a call can't start, for VoiceOver.
     let unavailableReason: String?
@@ -171,18 +153,13 @@ struct V2VoiceButtonInputs: Equatable {
     let language: AppLanguage
 
     @MainActor
-    init(appState: AppState, context: V2VoiceContext, style: V2VoiceButton.Style, appChatVoiceButton: String) {
+    init(appState: AppState, context: V2VoiceContext) {
         language = AppLanguage.current
         returnsToCall = appState.minimisedLiveVoice != nil
         needsSetup = !appState.showsComposerVoiceButton
-        chatAction = context == .conversation && style == .circle
-            ? ChatVoiceButtonAction.resolved(profile: appState.chatVoiceButtonOverride, app: appChatVoiceButton)
-            : .liveCall
         let voiceInUse = appState.isVoiceInUse
         let composerIsEnabled = appState.composerIsEnabled
         let composerEnabledOnceSynced = composerIsEnabled || appState.composerWaitsForResync
-        composerTakesVoice = composerIsEnabled && !voiceInUse
-        composerTakesVoiceOnceSynced = composerEnabledOnceSynced && !voiceInUse
         unavailableReason = appState.phoneVoiceUnavailableReason
         // A live mode is off while Conduit reconnects, which a resync the
         // composer waits on is: once synced it is connected again.
@@ -239,19 +216,6 @@ struct V2VoiceButtonContent: View, Equatable {
     @Environment(\.v2MainButtonDiameter) private var mainButtonDiameter
     /// A start in flight: a second tap doesn't make a second chat or call.
     @State private var isStarting = false
-    @ObservedObject private var voiceMessages = VoiceMessageRecorder.shared
-    /// When the press that may become a held recording began.
-    @State private var pressBegan: Date?
-    /// The finger slid far enough away that letting go throws the held
-    /// recording away.
-    @State private var releaseCancels = false
-    /// This press became a held recording (whether or not it started).
-    @State private var holdStarted = false
-    /// How far toward the lock the finger has slid, 0...1, for the lock's
-    /// pill above the button.
-    @State private var lockProgress: CGFloat = 0
-    /// Down on the button; resets on release and on a cancelled press.
-    @GestureState private var isPressing = false
     /// A resync has kept the button off past `ResyncGrace.duration`: it dims.
     @State private var resyncOutlastedGrace = false
 
@@ -263,39 +227,16 @@ struct V2VoiceButtonContent: View, Equatable {
     private var returnsToCall: Bool { inputs.returnsToCall }
     private var needsSetup: Bool { inputs.needsSetup }
 
-    /// The big button beside a chat's composer: its tap is the chosen
-    /// action, and touch and hold offers the others.
-    private var isChatButton: Bool { context == .conversation && style == .circle }
+    private var canAct: Bool { canAct(canStartCall: inputs.canStartCall) }
 
-    private var chatAction: ChatVoiceButtonAction { inputs.chatAction }
-
-    /// A tap dictates into the draft. A minimised call still comes first:
-    /// the button is the way back to it.
-    private var dictates: Bool { chatAction == .dictation && !returnsToCall }
-
-    /// A tap records a voice message; holding records until let go.
-    private var recordsMessage: Bool { chatAction == .voiceMessage && !returnsToCall }
-
-    private var canAct: Bool {
-        canAct(composerTakesVoice: inputs.composerTakesVoice, canStartCall: inputs.canStartCall)
-    }
-
-    private func canAct(composerTakesVoice: Bool, canStartCall: Bool) -> Bool {
-        if dictates { return composerTakesVoice }
-        if recordsMessage {
-            // Held, it takes the release; locked, it is the message's Send.
-            return composerTakesVoice && (!voiceMessages.isActive || voiceMessages.isHeld || voiceMessages.isLocked)
-        }
+    private func canAct(canStartCall: Bool) -> Bool {
         if returnsToCall || needsSetup { return true }
         return !isStarting && canStartCall
     }
 
     /// Off only until the chat has been read back.
     private var waitsForResync: Bool {
-        ResyncGrace.waits(
-            canAct: canAct,
-            canActOnceSynced: canAct(composerTakesVoice: inputs.composerTakesVoiceOnceSynced, canStartCall: inputs.canStartCallOnceSynced)
-        )
+        ResyncGrace.waits(canAct: canAct, canActOnceSynced: canAct(canStartCall: inputs.canStartCallOnceSynced))
     }
 
     /// Looks ready, and takes the press: a resync shorter than the grace
@@ -316,17 +257,10 @@ struct V2VoiceButtonContent: View, Equatable {
 
     private var callableBots: [V2VoiceBotChoice] { inputs.callableBots }
 
-    /// Touch and hold on the chat's big button: a live call or dictation,
-    /// whichever the tap doesn't do.
-    private var showsChatMenu: Bool { isChatButton && !returnsToCall && !recordsMessage }
-
     private var conversationCallLabel: String { inputs.conversationCallLabel }
 
     private var label: String {
         if returnsToCall { return AppLocalization.string("Return to call", table: .voice) }
-        if dictates { return AppLocalization.string("Dictate") }
-        if recordsMessage, voiceMessages.isLocked { return AppLocalization.string("Send voice message", table: .voice) }
-        if recordsMessage { return AppLocalization.string("Record voice message", table: .voice) }
         if needsSetup { return AppLocalization.string("Set up voice", table: .voice) }
         switch context {
         case .home: return AppLocalization.string("New voice call")
@@ -342,19 +276,7 @@ struct V2VoiceButtonContent: View, Equatable {
     }
 
     private var hint: String? {
-        if dictates {
-            return canAct
-                ? AppLocalization.string("Types what you say into the message. Touch and hold for a live call.", table: .voice)
-                : nil
-        }
-        if recordsMessage, voiceMessages.isLocked { return nil }
-        if recordsMessage {
-            return canAct
-                ? AppLocalization.string("Records a voice message. Or touch and hold to record, and let go to send.", table: .voice)
-                : nil
-        }
         if !canAct { return inputs.unavailableReason }
-        if showsChatMenu { return AppLocalization.string("Touch and hold to dictate instead", table: .voice) }
         if showsBotMenu { return AppLocalization.string("Lists your bots to call one", table: .voice) }
         return showsRecentMenu ? AppLocalization.string("Touch and hold for recent conversations", table: .voice) : nil
     }
@@ -406,36 +328,6 @@ struct V2VoiceButtonContent: View, Equatable {
                     tap()
                 }
                 .menuIndicator(.hidden)
-            } else if showsChatMenu {
-                Menu {
-                    Button {
-                        callTap()
-                    } label: {
-                        Label(conversationCallLabel, systemImage: "waveform")
-                    }
-                    Button {
-                        dictate()
-                    } label: {
-                        Label(AppLocalization.string("Dictate"), systemImage: "mic")
-                    }
-                    .disabled(!inputs.composerTakesVoice)
-                } label: {
-                    face
-                } primaryAction: {
-                    tap()
-                }
-                .menuIndicator(.hidden)
-            } else if recordsMessage {
-                face
-                    .gesture(holdToRecord)
-                    // A press the system took away never reaches onEnded.
-                    // A turn later, so a normal release's onEnded goes first.
-                    .onChange(of: isPressing) { _, pressing in
-                        guard !pressing else { return }
-                        Task { @MainActor in finishPress(cancelled: true) }
-                    }
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityAction { tap() }
             } else {
                 Button(action: tap) { face }
                     .buttonStyle(PressableButtonStyle())
@@ -453,15 +345,7 @@ struct V2VoiceButtonContent: View, Equatable {
         .accessibilityHint(hint ?? "")
         .macTooltip(label)
         .accessibilityShowsLargeContentViewer {
-            Label(label, systemImage: dictates || recordsMessage ? chatAction.symbol : "waveform")
-        }
-        // Above the button, outside its press, label and dimming: the lock
-        // to slide to while held, then a locked recording's Pause/Resume,
-        // which works even while its Send waits for the chat.
-        .overlay(alignment: .top) {
-            if isChatButton, recordsMessage {
-                V2VoiceMessageLockAccessory(recorder: voiceMessages, lockProgress: lockProgress)
-            }
+            Label(label, systemImage: "waveform")
         }
     }
 
@@ -479,28 +363,9 @@ struct V2VoiceButtonContent: View, Equatable {
     }
 
     private var circleFace: some View {
-        Group {
-            if recordsMessage, voiceMessages.isLocked {
-                // A locked recording's Send.
-                if voiceMessages.isSendRequested || voiceMessages.isSending {
-                    ProgressView().tint(Color.black.opacity(0.82))
-                } else {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 22, weight: .bold))
-                        .conduitFixedGlyph()
-                        .foregroundStyle(Color.black.opacity(0.82))
-                }
-            } else if dictates || recordsMessage {
-                Image(systemName: chatAction.symbol)
-                    .font(.system(size: 22, weight: .semibold))
-                    .conduitFixedGlyph()
-                    .foregroundStyle(Color.black.opacity(0.82))
-            } else {
-                // Only a minimised call moves them: any other call's screen
-                // covers the button, so it doesn't redraw unseen.
-                V2VoiceBars(isLive: returnsToCall && !isHidden)
-            }
-        }
+        // Only a minimised call moves them: any other call's screen covers
+        // the button, so it doesn't redraw unseen.
+        V2VoiceBars(isLive: returnsToCall && !isHidden)
         .frame(width: mainButtonDiameter, height: mainButtonDiameter)
         .background(Color.conduitAccent, in: Circle())
         .opacity(looksAvailable ? 1 : 0.55)
@@ -511,110 +376,7 @@ struct V2VoiceButtonContent: View, Equatable {
 
     private func tap() {
         guard canAct else { return }
-        if dictates {
-            dictate()
-            return
-        }
-        if recordsMessage {
-            if voiceMessages.isLocked {
-                // Recording or paused: stops, and goes once. A second tap
-                // while it's on its way does nothing, so it doesn't buzz.
-                guard !voiceMessages.isSendRequested else { return }
-                Haptics.medium()
-                let take = voiceMessages.take
-                Task { await appState.sendVoiceMessageWhenStopped(take: take) }
-                return
-            }
-            Haptics.medium()
-            Task { await appState.startVoiceMessage() }
-            return
-        }
         callTap()
-    }
-
-    /// A tap starts a recording to preview; a press held past a moment
-    /// records until let go and sends, unless the finger slid away. Slid
-    /// up, it locks: the recording goes on once the finger lifts.
-    private var holdToRecord: some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                guard canAct else { return }
-                if pressBegan == nil {
-                    let began = Date()
-                    pressBegan = began
-                    releaseCancels = false
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .seconds(V2VoiceButton.holdToRecordDelay))
-                        // Still the same press, and still down.
-                        guard pressBegan == began, !voiceMessages.isActive else { return }
-                        Haptics.medium()
-                        holdStarted = true
-                        voiceMessages.isHeld = true
-                        await appState.startVoiceMessage()
-                    }
-                }
-                guard voiceMessages.isHeld else { return }
-                let up = -value.translation.height
-                lockProgress = min(1, max(0, up / V2VoiceButton.slideToLockDistance))
-                // Mostly up, far enough: locked, and the rest of this press
-                // (its release included) does nothing.
-                if up >= V2VoiceButton.slideToLockDistance, abs(value.translation.width) < up {
-                    if voiceMessages.lock() {
-                        Haptics.medium()
-                        releaseCancels = false
-                        lockProgress = 0
-                        return
-                    }
-                }
-                let distance = hypot(value.translation.width, value.translation.height)
-                let cancels = distance > V2VoiceButton.slideToCancelDistance
-                if cancels != releaseCancels {
-                    releaseCancels = cancels
-                    Haptics.selection()
-                }
-            }
-            .updating($isPressing) { _, pressing, _ in pressing = true }
-            .onEnded { _ in finishPress(cancelled: false) }
-    }
-
-    /// The press ended: let go, or taken away by the system (an alert such
-    /// as the first microphone permission, a call, Control Center).
-    private func finishPress(cancelled: Bool) {
-        guard pressBegan != nil else { return }
-        let held = holdStarted
-        let cancels = releaseCancels
-        pressBegan = nil
-        releaseCancels = false
-        holdStarted = false
-        lockProgress = 0
-        guard held else {
-            // A tap, not a hold.
-            if !cancelled, canAct { tap() }
-            return
-        }
-        // The recording couldn't start (its reason is showing), or it was
-        // locked: letting go leaves it running, with its controls.
-        guard voiceMessages.isHeld else { return }
-        voiceMessages.isHeld = false
-        // Nobody let go: the recording carries on with its Stop button,
-        // to preview before sending.
-        guard !cancelled else { return }
-        if cancels {
-            Haptics.light()
-            voiceMessages.cancel()
-            return
-        }
-        // This recording only: one cancelled or replaced meanwhile (a
-        // tap starting another) is never stopped or sent by this release.
-        // A start still coming up is waited on briefly; one that waits on
-        // longer is left to its Stop button rather than sent much later.
-        let take = voiceMessages.take
-        Task { await appState.sendVoiceMessageWhenStopped(take: take) }
-    }
-
-    /// Dictation in the open chat's composer, which expands to show it.
-    private func dictate() {
-        appState.requestComposerDictation()
     }
 
     /// Voice where the button is: back to a minimised call, voice setup,

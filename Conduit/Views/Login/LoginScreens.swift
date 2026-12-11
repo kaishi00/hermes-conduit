@@ -531,6 +531,9 @@ struct LoginDashboardsScreen: View {
     @State private var signIns: [UUID: SavedSignInKind] = [:]
     @State private var biometricKind: BiometricAuth.Kind?
     @State private var pendingRemoval: SavedDashboard?
+    /// A combined dashboard's open failed here: the group's others stay
+    /// listed on their own while another of them is tried (issue 3898).
+    @State private var groupMemberFailed = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -545,6 +548,11 @@ struct LoginDashboardsScreen: View {
         .onChange(of: appState.savedDashboardRegistry) { _, _ in refreshSignIns() }
         .onChange(of: appState.isConnecting) { _, _ in refreshSignIns() }
         .onChange(of: flow.isWorking) { _, _ in refreshSignIns() }
+        .onChange(of: flow.failurePlace) { _, place in
+            if case .dashboard(let id)? = place, appState.savedDashboardRegistry.combinedGroupIDs.contains(id) {
+                groupMemberFailed = true
+            }
+        }
         .confirmationDialog(
             AppLocalization.string("Remove Dashboard?", table: .connection),
             isPresented: Binding(
@@ -556,6 +564,9 @@ struct LoginDashboardsScreen: View {
             Button(AppLocalization.string("Remove Dashboard", table: .connection), role: .destructive) {
                 if let dashboard = pendingRemoval {
                     flow.clearFailure()
+                    // The failure it showed is gone, and with it the
+                    // group's members listed on their own.
+                    groupMemberFailed = false
                     appState.removeDashboard(dashboard.id)
                 }
                 pendingRemoval = nil
@@ -599,6 +610,14 @@ struct LoginDashboardsScreen: View {
                 rows.append(.dashboard(dashboard))
             } else if dashboard.id == members[0].id {
                 rows.append(.group(members, opens: opens))
+                // The dashboard the group opens couldn't be: each of the
+                // others can be opened on its own, so one down never locks
+                // the group out (issue 3898).
+                // Kept while another of them is tried: a sign-in there
+                // cancelled leaves the one that failed on screen still.
+                if flow.failure(at: .dashboard(opens.id)) != nil || groupMemberFailed {
+                    rows.append(contentsOf: members.filter { $0.id != opens.id }.map { .dashboard($0) })
+                }
             }
         }
         return rows
@@ -1108,6 +1127,7 @@ struct LoginFailureCard: View {
     /// Under a dashboard's row, inside its card, rather than a card of its
     /// own.
     var isInline = false
+    @State private var confirmsPlainHTTP = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -1164,6 +1184,31 @@ struct LoginFailureCard: View {
                         .buttonStyle(LoginCapsuleButtonStyle())
                         .accessibilityIdentifier("login.repair-connection")
                     }
+                }
+            }
+            // An address refused only because it isn't local can be used
+            // anyway, once, after the warning (issue 4269).
+            if let offer = flow.plainHTTPOffer, flow.failurePlace == .address {
+                Button(AppLocalization.string("Use HTTP Anyway…", table: .connection)) {
+                    Haptics.selection()
+                    confirmsPlainHTTP = true
+                }
+                .buttonStyle(LoginCapsuleButtonStyle())
+                .disabled(flow.isWorking)
+                .accessibilityIdentifier("login.error.use-http")
+                .alert(
+                    AppLocalization.string("Use plain HTTP?", table: .connection),
+                    isPresented: $confirmsPlainHTTP
+                ) {
+                    Button(AppLocalization.string("Use HTTP", table: .connection), role: .destructive) {
+                        Task { await flow.usePlainHTTPAnyway() }
+                    }
+                    Button(AppLocalization.string("Cancel"), role: .cancel) {}
+                } message: {
+                    Text(verbatim: AppLocalization.string(
+                        "Conduit will reach \(LoginAddress.warningHost(offer)) without encryption. Anyone on a network between this device and Hermes could read your password and chats, or change what Hermes sends. Use it only on a network you trust. Conduit asks once for this address.",
+                        table: .connection
+                    ))
                 }
             }
         }

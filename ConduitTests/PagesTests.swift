@@ -53,6 +53,12 @@ final class PagesTests: XCTestCase {
     func testAPageDirectiveWithABadIDOrVersionStaysText() {
         XCTAssertNil(TranscriptDirectives.segments(in: #"::page{id="Bad ID!"}"#))
         XCTAssertNil(TranscriptDirectives.segments(in: #"::page{id="tracker" v="latest"}"#))
+        // Bare too: a version that is no whole number isn't read as left
+        // out, which would draw the current page for a reply that named another.
+        XCTAssertNil(TranscriptDirectives.segments(in: #"::page{id="tracker" v="1.5"}"#))
+        XCTAssertNil(TranscriptDirectives.segments(in: "::page{id=tracker v=1.5}"))
+        XCTAssertNil(TranscriptDirectives.segments(in: "::page{id=tracker v=latest}"))
+        XCTAssertNil(TranscriptDirectives.segments(in: "::page{id=Bad_ID}"))
         XCTAssertNil(TranscriptDirectives.segments(in: "`::page{id=\"tracker\"}`"))
     }
 
@@ -227,10 +233,188 @@ final class PagesTests: XCTestCase {
         let model = PagesListModel()
         await model.reload([own]) { stub.client(profile: $0.profile) }
         let refused = await model.delete(model.rows[0], with: stub.client())
-        XCTAssertFalse(refused)
+        XCTAssertEqual(refused, false)
         XCTAssertEqual(model.rows.map(\.page.id), ["first-aaa", "second-bbb"])
         let deleted = await model.delete(model.rows[1], with: stub.client())
-        XCTAssertTrue(deleted)
+        XCTAssertEqual(deleted, true)
+        XCTAssertEqual(model.rows.map(\.page.id), ["first-aaa"])
+    }
+
+    /// A read that began before a delete and answers after it listed the
+    /// page again until the next refresh (issue 4244).
+    func testAReadThatBeganBeforeADeleteDoesNotPutThePageBack() async {
+        let stub = PagesStub()
+        let both: [String: Any] = ["ok": true, "pages": [
+            page("first-aaa", title: "First", updated: 200),
+            page("second-bbb", title: "Second", updated: 100),
+        ]]
+        stub.answers["GET \(base)?profile=default"] = .success(both)
+        stub.answers["DELETE \(base)/first-aaa?profile=default"] = .success(["ok": true, "deleted": "first-aaa"])
+        let model = PagesListModel()
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+
+        // The second read's answer is held until the delete has finished.
+        var release: CheckedContinuation<Void, Never>?
+        let slow = PagesClient(profile: "default") { _, _, _ in
+            await withCheckedContinuation { release = $0 }
+            return both
+        }
+        let reading = Task { await model.reload([own]) { _ in slow } }
+        while release == nil { await Task.yield() }
+        let deleted = await model.delete(model.rows[0], with: stub.client())
+        XCTAssertEqual(deleted, true)
+        release?.resume()
+        await reading.value
+
+        XCTAssertEqual(model.rows.map(\.page.id), ["second-bbb"])
+        XCTAssertEqual(model.phase, .loaded)
+        // The next read is the host's word again.
+        stub.answers["GET \(base)?profile=default"] = .success(["ok": true, "pages": [page("second-bbb", title: "Second", updated: 100)]])
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+        XCTAssertEqual(model.rows.map(\.page.id), ["second-bbb"])
+    }
+
+    /// A refresh begun while the delete is still with the host can answer
+    /// with the page listed too (#4262's review).
+    func testAReadBegunWhileADeleteIsUnderWayDoesNotPutThePageBack() async {
+        let stub = PagesStub()
+        let both: [String: Any] = ["ok": true, "pages": [
+            page("first-aaa", title: "First", updated: 200),
+            page("second-bbb", title: "Second", updated: 100),
+        ]]
+        stub.answers["GET \(base)?profile=default"] = .success(both)
+        let model = PagesListModel()
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+
+        // The delete's answer is held while a whole refresh runs.
+        var release: CheckedContinuation<Void, Never>?
+        let slow = PagesClient(profile: "default") { _, _, _ in
+            await withCheckedContinuation { release = $0 }
+            return ["ok": true, "deleted": "first-aaa"]
+        }
+        let first = model.rows[0]
+        let deleting = Task { await model.delete(first, with: slow) }
+        while release == nil { await Task.yield() }
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+        XCTAssertEqual(model.rows.map(\.page.id), ["second-bbb"])
+        release?.resume()
+        let deleted = await deleting.value
+        XCTAssertEqual(deleted, true)
+        XCTAssertEqual(model.rows.map(\.page.id), ["second-bbb"])
+    }
+
+    /// A delete that answers after the list was reset (another dashboard)
+    /// leaves the next list alone, a page with the same name included.
+    func testADeleteThatAnswersAfterAResetLeavesTheNextListAlone() async {
+        let stub = PagesStub()
+        stub.answers["GET \(base)?profile=default"] = .success(["ok": true, "pages": [
+            page("first-aaa", title: "First", updated: 200),
+        ]])
+        let model = PagesListModel()
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+
+        var release: CheckedContinuation<Void, Never>?
+        let slow = PagesClient(profile: "default") { _, _, _ in
+            await withCheckedContinuation { release = $0 }
+            return ["ok": true, "deleted": "first-aaa"]
+        }
+        let first = model.rows[0]
+        let deleting = Task { await model.delete(first, with: slow) }
+        while release == nil { await Task.yield() }
+        model.reset()
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+        release?.resume()
+        _ = await deleting.value
+        XCTAssertEqual(model.rows.map(\.page.id), ["first-aaa"])
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+        XCTAssertEqual(model.rows.map(\.page.id), ["first-aaa"])
+    }
+
+    /// A delete that fails after the list was reset has nothing to report:
+    /// the alert would show over the next dashboard's list (issue 4244).
+    func testADeleteThatFailsAfterAResetReportsNothing() async {
+        let stub = PagesStub()
+        stub.answers["GET \(base)?profile=default"] = .success(["ok": true, "pages": [
+            page("first-aaa", title: "First", updated: 200),
+        ]])
+        let model = PagesListModel()
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+
+        var release: CheckedContinuation<Void, Never>?
+        let failing = PagesClient(profile: "default") { _, _, _ in
+            await withCheckedContinuation { release = $0 }
+            throw DashboardTicketBridgeError.http(status: 500, detail: "Broken")
+        }
+        let first = model.rows[0]
+        let deleting = Task { await model.delete(first, with: failing) }
+        while release == nil { await Task.yield() }
+        model.reset()
+        release?.resume()
+        let outcome = await deleting.value
+        XCTAssertNil(outcome)
+        XCTAssertTrue(model.rows.isEmpty)
+
+        // A confirmation still up over the reset: its row is no longer on
+        // the list, so nothing is sent and nothing reported.
+        var sent = 0
+        let counting = PagesClient(profile: "default") { _, _, _ in
+            sent += 1
+            return ["ok": true]
+        }
+        let unsent = await model.delete(first, with: counting)
+        XCTAssertNil(unsent)
+        XCTAssertEqual(sent, 0)
+    }
+
+    /// A refresh under the confirmation changed the page's title: it is
+    /// still the page asked for, so the delete is sent (#4273's review).
+    func testADeleteFindsAPageARefreshRetitled() async {
+        let stub = PagesStub()
+        stub.answers["GET \(base)?profile=default"] = .success(["ok": true, "pages": [
+            page("first-aaa", title: "First", updated: 200),
+        ]])
+        let model = PagesListModel()
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+        let asked = model.rows[0]
+        stub.answers["GET \(base)?profile=default"] = .success(["ok": true, "pages": [
+            page("first-aaa", title: "Renamed", updated: 300),
+        ]])
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+        XCTAssertNotEqual(model.rows[0], asked)
+
+        var sent = 0
+        let counting = PagesClient(profile: "default") { _, _, _ in
+            sent += 1
+            return ["ok": true, "deleted": "first-aaa"]
+        }
+        let deleted = await model.delete(asked, with: counting)
+        XCTAssertEqual(deleted, true)
+        XCTAssertEqual(sent, 1)
+        XCTAssertTrue(model.rows.isEmpty)
+    }
+
+    /// A confirmation still up over a dashboard switch never deletes the
+    /// next dashboard's page of the same profile and id (#4273's review).
+    func testADeleteAskedBeforeAResetLeavesTheNextDashboardsSamePageAlone() async {
+        let stub = PagesStub()
+        stub.answers["GET \(base)?profile=default"] = .success(["ok": true, "pages": [
+            page("first-aaa", title: "First", updated: 200),
+        ]])
+        let model = PagesListModel()
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+        let asked = model.rows[0]
+        model.reset()
+        await model.reload([own]) { stub.client(profile: $0.profile) }
+        XCTAssertEqual(model.rows.map(\.id), [asked.id])
+
+        var sent = 0
+        let counting = PagesClient(profile: "default") { _, _, _ in
+            sent += 1
+            return ["ok": true, "deleted": "first-aaa"]
+        }
+        let outcome = await model.delete(asked, with: counting)
+        XCTAssertNil(outcome)
+        XCTAssertEqual(sent, 0)
         XCTAssertEqual(model.rows.map(\.page.id), ["first-aaa"])
     }
 
@@ -339,14 +523,39 @@ final class PagesTests: XCTestCase {
 
     // MARK: - The page around it
 
-    func testOnlyAPageWithStorageIsHandedIt() {
+    /// A `<head>` written in a comment took the storage script, and the
+    /// theme, into the comment (issue 4244).
+    func testThePreludeSkipsAHeadWrittenInAComment() throws {
+        let theme = HTMLPreviewTheme(light: true)
+        let page = HTMLPreviewPage.framed(
+            "<!doctype html><!-- <head> goes here --><html><head><title>T</title></head><body><script>go()</script></body></html>",
+            theme: theme, presentation: .fullScreen, storage: true)
+        let comment = try XCTUnwrap(page.range(of: "-->"))
+        let bridge = try XCTUnwrap(page.range(of: PageStorageBridge.messageHandlerName))
+        let title = try XCTUnwrap(page.range(of: "<title>"))
+        XCTAssertLessThan(comment.upperBound, bridge.lowerBound)
+        XCTAssertLessThan(bridge.lowerBound, title.lowerBound)
+        // Only a commented head: the prelude still lands outside the comment.
+        let headless = HTMLPreviewPage.framed("<!-- <head> --><p>Hi</p>", theme: theme, presentation: .fullScreen, storage: true)
+        let handed = try XCTUnwrap(headless.range(of: PageStorageBridge.messageHandlerName))
+        XCTAssertLessThan(handed.lowerBound, try XCTUnwrap(headless.range(of: "<!--")).lowerBound)
+        // The comment closes inside the tag it holds: the real head is next,
+        // not one after a later comment.
+        let unclosed = HTMLPreviewPage.framed(
+            "<!-- <head --><html><head><title>T</title></head><body><!-- later --><textarea><head></textarea></body></html>",
+            theme: theme, presentation: .fullScreen, storage: true)
+        let early = try XCTUnwrap(unclosed.range(of: PageStorageBridge.messageHandlerName))
+        XCTAssertLessThan(early.lowerBound, try XCTUnwrap(unclosed.range(of: "<title>")).lowerBound)
+    }
+
+    func testOnlyAPageWithStorageIsHandedIt() throws {
         let theme = HTMLPreviewTheme(light: true)
         let withStorage = HTMLPreviewPage.framed("<html><head></head><body><script>go()</script></body></html>",
                                                  theme: theme, presentation: .fullScreen, storage: true)
         XCTAssertTrue(withStorage.contains(PageStorageBridge.messageHandlerName))
         // Handed before the page's own scripts, and not replaced after them.
-        let bridge = withStorage.range(of: PageStorageBridge.messageHandlerName)!.lowerBound
-        XCTAssertLessThan(bridge, withStorage.range(of: "go()")!.lowerBound)
+        let bridge = try XCTUnwrap(withStorage.range(of: PageStorageBridge.messageHandlerName)).lowerBound
+        XCTAssertLessThan(bridge, try XCTUnwrap(withStorage.range(of: "go()")).lowerBound)
         XCTAssertEqual(withStorage.components(separatedBy: "window.hermes=").count, 2)
         XCTAssertTrue(withStorage.contains("undelivered"))
 

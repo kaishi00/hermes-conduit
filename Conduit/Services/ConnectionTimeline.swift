@@ -52,7 +52,7 @@ struct ConnectionTimeline: Equatable, Codable {
     /// (running chats, whose request other reads send too), and the
     /// request's line says which was slow.
     static let slowRequest: TimeInterval = 0.3
-    static let requestsWithTheirOwnStep: Set<String> = ["session.resume", "ping"]
+    static let requestsWithTheirOwnStep: Set<String> = ["session.resume", HermesClient.pingMethod]
 
     static func listsRequest(_ method: String, took: TimeInterval, error: Error?) -> Bool {
         if requestsWithTheirOwnStep.contains(method) { return false }

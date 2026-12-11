@@ -682,4 +682,135 @@ final class ComposerDraftStoreTests: XCTestCase {
         XCTAssertEqual(generationsMirror.displayStyle, .dictionary)
         return generationsMirror.children.count
     }
+
+    // MARK: Kept between runs (issue 4311)
+
+    private func draftsFile() -> URL {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ComposerDraftStoreTests-\(UUID().uuidString)", isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return folder.appendingPathComponent("drafts.json")
+    }
+
+    /// A quit, or iOS stopping Conduit, keeps each chat's words, files and
+    /// quote, and its chat's stored id; the next run has them.
+    func testDraftsComeBackInTheNextRun() throws {
+        let file = draftsFile()
+        let dashboard = UUID()
+        let key = ComposerDraftKey(dashboard: dashboard, profile: "default", sessionID: "runtime-1")
+        let newChat = ComposerDraftKey(dashboard: dashboard, profile: "default", sessionID: ComposerDraftKey.newConversationSessionID)
+        let staged = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)-plan.txt")
+        try Data("plan".utf8).write(to: staged)
+        addTeardownBlock { try? FileManager.default.removeItem(at: staged) }
+        let attachment = Attachment(id: "a1", name: "plan.txt", uri: staged.absoluteString, mimeType: "text/plain", kind: .document)
+        let draft = ComposerDraft(
+            text: "Half a thought",
+            attachments: [attachment],
+            replyReference: ComposerReplyReference(authorName: "Furina", text: "The earlier answer")
+        )
+
+        let first = ComposerDraftStore(fileURL: file)
+        first.save(draft, for: key, owner: "durable-1")
+        first.save(ComposerDraft(text: "A new chat", attachments: []), for: newChat)
+        first.roomTexts["\(dashboard.uuidString)|room-1"] = "Hello room"
+        first.roomFiles["\(dashboard.uuidString)|room-1"] = [attachment]
+        first.flush()
+
+        let next = ComposerDraftStore(fileURL: file)
+        XCTAssertEqual(next.roomFiles["\(dashboard.uuidString)|room-1"], [attachment])
+        XCTAssertEqual(next.draft(for: key), draft)
+        XCTAssertEqual(next.owner(of: key), "durable-1")
+        XCTAssertEqual(next.draft(for: newChat).text, "A new chat")
+        XCTAssertEqual(next.roomTexts["\(dashboard.uuidString)|room-1"], "Hello room")
+        XCTAssertEqual(Set(next.keys), [key, newChat])
+    }
+
+    /// A sign-out still drops its dashboard's drafts, and they don't come
+    /// back in the next run; another dashboard's stay. A server with no
+    /// saved dashboard keeps none between runs.
+    func testASignedOutDashboardsDraftsDoNotComeBack() {
+        let file = draftsFile()
+        let signedOut = UUID()
+        let other = UUID()
+        let gone = ComposerDraftKey(dashboard: signedOut, profile: "default", sessionID: "chat")
+        let kept = ComposerDraftKey(dashboard: other, profile: "default", sessionID: "chat")
+        let unsaved = ComposerDraftKey(dashboard: nil, profile: "default", sessionID: "chat")
+
+        let first = ComposerDraftStore(fileURL: file)
+        first.save(ComposerDraft(text: "Gone", attachments: []), for: gone)
+        first.save(ComposerDraft(text: "Kept", attachments: []), for: kept)
+        first.save(ComposerDraft(text: "Unsaved server", attachments: []), for: unsaved)
+        first.roomTexts["\(signedOut.uuidString)|room"] = "Gone too"
+        first.flush()
+        first.removeDrafts(forDashboard: signedOut)
+        first.roomTexts = first.roomTexts.filter { !$0.key.hasPrefix(signedOut.uuidString) }
+        first.flush()
+
+        let next = ComposerDraftStore(fileURL: file)
+        XCTAssertFalse(next.hasDraft(for: gone))
+        XCTAssertEqual(next.draft(for: kept).text, "Kept")
+        XCTAssertFalse(next.hasDraft(for: unsaved))
+        XCTAssertTrue(next.roomTexts.isEmpty)
+
+        next.removeAll()
+        next.flush()
+        XCTAssertFalse(ComposerDraftStore(fileURL: file).hasDraft(for: kept))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "nothing left to keep")
+    }
+
+    /// A staged file iOS cleared while Conduit was stopped leaves the draft;
+    /// the words stay.
+    func testADraftsClearedFileIsLeftOut() {
+        let file = draftsFile()
+        let key = ComposerDraftKey(dashboard: UUID(), profile: "default", sessionID: "chat")
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)-gone.png")
+        let attachment = Attachment(id: "a1", name: "gone.png", uri: missing.absoluteString, mimeType: "image/png", kind: .image)
+
+        let first = ComposerDraftStore(fileURL: file)
+        first.save(ComposerDraft(text: "Look at this", attachments: [attachment]), for: key)
+        first.roomTexts["room"] = "And this"
+        first.roomFiles["room"] = [attachment]
+        first.flush()
+
+        let next = ComposerDraftStore(fileURL: file)
+        XCTAssertEqual(next.draft(for: key), ComposerDraft(text: "Look at this", attachments: []))
+        XCTAssertEqual(next.roomTexts["room"], "And this")
+        XCTAssertTrue(next.roomFiles["room"]?.isEmpty ?? true, "a room's cleared file is left out too")
+    }
+
+    /// The launch's sweep of old staged files leaves the ones a kept draft
+    /// holds, however old, and still clears the rest.
+    func testTheLaunchSweepLeavesAKeptDraftsFiles() throws {
+        let folder = AttachmentStaging.directory
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let held = folder.appendingPathComponent("\(UUID().uuidString)-held.png")
+        let roomHeld = folder.appendingPathComponent("\(UUID().uuidString)-room.png")
+        let loose = folder.appendingPathComponent("\(UUID().uuidString)-loose.png")
+        for url in [held, roomHeld, loose] {
+            try Data("x".utf8).write(to: url)
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -10 * 24 * 60 * 60)], ofItemAtPath: url.path)
+        }
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: held)
+            try? FileManager.default.removeItem(at: roomHeld)
+        }
+        let file = draftsFile()
+        let first = ComposerDraftStore(fileURL: file)
+        let key = ComposerDraftKey(dashboard: UUID(), profile: "default", sessionID: "chat")
+        first.save(ComposerDraft(text: "", attachments: [
+            Attachment(id: "a1", name: "held.png", uri: held.absoluteString, mimeType: "image/png", kind: .image)
+        ]), for: key)
+        first.roomFiles["room"] = [
+            Attachment(id: "a2", name: "room.png", uri: roomHeld.absoluteString, mimeType: "image/png", kind: .image)
+        ]
+        first.flush()
+
+        // The next launch's store, restored from the file, names them.
+        let next = ComposerDraftStore(fileURL: file)
+        AttachmentStaging.sweepStaleFiles(keeping: next.stagedFileNames)
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: held.path), "a chat draft's file stays")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: roomHeld.path), "a room draft's file stays")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: loose.path))
+    }
 }

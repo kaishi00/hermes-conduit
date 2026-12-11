@@ -47,6 +47,15 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
             NewChatControlRequests.handler = {
                 _ = AppStateRuntimeRegistry.shared.appState.startNewChatFromShortcut(profile: nil)
             }
+            // The Talk and Voice Message controls (issue 3826): Talk starts
+            // a voice conversation as Talk to Conduit does, in the profile
+            // its rule picks; Voice Message opens a new chat recording one.
+            TalkControlRequests.talk = {
+                PendingVoiceIntentStore.shared.enqueue(PendingVoiceLaunchPolicy.makeSiriPendingIntent(profile: nil))
+            }
+            TalkControlRequests.voiceMessage = {
+                AppStateRuntimeRegistry.shared.appState.startVoiceMessageFromShortcut(profile: nil)
+            }
             // Calls from Hermes ring through PushKit (#449): a call that
             // launched Conduit is delivered once the registry is up.
             HermesNativeCalls.shared.activate()
@@ -84,14 +93,21 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
                 AppStateRuntimeRegistry.shared.appState.resumePhoneSyncAtLaunch()
             }
             // Lock Screen progress of a turn sent before a relaunch (#605):
-            // the chat's stream can still update and end it.
-            LiveTurnActivities.shared?.adoptExisting()
+            // the chat's stream can still update and end it. And the cards
+            // the relay starts for turns sent from the computer (#3605),
+            // which can launch Conduit in the background.
+            LiveTurnActivities.shared?.activate()
             // Hermes dictations whose words never came, from this run's
             // predecessor too: offered in the composer for Retry.
             Task { await DictationClipInbox.shared.load() }
         }
         Task.detached(priority: .background) {
-            AttachmentStaging.sweepStaleFiles()
+            // Not the files a kept draft still holds.
+            let keptDrafts = await MainActor.run { AppStateRuntimeRegistry.shared.appState.composerDraftStore.stagedFileNames }
+            AttachmentStaging.sweepStaleFiles(keeping: keptDrafts)
+            // Unsent voice messages past two weeks, and recordings Conduit
+            // ended before they stopped (issue 4223).
+            KeptVoiceMessageStore.shared.prune()
         }
         // iOS's daily usage and hang reports, kept on this device for
         // Diagnostics & logs. Subscribes on its own background queue.

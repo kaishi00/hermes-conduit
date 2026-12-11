@@ -1042,7 +1042,7 @@ struct V2CallHeaderTitle: View {
             .accessibilityValue(Text(verbatim: [profile, engine].filter { !$0.isEmpty }.joined(separator: ", ")))
             // Ticks once a second while the call runs; nothing redraws
             // before it starts or after it ends.
-            TimelineView(.animation(minimumInterval: 1, paused: jobs.liveCallStartedAt == nil)) { context in
+            TimelineView(ConduitTickSchedule(interval: 1, paused: jobs.liveCallStartedAt == nil)) { context in
                 Text(verbatim: subtitle(at: context.date))
                     .scaledFont(.footnote.monospacedDigit())
                     .foregroundStyle(.secondary)

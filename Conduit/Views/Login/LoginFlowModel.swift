@@ -150,16 +150,55 @@ enum LoginAddress {
         return true
     }
 
-    /// The address as the lists show it: the host, its port and any path.
+    /// The address as the lists show it: the host, its port and any path,
+    /// an IPv6 host in brackets as in `warningHost`.
     static func displayHost(_ url: String) -> String {
-        guard let components = URLComponents(string: url), let host = components.host, !host.isEmpty else {
+        guard let components = URLComponents(string: url), components.host?.isEmpty == false else {
             return url
         }
-        var shown = host
-        if let port = components.port { shown += ":\(port)" }
+        var shown = warningHost(url)
         let path = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         if !path.isEmpty { shown += "/" + path }
         return shown
+    }
+
+    /// The host and port a warning names, an IPv6 host in brackets so its
+    /// port can't be read as part of it ([2001:db8::5]:9119).
+    static func warningHost(_ url: String) -> String {
+        guard let components = URLComponents(string: url), var host = components.host, !host.isEmpty else {
+            return url
+        }
+        if host.contains(":"), !host.hasPrefix("[") { host = "[\(host)]" }
+        if let port = components.port { host += ":\(port)" }
+        return host
+    }
+
+    /// The plain `http://` form of a typed address that Conduit refuses
+    /// only because it isn't local, and that the user may choose to use
+    /// anyway after the warning (issue 4269): an IP address, a `.local` or
+    /// one-label name (`PlainHTTPApprovals.isApprovable`). Nil for an
+    /// `https://` address, one already allowed, or one that can't be.
+    static func plainHTTPOffer(_ typed: String) -> String? {
+        let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let plain: String
+        if trimmed.contains("://") {
+            guard trimmed.lowercased().hasPrefix("http://") else { return nil }
+            plain = trimmed
+        } else {
+            plain = "http://" + (trimmed.hasPrefix("//") ? String(trimmed.dropFirst(2)) : trimmed)
+        }
+        do {
+            _ = try ConnectionURLPolicy.normalizedBaseURL(plain)
+            return nil
+        } catch ConnectionURLPolicyError.insecureTransport {
+            guard PlainHTTPApprovals.originKey(httpAddress: plain) != nil else { return nil }
+            var normalized = plain
+            while normalized.hasSuffix("/") { normalized.removeLast() }
+            return normalized
+        } catch {
+            return nil
+        }
     }
 
     /// The first candidate that passes the address policy, for tools that
@@ -217,6 +256,12 @@ final class LoginFlowModel {
     private(set) var workingDashboardID: UUID?
     private(set) var failure: ConnectionFailurePresentation?
     private(set) var failurePlace: LoginFailurePlace?
+    /// The typed address's plain `http://` form that the address step's
+    /// failure offers to use anyway, after the warning (issue 4269).
+    private(set) var plainHTTPOffer: String?
+    /// Addresses approved for plain HTTP in this flow: one no dashboard was
+    /// saved at by the time the flow closes gives its approval back.
+    @ObservationIgnored private var approvedThisFlow: [String] = []
     /// Whether the failed saved connection can be repaired, worked out when
     /// the failure arrives (the takeover itself waits for the tap).
     private(set) var savedRepairAvailable = false
@@ -273,6 +318,8 @@ final class LoginFlowModel {
 
     private func inputsChanged() {
         inputGeneration += 1
+        // The offer was for the address that failed, never an edited one.
+        plainHTTPOffer = nil
         // A sign-in code's credentials belong to its own dashboard: once the
         // address or the token is edited, Retry checks the address again
         // instead of sending them to whatever is typed now.
@@ -377,12 +424,26 @@ final class LoginFlowModel {
         failure = nil
         failurePlace = nil
         savedRepairAvailable = false
+        plainHTTPOffer = nil
     }
 
     private func show(_ presentation: ConnectionFailurePresentation, at place: LoginFailurePlace) {
         failure = presentation
         failurePlace = place
         savedRepairAvailable = false
+        plainHTTPOffer = place == .address && !signsInFromLink ? LoginAddress.plainHTTPOffer(address) : nil
+    }
+
+    /// The warning's Use HTTP: plain HTTP to the offered address is
+    /// approved for good (until its last saved dashboard is forgotten), and
+    /// the address step runs again over it.
+    func usePlainHTTPAnyway() async {
+        guard let offer = plainHTTPOffer, !isWorking else { return }
+        guard PlainHTTPApprovals.shared.approve(offer) else { return }
+        approvedThisFlow.append(offer)
+        Self.logger.notice("Plain HTTP approved for a dashboard address after the warning")
+        address = offer
+        await continueFromAddress()
     }
 
     private func show(error: Error, at place: LoginFailurePlace) {
@@ -407,6 +468,7 @@ final class LoginFlowModel {
         }
         failure = pending
         failurePlace = place
+        plainHTTPOffer = nil
         savedRepairAvailable = appState.makeSavedConnectionRepairContext() != nil
     }
 
@@ -847,6 +909,18 @@ final class LoginFlowModel {
                   id != appState.activeDashboardID,
                   appState.savedSignIn(for: id) == .signInNeeded else { continue }
             appState.removeDashboard(id)
+        }
+        // A plain-HTTP approval whose sign-in was abandoned (a password
+        // step closed unanswered) leaves with the flow, as one a removed
+        // dashboard had does (issue 4269).
+        let approved = approvedThisFlow
+        approvedThisFlow = []
+        let saved = Set(appState.savedDashboardRegistry.dashboards
+            .flatMap { [$0.normalizedURL, $0.pendingURL].compactMap { $0 } }
+            .compactMap { PlainHTTPApprovals.originKey(httpAddress: $0) })
+        for address in approved {
+            guard let origin = PlainHTTPApprovals.originKey(httpAddress: address), !saved.contains(origin) else { continue }
+            PlainHTTPApprovals.shared.revoke(address)
         }
     }
 

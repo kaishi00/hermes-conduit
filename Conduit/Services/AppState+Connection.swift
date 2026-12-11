@@ -428,6 +428,8 @@ extension AppState {
             showLogin = true
             pendingLoginFailure = .presenting(ConnectionFailureClassifier.classify(error))
             endLockScreenTurnsForSignIn(plugin: pluginStateBeforeSignIn)
+            // Down, in a group: another of it opens in its place (issue 3898).
+            noteCombinedScreenFailure(failure)
         }
     }
 
@@ -1036,6 +1038,9 @@ extension AppState {
         dashboardSwitchGeneration &+= 1
         // Its waits belong to the signed-out user (issue 1705).
         needsYou.reset(dashboardID: nil)
+        // A dashboard signed out of is no longer one to open another
+        // combined dashboard in place of (issue 3898).
+        combinedScreenUnreachable = nil
         // So does a Restart now that failed.
         gatewayRestartNowFailure = nil
         // Its turns' Lock Screen progress has nothing left to follow.
@@ -1077,9 +1082,13 @@ extension AppState {
         if let activeDashboardID {
             forgetDrafts(ofDashboard: activeDashboardID)
             composerDraftStore.removeUnsavedServerDrafts()
+            forgetKeptVoiceMessages(ofDashboard: nil)
         } else {
             composerDraftStore.removeAll()
             composerRestoreRequests = []
+            // Only the unsaved server's: the saved dashboards' wait for
+            // their own sign-out.
+            forgetKeptVoiceMessages(ofDashboard: nil)
         }
         composerNotice = nil
         // So do screenshots waiting for a question.

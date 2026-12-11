@@ -123,18 +123,11 @@ struct V2ConversationScreen: View {
     /// so the button doesn't move as it steps aside.
     @State private var restingComposerHeight: CGFloat = 0
     @AppStorage(V2ChatListPreference.key) private var chatListBeside = V2ChatListPreference.defaultValue
-    @AppStorage(ChatVoiceButtonAction.key) private var appChatVoiceButton = ChatVoiceButtonAction.defaultValue.rawValue
-    /// A voice message recorded while the big button is held keeps the
-    /// button under the finger, though the composer opens beside it; a
-    /// locked one keeps it as its Send.
+    /// The round button beside the resting composer is the chat's call;
+    /// it fades while the composer is open for typing, whose own waveform
+    /// is the call then.
+    private var hidesVoiceButton: Bool { composerExpanded }
     @ObservedObject private var voiceMessages = VoiceMessageRecorder.shared
-
-    /// Held, or locked (it is then the message's Send), it stays.
-    private var hidesVoiceButton: Bool { composerExpanded && !voiceMessages.isHeld && !voiceMessages.isLocked }
-    /// What the round button beside the composer does here.
-    private var chatVoiceButtonAction: ChatVoiceButtonAction {
-        ChatVoiceButtonAction.resolved(profile: appState.chatVoiceButtonOverride, app: appChatVoiceButton)
-    }
     @State private var chatTitlePendingRename: SessionSummary?
     @State private var chatTitlePendingDeletion: SessionSummary?
     @State private var confirmsRoomDisband = false
@@ -645,9 +638,9 @@ struct V2ConversationScreen: View {
                     }
                 }
                 .overlay(alignment: .bottomTrailing) {
-                    // On a Mac, not when all it would do is the call the
-                    // header has (issue 1534).
-                    if appState.activeRoomSurface == nil, ChatVoiceButtonAction.roundButtonBeside(chatVoiceButtonAction) {
+                    // The chat's call, on an iPhone or iPad; a Mac calls
+                    // from the header (issue 1534).
+                    if appState.activeRoomSurface == nil, ChatVoiceButtonAction.roundButtonBeside() {
                         // Beside the resting composer; it slides aside,
                         // shrinks and fades while the composer is expanded
                         // for use. One that stays expanded keeps it.
@@ -978,12 +971,11 @@ struct V2ConversationScreen: View {
                 .padding(.trailing, -2 * titleFoldShift)
             }
         }
-        // The big button does something else: a live call stays one
-        // tap away up here. On a Mac the call is always up here, where a
-        // desktop client has it, and shows a minimised call in gold
-        // (issue 1534).
+        // On a Mac the call is up here, where a desktop client has it, and
+        // shows a minimised call in gold (issue 1534). An iPhone or iPad
+        // calls from the round button beside the composer (issue 4082).
         if appState.activeRoomSurface == nil, appState.botChatComingOverAnother == nil,
-           ChatVoiceButtonAction.headerCallButton(chatVoiceButtonAction) {
+           ChatVoiceButtonAction.headerCallButton() {
             ToolbarItem(placement: .topBarTrailing) {
                 V2VoiceButton(context: .conversation, style: .toolbar)
             }
@@ -1134,11 +1126,11 @@ private struct ConversationDialogs: ViewModifier {
             // may never show.
             .modifier(GroupRoomPicturePicker(request: $choosesRoomPicture))
             .confirmationDialog(
-                AppLocalization.string("Disband this group chat?"),
+                AppLocalization.string("Delete this group chat?"),
                 isPresented: $confirmsRoomDisband,
                 titleVisibility: .visible
             ) {
-                Button(AppLocalization.string("Disband"), role: .destructive) {
+                Button(AppLocalization.string("Delete"), role: .destructive) {
                     Task { await appState.disbandActiveRoom() }
                 }
                 Button(AppLocalization.string("Cancel"), role: .cancel) {}

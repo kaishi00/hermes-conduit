@@ -135,6 +135,56 @@ final class VoiceMessageLockTests: XCTestCase {
         rig.recorder.cancel()
     }
 
+    // MARK: - Voice Message launch (issue 3826)
+
+    /// The Voice Message control's new chat records at once, for that chat.
+    func testAVoiceMessageLaunchRecordsInTheChatItCreated() async throws {
+        let rig = Rig()
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        harness.appState.shownChat.newChatOpenedSessionID = "chat-a"
+
+        harness.appState.startVoiceMessageInNewChat(recorder: rig.recorder)
+        try await waitUntil { rig.recorder.isActive }
+
+        XCTAssertEqual(rig.recorder.sessionID, "chat-a")
+        rig.recorder.cancel()
+    }
+
+    /// Another chat opened before the recording started keeps its own
+    /// composer: nothing records there.
+    func testAVoiceMessageLaunchLeavesAChatOpenedInBetweenAlone() async throws {
+        let rig = Rig()
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        harness.appState.shownChat.newChatOpenedSessionID = "chat-a"
+
+        harness.appState.startVoiceMessageInNewChat(recorder: rig.recorder)
+        harness.appState.activeSessionId = "chat-b"
+        for _ in 0..<100 { await Task.yield() }
+
+        XCTAssertFalse(rig.recorder.isActive)
+        XCTAssertNil(rig.recorder.sessionID)
+    }
+
+    /// A recording already running is left alone.
+    func testAVoiceMessageLaunchLeavesARunningRecordingAlone() async throws {
+        let rig = Rig()
+        let harness = makeHarness()
+        openChat("chat-b", in: harness)
+        await harness.appState.startVoiceMessage(recorder: rig.recorder)
+        openChat("chat-a", in: harness)
+        harness.appState.shownChat.newChatOpenedSessionID = "chat-a"
+        let take = rig.recorder.take
+
+        harness.appState.startVoiceMessageInNewChat(recorder: rig.recorder)
+        for _ in 0..<100 { await Task.yield() }
+
+        XCTAssertEqual(rig.recorder.sessionID, "chat-b")
+        XCTAssertEqual(rig.recorder.take, take, "no new recording started")
+        rig.recorder.cancel()
+    }
+
     // MARK: - Send
 
     func testSendWhilePausedSendsOnceToTheChatItWasRecordedIn() async throws {
@@ -229,7 +279,34 @@ final class VoiceMessageLockTests: XCTestCase {
         rig.recorder.cancel()
     }
 
-    func testARecordingMadeForAnotherChatIsNotSentToTheOpenOne() async {
+    func testASentMessageGoesToItsOwnChatWhenAnotherOpensBeforeItGoes() async throws {
+        let rig = Rig()
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        await harness.appState.startVoiceMessage(recorder: rig.recorder)
+        rig.recorder.isHeld = true
+        rig.recorder.lock()
+        rig.feed(seconds: 1)
+        let take = rig.recorder.take
+        let file = try XCTUnwrap(rig.newestVoiceMessageFile())
+
+        // Send tapped, then chat B opened before it went.
+        harness.appState.activeSessionId = "chat-b"
+        let sent = await harness.appState.sendVoiceMessageWhenStopped(take: take, recorder: rig.recorder)
+
+        XCTAssertTrue(sent)
+        XCTAssertEqual(harness.transport.uploads, ["chat-a"], "its audio goes up to its own chat")
+        XCTAssertEqual(harness.transport.prompts.map(\.session), ["chat-a"], "nothing goes to chat B")
+        XCTAssertTrue(harness.transport.prompts.first?.text.contains("[Voice message, 0:01. Transcript:]") ?? false,
+                      harness.transport.prompts.first?.text ?? "nothing sent")
+        XCTAssertTrue(harness.transport.prompts.first?.text.contains("@file:/test/voice.m4a") ?? false, "with its audio")
+        XCTAssertEqual(rig.recorder.phase, .idle, "the recorder is free for chat B")
+        XCTAssertTrue(rig.store.messages().isEmpty, "sent: no longer kept")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertNil(rig.recorder.errorMessage)
+    }
+
+    func testASentMessageForAChatLeftMidReplyWaitsItsTurnThere() async throws {
         let rig = Rig()
         let harness = makeHarness()
         openChat("chat-a", in: harness)
@@ -239,12 +316,190 @@ final class VoiceMessageLockTests: XCTestCase {
         rig.feed(seconds: 1)
         let take = rig.recorder.take
 
+        // Chat A left mid-reply, still followed, then chat B opened.
+        harness.appState.backgroundChats = [
+            BackgroundChat(sessionIDs: ["chat-a"], durableSessionID: "chat-a", title: "chat-a", dashboardID: UUID(),
+                           profile: "default", isBotChat: false, rows: [], streamingText: "Working on it")
+        ]
+        harness.appState.activeSessionId = "chat-b"
+        let sent = await harness.appState.sendVoiceMessageWhenStopped(take: take, recorder: rig.recorder)
+
+        XCTAssertTrue(sent)
+        XCTAssertEqual(harness.transport.queuedPrompts, ["chat-a"], "queued behind its chat's reply, never steering it")
+        XCTAssertEqual(harness.transport.prompts.map(\.session), ["chat-a"])
+        XCTAssertTrue(rig.store.messages().isEmpty)
+    }
+
+    func testASentMessageForAChatBackOnScreenMidReplyWaitsItsTurnThere() async throws {
+        let rig = Rig()
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        await harness.appState.startVoiceMessage(recorder: rig.recorder)
+        rig.recorder.isHeld = true
+        rig.recorder.lock()
+        rig.feed(seconds: 1)
+        let take = rig.recorder.take
+
+        let gate = Gate()
+        harness.transport.uploadGate = gate
+        harness.appState.activeSessionId = "chat-b"
+        let send = Task { await harness.appState.sendVoiceMessageWhenStopped(take: take, recorder: rig.recorder) }
+        try await waitUntil { harness.transport.uploads == ["chat-a"] }
+        // Back in chat A while its audio goes up, its reply running.
+        harness.appState.activeSessionId = "chat-a"
+        harness.appState.turnState = .running
+        gate.open()
+        let sent = await send.value
+
+        XCTAssertTrue(sent)
+        XCTAssertEqual(harness.transport.queuedPrompts, ["chat-a"], "queued behind the reply on screen, never steering it")
+    }
+
+    func testASentMessageWhoseIdCameToNameAnotherChatIsKeptNotSent() async throws {
+        let rig = Rig()
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        await harness.appState.startVoiceMessage(recorder: rig.recorder)
+        rig.recorder.isHeld = true
+        rig.recorder.lock()
+        rig.feed(seconds: 1)
+        let take = rig.recorder.take
+
+        let gate = Gate()
+        harness.transport.uploadGate = gate
+        harness.appState.activeSessionId = "chat-b"
+        let send = Task { await harness.appState.sendVoiceMessageWhenStopped(take: take, recorder: rig.recorder) }
+        try await waitUntil { harness.transport.uploads == ["chat-a"] }
+        // A read-back hands chat A's runtime id to another chat meanwhile.
+        harness.appState.sessions = [
+            SessionSummary(
+                id: "chat-c", storedSessionId: nil, alternateIds: ["chat-a"], title: "chat-c", model: "Hermes",
+                updatedLabel: "now", profile: "default", source: .chat, isActive: false, isArchived: false, lineageRootId: nil
+            )
+        ] + harness.appState.sessions.filter { $0.id != "chat-a" }
+        gate.open()
+        let sent = await send.value
+
+        XCTAssertFalse(sent)
+        XCTAssertTrue(harness.transport.prompts.isEmpty, "nothing goes to the chat that now has the id")
+        let kept = try XCTUnwrap(rig.store.messages().first, "kept for its own chat")
+        XCTAssertEqual(kept.sessionID, "chat-a")
+        XCTAssertFalse(kept.sendStarted, "stopped before its send started")
+        rig.store.remove(audioAt: rig.store.audioURL(kept.fileName))
+    }
+
+    func testASentMessageWhoseAudioCouldNotGoUpSaysItWasNotSent() async throws {
+        let rig = Rig()
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        await harness.appState.startVoiceMessage(recorder: rig.recorder)
+        rig.recorder.isHeld = true
+        rig.recorder.lock()
+        rig.feed(seconds: 1)
+        let take = rig.recorder.take
+
+        harness.transport.refusesUploads = true
         harness.appState.activeSessionId = "chat-b"
         let sent = await harness.appState.sendVoiceMessageWhenStopped(take: take, recorder: rig.recorder)
 
         XCTAssertFalse(sent)
-        XCTAssertTrue(harness.transport.prompts.isEmpty, "nothing goes to chat B")
-        XCTAssertEqual(rig.recorder.phase, .idle, "chat A's message is dropped")
+        XCTAssertTrue(harness.transport.prompts.isEmpty)
+        XCTAssertEqual(
+            harness.appState.errorMessage,
+            AppLocalization.string("Your voice message wasn't sent. It's waiting in the chat you recorded it in.", table: .voice),
+            "nothing went, so it doesn't say it may be there"
+        )
+        let kept = try XCTUnwrap(rig.store.messages().first, "kept for its chat")
+        XCTAssertFalse(kept.sendStarted)
+        rig.store.remove(audioAt: rig.store.audioURL(kept.fileName))
+    }
+
+    func testAMessageThatCouldNotBePreparedOnScreenSaysWhyUnlessItMayAlreadyHaveGone() async throws {
+        let rig = Rig()
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        await harness.appState.startVoiceMessage(recorder: rig.recorder)
+        rig.recorder.isHeld = true
+        rig.recorder.lock()
+        rig.feed(seconds: 1)
+        let stopped = await rig.recorder.stop()
+        let recording = try XCTUnwrap(stopped)
+        // Its audio gone, so its copy for the send fails.
+        try FileManager.default.removeItem(at: recording.url)
+
+        let sent = await harness.appState.sendRecordedVoiceMessage(recorder: rig.recorder)
+        XCTAssertFalse(sent)
+        XCTAssertTrue(harness.transport.prompts.isEmpty)
+        XCTAssertEqual(
+            rig.recorder.errorMessage,
+            AppLocalization.string("Couldn't prepare the voice message.", table: .voice),
+            "nothing of it went, so it says why"
+        )
+
+        // An earlier send of it had started: it may be in the chat, and
+        // that warning stays over the reason this try stopped for.
+        rig.recorder.noteSendStarted(of: recording)
+        rig.recorder.errorMessage = nil
+        let sentAgain = await harness.appState.sendRecordedVoiceMessage(recorder: rig.recorder)
+        XCTAssertFalse(sentAgain)
+        XCTAssertEqual(rig.recorder.errorMessage, VoiceMessageRecorder.mayAlreadyBeInTheChatNote)
+        rig.store.remove(audioAt: recording.url)
+    }
+
+    /// A send that fails once it started, its chat still on screen, says it
+    /// may already be in the chat rather than to try again: the request may
+    /// have reached Hermes with only its answer lost (issue 4318).
+    func testASendThatFailsOnScreenAfterItStartedSaysItMayAlreadyBeThere() async throws {
+        let rig = Rig()
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        await harness.appState.startVoiceMessage(recorder: rig.recorder)
+        rig.recorder.isHeld = true
+        rig.recorder.lock()
+        rig.feed(seconds: 1)
+        let take = rig.recorder.take
+
+        harness.transport.refusesPrompts = true
+        let sent = await harness.appState.sendVoiceMessageWhenStopped(take: take, recorder: rig.recorder)
+
+        XCTAssertFalse(sent)
+        XCTAssertEqual(rig.recorder.errorMessage, VoiceMessageRecorder.mayAlreadyBeInTheChatNote)
+        rig.recorder.cancel()
+    }
+
+    func testASentMessageThatCouldNotReachItsChatWaitsThereForTheNextSend() async throws {
+        let rig = Rig()
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        await harness.appState.startVoiceMessage(recorder: rig.recorder)
+        rig.recorder.isHeld = true
+        rig.recorder.lock()
+        rig.feed(seconds: 1)
+        let take = rig.recorder.take
+
+        harness.transport.refusesPrompts = true
+        harness.appState.activeSessionId = "chat-b"
+        let sent = await harness.appState.sendVoiceMessageWhenStopped(take: take, recorder: rig.recorder)
+
+        XCTAssertFalse(sent)
+        XCTAssertTrue(harness.transport.prompts.isEmpty, "nothing went anywhere")
+        XCTAssertEqual(rig.recorder.phase, .idle, "chat B's composer isn't given chat A's message")
+        XCTAssertEqual(
+            harness.appState.errorMessage,
+            AppLocalization.string("Conduit couldn't confirm your voice message went. It's waiting in the chat you recorded it in.", table: .voice),
+            "its send had started, so it may be there"
+        )
+        let kept = try XCTUnwrap(rig.store.messages().first, "kept for its chat")
+        XCTAssertEqual(kept.sessionID, "chat-a")
+        XCTAssertTrue(kept.sendStarted, "its send was handed over, so it may be there")
+
+        // Back in chat A: it comes back, ready to send.
+        rig.recorder.errorMessage = nil
+        harness.appState.activeSessionId = "chat-a"
+        harness.appState.restoreKeptVoiceMessage(recorder: rig.recorder)
+        XCTAssertEqual(rig.recorder.phase, .recorded)
+        XCTAssertEqual(rig.recorder.sessionID, "chat-a")
+        rig.recorder.cancel()
     }
 
     // MARK: - Late answers
@@ -278,6 +533,30 @@ final class VoiceMessageLockTests: XCTestCase {
         rig.recorder.cancel()
     }
 
+    func testASendWhoseStartNeverCameUpIsThrownAwayOnceAnotherChatIsOpen() async throws {
+        let gate = Gate()
+        let rig = Rig(makeRecognizerGate: gate)
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        let start = Task { await harness.appState.startVoiceMessage(recorder: rig.recorder) }
+        try await waitUntil { rig.recorder.phase == .starting }
+        let take = rig.recorder.take
+        let send = Task {
+            await harness.appState.sendVoiceMessageWhenStopped(take: take, recorder: rig.recorder, startWait: .milliseconds(200))
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        openChat("chat-b", in: harness)
+
+        let sent = await send.value
+        gate.open()
+        await start.value
+
+        XCTAssertFalse(sent)
+        XCTAssertEqual(rig.recorder.phase, .idle, "never records for a chat that's gone")
+        XCTAssertEqual(rig.source.starts, 0)
+        XCTAssertTrue(harness.transport.prompts.isEmpty)
+    }
+
     func testAStartThatAnswersAfterItsCancelDoesNotBringTheRecorderBack() async throws {
         let gate = Gate()
         let rig = Rig(makeRecognizerGate: gate)
@@ -293,6 +572,170 @@ final class VoiceMessageLockTests: XCTestCase {
         XCTAssertNil(rig.recorder.errorMessage)
     }
 
+    // MARK: - Kept until sent (issue 4223)
+
+    func testAStoppedRecordingIsKeptForItsChatUntilItIsThrownAway() async throws {
+        let rig = Rig()
+        let key = ComposerDraftKey(dashboard: UUID(), profile: "default", sessionID: "durable-a")
+        await rig.recorder.start(sessionID: "chat-a", keptAs: key)
+        rig.feed(seconds: 2)
+        let stopped = await rig.recorder.stop()
+        let recording = try XCTUnwrap(stopped)
+
+        let kept = try XCTUnwrap(rig.store.messages().first, "kept as it stops")
+        XCTAssertEqual(kept.fileName, recording.url.lastPathComponent)
+        XCTAssertEqual(kept.dashboard, key.dashboard)
+        XCTAssertEqual(kept.sessionID, "durable-a", "by the chat's durable id")
+        XCTAssertEqual(kept.transcript, recording.transcript)
+        XCTAssertTrue(kept.wordsSettled)
+        XCTAssertFalse(kept.sendStarted)
+
+        rig.recorder.noteSendStarted()
+        XCTAssertEqual(rig.store.messages().first?.sendStarted, true)
+
+        rig.recorder.cancel()
+        XCTAssertTrue(rig.store.messages().isEmpty, "thrown away (or sent): gone")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: recording.url.path))
+    }
+
+    func testLeavingTheChatKeepsAMessageWhoseSendHadStartedAndDropsOneThatHadNot() async throws {
+        let rig = Rig()
+        let key = ComposerDraftKey(dashboard: nil, profile: "default", sessionID: "a")
+        await rig.recorder.start(sessionID: "chat-a", keptAs: key)
+        rig.feed(seconds: 2)
+        let firstStopped = await rig.recorder.stop()
+        let first = try XCTUnwrap(firstStopped)
+        rig.recorder.leaveChat()
+        XCTAssertEqual(rig.recorder.phase, .idle)
+        XCTAssertTrue(rig.store.messages().isEmpty, "never sent: dropped with the chat")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: first.url.path))
+
+        await rig.recorder.start(sessionID: "chat-a", keptAs: key)
+        rig.feed(seconds: 2)
+        let secondStopped = await rig.recorder.stop()
+        let second = try XCTUnwrap(secondStopped)
+        rig.recorder.noteSendStarted()
+        rig.recorder.leaveChat()
+        XCTAssertEqual(rig.recorder.phase, .idle, "the recorder is free")
+        XCTAssertEqual(rig.store.messages().first?.fileName, second.url.lastPathComponent,
+                       "its send started, so it may be there: kept for its chat")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: second.url.path))
+        rig.store.remove(audioAt: second.url)
+    }
+
+    func testAKeptMessageComesBackReadyToSendWithWhyItIsThere() async throws {
+        let rig = Rig()
+        let key = ComposerDraftKey(dashboard: nil, profile: "default", sessionID: "durable-a")
+        await rig.recorder.start(sessionID: "chat-a", keptAs: key)
+        rig.feed(seconds: 2)
+        let stopped = await rig.recorder.stop()
+        let recording = try XCTUnwrap(stopped)
+        let kept = try XCTUnwrap(rig.store.messages().first)
+
+        // As after a relaunch: a new recorder over the same folder.
+        let restored = VoiceMessageRecorder(source: { _ in TestVoiceSource() }, authorize: { true }, keptStore: rig.store)
+        XCTAssertTrue(restored.restore(kept, sessionID: "chat-a-runtime"))
+        XCTAssertEqual(restored.phase, .recorded, "ready to preview and send, never sent on its own")
+        XCTAssertEqual(restored.sessionID, "chat-a-runtime")
+        XCTAssertEqual(restored.recording?.url, recording.url)
+        XCTAssertEqual(restored.recording?.transcript, recording.transcript)
+        XCTAssertNotNil(restored.errorMessage, "it says why it is there")
+        XCTAssertFalse(restored.restore(kept, sessionID: "chat-a-runtime"), "once")
+
+        restored.noteSendStarted()
+        XCTAssertNil(restored.errorMessage, "the note goes as it is sent")
+        restored.cancel()
+        XCTAssertTrue(rig.store.messages().isEmpty)
+    }
+
+    func testAKeptMessageWhoseSendHadStartedSaysItMayAlreadyBeInTheChat() async throws {
+        let rig = Rig()
+        await rig.recorder.start(sessionID: "chat-a", keptAs: ComposerDraftKey(dashboard: nil, profile: "default", sessionID: "a"))
+        rig.feed(seconds: 2)
+        _ = await rig.recorder.stop()
+        rig.recorder.noteSendStarted()
+        let kept = try XCTUnwrap(rig.store.messages().first)
+        let notSent = try XCTUnwrap(rig.store.messages().first.map { message -> KeptVoiceMessage in
+            var copy = message
+            copy.sendStarted = false
+            return copy
+        })
+
+        let restored = VoiceMessageRecorder(source: { _ in TestVoiceSource() }, authorize: { true }, keptStore: rig.store)
+        restored.restore(kept, sessionID: "chat-a")
+        let other = VoiceMessageRecorder(source: { _ in TestVoiceSource() }, authorize: { true }, keptStore: rig.store)
+        other.restore(notSent, sessionID: "chat-a")
+        XCTAssertNotEqual(restored.errorMessage, other.errorMessage, "a send that started may have landed")
+        rig.recorder.cancel()
+    }
+
+    func testASignOutThrowsAwayTheRecorderMessageKeptForThatDashboardOnly() async throws {
+        let rig = Rig()
+        let dashboard = UUID()
+        await rig.recorder.start(sessionID: "chat-a", keptAs: ComposerDraftKey(dashboard: dashboard, profile: "default", sessionID: "a"))
+        rig.feed(seconds: 2)
+        let stopped = await rig.recorder.stop()
+        let recording = try XCTUnwrap(stopped)
+
+        rig.recorder.forgetKept(ofDashboard: UUID())
+        XCTAssertEqual(rig.recorder.phase, .recorded, "another dashboard's sign-out leaves it")
+
+        rig.recorder.forgetKept(ofDashboard: dashboard)
+        XCTAssertEqual(rig.recorder.phase, .idle)
+        XCTAssertTrue(rig.store.messages().isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: recording.url.path))
+    }
+
+    func testOnlyTheChatOnScreenGetsItsKeptMessageBack() async throws {
+        let suite = "VoiceMessageLockTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.activeProfile = "default"
+        let rig = Rig()
+        let screen = appState.activeDashboardID
+        func keep(_ name: String, dashboard: UUID?, profile: String, sessionID: String) throws {
+            try Data([1, 2, 3]).write(to: rig.store.audioURL(name))
+            rig.store.save(KeptVoiceMessage(
+                fileName: name, dashboard: dashboard, profile: profile, sessionID: sessionID,
+                duration: 2, transcript: name, wordsSettled: true, sendStarted: false, recordedAt: Date()
+            ))
+        }
+        _ = rig.store.prepareDirectory()
+        try keep("other-dashboard.m4a", dashboard: UUID(), profile: "default", sessionID: "chat-a")
+        try keep("other-profile.m4a", dashboard: screen, profile: "work", sessionID: "chat-a")
+        try keep("other-chat.m4a", dashboard: screen, profile: "default", sessionID: "chat-b")
+
+        appState.activeSessionId = "chat-a"
+        appState.restoreKeptVoiceMessage(recorder: rig.recorder, store: rig.store)
+        XCTAssertEqual(rig.recorder.phase, .idle, "another dashboard's, profile's or chat's message stays where it is")
+
+        try keep("this-chat.m4a", dashboard: screen, profile: "default", sessionID: "chat-a")
+        appState.restoreKeptVoiceMessage(recorder: rig.recorder, store: rig.store)
+        XCTAssertEqual(rig.recorder.phase, .recorded)
+        XCTAssertEqual(rig.recorder.recording?.url.lastPathComponent, "this-chat.m4a")
+        XCTAssertEqual(rig.recorder.sessionID, "chat-a")
+
+        // Already showing one: another chat's isn't swapped in.
+        appState.activeSessionId = "chat-b"
+        appState.restoreKeptVoiceMessage(recorder: rig.recorder, store: rig.store)
+        XCTAssertEqual(rig.recorder.recording?.url.lastPathComponent, "this-chat.m4a")
+
+        // Leaving the server it was kept for throws it away, the recorder's too.
+        appState.forgetKeptVoiceMessages(ofDashboard: screen, recorder: rig.recorder, store: rig.store)
+        XCTAssertEqual(rig.recorder.phase, .idle)
+        XCTAssertEqual(rig.store.messages().map(\.fileName), ["other-dashboard.m4a"])
+    }
+
+    func testARecordingWithNoChatToKeepItForIsNotDescribed() async {
+        let rig = Rig()
+        await rig.recorder.start(sessionID: "chat-a")
+        rig.feed(seconds: 2)
+        _ = await rig.recorder.stop()
+        XCTAssertTrue(rig.store.messages().isEmpty)
+        rig.recorder.cancel()
+    }
+
     // MARK: - Harness
 
     @MainActor
@@ -300,6 +743,10 @@ final class VoiceMessageLockTests: XCTestCase {
         let clock = TestClock()
         let source = TestVoiceSource()
         let recorder: VoiceMessageRecorder
+        /// This rig's own folder for the recordings and their descriptions.
+        let store = KeptVoiceMessageStore(
+            directory: FileManager.default.temporaryDirectory.appendingPathComponent("VoiceMessages-\(UUID().uuidString)", isDirectory: true)
+        )
 
         init(makeRecognizerGate: Gate? = nil) {
             let source = source
@@ -315,7 +762,8 @@ final class VoiceMessageLockTests: XCTestCase {
                     await gate?.wait()
                     return FrameCountingRecognizer()
                 },
-                now: { clock.now }
+                now: { clock.now },
+                keptStore: store
             )
         }
 
@@ -326,8 +774,8 @@ final class VoiceMessageLockTests: XCTestCase {
         }
 
         func newestVoiceMessageFile() -> URL? {
-            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("VoiceMessages", isDirectory: true)
-            let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+            let files = ((try? FileManager.default.contentsOfDirectory(at: store.directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
+                .filter { $0.pathExtension == "m4a" }
             return files.max {
                 let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
                 let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
@@ -343,12 +791,20 @@ final class VoiceMessageLockTests: XCTestCase {
         let transport = TestTransport()
         var operations = ChatResumeLifecycleOperations(
             sendPrompt: { _, sessionID, text in
+                if transport.refusesPrompts { throw URLError(.networkConnectionLost) }
                 transport.prompts.append((sessionID, text))
                 return .accepted
             }
         )
+        operations.sendQueuedPrompt = { _, sessionID, text in
+            transport.queuedPrompts.append(sessionID)
+            transport.prompts.append((sessionID, text))
+            return .accepted
+        }
         operations.uploadAttachment = { _, sessionID, _ in
+            if transport.refusesUploads { throw URLError(.networkConnectionLost) }
             transport.uploads.append(sessionID)
+            await transport.uploadGate?.wait()
             return "@file:/test/voice.m4a"
         }
         let appState = AppState(
@@ -405,6 +861,14 @@ final class VoiceMessageLockTests: XCTestCase {
 private final class TestTransport {
     var uploads: [String] = []
     var prompts: [(session: String, text: String)] = []
+    /// The sessions prompts went to queued behind a running reply.
+    var queuedPrompts: [String] = []
+    /// Hermes refuses every prompt, as a dropped connection would.
+    var refusesPrompts = false
+    /// Every upload fails, before any prompt goes.
+    var refusesUploads = false
+    /// Holds each upload, once it is asked for, until it opens.
+    var uploadGate: Gate?
 }
 
 private final class TestClock: @unchecked Sendable {

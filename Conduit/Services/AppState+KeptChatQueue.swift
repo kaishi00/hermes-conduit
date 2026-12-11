@@ -36,6 +36,23 @@ extension AppState {
         }
     }
 
+    /// Withdraws several of `chat`'s queued messages (Keep One, Remove the
+    /// Rest; Remove All), its notice cleared once so a later row's success
+    /// never hides an earlier one's refusal.
+    func cancelKeptChatQueuedPrompts(_ chat: BackgroundChat, _ rows: [QueuedPrompt]) async {
+        chat.state.authorityQueue.notice = nil
+        for row in rows {
+            await keptChatQueueAction(chat, row, clearsNotice: false) { client, sessionID in
+                _ = try await client.cancelQueuedPrompt(sessionID, admissionID: row.admissionID)
+                HermesClient.forgetUnansweredSubmission(row.inputID, for: sessionID)
+                self.act(on: chat) {
+                    _ = self.takeQueuedSendRow(admissionID: row.admissionID)
+                    self.authorityQueue.drop(row.admissionID)
+                }
+            }
+        }
+    }
+
     /// New words for a queued message of `chat`'s, which Hermes queues at
     /// the back of the line in place of the old one.
     func editKeptChatQueuedPrompt(_ chat: BackgroundChat, _ row: QueuedPrompt, text: String) async {
@@ -126,6 +143,7 @@ extension AppState {
     private func keptChatQueueAction(
         _ chat: BackgroundChat,
         _ row: QueuedPrompt,
+        clearsNotice: Bool = true,
         onUnreachable: (@MainActor () -> Void)? = nil,
         _ action: @escaping @MainActor (HermesClient, String) async throws -> Void
     ) async -> Bool {
@@ -141,7 +159,7 @@ extension AppState {
             if !profilesMatch(client.profile ?? "default", chat.profile) {
                 client.noteSessionProfile(chat.profile, for: [sessionID])
             }
-            store.notice = nil
+            if clearsNotice { store.notice = nil }
             store.setWorking(row.admissionID, true)
             defer { store.setWorking(row.admissionID, false) }
             do {

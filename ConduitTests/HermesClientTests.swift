@@ -1318,6 +1318,91 @@ final class HermesClientTests: XCTestCase {
         client.disconnect()
     }
 
+    func testASendRefusedForAConnectionThatNeverOpenedTheChatResumesItAndGoesAgain() async throws {
+        // Hermes 0.23.6 takes a turn only from a connection that resumed the
+        // chat; a new socket after a reconnect is refused "resume required"
+        // and the message was lost (notifier issue 1433). The client resumes
+        // the chat on this socket and sends the same message once more.
+        let transport = FakeTransport()
+        let socket = FakeSocket()
+        transport.nextSocket = { socket }
+        let client = makeClient(transport: transport)
+        let connectTask = Task { try? await client.connect() }
+        transport.open(socket)
+        try await awaitCompletion(of: connectTask, "connect() to complete")
+        // The session authority, which admits a send by its submission id.
+        client.setSessionAuthorityForTesting(true)
+
+        func nextRequest(_ phase: String, after send: () -> Void) async throws -> [String: Any] {
+            let sent = Gate()
+            socket.onSend = { sent.signal() }
+            send()
+            try await sent.wait(phase)
+            return try XCTUnwrap(
+                JSONSerialization.jsonObject(with: Data(try XCTUnwrap(socket.sentTexts.last).utf8)) as? [String: Any]
+            )
+        }
+        func deliver(_ response: [String: Any]) throws {
+            socket.deliver(try XCTUnwrap(String(data: try JSONSerialization.data(withJSONObject: response), encoding: .utf8)))
+        }
+        let refusal: [String: Any] = [
+            "code": 4001, "message": "permission_denied",
+            "data": ["reason": "permission_denied", "field": "subscription", "detail": "resume required"]
+        ]
+
+        var submitTask: Task<PromptSubmissionOutcome, Error>?
+        let first = try await nextRequest("the prompt.submit") {
+            submitTask = Task { try await client.sendPrompt("sess-1", text: "Still there?") }
+        }
+        XCTAssertEqual(first["method"] as? String, "prompt.submit")
+        let resume = try await nextRequest("the session.resume on this socket") {
+            try? deliver(["jsonrpc": "2.0", "id": try! XCTUnwrap(first["id"] as? Int), "error": refusal])
+        }
+        XCTAssertEqual(resume["method"] as? String, "session.resume")
+        let resumeParams = try XCTUnwrap(resume["params"] as? [String: Any])
+        XCTAssertEqual(resumeParams["session_id"] as? String, "sess-1")
+        XCTAssertEqual(resumeParams["omit_messages"] as? Bool, true)
+        let again = try await nextRequest("the same prompt.submit again") {
+            try? deliver([
+                "jsonrpc": "2.0", "id": try! XCTUnwrap(resume["id"] as? Int),
+                "result": ["session_id": "sess-1", "running": false, "messages": []]
+            ])
+        }
+        XCTAssertEqual(again["method"] as? String, "prompt.submit")
+        let firstParams = try XCTUnwrap(first["params"] as? [String: Any])
+        let againParams = try XCTUnwrap(again["params"] as? [String: Any])
+        XCTAssertEqual(againParams["text"] as? String, "Still there?")
+        XCTAssertNotNil(firstParams["submission_id"] as? String)
+        XCTAssertEqual(againParams["submission_id"] as? String, firstParams["submission_id"] as? String,
+                       "The same message under the same id, so it can never run twice")
+        try deliver(["jsonrpc": "2.0", "id": try XCTUnwrap(again["id"] as? Int), "result": ["status": "streaming"]])
+        let outcome = try await awaitResult(of: try XCTUnwrap(submitTask), "the resent prompt.submit response")
+        XCTAssertEqual(outcome, .accepted)
+
+        // Refused again after the resume: that refusal stands, with no third send.
+        let later = try await nextRequest("a later prompt.submit") {
+            submitTask = Task { try await client.sendPrompt("sess-1", text: "Hello?") }
+        }
+        let laterResume = try await nextRequest("its session.resume") {
+            try? deliver(["jsonrpc": "2.0", "id": try! XCTUnwrap(later["id"] as? Int), "error": refusal])
+        }
+        let laterAgain = try await nextRequest("its one resend") {
+            try? deliver([
+                "jsonrpc": "2.0", "id": try! XCTUnwrap(laterResume["id"] as? Int),
+                "result": ["session_id": "sess-1", "running": false, "messages": []]
+            ])
+        }
+        try deliver(["jsonrpc": "2.0", "id": try XCTUnwrap(laterAgain["id"] as? Int), "error": refusal])
+        do {
+            _ = try await awaitResult(of: try XCTUnwrap(submitTask), "the second refusal")
+            XCTFail("A refusal after the resume stands")
+        } catch let error as RpcError {
+            XCTAssertTrue(error.asksForResume)
+        }
+        XCTAssertEqual(socket.sentTexts.filter { $0.contains("\"prompt.submit\"") }.count, 4)
+        client.disconnect()
+    }
+
     func testALongPastesTitlePreviewIsDroppedWhenTheGatewayRefusesTheKey() async throws {
         // A message holding a long paste carries Desktop's `title_preview`
         // (#1515). A Hermes from before it refuses unknown keys with 4000:
@@ -5620,7 +5705,8 @@ extension HermesClientTests {
 
     func testHealthCheckSendsUnscopedPing() async throws {
         let (client, socket, request, probe) = try await startHealthCheck(profile: "work")
-        XCTAssertEqual(request["method"] as? String, "ping", "The wake-up probe is the cheap ping, not a session list")
+        XCTAssertEqual(request["method"] as? String, "gateway.ping",
+                       "The wake-up probe is the heartbeat Hermes answers ahead of slow requests (issue 4263)")
         XCTAssertNil(request["params"], "ping takes no arguments, not even the client's profile")
 
         let id = try XCTUnwrap(request["id"] as? Int)
@@ -5634,26 +5720,23 @@ extension HermesClientTests {
         let id = try XCTUnwrap(request["id"] as? Int)
         try deliverReply([
             "jsonrpc": "2.0", "id": id,
-            "error": ["code": -32601, "message": "unknown method: ping"]
+            "error": ["code": -32601, "message": "unknown method: gateway.ping"]
         ], on: socket)
-        // A gateway older than `ping` still answered over this socket.
+        // A gateway older than `gateway.ping` still answered over this socket.
         try await awaitResult(of: probe, "the method-not-found reply")
         client.disconnect()
     }
 
-    func testHealthCheckFailsOnOtherErrors() async throws {
+    func testHealthCheckTreatsAnyRefusalAsAlive() async throws {
         let (client, socket, request, probe) = try await startHealthCheck()
         let id = try XCTUnwrap(request["id"] as? Int)
         try deliverReply([
             "jsonrpc": "2.0", "id": id,
             "error": ["code": -32603, "message": "internal error"]
         ], on: socket)
-        do {
-            try await awaitResult(of: probe, "the error reply")
-            XCTFail("Only a missing ping method counts as alive")
-        } catch let error as RpcError {
-            XCTAssertEqual(error.code, -32603)
-        }
+        // Refused, but the refusal came over this socket: it's alive.
+        try await awaitResult(of: probe, "the error reply")
+        XCTAssertFalse(socket.cancelled)
         client.disconnect()
     }
 
@@ -5690,9 +5773,9 @@ extension HermesClientTests {
         let request = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(try XCTUnwrap(socket.sentTexts.last).utf8)) as? [String: Any]
         )
-        XCTAssertEqual(request["method"] as? String, "ping")
+        XCTAssertEqual(request["method"] as? String, "gateway.ping")
         let id = try XCTUnwrap(request["id"] as? Int)
-        try deliverReply(["jsonrpc": "2.0", "id": id, "result": ["pong": true]], on: socket)
+        try deliverReply(["jsonrpc": "2.0", "id": id, "result": ["ok": true]], on: socket)
         await flushMainActor()
         XCTAssertFalse(socket.cancelled, "An answered keepalive leaves the socket alone")
         XCTAssertTrue(client.isConnected)
@@ -5709,7 +5792,7 @@ extension HermesClientTests {
         XCTAssertTrue(socket.cancelled)
         XCTAssertFalse(client.isConnected)
         XCTAssertEqual(
-            socket.sentTexts.filter { $0.contains("\"ping\"") }.count, 2,
+            socket.sentTexts.filter { $0.contains("\"gateway.ping\"") }.count, 2,
             "One retry before giving up"
         )
         XCTAssertEqual(
@@ -5743,7 +5826,7 @@ extension HermesClientTests {
         let alive = await client.checkLiveness()
         XCTAssertFalse(alive)
         XCTAssertTrue(socket.cancelled)
-        XCTAssertEqual(socket.sentTexts.filter { $0.contains("\"ping\"") }.count, 1)
+        XCTAssertEqual(socket.sentTexts.filter { $0.contains("\"gateway.ping\"") }.count, 1)
         client.disconnect()
     }
 
@@ -5768,14 +5851,14 @@ extension HermesClientTests {
     func testOffScreenTheKeepalivePingsLessOften() async throws {
         let (client, socket) = try await connectKeepaliveClient(backgroundInterval: 1.5)
         client.setKeepaliveBackgrounded(true)
-        func pings() -> Int { socket.sentTexts.filter { $0.contains("\"ping\"") }.count }
+        func pings() -> Int { socket.sentTexts.filter { $0.contains("\"gateway.ping\"") }.count }
         try await Task.sleep(for: .seconds(0.8))
         XCTAssertEqual(pings(), 0, "Off screen the 0.3 s interval gives way to the longer one")
         let deadline = Date().addingTimeInterval(5)
         while pings() == 0, Date() < deadline {
             try await Task.sleep(for: .milliseconds(50))
         }
-        XCTAssertEqual(pings(), 1, "The quiet socket is still pinged off screen")
+        XCTAssertGreaterThanOrEqual(pings(), 1, "The quiet socket is still pinged off screen (its retry may follow)")
         client.disconnect()
     }
 
@@ -5794,7 +5877,7 @@ extension HermesClientTests {
         socket.onSend = nil
         // Past the quiet interval and two ping budgets.
         try await Task.sleep(for: .seconds(2.5))
-        XCTAssertFalse(socket.sentTexts.contains { $0.contains("\"ping\"") }, "No ping behind a frame still being written")
+        XCTAssertFalse(socket.sentTexts.contains { $0.contains("\"gateway.ping\"") }, "No ping behind a frame still being written")
         XCTAssertFalse(socket.cancelled, "The upload's socket stays open")
 
         socket.finishHeldSends()
@@ -5823,7 +5906,7 @@ extension HermesClientTests {
         client.networkPathChanged()
         // Past two 0.3 s ping budgets.
         try await Task.sleep(for: .seconds(1))
-        XCTAssertFalse(socket.sentTexts.contains { $0.contains("\"ping\"") }, "No probe behind the upload")
+        XCTAssertFalse(socket.sentTexts.contains { $0.contains("\"gateway.ping\"") }, "No probe behind the upload")
         XCTAssertFalse(socket.cancelled, "The upload's socket stays open")
         upload.cancel()
         socket.finishHeldSends()
@@ -5849,7 +5932,7 @@ extension HermesClientTests {
         socket.onSend = nil
 
         try await client.healthCheck()
-        XCTAssertFalse(socket.sentTexts.contains { $0.contains("\"ping\"") }, "No ping behind the upload")
+        XCTAssertFalse(socket.sentTexts.contains { $0.contains("\"gateway.ping\"") }, "No ping behind the upload")
         upload.cancel()
         socket.finishHeldSends()
         client.disconnect()

@@ -5,6 +5,8 @@ import XCTest
 
 private final class NativeOAuthURLProtocolStub: URLProtocol {
     static var handler: ((URLRequest) throws -> (Int, [String: Any]))?
+    /// The `Location` a response to this request carries, for a redirect.
+    static var location: ((URLRequest) -> String?)?
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -19,6 +21,7 @@ private final class NativeOAuthURLProtocolStub: URLProtocol {
                 statusCode: status,
                 httpVersion: "HTTP/1.1",
                 headerFields: ["Content-Type": "application/json"]
+                    .merging(Self.location?(request).map { ["Location": $0] } ?? [:]) { $1 }
             ) else { throw URLError(.badURL) }
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: try JSONSerialization.data(withJSONObject: body))
@@ -60,6 +63,18 @@ private final class WriteFailingKeychainBackend: KeychainHelper.Backend {
 final class NativeOAuthTests: XCTestCase {
     private var backend: InMemoryKeychainBackend!
 
+    /// Hermes' own sentence beats a coded `detail` when a body has both:
+    /// the code reads as the plain failure anywhere but the screen that
+    /// sent the request (issue 4255).
+    func testAnErrorOrMessageStringComesBeforeAStructuredDetail() {
+        let both = Data(#"{"error":"Your quota is exhausted","detail":{"code":"quota","profile":"work"}}"#.utf8)
+        XCTAssertEqual(NativeOAuthAPIClient.errorDetail(both), "Your quota is exhausted")
+        XCTAssertEqual(NativeOAuthAPIClient.errorDetail(Data(#"{"error":"forbidden","detail":"Not yours"}"#.utf8)), "Not yours")
+        // Alone, the coded detail is kept as its JSON.
+        XCTAssertEqual(NativeOAuthAPIClient.errorDetail(Data(#"{"detail":{"code":"plugin_off","profile":"work"}}"#.utf8)),
+                       #"{"code":"plugin_off","profile":"work"}"#)
+    }
+
     override func setUp() {
         super.setUp()
         backend = InMemoryKeychainBackend()
@@ -70,6 +85,7 @@ final class NativeOAuthTests: XCTestCase {
     override func tearDown() {
         KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend())
         NativeOAuthURLProtocolStub.handler = nil
+        NativeOAuthURLProtocolStub.location = nil
         backend = nil
         super.tearDown()
     }
@@ -928,6 +944,7 @@ final class NativeOAuthTests: XCTestCase {
         KeychainHelper.saveNativeOAuthTokens(initial, dashboardID: dashboardID)
         var apiCalls = 0
         var refreshCalls = 0
+        var bearers: [String?] = []
         NativeOAuthURLProtocolStub.handler = { request in
             switch request.url?.path {
             case "/auth/native/refresh":
@@ -938,6 +955,7 @@ final class NativeOAuthTests: XCTestCase {
                 ])
             case "/api/status":
                 apiCalls += 1
+                bearers.append(request.value(forHTTPHeaderField: "Authorization"))
                 return (401, ["detail": "This route needs its own key"])
             default:
                 throw URLError(.badURL)
@@ -957,6 +975,8 @@ final class NativeOAuthTests: XCTestCase {
 
         XCTAssertEqual(apiCalls, 2)
         XCTAssertEqual(refreshCalls, 1)
+        // The request sent again carries the renewed sign-in, not the refused one.
+        XCTAssertEqual(bearers, ["Bearer old-access", "Bearer new-access"])
         let stored = try XCTUnwrap(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID))
         XCTAssertEqual(stored.refreshToken, "new-refresh")
         XCTAssertTrue(session.matchesStoredTokens(stored))
@@ -1008,6 +1028,7 @@ final class NativeOAuthTests: XCTestCase {
         KeychainHelper.saveNativeOAuthTokens(initial, dashboardID: dashboardID)
         var downloads = 0
         var refreshCalls = 0
+        var bearers: [String?] = []
         NativeOAuthURLProtocolStub.handler = { request in
             switch request.url?.path {
             case "/auth/native/refresh":
@@ -1018,6 +1039,7 @@ final class NativeOAuthTests: XCTestCase {
                 ])
             case "/api/fs/download":
                 downloads += 1
+                bearers.append(request.value(forHTTPHeaderField: "Authorization"))
                 return (401, ["detail": "This path needs its own key"])
             default:
                 throw URLError(.badURL)
@@ -1057,6 +1079,75 @@ final class NativeOAuthTests: XCTestCase {
 
         XCTAssertEqual(downloads, 2)
         XCTAssertEqual(refreshCalls, 1)
+        XCTAssertEqual(bearers, ["Bearer old-access", "Bearer new-access"])
+        XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)?.refreshToken, "new-refresh")
+    }
+
+    /// The download sent again with the renewed sign-in and redirected to a
+    /// sign-in page reads as sign-in required, and the renewed grant stays:
+    /// the redirect says nothing about the grant Hermes just gave (issue
+    /// 4217).
+    @MainActor
+    func testADownloadSentToSignInAfterARenewalRequiresSignInAndKeepsTheGrant() async throws {
+        let dashboardID = UUID()
+        defer { KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID) }
+        let initial = tokens()
+        KeychainHelper.saveNativeOAuthTokens(initial, dashboardID: dashboardID)
+        var downloads = 0
+        var refreshCalls = 0
+        NativeOAuthURLProtocolStub.handler = { request in
+            switch request.url?.path {
+            case "/auth/native/refresh":
+                refreshCalls += 1
+                return (200, [
+                    "access_token": "new-access", "refresh_token": "new-refresh",
+                    "expires_at": 4_000_000_100, "provider": "google", "user_id": "user",
+                ])
+            case "/api/fs/download":
+                downloads += 1
+                // Refused once; then, with the renewed sign-in, a proxy in
+                // front of Hermes sends the request to its sign-in page.
+                return downloads == 1 ? (401, ["detail": "Unauthorized"]) : (302, [:])
+            default:
+                throw URLError(.badURL)
+            }
+        }
+        NativeOAuthURLProtocolStub.location = { request in
+            request.url?.path == "/api/fs/download"
+                && request.value(forHTTPHeaderField: "Authorization") == "Bearer new-access" ? "/login?next=%2F" : nil
+        }
+        let session = NativeOAuthSession(tokens: initial, dashboardID: dashboardID, client: makeClient())
+        let bridge = DashboardTicketBridge(
+            baseURL: "https://hermes.example",
+            dashboardID: dashboardID,
+            requestAuthorizer: DashboardRequestAuthorizer(
+                baseURL: "https://hermes.example",
+                dashboardID: dashboardID,
+                cloudflareAccess: nil,
+                nativeSession: session
+            )
+        )
+        defer { bridge.invalidate() }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [NativeOAuthURLProtocolStub.self]
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        do {
+            _ = try await bridge.downloadFile(
+                path: "/api/fs/download?path=%2Froot%2Fclip.mp4",
+                filename: "clip.mp4",
+                into: root,
+                session: URLSession(configuration: configuration)
+            )
+            XCTFail("A download sent to a sign-in page must not download")
+        } catch DashboardTicketBridgeError.signInRequired {
+        } catch {
+            XCTFail("Expected sign-in required, got \(error)")
+        }
+
+        XCTAssertEqual(downloads, 2)
+        XCTAssertEqual(refreshCalls, 1)
         XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)?.refreshToken, "new-refresh")
     }
 
@@ -1068,6 +1159,7 @@ final class NativeOAuthTests: XCTestCase {
         let initial = tokens()
         KeychainHelper.saveNativeOAuthTokens(initial, dashboardID: dashboardID)
         var apiCalls = 0
+        var bearers: [String?] = []
         NativeOAuthURLProtocolStub.handler = { request in
             switch request.url?.path {
             case "/auth/native/refresh":
@@ -1078,6 +1170,7 @@ final class NativeOAuthTests: XCTestCase {
             case "/api/status":
                 XCTAssertEqual(request.httpMethod, "HEAD")
                 apiCalls += 1
+                bearers.append(request.value(forHTTPHeaderField: "Authorization"))
                 return (401, ["detail": "Unauthorized"])
             default:
                 throw URLError(.badURL)
@@ -1095,6 +1188,7 @@ final class NativeOAuthTests: XCTestCase {
         }
 
         XCTAssertEqual(apiCalls, 2)
+        XCTAssertEqual(bearers, ["Bearer old-access", "Bearer new-access"])
         XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)?.refreshToken, "new-refresh")
         session.invalidate()
     }
@@ -1278,6 +1372,67 @@ final class NativeOAuthTests: XCTestCase {
         } catch DashboardTicketBridgeError.http(let status, let detail) {
             XCTAssertEqual(status, 403)
             XCTAssertEqual(detail, "Access to sensitive files is not allowed")
+        } catch {
+            XCTFail("Expected Hermes' refusal, got \(error)")
+        }
+        XCTAssertEqual(downloads, 1)
+        XCTAssertEqual(refreshCalls, 0)
+        XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID), initial)
+        XCTAssertTrue(session.matchesStoredTokens(initial))
+    }
+
+    /// A download's error body is read as a JSON request's is: Hermes'
+    /// reason under `error` or `message` shows too, not only `detail`.
+    @MainActor
+    func testAFileDownloadsErrorReadsTheKeysTheJSONRequestsRead() async throws {
+        let dashboardID = UUID()
+        let initial = tokens()
+        KeychainHelper.saveNativeOAuthTokens(initial, dashboardID: dashboardID)
+        var downloads = 0
+        var refreshCalls = 0
+        NativeOAuthURLProtocolStub.handler = { request in
+            switch request.url?.path {
+            case "/auth/native/refresh":
+                refreshCalls += 1
+                return (200, [
+                    "access_token": "new-access", "refresh_token": "new-refresh",
+                    "expires_at": 4_000_000_100, "provider": "google", "user_id": "user",
+                ])
+            case "/api/fs/download":
+                downloads += 1
+                return (404, ["error": "No such file"])
+            default:
+                throw URLError(.badURL)
+            }
+        }
+        let session = NativeOAuthSession(tokens: initial, dashboardID: dashboardID, client: makeClient())
+        let bridge = DashboardTicketBridge(
+            baseURL: "https://hermes.example",
+            dashboardID: dashboardID,
+            requestAuthorizer: DashboardRequestAuthorizer(
+                baseURL: "https://hermes.example",
+                dashboardID: dashboardID,
+                cloudflareAccess: nil,
+                nativeSession: session
+            )
+        )
+        defer { bridge.invalidate() }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [NativeOAuthURLProtocolStub.self]
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        do {
+            _ = try await bridge.downloadFile(
+                path: "/api/fs/download?path=%2Froot%2Fgone.mp4",
+                filename: "gone.mp4",
+                into: root,
+                session: URLSession(configuration: configuration)
+            )
+            XCTFail("A refused file must not download")
+        } catch DashboardTicketBridgeError.http(let status, let detail) {
+            XCTAssertEqual(status, 404)
+            XCTAssertEqual(detail, "No such file")
         } catch {
             XCTFail("Expected Hermes' refusal, got \(error)")
         }

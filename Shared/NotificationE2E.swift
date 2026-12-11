@@ -278,6 +278,25 @@ enum NotificationE2E {
         holdsKeys ? previous.intersection(listed) : listed
     }
 
+    /// An envelope the plugin sealed outside a notification (a Live
+    /// Activity's card details, #3605), opened with the pairing key it
+    /// names: that key's record and the content, or nil when no key opens
+    /// it or it's stale. `type` is what the plugin bound it to.
+    static func openSealed(_ object: [String: Any], type: String, records: [E2EKeyRecord], now: Date = Date()) -> (record: E2EKeyRecord, content: [String: Any])? {
+        guard let envelope = Envelope(object), envelope.req.isEmpty,
+              let record = records.first(where: { $0.kid == envelope.kid }) else { return nil }
+        let issuedAt = Date(timeIntervalSince1970: TimeInterval(envelope.iat))
+        guard issuedAt >= now.addingTimeInterval(-maxAge), issuedAt <= now.addingTimeInterval(maxClockSkew) else { return nil }
+        let aad = pushAAD(
+            kid: record.kid, installationID: record.installationID, gatewayID: record.gatewayID,
+            msg: envelope.msg, type: type, iat: envelope.iat, tok: envelope.tok, z: envelope.z, requestID: envelope.req
+        )
+        guard let box = try? ChaChaPoly.SealedBox(combined: envelope.nonce + envelope.ciphertext),
+              let opened = try? ChaChaPoly.open(box, using: keys(secret: record.secret).push, authenticating: aad),
+              let content = inflate(opened, compressed: envelope.z == 1) else { return nil }
+        return (record, content)
+    }
+
     private static func inflate(_ data: Data, compressed: Bool) -> [String: Any]? {
         var raw = data
         if compressed {

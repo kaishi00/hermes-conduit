@@ -38,10 +38,22 @@ extension AppState {
         let previous = newChatLaunchOrigin
         newChatLaunchOrigin = origin
         guard widgetLaunchCoordinator.receive(link) else {
-            newChatLaunchOrigin = previous
+            // A Voice Message repeating a New Chat still being made records
+            // in that chat: the chat is the same, and recording is what was
+            // asked for last (issue 3826). Not when that launch brings text
+            // of its own (a link's, a shared draft's): the chat opens with
+            // that text, as it was going to, and records nothing (issue 4356).
+            if origin != .voiceMessage || newChatLaunchBringsText(link) { newChatLaunchOrigin = previous }
             return false
         }
         return true
+    }
+
+    /// Whether the launch carrying `link` puts text of its own in the chat
+    /// it opens: a `conduit://new` link with text, or a shared draft.
+    func newChatLaunchBringsText(_ link: WidgetLaunchLink) -> Bool {
+        if let launch = newChatLinkLaunch, launch.link == link, !launch.request.text.isEmpty { return true }
+        return sharedDraftLaunch?.link == link
     }
 
     /// The New Chat shortcut (Siri, Shortcuts, the Action Button; issue
@@ -53,6 +65,31 @@ extension AppState {
     func startNewChatFromShortcut(profile: String?) -> Bool {
         guard let link = newChatShortcutLaunchLink(profile: profile) else { return false }
         return routeWidgetLaunchURL(link.url, origin: .shortcut)
+    }
+
+    /// The Voice Message control and Start Voice Message (issue 3826): the
+    /// New Chat shortcut's launch, whose chat records a voice message once
+    /// it's open instead of bringing the keyboard up. False when there's no
+    /// dashboard to start it on.
+    @discardableResult
+    func startVoiceMessageFromShortcut(profile: String?) -> Bool {
+        guard let link = newChatShortcutLaunchLink(profile: profile) else { return false }
+        return routeWidgetLaunchURL(link.url, origin: .voiceMessage)
+    }
+
+    /// The new chat a Voice Message launch made records at once, as a tap
+    /// on the composer's mic does: Stop, listen back and Send, or throw it
+    /// away. Nothing goes until the person sends it. Only the chat the
+    /// launch made, still on screen; a recording already running elsewhere
+    /// is left alone.
+    func startVoiceMessageInNewChat(recorder: VoiceMessageRecorder = .shared) {
+        guard let created = shownChat.newChatOpenedSessionID else { return }
+        Task {
+            // Checked when the task runs: another chat opened in between
+            // keeps its own composer.
+            guard activeSessionId == created, !recorder.isActive else { return }
+            await startVoiceMessage(recorder: recorder)
+        }
     }
 
     /// The New Chat shortcut's launch for `profile`: a widget's New Chat on

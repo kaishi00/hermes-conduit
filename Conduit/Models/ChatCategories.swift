@@ -8,9 +8,11 @@
 //  chat filed the Chats list is as before, newest first by day; once one
 //  is, each category is a heading under Pinned, its chats newest first,
 //  and the chats in none keep their day sections under it (Eric,
-//  2026-12-01: "just group into categories if categories exist"), today's
-//  over the headings so a new chat isn't listed below them all (Eric,
-//  2026-12-05, over chips above the list, desktop#1337). A folded heading,
+//  2026-12-01: "just group into categories if categories exist"). Every
+//  chat active today, filed or not, sits over the headings, which hold
+//  the older filed chats, so the list opens on what just happened (Eric,
+//  2026-12-05 for unfiled chats, over chips above the list, desktop#1337;
+//  2026-12-10 for filed ones, issue 4197). A folded heading,
 //  or one past Show more, marks an unread chat and an approval waiting in
 //  what it hides (`hiddenMarks`).
 //
@@ -46,6 +48,48 @@ struct ChatCategories: Equatable {
     static func storageKey(scope: String?) -> String {
         scope.map { "\(storageKey).\($0)" } ?? storageKey
     }
+
+    /// The copies last agreed with a dashboard's host (issue 3899): what a
+    /// change made here is told apart from. One per profile, by its name in
+    /// lower case, since the host keeps one copy in each profile (issue 4367).
+    static func baseStorageKey(scope: String?) -> String {
+        "conduit.chatCategories.base.v2." + (scope ?? "default")
+    }
+
+    /// Before issue 4367: one agreed copy per dashboard, whichever profile's
+    /// host copy synced last. Only read to tell that this device has agreed
+    /// on a copy with the dashboard before.
+    static func legacyBaseStorageKey(scope: String?) -> String {
+        "conduit.chatCategories.base.v1." + (scope ?? "default")
+    }
+
+    /// This device's changes since `base` laid over `host`'s copy: a chat
+    /// whose filing differs from `base` takes this device's (filed, moved or
+    /// taken out here), every other chat the host's, and the order likewise,
+    /// so filings made elsewhere stay.
+    static func merging(local: ChatCategories, base: ChatCategories, host: ChatCategories) -> ChatCategories {
+        var chats = host.chats
+        // One profile spelled two ways here and in `base` is merged once.
+        func spelled(_ from: ChatCategories, _ lower: String) -> [String: String] {
+            from.chats.keys.sorted().filter { $0.lowercased() == lower }
+                .reduce(into: [:]) { filed, profile in filed.merge(from.chats[profile] ?? [:]) { _, later in later } }
+        }
+        let profiles = local.chats.keys.sorted() + base.chats.keys.sorted()
+        for lower in Set(profiles.map { $0.lowercased() }) {
+            let mine = spelled(local, lower)
+            let was = spelled(base, lower)
+            let named = profiles.first { $0.lowercased() == lower } ?? lower
+            let key = chats[named] != nil ? named : chats.keys.sorted().first { $0.lowercased() == lower } ?? named
+            var filed = chats[key] ?? [:]
+            for id in Set(mine.keys).union(was.keys) where mine[id] != was[id] {
+                filed[id] = mine[id]
+            }
+            chats[key] = filed.isEmpty ? nil : filed
+        }
+        let order = local.order.names != base.order.names ? local.order : host.order
+        return ChatCategories(order: order, chats: chats)
+    }
+
 
     /// From a synced or saved value: names cleaned, blank ones dropped.
     init(value: Any?) {

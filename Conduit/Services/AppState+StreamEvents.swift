@@ -63,6 +63,12 @@ extension AppState {
         case .sessionControl(let sessionId, let snapshot):
             applySessionControl(snapshot, for: sessionId)
             return
+        case .notice(let sessionId, let notice):
+            applyHermesNotice(notice, sessionId: sessionId)
+            return
+        case .noticeClear(let sessionId, let key, let everyChat):
+            clearHermesNotice(key: key, sessionId: sessionId, everyChat: everyChat)
+            return
         default:
             break
         }
@@ -372,7 +378,8 @@ extension AppState {
                 .modelUpdate(let sessionId, _, _), .agentCount(let sessionId, _),
                 .delegateAgent(let sessionId, _), .statusUpdate(let sessionId, _, _),
                 .sideAgentComplete(let sessionId, _, _, _, _),
-                .sessionControl(let sessionId, _):
+                .sessionControl(let sessionId, _),
+                .notice(let sessionId, _), .noticeClear(let sessionId, _, _):
             // `.sessionTitle` and `.statusUpdate` never reach
             // bufferIfReconciling (handleStreamEvent returns early for them).
             return sessionId
@@ -949,7 +956,7 @@ extension AppState {
             // TUI show it, leaving the stream and running state alone.
             appendSlashOutput(Self.sideAgentNote(kind: kind, taskId: taskId, text: text, question: question))
 
-        case .userMessage, .sessionsChanged, .sessionControl:
+        case .userMessage, .sessionsChanged, .sessionControl, .notice, .noticeClear:
             // Handled in handleStreamEvent.
             break
 

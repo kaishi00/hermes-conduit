@@ -256,6 +256,15 @@ enum StreamEventParser {
             guard !sessionId.isEmpty, let snapshot = SessionControlSnapshot(obj["payload"]) else { return nil }
             return .sessionControl(sessionId: sessionId, snapshot: snapshot)
 
+        case "notification.show":
+            guard let notice = HermesNotice(payload: payload) else { return nil }
+            return .notice(sessionId: sessionId, notice: notice)
+
+        case "notification.clear":
+            let key = payload?["key"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !key.isEmpty else { return nil }
+            return .noticeClear(sessionId: sessionId, key: key, everyChat: payload?["scope"]?.stringValue == "account")
+
         case "cwd.update", "workspace.update":
             let cwd = payload?["cwd"]?.stringValue ?? ""
             return .cwdUpdate(sessionId: sessionId, cwd: cwd)

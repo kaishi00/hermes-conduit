@@ -71,6 +71,67 @@ final class LoginFlowSignInDecisionTests: XCTestCase {
         return (flow, appState)
     }
 
+    // MARK: - Plain HTTP after the warning (issue 4269)
+
+    func testUseHTTPAnywayApprovesOnlyTheAddressThatFailedAndAnAbandonedSignInGivesItBack() async {
+        let (flow, _) = makeWireFlow()
+        let address = "http://flow-plain.local:9119"
+        PlainHTTPApprovals.shared.revoke(address)
+        defer { PlainHTTPApprovals.shared.revoke(address) }
+        flow.address = address
+
+        await flow.continueFromAddress()
+        XCTAssertEqual(flow.plainHTTPOffer, address, "a refused .local address offers the warning")
+        XCTAssertEqual(LoginFlowDiscoveryURLProtocol.requestCount(host: "flow-plain.local", path: "/api/auth/providers"), 0)
+
+        // An edit between the failure and the confirmation drops the offer.
+        flow.address = "http://flow-plain-other.local:9119"
+        XCTAssertNil(flow.plainHTTPOffer)
+        await flow.usePlainHTTPAnyway()
+        XCTAssertFalse(PlainHTTPApprovals.shared.isApproved(host: "flow-plain-other.local", port: 9119))
+
+        flow.address = address
+        await flow.continueFromAddress()
+        await flow.usePlainHTTPAnyway()
+        XCTAssertTrue(PlainHTTPApprovals.shared.isApproved(host: "flow-plain.local", port: 9119))
+        XCTAssertTrue(flow.showsCredentials, "the address step ran again over plain HTTP")
+
+        // Closed at the password step: no dashboard was saved there.
+        flow.discardUnfinishedDashboards()
+        XCTAssertFalse(PlainHTTPApprovals.shared.isApproved(host: "flow-plain.local", port: 9119))
+    }
+
+    /// A dashboard saved at the approved origin, or one moving there, keeps
+    /// the approval when the flow that made it closes unfinished.
+    func testAnAbandonedSignInLeavesAnApprovalADashboardThereStillUses() async throws {
+        for movesThere in [false, true] {
+            let (flow, appState) = makeWireFlow()
+            let address = "http://flow-plain-kept.local:9119"
+            PlainHTTPApprovals.shared.revoke(address)
+            defer { PlainHTTPApprovals.shared.revoke(address) }
+            flow.address = address
+            await flow.continueFromAddress()
+            await flow.usePlainHTTPAnyway()
+            XCTAssertTrue(PlainHTTPApprovals.shared.isApproved(host: "flow-plain-kept.local", port: 9119))
+
+            if movesThere {
+                let id = appState.registerDashboard(forNormalizedURL: "http://192.168.1.9:9119")
+                var registry = appState.savedDashboardRegistry
+                let index = try XCTUnwrap(registry.dashboards.firstIndex { $0.id == id })
+                registry.dashboards[index].pendingURL = address
+                appState.savedDashboardRegistry = registry
+            } else {
+                _ = appState.registerDashboard(forNormalizedURL: address)
+            }
+
+            flow.discardUnfinishedDashboards()
+            XCTAssertTrue(
+                PlainHTTPApprovals.shared.isApproved(host: "flow-plain-kept.local", port: 9119),
+                movesThere ? "a dashboard moving there keeps it" : "a dashboard saved there keeps it"
+            )
+        }
+    }
+
     // MARK: - Discovery outcomes
 
     func testAddressOnlyContinueOpensTheSignInStepWithoutAPasswordRequest() async {
@@ -538,7 +599,8 @@ private final class LoginFlowDiscoveryURLProtocol: URLProtocol {
         let basic = #"{"name":"basic","supports_password":true}"#
         let oidc = #"{"name":"self-hosted","display_name":"Self-Hosted OIDC","supports_password":false}"#
         switch (host, path) {
-        case ("flow-password.example.test", "/api/auth/providers"):
+        case ("flow-password.example.test", "/api/auth/providers"),
+             ("flow-plain.local", "/api/auth/providers"):
             return (200, json, "{\"providers\":[\(basic)]}")
         case ("flow-mixed.example.test", "/api/auth/providers"),
              ("flow-mixed-status-5xx.example.test", "/api/auth/providers"):

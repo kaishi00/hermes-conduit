@@ -471,6 +471,155 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(watch.callChat?.runtimeSessionID, "rt-1")
     }
 
+    /// Eric 2026-12-10, issue 4309: a Watch call to a bot goes into that
+    /// bot's Bot Chat. Its first ordinary request is that chat's next turn,
+    /// once a turn typed there has ended, its later ones follow it there,
+    /// and no chat is made; work kept apart still gets one of its own.
+    func testAWatchCallsRequestsRunInTheBotsBotChat() async {
+        let fake = FakeVoiceJobBackend()
+        let base = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600), threadWaitInterval: .milliseconds(5))
+        let watch = WatchCallJobSupervisor(base)
+        let botChat = VoiceThreadTarget(runtimeSessionID: "bot-tip", storedSessionID: "bot-tip", title: "Bot Chat")
+        var lookups = 0
+        watch.findBotChat = {
+            lookups += 1
+            return botChat
+        }
+        fake.busyThreads = ["bot-tip"]
+
+        _ = await watch.startJob(instructions: "plan the trip", profile: nil, joinsCall: true, onJobCreated: nil)
+        XCTAssertEqual(watch.callChat, botChat)
+        try? await Task.sleep(for: .milliseconds(40))
+        XCTAssertEqual(fake.submissions.count, 0, "a turn typed in the Bot Chat goes first")
+        fake.busyThreads = []
+        guard await waitForCallChat({ fake.submissions.count == 1 }) else { return }
+        XCTAssertEqual(fake.submissions.first?.0, "bot-tip")
+        XCTAssertTrue(fake.submissions.first?.1.hasSuffix("plan the trip") == true)
+        guard await waitForCallChat({ base.jobs.first?.status == .running }) else { return }
+        XCTAssertEqual(base.jobs.first?.requestTaken, true, "Hermes took it: a later error isn't a refusal")
+        base.observe(.messageComplete(sessionId: "bot-tip", messageId: nil, content: "Plan.", reasoning: nil))
+
+        _ = await watch.startJob(instructions: "and book the hotel", profile: nil, joinsCall: true, onJobCreated: nil)
+        guard await waitForCallChat({ fake.submissions.count == 2 }) else { return }
+        XCTAssertEqual(fake.submissions.last?.0, "bot-tip")
+        XCTAssertEqual(fake.created, 0, "no chat is made for the call")
+        XCTAssertEqual(lookups, 1, "found once, for the first request")
+
+        _ = await watch.startJob(instructions: "research flights in the background", profile: nil, joinsCall: false, onJobCreated: nil)
+        XCTAssertEqual(fake.created, 1)
+        XCTAssertEqual(watch.callChat, botChat)
+    }
+
+    /// A hang-up while the Bot Chat is looked up: the request it then makes
+    /// waits for a busy Bot Chat as the call's other waiting requests do,
+    /// with a hang-up's deadline and background time.
+    func testAWatchRequestWhoseCallEndsDuringTheBotChatLookupWaitsAsAfterAHangUp() async {
+        let fake = FakeVoiceJobBackend()
+        let base = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600), threadWaitInterval: .milliseconds(5))
+        var holds = 0
+        base.holdBackgroundTime = { _ in
+            holds += 1
+            return {}
+        }
+        let watch = WatchCallJobSupervisor(base)
+        var live = true
+        watch.callIsLive = { live }
+        let botChat = VoiceThreadTarget(runtimeSessionID: "bot-tip", storedSessionID: "bot-tip", title: "Bot Chat")
+        watch.findBotChat = {
+            // The call ends while Hermes answers the lookup.
+            live = false
+            base.continuedJobsCallEnded()
+            return botChat
+        }
+        fake.busyThreads = ["bot-tip"]
+        _ = await watch.startJob(instructions: "plan the trip", profile: nil, joinsCall: true, onJobCreated: nil)
+        XCTAssertNotNil(base.jobs.first?.waitsSinceHangUp)
+        XCTAssertTrue(base.hasRequestWaitingSinceHangUp)
+        XCTAssertEqual(holds, 1)
+        fake.busyThreads = []
+        guard await waitForCallChat({ fake.submissions.count == 1 }) else { return }
+        XCTAssertEqual(fake.submissions.first?.0, "bot-tip")
+    }
+
+    /// The Bot Chat refused the call's first request: the call's later
+    /// requests go to a chat of its own, as for a bot with none, rather than
+    /// failing the same way for the rest of the call.
+    func testAWatchCallWhoseBotChatRefusedItsFirstRequestMakesAChatOfItsOwn() async {
+        let fake = FakeVoiceJobBackend()
+        let base = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600), threadWaitInterval: .milliseconds(5))
+        let watch = WatchCallJobSupervisor(base)
+        var lookups = 0
+        watch.findBotChat = {
+            lookups += 1
+            return VoiceThreadTarget(runtimeSessionID: "bot-tip", storedSessionID: "bot-tip", title: "Bot Chat")
+        }
+        fake.submitError = RpcError(code: 4009, message: "session busy")
+        _ = await watch.startJob(instructions: "plan the trip", profile: nil, joinsCall: true, onJobCreated: nil)
+        guard await waitForCallChat({
+            if case .failed = base.jobs.first?.status { return true }
+            return false
+        }) else { return }
+        fake.submitError = nil
+        _ = await watch.startJob(instructions: "and book the hotel", profile: nil, joinsCall: true, onJobCreated: nil)
+        XCTAssertEqual(fake.created, 1, "a chat of the call's own")
+        XCTAssertEqual(watch.callChat?.runtimeSessionID, "rt-1")
+        XCTAssertEqual(lookups, 1, "the Bot Chat isn't tried again")
+    }
+
+    /// The Bot Chat was deleted under the call's first request: the next
+    /// request makes the call a chat of its own, and that chat is kept for
+    /// the rest of the call, never thrown away for the deleted Bot Chat's
+    /// failed request.
+    func testAWatchCallWhoseBotChatIsDeletedKeepsTheChatItMakesNext() async {
+        let fake = FakeVoiceJobBackend()
+        let base = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600), threadWaitInterval: .milliseconds(5))
+        let watch = WatchCallJobSupervisor(base)
+        watch.findBotChat = {
+            VoiceThreadTarget(runtimeSessionID: "bot-tip", storedSessionID: "bot-tip", title: "Bot Chat")
+        }
+        fake.threadRuntimeError = RpcError(code: 4001, message: "session not found")
+        _ = await watch.startJob(instructions: "plan the trip", profile: nil, joinsCall: true, onJobCreated: nil)
+        guard await waitForCallChat({ base.jobs.first?.status.isActive == false }) else { return }
+        base.noteChatDeleted(["bot-tip"])
+        fake.threadRuntimeError = nil
+
+        _ = await watch.startJob(instructions: "and book the hotel", profile: nil, joinsCall: true, onJobCreated: nil)
+        XCTAssertEqual(fake.created, 1, "a chat of the call's own")
+        XCTAssertEqual(watch.callChat?.runtimeSessionID, "rt-1")
+        base.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "Booked.", reasoning: nil))
+
+        _ = await watch.startJob(instructions: "and the car", profile: nil, joinsCall: true, onJobCreated: nil)
+        XCTAssertEqual(fake.created, 1, "the call's own chat is kept")
+        XCTAssertEqual(watch.callChat?.runtimeSessionID, "rt-1")
+    }
+
+    /// A profile switch while the Bot Chat is looked up resets the jobs: the
+    /// request starts nothing, on the old profile or the new one.
+    func testAWatchRequestWhoseJobsResetDuringTheBotChatLookupStartsNothing() async {
+        let fake = FakeVoiceJobBackend()
+        let base = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600), threadWaitInterval: .milliseconds(5))
+        let watch = WatchCallJobSupervisor(base)
+        watch.findBotChat = {
+            base.reset()
+            return nil
+        }
+        _ = await watch.startJob(instructions: "plan the trip", profile: nil, joinsCall: true, onJobCreated: nil)
+        XCTAssertEqual(fake.created, 0)
+        XCTAssertTrue(base.jobs.isEmpty)
+    }
+
+    /// A bot with no Bot Chat yet (or a lookup that failed) keeps a chat of
+    /// the call's own: a Watch call never makes the bot's forever chat.
+    func testAWatchCallToABotWithNoBotChatMakesAChatOfItsOwn() async {
+        let fake = FakeVoiceJobBackend()
+        let base = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600), threadWaitInterval: .milliseconds(5))
+        let watch = WatchCallJobSupervisor(base)
+        watch.findBotChat = { nil }
+        _ = await watch.startJob(instructions: "plan the trip", profile: nil, joinsCall: true, onJobCreated: nil)
+        XCTAssertEqual(fake.created, 1)
+        XCTAssertEqual(watch.callChat?.runtimeSessionID, "rt-1")
+    }
+
     func testCancellingAJobWaitingForTheCallsChatLeavesTheRunningOneAlone() async {
         let fake = FakeVoiceJobBackend()
         let base = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600), threadWaitInterval: .milliseconds(5))

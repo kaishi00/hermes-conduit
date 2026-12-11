@@ -591,6 +591,25 @@ enum KanbanBlockedQuestion {
         return superseded ? nil : wait
     }
 
+    /// True when a blocked task lists blockers and every one is finished
+    /// (done or archived). Hermes promotes a dependency wait by itself, but
+    /// keeps a block a worker (`kanban_block`) or a person set, or a task
+    /// created Blocked, until someone unblocks it (`recompute_ready`'s sticky
+    /// rule), so the screen says why it still waits. A blocker whose status
+    /// isn't known (nil) isn't counted as finished.
+    static func blockersFinished(_ parentStatuses: [String?]) -> Bool {
+        !parentStatuses.isEmpty && parentStatuses.allSatisfy { $0 == "done" || $0 == "archived" }
+    }
+
+    /// The same, read from the detail itself (Hermes' `link_tasks`), so the
+    /// blockers' statuses come from the read that says the task is Blocked
+    /// and refresh with every detail poll, the task opened over a chat
+    /// included. A Hermes that sends no `link_tasks` shows no note.
+    static func blockersFinished(in detail: KanbanTaskDetail) -> Bool {
+        let statuses = Dictionary(detail.linkTasks.map { ($0.id, $0.status) }, uniquingKeysWith: { first, _ in first })
+        return blockersFinished(detail.links.parents.map { statuses[$0] ?? nil })
+    }
+
     private static func nonEmpty(_ value: String?) -> String? {
         guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
         return trimmed

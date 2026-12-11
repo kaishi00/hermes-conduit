@@ -1505,6 +1505,10 @@ extension AppState {
         if isOpenChat(thread), let sessionID = activeSessionId { return sessionID }
         let rows = (try? await client.activeSessions(inProfile: callThreadProfile(thread))) ?? []
         if let live = rows.first(where: { thread.owns(sessionID: $0.runtimeSessionId) || thread.owns(sessionID: $0.storedSessionId) }) {
+            // Live on its profile without this client having opened it (a
+            // bot's Bot Chat a Watch call found, issue 4309): its send names
+            // that profile, as a resume here would have recorded.
+            client.noteSessionProfile(callThreadProfile(thread), for: [live.runtimeSessionId, live.storedSessionId])
             return live.runtimeSessionId
         }
         // The client as of now: a reconnect during the read replaced it.

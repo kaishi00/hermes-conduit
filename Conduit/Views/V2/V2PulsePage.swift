@@ -175,6 +175,20 @@ struct V2PulsePage: View {
     static func isOnScreen(shown: Bool, sceneActive: Bool, visit: UUID, current: UUID) -> Bool {
         shown && sceneActive && visit == current
     }
+
+    /// A feed read is shown only when it started no earlier than the one on
+    /// screen: a poll from before a brief line's Done that lands after the
+    /// Done's own reload would bring the unmarked line back.
+    static func showsRead(started: Date, shownStarted: Date) -> Bool {
+        started >= shownStarted
+    }
+
+    /// A brief line marked here stays drawn marked until a feed read that
+    /// started after the plugin confirmed it lands; an earlier read, or a
+    /// failed one, keeps it.
+    static func keepsLineMark(confirmedAt: Date, readStarted: Date) -> Bool {
+        confirmedAt >= readStarted
+    }
     @ObservedObject var appLanguage = AppLanguageStore.shared
 
     @State private var page: PulseFeedPage?
@@ -192,6 +206,15 @@ struct V2PulsePage: View {
     @State private var ratingCards: Set<Int> = []
     @State private var actingCard: Int?
     @State private var finishingCards: Set<Int> = []
+    /// A brief's lines marked here (Done, Not now or Undo), shown at once
+    /// until the next read of the feed has them: "brief card:item".
+    @State private var briefLineMarks: [String: BriefLineMark] = [:]
+    /// Items whose brief line mark is on its way, each with its request, so
+    /// an older one finishing after a dashboard switch frees only its own.
+    @State private var markingLines: [Int: UUID] = [:]
+    /// When the feed read the page shows started: an older read that lands
+    /// after it is stale and isn't shown.
+    @State private var shownReadStart = Date.distantPast
     @State private var showsCleared = false
     /// The filter picked (`PulseFilter.key`); All each visit, so a filter
     /// never hides a new card (desktop issue 1060).
@@ -359,6 +382,9 @@ struct V2PulsePage: View {
             expandedWhy = []
             ratingCards = []
             finishingCards = []
+            briefLineMarks = [:]
+            markingLines = [:]
+            shownReadStart = .distantPast
             actingCard = nil
             showsCleared = false
             expandedBriefs = []
@@ -974,7 +1000,9 @@ struct V2PulsePage: View {
             // In its parts when the plugin sends them (0.150.0), else as Hermes wrote it.
             if let parts = brief.card.look?.briefParts,
                !(parts.summary.isEmpty && parts.today.isEmpty && parts.open.isEmpty && parts.held == 0) {
-                PulseBriefParts(summary: parts.summary, today: parts.today, open: parts.open, heldCount: parts.held)
+                PulseBriefParts(summary: parts.summary, today: briefLines(parts.today, in: brief.card),
+                                open: briefLines(parts.open, in: brief.card), heldCount: parts.held,
+                                mark: { line, mark in markBriefLine(brief.card, line, mark) }, busy: Set(markingLines.keys))
             } else if !brief.card.news.isEmpty {
                 Text(brief.card.formattedNews)
                     .scaledFont(.subheadline)
@@ -2229,17 +2257,21 @@ struct V2PulsePage: View {
     /// after its visit ended marks nothing seen.
     private func load(in visit: UUID) async {
         let dashboard = appState.pulseDashboardID
+        let started = Date()
         await appState.readyShownPulseRuntime()
         guard appState.pulseDashboardID == dashboard else { return }
         do {
             let loaded = try await client.feed(proposals: appState.pulseSuggests, looks: appState.pulseLooks)
-            guard appState.pulseDashboardID == dashboard else { return }
+            guard appState.pulseDashboardID == dashboard, Self.showsRead(started: started, shownStarted: shownReadStart) else { return }
+            shownReadStart = started
             var shown = loaded
             shown.cards = loaded.cards.map { card in
                 guard let tap = tappedHere[card.id], tap.createdAt == card.createdAt else { return card }
                 return card.withTapHere(tap.at)
             }
             page = shown
+            // The read has the brief line marks confirmed before it started.
+            briefLineMarks = briefLineMarks.filter { Self.keepsLineMark(confirmedAt: $0.value.at, readStarted: started) }
             if newCards == nil, isOnScreen(in: visit) {
                 newCards = Set(loaded.cards.filter { $0.seenAt == nil && !$0.isCleared }.map(\.id))
             }
@@ -2400,6 +2432,43 @@ struct V2PulsePage: View {
                     showUndo(.done, card: card.id, visit: visit)
                 }
                 errorMessage = nil
+            } catch {
+                guard appState.pulseDashboardID == dashboard else { return }
+                showError(PulseRefusal.message(for: error))
+            }
+        }
+    }
+
+    /// A brief's lines as marked here since the feed was read.
+    private func briefLines(_ lines: [PulseBriefLine], in card: PulseCard) -> [PulseBriefLine] {
+        lines.map { line in
+            guard let item = line.item, let marked = briefLineMarks["\(card.id):\(item)"] else { return line }
+            var line = line
+            line.mark = marked.mark
+            return line
+        }
+    }
+
+    /// Done, Not now or Undo on a brief's line about a remembered item
+    /// (plugin 0.253.0): the line shows it at once, and the feed is read
+    /// again for how it stands.
+    private func markBriefLine(_ card: PulseCard, _ line: PulseBriefLine, _ mark: PulseBriefLine.Mark?) {
+        guard let item = line.item, markingLines[item] == nil else { return }
+        let request = UUID()
+        markingLines[item] = request
+        let key = "\(card.id):\(item)"
+        let dashboard = appState.pulseDashboardID
+        let client = self.client
+        let visit = self.visit
+        Task {
+            defer { if markingLines[item] == request { markingLines[item] = nil } }
+            do {
+                let changed = try await client.markBriefLine(card: card.id, item: item, mark: mark)
+                guard appState.pulseDashboardID == dashboard else { return }
+                // Shown until a feed read that started after it lands (load).
+                if changed { briefLineMarks[key] = BriefLineMark(mark: mark, at: Date()) }
+                errorMessage = nil
+                await load(in: visit)
             } catch {
                 guard appState.pulseDashboardID == dashboard else { return }
                 showError(PulseRefusal.message(for: error))
@@ -3268,4 +3337,11 @@ struct PulseColumnsLayout: Layout {
             y[at] += heights[index] + spacing
         }
     }
+}
+
+/// A brief line's mark made on this screen (nil: taken off with Undo).
+private struct BriefLineMark: Equatable {
+    let mark: PulseBriefLine.Mark?
+    /// When the plugin confirmed it.
+    let at: Date
 }

@@ -401,6 +401,27 @@ private struct PressableButtonLabel: View {
 
 // MARK: - Living canvas
 
+/// A timeline that ticks on a timer at `interval`, or not at all while
+/// `paused`. For motion that runs at a few frames a second or less (the
+/// backdrop's drift, a call's running time). As an `.animation` timeline
+/// with a 0.1 s `minimumInterval`, Gridania's traces showed SwiftUI's
+/// display link driving the backdrop's 10 fps drift and drawing it about 60
+/// times a second, about 135
+/// wakeups a second and 5-6% CPU with the display server near 15%, for the
+/// two minutes after each return to the app until the idle pause (the
+/// battery report of 2026-12-10). On a timer it draws only on its ticks.
+/// The always-on display's low-frequency mode gets no ticks.
+struct ConduitTickSchedule: TimelineSchedule {
+    let interval: TimeInterval
+    var paused = false
+
+    func entries(from startDate: Date, mode: TimelineScheduleMode) -> AnySequence<Date> {
+        guard !paused, mode != .lowFrequency, interval > 0 else { return AnySequence([startDate]) }
+        return AnySequence(PeriodicTimelineSchedule(from: startDate, by: interval).entries(from: startDate, mode: mode))
+    }
+}
+
+
 /// The slow background drift is subtle, but every tick redraws the backdrop
 /// and the glass sampling it. Keep the motion bounded and stop scheduling
 /// frames when the app or device should conserve work.
@@ -599,8 +620,8 @@ struct ConduitBackdrop: View {
             }
 
             TimelineView(
-                .animation(
-                    minimumInterval: 1.0 / Double(ConduitBackdropMotionPolicy.framesPerSecond),
+                ConduitTickSchedule(
+                    interval: 1.0 / Double(ConduitBackdropMotionPolicy.framesPerSecond),
                     paused: !shouldAnimate
                 )
             ) { _ in

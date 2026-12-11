@@ -115,7 +115,11 @@ struct PagesListContent: View {
                 guard !reading.sources.isEmpty else { return }
                 await model.reload(reading.sources, client: appState.pagesClient(for:))
             }
-            .onChange(of: appState.activeDashboardID) { _, _ in model.reset() }
+            .onChange(of: appState.activeDashboardID) { _, _ in
+                // A confirmation still up is for the last dashboard's page.
+                deleting = nil
+                model.reset()
+            }
             .sheet(item: $open) { row in
                 PageViewerSheet(summary: row.page, client: appState.pagesClient(for: row.source))
             }
@@ -127,7 +131,7 @@ struct PagesListContent: View {
             ) { row in
                 Button(AppLocalization.string("Delete"), role: .destructive) {
                     Task {
-                        if await !model.delete(row, with: appState.pagesClient(for: row.source)) { deleteFailed = true }
+                        if await model.delete(row, with: appState.pagesClient(for: row.source)) == false { deleteFailed = true }
                     }
                 }
             } message: { _ in
@@ -284,6 +288,9 @@ struct PageViewerSheet: View {
     @State private var reloads = 0
     @State private var storages = PageStorageCache()
     @State private var shareFailed = false
+    /// Counts loads, so only the newest one's answer is shown: another
+    /// version picked, or Reload tapped again, while one is read.
+    @State private var loads = 0
     /// From a reply's card: the app whose Live Pages the viewer's All Live
     /// Pages lists, pushed in this sheet. Nil from the list itself.
     private var listsAll: AppState?
@@ -426,25 +433,29 @@ struct PageViewerSheet: View {
         failure = nil
         if !reloading { html = nil }
         let wanted = version
+        loads += 1
+        let load = loads
         do {
             let read = try await client.meta(id)
+            // A later load reads the page itself: this one's answer, the
+            // versions and title included, may be the older of the two.
+            guard load == loads else { return }
             meta = read
             title = read.summary.title
             let page = try await client.html(id, version: wanted)
-            // Another version was picked meanwhile: its own load draws it.
-            guard wanted == version else { return }
+            guard load == loads else { return }
             // A new storage for what's drawn now: it reads the host's data
             // again, which another device may have changed.
             storages.reset()
             html = page
             if reloading { reloads += 1 }
         } catch PagesClient.Failure.gone {
-            guard wanted == version else { return }
+            guard load == loads else { return }
             html = nil
             failure = AppLocalization.string("Page no longer on the host", table: .chat)
         } catch is CancellationError {
         } catch {
-            guard html == nil else { return }
+            guard load == loads, html == nil else { return }
             failure = PagesListModel.describe(error)
         }
     }

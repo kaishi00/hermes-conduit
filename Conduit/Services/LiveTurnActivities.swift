@@ -119,8 +119,10 @@ enum LiveTurnProgress {
         grace: TimeInterval
     ) -> RegistryVerdict {
         guard !state.turnPhase.isFinished else { return .unknown }
-        if let own = attributes.dashboardID, own != dashboardID { return .unknown }
-        if case .session(_, let own?, _)? = ConduitAppLink(url: attributes.link), own != profile { return .unknown }
+        // A card the relay started names them in its sealed details (#3605).
+        let card = attributes.card
+        if let own = card.dashboardID, own != dashboardID { return .unknown }
+        if case .session(_, let own?, _)? = ConduitAppLink(url: card.link), own != profile { return .unknown }
         guard Set(attributes.sessionIDs).isDisjoint(with: liveSessionIDs) else { return .running }
         return now.timeIntervalSince(attributes.startedAt) >= grace ? .absent : .unknown
     }
@@ -190,6 +192,11 @@ enum LiveTurnProgress {
 /// current by the notifier plugin through the relay once Conduit is in the
 /// background (the activity's push token is registered there under the
 /// chat's ids).
+///
+/// A turn sent from Conduit for desktop gets one too (#3605): the relay
+/// starts it with this iPhone's push-to-start token, which Conduit hands it
+/// while "Messages from your computer" is on, and Conduit takes the card
+/// over like one of its own once iOS reports it (`activityUpdates`).
 @MainActor
 final class LiveTurnActivities {
     /// Nil on a Mac, which has no Lock Screen or Dynamic Island for an
@@ -201,6 +208,9 @@ final class LiveTurnActivities {
     /// Settings > Notifications "Progress on the Lock Screen"; on unless
     /// turned off.
     nonisolated static let enabledDefaultsKey = "conduit.liveActivities.enabled"
+    /// Settings > Notifications "Messages from your computer": turns sent
+    /// from Conduit for desktop show here too (#3605); on unless turned off.
+    nonisolated static let computerTurnsDefaultsKey = "conduit.liveActivities.computerTurns"
     /// An activity nobody updated for this long reads as out of date.
     static let staleAfter: TimeInterval = 15 * 60
     /// A finished turn stays on the Lock Screen this long.
@@ -241,6 +251,19 @@ final class LiveTurnActivities {
     /// At most one stream update every 2 seconds per activity.
     private var throttle = LiveActivityUpdateThrottle()
     private var adopted = false
+    private var activated = false
+    /// This iPhone's push-to-start token for turn cards, once iOS gives it.
+    private var startToken: String?
+    /// What the relay last took: the token (nil when it was taken back),
+    /// through which installation, in which language.
+    private var startTokenSent: StartTokenRegistration?
+    private var startTokenTask: Task<Void, Never>?
+
+    struct StartTokenRegistration: Equatable {
+        var token: String?
+        var installationID: String
+        var language: String?
+    }
     /// Stream events of chats whose prompt is still being submitted: the
     /// gateway can stream before prompt.submit answers, and those events
     /// belong to the activity that starts once it does.
@@ -256,6 +279,11 @@ final class LiveTurnActivities {
         UserDefaults.standard.object(forKey: enabledDefaultsKey) as? Bool ?? true
     }
 
+    /// Whether turns sent from the computer start a card: both switches on.
+    static var startsComputerTurns: Bool {
+        isEnabled && (UserDefaults.standard.object(forKey: computerTurnsDefaultsKey) as? Bool ?? true)
+    }
+
     private init() {
         // Nothing stays held across a suspension: on resuming, its wait
         // would end at once and send a state older than what the relay
@@ -266,7 +294,87 @@ final class LiveTurnActivities {
             }
         }
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { LiveTurnActivities.shared?.registerUnregistered() }
+            MainActor.assumeIsolated {
+                LiveTurnActivities.shared?.registerUnregistered()
+                // Notifications turned on, another relay, another language.
+                LiveTurnActivities.shared?.syncStartToken()
+            }
+        }
+    }
+
+    /// At launch, the background one a start push wakes Conduit for too:
+    /// takes over the cards a previous run left, and follows the cards the
+    /// relay starts and this iPhone's push-to-start token (#3605).
+    func activate() {
+        adoptExisting()
+        guard !activated else { return }
+        activated = true
+        Task { [weak self] in
+            for await activity in Activity<HermesTurnAttributes>.activityUpdates {
+                self?.arrived(activity)
+            }
+        }
+        Task { [weak self] in
+            for await data in Activity<HermesTurnAttributes>.pushToStartTokenUpdates {
+                self?.startToken = data.map { String(format: "%02x", $0) }.joined()
+                self?.syncStartToken()
+            }
+        }
+    }
+
+    /// A card iOS started: one the relay pushed for a turn sent from the
+    /// computer, kept current from here like Conduit's own, or ended at once
+    /// when its switch is off. Conduit's own requests are tracked already.
+    private func arrived(_ activity: Activity<HermesTurnAttributes>) {
+        guard running[activity.id] == nil,
+              activity.activityState == .active || activity.activityState == .stale else { return }
+        guard activity.attributes.sealed == nil ? Self.isEnabled : Self.startsComputerTurns else {
+            Task { await activity.end(nil, dismissalPolicy: .immediate) }
+            return
+        }
+        // A start the relay sent again (the first never registered) replaces
+        // the chat's older card, as a new turn's does.
+        for id in matching(Set(activity.attributes.sessionIDs)) {
+            finish(id, phase: .stopped, dismissal: .immediate)
+        }
+        track(activity, state: activity.content.state)
+    }
+
+    /// Brings the relay's push-to-start token in line with the switches:
+    /// this iPhone's while turns from the computer show, none otherwise (one
+    /// an earlier run gave may still be there). Sent again when the relay
+    /// installation or the app's language changes; one send at a time.
+    func syncStartToken() {
+        let language = AppLanguageStore.shared.selection.rawValue
+        guard startTokenTask == nil,
+              let target = Self.startTokenTarget(
+                  startsComputerTurns: Self.startsComputerTurns, token: startToken,
+                  installationID: PushNotificationService.shared.installationID, language: language, sent: startTokenSent
+              ) else { return }
+        let installationID = target.installationID
+        let wanted = target.token
+        startTokenTask = Task { [weak self] in
+            let endBackground = BackgroundTaskHold.begin("conduit.liveActivity.startToken")
+            defer { endBackground() }
+            let took = await PushNotificationService.shared.setLiveActivityStartToken(wanted, language: language)
+            guard let self else { return }
+            self.startTokenTask = nil
+            // A failed send may still have reached the relay, so what it
+            // holds is unknown: the next chance (back on screen, a new
+            // token) sends again, not a loop; at once if what the relay
+            // should hold changed while it was on its way (the switch, a
+            // new token).
+            guard took == installationID else {
+                self.startTokenSent = nil
+                if Self.resendsAfterFailedSend(
+                    attempted: target, startsComputerTurns: Self.startsComputerTurns, token: self.startToken,
+                    installationID: PushNotificationService.shared.installationID,
+                    language: AppLanguageStore.shared.selection.rawValue
+                ) { self.syncStartToken() }
+                return
+            }
+            self.startTokenSent = target
+            self.syncStartToken()
         }
     }
 
@@ -466,7 +574,7 @@ final class LiveTurnActivities {
         let installationID = PushNotificationService.shared.installationID
         let ending = running.filter { _, entry in
             Self.endsTurn(
-                activityDashboardID: entry.activity.attributes.dashboardID,
+                activityDashboardID: entry.activity.attributes.card.dashboardID,
                 tokenInstallationID: entry.tokenInstallationID,
                 ofDashboard: dashboardID,
                 keepingThoseOnRelay: keepingThoseOnRelay,
@@ -508,6 +616,47 @@ final class LiveTurnActivities {
         }
     }
 
+    /// What the relay should hold now, or nil when it already does or there
+    /// is nothing to say: this iPhone's token, in its language, while turns
+    /// from the computer show; none once they don't (sent again to a new
+    /// installation, since one an earlier run gave may be there). On, with
+    /// no token from iOS yet, or with no relay installation, says nothing.
+    nonisolated static func startTokenTarget(
+        startsComputerTurns: Bool, token: String?, installationID: String?, language: String, sent: StartTokenRegistration?
+    ) -> StartTokenRegistration? {
+        guard let installationID else { return nil }
+        let wanted = startsComputerTurns ? token : nil
+        guard wanted != nil || !startsComputerTurns else { return nil }
+        let target = StartTokenRegistration(token: wanted, installationID: installationID, language: wanted == nil ? nil : language)
+        return target == sent ? nil : target
+    }
+
+    /// After a send the relay didn't confirm: whether to send again right
+    /// away, because what it should hold is no longer what was attempted.
+    /// Compared without what the relay last took, since that is unknown now
+    /// (the failed send may have landed): off while a token was on its way
+    /// takes it back.
+    nonisolated static func resendsAfterFailedSend(
+        attempted: StartTokenRegistration, startsComputerTurns: Bool, token: String?, installationID: String?, language: String
+    ) -> Bool {
+        guard let now = startTokenTarget(
+            startsComputerTurns: startsComputerTurns, token: token, installationID: installationID, language: language, sent: nil
+        ) else { return false }
+        return now != attempted
+    }
+
+    /// "Messages from your computer" was turned on or off (#3605): the relay
+    /// gets or loses the push-to-start token, and off, the cards it started go.
+    func computerTurnsChanged() {
+        adoptExisting()
+        if !Self.startsComputerTurns {
+            for (id, entry) in running where entry.activity.attributes.sealed != nil {
+                finish(id, phase: .stopped, dismissal: .immediate)
+            }
+        }
+        syncStartToken()
+    }
+
     /// Every id the chat behind a card linking to `id` answers to, so a
     /// tap still finds a chat whose linked id Hermes no longer knows. Only
     /// cards of `profile` on `dashboardID` count (one naming neither is
@@ -519,7 +668,9 @@ final class LiveTurnActivities {
 
     nonisolated static func sessionIDs(linkedTo id: String, profile: String, dashboardID: String?, in cards: [HermesTurnAttributes]) -> [String] {
         guard !id.isEmpty else { return [] }
-        return cards.filter { card in
+        return cards.filter { attributes in
+            // A card the relay started links by its sealed details (#3605).
+            let card = attributes.card
             guard case .session(let linked, let own, _)? = ConduitAppLink(url: card.link), linked == id else { return false }
             if let own, own.trimmingCharacters(in: .whitespacesAndNewlines)
                 .caseInsensitiveCompare(profile.trimmingCharacters(in: .whitespacesAndNewlines)) != .orderedSame { return false }
@@ -537,7 +688,7 @@ final class LiveTurnActivities {
             guard activity.activityState == .active || activity.activityState == .stale else { continue }
             // Left behind by a run that ended before the setting was
             // turned off: it goes instead of being kept up to date.
-            guard Self.isEnabled else {
+            guard activity.attributes.sealed == nil ? Self.isEnabled : Self.startsComputerTurns else {
                 Task { await activity.end(nil, dismissalPolicy: .immediate) }
                 continue
             }

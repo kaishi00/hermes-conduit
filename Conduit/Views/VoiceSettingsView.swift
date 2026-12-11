@@ -1657,10 +1657,10 @@ struct VoiceSettingsView: View {
 
     // MARK: Conversation
 
-    /// The big button beside this profile's chats, or the app's choice.
+    /// The mic in this profile's chats, or the app's choice.
     private func chatVoiceButtonSection(_ model: ChatVoiceButtonSettingsModel) -> some View {
         ConduitSettingsSection(title: AppLocalization.string("Chat voice button"), symbol: "mic.circle", tint: .conduitAccent) {
-            Text("What the round button beside this profile's chats does. App setting follows Settings > Appearance.")
+            Text("What the mic in this profile's chats does, with the keyboard up or down. App setting follows Settings > Appearance.")
                 .settingsCaption()
             ConduitMenuPicker(
                 value: chatVoiceButtonOverride,
@@ -1680,7 +1680,7 @@ struct VoiceSettingsView: View {
         }
     }
 
-    /// The app's choice first, named, then each button action.
+    /// The app's choice first, named, then each thing the mic can do.
     static func chatVoiceButtonChoices(appChoice: ChatVoiceButtonAction) -> [(id: ChatVoiceButtonAction?, title: String)] {
         let appSetting: (id: ChatVoiceButtonAction?, title: String) = (
             id: nil,
@@ -1701,7 +1701,7 @@ struct VoiceSettingsView: View {
                     }
                 ))
                 .onChange(of: speakerTalkOver.enabled) { _, newValue in speakerTalkOverEnabled = newValue }
-                Text(AppLocalization.string("Experimental. Keeps the microphone open while Hermes reads its reply on the phone's speaker or in the car, with iOS echo cancellation, so you can speak over it to start a new turn. Headphones and AirPods always allow this. Turn it off if Hermes keeps cutting itself off. Shared with Gemini Live and Grok Live. Applies to the next conversation.", table: .voice) + " " + AppLocalization.string("Calls from Hermes don't use it, so their voice starts right away.", table: .voice))
+                Text(AppLocalization.string("Experimental. Keeps the microphone open while Hermes reads its reply on the phone's speaker or in the car, with iOS echo cancellation, so you can speak over it to start a new turn. Headphones and AirPods always allow this. Turn it off if Hermes keeps cutting itself off. Shared with Qwen Live, Gemini Live, Grok Live and Local Live. Applies to the next conversation.", table: .voice) + " " + AppLocalization.string("Calls from Hermes don't use it, so their voice starts right away.", table: .voice))
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
             }

@@ -338,6 +338,13 @@ final class AppState: ObservableObject {
     /// server.
     @Published var savedDashboardRegistry: SavedDashboardRegistry {
         didSet {
+            // Plain HTTP approved after the warning goes with the last saved
+            // dashboard at its origin, removed or moved away (issue 4269).
+            // Only origins a saved dashboard left: an approval made for a
+            // sign-in still under way isn't saved anywhere yet.
+            if oldValue.dashboards != savedDashboardRegistry.dashboards {
+                PlainHTTPApprovals.shared.revokeOrigins(leftBy: oldValue.dashboards, keeping: savedDashboardRegistry.dashboards)
+            }
             if oldValue.activeDashboardID != savedDashboardRegistry.activeDashboardID {
                 // A switch makes the chat on screen this dashboard's until
                 // it clears it, as before.
@@ -466,6 +473,10 @@ final class AppState: ObservableObject {
     /// Combined dashboards whose quiet sign-in was refused (the password or
     /// the grant turned down): no pass asks again until it's opened.
     var combinedSignInsRefused: Set<UUID> = []
+    /// The combined dashboard on screen that couldn't be reached (issue
+    /// 3898): while it stays down, the group's others sign in beside it
+    /// anyway, and the first that connects opens in its place.
+    var combinedScreenUnreachable: UUID?
     /// The first retry's wait; each one after doubles it, up to
     /// `combinedDashboardRetryMaxDelay`. Shorter in tests.
     var combinedDashboardRetryBaseDelay: TimeInterval = 30
@@ -669,6 +680,8 @@ final class AppState: ObservableObject {
                     // Asked for to type (the Action Button, issue 2860):
                     // the keyboard comes up on a phone too.
                     case .shortcut: self.focusNewChatComposer(onEveryDevice: true)
+                    // Asked for to talk (issue 3826): it records at once.
+                    case .voiceMessage: self.startVoiceMessageInNewChat(recorder: self.voiceMessageLaunchRecorder ?? .shared)
                     case .widget: break
                     }
                 }
@@ -680,9 +693,9 @@ final class AppState: ObservableObject {
                 switch origin {
                 case .widget:
                     message = widgetMessage
-                case .shortcut where self.isVoiceCallInProgress:
+                case .shortcut where self.isVoiceCallInProgress, .voiceMessage where self.isVoiceCallInProgress:
                     message = AppLocalization.string("End the call to start a new chat.")
-                case .app, .shortcut:
+                case .app, .shortcut, .voiceMessage:
                     message = AppLocalization.string("Couldn't start a new chat. Check your connection and try again.")
                 }
                 self.errorMessage = message
@@ -718,6 +731,9 @@ final class AppState: ObservableObject {
     /// Tests and the UI fixture: stands in for Hermes creating a chat, for
     /// a widget's New Chat and the app's own alike.
     var widgetSessionCreatorOverride: (@MainActor (HermesClient, String?) async throws -> (sessionId: String, storedSessionId: String?, profile: String?))?
+    /// Tests: the recorder a Voice Message launch's new chat records with,
+    /// so a launch test never reaches the microphone.
+    var voiceMessageLaunchRecorder: VoiceMessageRecorder?
     @Published var cronSessions: [SessionSummary] = [] {
         didSet {
             cronSessionsRevision &+= 1
@@ -845,6 +861,17 @@ final class AppState: ObservableObject {
     /// order (ChatCategories, issue 3658), per dashboard, synced as
     /// `chats.categories`.
     @Published var chatCategories = ChatCategories()
+    /// Each other combined dashboard's chat categories, as saved on this
+    /// phone for it (issue 3899): a cache of its saved copy, filled as
+    /// it's read and published through `objectWillChange` when it changes.
+    var farChatCategoryCache: [UUID: ChatCategories] = [:]
+    /// Which kept bridge each far dashboard's synced categories were read on.
+    var farChatCategoriesReadBridges: [UUID: ObjectIdentifier] = [:]
+    /// Per far dashboard, bumped by each change made here, so a read sent
+    /// before it can't take its place.
+    var farChatCategoriesRevisions: [UUID: UInt64] = [:]
+    /// Per far dashboard, the last send queued, so they reach its host in order.
+    var farChatCategoriesUploadTail: [UUID: Task<Bool, Never>] = [:]
     /// How the Projects list is ordered, Recent, Name or Custom
     /// (ProjectOrder), per dashboard, synced as `projects.order`.
     @Published var projectOrder = ProjectOrder()
@@ -1421,6 +1448,13 @@ final class AppState: ObservableObject {
     /// (takeChatReplyStartLanding), also when it mounts after the bump.
     @Published var chatReplyStartLandingRequest = 0
     var chatReplyStartLandingTaken = 0
+    /// The ids a tapped reply push names, while its open runs: that open
+    /// lands at the start of the latest reply as an unread chat's does,
+    /// even when the list hasn't read the reply yet (issue 4225).
+    var notificationReplyLandingIDs: Set<String> = []
+    /// The same while a far dashboard's chat opens in place for a tapped
+    /// reply push, which begins no open attempt here.
+    var farNotificationReplyLandingIDs: Set<String> = []
 
     /// Bumped on every write to `sessions`.
     var sessionsRevision = 0
@@ -1821,6 +1855,9 @@ final class AppState: ObservableObject {
     @Published var sessionUsageTarget: SessionSummary?
     @Published var showWorkspaceSheet = false
     @Published var showGatewaySheet = false
+    /// `/restart` opened the Gateway sheet: it asks to restart the gateway
+    /// as it opens, as its Restart Gateway button does (issue 4292).
+    @Published var gatewaySheetAsksRestart = false
     @Published var showAgentsSheet = false
     @Published var showVoiceSheet = false {
         // Talking to Hermes in Voice shares location, when the user chose to.
@@ -1938,6 +1975,10 @@ final class AppState: ObservableObject {
             if lastConnectionFailure == nil {
                 quietReconnectFailure = nil
                 quietRenewalFailures = 0
+            } else if let failure = lastConnectionFailure {
+                // A combined dashboard on screen that can't be reached
+                // doesn't hold the rest of the group back (issue 3898).
+                noteCombinedScreenFailure(failure)
             }
         }
     }
@@ -2060,14 +2101,10 @@ final class AppState: ObservableObject {
     /// The same for the open group room's composer, kept apart so a chat's
     /// composer never takes a quote meant for a room.
     @Published var roomQuoteRequest: ComposerQuoteRequest?
-    /// The open chat's composer focus and dictation asks (`ChatState`).
+    /// The open chat's composer focus asks (`ChatState`).
     var composerFocusRequest: ComposerFocusRequest? {
         get { shownChat.composerFocusRequest }
         set { shownChat.composerFocusRequest = newValue }
-    }
-    var composerDictationRequest: ComposerDictationRequest? {
-        get { shownChat.composerDictationRequest }
-        set { shownChat.composerDictationRequest = newValue }
     }
     @Published var roomDropRequest: AttachmentDropRequest?
     /// Words added to a room's kept draft from outside its composer (a
@@ -2229,7 +2266,7 @@ final class AppState: ObservableObject {
     @Published var keepVoiceListeningWhenLocked = false
     /// Push to talk in Classic voice (#886), for the active profile.
     @Published var voicePushToTalkEnabled = false
-    /// The active profile's own choice for the big button beside a chat's
+    /// The active profile's own choice for the mic in a chat's
     /// composer (`ChatVoiceButtonAction` raw value); nil follows the app's.
     @Published var chatVoiceButtonOverride: String?
     @Published var appleSpeechAvailability = AppleOnDeviceSpeechTranscriber.currentAvailability()
@@ -3497,8 +3534,8 @@ final class AppState: ObservableObject {
     /// viewport swap (RootView replaces ChatView wholesale while a room is
     /// open), so a typed draft survives navigating to a room and back — a
     /// per-view store would be destroyed by the very navigation the save
-    /// is meant to survive.
-    let composerDraftStore = ComposerDraftStore()
+    /// is meant to survive. It keeps them between runs too (issue 4311).
+    let composerDraftStore = AppState.makeDefaultComposerDraftStore()
     /// Coalesces presentation-cache flushes during streaming so we
     /// don't serialize and write UserDefaults on every WebSocket frame.
     var presentationCacheFlushTask: Task<Void, Never>?
@@ -3675,6 +3712,13 @@ final class AppState: ObservableObject {
         set { shownRuntime.latestActiveList = newValue }
     }
     var openChatSyncRead: Task<Void, Never>?
+    /// A turn that ended in the gateway while a reconciliation or a refresh
+    /// of the open chat ran: its newest rows are read once neither runs,
+    /// since that one may have read the chat before the reply was stored.
+    var heldTurnEndRead: String?
+    /// The held read's chat, by every id the catalog knew it by when it
+    /// was held.
+    var heldTurnEndReadChatIDs: Set<String> = []
     /// Why the notification route's last attempt failed, and which tap's
     /// route said it, kept while another attempt is still due: the chat that
     /// opens on the retry should not have been told, in the meantime, that it
@@ -4643,15 +4687,22 @@ final class AppState: ObservableObject {
     /// key here; reopening restores it, so the text is never lost and a
     /// retry never mints a second id the gateway could not deduplicate.
     var parkedRoomOutboxes: [String: GroupRoomOutbox] = [:]
-    /// Unsent room composer text, keyed like `parkedRoomOutboxes`.
-    var groupRoomDrafts: [String: String] = [:]
+    /// Unsent room composer text, keyed like `parkedRoomOutboxes`. Kept
+    /// between runs with the chat drafts.
+    var groupRoomDrafts: [String: String] {
+        get { composerDraftStore.roomTexts }
+        set { composerDraftStore.roomTexts = newValue }
+    }
     /// The events of rooms left this run, keyed like `parkedRoomOutboxes`:
     /// a room opened again shows them at once while its tail loads, and the
     /// tail replaces them (#1352).
     var keptRoomReplays: [String: GroupRoomReplay] = [:]
-    /// The files staged in a room's composer, kept with its text. Their
-    /// local copies are deleted when the draft is dropped.
-    var groupRoomAttachments: [String: [Attachment]] = [:]
+    /// The files staged in a room's composer, kept with its text (between
+    /// runs too). Their local copies are deleted when the draft is dropped.
+    var groupRoomAttachments: [String: [Attachment]] {
+        get { composerDraftStore.roomFiles }
+        set { composerDraftStore.roomFiles = newValue }
+    }
     /// The send-failure text currently shown in `errorMessage`, if any, so
     /// a settled send retires its own banner and nothing else.
     var roomSendErrorMessage: String?

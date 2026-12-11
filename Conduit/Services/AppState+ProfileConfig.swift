@@ -144,6 +144,11 @@ extension AppState {
                 let display = config["display"] as? [String: Any] ?? [:]
                 return (key, .text(ToolCardsOpenMode(display: display).rawValue))
             }
+            if key == ThinkingOpenMode.configKey {
+                // Read as the chats read it: unset or unknown is When I open them.
+                let display = config["display"] as? [String: Any] ?? [:]
+                return (key, .text(ThinkingOpenMode(configValue: display[ThinkingOpenMode.configName]).rawValue))
+            }
             return profileSettingValue(in: config, key: key).map { (key, $0) }
         })
     }
@@ -158,6 +163,7 @@ extension AppState {
             ReasoningDisplayMode.settingKey: .text(kept.reasoningMode.rawValue),
             "display.tool_progress": .text(kept.showToolProgress ? "all" : "off"),
             ToolCardsOpenMode.settingKey: .text(kept.toolCardsOpenMode.rawValue),
+            ThinkingOpenMode.configKey: .text(kept.openThinking.rawValue),
         ]
         if !kept.showReviews { values["display.memory_notifications"] = .text("off") }
         return values.filter { keys.contains($0.key) }
@@ -384,14 +390,27 @@ extension AppState {
             guard let self, let owner, self.ownsDashboardRuntime(owner) else { throw CancellationError() }
             let bridge = owner.bridge
             let removals = self.offlineChatCache.removals
-            var config = try await bridge.requestJSON(path: self.dashboardPath(KeptRoute.config, profile: profile))
+            var config: [String: Any]
+            do {
+                config = try await bridge.requestJSON(path: self.dashboardPath(KeptRoute.config, profile: profile))
+            } catch DashboardTicketBridgeError.answeredAfterSwitch {
+                // Only the read was answered: nothing was written there.
+                throw CancellationError()
+            }
             guard self.ownsDashboardRuntime(owner) else { throw CancellationError() }
             change(&config)
-            _ = try await bridge.requestJSON(
-                path: self.dashboardPath(KeptRoute.config, profile: profile),
-                method: "PUT",
-                body: ["config": config, "profile": profile]
-            )
+            do {
+                _ = try await bridge.requestJSON(
+                    path: self.dashboardPath(KeptRoute.config, profile: profile),
+                    method: "PUT",
+                    body: ["config": config, "profile": profile]
+                )
+            } catch DashboardTicketBridgeError.answeredAfterSwitch {
+                // Its own dashboard took it, after a switch away: what's kept
+                // for that dashboard follows, and the caller still hears it.
+                self.keepWrittenAnswer(config, for: KeptRoute.config, profile: profile, owner: owner, removals: removals)
+                throw DashboardTicketBridgeError.answeredAfterSwitch
+            }
             // What the settings pages open on next is what was just saved.
             self.keepWrittenAnswer(config, for: KeptRoute.config, profile: profile, owner: owner, removals: removals)
         }
@@ -534,8 +553,13 @@ extension AppState {
                 let removals = offlineChatCache.removals
                 // Hermes writes the profile config for it: in turn with
                 // every other config save.
-                try await ProfileConfigWriteQueue.runThrowing {
-                    _ = try await dashboardTicketBridge.requestJSON(path: "/api/dashboard/plugin-providers", method: "PUT", body: body)
+                do {
+                    try await ProfileConfigWriteQueue.runThrowing {
+                        _ = try await dashboardTicketBridge.requestJSON(path: "/api/dashboard/plugin-providers", method: "PUT", body: body)
+                    }
+                } catch DashboardTicketBridgeError.answeredAfterSwitch {
+                    // Its own dashboard took it after a switch away: what's
+                    // kept for that dashboard follows below all the same.
                 }
                 // The page opens on it next time, as on a config it saved,
                 // a switch to another profile or dashboard meanwhile included.
@@ -551,6 +575,7 @@ extension AppState {
             if key == ReasoningDisplayMode.settingKey, reasoning == nil { return false }
             let toolCardsOpen = key == ToolCardsOpenMode.settingKey ? value.textValue.flatMap(ToolCardsOpenMode.init(rawValue:)) : nil
             if key == ToolCardsOpenMode.settingKey, toolCardsOpen == nil { return false }
+            if key == ThinkingOpenMode.configKey, value.textValue.flatMap(ThinkingOpenMode.init(rawValue:)) == nil { return false }
             try await updateProfileConfig(profile: profile) { [weak self] config in
                 if let reasoning {
                     var display = config["display"] as? [String: Any] ?? [:]
@@ -564,40 +589,32 @@ extension AppState {
                     self?.setProfileSettingValue(value, in: &config, key: key)
                 }
             }
-            if reasoning != nil || toolCardsOpen != nil || key.hasPrefix("display.") { displayPreferencesWriteRevision &+= 1 }
+            let savesDisplay = reasoning != nil || toolCardsOpen != nil || key.hasPrefix("display.")
+            if savesDisplay { displayPreferencesWriteRevision &+= 1 }
             // The write landed on its own profile; what's mirrored on screen
             // must still be that dashboard's and profile's.
-            guard ownsDashboardRuntime(owner), profile == activeProfile else { return true }
+            guard ownsDashboardRuntime(owner), profile == activeProfile else {
+                keepSavedDisplayChoice(key, value: value, savesDisplay: savesDisplay, owner: owner, profile: profile)
+                return true
+            }
             // Only the zone on screen voids a settings read's zone: one saved
             // for a profile switched away from leaves the new one's read alone.
             if key == ProfileTimeZone.configKey { timeZoneWriteRevision &+= 1 }
             if key == ProfileTimeZone.configKey, let zone = value.textValue {
                 profileTimeZoneSetting = (profile, zone)
             }
-            if let reasoning {
-                // Thinking in the chat on screen follows at once.
-                displayPreferences.showReasoning = reasoning == .show
-                displayPreferences.thinkingOnRequest = reasoning != .off
-            }
-            if key == "display.memory_notifications" {
-                // Rows already in the chat hide or come back with it.
-                displayPreferences.showReviews = ProfileDisplayPreferences.showsReviews(value.textValue)
-            }
-            if key == "display.tool_progress" {
-                // The kept choice follows the save, so the offline copy does too.
-                displayPreferences.showToolProgress = value.textValue != "off"
-            }
-            if key == "display.expand_tools", let expand = value.boolValue {
-                displayPreferences.expandToolsByDefault = expand
-            }
-            if let toolCardsOpen {
-                // Runs in the chat on screen open or fold with it at once.
-                displayPreferences.expandToolsByDefault = toolCardsOpen == .always
-                if toolCardsOpen != .always { displayPreferences.openRunningSteps = toolCardsOpen == .running }
-            }
+            // The chat on screen follows at once: thinking shown or hidden,
+            // review rows, tool progress, thoughts and runs opening.
+            if savesDisplay { displayPreferences.applySaved(key, value: value) }
             if key == "approvals.mode", let mode = value.textValue?.lowercased() {
                 adoptApprovalMode(mode)
             }
+            return true
+        } catch DashboardTicketBridgeError.answeredAfterSwitch {
+            // The dashboard switched away from took the write: its own
+            // profile keeps the choice, as when only the profile changed.
+            let savesDisplay = key == ReasoningDisplayMode.settingKey || key == ToolCardsOpenMode.settingKey || key.hasPrefix("display.")
+            keepSavedDisplayChoice(key, value: value, savesDisplay: savesDisplay, owner: owner, profile: profile)
             return true
         } catch is CancellationError {
             // A save queued on a dashboard since switched away from: nothing
@@ -608,6 +625,22 @@ extension AppState {
             errorMessage = AppLocalization.string("Could not save \(key): \(UserFacingError.message(for: error))")
             return false
         }
+    }
+
+    /// A profile or dashboard switched away from during a display save
+    /// keeps the choice it saved on the device, so a return there whose
+    /// config read fails still draws it.
+    private func keepSavedDisplayChoice(
+        _ key: String,
+        value: ProfileSettingValue,
+        savesDisplay: Bool,
+        owner: DashboardRuntimeOwner,
+        profile: String
+    ) {
+        guard savesDisplay else { return }
+        var kept = storedDisplayPreferences(dashboardID: owner.dashboardID, profile: profile) ?? ProfileDisplayPreferences()
+        kept.applySaved(key, value: value)
+        rememberDisplayPreferences(kept, dashboardID: owner.dashboardID, profile: profile)
     }
 
     func profileSettingValue(in config: [String: Any], key: String) -> ProfileSettingValue? {
@@ -650,46 +683,6 @@ extension AppState {
         var child = object[next] as? [String: Any] ?? [:]
         setNestedValue(value, in: &child, path: Array(path.dropFirst()), leaf: leaf)
         object[next] = child
-    }
-
-    func setDisplayPreference(_ key: DisplayPreferenceKey, enabled: Bool) async -> Bool {
-        let profile = activeProfile
-        let previous = displayPreferences
-        applyDisplayPreference(key, enabled: enabled)
-        guard let owner = currentDashboardRuntimeOwner() else {
-            displayPreferences = previous
-            return false
-        }
-        // A read still out (a switch's, in the background) predates this.
-        displayPreferencesWriteRevision &+= 1
-
-        do {
-            try await updateProfileConfig(profile: profile) { config in
-                var display = config["display"] as? [String: Any] ?? [:]
-                switch key {
-                case .toolProgress: display["tool_progress"] = enabled ? "on" : "off"
-                case .expandTools: display["expand_tools"] = enabled
-                }
-                config["display"] = display
-            }
-            displayPreferencesWriteRevision &+= 1
-            return true
-        } catch {
-            // After a dashboard switch the preferences on screen are the next
-            // dashboard's (even for a profile of the same name): nothing to
-            // restore over them and nothing to report.
-            guard ownsDashboardRuntime(owner), profile == activeProfile else { return false }
-            displayPreferences = previous
-            errorMessage = AppLocalization.string("Could not save display preference: \(UserFacingError.message(for: error))")
-            return false
-        }
-    }
-
-    private func applyDisplayPreference(_ key: DisplayPreferenceKey, enabled: Bool) {
-        switch key {
-        case .toolProgress: displayPreferences.showToolProgress = enabled
-        case .expandTools: displayPreferences.expandToolsByDefault = enabled
-        }
     }
 
     func dashboardPath(_ path: String, profile: String) -> String {
@@ -792,6 +785,33 @@ extension AppState {
             busyInputMode = previous
             errorMessage = AppLocalization.string("Could not save message behavior: \(UserFacingError.message(for: error))")
             return false
+        }
+    }
+}
+
+extension ProfileDisplayPreferences {
+    /// What a successful save of Settings' `key` changes here: the chat on
+    /// screen's copy, or the stored one of a profile left during the save.
+    mutating func applySaved(_ key: String, value: ProfileSettingValue) {
+        switch key {
+        case ReasoningDisplayMode.settingKey:
+            guard let reasoning = value.textValue.flatMap(ReasoningDisplayMode.init(rawValue:)) else { return }
+            showReasoning = reasoning == .show
+            thinkingOnRequest = reasoning != .off
+        case "display.memory_notifications":
+            showReviews = Self.showsReviews(value.textValue)
+        case "display.tool_progress":
+            showToolProgress = value.textValue != "off"
+        case ThinkingOpenMode.configKey:
+            openThinking = ThinkingOpenMode(configValue: value.textValue)
+        case "display.expand_tools":
+            if let expand = value.boolValue { expandToolsByDefault = expand }
+        case ToolCardsOpenMode.settingKey:
+            guard let toolCardsOpen = value.textValue.flatMap(ToolCardsOpenMode.init(rawValue:)) else { return }
+            expandToolsByDefault = toolCardsOpen == .always
+            if toolCardsOpen != .always { openRunningSteps = toolCardsOpen == .running }
+        default:
+            break
         }
     }
 }

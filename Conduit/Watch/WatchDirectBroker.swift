@@ -1013,6 +1013,8 @@ final class WatchDirectBroker {
         supervisor.callIsLive = { [weak self] in self?.callID == id }
         if ledger.call(id)?.connection.farDashboardID != nil {
             supervisor.refusesPhoneJobs = WatchCallJobSupervisor.farCallPhoneJobRefusal
+        } else {
+            supervisor.findBotChat = { [weak appState] in await appState?.watchCallBotChat(profile: profile) }
         }
         // Only the running call's: a straggler from an ended one gets none.
         if callID == id, let mode = hostToolsMode {
@@ -2020,10 +2022,19 @@ final class WatchCallJobSupervisor: GeminiLiveJobSupervising {
 
     /// Told of each job this call starts.
     var onJobCreated: (@MainActor (UUID) -> Void)?
-    /// The chat this call's first ordinary job made: its later ordinary
-    /// requests run there too, as the relay's do (#1250). The call has no
-    /// attached chat on the phone, so each is still a job of the call.
+    /// The chat this call's ordinary requests run in: the bot's Bot Chat
+    /// (Eric 2026-12-10, issue 4309), else the chat its first ordinary job
+    /// made, as the relay's do (#1250). The call has no attached chat on the
+    /// phone, so each is still a job of the call.
     private(set) var callChat: VoiceThreadTarget?
+    /// The call's bot's Bot Chat, asked for when its first ordinary request
+    /// goes; nil when the bot has none yet or the lookup fails, and that
+    /// request makes a chat of the call's own, as before.
+    var findBotChat: (@MainActor () async -> VoiceThreadTarget?)?
+    /// The first request sent into the Bot Chat, and whether a failed send
+    /// there gave the call a chat of its own instead (issue 4309's fallback).
+    private var botChatFirstJob: UUID?
+    private var botChatRefused = false
     /// A first ordinary job is being started: ordinary requests said
     /// meanwhile wait for its chat rather than make their own.
     private var startingCallChat = false
@@ -2052,7 +2063,21 @@ final class WatchCallJobSupervisor: GeminiLiveJobSupervising {
         while true {
             // Its chat was deleted, before or while this request waited: this
             // request makes the call a new one (issue 1797).
-            if let chat = callChat, base.isDeletedChat(chat) { callChat = nil }
+            if let chat = callChat, base.isDeletedChat(chat) {
+                callChat = nil
+                // A deleted Bot Chat isn't a refusal: the next chat, the call's
+                // own, is never thrown away for its first request's failure.
+                botChatFirstJob = nil
+            }
+            // The Bot Chat refused the call's first request (a refused
+            // resume or send): the rest of the call keeps a chat of its own,
+            // as a bot with none does.
+            if let first = botChatFirstJob, callChat != nil,
+               let job = base.jobs.first(where: { $0.id == first }), case .failed = job.status, !job.requestTaken {
+                callChat = nil
+                botChatFirstJob = nil
+                botChatRefused = true
+            }
             guard joins, callChat == nil, startingCallChat else { break }
             waited = true
             await withCheckedContinuation { callChatWaiters.append($0) }
@@ -2084,6 +2109,28 @@ final class WatchCallJobSupervisor: GeminiLiveJobSupervising {
                 callChatWaiters = []
                 waiters.forEach { $0.resume() }
             }
+        }
+        // A profile switch during the lookup ends the call and resets the
+        // jobs: its request then goes nowhere, on neither profile.
+        let ledger = self.base.ledgerGeneration
+        var botChat: VoiceThreadTarget?
+        if claims, !botChatRefused, let findBotChat { botChat = await findBotChat() }
+        if self.base.ledgerGeneration != ledger { return "The call ended before Hermes took this request." }
+        if let botChat, !self.base.isDeletedChat(botChat) {
+            // A Watch call to a bot goes into that bot's Bot Chat: its first
+            // request too is that chat's next turn, once a turn typed there
+            // has ended, and the requests waiting for it follow.
+            callChat = botChat
+            // A hang-up during the lookup found no job to mark: this one is
+            // kept for a busy chat as the call's other waiting requests are.
+            return await self.base.continueJob(instructions: instructions, in: botChat, onJobCreated: { [weak self] jobID in
+                self?.botChatFirstJob = jobID
+                created(jobID)
+            }, onRuntime: { [weak self] runtimeID in
+                guard let self, var chat = self.callChat, chat == botChat else { return }
+                chat.runtimeSessionID = runtimeID
+                self.callChat = chat
+            }, afterHangUp: callIsLive?() == false)
         }
         var startedID: UUID?
         let base = self.base

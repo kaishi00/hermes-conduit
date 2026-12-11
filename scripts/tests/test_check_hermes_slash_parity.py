@@ -120,7 +120,7 @@ class CheckHermesSlashParityTests(unittest.TestCase):
         with open(os.path.join(ROOT, check.MODEL_PICKER), encoding="utf-8") as fh:
             picker = fh.read()
         native = check.parse_native_routes(app_state)
-        self.assertTrue({"steer", "queue", "stop", "new", "compress", "undo", "retry"} <= native)
+        self.assertTrue({"steer", "queue", "stop", "new", "compress", "undo", "retry", "restart"} <= native)
         self.assertEqual(check.parse_swift_string_constant(app_state, "userSlashCommandsCategory"), "User commands")
         self.assertIn("save", check.parse_swift_string_set(app_state, "slashCommandsWithoutConduitRoute"))
         # Hidden and run by Conduit only where it runs some forms (`/reload mcp`, not bare `/reload`).

@@ -293,6 +293,73 @@ final class AppStateWidgetLaunchTests: XCTestCase {
         XCTAssertNotEqual(appState.sessions.first?.model, "minimax-m3")
     }
 
+    /// Notifier issue 1432: a project's new chat opened the Folder at the
+    /// chat it left's folder until Hermes reported its own, after the first
+    /// turn. It starts with the folder it was made in, and a plain chat
+    /// with none.
+    func testANewChatStartsWithItsOwnFolder() async throws {
+        let suite = "AppStateWidgetLaunchTests.new-chat-folder.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let current = dashboard("Current", id: "00000000-0000-0000-0000-0000000000b7")
+        let appState = makeAppState(defaults: defaults, active: current, dashboards: [current])
+        let connection = HermesConnection(baseUrl: current.normalizedURL, ticket: "test")
+        appState.connection = connection
+        appState.client = HermesClient(connection: connection, profile: "default")
+        appState.isConnected = true
+        appState.activeSessionId = "existing-session"
+        appState.runtime.cwd = "/home/hermes"
+        appState.widgetSessionCreatorOverride = { _, _ in ("project-runtime", "project-stored", "default") }
+
+        await appState.createNewSession(cwd: "/srv/projects/atlas")
+
+        XCTAssertEqual(appState.activeSessionId, "project-runtime")
+        XCTAssertEqual(appState.chatWorkspaceFolder, "/srv/projects/atlas")
+        XCTAssertEqual(appState.workspaceRoots(includingChat: true).first?.path, "/srv/projects/atlas")
+
+        appState.widgetSessionCreatorOverride = { _, _ in ("plain-runtime", "plain-stored", "default") }
+        await appState.createNewSession()
+        XCTAssertEqual(appState.activeSessionId, "plain-runtime")
+        XCTAssertNil(appState.chatWorkspaceFolder, "a plain chat shows no folder until Hermes reports one")
+    }
+
+    /// Issue 4225: a tapped reply push opens its chat at the reply, as an
+    /// unread chat does, by any id the push or the chat's row gives, even
+    /// before the list has read the reply. Other pushes and chat links land
+    /// as any open does.
+    func testATappedReplyPushOpensItsChatAtTheReply() throws {
+        let suite = "AppStateWidgetLaunchTests.reply-push-landing.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let current = dashboard("Current", id: "00000000-0000-0000-0000-0000000000b8")
+        let appState = makeAppState(defaults: defaults, active: current, dashboards: [current])
+        let reply = ConduitNotificationTarget(profile: "default", sessionId: "runtime-1", durableSessionID: "stored-1",
+                                              type: "response.ready")
+        XCTAssertEqual(AppState.replyLandingIDs(for: reply), ["runtime-1", "stored-1"])
+        XCTAssertEqual(AppState.replyLandingIDs(for: ConduitNotificationTarget(profile: nil, sessionId: "s", type: "approval.needed")), [])
+        XCTAssertEqual(AppState.replyLandingIDs(for: ConduitNotificationTarget(profile: nil, sessionId: "s", type: "response.ready",
+                                                                               roomID: "room-1")), [])
+        XCTAssertEqual(AppState.replyLandingIDs(for: ConduitNotificationTarget(profile: nil, sessionId: "s", type: "response.ready",
+                                                                               isChatLink: true)), [])
+
+        var row = SessionSummary(id: "tip-2", alternateIds: [], title: "Plans", model: "Hermes", updatedLabel: "now",
+                                 profile: "default", source: .chat, isActive: false, isArchived: false, lineageRootId: "stored-1")
+        XCTAssertFalse(appState.opensAtPushedReply("tip-2", row: row), "only while a push's open runs")
+        let attempt = appState.beginNotificationOpenAttempt(for: reply)
+        XCTAssertTrue(appState.opensAtPushedReply("runtime-1", row: nil))
+        // A compressed chat's push names its first session; its row lists the tip.
+        XCTAssertTrue(appState.opensAtPushedReply("tip-2", row: row))
+        row.lineageRootId = nil
+        XCTAssertFalse(appState.opensAtPushedReply("tip-2", row: row), "another chat")
+        appState.endNotificationOpenAttempt(id: attempt.id, transitionGeneration: attempt.transition)
+        XCTAssertFalse(appState.opensAtPushedReply("runtime-1", row: nil))
+        // A far dashboard's chat opened in place for the push begins no attempt here.
+        appState.farNotificationReplyLandingIDs = AppState.replyLandingIDs(for: reply)
+        XCTAssertTrue(appState.opensAtPushedReply("runtime-1", row: nil))
+        appState.farNotificationReplyLandingIDs = []
+        XCTAssertFalse(appState.opensAtPushedReply("runtime-1", row: nil))
+    }
+
     func testWidgetResumeDoesNotAdoptResponseAfterLeaseRevocation() async throws {
         let suite = "AppStateWidgetLaunchTests.resume-suspension.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -1495,6 +1562,169 @@ final class AppStateWidgetLaunchTests: XCTestCase {
 
         XCTAssertEqual(appState.activeSessionId, "shortcut-new")
         XCTAssertEqual(appState.composerFocusRequest?.sessionID, "shortcut-new", "the shortcut's launch brings the keyboard up")
+    }
+
+    /// A Voice Message tapped while the shortcut's New Chat is being made
+    /// (issue 3826, #4353): one chat, and it records rather than bringing
+    /// the keyboard up, where any other repeat keeps the first launch's
+    /// origin.
+    func testAVoiceMessageRepeatingANewChatInFlightRecordsInIt() async throws {
+        let suite = "AppStateWidgetLaunchTests.voice-coalesce.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let current = dashboard("Current", id: "00000000-0000-0000-0000-0000000000cc")
+        let appState = makeAppState(defaults: defaults, active: current, dashboards: [current])
+        appState.newChatFocusesComposer = false
+        // The microphone is refused, so nothing records; the chat it was
+        // asked for is read as it asks.
+        var recorder: VoiceMessageRecorder?
+        var askedFor: String?
+        recorder = VoiceMessageRecorder(authorize: {
+            askedFor = recorder?.sessionID
+            return false
+        })
+        appState.voiceMessageLaunchRecorder = recorder
+        let createEntered = WidgetLaunchTestGate()
+        let createRelease = WidgetLaunchTestGate()
+        var creations = 0
+        appState.widgetSessionCreatorOverride = { _, _ in
+            creations += 1
+            await createEntered.signal()
+            await createRelease.wait()
+            return ("voice-new", "voice-new", "default")
+        }
+        _ = appState.handleScenePhase(.active)
+        appState.showLogin = false
+        let connection = HermesConnection(baseUrl: current.normalizedURL, ticket: "test")
+        appState.connection = connection
+        appState.client = HermesClient(connection: connection, profile: "default")
+        appState.widgetSettledCatalogOwner = WidgetWorkspaceID(dashboardID: current.id, profile: "default")
+        appState.isConnected = true
+
+        XCTAssertTrue(appState.startNewChatFromShortcut(profile: nil))
+        guard await waitForGate(createEntered, "the shortcut's New Chat never reached session creation", retryReadinessIn: appState) else { return }
+
+        XCTAssertTrue(appState.startVoiceMessageFromShortcut(profile: nil))
+        XCTAssertEqual(appState.newChatLaunchOrigin, .voiceMessage)
+        await createRelease.signal()
+        guard await waitForLaunchCompletion(appState) else { return }
+        for _ in 0..<1_000 where askedFor == nil { await Task.yield() }
+
+        XCTAssertEqual(creations, 1, "one chat")
+        XCTAssertEqual(appState.activeSessionId, "voice-new")
+        XCTAssertNil(appState.composerFocusRequest, "it records instead of bringing the keyboard up")
+        XCTAssertEqual(askedFor, "voice-new", "the recording is asked for the chat the launch made")
+    }
+
+    /// A Voice Message tapped while a `conduit://new` link's New Chat is
+    /// being made (issue 4356): the chat opens with the link's text and the
+    /// keyboard up, as the link asked, and records nothing on top of it.
+    func testAVoiceMessageRepeatingALinksNewChatInFlightKeepsTheLinksText() async throws {
+        let suite = "AppStateWidgetLaunchTests.voice-link-coalesce.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let current = dashboard("Current", id: "00000000-0000-0000-0000-0000000000cd")
+        let appState = makeAppState(defaults: defaults, active: current, dashboards: [current])
+        var recorder: VoiceMessageRecorder?
+        var askedFor: String?
+        recorder = VoiceMessageRecorder(authorize: {
+            askedFor = recorder?.sessionID
+            return false
+        })
+        appState.voiceMessageLaunchRecorder = recorder
+        appState.newChatLinkTitleOverride = { _ in }
+        appState.newChatLinkSendOverride = { _ in
+            XCTFail("a link without send=1 sends nothing")
+            return true
+        }
+        let createEntered = WidgetLaunchTestGate()
+        let createRelease = WidgetLaunchTestGate()
+        var creations = 0
+        appState.widgetSessionCreatorOverride = { _, _ in
+            creations += 1
+            await createEntered.signal()
+            await createRelease.wait()
+            return ("link-new", "link-new", "default")
+        }
+        _ = appState.handleScenePhase(.active)
+        appState.showLogin = false
+        let connection = HermesConnection(baseUrl: current.normalizedURL, ticket: "test")
+        appState.connection = connection
+        appState.client = HermesClient(connection: connection, profile: "default")
+        appState.widgetSettledCatalogOwner = WidgetWorkspaceID(dashboardID: current.id, profile: "default")
+        appState.isConnected = true
+
+        appState.openAppLink(.newChat(NewChatLink(text: "Plan the Lisbon trip", title: "Lisbon")))
+        guard await waitForGate(createEntered, "the link's New Chat never reached session creation", retryReadinessIn: appState) else { return }
+
+        XCTAssertTrue(appState.startVoiceMessageFromShortcut(profile: nil))
+        XCTAssertEqual(appState.newChatLaunchOrigin, .shortcut, "the link's launch keeps its origin")
+        await createRelease.signal()
+        guard await waitForLaunchCompletion(appState) else { return }
+        for _ in 0..<1_000 where appState.newChatLinkLaunch != nil { await Task.yield() }
+        for _ in 0..<200 { await Task.yield() }
+
+        XCTAssertEqual(creations, 1, "one chat")
+        XCTAssertEqual(appState.activeSessionId, "link-new")
+        XCTAssertEqual(appState.composerRestoreRequests.last?.draft.text, "Plan the Lisbon trip")
+        XCTAssertEqual(appState.composerFocusRequest?.sessionID, "link-new", "the keyboard comes up, as the link asks")
+        XCTAssertNil(askedFor, "nothing records on top of the link's text")
+    }
+
+    /// A `conduit://new` link with text riding a Voice Message's New Chat
+    /// (issue 4356, #4369's review): the text is what was asked for last, so
+    /// the chat opens with it and the keyboard up, and records nothing.
+    func testALinkRidingAVoiceMessagesNewChatOpensWithItsText() async throws {
+        let suite = "AppStateWidgetLaunchTests.link-voice-coalesce.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let current = dashboard("Current", id: "00000000-0000-0000-0000-0000000000ce")
+        let appState = makeAppState(defaults: defaults, active: current, dashboards: [current])
+        var recorder: VoiceMessageRecorder?
+        var askedFor: String?
+        recorder = VoiceMessageRecorder(authorize: {
+            askedFor = recorder?.sessionID
+            return false
+        })
+        appState.voiceMessageLaunchRecorder = recorder
+        appState.newChatLinkTitleOverride = { _ in }
+        appState.newChatLinkSendOverride = { _ in
+            XCTFail("a link without send=1 sends nothing")
+            return true
+        }
+        let createEntered = WidgetLaunchTestGate()
+        let createRelease = WidgetLaunchTestGate()
+        var creations = 0
+        appState.widgetSessionCreatorOverride = { _, _ in
+            creations += 1
+            await createEntered.signal()
+            await createRelease.wait()
+            return ("link-new", "link-new", "default")
+        }
+        _ = appState.handleScenePhase(.active)
+        appState.showLogin = false
+        let connection = HermesConnection(baseUrl: current.normalizedURL, ticket: "test")
+        appState.connection = connection
+        appState.client = HermesClient(connection: connection, profile: "default")
+        appState.widgetSettledCatalogOwner = WidgetWorkspaceID(dashboardID: current.id, profile: "default")
+        appState.isConnected = true
+
+        XCTAssertTrue(appState.startVoiceMessageFromShortcut(profile: nil))
+        guard await waitForGate(createEntered, "the Voice Message's New Chat never reached session creation", retryReadinessIn: appState) else { return }
+
+        appState.openAppLink(.newChat(NewChatLink(text: "Plan the Lisbon trip", title: "Lisbon")))
+        XCTAssertEqual(appState.newChatLaunchOrigin, .shortcut, "the link's text makes the launch the link's")
+        await createRelease.signal()
+        guard await waitForLaunchCompletion(appState) else { return }
+        for _ in 0..<1_000 where appState.newChatLinkLaunch != nil { await Task.yield() }
+        for _ in 0..<200 { await Task.yield() }
+
+        XCTAssertEqual(creations, 1, "one chat")
+        XCTAssertEqual(appState.activeSessionId, "link-new")
+        XCTAssertEqual(appState.composerRestoreRequests.last?.draft.text, "Plan the Lisbon trip")
+        XCTAssertEqual(appState.composerFocusRequest?.sessionID, "link-new", "the keyboard comes up, as the link asks")
+        XCTAssertNil(askedFor, "nothing records on top of the link's text")
+        XCTAssertNil(appState.newChatLinkLaunch)
     }
 
     /// During a call the shortcut's New Chat is refused, as a widget's is,

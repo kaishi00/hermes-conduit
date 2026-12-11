@@ -195,6 +195,8 @@ extension AppState {
             if !pinnedProfiles.isEmpty {
                 await readFarPinnedChatOrders(dashboardID: id, bridge: runtime.bridge, profiles: pinnedProfiles)
             }
+            // Its chats' categories, once per connection (issue 3899).
+            await readFarChatCategories(dashboardID: id, bridge: runtime.bridge)
             wroteAny = true
         }
     }

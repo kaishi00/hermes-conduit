@@ -11,10 +11,15 @@
 //  dropped connection, a time limit) never stops the recording: the
 //  message goes with the words so far, or none.
 //
-//  A recording held on the chat's big button can be locked (slide up), so
+//  A recording held on the composer's mic can be locked (slide up), so
 //  it goes on hands-free once the finger lifts, and a locked one can be
 //  paused: capture stops (the microphone with it) and resumes into the
 //  same file, so the message's length and words are only what was said.
+//
+//  The audio is written into KeptVoiceMessageStore's folder, and a stopped
+//  recording is described there until it is sent or thrown away, so
+//  Conduit being stopped before it went doesn't lose it: its chat offers
+//  it again, ready to send (issue 4223).
 //
 
 import AVFAudio
@@ -23,7 +28,7 @@ import os
 
 @MainActor
 final class VoiceMessageRecorder: ObservableObject {
-    /// One recorder for the app: the chat's big button starts it and the
+    /// One recorder for the app: the composer's mic starts it and the
     /// composer shows it.
     static let shared: VoiceMessageRecorder = {
         #if DEBUG
@@ -52,6 +57,9 @@ final class VoiceMessageRecorder: ObservableObject {
         let url: URL
         let duration: TimeInterval
         let transcript: String
+        /// False for a kept message Conduit closed on before its last words
+        /// came back: `transcript` is only the words so far.
+        var transcriptIsComplete = true
     }
 
     /// The longest message: past this the recording stops by itself.
@@ -78,7 +86,7 @@ final class VoiceMessageRecorder: ObservableObject {
     let meter = Meter()
     /// A send is on its way: Send waits for it.
     @Published var isSending = false
-    /// Recording while the chat's big button is held: letting go sends.
+    /// Recording while the composer's mic is held: letting go sends.
     @Published var isHeld = false
     /// A held recording slid up to lock: it goes on hands-free, letting go
     /// sends nothing, and the bar offers Send, Pause/Resume and Cancel.
@@ -89,7 +97,8 @@ final class VoiceMessageRecorder: ObservableObject {
     @Published private(set) var sendRequestedTake: UInt64?
     /// Why the last start failed, for the composer to say.
     @Published var errorMessage: String?
-    /// The chat the message is for: it is dropped if another opens.
+    /// The chat the message is for. Unsent, it is dropped if another
+    /// opens; once Send is tapped it still goes there.
     private(set) var sessionID: String?
 
     private let audioCoordinator: VoiceAudioSessionCoordinator
@@ -112,6 +121,12 @@ final class VoiceMessageRecorder: ObservableObject {
     private var ticker: Task<Void, Never>?
     private var settling: Task<Void, Never>?
     private var generation: UInt64 = 0
+    private let keptStore: KeptVoiceMessageStore
+    /// The chat the recording is kept for, by its durable id.
+    private var keptKey: ComposerDraftKey?
+    /// Files of messages handed off to their chat (`handOff`), whose
+    /// sends are still under way: never offered again meanwhile.
+    private var handedOff: Set<String> = []
 
     /// `source` makes each recording's audio source (the microphone
     /// unless a test gives its own); `authorize` asks for the microphone,
@@ -122,8 +137,10 @@ final class VoiceMessageRecorder: ObservableObject {
         source: (@MainActor (VoiceAudioSessionCoordinator) -> any VoiceMessageAudioSource)? = nil,
         authorize: (@MainActor () async -> Bool)? = nil,
         makeRecognizer: (@MainActor (DictationEngine, [String], () -> HermesVoiceGateway?) async throws -> any DictationRecognizer)? = nil,
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = Date.init,
+        keptStore: KeptVoiceMessageStore = .shared
     ) {
+        self.keptStore = keptStore
         self.audioCoordinator = audioCoordinator ?? .shared
         self.makeSource = source ?? { coordinator in
             MicrophoneVoiceMessageSource(reassert: { try coordinator.reassert() })
@@ -149,10 +166,12 @@ final class VoiceMessageRecorder: ObservableObject {
     /// A send was asked for this recording and is still under way.
     var isSendRequested: Bool { sendRequestedTake == generation && phase != .idle }
 
-    /// Starts recording for the chat `sessionID`. `hermesGateway` makes the
+    /// Starts recording for the chat `sessionID`, kept for `keptAs` (its
+    /// durable draft key) once it stops. `hermesGateway` makes the
     /// connected Hermes' gateway, for the Hermes engine.
     func start(
         sessionID: String?,
+        keptAs: ComposerDraftKey? = nil,
         engine choice: DictationEngine = VoiceMessageEngine.current(),
         words: [String] = DictationCustomWords.load(),
         hermesGateway: () -> HermesVoiceGateway? = { nil }
@@ -163,6 +182,7 @@ final class VoiceMessageRecorder: ObservableObject {
         phase = .starting
         errorMessage = nil
         self.sessionID = sessionID
+        keptKey = keptAs
         meter.transcript = ""
         meter.levels = []
         meter.elapsed = 0
@@ -200,7 +220,7 @@ final class VoiceMessageRecorder: ObservableObject {
             self.source = source
             let sink = sink
             format = try source.start { buffer in sink.append(buffer) }
-            url = Self.newFileURL()
+            url = Self.newFileURL(in: keptStore.prepareDirectory())
             writer = try VoiceMessageFileWriter(url: url, format: format)
             observeAudioLoss(generation: generation)
         } catch {
@@ -313,6 +333,9 @@ final class VoiceMessageRecorder: ObservableObject {
             reset()
             return nil
         }
+        // On disk with what was said so far before the last words are
+        // waited on: Conduit stopping now still leaves it to send.
+        keep(url, duration: duration, transcript: meter.transcript, settled: recognizer == nil)
         if let recognizer {
             recognizer.endAudio()
             let timeout = recognizer.settleTimeout
@@ -333,6 +356,7 @@ final class VoiceMessageRecorder: ObservableObject {
         )
         self.recording = recording
         pendingURL = nil
+        keep(url, duration: duration, transcript: recording.transcript, settled: true)
         phase = .recorded
         // Stopped with no send on its way (the length cap, the microphone
         // gone): the preview takes over from the locked controls.
@@ -356,10 +380,67 @@ final class VoiceMessageRecorder: ObservableObject {
         if take == generation, phase == .recorded { isLocked = false }
     }
 
+    /// The chat the recording is kept for, by its dashboard, profile and
+    /// durable id (nil: kept for no chat).
+    var keptFor: ComposerDraftKey? { keptKey }
+
+    /// Where this recorder keeps its messages until they are sent.
+    var keptMessageStore: KeptVoiceMessageStore { keptStore }
+
     /// Throws the message away, recorded or not.
     func cancel() {
-        generation &+= 1
         let url = recording?.url ?? writer?.url ?? pendingURL
+        endTake()
+        if let url { keptStore.remove(audioAt: url) }
+    }
+
+    /// Its chat was left with the message unsent: thrown away, unless a
+    /// send of it had started (it may be in the chat), when it stays kept
+    /// and comes back in its chat, saying so.
+    func leaveChat() {
+        if let recording, keptStore.message(for: recording.url)?.sendStarted == true {
+            endTake()
+        } else {
+            cancel()
+        }
+    }
+
+    /// The recorded message goes on to its chat without the recorder: Send
+    /// was tapped, and another chat opened before it went. The recorder is
+    /// free for the next message; the file stays kept for its chat until
+    /// `endHandOff`, and isn't offered again meanwhile. Nil when nothing
+    /// recorded is on the recorder.
+    func handOff() -> Recording? {
+        guard phase == .recorded, let recording else { return nil }
+        handedOff.insert(recording.url.lastPathComponent)
+        endTake()
+        return recording
+    }
+
+    /// A handed-off message's send ended: sent, its file goes; not sent,
+    /// it stays kept, to come back in its chat.
+    func endHandOff(_ recording: Recording, sent: Bool) {
+        handedOff.remove(recording.url.lastPathComponent)
+        if sent { keptStore.remove(audioAt: recording.url) }
+    }
+
+    /// Whether the kept file `fileName` is a handed-off message on its way.
+    func isHandedOff(_ fileName: String) -> Bool { handedOff.contains(fileName) }
+
+    /// A handed-off message's send is being handed to its chat: its kept
+    /// copy says it may be there if Conduit stops before the send ends.
+    func noteSendStarted(of recording: Recording) {
+        guard var kept = keptStore.message(for: recording.url), !kept.sendStarted else { return }
+        kept.sendStarted = true
+        keptStore.save(kept)
+    }
+
+    /// Ends the take, recorded or not, leaving its file. A send of it
+    /// still under way no longer holds the recorder (its own `isSending`
+    /// clear checks the take).
+    private func endTake() {
+        generation &+= 1
+        isSending = false
         ticker?.cancel()
         ticker = nil
         settling?.cancel()
@@ -371,7 +452,7 @@ final class VoiceMessageRecorder: ObservableObject {
         writer = nil
         recognizer?.cancel()
         recognizer = nil
-        if let url { try? FileManager.default.removeItem(at: url) }
+        errorMessage = nil
         reset()
     }
 
@@ -394,6 +475,79 @@ final class VoiceMessageRecorder: ObservableObject {
         recordedBefore = 0
         stretchStartedAt = nil
         sessionID = nil
+        keptKey = nil
+    }
+
+    // MARK: Kept until sent
+
+    /// The file a recording under way is writing, which pruning leaves alone.
+    var fileBeingRecorded: URL? { writer?.url ?? pendingURL }
+
+    private func keep(_ url: URL, duration: TimeInterval, transcript: String, settled: Bool) {
+        guard let key = keptKey else { return }
+        keptStore.save(KeptVoiceMessage(
+            fileName: url.lastPathComponent,
+            dashboard: key.dashboard,
+            profile: key.profile,
+            sessionID: key.sessionID,
+            duration: duration,
+            transcript: transcript.trimmingCharacters(in: .whitespacesAndNewlines),
+            wordsSettled: settled,
+            sendStarted: false,
+            recordedAt: now()
+        ))
+    }
+
+    /// Throws away a message kept for `dashboard` (nil: a server not yet
+    /// saved), at its sign-out or a move away from it: it belongs to the
+    /// signed-out user. A recording kept for no chat stays.
+    func forgetKept(ofDashboard dashboard: UUID?) {
+        guard let keptKey, keptKey.dashboard == dashboard else { return }
+        cancel()
+    }
+
+    /// The send of the recording on preview has been handed to the chat:
+    /// an earlier note (a restored message's) goes, and the kept copy says
+    /// the message may be in the chat if Conduit stops before it is sent
+    /// or thrown away.
+    func noteSendStarted() {
+        errorMessage = nil
+        if let recording { noteSendStarted(of: recording) }
+    }
+
+    /// Offers a kept message again, ready to preview and send, in the chat
+    /// `sessionID` (its runtime id now). Only while nothing else records.
+    @discardableResult
+    func restore(_ kept: KeptVoiceMessage, sessionID: String?) -> Bool {
+        guard phase == .idle else { return false }
+        let url = keptStore.audioURL(kept.fileName)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            keptStore.remove(audioAt: url)
+            return false
+        }
+        generation &+= 1
+        self.sessionID = sessionID
+        keptKey = ComposerDraftKey(dashboard: kept.dashboard, profile: kept.profile, sessionID: kept.sessionID)
+        isHeld = false
+        isLocked = false
+        sendRequestedTake = nil
+        meter.elapsed = kept.duration
+        meter.levels = []
+        meter.transcript = kept.transcript
+        recordedBefore = kept.duration
+        recording = Recording(url: url, duration: kept.duration, transcript: kept.transcript, transcriptIsComplete: kept.wordsSettled)
+        phase = .recorded
+        // Kept after a relaunch or after a send that failed while Conduit
+        // ran: the note fits both.
+        errorMessage = kept.sendStarted
+            ? Self.mayAlreadyBeInTheChatNote
+            : AppLocalization.string("This voice message wasn't sent.", table: .voice)
+        return true
+    }
+
+    /// A kept message whose send started: it may have landed.
+    static var mayAlreadyBeInTheChatNote: String {
+        AppLocalization.string("This voice message may already be in the chat: Conduit couldn't confirm it went. Check before you send it again.", table: .voice)
     }
 
     private func fail(_ message: String) {
@@ -494,15 +648,22 @@ final class VoiceMessageRecorder: ObservableObject {
         }
     }
 
-    private static func newFileURL() -> URL {
+    /// A new recording's file in `directory`, named for `date`; never a
+    /// kept message's.
+    nonisolated static func newFileURL(in directory: URL, at date: Date = Date()) -> URL {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd-HHmmss"
-        let name = "\(VoiceMessage.filePrefix)\(formatter.string(from: Date())).m4a"
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("VoiceMessages", isDirectory: true)
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory.appendingPathComponent(name)
+        let stamp = "\(VoiceMessage.filePrefix)\(formatter.string(from: date))"
+        // A kept message may already have this second's name (two in one
+        // second, or the clock set back): never write over it.
+        var url = directory.appendingPathComponent("\(stamp).m4a")
+        var copy = 2
+        while FileManager.default.fileExists(atPath: url.path) {
+            url = directory.appendingPathComponent("\(stamp)-\(copy).m4a")
+            copy += 1
+        }
+        return url
     }
 }
 
@@ -638,11 +799,16 @@ enum VoiceMessage {
     static let filePrefix = "voice-message-"
 
     /// The prompt text sent with the audio file.
-    static func promptText(duration: TimeInterval, transcript: String) -> String {
+    /// `complete` false: the words are only those that came back before
+    /// Conduit closed (a kept message, issue 4223), and the prompt says so.
+    static func promptText(duration: TimeInterval, transcript: String, complete: Bool = true) -> String {
         let length = durationLabel(duration)
         let words = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else {
             return "[Voice message, \(length). No transcript: listen to the attached audio file if you can.]"
+        }
+        guard complete else {
+            return "[Voice message, \(length). Partial transcript, the rest is in the attached audio file:]\n\(words)"
         }
         return "[Voice message, \(length). Transcript:]\n\(words)"
     }

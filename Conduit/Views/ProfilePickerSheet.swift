@@ -21,9 +21,6 @@ struct ProfilePickerSheet: View {
     /// (Keychain reads stay off the render path).
     @State private var dashboardRows: [SavedDashboardRowModel] = []
     @State private var switchingToDashboard: UUID?
-    /// The sheet closed for a switch once its dashboard connected; the
-    /// switch's end doesn't close it again.
-    @State private var closedForConnectedSwitch = false
     /// A pick made during a call, waiting on the user's answer (issue 2390).
     @State private var pendingCallEndingSwitch: CallEndingSwitch?
     /// The bar's Profiles preference: Current only leaves one chip, so the All
@@ -53,8 +50,8 @@ struct ProfilePickerSheet: View {
                         // sheet: one tap moves to another Hermes (#288 in
                         // the notifier repo), where it was a trip through
                         // Settings > Saved Dashboards.
-                        if dashboardRows.count > 1 && !isReordering {
-                            dashboardsSection
+                        if SavedDashboardsSwitchSection.shows(dashboardRows) && !isReordering {
+                            SavedDashboardsSwitchSection(rows: dashboardRows, switchingTo: $switchingToDashboard) { dismiss() }
                         }
                         HStack(alignment: .top, spacing: 12) {
                             Text(isReordering
@@ -69,6 +66,9 @@ struct ProfilePickerSheet: View {
                             }
                             .scaledFont(.footnote.weight(.semibold))
                             .buttonStyle(.plain)
+                            // The switch's section closes the sheet once its
+                            // dashboard connects: Reorder waits it out.
+                            .disabled(switchingToDashboard != nil)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 7)
                             .conduitGlassControl(cornerRadius: 12, tint: .conduitAccent.opacity(0.08))
@@ -110,10 +110,6 @@ struct ProfilePickerSheet: View {
             .task { await appState.refreshBotRosterAndStalePictures() }
             .task { dashboardRows = SavedDashboardRowModel.rows(appState) }
             .onChange(of: appState.savedDashboardRegistry) { _, _ in dashboardRows = SavedDashboardRowModel.rows(appState) }
-            // A switch closes the sheet once the dashboard is connected: its
-            // chat list, and the chat it was in, keep coming in behind it
-            // (a 600-chat list takes seconds), which the sheet held up.
-            .onChange(of: appState.isConnected) { _, connected in closeOnSwitchedDashboardConnected(connected) }
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .top, spacing: 0) {
                 ConduitSheetHeader(title: AppLocalization.string("Profiles"), close: { dismiss() })
@@ -165,77 +161,6 @@ struct ProfilePickerSheet: View {
         .disabled(isReordering || appState.isProfileSwitching || switchingToDashboard != nil)
         .accessibilityHint(AppLocalization.string("Shows the chats of several profiles in one list"))
         .settingsCard()
-    }
-}
-
-extension ProfilePickerSheet {
-    private var dashboardsSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Saved Dashboards")
-                .scaledFont(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 4)
-                .accessibilityAddTraits(.isHeader)
-            VStack(spacing: 0) {
-                ForEach(dashboardRows) { row in
-                    Button {
-                        switchDashboard(to: row)
-                    } label: {
-                        SavedDashboardRowLabel(row: row, isSwitching: switchingToDashboard == row.id)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(row.isActive || switchingToDashboard != nil)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(row.isActive ? .isSelected : [])
-                    .accessibilityIdentifier("profiles.dashboard.row")
-                }
-            }
-            .conduitGlassSurface(cornerRadius: 20, tint: .clear)
-        }
-    }
-
-    private func switchDashboard(to row: SavedDashboardRowModel) {
-        guard !row.isActive, switchingToDashboard == nil else { return }
-        Haptics.medium()
-        appState.switchEndingCall(to: row.dashboard.label, dashboard: row.dashboard.id, pending: &pendingCallEndingSwitch) {
-            startDashboardSwitch(to: row)
-        }
-    }
-
-    private func startDashboardSwitch(to row: SavedDashboardRowModel) {
-        guard !row.isActive, switchingToDashboard == nil else { return }
-        switchingToDashboard = row.id
-        Task {
-            await appState.switchDashboard(to: row.id)
-            switchingToDashboard = nil
-            // The sheet belongs to the outgoing dashboard's bar; a switch
-            // that ends at sign-in shows the login behind it.
-            if !closedForConnectedSwitch { dismiss() }
-        }
-    }
-
-    private func closeOnSwitchedDashboardConnected(_ connected: Bool) {
-        guard Self.closesForConnectedSwitch(
-            connected: connected,
-            alreadyClosed: closedForConnectedSwitch,
-            switchingTo: switchingToDashboard,
-            active: appState.activeDashboardID
-        ) else { return }
-        closedForConnectedSwitch = true
-        dismiss()
-    }
-
-    /// Closes once, when the dashboard a switch from this sheet is going to
-    /// is the selected one and its socket is up; a switch that never
-    /// connects (it failed, or another took over) leaves it to the switch's
-    /// end.
-    static func closesForConnectedSwitch(connected: Bool, alreadyClosed: Bool, switchingTo target: UUID?, active: UUID?) -> Bool {
-        guard connected, !alreadyClosed, let target else { return false }
-        return active == target
     }
 }
 

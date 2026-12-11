@@ -196,9 +196,10 @@ extension AppState {
                     id: record.id,
                     role: .system,
                     content: record.content,
-                    rawContent: nil,
+                    rawContent: record.detail,
                     timestamp: record.timestamp,
-                    author: nil
+                    author: nil,
+                    displayKind: record.displayKind
                 )
             }
         return Self.placingReviews(notes, into: history)
@@ -617,6 +618,8 @@ extension AppState {
     /// Device-local, like the review cache: Hermes never stores the notes.
     func persistLocalNote(_ record: LocalChatNoteRecord) {
         var records = cachedLocalNotes()
+        // A notice Hermes updates in place keeps one record.
+        records.removeAll { $0.id == record.id }
         records.append(record)
         records = Self.trimmedLocalNotes(records)
         if let data = try? JSONEncoder().encode(records) {
@@ -651,11 +654,18 @@ extension AppState {
     /// The newest notes within both limits; the newest one always stays.
     static func trimmedLocalNotes(_ records: [LocalChatNoteRecord]) -> [LocalChatNoteRecord] {
         var kept = Array(records.suffix(maximumRememberedLocalNotes))
-        var bytes = kept.reduce(0) { $0 + $1.content.utf8.count }
+        // A notice's detail counts too (issue 4222).
+        func size(_ note: LocalChatNoteRecord) -> Int { note.content.utf8.count + (note.detail?.utf8.count ?? 0) }
+        var bytes = kept.reduce(0) { $0 + size($1) }
         while bytes > maximumRememberedLocalNoteBytes, kept.count > 1 {
-            bytes -= kept.removeFirst().content.utf8.count
+            bytes -= size(kept.removeFirst())
         }
         return kept
+    }
+
+    /// The saved notes that `matches` takes.
+    func localNotes(where matches: (LocalChatNoteRecord) -> Bool) -> [LocalChatNoteRecord] {
+        cachedLocalNotes().filter(matches)
     }
 
     private func cachedLocalNotes() -> [LocalChatNoteRecord] {
@@ -716,6 +726,23 @@ extension AppState {
             )
         }
         adoptSessionReference(reference, for: profile)
+    }
+
+    // MARK: - Composer drafts kept between runs (issue 4311)
+
+    /// The drafts' store, kept in Application Support. Unit tests build many
+    /// AppStates in one process, so theirs stay in memory: no test reads
+    /// another's drafts.
+    static func makeDefaultComposerDraftStore() -> ComposerDraftStore {
+        #if DEBUG
+        if NSClassFromString("XCTestCase") != nil { return ComposerDraftStore() }
+        #endif
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return ComposerDraftStore(
+            fileURL: base.appendingPathComponent("ComposerDrafts", isDirectory: true)
+                .appendingPathComponent("drafts.json")
+        )
     }
 
     // MARK: - Offline chat cache (#99)

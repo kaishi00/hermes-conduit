@@ -340,6 +340,92 @@ extension AppState {
         }
     }
 
+    /// The open chat's turn in the gateway ended while the chat sat idle
+    /// here (the live work dock's read, often the first read on a return):
+    /// its rows come in by the bounded, read-only tail read a return from
+    /// the background uses, merged under what's drawn, with no spinner and
+    /// no resume of the whole chat. Only an inconclusive read resumes the
+    /// idle chat, once the registry says nothing runs there. It used to
+    /// refresh the chat: a spinner in place of ⋯, a resume that read the
+    /// whole conversation again and redrew it, then the chat list (issue
+    /// 4126). A reconnect under way, or a read already under way, reads the
+    /// chat itself.
+    func readOpenChatRowsAfterItsTurnEnded(sessionID: String) {
+        // Another combined dashboard's chat opened in place: the refresh runs
+        // on that chat's own runtime (AppState+FarChat.swift).
+        guard chatOnScreenIsInScope else {
+            Task { await refreshActiveSession() }
+            return
+        }
+        // A read of the chat already under way may have read it before the
+        // reply was stored: this one goes once it's over, and once a
+        // reconciliation under way settles.
+        if let earlier = openChatSyncRead {
+            Task { @MainActor [weak self] in
+                await earlier.value
+                guard let self, self.activeSessionId == sessionID, self.openChatSyncRead == nil else { return }
+                self.readOpenChatRowsAfterItsTurnEnded(sessionID: sessionID)
+            }
+            return
+        }
+        if reconciliation != nil || isChatRefreshing {
+            holdTurnEndRead(sessionID)
+            return
+        }
+        if client?.isConnected != true, isRecoveringConnection {
+            noteConnectionStep("Chat read left to the reconnect")
+            return
+        }
+        let probe = LiveSessionStatus(runtimeSessionId: sessionID, storedSessionId: sessionID, status: "idle")
+        startOpenChatSyncRead(sessionID: sessionID, expectsRunning: false, callsOffCheck: false) { appState in
+            let token = appState.beginReconciliation()
+            await appState.reconcileForegroundCrossSurfaceActivity(
+                livenessIsRunning: false,
+                requestedSessionID: sessionID,
+                probeRow: probe,
+                reconciliationToken: token,
+                automaticWorkToken: nil,
+                // A turn begun since would lose its stream to a resume.
+                resumeFallbackAllowed: { await appState.openChatIsIdleOnServer(sessionID) }
+            )
+            // A read that failed leaves the turn's reply unread: the chat
+            // is refreshed as before, unless a turn began there since, whose
+            // stream a resume would cut.
+            if appState.transcriptFreshnessIsStale, appState.activeSessionId == sessionID,
+               await appState.openChatIsIdleOnServer(sessionID) {
+                await appState.refreshActiveSession()
+            }
+        }
+    }
+
+    /// Holds the turn-end read until neither a reconciliation nor a refresh
+    /// runs, with the chat's own ids as they stand now (its row's and the
+    /// durable id Hermes confirmed for it), so a resume that moves it to a
+    /// new runtime id still finds it.
+    private func holdTurnEndRead(_ sessionID: String) {
+        heldTurnEndRead = sessionID
+        heldTurnEndReadChatIDs = idsOfChat(sessionID)
+    }
+
+    /// A chat's ids: its row's (alternates included) and the durable id
+    /// Hermes confirmed for a runtime id the list may not show yet.
+    private func idsOfChat(_ sessionID: String) -> Set<String> {
+        chatOwnSessionIDs(for: sessionID, includingCronRuns: false)
+            .union(knownSessionIDs(for: sessionID))
+    }
+
+    /// The held turn-end read goes once neither runs, on the chat it was
+    /// for, under the id that chat is open by now.
+    func runHeldTurnEndRead() {
+        guard heldTurnEndRead != nil, reconciliation == nil, !isChatRefreshing else { return }
+        let chatIDs = heldTurnEndReadChatIDs
+        heldTurnEndRead = nil
+        heldTurnEndReadChatIDs = []
+        guard let active = activeSessionId,
+              !idsOfChat(active).isDisjoint(with: chatIDs) else { return }
+        readOpenChatRowsAfterItsTurnEnded(sessionID: active)
+    }
+
     /// Hermes said a stored session row moved (`sessions.changed`): the
     /// catalog is read again, which also tells the open chat whether its
     /// own count moved (#1026).

@@ -4,6 +4,47 @@ import XCTest
 
 @MainActor
 final class AppStateChatResumeTests: XCTestCase {
+    /// Issue 4264: a New Chat whose socket went as the create was out goes
+    /// again on the next one, whichever report of the drop lands first: the
+    /// read loop's close or the failed frame write's own socket error.
+    func testADroppedCreateIsToldFromARefusal() {
+        XCTAssertTrue(AppState.connectionDropped(HermesError.connectionClosed))
+        XCTAssertTrue(AppState.connectionDropped(HermesError.notConnected))
+        XCTAssertTrue(AppState.connectionDropped(URLError(.networkConnectionLost)))
+        XCTAssertTrue(AppState.connectionDropped(NSError(domain: NSPOSIXErrorDomain, code: 57)))
+        XCTAssertFalse(AppState.connectionDropped(URLError(.cancelled)))
+        XCTAssertFalse(AppState.connectionDropped(HermesError.timeout("session.create")))
+        XCTAssertFalse(AppState.connectionDropped(CancellationError()))
+        // A refusal came back over the socket: nothing to wait out a reconnect for.
+        XCTAssertFalse(AppState.connectionDropped(RpcError(code: 4001, message: "permission_denied", reason: "permission_denied")))
+        XCTAssertFalse(AppState.connectionDropped(NSError(domain: NSURLErrorDomain, code: URLError.cancelled.rawValue)))
+    }
+
+    /// Issue 4264: the dropped New Chat goes again only on a reconnect, with
+    /// the user still on the chat they left and nothing else started since.
+    func testADroppedNewChatGoesAgainOnlyWhereTheUserLeftIt() {
+        func goes(
+            now: String? = "stored-a", inFlight: Int = 1,
+            activeProfile: String = "default", lease: Bool = true
+        ) -> Bool {
+            AppState.newChatGoesAgain(
+                leftChat: "stored-a", chatNow: now,
+                creationsInFlight: inFlight, profile: "default",
+                activeProfile: activeProfile, leaseCurrent: lease
+            )
+        }
+        XCTAssertTrue(goes())
+        XCTAssertFalse(goes(now: "stored-b"), "another chat opened meanwhile")
+        XCTAssertFalse(goes(now: nil), "the chat was closed meanwhile")
+        XCTAssertFalse(goes(inFlight: 2), "another New Chat started meanwhile")
+        XCTAssertFalse(goes(activeProfile: "furina"), "the profile changed")
+        XCTAssertFalse(goes(lease: false), "the widget launch was superseded")
+        XCTAssertTrue(AppState.newChatGoesAgain(
+            leftChat: nil, chatNow: nil, creationsInFlight: 1,
+            profile: "default", activeProfile: "default", leaseCurrent: true
+        ), "New Chat from no chat, still on none")
+    }
+
     /// #3443's review: a Bot Chat tail read behind an unconfirmed send
     /// settles only on a page proving the chat empty; a page of hidden rows
     /// only (raw rows that all normalize away) is asked again.
@@ -1082,8 +1123,9 @@ final class AppStateChatResumeTests: XCTestCase {
     }
 
     /// Carried notes keep their order even when some of the rows they
-    /// followed are gone: those go at the end, and no later note lands
-    /// above an earlier one.
+    /// followed are gone: those go by the gone row's time (here every row
+    /// has the same one, so after the last rebuilt row), and no later note
+    /// lands above an earlier one.
     func testLocalNotesKeepTheirOrderWhenAnchorsAreMissing() {
         func row(_ id: String, _ role: MessageRole, _ text: String) -> ChatMessage {
             ChatMessage(id: id, role: role, content: text, timestamp: "2026-09-13T08:00:00Z")
@@ -1106,6 +1148,70 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(
             AppState.keepingLocalNotes(from: [rowA, note1, rowB, note2], in: [rowA, rowB, rowC]).map(\.id),
             ["row-a", "slash-1", "row-b", "slash-2", "row-c"]
+        )
+    }
+
+    /// A compaction folds the rows old notes followed into its summary: the
+    /// notes stay where their rows' times put them, above the later turns,
+    /// rather than falling to the end of the chat (issue 4306). A gone row
+    /// with no time places its note by the note's own time, and with
+    /// neither the note still goes at the end.
+    func testLocalNotesWhoseRowsWereCompactedStayAboveLaterTurns() {
+        func row(_ id: String, _ role: MessageRole, _ text: String, _ time: String) -> ChatMessage {
+            ChatMessage(id: id, role: role, content: text, timestamp: time)
+        }
+        let old1 = row("101", .user, "Old question", "1700000100")
+        let note1 = row("slash-1", .system, "Compressed: 40 → 12 messages", "2023-11-14T22:15:10Z")
+        let old2 = row("102", .assistant, "Old answer", "1700000200")
+        let note2 = row("slash-2", .system, "Bot chats never reset", "2023-11-14T22:16:50Z")
+        let kept = row("103", .user, "Newer question", "1700000300")
+        let newer = row("104", .assistant, "Newer answer", "1700000400")
+        let summary = row("201", .assistant, "[Summary of the earlier turns]", "1700000250")
+        let previous = [old1, note1, old2, note2, kept, newer]
+
+        XCTAssertEqual(
+            AppState.keepingLocalNotes(from: previous, in: [summary, kept, newer]).map(\.id),
+            ["slash-1", "slash-2", "201", "103", "104"]
+        )
+        // A later compaction folds the first summary too: the notes go by
+        // its time, still above the newer turns.
+        let resummary = row("301", .assistant, "[Summary]", "1700000350")
+        XCTAssertEqual(
+            AppState.keepingLocalNotes(from: [summary, note1, note2, kept, newer], in: [resummary, newer]).map(\.id),
+            ["slash-1", "slash-2", "301", "104"]
+        )
+        // A gone row with no time: the note's own time decides.
+        let untimed = row("live-1", .assistant, "Streaming", "")
+        let note3 = row("slash-3", .system, "Model changed", "1700000350")
+        XCTAssertEqual(
+            AppState.keepingLocalNotes(from: [kept, untimed, note3, newer], in: [kept, newer]).map(\.id),
+            ["103", "slash-3", "104"]
+        )
+        // Neither has a time: the end, as before.
+        let untimedNote = row("slash-4", .system, "Done", "")
+        XCTAssertEqual(
+            AppState.keepingLocalNotes(from: [kept, untimed, untimedNote], in: [kept, newer]).map(\.id),
+            ["103", "104", "slash-4"]
+        )
+        // Notes after one untimed gone row each go by their own time.
+        let first = row("100", .user, "First", "1700000100")
+        let middle = row("300", .user, "Middle", "1700000300")
+        let last = row("400", .user, "Last", "1700000400")
+        let early = row("slash-5", .system, "Early note", "1700000150")
+        let late = row("slash-6", .system, "Late note", "1700000350")
+        XCTAssertEqual(
+            AppState.keepingLocalNotes(from: [first, untimed, early, late, middle, last], in: [first, middle, last]).map(\.id),
+            ["100", "slash-5", "300", "slash-6", "400"]
+        )
+        // A compaction's kept rows can follow its newer ones: the note goes
+        // after the last row timed at or before its row, wherever it stands.
+        let newerFirst = row("350", .assistant, "Newer, listed first", "1700000350")
+        let keptAfter = row("299", .user, "Kept, listed after", "1700000300")
+        let gone = row("320", .assistant, "Folded away", "1700000320")
+        let note7 = row("slash-7", .system, "Note", "1700000321")
+        XCTAssertEqual(
+            AppState.keepingLocalNotes(from: [keptAfter, gone, note7], in: [newerFirst, keptAfter]).map(\.id),
+            ["350", "299", "slash-7"]
         )
     }
 
@@ -1164,6 +1270,70 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(appState.messages.map(\.content), expected)
         XCTAssertTrue(appState.applyChatResume(reopened))
         XCTAssertEqual(appState.messages.map(\.content), expected, "a refresh doesn't double the note")
+    }
+
+    /// Issue 4222: a notice Hermes shows (`notification.show`) is a muted
+    /// row in the chat on screen, updated in place by its key, gone on
+    /// `notification.clear`, and kept for the chat as its own notes are.
+    /// Another chat's notice isn't shown here.
+    func testHermesNoticesAreRowsUpdatedByKeyAndCleared() {
+        let harness = makeHarness()
+        let appState = harness.appState
+        appState.sessions = [session("chat-a"), session("chat-b")]
+        appState.activeSessionId = "chat-a"
+        let earlier = ChatMessage(id: "row-1", role: .user, content: "Hi", timestamp: "1700000000")
+        appState.messages = [earlier]
+
+        let usage = HermesNotice(key: "credits.usage", id: nil, text: "• You've used $10.00 of your $20.00 cap",
+                                 level: .info, detail: nil)
+        appState.handleStreamEvent(.notice(sessionId: "chat-a", notice: usage))
+        XCTAssertEqual(appState.messages.map(\.content), ["Hi", "• You've used $10.00 of your $20.00 cap"])
+        let row = appState.messages.last
+        XCTAssertEqual(row?.role, .system)
+        XCTAssertEqual(HermesNotice.level(displayKind: row?.displayKind), .info)
+
+        // The same key updates the row in place, not a second row.
+        let warning = HermesNotice(key: "credits.usage", id: nil, text: "⚠ You've used $18.00 of your $20.00 cap",
+                                   level: .warn, detail: "Resets Thursday")
+        appState.handleStreamEvent(.notice(sessionId: "chat-a", notice: warning))
+        XCTAssertEqual(appState.messages.count, 2)
+        XCTAssertEqual(appState.messages.last?.id, row?.id)
+        XCTAssertEqual(appState.messages.last?.content, "⚠ You've used $18.00 of your $20.00 cap")
+        XCTAssertEqual(appState.messages.last?.rawContent, "Resets Thursday")
+        XCTAssertEqual(HermesNotice.level(displayKind: appState.messages.last?.displayKind), .warn)
+
+        // Another chat's notice stays out of this one.
+        appState.handleStreamEvent(.notice(sessionId: "chat-b", notice: HermesNotice(
+            key: nil, id: "n1", text: "Other chat", level: .info, detail: nil)))
+        XCTAssertEqual(appState.messages.count, 2)
+
+        // Kept when the chat opens again from no rows.
+        appState.messages = []
+        XCTAssertTrue(appState.applyChatResume(SessionResumeResult(
+            sessionId: "chat-a",
+            messages: [earlier],
+            snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+        )))
+        XCTAssertEqual(appState.messages.map(\.content), ["Hi", "⚠ You've used $18.00 of your $20.00 cap"])
+        XCTAssertEqual(HermesNotice.level(displayKind: appState.messages.last?.displayKind), .warn)
+
+        // A clear takes it away, for good.
+        appState.handleStreamEvent(.noticeClear(sessionId: "chat-a", key: "credits.usage", everyChat: false))
+        XCTAssertEqual(appState.messages.map(\.content), ["Hi"])
+        appState.messages = []
+        XCTAssertTrue(appState.applyChatResume(SessionResumeResult(
+            sessionId: "chat-a",
+            messages: [earlier],
+            snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+        )))
+        XCTAssertEqual(appState.messages.map(\.content), ["Hi"])
+
+        // An account's recovery clears its notice from every chat, not only the one on screen.
+        appState.handleStreamEvent(.notice(sessionId: "chat-a", notice: HermesNotice(
+            key: "credits.depleted", id: nil, text: "✕ Credit access paused", level: .error, detail: nil)))
+        XCTAssertEqual(appState.messages.count, 2)
+        appState.handleStreamEvent(.noticeClear(sessionId: "", key: "credits.depleted", everyChat: true))
+        XCTAssertEqual(appState.messages.map(\.content), ["Hi"])
     }
 
     /// A note removed from its long-press menu leaves the chat on screen and
@@ -1365,6 +1535,13 @@ final class AppStateChatResumeTests: XCTestCase {
         let huge = AppState.maximumRememberedLocalNoteBytes
         XCTAssertEqual(AppState.trimmedLocalNotes([note(1, bytes: 10), note(2, bytes: huge)]).map(\.id), ["slash-2"])
         XCTAssertEqual(AppState.trimmedLocalNotes([note(3, bytes: huge + 1)]).map(\.id), ["slash-3"])
+
+        // A notice's detail counts too (issue 4222): a detail-heavy older note goes, and once
+        // it's gone the rest fit.
+        var detailed = note(4)
+        detailed.detail = String(repeating: "d", count: huge)
+        XCTAssertEqual(AppState.trimmedLocalNotes([detailed, note(5, bytes: 10), note(6, bytes: 10)]).map(\.id), ["slash-5", "slash-6"])
+        XCTAssertEqual(AppState.trimmedLocalNotes([note(7, bytes: 10), detailed]).map(\.id), ["slash-4"])
     }
 
     func testFreshResumeRestoresInFlightToolAndReconcilesItsCompletion() {
@@ -2683,6 +2860,45 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(harness.appState.activeSessionId, "runtime-new")
         XCTAssertEqual(harness.appState.turnState, .idle)
         XCTAssertNil(harness.appState.errorMessage)
+    }
+
+    /// A refresh asked while a reconnect is under way (the live work dock's
+    /// HTTP read on a return, before the new socket is open) leaves the read
+    /// to the reconnect's sync: sent now, it failed "not connected" on the
+    /// socket that died while Conduit was away (notifier issue 1054).
+    func testARefreshDuringAReconnectLeavesTheReadToTheReconnect() async {
+        var requests: [String] = []
+        let row = session("runtime-a", storedID: "stored-a")
+        let harness = makeHarness(
+            lifecycleOperations: ChatResumeLifecycleOperations(
+                loadCatalog: { _, _ in [row] },
+                openSession: { _, sessionID, _ in
+                    requests.append(sessionID)
+                    return SessionResumeResult(
+                        sessionId: "runtime-b",
+                        storedSessionId: sessionID,
+                        messages: [],
+                        snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                    )
+                },
+                refreshContext: { _, _ in }
+            )
+        )
+        installComposerClient(in: harness)
+        harness.appState.sessions = [row]
+        harness.appState.activeSessionId = "runtime-a"
+        harness.appState.isConnecting = true
+
+        await harness.appState.refreshActiveSession()
+
+        XCTAssertEqual(requests, [], "the reconnect's sync reads the chat once its socket is open")
+        XCTAssertNil(harness.appState.chatSyncErrorMessage, "no restore error over the chat")
+        XCTAssertEqual(harness.appState.activeSessionId, "runtime-a")
+
+        // With no reconnect under way, a refresh still reads it.
+        harness.appState.isConnecting = false
+        await harness.appState.refreshActiveSession()
+        XCTAssertEqual(requests, ["stored-a"])
     }
 
     /// A reopened chat's runtime id may be in neither the list nor the

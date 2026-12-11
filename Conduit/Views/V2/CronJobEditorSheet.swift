@@ -330,7 +330,10 @@ struct CronJobEditorSheet: View {
         supportsAdvancedRun = await appState.supportsCronAdvancedRun()
         // The list Hermes offers; without it the picker keeps Local and the
         // job's own target.
-        targets = (try? await appState.loadCronDeliveryTargets()) ?? []
+        // A list that couldn't be read still offers the Inbox where this
+        // Hermes has answered that it has one.
+        targets = (try? await appState.loadCronDeliveryTargets())
+            ?? CronDeliveryTarget.whenInboxAnswers([], appState.inboxAvailability)
         // Whether this Hermes shows a Bot Chat job's report without a turn,
         // and the job's choice, when the Cron tab hasn't read them yet.
         if !appState.offersCronBotChatChoice, appState.supportsCronBotChatReports {
@@ -426,11 +429,14 @@ extension CronDeliveryTarget {
         }
     }
 
-    /// A job's `deliver` for its detail sheet: Save only, Home channel and
-    /// Inbox in words as the picker names them, any other target as Hermes
-    /// holds it.
-    static func title(deliver: String) -> String {
-        deliver.split(separator: ",").map { part in
+    /// A job's `deliver` for its detail sheet: Save only (also for a job
+    /// Hermes sends no `deliver` for), Home channel and Inbox in words as
+    /// the picker names them, any other target as Hermes holds it.
+    static func title(deliver: String?) -> String {
+        // No `deliver` from Hermes is its default, saved only: one name
+        // for both, as the picker and the desktop's detail have.
+        let deliver = deliver?.trimmingCharacters(in: .whitespaces) ?? ""
+        return (deliver.isEmpty ? "local" : deliver).split(separator: ",").map { part in
             let token = part.trimmingCharacters(in: .whitespaces)
             return ["local", "origin", inboxID].contains(token.lowercased()) ? title(id: token.lowercased()) : token
         }.joined(separator: ", ")
@@ -438,9 +444,12 @@ extension CronDeliveryTarget {
 
     /// The targets a sheet already holds once this Hermes answers that it
     /// has the Inbox: a first ask that failed while the sheet opened left
-    /// it out, and the sheet reads its targets once.
+    /// it out, and the sheet reads its targets once. A sheet with none (its
+    /// list couldn't be read, so its picker shows Save only alone) gains
+    /// the Inbox after Save only.
     static func whenInboxAnswers(_ targets: [CronDeliveryTarget], _ availability: HermesInboxState.Availability) -> [CronDeliveryTarget] {
-        targets.isEmpty ? targets : withInbox(targets, available: availability == .available)
+        guard availability == .available else { return targets }
+        return withInbox(targets.isEmpty ? [CronDeliveryTarget(id: "local", name: "local")] : targets, available: true)
     }
 }
 
@@ -727,7 +736,9 @@ struct CronBlueprintGallerySheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var appLanguage = AppLanguageStore.shared
     @State private var blueprints: [CronBlueprint] = []
-    @State private var targets: [CronDeliveryTarget] = []
+    /// Held in an object the pushed form observes: a form opened before
+    /// the targets arrived kept the empty list it was made with.
+    @StateObject private var delivery = CronDeliveryTargetList()
     @State private var loading = true
     @State private var loadInFlight = false
     @State private var error: String?
@@ -768,7 +779,7 @@ struct CronBlueprintGallerySheet: View {
                             ) {
                                 ForEach(blueprints.filter { $0.category == category }) { blueprint in
                                     NavigationLink {
-                                        CronBlueprintForm(blueprint: blueprint, targets: targets) { job in
+                                        CronBlueprintForm(blueprint: blueprint, delivery: delivery) { job in
                                             onCreated(job)
                                             dismiss()
                                         }
@@ -798,7 +809,7 @@ struct CronBlueprintGallerySheet: View {
         }
         .task { await load() }
         .onChange(of: appState.inboxAvailability) { _, availability in
-            targets = CronDeliveryTarget.whenInboxAnswers(targets, availability)
+            delivery.targets = CronDeliveryTarget.whenInboxAnswers(delivery.targets, availability)
         }
     }
 
@@ -838,7 +849,8 @@ struct CronBlueprintGallerySheet: View {
         do {
             blueprints = try await appState.loadCronBlueprints()
             // Only widens the delivery choices; the blueprint's own stay.
-            targets = (try? await appState.loadCronDeliveryTargets()) ?? []
+            delivery.targets = (try? await appState.loadCronDeliveryTargets())
+                ?? CronDeliveryTarget.whenInboxAnswers([], appState.inboxAvailability)
             // Whether a blueprint delivered to a Bot Chat offers "When it
             // runs", when the Cron tab hasn't read it yet.
             if !appState.offersCronBotChatChoice, appState.supportsCronBotChatReports {
@@ -872,11 +884,20 @@ struct CronBotChoiceSection: View {
     }
 }
 
+/// The delivery targets the blueprint gallery read, shared with the form
+/// it pushes so the form follows a list that arrives, or gains the Inbox,
+/// after it opened.
+@MainActor
+final class CronDeliveryTargetList: ObservableObject {
+    @Published var targets: [CronDeliveryTarget] = []
+}
+
 /// One blueprint's blanks, filled and sent to Hermes, which writes the
 /// job's prompt and schedule from them.
 private struct CronBlueprintForm: View {
     let blueprint: CronBlueprint
-    let targets: [CronDeliveryTarget]
+    @ObservedObject var delivery: CronDeliveryTargetList
+    private var targets: [CronDeliveryTarget] { delivery.targets }
     let onCreated: (CronJob?) -> Void
     @EnvironmentObject private var appState: AppState
     @ObservedObject private var appLanguage = AppLanguageStore.shared
@@ -891,9 +912,9 @@ private struct CronBlueprintForm: View {
         appState.offersCronBotChatChoice && CronDeliveryTarget.deliversToBotChat(values["deliver"] ?? "")
     }
 
-    init(blueprint: CronBlueprint, targets: [CronDeliveryTarget], onCreated: @escaping (CronJob?) -> Void) {
+    init(blueprint: CronBlueprint, delivery: CronDeliveryTargetList, onCreated: @escaping (CronJob?) -> Void) {
         self.blueprint = blueprint
-        self.targets = targets
+        self.delivery = delivery
         self.onCreated = onCreated
         _values = State(initialValue: blueprint.defaultValues)
     }

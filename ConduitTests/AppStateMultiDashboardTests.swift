@@ -594,14 +594,14 @@ final class AppStateMultiDashboardTests: XCTestCase {
     /// included) ends; the row says Connecting… only until then.
     func testASwitchsSheetClosesOnceItsDashboardIsConnected() {
         let target = UUID()
-        XCTAssertTrue(ProfilePickerSheet.closesForConnectedSwitch(connected: true, alreadyClosed: false, switchingTo: target, active: target))
-        XCTAssertFalse(ProfilePickerSheet.closesForConnectedSwitch(connected: false, alreadyClosed: false, switchingTo: target, active: target),
+        XCTAssertTrue(SavedDashboardsSwitchSection.closesForConnectedSwitch(connected: true, alreadyClosed: false, switchingTo: target, active: target))
+        XCTAssertFalse(SavedDashboardsSwitchSection.closesForConnectedSwitch(connected: false, alreadyClosed: false, switchingTo: target, active: target),
                        "not before the socket is up")
-        XCTAssertFalse(ProfilePickerSheet.closesForConnectedSwitch(connected: true, alreadyClosed: false, switchingTo: target, active: UUID()),
+        XCTAssertFalse(SavedDashboardsSwitchSection.closesForConnectedSwitch(connected: true, alreadyClosed: false, switchingTo: target, active: UUID()),
                        "another dashboard connecting isn't this switch's")
-        XCTAssertFalse(ProfilePickerSheet.closesForConnectedSwitch(connected: true, alreadyClosed: false, switchingTo: nil, active: target),
+        XCTAssertFalse(SavedDashboardsSwitchSection.closesForConnectedSwitch(connected: true, alreadyClosed: false, switchingTo: nil, active: target),
                        "no switch from this sheet")
-        XCTAssertFalse(ProfilePickerSheet.closesForConnectedSwitch(connected: true, alreadyClosed: true, switchingTo: target, active: target),
+        XCTAssertFalse(SavedDashboardsSwitchSection.closesForConnectedSwitch(connected: true, alreadyClosed: true, switchingTo: target, active: target),
                        "closes once")
 
         XCTAssertTrue(SavedDashboardRowLabel.showsConnecting(isConnecting: false, isSwitching: true, isConnected: false))
@@ -1514,6 +1514,85 @@ extension AppStateMultiDashboardTests {
 
         held.releaseAll()
         await other.value
+        XCTAssertFalse(appState.cronJobsLoading)
+    }
+
+    /// Pause answered while an older list read is still out: that read
+    /// predates the action, so it lands on nothing and the job stays as
+    /// Hermes answered it (issue 4267).
+    func testAScheduledJobsActionOutlastsAnOlderListRead() async throws {
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1", dashboardID: UUID())
+        addTeardownBlock { @MainActor in
+            held.releaseAll()
+            held.bridge.invalidate()
+        }
+        let appState = makeAppState(registry: SavedDashboardRegistry())
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        let job = CronJob(enabled: true, id: "j1")
+        appState.cronJobs = [job]
+
+        let read = Task { await appState.loadCronJobs() }
+        for _ in 0..<1_000 where !held.sent.contains(where: { $0.path.hasSuffix("/api/cron/jobs") }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let action = Task { await appState.performCronAction(.pause, for: job) }
+        try await held.answer(["id": "j1", "enabled": false, "name": "Morning"], toMethod: "POST")
+        let paused = await action.value
+        XCTAssertTrue(paused)
+        XCTAssertEqual(appState.cronJobs.map(\.enabled), [false])
+
+        // The list is read again after the pause, for what the older read
+        // would have brought of the other jobs.
+        for _ in 0..<1_000 where held.sent.filter({ $0.path.hasSuffix("/api/cron/jobs") }).count < 2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(held.sent.filter { $0.path.hasSuffix("/api/cron/jobs") }.count, 2)
+
+        // The older read answers first, as it was sent first.
+        try await held.answer(["jobs": [["id": "j1", "enabled": true, "name": "Morning"]]], toPathEnding: "/api/cron/jobs")
+        await read.value
+        XCTAssertEqual(appState.cronJobs.map(\.enabled), [false], "the read from before the pause puts nothing back")
+
+        try await held.answer(["jobs": [
+            ["id": "j1", "enabled": false, "name": "Morning"],
+            ["id": "j2", "enabled": true, "name": "Noon"],
+        ]], toPathEnding: "/api/cron/jobs")
+        for _ in 0..<1_000 where appState.cronJobs.count < 2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(appState.cronJobs.map(\.id), ["j1", "j2"], "the read after the pause lands")
+        XCTAssertEqual(appState.cronJobs.map(\.enabled), [false, true])
+        XCTAssertFalse(appState.cronJobsLoading)
+    }
+
+    /// A delete that lands after the profile changed is done on Hermes and
+    /// leaves the new profile's list alone: its read, started since, lands
+    /// (issue 4267).
+    func testAScheduledJobsDeleteLandingAfterAProfileChangeLeavesTheNewProfilesRead() async throws {
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1", dashboardID: UUID())
+        addTeardownBlock { @MainActor in
+            held.releaseAll()
+            held.bridge.invalidate()
+        }
+        let appState = makeAppState(registry: SavedDashboardRegistry())
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        let job = CronJob(enabled: true, id: "j1")
+        appState.cronJobs = [job]
+
+        let delete = Task { await appState.deleteCronJob(job) }
+        try await held.waitForRequests(1, method: "DELETE")
+        appState.setActiveProfileForTesting("work")
+        let read = Task { await appState.loadCronJobs() }
+        for _ in 0..<1_000 where !held.sent.contains(where: { $0.path.hasSuffix("/api/cron/jobs") }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try await held.answer([String: Any](), toMethod: "DELETE")
+        let deleted = await delete.value
+        XCTAssertTrue(deleted)
+
+        try await held.answer(["jobs": [["id": "w1", "enabled": true, "name": "Work"]]], toPathEnding: "/api/cron/jobs")
+        await read.value
+        XCTAssertEqual(appState.cronJobs.map(\.id), ["w1"], "the new profile's own read lands")
         XCTAssertFalse(appState.cronJobsLoading)
     }
 
@@ -2906,6 +2985,62 @@ extension AppStateMultiDashboardTests {
         XCTAssertFalse(refused)
     }
 
+    /// Saving Open thinking (issue 4257) moves the chat on screen at once,
+    /// and a value it doesn't know is refused before anything is sent.
+    func testSavingOpenThinkingKeepsTheNewChoice() async throws {
+        let (appState, held, _) = heldSwitchFixture()
+        for raw in ["always", "running", "never"] {
+            let save = Task { await appState.setProfileSetting(ThinkingOpenMode.configKey, value: .text(raw)) }
+            try await held.answer(["display": [String: Any]()])   // the config read
+            try await held.answer()                                  // the write
+            let saved = await save.value
+
+            XCTAssertTrue(saved, raw)
+            XCTAssertEqual(appState.displayPreferences.openThinking.rawValue, raw)
+        }
+        let refused = await appState.setProfileSetting(ThinkingOpenMode.configKey, value: .text("sometimes"))
+        XCTAssertFalse(refused)
+        XCTAssertEqual(appState.displayPreferences.openThinking, .never)
+    }
+
+    /// A display choice whose save lands after a switch away is kept for the
+    /// profile it was saved on, so a return there whose config read fails
+    /// still draws it; the dashboard switched to keeps its own.
+    func testADisplaySaveLandingAfterASwitchIsKeptForItsOwnProfile() async throws {
+        let (appState, held, vps) = heldSwitchFixture()
+        let mac = appState.activeDashboardID
+        let profile = appState.activeProfile
+        let save = Task { await appState.setProfileSetting(ThinkingOpenMode.configKey, value: .text("always")) }
+        try await held.answer(["display": [String: Any]()])   // the config read
+        try await held.waitForRequests(1, method: "PUT")        // the write, on its way
+
+        await appState.switchDashboard(to: vps.id)
+        try await held.answer()                                  // the write lands after the switch
+        let saved = await save.value
+
+        XCTAssertTrue(saved)
+        XCTAssertEqual(appState.storedDisplayPreferences(dashboardID: mac, profile: profile)?.openThinking, .always)
+        XCTAssertEqual(appState.displayPreferences.openThinking, .never, "the dashboard switched to keeps its own")
+    }
+
+    /// A save whose config read is answered after a switch writes nothing,
+    /// so it keeps no choice for the profile left and isn't reported saved.
+    func testADisplaySaveWhoseReadLandsAfterASwitchKeepsNothing() async throws {
+        let (appState, held, vps) = heldSwitchFixture()
+        let mac = appState.activeDashboardID
+        let profile = appState.activeProfile
+        let save = Task { await appState.setProfileSetting(ThinkingOpenMode.configKey, value: .text("always")) }
+        try await held.waitForRequests(1, method: "GET")         // the config read, on its way
+
+        await appState.switchDashboard(to: vps.id)
+        try await held.answer(["display": [String: Any]()])   // the read lands after the switch
+        let saved = await save.value
+
+        XCTAssertFalse(saved)
+        XCTAssertTrue(held.requests(method: "PUT").isEmpty, "nothing written")
+        XCTAssertNotEqual(appState.storedDisplayPreferences(dashboardID: mac, profile: profile)?.openThinking, .always)
+    }
+
     /// A settings save queued behind one that outlives a switch is never
     /// sent to the dashboard switched to, which has its own profile of the
     /// same name.
@@ -2954,6 +3089,29 @@ extension AppStateMultiDashboardTests {
 
         XCTAssertFalse(saved)
         XCTAssertNil(appState.errorMessage, "the Mac's failed save isn't reported over the VPS")
+    }
+
+    /// A Model page save whose write its dashboard answers after a switch
+    /// away (issue 4335): kept for that dashboard, so its page opens on it,
+    /// but reported not saved, with nothing said over the dashboard switched to.
+    func testAModelPageSaveAnsweredAfterASwitchIsKeptButNotReportedSaved() async throws {
+        let (appState, held, vps) = heldSwitchFixture()
+        let mac = try XCTUnwrap(appState.activeDashboardID)
+        let save = Task {
+            await appState.setProfileFallbackModels([ProfileFallbackModel(provider: "openrouter", model: "m")])
+        }
+        try await held.answer(["fallback_providers": [Any]()])   // the config read
+        try await held.waitForRequests(1, method: "PUT")          // the write, on its way
+
+        await appState.switchDashboard(to: vps.id)
+        try await held.answer()                                    // the write lands after the switch
+        let saved = await save.value
+
+        XCTAssertFalse(saved, "its page is gone")
+        XCTAssertNil(appState.errorMessage, "nothing said over the VPS")
+        XCTAssertNil(appState.keptProfileFallbackModels(), "nothing of it on the VPS")
+        appState.selectDashboardTarget(mac)
+        XCTAssertEqual(appState.keptProfileFallbackModels()?.map(\.model), ["m"], "the Mac's page opens on its save")
     }
 
     func testProfileSettingsFailingToLoadAfterASwitchSayNothingOnTheNewDashboard() async throws {
@@ -3813,19 +3971,6 @@ extension AppStateMultiDashboardTests {
         XCTAssertEqual(lookups(), 4)
     }
 
-    func testADisplayPreferenceSaveFailingAfterASwitchSaysNothingOnTheNewDashboard() async throws {
-        let (appState, held, vps) = heldSwitchFixture()
-        let save = Task { await appState.setDisplayPreference(.expandTools, enabled: true) }
-        try await held.waitForRequests(1)   // the save's config read
-
-        await appState.switchDashboard(to: vps.id)
-        try await held.answer(["error": "boom"], status: 500)
-        let saved = await save.value
-
-        XCTAssertFalse(saved)
-        XCTAssertNil(appState.errorMessage, "the Mac's failed save isn't reported over the VPS")
-    }
-
     func testAVoiceCallTranscriptOpenOnTheOldDashboardIsClosedBySwitching() async {
         let (appState, _, vps) = heldSwitchFixture()
         appState.chatCallTranscript = VoiceChatCall(callID: "mac-call", turns: [])
@@ -4271,6 +4416,36 @@ extension AppStateMultiDashboardTests {
         try await held.answer(["memory": ["provider": "builtin"]])
         _ = await leftLoad.value
         XCTAssertNil(appState.keptProfileSettings(keys: ["memory.provider"]), "Asked before a save that landed after a dashboard switch")
+    }
+
+    /// A memory provider's save that lands after a switch to another
+    /// dashboard keeps the written choice in the config kept for the
+    /// dashboard it was made on, which the page opens on when it's back;
+    /// the dashboard switched to keeps nothing of it.
+    func testAMemoryProviderSaveLandingAfterASwitchIsKeptForItsDashboard() async throws {
+        let (appState, held, vps) = heldSwitchFixture()
+        let mac = try XCTUnwrap(appState.activeDashboardID)
+        let load = Task { await appState.loadProfileSettings(keys: ["memory.provider"]) }
+        try await held.waitForRequests(1)
+        try await held.answer(["memory": ["provider": "builtin"]])
+        _ = await load.value
+        XCTAssertEqual(appState.keptProfileSettings(keys: ["memory.provider"])?["memory.provider"], .text("builtin"))
+
+        let save = Task { await appState.setProfileSetting("memory.provider", value: .text("mem0")) }
+        try await held.waitForRequests(2)       // the plugin providers' write
+        await appState.switchDashboard(to: vps.id)   // its bridge goes: the answer lands after the switch
+        try await held.answer()
+        let saved = await save.value
+        XCTAssertFalse(saved, "The dashboard it was made on is gone")
+        let write = try XCTUnwrap(held.requests(method: "PUT").last)
+        XCTAssertEqual(write.path, "/api/dashboard/plugin-providers")
+        let body = try XCTUnwrap(write.body.flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] })
+        XCTAssertEqual(body["memory_provider"] as? String, "mem0")
+        XCTAssertNil(appState.keptProfileSettings(keys: ["memory.provider"])?["memory.provider"],
+                     "The dashboard switched to keeps nothing of it")
+        await appState.switchDashboard(to: mac)
+        XCTAssertEqual(appState.keptProfileSettings(keys: ["memory.provider"])?["memory.provider"], .text("mem0"),
+                       "Its own dashboard opens on the written choice")
     }
 
     /// Capabilities' kept answers are those of the dashboard they were

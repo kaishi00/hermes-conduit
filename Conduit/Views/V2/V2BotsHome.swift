@@ -381,7 +381,7 @@ struct GroupRoomTileMenu: View {
         if let disband = actions.disband {
             Divider()
             Button(role: .destructive, action: disband) {
-                Label(AppLocalization.string("Disband Group"), systemImage: "trash")
+                Label(AppLocalization.string("Delete Group Chat"), systemImage: "trash")
             }
         }
     }

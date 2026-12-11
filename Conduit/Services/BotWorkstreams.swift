@@ -109,6 +109,10 @@ struct BotWorkItem: Identifiable, Equatable {
     /// Its own turn has ended and this many delegate agents it started
     /// still run (plugin 0.162.1+): it stays Working, waiting for them.
     let awaitedAgentCount: Int
+    /// Background processes its chat started that still run (a dev server,
+    /// a build; Hermes' process registry, plugin 0.248.0+), whatever its
+    /// status: a finished workstream can leave one running (issue 4125).
+    let processCount: Int
     /// The model the bot named for it at its start, as the user's words
     /// asked (issue 2788); nil when it runs on the Workstream Model, or
     /// when the row names only a reasoning level.
@@ -151,6 +155,7 @@ struct BotWorkItem: Identifiable, Equatable {
         screenUsedAt = used > 0 ? Date(timeIntervalSince1970: used) : nil
         screenAsk = (row["screen_ask"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         awaitedAgentCount = kind == .workstream ? max(0, (row["agents"] as? NSNumber)?.intValue ?? 0) : 0
+        processCount = kind == .workstream ? max(0, (row["processes"] as? NSNumber)?.intValue ?? 0) : 0
         // A level alone names no model of the bot's: the card stays quiet.
         model = kind == .workstream ? BotWorkSettings.Model(row["model"]).flatMap { $0.followsBotChat ? nil : $0 } : nil
         room = kind == .workstream ? (row["room"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : ""
@@ -511,6 +516,10 @@ struct BotWorkSnapshot: Equatable {
     /// counts them); they're part of `needsYouCount`.
     private(set) var questionCount: Int
     private(set) var readyCount: Int
+    /// Background processes the Bot Chat and its open workstreams started
+    /// that still run (plugin 0.248.0+; 0 before), by the chat that started
+    /// each (issue 4125).
+    let backgroundCount: Int
     private(set) var resolvedCount: Int
     /// Every workstream's chat the plugin knows, resolved ones too.
     let knownSessionIDs: Set<String>
@@ -540,6 +549,7 @@ struct BotWorkSnapshot: Equatable {
         questionCount = max(0, (counts["questions"] as? NSNumber)?.intValue ?? 0)
         needsYouCount = ((counts["needs_you"] as? NSNumber)?.intValue ?? 0) + questionCount
         readyCount = (counts["ready"] as? NSNumber)?.intValue ?? 0
+        backgroundCount = max(0, (counts["background"] as? NSNumber)?.intValue ?? 0)
         resolvedCount = (response["resolved_count"] as? NSNumber)?.intValue ?? 0
         knownSessionIDs = Set((response["workstream_sessions"] as? [String] ?? []).filter { !$0.isEmpty })
         screen = BotScreenUse(response["screen"] as? [String: Any])
@@ -646,8 +656,9 @@ struct BotWorkSnapshot: Equatable {
         if workingCount > 0 { parts.append(AppLocalization.string("\(workingCount) working", table: .bots)) }
         if needsYouCount > 0 { parts.append(AppLocalization.string("\(needsYouCount) needs you", table: .bots)) }
         if readyCount > 0 { parts.append(AppLocalization.string("\(readyCount) ready", table: .bots)) }
-        // Resolved work alone still opens the panel, for its Resolved list.
-        if parts.isEmpty, !items.isEmpty || resolvedCount > 0 { return AppLocalization.string("Work (workstreams)", table: .bots) }
+        // Resolved work alone still opens the panel, for its Resolved list,
+        // and so do processes running with no workstream (issue 4125).
+        if parts.isEmpty, !items.isEmpty || resolvedCount > 0 || backgroundCount > 0 { return AppLocalization.string("Work (workstreams)", table: .bots) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
@@ -1206,11 +1217,73 @@ enum BotWorkLinks {
         ranges.contains { NSLocationInRange(range.location, $0) }
     }
 
+    /// Whether a ref is named in the reply's own words, outside its work links.
+    private static func namesRef(_ text: String, _ ref: String) -> Bool {
+        let words = NSMutableString(string: text)
+        pattern.replaceMatches(in: words, range: NSRange(location: 0, length: words.length), withTemplate: "")
+        return (words as String).range(of: #"(?<![\w/\[])"# + ref + #"\b(?!\]\(|\.\w)"#, options: .regularExpression) != nil
+    }
+
+    /// A list item's or a quote's marks at a line's start.
+    private static let lineMarks = try! NSRegularExpression(pattern: #"^\s*(?:>\s?)*(?:[-*+]\s+|\d+[.)]\s+)?"#)
+
+    /// Whether a sentence reads through the link at `location`, so its ref
+    /// stays in the words (desktop issue 1519): words before it on its line
+    /// that don't end a sentence, the ref named nowhere else in the reply,
+    /// and no "(…)" of its own around it (an aside the sentence reads
+    /// without). A link alone on its line, or after a full stop, is card only.
+    private static func readsThrough(_ text: String, at location: Int, ref: String, wrapped: Bool) -> Bool {
+        if wrapped || namesRef(text, ref) { return false }
+        let ns = text as NSString
+        let newline = ns.range(of: "\n", options: .backwards, range: NSRange(location: 0, length: location))
+        let start = newline.location == NSNotFound ? 0 : NSMaxRange(newline)
+        let line = NSMutableString(string: ns.substring(with: NSRange(location: start, length: location - start)))
+        pattern.replaceMatches(in: line, range: NSRange(location: 0, length: line.length), withTemplate: "")
+        lineMarks.replaceMatches(in: line, range: NSRange(location: 0, length: line.length), withTemplate: "")
+        // Closing emphasis, a quote or a bracket after a full stop ("**Handed off.**", "(done.)") still ends the sentence.
+        let words = (line as String).trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: #"[*_~`"'”’)\]]+$"#, with: "", options: .regularExpression)
+        guard let last = words.last else { return false }
+        // The full stops of the shipped languages too ("送りました。").
+        return !".!?。！？؟".contains(last)
+    }
+
+    /// Whether the link at `range` sits in a "(…)" of its own, spaces
+    /// inside it allowed ("( [Open W3](…) )"), as the removal below reads it.
+    private static func wrapped(_ ns: NSString, _ range: NSRange) -> Bool {
+        var before = range.location
+        while before > 0, [0x20, 0x09].contains(ns.character(at: before - 1)) { before -= 1 }
+        var after = NSMaxRange(range)
+        while after < ns.length, [0x20, 0x09].contains(ns.character(at: after)) { after += 1 }
+        return before > 0 && after < ns.length && ns.character(at: before - 1) == 0x28 && ns.character(at: after) == 0x29
+    }
+
+    /// Where a tap on a link among `split`'s words goes. `drawn` maps each
+    /// link as the row drew it (with `kept`, as the bot's work list was then)
+    /// to its written link, which is mended again with `kept` as the list is
+    /// now: the row isn't redrawn when the list loads after it (issue 4294).
+    /// Any other link goes as drawn: nil.
+    static func tapped(_ url: URL, drawn: [URL: Link], kept keptLink: (Link) -> URL) -> URL? {
+        drawn[url].map(keptLink)
+    }
+
+    /// The links as `split`'s words drew them, for `tapped`: the first
+    /// written link wins where two drew the same.
+    static func drawn(_ links: [Link], kept keptLink: (Link) -> URL) -> [URL: Link] {
+        Dictionary(links.map { (keptLink($0), $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
     /// The reply's text without those links (and Desktop's references to
-    /// them), and the links in order (each workstream once); nil when it has
-    /// none. A link quoted in code stays there as written, a reply showing
-    /// the link's format included (Eric 2026-11-20, matching the desktop).
-    static func split(_ original: String) -> (text: String, links: [Link])? {
+    /// them), or with the link's ref as its words where a sentence reads
+    /// through it ("I sent the fix to W53.", desktop issue 1519), and the links in order
+    /// (each workstream once); nil when it has none. A link quoted in code
+    /// stays there as written, a reply showing the link's format included
+    /// (Eric 2026-11-20, matching the desktop).
+    /// `kept` gives the link a kept ref's words open: the chat its card
+    /// opens (ChatView mends it with `target` and, in another dashboard's
+    /// chat, names that dashboard), so the words and the card always agree;
+    /// nil keeps the link as written.
+    static func split(_ original: String, kept keptLink: ((Link) -> URL)? = nil) -> (text: String, links: [Link])? {
         guard original.contains("conduit://session/") else { return nil }
         var text = original
         if text.contains("@session:") {
@@ -1237,17 +1310,27 @@ enum BotWorkLinks {
                   let url = URL(string: String(text[urlRange])),
                   case .session(let id, let profile, _) = ConduitAppLink(url: url) else { continue }
             let ref = String(text[refRange])
+            let link = Link(ref: ref, sessionID: id, profile: profile, url: url)
             if !links.contains(where: { $0.ref == ref }) {
-                links.insert(Link(ref: ref, sessionID: id, profile: profile, url: url), at: 0)
+                links.insert(link, at: 0)
+            }
+            if readsThrough(text, at: match.range.location, ref: ref, wrapped: wrapped(text as NSString, match.range)) {
+                // Still a link to its own chat, the one its card opens (a ref re-read
+                // from this bot's list could name another bot's or dashboard's).
+                let opens = keptLink?(link) ?? url
+                kept.replaceSubrange(whole, with: "[\(ref)](\(opens.absoluteString))")
+                continue
             }
             // The spaces before it go too, and the "(…)" around it once it's
             // empty; the rest of the reply stays as written.
             var lower = spacesBefore(whole.lowerBound, in: kept)
             var upper = whole.upperBound
+            var close = upper
+            while close < kept.endIndex, kept[close] == " " || kept[close] == "\t" { close = kept.index(after: close) }
             if lower > kept.startIndex, kept[kept.index(before: lower)] == "(",
-               upper < kept.endIndex, kept[upper] == ")" {
+               close < kept.endIndex, kept[close] == ")" {
                 lower = spacesBefore(kept.index(before: lower), in: kept)
-                upper = kept.index(after: upper)
+                upper = kept.index(after: close)
             }
             kept.removeSubrange(lower..<upper)
         }
@@ -1317,7 +1400,7 @@ enum BotWorkLinks {
 
     private static func spacesBefore(_ index: String.Index, in text: String) -> String.Index {
         var lower = index
-        while lower > text.startIndex, text[text.index(before: lower)] == " " { lower = text.index(before: lower) }
+        while lower > text.startIndex, [" ", "\t"].contains(text[text.index(before: lower)]) { lower = text.index(before: lower) }
         return lower
     }
 }

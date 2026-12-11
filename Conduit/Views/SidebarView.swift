@@ -1464,9 +1464,9 @@ struct SessionActionMenuItems: View {
 
     var body: some View {
         // Another combined dashboard's chat on screen (its row from that
-        // dashboard's list): Rename, Pin/Unpin, Star, Done, Read, Mute,
-        // Archive and Delete, which run there or keep that dashboard's own
-        // state; Move to Project stays on its own dashboard (desktop#1427).
+        // dashboard's list): Rename, Pin/Unpin, Star, Done, Category, Read,
+        // Mute, Archive and Delete, which run there or keep that dashboard's
+        // own state; Move to Project stays on its own dashboard (desktop#1427).
         if session.combinedDashboardID != nil {
             renameButton
             Button {
@@ -1483,6 +1483,10 @@ struct SessionActionMenuItems: View {
             }
             if appState.canMarkSessionDone(session) {
                 DoneToggleButton(session: session)
+            }
+            // Filed on its own dashboard, under the headings All shows (issue 3899).
+            if V2ShellPreference.isOn && appState.canFileChat(session) {
+                ChatCategoryMenu(session: session)
             }
             ReadStateToggleButton(session: session)
             if appState.canMuteSession(session) {
@@ -1660,7 +1664,7 @@ struct ChatCategoryMenu: View {
     var body: some View {
         BotCategoryMenu(
             current: appState.chatCategory(session),
-            names: appState.chatCategories.names,
+            names: appState.listedChatCategories.names,
             onFile: { name in
                 Haptics.selection()
                 appState.fileChat(session, under: name)
@@ -2921,7 +2925,7 @@ struct CronJobDetailSheet: View {
                             SettingsMetricRow(label: AppLocalization.string("Schedule"), value: CronScheduleText.describe(job, zoneLabel: ProfileTimeZone.scheduleZoneLabel(profileSetting: appState.activeProfileTimeZoneSetting)) ?? "—")
                             SettingsMetricRow(label: AppLocalization.string("Next run", table: .chat), value: job.isFinished ? "—" : runTime(job.nextRunAt))
                             SettingsMetricRow(label: AppLocalization.string("Last run", table: .chat), value: runTime(job.lastRunAt))
-                            SettingsMetricRow(label: AppLocalization.string("Delivery"), value: job.deliver.map(CronDeliveryTarget.title(deliver:)) ?? AppLocalization.string("Local"))
+                            SettingsMetricRow(label: AppLocalization.string("Delivery"), value: CronDeliveryTarget.title(deliver: job.deliver))
                             if let model = job.modelSummary(in: appState.keptModelProviders(), withProvider: true) {
                                 SettingsMetricRow(label: AppLocalization.string("Model"), value: model)
                             }
@@ -3035,6 +3039,12 @@ struct CronJobDetailSheet: View {
             async let notifications: Void = appState.refreshCronNotifications()
             _ = await (runs, notifications)
         }
+        // The job is the dashboard's it was opened on: on another one its
+        // actions and its runs' chats would go to a Hermes that has neither
+        // (issue 4268). It is its profile's too: after a profile change its
+        // actions would name the new profile with this job's id.
+        .onChange(of: appState.activeDashboardID) { _, _ in dismiss() }
+        .onChange(of: appState.activeProfile) { _, _ in dismiss() }
     }
 }
 

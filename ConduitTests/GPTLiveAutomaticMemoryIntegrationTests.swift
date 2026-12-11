@@ -272,6 +272,24 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         XCTAssertNotEqual(turns[1].callID, turns[0].callID)
     }
 
+    /// Memory turned off and on between two pieces of one frameless turn
+    /// (issue 4255): the turn is still read whole, and recall searches only
+    /// the words said after the toggle.
+    func testAToggleMidTurnKeepsTheTurnsWordsAndRecallsOnlyTheLaterOnes() async throws {
+        var queries: [String] = []
+        let h = Harness { query, _, _, _ in queries.append(query); return "owner@example.com" }
+        await h.controller.start()
+        defer { h.controller.stop() }
+        h.session.becomeReady()
+        h.session.onEvent?(.inputTranscript("Before I forget,"))
+        h.controller.invalidateAutomaticMemory()
+        h.session.onEvent?(.inputTranscript(" what is my email?"))
+        h.session.onEvent?(.turnDone(role: "user", transcript: ""))
+        try await settle { queries.count == 1 }
+        XCTAssertEqual(queries.map { $0.trimmingCharacters(in: .whitespaces) }, ["what is my email?"])
+        XCTAssertEqual(h.controller.transcript.filter { $0.speaker == .user }.map(\.text), ["Before I forget, what is my email?"])
+    }
+
     /// The control: without the toggle the follow-up carries the turn before it.
     func testAFollowUpCarriesTheTurnQueuedBeforeIt() async throws {
         var turns: [GPTLiveMemoryTurn] = []

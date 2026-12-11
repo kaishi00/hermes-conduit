@@ -129,6 +129,48 @@ extension SidebarLayoutTests {
         XCTAssertEqual(state.cronRuns.map(\.id), ["cron_aaaaaaaaaaaa_20261104_090000"])
     }
 
+    /// A dashboard switch retires the Run history with the job list: the
+    /// runs shown go, and the outgoing dashboard's read still out neither
+    /// lands on the next dashboard nor reports its failure there (issue 4268).
+    func testADashboardSwitchRetiresTheRunHistoryAndItsReadStillOut() async {
+        let state = cronRunHistoryState()
+        let requester = CronRunsRequester()
+        let job = CronJob(enabled: true, id: "aaaaaaaaaaaa")
+        requester.responsesByPath["/api/cron/jobs/aaaaaaaaaaaa/runs"] = [
+            "runs": [["id": "cron_aaaaaaaaaaaa_20261103_090000"]],
+        ]
+
+        // A history already shown goes at the switch.
+        await state.loadCronRuns(for: job, dashboard: requester, gateway: nil)
+        XCTAssertEqual(state.cronRuns.map(\.id), ["cron_aaaaaaaaaaaa_20261103_090000"])
+        state.retireCronJobsForDashboardSwitch()
+        XCTAssertTrue(state.cronRuns.isEmpty)
+        XCTAssertFalse(state.cronRunsLoaded)
+        XCTAssertNil(state.cronRunsJobID)
+
+        // A read still out when the switch came answers nothing.
+        requester.holdPrefix = "/api/cron/jobs/aaaaaaaaaaaa/runs"
+        let slow = Task { await state.loadCronRuns(for: job, dashboard: requester, gateway: nil) }
+        while requester.heldCount == 0 { await Task.yield() }
+        state.retireCronJobsForDashboardSwitch()
+        requester.release()
+        await slow.value
+        XCTAssertTrue(state.cronRuns.isEmpty, "the outgoing dashboard's runs don't land")
+        XCTAssertFalse(state.cronRunsLoaded)
+        XCTAssertNil(state.cronRunsJobID)
+
+        // Nor does one that fails say so on the next dashboard.
+        requester.holdPrefix = "/api/cron/jobs/aaaaaaaaaaaa/runs"
+        requester.failingPrefix = "/api/cron/jobs/aaaaaaaaaaaa/runs"
+        let failing = Task { await state.loadCronRuns(for: job, dashboard: requester, gateway: nil) }
+        while requester.heldCount == 0 { await Task.yield() }
+        state.retireCronJobsForDashboardSwitch()
+        requester.release()
+        await failing.value
+        XCTAssertNil(state.cronRunsFailure)
+        XCTAssertNil(state.errorMessage)
+    }
+
     func testAFailedReadIsNotANeverRunJob() async {
         let state = cronRunHistoryState()
         let requester = CronRunsRequester()

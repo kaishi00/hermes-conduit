@@ -1264,6 +1264,54 @@ extension AppState {
         return true
     }
 
+    /// The socket went with a request still out: the request's answer is
+    /// lost, not refused. A frame whose write failed is answered with the
+    /// socket's own error (a URL or POSIX one) before the read loop reports
+    /// the close, so those count too; a refusal, a timeout or a cancel don't.
+    nonisolated static func connectionDropped(_ error: Error) -> Bool {
+        if let hermes = error as? HermesError {
+            switch hermes {
+            case .connectionClosed, .notConnected: return true
+            default: return false
+            }
+        }
+        if error is RpcError || error is CancellationError { return false }
+        if let url = error as? URLError { return url.code != .cancelled }
+        // URLSession may hand back a plain NSError, which doesn't cast to
+        // URLError (ConnectionFailure.swift), so its cancel is read by code.
+        let ns = error as NSError
+        if ns.domain == NSURLErrorDomain, ns.code == URLError.cancelled.rawValue { return false }
+        return ns.domain == NSPOSIXErrorDomain || ns.domain == NSURLErrorDomain
+    }
+
+    /// Whether a New Chat whose create the socket dropped goes again on the
+    /// reconnect that came (issue 4264): only when the user is still on the
+    /// chat they left (by durable id), no other New Chat started meanwhile,
+    /// and the profile and any widget launch are still the same.
+    nonisolated static func newChatGoesAgain(
+        leftChat: String?,
+        chatNow: String?,
+        creationsInFlight: Int,
+        profile: String,
+        activeProfile: String,
+        leaseCurrent: Bool
+    ) -> Bool {
+        leftChat == chatNow && creationsInFlight == 1
+            && profile == activeProfile && leaseCurrent
+    }
+
+    /// The client of the reconnect that replaces `old`, once it's
+    /// connected, or nil when none is within `limit`.
+    func waitForReconnectedClient(replacing old: HermesClient, limit: Duration = .seconds(20)) async -> HermesClient? {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: limit)
+        while clock.now < deadline, !Task.isCancelled {
+            if let current = client, current !== old, isConnected, !isConnecting { return current }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return nil
+    }
+
     func beginReconciliation() -> UUID {
         let token = UUID()
         let bufferedEvents = reconciliation?.bufferedEvents ?? []
@@ -1360,6 +1408,9 @@ extension AppState {
             advanceSettledRevision: wasReconciling
         )
         releaseHeldSideAgentCompletions(closing: activeReconciliation)
+        // A turn that ended there while this ran: its rows are read now,
+        // under the runtime id the chat is open by.
+        runHeldTurnEndRead()
         return true
     }
 
@@ -2876,13 +2927,18 @@ extension AppState {
         requiredViewportTransitionGeneration: UInt64? = nil,
         cwd: String? = nil,
         widgetLease: WidgetLaunchLease? = nil,
-        listsBeforeHermes: Bool = false
+        listsBeforeHermes: Bool = false,
+        survivesReconnect: Bool = false
     ) async -> String? {
         guard automaticChatResumeWorkIsCurrent(
             automaticWorkToken,
             syncOperationID: automaticSyncOperationID
         ), chatViewportTransitionIsCurrent(requiredViewportTransitionGeneration),
               widgetLease?.isCurrent != false else { return nil }
+        // A New Chat whose connection drops before Hermes answers goes again
+        // on the next one (`survivesReconnect`), which takes over from here.
+        var client = client
+        var token = token
         do {
             let created: (sessionId: String, storedSessionId: String?, profile: String?)
             if let widgetSessionCreatorOverride {
@@ -2893,7 +2949,35 @@ extension AppState {
                 // No model: a new chat runs on the profile's default model,
                 // not on whatever the chat open before it was switched to
                 // (#916). The model picker switches this chat afterwards.
-                created = try await client.createSession(cwd: cwd)
+                // Its own id, so sent again it is still this one chat.
+                let requestID = survivesReconnect ? UUID().uuidString.lowercased() : nil
+                // The chat on screen as New Chat started, by durable id (the
+                // read-back may bind it a new runtime id): a chat opened
+                // while the create was out is the user going elsewhere.
+                let leftSessionID = activeSessionId.map(durableComposerSessionID)
+                do {
+                    created = try await client.createSession(cwd: cwd, requestID: requestID)
+                } catch let dropped where survivesReconnect && Self.connectionDropped(dropped) {
+                    // The socket dropped with the create out (a host restart,
+                    // issue 4264): the reconnect reads the chat still open
+                    // back meanwhile. Once it's in, the same create goes again,
+                    // unless the user went somewhere else in the meantime, and
+                    // the new chat opens as if nothing happened.
+                    let next = await waitForReconnectedClient(replacing: client)
+                    guard let next, Self.newChatGoesAgain(
+                        leftChat: leftSessionID,
+                        chatNow: activeSessionId.map(durableComposerSessionID),
+                        creationsInFlight: newSessionCreationsInFlight,
+                        profile: profile,
+                        activeProfile: activeProfile,
+                        leaseCurrent: widgetLease?.isCurrent != false
+                    ) else { throw dropped }
+                    noteConnectionStep("New chat sent again after the reconnect")
+                    client = next
+                    token = beginReconciliation()
+                    turnState = .synchronizing
+                    created = try await next.createSession(cwd: cwd, requestID: requestID)
+                }
             }
             guard automaticChatResumeWorkIsCurrent(
                     automaticWorkToken,
@@ -2943,6 +3027,12 @@ extension AppState {
             runtime.contextUsed = 0
             runtime.contextPercent = 0
             runtime.contextIsBaseline = false
+            // So is its folder: Hermes reports it on a later session.info,
+            // often after the first turn, and until then the Folder opened
+            // the chat left's (notifier issue 1432: a project's new chat
+            // showed the home folder). It's the folder asked for, or none
+            // yet for a plain chat, which works in the profile's default.
+            runtime.cwd = cwd?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             keepDelegateAgents(of: [])
             shownChat.newChatOpenedSessionID = runtimeSessionID
             shownChat.newChatOpenedDurableSessionID = created.storedSessionId ?? runtimeSessionID
@@ -4435,8 +4525,13 @@ extension AppState {
     /// The chat's own notes (slash command output, /btw and /background
     /// answers), which Hermes never stores, carried from `previous` into a
     /// transcript of the same chat rebuilt from the gateway's rows. Each goes
-    /// back after the row it followed, or at the end when that row isn't
-    /// among the rebuilt ones; the notes keep their order either way, so a
+    /// back after the row it followed. When that row isn't among the rebuilt
+    /// ones (a compaction folded it into its summary, or Hermes re-keyed it),
+    /// the note goes by that row's time, after the last rebuilt row timed at
+    /// or before it, by its own time when the row has none it can read, and
+    /// at the end only when neither has one, as `mergeLocalNotes` places a
+    /// chat opened again (issue 4306; the desktop places an undrawn anchor by
+    /// its row id, desktop#1342). The notes keep their order either way, so a
     /// note never lands above one that came before it. A note the rebuilt
     /// rows already hold (same id, or a system row with the same text) isn't
     /// added again; two notes with the same text are still two notes.
@@ -4446,20 +4541,43 @@ extension AppState {
             rebuiltIndex[message.id] = index
         }
         let rebuiltSystemTexts = Set(rebuilt.lazy.filter { $0.role == .system }.map(\.content))
+        // Read only when a note follows a row that's gone: a refresh that
+        // finds every anchor parses nothing.
+        var rebuiltDates: [Date?]?
+        // The rebuilt row a time goes after: the last one timed at or before
+        // it, wherever it stands, since a compaction's kept rows can follow
+        // its newer ones (a row with no time it can read never decides); -1
+        // when none is. Nil when the time can't be read.
+        func place(byTime timestamp: String) -> Int? {
+            guard let date = MessageTimestampFormatter.date(from: timestamp) else { return nil }
+            let dates = rebuiltDates ?? rebuilt.map { MessageTimestampFormatter.date(from: $0.timestamp) }
+            rebuiltDates = dates
+            return dates.lastIndex { $0.map { $0 <= date } ?? false } ?? -1
+        }
         // The notes by the rebuilt row they go after: -1 is the top,
         // rebuilt.count - 1 the end.
         var notesAfter: [Int: [ChatMessage]] = [:]
         // The top until a row has gone by.
         var anchor = -1
+        // The row gone by last when the rebuilt rows don't hold it.
+        var goneRow: ChatMessage?
         // Never above a note already placed.
         var floor = -1
         for message in previous {
             guard message.role == .system, message.id.hasPrefix("slash-") else {
-                anchor = rebuiltIndex[message.id] ?? rebuilt.count - 1
+                if let index = rebuiltIndex[message.id] {
+                    anchor = index
+                    goneRow = nil
+                } else {
+                    goneRow = message
+                }
                 continue
             }
             guard rebuiltIndex[message.id] == nil, !rebuiltSystemTexts.contains(message.content) else { continue }
-            floor = max(floor, anchor)
+            // Each note after a gone row is placed: one that can't go by
+            // the row's time goes by its own, not by the note before it.
+            let at = goneRow.map { place(byTime: $0.timestamp) ?? place(byTime: message.timestamp) ?? rebuilt.count - 1 } ?? anchor
+            floor = max(floor, at)
             notesAfter[floor, default: []].append(message)
         }
         guard !notesAfter.isEmpty else { return rebuilt }

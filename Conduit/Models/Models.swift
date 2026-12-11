@@ -318,6 +318,10 @@ struct LocalChatNoteRecord: Codable, Identifiable, Equatable {
     var sessionId: String
     var timestamp: String
     var content: String
+    /// A Hermes notice's look (`HermesNotice.displayKind`), nil for a command's note.
+    var displayKind: String? = nil
+    /// A Hermes notice's longer explanation.
+    var detail: String? = nil
 }
 
 struct ClarifyChoice: Codable, Equatable, Identifiable {
@@ -1825,6 +1829,9 @@ struct ProfileDisplayPreferences: Equatable, Codable {
     /// `display.conduit_open_running_steps` isn't false: the run of steps
     /// Hermes is working on opens by itself (ToolCardsOpenMode).
     var openRunningSteps = true
+    /// `display.conduit_open_thinking`: whether a thought's text opens
+    /// before the reader picks (ThinkingOpenMode).
+    var openThinking = ThinkingOpenMode.never
 
     /// Hermes' reading of `display.memory_notifications`: a YAML bool is
     /// on or off, anything else but "off" (unset, "default", "verbose")
@@ -1848,8 +1855,17 @@ struct ProfileDisplayPreferences: Equatable, Codable {
 
     /// Whether a run of steps opens before the reader picks: a live one
     /// unless Open tool cards is When I open them, every one when Always.
-    func opensStepRun(live: Bool) -> Bool {
-        (live && openRunningSteps) || expandToolsByDefault
+    /// A run that shows a thought also opens when Open thinking opens that
+    /// thought, so the thinking shows while its tool cards keep their own
+    /// rule (issue 4257).
+    func opensStepRun(live: Bool, showsThoughts: Bool = false) -> Bool {
+        (live && openRunningSteps) || expandToolsByDefault || (showsThoughts && opensThought(live: live))
+    }
+
+    /// Whether a thought's text opens before the reader picks: Always, or
+    /// While running while its turn is still going.
+    func opensThought(live: Bool) -> Bool {
+        openThinking == .always || (live && openThinking == .running)
     }
 }
 
@@ -1864,12 +1880,13 @@ extension ProfileDisplayPreferences {
             showToolProgress: display["tool_progress"] as? String != "off",
             expandToolsByDefault: display["expand_tools"] as? Bool ?? false,
             showReviews: Self.showsReviews(display["memory_notifications"]),
-            openRunningSteps: display[ToolCardsOpenMode.openRunningConfigKey] as? Bool ?? true
+            openRunningSteps: display[ToolCardsOpenMode.openRunningConfigKey] as? Bool ?? true,
+            openThinking: ThinkingOpenMode(configValue: display[ThinkingOpenMode.configName])
         )
     }
 
     private enum CodingKeys: String, CodingKey {
-        case showReasoning, thinkingOnRequest, showToolProgress, expandToolsByDefault, showReviews, openRunningSteps
+        case showReasoning, thinkingOnRequest, showToolProgress, expandToolsByDefault, showReviews, openRunningSteps, openThinking
     }
 
     /// Kept on the device: a field an older Conduit didn't keep takes its
@@ -1883,8 +1900,28 @@ extension ProfileDisplayPreferences {
             showToolProgress: try container.decodeIfPresent(Bool.self, forKey: .showToolProgress) ?? defaults.showToolProgress,
             expandToolsByDefault: try container.decodeIfPresent(Bool.self, forKey: .expandToolsByDefault) ?? defaults.expandToolsByDefault,
             showReviews: try container.decodeIfPresent(Bool.self, forKey: .showReviews) ?? defaults.showReviews,
-            openRunningSteps: try container.decodeIfPresent(Bool.self, forKey: .openRunningSteps) ?? defaults.openRunningSteps
+            openRunningSteps: try container.decodeIfPresent(Bool.self, forKey: .openRunningSteps) ?? defaults.openRunningSteps,
+            openThinking: ThinkingOpenMode(configValue: try container.decodeIfPresent(String.self, forKey: .openThinking))
         )
+    }
+}
+
+/// Settings > Chat's Open thinking (issue 4257): whether Hermes' thoughts
+/// open by themselves, apart from tool cards. Hermes has no key for it, so
+/// it is Conduit's own `display.conduit_open_thinking`; unset or unknown is
+/// When I open them, as every thought started folded before the choice.
+enum ThinkingOpenMode: String, CaseIterable, Codable {
+    case always
+    case running
+    case never
+
+    static let configName = "conduit_open_thinking"
+    /// The settings row's key, the config value itself.
+    static let configKey = "display.\(configName)"
+
+    init(configValue: Any?) {
+        let text = (configValue as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        self = text.flatMap(Self.init(rawValue:)) ?? .never
     }
 }
 
@@ -1955,13 +1992,6 @@ enum ReasoningDisplayMode: String, CaseIterable {
         display["show_reasoning"] = self == .show
         if self != .show { display[Self.onRequestConfigKey] = self == .onRequest }
     }
-}
-
-enum DisplayPreferenceKey: CaseIterable, Identifiable {
-    case toolProgress
-    case expandTools
-
-    var id: Self { self }
 }
 
 /// The small set of value types used by Hermes' profile configuration. The

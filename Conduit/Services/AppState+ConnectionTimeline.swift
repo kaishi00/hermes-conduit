@@ -189,7 +189,23 @@ extension AppState {
         if let loadSlashCommands = chatResumeLifecycleOperations.loadSlashCommands {
             await loadSlashCommands()
         } else {
+            // Hermes answers one socket's requests one at a time, so the
+            // catalog (1 to 8 s on a busy host, once 31 s) sent as the chat
+            // was read back held the chat's resume, and the composer, behind
+            // it (issue 4264). It goes once the chat on screen is ready; the
+            // built-in commands stand in until then.
+            await waitForChatOnScreenToSettle()
             await loadSlashCommands()
+        }
+    }
+
+    /// Returns once the chat on screen is no longer being read back (a
+    /// sync, a reconnect), or after `limit` whatever it's doing.
+    func waitForChatOnScreenToSettle(limit: Duration = .seconds(20)) async {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: limit)
+        while turnState.isResyncing, clock.now < deadline, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(200))
         }
     }
 
@@ -203,6 +219,9 @@ extension AppState {
         if phase != .active {
             responseHapticConclusionTask?.cancel()
             responseHapticConclusionTask = nil
+            // A room's words typed a moment ago: Conduit may be stopped
+            // while away (issue 4311).
+            composerDraftStore.flush()
         }
         if let effect = responseHaptics.setForegroundActive(
             ResponseHapticPolicy.treatsAsForegroundActive(phase)

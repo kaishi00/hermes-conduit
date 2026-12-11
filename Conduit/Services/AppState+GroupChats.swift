@@ -1713,7 +1713,7 @@ extension AppState {
             try await groupsDisband(client, roomID: roomID)
         } catch {
             guard self.client === client, !opened || groupRoomEpoch == epoch else { return nil }
-            let message = AppLocalization.string("Could not disband this group chat: \(UserFacingError.message(for: error))")
+            let message = AppLocalization.string("Could not delete this group chat: \(UserFacingError.message(for: error))")
             errorMessage = message
             return message
         }

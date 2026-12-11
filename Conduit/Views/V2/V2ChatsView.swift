@@ -29,6 +29,9 @@ enum V2SessionFilter: Equatable, Hashable {
     case voice
     case scheduled
     case source(SessionSource)
+    /// One combined dashboard's chats (issue 3899): with All on, the list
+    /// shows every combined dashboard's; picking some narrows it to theirs.
+    case dashboard(UUID)
 
     static let menuCases: [V2SessionFilter] = [.all, .starred, .unread, .needsApproval, .running, .inProgress, .done,
                                                .voice, .scheduled]
@@ -47,6 +50,9 @@ enum V2SessionFilter: Equatable, Hashable {
             if rawValue.hasPrefix("source."),
                let source = SessionSource(rawValue: String(rawValue.dropFirst("source.".count))) {
                 self = .source(source)
+            } else if rawValue.hasPrefix("dashboard."),
+                      let id = UUID(uuidString: String(rawValue.dropFirst("dashboard.".count))) {
+                self = .dashboard(id)
             } else {
                 self = .all
             }
@@ -65,6 +71,7 @@ enum V2SessionFilter: Equatable, Hashable {
         case .voice: return "voice"
         case .scheduled: return "scheduled"
         case .source(let source): return "source.\(source.rawValue)"
+        case .dashboard(let id): return "dashboard.\(id.uuidString)"
         }
     }
 
@@ -80,6 +87,8 @@ enum V2SessionFilter: Equatable, Hashable {
         case .voice: return AppLocalization.string("Voice")
         case .scheduled: return AppLocalization.string("Scheduled")
         case .source(let source): return source.label
+        // The Chats list names it (V2ChatsView.filterTitle).
+        case .dashboard: return AppLocalization.string("Dashboard")
         }
     }
 
@@ -95,6 +104,7 @@ enum V2SessionFilter: Equatable, Hashable {
         case .voice: return "waveform"
         case .scheduled: return "clock"
         case .source(let source): return source.iconName
+        case .dashboard: return "server.rack"
         }
     }
 
@@ -114,13 +124,20 @@ enum V2SessionFilter: Equatable, Hashable {
     /// and the two together list both.
     var isProgress: Bool { self == .inProgress || self == .done }
 
+    /// A combined dashboard: narrows whatever else is chosen to the chosen
+    /// dashboards' chats, and is a browse, as a source is (issue 3899).
+    var dashboardID: UUID? {
+        if case .dashboard(let id) = self { return id }
+        return nil
+    }
+
     /// The source a source filter lists (Scheduled lists cron runs).
     var sessionSource: SessionSource? {
         switch self {
         case .voice: return .voice
         case .scheduled: return .cron
         case .source(let source): return source
-        case .all, .starred, .unread, .needsApproval, .running, .inProgress, .done: return nil
+        case .all, .starred, .unread, .needsApproval, .running, .inProgress, .done, .dashboard: return nil
         }
     }
 
@@ -128,7 +145,8 @@ enum V2SessionFilter: Equatable, Hashable {
     fileprivate var menuRank: (Int, String) {
         if let index = Self.menuCases.firstIndex(of: self) { return (index, "") }
         if case .source(let source) = self { return (Self.menuCases.count, source.rawValue) }
-        return (Self.menuCases.count + 1, rawValue)
+        if case .dashboard(let id) = self { return (Self.menuCases.count + 1, id.uuidString) }
+        return (Self.menuCases.count + 2, rawValue)
     }
 
     var emptyTitle: String {
@@ -188,7 +206,9 @@ struct V2FilterSelection: Equatable {
     }
 
     var statuses: [V2SessionFilter] { ordered.filter(\.isStatus) }
-    var sources: [V2SessionFilter] { ordered.filter { !$0.isStatus && !$0.isScope && !$0.isProgress } }
+    var sources: [V2SessionFilter] { ordered.filter { !$0.isStatus && !$0.isScope && !$0.isProgress && $0.dashboardID == nil } }
+    /// The chosen combined dashboards (issue 3899).
+    var dashboards: [UUID] { ordered.compactMap(\.dashboardID) }
     var scopes: [V2SessionFilter] { ordered.filter(\.isScope) }
     var progress: [V2SessionFilter] { ordered.filter(\.isProgress) }
 
@@ -221,16 +241,28 @@ struct V2FilterSelection: Equatable {
         V2FilterSelection(filters: filters.filter { !$0.isProgress })
     }
 
+    /// Only the chosen dashboards in `offered` count: out of All, or with a
+    /// dashboard that left the group, the others sit out.
+    func keepingDashboards(in offered: Set<UUID>) -> V2FilterSelection {
+        V2FilterSelection(filters: filters.filter { $0.dashboardID.map { offered.contains($0) } ?? true })
+    }
+
+    /// The other filters, with no dashboard chosen.
+    var withoutDashboards: V2FilterSelection { keepingDashboards(in: []) }
+
     /// What the menu counts beside `filter`: the other group's choices with
     /// `filter` alone in its own group, so with Unread on, Chat counts the
     /// unread chats. Starred narrows every count while it's on, and its own
     /// count is the starred rows among what's chosen.
     func facet(_ filter: V2SessionFilter) -> V2FilterSelection {
         guard filter != .all else { return .empty }
+        let chosenDashboards = dashboards.map { V2SessionFilter.dashboard($0) }
         if filter.isScope { return V2FilterSelection(filters: filters.union([filter])) }
-        if filter.isProgress { return V2FilterSelection(filters: Set(statuses + sources + scopes + [filter])) }
+        if filter.isProgress { return V2FilterSelection(filters: Set(statuses + sources + scopes + chosenDashboards + [filter])) }
+        // A dashboard counts its chats among the other groups' choices.
+        if filter.dashboardID != nil { return V2FilterSelection(filters: Set(statuses + sources + scopes + progress + [filter])) }
         let otherGroup = filter.isStatus ? sources : statuses
-        return V2FilterSelection(filters: Set(otherGroup + scopes + progress + [filter]))
+        return V2FilterSelection(filters: Set(otherGroup + scopes + progress + chosenDashboards + [filter]))
     }
 
     /// The filter whose empty-list wording fits the selection.
@@ -409,7 +441,7 @@ struct V2ChatsView: View {
     /// Filter ▸ Projects: projects belong to one profile, so All lists
     /// every project's chats.
     private var filtersProjects: Bool {
-        appState.supportsProjects && !appState.isAllProfilesChatsOn
+        appState.chatListFiltersProjects
     }
 
     /// The projects Filter ▸ Projects leaves out, for the profile in use.
@@ -417,15 +449,7 @@ struct V2ChatsView: View {
     /// hides nothing, and until the projects load every chat would look
     /// like one in no project, so nothing is hidden yet.
     private var hiddenProjects: Set<String> {
-        let projects = filterProjects
-        guard filtersProjects, !projects.isEmpty else { return [] }
-        let stored = HiddenChatProjects.ids(
-            in: updates.defaults.object(forKey: HiddenChatProjects.key),
-            dashboard: AppState.dashboardPreferenceBucket(appState.activeDashboardID),
-            profile: appState.activeProfile
-        )
-        guard !stored.isEmpty else { return [] }
-        return stored.intersection(Set(projects.map(\.id)).union([HiddenChatProjects.noProject]))
+        appState.chatListHiddenProjects(in: updates.defaults)
     }
 
     private func setHiddenProjects(_ ids: Set<String>) {
@@ -443,7 +467,7 @@ struct V2ChatsView: View {
     /// The projects Filter ▸ Projects lists: Home's chats are the ones in
     /// no project, so it stands for those.
     private var filterProjects: [ProjectSummary] {
-        appState.projects.filter { !$0.isHome }
+        appState.chatListFilterProjects
     }
 
     /// How many of the listed choices are hidden.
@@ -648,17 +672,9 @@ struct V2ChatsView: View {
     /// The listed chats and cron runs: the profile in use's, or in All
     /// every included profile's. Worked out once per render.
     private var listed: (sessions: [SessionSummary], cron: [SessionSummary]) {
-        renderMemo.listed {
-            // Pulse's own chat stays behind the Pulse screen, in All too.
-            let sessions = appState.chatListSessions
-            let chats = appState.pulseHomeChat == nil ? sessions : sessions.filter { !appState.isPulseHomeChat($0) }
-            // The other combined dashboards' chats (all-live stage 4b), only
-            // in All: one profile's list holds that profile's chats alone
-            // (Eric, 2026-11-16). Merged in by activity, or grouped by
-            // profile under a section per dashboard of their own.
-            let others = appState.chatListCombinedChats(excluding: Set(chats.map(\.id)))
-            return (others.isEmpty ? chats : V2FilterSelection.mergedByRecency(chats, others), appState.chatListCronSessions)
-        }
+        // The app icon's number reads the same rows (issue 4295). Grouped by
+        // profile, another dashboard's chats get a section of their own.
+        renderMemo.listed { appState.chatListRows }
     }
 
     private var savedSelection: V2FilterSelection {
@@ -670,7 +686,9 @@ struct V2ChatsView: View {
     /// so do In progress and Done when no dashboard the list shows keeps
     /// Done marks.
     private var selection: V2FilterSelection {
-        let saved = appState.chatDoneFilterAvailable ? savedSelection : savedSelection.withoutProgress
+        let offered = appState.isShowingChatListDashboards ? Set(appState.chatListDashboardChoices) : []
+        let saved = (appState.chatDoneFilterAvailable ? savedSelection : savedSelection.withoutProgress)
+            .keepingDashboards(in: offered)
         return appState.liveSessionStatusAvailable ? saved : saved.withoutLive
     }
 
@@ -1216,6 +1234,16 @@ struct V2ChatsView: View {
                     }
                 }
 
+                // In All with combined dashboards: one, several or all of
+                // them (issue 3899).
+                if appState.isShowingChatListDashboards {
+                    Section(AppLocalization.string("Dashboards", table: .chat)) {
+                        ForEach(appState.chatListDashboardChoices, id: \.self) { id in
+                            filterToggle(.dashboard(id))
+                        }
+                    }
+                }
+
                 Section(AppLocalization.string("Sources", table: .chat)) {
                     ForEach(sourceFilters, id: \.self) { option in
                         filterToggle(option)
@@ -1294,7 +1322,7 @@ struct V2ChatsView: View {
                 select(savedSelection.setting(option, on: on))
             }
         )) {
-            Label("\(option.title) \(String(filterRows(selection.facet(option), searching: false).count))", systemImage: option.symbol)
+            Label("\(filterTitle(option)) \(String(filterRows(selection.facet(option), searching: false).count))", systemImage: option.symbol)
         }
         .menuActionDismissBehavior(option == .all ? .automatic : .disabled)
     }
@@ -1426,7 +1454,7 @@ struct V2ChatsView: View {
         let hiddenSources = showingProjects ? [] : self.hiddenSources
         let names = selection.isEmpty && hidden.isEmpty && hiddenSources.isEmpty
             ? [V2SessionFilter.all.title]
-            : selection.ordered.map(\.title)
+            : selection.ordered.map(filterTitle)
         var parts = names
         if hidden.contains(HiddenChatProjects.noProject) {
             if let home = appState.projects.first(where: \.isHome)?.title {
@@ -1445,6 +1473,12 @@ struct V2ChatsView: View {
             parts.append(AppLocalization.string("\(hiddenSources.count) sources hidden", table: .chat))
         }
         return parts.joined(separator: separator)
+    }
+
+    /// A filter's name: a dashboard's is its saved name.
+    private func filterTitle(_ option: V2SessionFilter) -> String {
+        guard let id = option.dashboardID else { return option.title }
+        return appState.combinedDashboardBadge(id)?.name ?? option.title
     }
 
     /// The chosen filters' names as VoiceOver reads them.
@@ -1489,8 +1523,11 @@ struct V2ChatsView: View {
         }
     }
 
-    private func uncachedFilterRows(_ selection: V2FilterSelection, searching: Bool, hiding: Bool = true) -> [SessionSummary] {
-        let rows: [SessionSummary]
+    private func uncachedFilterRows(_ chosen: V2FilterSelection, searching: Bool, hiding: Bool = true) -> [SessionSummary] {
+        // The chosen dashboards narrow what the rest lists (issue 3899).
+        let selection = chosen.withoutDashboards
+        let dashboards = Set(chosen.dashboards)
+        var rows: [SessionSummary]
         if selection.isEmpty {
             // Read once, not once per row.
             let projectChats = self.projectChats
@@ -1509,44 +1546,30 @@ struct V2ChatsView: View {
                 hasStatus: hasStatus
             )
         }
+        if !dashboards.isEmpty {
+            let screen = appState.activeDashboardID
+            rows = rows.filter { session in
+                (session.combinedDashboardID ?? screen).map { dashboards.contains($0) } ?? false
+            }
+        }
         // A search looks through every chat, a hidden project's or
         // source's too, and Needs approval lists every wait, as the amber
         // dot counts them. A source the filter chose lists its chats.
-        let hidden = hiding ? hiddenProjects : []
-        let sources = hiding ? hiddenSourceChoice : HiddenChatSources.Choice.empty
-        guard !searching, !hidden.isEmpty || !sources.isEmpty else { return rows }
+        guard !searching, hiding else { return rows }
+        // What the list leaves out, as the app icon's number reads it
+        // (AppState.chatListHides, issue 4295).
+        let leftOut = appState.chatListHiding(in: updates.defaults)
+        guard !leftOut.hidesNothing else { return rows }
         let listsWaits = selection.contains(.needsApproval)
         let chosenSources = Set(selection.sources.compactMap(\.sessionSource))
-        let voiceChosen = chosenSources.contains(.voice)
-        let dashboard = AppState.dashboardPreferenceBucket(appState.activeDashboardID)
-        let allProfiles = appState.isAllProfilesChatsOn
         return rows.filter { session in
-            let pinned = appState.isSessionPinned(session)
-            let listedWait = listsWaits && hasStatus(.needsApproval, session)
-            if !hidden.isEmpty, HiddenChatProjects.hides(
-                projectID: appState.knownProjectID(for: session),
-                pinned: pinned,
-                listedWait: listedWait,
-                hidden: hidden
-            ) {
-                return false
-            }
-            guard !sources.isEmpty else { return true }
-            let source = category(session)
-            return !HiddenChatSources.hides(
-                source: source,
-                pinned: pinned,
-                listedWait: listedWait,
-                // Voice lists a chat a call was kept with whatever its source.
-                chosen: chosenSources.contains(source) || (voiceChosen && hasVoiceCalls(session)),
-                hidden: sources.hidden(
-                    dashboard: session.combinedDashboardID.map { AppState.dashboardPreferenceBucket($0) } ?? dashboard,
-                    // Another dashboard's row names its own profile; this
-                    // one's is matched to the listed profile's name.
-                    profile: session.combinedDashboardID != nil
-                        ? (session.profile ?? appState.activeProfile)
-                        : allProfiles ? appState.rowProfile(session) : appState.activeProfile
-                )
+            !appState.chatListHides(
+                session,
+                leftOut,
+                listedWait: listsWaits && hasStatus(.needsApproval, session),
+                chosenSources: chosenSources,
+                category: category,
+                hasVoiceCalls: hasVoiceCalls
             )
         }
     }
@@ -1559,7 +1582,7 @@ struct V2ChatsView: View {
         case .running: return appState.sessionLiveStatus(session) == .working
         case .inProgress: return !appState.isSessionDone(session)
         case .done: return appState.isSessionDone(session)
-        case .all, .voice, .scheduled, .source: return false
+        case .all, .voice, .scheduled, .source, .dashboard: return false
         }
     }
 
@@ -1600,10 +1623,16 @@ struct V2ChatsView: View {
 
     /// A project's chat names its project while searching or filtering,
     /// or when Settings lists project chats here, since the main list
-    /// doesn't otherwise say where it lives.
-    private func rowProjectTitle(_ item: V2ChatsListItem, namesProjects: Bool) -> String? {
-        guard namesProjects, case .session(let node) = item.kind else { return nil }
-        return projectTitle(for: node.session)
+    /// doesn't otherwise say where it lives. A filed chat in a day section
+    /// names its category too, so one active today, listed over the
+    /// headings, still says where it's filed (Eric, 2026-12-10).
+    private func rowProjectTitle(_ item: V2ChatsListItem, namesProjects: Bool, namesCategories: Bool) -> String? {
+        guard case .session(let node) = item.kind else { return nil }
+        let names = [
+            namesProjects ? projectTitle(for: node.session) : nil,
+            namesCategories ? appState.chatCategory(node.session) : nil,
+        ].compactMap { $0 }
+        return names.isEmpty ? nil : names.joined(separator: " · ")
     }
 
     private func projectTitle(for session: SessionSummary) -> String? {
@@ -1759,11 +1788,12 @@ struct V2ChatsView: View {
         let profiles = byProfile ? profileGroups(sections) : []
         let dashboards = byProfile ? combinedDashboardGroups(sections) : []
         // Chat categories (issue 3658): once a chat is filed, a heading
-        // per category under Pinned; today's unfiled chats over the
-        // headings and the older days under them.
-        let categorized: (headings: [BotCategorySection<SessionNesting.Node>], unfiled: [SessionNesting.Node]) =
-            byProfile ? ([], sections.recent) : categoryGroups(sections.recent)
-        let dateGroups = ChatListSection.aroundHeadings(byProfile ? [] : ChatListSection.byDate(categorized.unfiled))
+        // per category under Pinned; every chat active today, filed or
+        // not, over the headings and the older days under them.
+        let categorized: CategorizedChats = byProfile ? (today: [], headings: [], unfiled: sections.recent) : categoryGroups(sections.recent)
+        let dateGroups: (above: [ChatListSection.DateGroup], below: [ChatListSection.DateGroup]) = byProfile
+            ? (above: [], below: [])
+            : ChatListSection.dayGroups(today: categorized.today, unfiled: categorized.unfiled)
         // Every row's id, section after section in the order the list
         // draws them (rows a collapsed section or a profile's "Show more"
         // hides included): a chat with a new message moving into Today,
@@ -1968,7 +1998,7 @@ struct V2ChatsView: View {
         }
         .onChange(of: appState.pinnedSessionIDs) { _, _ in revealActiveNestAncestors() }
         // A renamed category stays folded under its new name (AppState+ChatCategories).
-        .onChange(of: appState.chatCategories) { _, _ in
+        .onChange(of: appState.listedChatCategories) { _, _ in
             collapsedCategories = Set(
                 (UserDefaults.standard.string(forKey: ChatCategories.foldedKey) ?? "")
                     .split(separator: "\n").map(String.init)
@@ -2026,7 +2056,7 @@ struct V2ChatsView: View {
         let items = V2ChatsListItem.items(nodes, expanded: expanded, rowID: rowID, disclosureID: disclosureID)
         return Section {
             if !isCollapsed(section) {
-                listRows(items, movesPinned: section == .pinned && dragsPinned)
+                listRows(items, movesPinned: section == .pinned && dragsPinned, namesCategories: section != .pinned)
             }
         } header: {
             if section == .pinned {
@@ -2237,14 +2267,23 @@ struct V2ChatsView: View {
 
     // MARK: - Chat categories (issue 3658)
 
-    /// The recent roots under their categories' headings and the rest, in
-    /// list order. A search or a status filter is a lookup and lists every
-    /// match by day, as does a list with nothing filed.
-    private func categoryGroups(
-        _ recent: [SessionNesting.Node]
-    ) -> (headings: [BotCategorySection<SessionNesting.Node>], unfiled: [SessionNesting.Node]) {
-        guard sectionsCollapsible, !appState.chatCategories.chats.isEmpty else { return ([], recent) }
-        return appState.chatCategories.sections(recent) { appState.chatCategory($0.session) }
+    /// The recent roots active today, filed or not, over the headings
+    /// (Eric, 2026-12-10); the older ones under their categories' headings;
+    /// and the older ones in none, in list order. A search or a status
+    /// filter is a lookup and lists every match by day, as does a list
+    /// with nothing filed.
+    private typealias CategorizedChats = (
+        today: [SessionNesting.Node],
+        headings: [BotCategorySection<SessionNesting.Node>],
+        unfiled: [SessionNesting.Node]
+    )
+
+    /// In All with combined dashboards, a heading gathers its chats from
+    /// every one of them (issue 3899).
+    private func categoryGroups(_ recent: [SessionNesting.Node]) -> CategorizedChats {
+        let categories = appState.listedChatCategories
+        guard sectionsCollapsible, !categories.chats.isEmpty else { return (today: [], headings: [], unfiled: recent) }
+        return ChatListSection.categorized(recent, categories: categories, category: { appState.listedChatCategory($0.session, in: categories) })
     }
 
     private func isCategoryCollapsed(_ name: String) -> Bool {
@@ -2557,10 +2596,11 @@ struct V2ChatsView: View {
             }
             return
         }
+        let days = ChatListSection.dayGroups(today: categorized.today, unfiled: categorized.unfiled)
         guard let section = ChatListSection.section(
             of: active,
             pinned: sections.pinned,
-            recent: ChatListSection.byDate(categorized.unfiled)
+            recent: days.above + days.below
         ) else { return }
         pendingSectionReveal = nil
         if collapsedSections.contains(section) {
@@ -2787,7 +2827,7 @@ struct V2ChatsView: View {
     /// `movesPinned`: the section's pinned chats move by dragging, a hold
     /// then a move (issue 1354); a hold that stays still opens the menu,
     /// and a swipe starts before either.
-    private func listRows(_ items: [V2ChatsListItem], movesPinned: Bool = false) -> some View {
+    private func listRows(_ items: [V2ChatsListItem], movesPinned: Bool = false, namesCategories: Bool = false) -> some View {
         // Read once, not once per row. A search or a filter looks through
         // project chats whatever the setting, so it names them too.
         let namesProjects = isSearching || !selection.isEmpty || projectChats != .hidden
@@ -2827,7 +2867,7 @@ struct V2ChatsView: View {
         return ForEach(items) { item in
             V2ChatsRow(
                 item: item,
-                projectTitle: rowProjectTitle(item, namesProjects: namesProjects),
+                projectTitle: rowProjectTitle(item, namesProjects: namesProjects, namesCategories: namesCategories),
                 profileBadge: profileBadge(for:),
                 onRename: { sessionPendingRename = $0 },
                 onDelete: { sessionPendingDeletion = $0 },
