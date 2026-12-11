@@ -70,6 +70,11 @@ struct RootView: View {
             RoomInviteSheet(invite: invite)
                 .environmentObject(appState)
         }
+        // A feed's report whose notification was tapped.
+        .sheetAboveAll(item: $appState.presentedFeedReport) { row in
+            V2FeedReportSheet(appState: appState, row: row)
+                .environmentObject(appState)
+        }
         // An approval in a room hosted elsewhere whose notification was
         // tapped: its card.
         .sheetAboveAll(item: $appState.presentedRoomApproval) { approval in

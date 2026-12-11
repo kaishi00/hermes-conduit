@@ -1954,6 +1954,21 @@ final class AppState: ObservableObject {
     /// An invite to a room whose notification was tapped (RoomInvites.swift):
     /// RootView shows its join card.
     @Published var presentedRoomInvite: RoomInvite?
+    /// A feed's report whose notification was tapped (AppState+Feeds.swift):
+    /// RootView shows it.
+    @Published var presentedFeedReport: FeedReportRow?
+    /// Unread feed reports across the stores the Inbox reads, for its dot.
+    @Published private(set) var feedsUnreadCount = 0
+    /// The Inbox's feeds (AppState+Feeds.swift), read by its page and its
+    /// background reader alike.
+    lazy var feedsList: FeedsListModel = {
+        let model = FeedsListModel()
+        model.onRowsChange = { [weak self] rows in
+            let unread = FeedsListModel.unread(rows)
+            if self?.feedsUnreadCount != unread { self?.feedsUnreadCount = unread }
+        }
+        return model
+    }()
     /// An approval in a room hosted elsewhere whose notification was tapped
     /// (RoomApprovals.swift): RootView shows its card.
     @Published var presentedRoomApproval: RoomApproval?
@@ -2047,7 +2062,8 @@ final class AppState: ObservableObject {
         get { shownRuntime.hermesInbox }
         set { shownRuntime.hermesInbox = newValue }
     }
-    var showsInboxScreen: Bool { shownRuntime.hermesInbox.available }
+    /// Inbox feeds show there too, on a Hermes without scheduled-job Inbox.
+    var showsInboxScreen: Bool { shownRuntime.hermesInbox.available || offersFeeds }
     /// `unknown`, `available`, or `unsupported`: the shell tells a cold
     /// launch that hasn't asked yet from a server that answered `-32601`.
     var inboxAvailability: HermesInboxState.Availability { shownRuntime.hermesInbox.availability }

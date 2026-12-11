@@ -365,6 +365,14 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
             completionHandler([.banner, .list, .sound])
             return
         }
+        // A feed's report shows here too, and the Inbox reads its feeds again.
+        if PushNotificationService.isFeedReportPush(notification.request.content.userInfo) {
+            Task { @MainActor in
+                await AppStateRuntimeRegistry.shared.appState.refreshFeeds()
+            }
+            completionHandler([.banner, .list, .sound])
+            return
+        }
         // A push while Conduit is open may be a wait in another chat: the
         // Needs you list reads now, and its banner shows instead (#1705).
         if notification.request.trigger is UNPushNotificationTrigger {
@@ -765,6 +773,29 @@ struct ConduitApp: App {
                     }
                 }
             }
+            // A tapped feed report opens over the screen once Hermes is
+            // connected and the plugin has said what it keeps.
+            .task(id: feedReportRouteKey) {
+                guard let report = notifications.pendingFeedReport else { return }
+                var retries = 0
+                while true {
+                    let outcome = await appState.openFeedReport(report)
+                    guard !Task.isCancelled, notifications.pendingFeedReport == report else { return }
+                    switch outcome {
+                    case .waiting:
+                        return
+                    case .retry:
+                        retries += 1
+                        guard retries < 3 else {
+                            notifications.clearPendingFeedReport(report)
+                            return
+                        }
+                    case .opened, .failed:
+                        notifications.clearPendingFeedReport(report)
+                        return
+                    }
+                }
+            }
             // Quiet for today's retry waiting for a call (or, after a
             // relaunch, the one Conduit closing ended), as a notification
             // waits above: it goes through once there's no call and Conduit
@@ -828,6 +859,10 @@ struct ConduitApp: App {
 
     private var roomInviteRouteKey: String {
         "\(notifications.pendingRoomInvite?.id ?? "none"):\(appState.isConnected):\(appState.notifierPlugin.state != .unknown)"
+    }
+
+    private var feedReportRouteKey: String {
+        "\(notifications.pendingFeedReport?.id ?? "none"):\(appState.isConnected):\(appState.notifierPlugin.state != .unknown)"
     }
 
     private var externalLinkRouteKey: String {

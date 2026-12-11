@@ -26,20 +26,20 @@ struct V2InboxButton: View {
                     systemImage: "tray.full",
                     title: AppLocalization.string("Inbox"),
                     tint: Color.conduitAccent,
-                    dot: appState.inboxUnreadCount > 0
+                    dot: appState.inboxHasUnread
                 )
             } else {
                 V2CapsuleIcon(
                     systemImage: "tray.full",
-                    dot: appState.inboxUnreadCount > 0 ? Color.conduitAccent : nil
+                    dot: appState.inboxHasUnread ? Color.conduitAccent : nil
                 )
             }
         }
         .buttonStyle(PressableButtonStyle())
         .simultaneousGesture(TapGesture().onEnded { Haptics.selection() })
         .accessibilityLabel(
-            appState.inboxUnreadCount > 0
-                ? AppLocalization.string("Inbox, \(appState.inboxUnreadCount) unread")
+            appState.inboxUnreadTotal > 0
+                ? AppLocalization.string("Inbox, \(appState.inboxUnreadTotal) unread")
                 : AppLocalization.string("Inbox")
         )
         .accessibilityIdentifier(named ? "bots.inbox" : "chats.inbox")
@@ -61,6 +61,9 @@ struct HermesInboxReader: View {
         let profile: String
         let connected: Bool
         let active: Bool
+        /// The stores Inbox feeds are read from: a plugin that starts
+        /// keeping feeds, or All turned on, reads them at once.
+        let feeds: [FeedSource]
     }
 
     var body: some View {
@@ -71,7 +74,8 @@ struct HermesInboxReader: View {
                 dashboard: appState.activeDashboardID,
                 profile: appState.activeProfile,
                 connected: appState.isConnected,
-                active: scenePhase == .active
+                active: scenePhase == .active,
+                feeds: appState.feedSources
             )) {
                 guard scenePhase == .active, appState.isConnected else { return }
                 // An older gateway answered `-32601`: foregrounding is not a
@@ -79,6 +83,7 @@ struct HermesInboxReader: View {
                 if !appState.isHermesInboxUnsupported {
                     await appState.refreshHermesInbox()
                 }
+                await appState.refreshFeeds()
                 while !Task.isCancelled {
                     // Older gateways without `change_events` poll every 60 s;
                     // gateways pushing `sessions.changed` refresh on demand.
@@ -91,6 +96,8 @@ struct HermesInboxReader: View {
                     if !appState.isHermesInboxUnsupported {
                         await appState.refreshHermesInbox()
                     }
+                    // Feeds push no change events: their push, or this, reads them.
+                    await appState.refreshFeeds()
                 }
             }
     }
@@ -100,19 +107,26 @@ struct HermesInboxReader: View {
 struct V2InboxPageGate: View, Equatable {
     @IdentityEquatable var appState: AppState
     var root = true
+    /// Only the scheduled jobs' runs, pushed from the feeds mailbox.
+    var jobsOnly = false
 
     var body: some View {
         V2HeldPage(appState: appState, root: root) {
-            V2InboxPage()
+            V2InboxPage(jobsOnly: jobsOnly)
         }
     }
 }
 
 /// The Hermes scheduled-job Inbox page (tab root or pushed from Bots Home / Sessions bar).
+/// Once a feed exists it's a mailbox (V2FeedsMailbox), and the jobs' runs
+/// open from its Scheduled jobs row (`jobsOnly`).
 struct V2InboxPage: View {
     @EnvironmentObject private var updates: V2ShownUpdates
     private var appState: AppState { updates.appState }
     @State private var refreshing = false
+    @State private var creatingFeed = false
+    /// Only the scheduled jobs' runs, pushed from the mailbox.
+    var jobsOnly = false
 
     private var items: [HermesInboxItem] { appState.inboxItems }
     private var loaded: Bool { appState.inboxLoaded }
@@ -123,9 +137,21 @@ struct V2InboxPage: View {
             V2Backdrop(drifts: false)
             content
         }
-        .navigationTitle(Text(AppLocalization.string("Inbox")))
-        .navigationBarTitleDisplayMode(.large)
+        .navigationTitle(Text(jobsOnly ? AppLocalization.string("Scheduled jobs") : AppLocalization.string("Inbox")))
+        .navigationBarTitleDisplayMode(jobsOnly ? .inline : .large)
         .toolbar {
+            if !jobsOnly, appState.offersFeeds {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Haptics.selection()
+                        creatingFeed = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel(AppLocalization.string("New Feed"))
+                    .accessibilityIdentifier("inbox.feeds.new")
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     Haptics.selection()
@@ -148,11 +174,40 @@ struct V2InboxPage: View {
         .task(id: appState.hermesInboxScopeKey) {
             await appState.refreshHermesInbox()
         }
+        .sheet(isPresented: $creatingFeed) {
+            V2FeedCreateSheet(appState: appState, model: appState.feedsList)
+        }
     }
 
     @ViewBuilder
     private var content: some View {
-        if appState.isHermesInboxUnsupported {
+        if jobsOnly {
+            jobs
+        } else {
+            V2InboxFeedsGate(appState: appState, model: appState.feedsList) { jobs }
+        }
+    }
+
+    @ViewBuilder
+    private var jobs: some View {
+        if appState.isHermesInboxUnsupported, appState.offersFeeds, !jobsOnly {
+            VStack(spacing: 10) {
+                Image(systemName: "dot.radiowaves.left.and.right")
+                    .scaledFont(.largeTitle)
+                    .foregroundStyle(.secondary)
+                Text(AppLocalization.string("No feeds yet"))
+                    .scaledFont(.headline)
+                Text(AppLocalization.string("Give a script or a service a feed and its reports land here, each read on its own."))
+                    .scaledFont(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 320)
+                Button(AppLocalization.string("New Feed")) { creatingFeed = true }
+                    .buttonStyle(.bordered)
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if appState.isHermesInboxUnsupported {
             VStack(spacing: 14) {
                 Image(systemName: "tray")
                     .scaledFont(.title2)
@@ -199,6 +254,14 @@ struct V2InboxPage: View {
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 320)
+                    if appState.offersFeeds, !jobsOnly {
+                        Text(AppLocalization.string("Your own scripts and services can post here too: tap + to give one a feed."))
+                            .scaledFont(.footnote)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 320)
+                            .padding(.top, 4)
+                    }
                 }
                 .padding(24)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

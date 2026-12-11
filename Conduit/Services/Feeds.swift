@@ -1,0 +1,518 @@
+import Foundation
+
+/// Inbox feeds: read-only streams the user's own scripts and services post
+/// reports to (a backup job, Home Assistant, a server check), through the
+/// notifier plugin's feed listener (capability `feeds`, plugin 0.256+). A
+/// feed has its own unread count and push setting; a report keeps the
+/// fields its sender wrote (title, Markdown body, severity, links) and
+/// stays unread until it's opened or marked. Feeds live in each profile's
+/// plugin store, so one with the same name on two hosts stays two feeds.
+enum FeedSeverity: String, CaseIterable, Hashable {
+    case info
+    case warning
+    case critical
+
+    var title: String {
+        switch self {
+        case .info: return AppLocalization.string("Info")
+        case .warning: return AppLocalization.string("Warning")
+        case .critical: return AppLocalization.string("Critical")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .info: return "info.circle"
+        case .warning: return "exclamationmark.triangle"
+        case .critical: return "exclamationmark.octagon.fill"
+        }
+    }
+}
+
+/// How a feed's new reports reach the phone. A critical report notifies on
+/// a Badge only feed too; Off and a muted feed send none.
+enum FeedPush: String, CaseIterable, Hashable {
+    case off
+    case badge
+    case notify
+    case timeSensitive = "time-sensitive"
+
+    var title: String {
+        switch self {
+        case .off: return AppLocalization.string("Off")
+        case .badge: return AppLocalization.string("Badge only")
+        case .notify: return AppLocalization.string("Notify")
+        case .timeSensitive: return AppLocalization.string("Time-sensitive")
+        }
+    }
+}
+
+struct FeedLink: Hashable {
+    let title: String
+    let url: URL
+}
+
+/// A feed as `GET /feeds` lists it, with its token and the path its
+/// senders post to (nil when the listener can't reach its profile).
+struct FeedSummary: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let group: String
+    let token: String
+    /// The old token still works until then, after a rotate that kept it.
+    let oldTokenUntil: Date?
+    let pinned: Bool
+    let muted: Bool
+    let push: FeedPush
+    let keepDays: Int
+    let keepReports: Int
+    let reports: Int
+    let unread: Int
+    let criticalUnread: Int
+    let latestTitle: String?
+    let latestSeverity: FeedSeverity?
+    let latestAt: Date?
+    let path: String?
+
+    init?(_ raw: [String: Any]) {
+        guard let id = raw["id"] as? String, FeedsClient.isFeedID(id),
+              let name = raw["name"] as? String else { return nil }
+        self.id = id
+        self.name = name
+        group = raw["group"] as? String ?? ""
+        token = raw["token"] as? String ?? ""
+        oldTokenUntil = FeedsClient.date(raw["old_token_until"])
+        pinned = raw["pinned"] as? Bool ?? false
+        muted = raw["muted"] as? Bool ?? false
+        push = (raw["push"] as? String).flatMap(FeedPush.init(rawValue:)) ?? .badge
+        keepDays = (raw["keep_days"] as? NSNumber)?.intValue ?? 30
+        keepReports = (raw["keep_reports"] as? NSNumber)?.intValue ?? 5000
+        reports = (raw["reports"] as? NSNumber)?.intValue ?? 0
+        unread = (raw["unread"] as? NSNumber)?.intValue ?? 0
+        criticalUnread = (raw["critical_unread"] as? NSNumber)?.intValue ?? 0
+        let latest = raw["latest"] as? [String: Any]
+        latestTitle = latest?["title"] as? String
+        latestSeverity = (latest?["severity"] as? String).flatMap(FeedSeverity.init(rawValue:))
+        latestAt = FeedsClient.date(latest?["at"])
+        path = raw["path"] as? String
+    }
+}
+
+/// One report, as the sender wrote it.
+struct FeedReport: Identifiable, Hashable {
+    let id: String
+    let feedID: String
+    let feedName: String
+    let at: Date
+    let title: String
+    let body: String
+    let severity: FeedSeverity
+    let links: [FeedLink]
+    var read: Bool
+
+    init?(_ raw: [String: Any]) {
+        guard let id = raw["id"] as? String, FeedsClient.isReportID(id),
+              let feedID = raw["feed"] as? String,
+              let title = raw["title"] as? String else { return nil }
+        self.id = id
+        self.feedID = feedID
+        feedName = raw["feed_name"] as? String ?? ""
+        at = FeedsClient.date(raw["at"]) ?? Date(timeIntervalSince1970: 0)
+        self.title = title
+        body = raw["body"] as? String ?? ""
+        severity = (raw["severity"] as? String).flatMap(FeedSeverity.init(rawValue:)) ?? .info
+        links = ((raw["links"] as? [[String: Any]]) ?? []).compactMap { link in
+            // Only the web: a sender's link never opens another app's scheme.
+            guard let text = link["url"] as? String, let url = URL(string: text),
+                  ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
+            let title = (link["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? text
+            return FeedLink(title: title, url: url)
+        }
+        read = raw["read"] as? Bool ?? false
+    }
+}
+
+/// The host's feed listener: where it listens and whether it answers.
+struct FeedListener: Hashable {
+    enum State: String {
+        case listening
+        /// Another program has its port.
+        case taken
+        case off
+    }
+
+    let enabled: Bool
+    let port: Int
+    /// auto, local or network.
+    let bind: String
+    /// The address it binds (127.0.0.1 is this host only).
+    let host: String
+    let state: State
+
+    init(_ raw: [String: Any]?) {
+        enabled = raw?["enabled"] as? Bool ?? false
+        port = (raw?["port"] as? NSNumber)?.intValue ?? 8650
+        bind = raw?["bind"] as? String ?? "auto"
+        host = raw?["host"] as? String ?? "127.0.0.1"
+        state = (raw?["state"] as? String).flatMap(State.init(rawValue:)) ?? .off
+    }
+
+    /// Only programs on the Hermes host itself can reach it.
+    var hostOnly: Bool { host == "127.0.0.1" || host == "localhost" }
+}
+
+/// What `GET /feeds` answers for one profile.
+struct FeedsListing: Hashable {
+    let feeds: [FeedSummary]
+    let listener: FeedListener
+}
+
+/// A page of reports, newest first, and the cursor for the next.
+struct FeedReportsPage: Hashable {
+    let reports: [FeedReport]
+    let next: String?
+}
+
+/// The plugin's `/feeds` routes for one profile.
+struct FeedsClient {
+    static let capability = "feeds"
+    static let path = "/api/plugins/conduit_push/feeds"
+
+    typealias Request = @MainActor (_ path: String, _ method: String, _ body: [String: Any]?) async throws -> [String: Any]
+
+    enum Failure: Error, Equatable {
+        case malformed
+        /// The feed or report is gone (404, 410).
+        case gone
+        /// The host refused it, with its reason.
+        case refused(String)
+    }
+
+    let profile: String
+    let request: Request
+
+    @MainActor
+    func list() async throws -> FeedsListing {
+        let answer = try await send(route(), "GET")
+        guard let rows = answer["feeds"] as? [[String: Any]] else { throw Failure.malformed }
+        return FeedsListing(feeds: rows.compactMap(FeedSummary.init),
+                            listener: FeedListener(answer["listener"] as? [String: Any]))
+    }
+
+    @MainActor
+    func create(name: String, push: FeedPush) async throws -> FeedSummary {
+        let answer = try await send(route(), "POST", ["name": name, "push": push.rawValue])
+        guard let feed = FeedSummary(answer["feed"] as? [String: Any] ?? [:]) else { throw Failure.malformed }
+        return feed
+    }
+
+    /// Changes the named fields (name, group, pinned, muted, push, keep_days, keep_reports).
+    @MainActor
+    func update(_ id: String, _ changes: [String: Any]) async throws -> FeedSummary {
+        let answer = try await send(route(id), "PATCH", changes)
+        guard let feed = FeedSummary(answer["feed"] as? [String: Any] ?? [:]) else { throw Failure.malformed }
+        return feed
+    }
+
+    @MainActor
+    func rotate(_ id: String, keepOld: Bool) async throws -> FeedSummary {
+        let answer = try await send(route(id, "rotate"), "POST", ["keep_old": keepOld])
+        guard let feed = FeedSummary(answer["feed"] as? [String: Any] ?? [:]) else { throw Failure.malformed }
+        return feed
+    }
+
+    @MainActor
+    func delete(_ id: String) async throws {
+        _ = try await send(route(id), "DELETE")
+    }
+
+    /// Newest first; `feed` nil reads every feed of the profile.
+    @MainActor
+    func reports(feed: String?, unread: Bool = false, severity: FeedSeverity? = nil, query: String? = nil,
+                 before: String? = nil, limit: Int = 50) async throws -> FeedReportsPage {
+        var items = [URLQueryItem(name: "limit", value: String(limit))]
+        if let feed { items.append(URLQueryItem(name: "feed", value: feed)) }
+        if unread { items.append(URLQueryItem(name: "unread", value: "true")) }
+        if let severity { items.append(URLQueryItem(name: "severity", value: severity.rawValue)) }
+        if let query, !query.isEmpty { items.append(URLQueryItem(name: "q", value: query)) }
+        if let before { items.append(URLQueryItem(name: "before", value: before)) }
+        var components = URLComponents()
+        components.queryItems = items
+        let answer = try await send(route("reports", query: components.percentEncodedQuery), "GET")
+        guard let rows = answer["reports"] as? [[String: Any]] else { throw Failure.malformed }
+        return FeedReportsPage(reports: rows.compactMap(FeedReport.init), next: answer["next"] as? String)
+    }
+
+    @MainActor
+    func report(_ id: String) async throws -> FeedReport {
+        let answer = try await send(route("reports", id), "GET")
+        guard let report = FeedReport(answer["report"] as? [String: Any] ?? [:]) else { throw Failure.malformed }
+        return report
+    }
+
+    @MainActor
+    func mark(_ ids: [String], read: Bool) async throws {
+        _ = try await send(route("reports", "mark"), "POST", ["ids": ids, "read": read])
+    }
+
+    /// Marks read what was filed up to `upTo` (what the user saw), of one feed or every one.
+    @MainActor
+    func readAll(feed: String?, upTo: Date) async throws {
+        var body: [String: Any] = ["up_to": upTo.timeIntervalSince1970]
+        if let feed { body["feed"] = feed }
+        _ = try await send(route("reports", "read-all"), "POST", body)
+    }
+
+    @MainActor
+    func saveListener(port: Int? = nil, bind: String? = nil) async throws -> FeedListener {
+        var body: [String: Any] = [:]
+        if let port { body["port"] = port }
+        if let bind { body["bind"] = bind }
+        let answer = try await send(route("listener"), "PUT", body)
+        return FeedListener(answer["listener"] as? [String: Any])
+    }
+
+    @MainActor
+    private func send(_ path: String, _ method: String, _ body: [String: Any]? = nil) async throws -> [String: Any] {
+        let answer: [String: Any]
+        do {
+            answer = try await request(path, method, body)
+        } catch DashboardTicketBridgeError.http(let status, _) where status == 404 || status == 410 {
+            throw Failure.gone
+        } catch DashboardTicketBridgeError.http(let status, let detail) where (400..<500).contains(status) {
+            throw Failure.refused(Self.reason(detail))
+        }
+        guard answer["ok"] as? Bool ?? true else { throw Failure.malformed }
+        return answer
+    }
+
+    /// The host's words for a refusal: its JSON `detail`, else the text.
+    static func reason(_ detail: Any?) -> String {
+        if let text = detail as? String {
+            if let data = text.data(using: .utf8),
+               let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+               let said = object["detail"] as? String { return said }
+            return text
+        }
+        return ""
+    }
+
+    func route(_ parts: String..., query: String? = nil) -> String {
+        var path = Self.path
+        for part in parts {
+            path += "/" + (part.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(["/"])) ?? part)
+        }
+        if let query, !query.isEmpty { path += "?" + query }
+        return DashboardPath.withExplicitProfile(path, profile: profile)
+    }
+
+    static func isFeedID(_ id: String) -> Bool {
+        id.range(of: #"^f_[0-9a-f]{12}$"#, options: .regularExpression) != nil
+    }
+
+    static func isReportID(_ id: String) -> Bool {
+        id.range(of: #"^r_[0-9a-f]{16}$"#, options: .regularExpression) != nil
+    }
+
+    static func date(_ raw: Any?) -> Date? {
+        (raw as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) }
+    }
+
+    /// The address a sender posts to: the dashboard's host at the
+    /// listener's port, or this host only when it listens on loopback.
+    static func address(path: String, listener: FeedListener, dashboardURL: String?) -> String {
+        let dashboardHost = dashboardURL.flatMap { URLComponents(string: $0)?.host }
+        let host = listener.hostOnly ? "127.0.0.1"
+            : (listener.host == "0.0.0.0" ? (dashboardHost ?? "127.0.0.1") : listener.host)
+        let shown = host.contains(":") ? "[\(host)]" : host
+        return "http://\(shown):\(listener.port)\(path)"
+    }
+
+    /// A line to paste in a terminal or a script that posts one report.
+    static func curl(address: String, token: String) -> String {
+        "curl -H \"Authorization: Bearer \(token)\" -H \"Content-Type: application/json\" "
+            + "-d '{\"title\": \"Hello from my script\", \"severity\": \"info\"}' \(address)"
+    }
+}
+
+/// One profile's feeds the Inbox reads: the dashboard on screen's, or
+/// another combined dashboard's through its kept connection.
+struct FeedSource: Hashable {
+    let profile: String
+    /// The host's or profile's name, shown on its feeds; nil for the profile in use.
+    var label: String?
+    /// Another combined dashboard; nil for the one on screen.
+    var dashboardID: UUID?
+}
+
+/// A feed in the Inbox, with the store that keeps it: two hosts may each
+/// have a feed of the same name, and each keeps its own.
+struct FeedRow: Identifiable, Hashable {
+    let source: FeedSource
+    var feed: FeedSummary
+
+    var id: String { "\(source.dashboardID?.uuidString ?? "")|\(source.profile)|\(feed.id)" }
+}
+
+/// A report in a list, with its store.
+struct FeedReportRow: Identifiable, Hashable {
+    let source: FeedSource
+    var report: FeedReport
+
+    var id: String { "\(source.dashboardID?.uuidString ?? "")|\(source.profile)|\(report.id)" }
+}
+
+/// The Inbox's feeds, read from each store.
+@MainActor
+final class FeedsListModel: ObservableObject {
+    enum Phase: Equatable {
+        case idle
+        case loading
+        case loaded
+        case failed(String)
+    }
+
+    @Published private(set) var rows: [FeedRow] = [] {
+        didSet { onRowsChange?(rows) }
+    }
+    @Published private(set) var listeners: [FeedSource: FeedListener] = [:]
+    @Published private(set) var phase: Phase = .idle
+    /// The dashboard the rows were read on: a store's key names only its
+    /// profile, so another dashboard's rows never carry over.
+    private(set) var dashboard: UUID?
+    private var generation = 0
+    /// AppState's unread count follows the rows.
+    var onRowsChange: (([FeedRow]) -> Void)?
+
+    var unread: Int { Self.unread(rows) }
+
+    /// What All unread counts: every feed's unread but a muted one's.
+    static func unread(_ rows: [FeedRow]) -> Int {
+        rows.filter { !$0.feed.muted }.reduce(0) { $0 + $1.feed.unread }
+    }
+
+    /// The feed list's order: pinned, then the rest, then muted; within
+    /// each, unread first, then by name.
+    static func ordered(_ rows: [FeedRow]) -> [FeedRow] {
+        rows.sorted { left, right in
+            func rank(_ row: FeedRow) -> Int { row.feed.muted ? 2 : (row.feed.pinned ? 0 : 1) }
+            if rank(left) != rank(right) { return rank(left) < rank(right) }
+            if (left.feed.unread > 0) != (right.feed.unread > 0) { return left.feed.unread > 0 }
+            let order = left.feed.name.localizedStandardCompare(right.feed.name)
+            return order == .orderedSame ? left.id < right.id : order == .orderedAscending
+        }
+    }
+
+    /// The search over feed names, their groups and their host's name.
+    static func matching(_ rows: [FeedRow], query: String) -> [FeedRow] {
+        let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return rows }
+        return rows.filter {
+            $0.feed.name.localizedCaseInsensitiveContains(words)
+                || $0.feed.group.localizedCaseInsensitiveContains(words)
+                || ($0.source.label?.localizedCaseInsensitiveContains(words) ?? false)
+        }
+    }
+
+    /// Reads every store again; one that can't be read keeps its rows, and
+    /// the list fails only when none answered.
+    func reload(_ sources: [FeedSource], on dashboard: UUID?, client: (FeedSource) -> FeedsClient) async {
+        if dashboard != self.dashboard {
+            reset()
+            self.dashboard = dashboard
+        }
+        generation += 1
+        let reading = generation
+        rows = rows.filter { sources.contains($0.source) }
+        if rows.isEmpty, phase != .loaded { phase = .loading }
+        var read: [FeedRow] = []
+        var heard: [FeedSource: FeedListener] = [:]
+        var failure: Error?
+        var answered = 0
+        for source in sources {
+            do {
+                let listing = try await client(source).list()
+                guard reading == generation else { return }
+                read += listing.feeds.map { FeedRow(source: source, feed: $0) }
+                heard[source] = listing.listener
+                answered += 1
+            } catch {
+                guard reading == generation, !(error is CancellationError) else { return }
+                failure = failure ?? error
+                read += rows.filter { $0.source == source }
+                heard[source] = listeners[source]
+            }
+        }
+        guard reading == generation else { return }
+        rows = Self.ordered(read)
+        listeners = heard
+        phase = (failure != nil && answered == 0 && !sources.isEmpty) ? .failed(Self.describe(failure!)) : .loaded
+    }
+
+    /// A feed the host changed (a rename, a rotate, a setting): shown at once.
+    func replace(_ feed: FeedSummary, in source: FeedSource) {
+        guard let index = rows.firstIndex(where: { $0.source == source && $0.feed.id == feed.id }) else {
+            rows = Self.ordered(rows + [FeedRow(source: source, feed: feed)])
+            return
+        }
+        rows[index].feed = feed
+        rows = Self.ordered(rows)
+    }
+
+    func remove(_ feedID: String, in source: FeedSource) {
+        rows.removeAll { $0.source == source && $0.feed.id == feedID }
+    }
+
+    func reset() {
+        generation += 1
+        dashboard = nil
+        rows = []
+        listeners = [:]
+        phase = .idle
+    }
+
+    static func describe(_ error: Error) -> String {
+        switch error as? FeedsClient.Failure {
+        case .malformed: return AppLocalization.string("Update the Conduit plugin")
+        case .refused(let reason) where !reason.isEmpty: return reason
+        case .gone: return AppLocalization.string("This feed is gone from its host.")
+        default: return error.localizedDescription
+        }
+    }
+}
+
+/// A tapped `feed.report` push: the report to open, and where it lives.
+struct FeedReportTarget: Identifiable, Equatable {
+    let feedID: String
+    let reportID: String
+    var profile: String = "default"
+    var dashboardID: UUID? = nil
+    /// The push named a dashboard that isn't a UUID: it opens nothing.
+    var hasMalformedDashboardID = false
+    var relayGatewayID: String? = nil
+
+    var id: String { "\(dashboardID?.uuidString ?? "-"):\(profile):\(reportID)" }
+
+    /// A routing payload's report: type `feed.report` with a `feed` whose
+    /// ids are as the relay checks them (relay/src/server.mjs
+    /// FEED_ID_PATTERN and REPORT_ID_PATTERN); nil for anything else.
+    static func parse(_ payload: [String: Any]) -> FeedReportTarget? {
+        guard payload["type"] as? String == "feed.report",
+              let feed = payload["feed"] as? [String: Any],
+              let feedID = feed["id"] as? String, FeedsClient.isFeedID(feedID),
+              let reportID = feed["report"] as? String, FeedsClient.isReportID(reportID)
+        else { return nil }
+        let rawDashboardID = (payload["dashboard_id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let dashboardID = rawDashboardID.isEmpty ? nil : UUID(uuidString: rawDashboardID)
+        let gatewayID = (payload["gateway_id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let profile = (payload["profile"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        return FeedReportTarget(
+            feedID: feedID,
+            reportID: reportID,
+            profile: profile.isEmpty ? "default" : profile,
+            dashboardID: dashboardID,
+            hasMalformedDashboardID: !rawDashboardID.isEmpty && dashboardID == nil,
+            relayGatewayID: gatewayID.isEmpty ? nil : gatewayID
+        )
+    }
+}
