@@ -129,19 +129,24 @@ extension AppState {
         agreedChatCategories(dashboardID, profile: profile) != nil
     }
 
-    /// A profile's agreed copy as kept, or, kept before each profile had
-    /// one (issue 4367), what its sync ledger says this phone had right
-    /// after that profile last synced on screen: a filing taken out here
-    /// since then is still a change, not one the host's copy brings back.
+    /// A profile's agreed copy as kept. Before each profile had one (issue
+    /// 4367): what its sync ledger says this phone had right after that
+    /// profile last synced on screen, else, until the dashboard keeps any
+    /// profile's, the one copy it kept then, for the profile it's on (the
+    /// one that most likely agreed on it). Either way a filing taken out
+    /// here since is still a change, not one the host's copy brings back.
     /// Nil when this phone never agreed on one.
     private func agreedChatCategories(_ dashboardID: UUID?, profile: String?) -> Any? {
-        if let kept = chatCategoriesBases(dashboardID)[chatCategoriesBaseProfile(dashboardID, profile)] { return kept }
-        guard let dashboardID,
-              let ledger = syncedPreferences.ledger(for: "\(dashboardID.uuidString)|\(profile ?? chatCategoriesSyncProfile(dashboardID))")
-        else { return nil }
-        // A key the ledger lacks had the default: nothing filed.
-        return ledger.lastLocal[ChatCategories.syncKey]
-            .flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } ?? [String: Any]()
+        let bases = chatCategoriesBases(dashboardID)
+        if let kept = bases[chatCategoriesBaseProfile(dashboardID, profile)] { return kept }
+        let named = profile ?? chatCategoriesSyncProfile(dashboardID)
+        if let dashboardID, let ledger = syncedPreferences.ledger(for: "\(dashboardID.uuidString)|\(named)") {
+            // A key the ledger lacks had the default: nothing filed.
+            return ledger.lastLocal[ChatCategories.syncKey]
+                .flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } ?? [String: Any]()
+        }
+        guard bases.isEmpty, named.lowercased() == chatCategoriesSyncProfile(dashboardID).lowercased() else { return nil }
+        return defaults.object(forKey: ChatCategories.legacyBaseStorageKey(scope: Self.dashboardPreferenceBucket(dashboardID)))
     }
 
     /// Whether this phone has agreed on a copy with any of the dashboard's
@@ -159,6 +164,11 @@ extension AppState {
         // An agreed empty copy is kept as one, apart from no copy agreed yet.
         bases[chatCategoriesBaseProfile(dashboardID, profile)] = categories.map { $0.value ?? [String: Any]() }
         if bases.isEmpty { defaults.removeObject(forKey: key) } else { defaults.set(bases, forKey: key) }
+        // The copy kept before issue 4367 was the first profile's to agree
+        // since; no other profile's.
+        if !bases.isEmpty {
+            defaults.removeObject(forKey: ChatCategories.legacyBaseStorageKey(scope: Self.dashboardPreferenceBucket(dashboardID)))
+        }
     }
 
     /// Every agreed copy of a dashboard goes (its lists are forgotten).

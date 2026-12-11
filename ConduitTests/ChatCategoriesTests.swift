@@ -494,12 +494,22 @@ final class ChatCategoriesTests: XCTestCase {
                        "b reaches default's host, c stays")
 
         // Forgetting the dashboard's lists forgets every profile's copy, and a
-        // copy agreed before issue 4367 still tells the dashboard was synced.
+        // copy agreed before issue 4367 still tells the dashboard was synced:
+        // it's the agreed copy of the profile the dashboard is on, so a
+        // filing taken out here since stays out, and no other profile's.
         appState.forgetChatCategoriesBases(for: mac.id)
         XCTAssertFalse(appState.hasAnyChatCategoriesBase(mac.id))
-        defaults.set(["order": ["Home"]], forKey: ChatCategories.legacyBaseStorageKey(scope: AppState.dashboardPreferenceBucket(mac.id)))
+        let legacyKey = ChatCategories.legacyBaseStorageKey(scope: AppState.dashboardPreferenceBucket(mac.id))
+        defaults.set(["order": ["Home"], "chats": ["default": ["a": "Home"]]], forKey: legacyKey)
         XCTAssertTrue(appState.hasAnyChatCategoriesBase(mac.id))
-        XCTAssertFalse(appState.hasChatCategoriesBase(mac.id, profile: "default"), "but agrees on no profile's copy")
+        let onScreen = appState.chatCategoriesSyncProfile(mac.id)
+        XCTAssertTrue(appState.hasChatCategoriesBase(mac.id, profile: onScreen))
+        XCTAssertEqual(appState.chatCategoriesBase(mac.id, profile: onScreen).chats, ["default": ["a": "Home"]])
+        XCTAssertFalse(appState.hasChatCategoriesBase(mac.id, profile: onScreen + "-other"), "no other profile's")
+        appState.setChatCategoriesBase(ChatCategories(), for: mac.id, profile: "elsewhere")
+        XCTAssertNil(defaults.object(forKey: legacyKey), "the first profile's copy kept since replaces it")
+        XCTAssertFalse(appState.hasChatCategoriesBase(mac.id, profile: onScreen))
+        appState.forgetChatCategoriesBases(for: mac.id)
 
         // A profile synced on screen before each profile kept a copy: its
         // ledger says what this phone had right after, so a filing taken out
