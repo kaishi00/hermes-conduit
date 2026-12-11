@@ -4723,7 +4723,6 @@ there: the desktop gets no `feed.report` push.
 - Eric, 2026-12-11: stage 3 follows stage 2: Pulse cards for critical reports, feed folders, CarPlay and Watch read-aloud, an Inbox widget.
 
 **Open gaps**
-- Desktop: the feeds mailbox, a feed's page and settings, the report view (stage 2's desktop PR).
 - Stage 3: Pulse cards for critical reports, feed folders, CarPlay and Watch read-aloud, an Inbox widget.
 
 **Checked:** 2026-12-11, #4388 (the feeds mailbox, a feed's and a report's pages, settings, New Feed, the push and its tap, Settings > Notifications > Feed reports).
