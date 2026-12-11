@@ -116,20 +116,60 @@ extension AppState {
         sendFarChatCategories(far)
     }
 
-    /// The copy a dashboard last agreed with its host, kept across launches:
-    /// a change made here is what differs from it.
-    func chatCategoriesBase(_ dashboardID: UUID?) -> ChatCategories {
-        ChatCategories(value: defaults.dictionary(forKey: ChatCategories.baseStorageKey(scope: Self.dashboardPreferenceBucket(dashboardID))))
+    /// The copy a dashboard's host keeps in `profile` (by default the one the
+    /// dashboard is on) that this phone last agreed with, kept across
+    /// launches: a change made here is what differs from it. Each profile's
+    /// copy is agreed apart, since the host keeps one per profile and another
+    /// device may write another profile's (issue 4367).
+    func chatCategoriesBase(_ dashboardID: UUID?, profile: String? = nil) -> ChatCategories {
+        let bases = chatCategoriesBases(dashboardID)
+        return ChatCategories(value: bases[chatCategoriesBaseProfile(dashboardID, profile)] as? [String: Any])
     }
 
-    func hasChatCategoriesBase(_ dashboardID: UUID?) -> Bool {
-        defaults.object(forKey: ChatCategories.baseStorageKey(scope: Self.dashboardPreferenceBucket(dashboardID))) != nil
+    func hasChatCategoriesBase(_ dashboardID: UUID?, profile: String? = nil) -> Bool {
+        chatCategoriesBases(dashboardID)[chatCategoriesBaseProfile(dashboardID, profile)] != nil
     }
 
-    func setChatCategoriesBase(_ categories: ChatCategories?, for dashboardID: UUID?) {
+    /// Whether this phone has agreed on a copy with any of the dashboard's
+    /// profiles (or, before issue 4367, with the dashboard): its own copy
+    /// then holds what was synced, not only what was filed here.
+    func hasAnyChatCategoriesBase(_ dashboardID: UUID?) -> Bool {
+        let bucket = Self.dashboardPreferenceBucket(dashboardID)
+        return !chatCategoriesBases(dashboardID).isEmpty
+            || defaults.object(forKey: ChatCategories.legacyBaseStorageKey(scope: bucket)) != nil
+    }
+
+    func setChatCategoriesBase(_ categories: ChatCategories?, for dashboardID: UUID?, profile: String? = nil) {
         let key = ChatCategories.baseStorageKey(scope: Self.dashboardPreferenceBucket(dashboardID))
+        var bases = chatCategoriesBases(dashboardID)
         // An agreed empty copy is kept as one, apart from no copy agreed yet.
-        if let categories { defaults.set(categories.value ?? [String: Any](), forKey: key) } else { defaults.removeObject(forKey: key) }
+        bases[chatCategoriesBaseProfile(dashboardID, profile)] = categories.map { $0.value ?? [String: Any]() }
+        if bases.isEmpty { defaults.removeObject(forKey: key) } else { defaults.set(bases, forKey: key) }
+    }
+
+    /// Every agreed copy of a dashboard goes (its lists are forgotten).
+    func forgetChatCategoriesBases(for dashboardID: UUID?) {
+        let bucket = Self.dashboardPreferenceBucket(dashboardID)
+        defaults.removeObject(forKey: ChatCategories.baseStorageKey(scope: bucket))
+        defaults.removeObject(forKey: ChatCategories.legacyBaseStorageKey(scope: bucket))
+    }
+
+    private func chatCategoriesBases(_ dashboardID: UUID?) -> [String: Any] {
+        defaults.dictionary(forKey: ChatCategories.baseStorageKey(scope: Self.dashboardPreferenceBucket(dashboardID))) ?? [:]
+    }
+
+    /// The profile an agreed copy is kept under: the one named, else the one
+    /// the dashboard is on, in lower case, as profiles match in any case.
+    private func chatCategoriesBaseProfile(_ dashboardID: UUID?, _ profile: String?) -> String {
+        (profile ?? chatCategoriesSyncProfile(dashboardID)).lowercased()
+    }
+
+    /// The profile a dashboard's synced categories are read and written
+    /// under: the one it's on, as its own sync uses when it's on screen.
+    func chatCategoriesSyncProfile(_ dashboardID: UUID?) -> String {
+        if dashboardID == dashboardIDOnScreen { return runtimeOnScreen.activeProfile }
+        guard let dashboardID else { return "default" }
+        return keptDashboardRuntimes[dashboardID]?.runtime.activeProfile ?? rememberedActiveProfile(for: dashboardID) ?? "default"
     }
 
     /// The host's copy read through `bridge`, with this phone's changes
@@ -146,8 +186,8 @@ extension AppState {
         // nothing: what this phone filed since they agreed stays.
         let host = ChatCategories(value: values[ChatCategories.syncKey])
         let local = chatCategories(forDashboard: far)
-        let laid = ChatCategories.merging(local: local, base: chatCategoriesBase(far), host: host)
-        setChatCategoriesBase(host, for: far)
+        let laid = ChatCategories.merging(local: local, base: chatCategoriesBase(far, profile: profile), host: host)
+        setChatCategoriesBase(host, for: far, profile: profile)
         if laid != local {
             objectWillChange.send()
             farChatCategoryCache[far] = laid
@@ -179,12 +219,6 @@ extension AppState {
         }
     }
 
-    /// The profile its synced preferences are read and written under: the
-    /// one it's on, as its own sync uses when it's on screen.
-    private func farChatCategoriesProfile(_ far: UUID) -> String {
-        keptDashboardRuntimes[far]?.runtime.activeProfile ?? rememberedActiveProfile(for: far) ?? "default"
-    }
-
     private func farChatCategoriesSyncs(_ far: UUID) -> Bool {
         syncedPreferences.isEnabled
             && keptDashboardRuntimes[far]?.runtime.notifierPlugin.reports(SyncedPreferencesEngine.capability) == true
@@ -206,7 +240,7 @@ extension AppState {
             _ = await previous?.value
             guard let self, self.farChatCategoriesSends(far, over: bridge) else { return false }
             // One profile for the read and the write.
-            let profile = self.farChatCategoriesProfile(far)
+            let profile = self.chatCategoriesSyncProfile(far)
             guard await self.layFarChatCategoriesOverHostCopy(far, bridge: bridge, profile: profile),
                   self.farChatCategoriesSends(far, over: bridge) else { return false }
             let revision = self.farChatCategoriesRevisions[far] ?? 0
@@ -227,7 +261,7 @@ extension AppState {
             // or let go meanwhile: nothing here is that dashboard's to settle.
             guard self.farChatCategoriesSends(far, over: bridge) else { return false }
             // A change made while it was out has its own send.
-            self.setChatCategoriesBase(sent, for: far)
+            self.setChatCategoriesBase(sent, for: far, profile: profile)
             if (self.farChatCategoriesRevisions[far] ?? 0) == revision {
                 self.markFarChatCategoriesUnsent(far, false)
             }
@@ -262,7 +296,8 @@ extension AppState {
         }
         guard farChatCategoriesReadBridges[far] != bridgeID else { return }
         let revision = farChatCategoriesRevisions[far] ?? 0
-        let path = DashboardPath.withProfile(SyncedPreferencesEngine.path, profile: farChatCategoriesProfile(far))
+        let profile = chatCategoriesSyncProfile(far)
+        let path = DashboardPath.withProfile(SyncedPreferencesEngine.path, profile: profile)
         let response = try? await readKeptDashboardJSON(bridge, path: path)
         // A change made here while it was out (its send may have landed
         // already) is newer than this copy.
@@ -272,13 +307,19 @@ extension AppState {
         farChatCategoriesReadBridges[far] = bridgeID
         // The plugin drops a key that's cleared, so a host without it holds
         // nothing once they've agreed on a copy; before that it never kept
-        // one, and this phone's copy stays as it is.
-        let agreed = hasChatCategoriesBase(far)
-        guard agreed || values[ChatCategories.syncKey] != nil else { return }
+        // one, and this phone's copy stays as it is. A profile whose copy
+        // this phone hasn't agreed on while it agreed on another's (the host
+        // keeps one per profile) is merged with this phone's, all of whose
+        // filings count as made here, rather than taken in its place: the
+        // phone's copy holds the other profile's synced filings (issue 4367).
+        let agreed = hasChatCategoriesBase(far, profile: profile)
+        let mergesFirst = !agreed && hasAnyChatCategoriesBase(far)
+        guard agreed || mergesFirst || values[ChatCategories.syncKey] != nil else { return }
         let synced = ChatCategories(value: values[ChatCategories.syncKey])
         let local = chatCategories(forDashboard: far)
-        let taken = agreed ? ChatCategories.merging(local: local, base: chatCategoriesBase(far), host: synced) : synced
-        setChatCategoriesBase(synced, for: far)
+        let taken = agreed || mergesFirst
+            ? ChatCategories.merging(local: local, base: chatCategoriesBase(far, profile: profile), host: synced) : synced
+        setChatCategoriesBase(synced, for: far, profile: profile)
         if taken != local {
             objectWillChange.send()
             farChatCategoryCache[far] = taken
@@ -300,7 +341,7 @@ extension AppState {
     /// `.useDevice` sends this phone's copy as it is. False when it has
     /// none. A host copy that can't be read fails the sync, so its whole
     /// unmerged copy never goes; it stays marked for the next one.
-    func layUnsentChatCategoriesOverHost(_ host: [String: Any]?, start: SyncedPreferencesStart, changedHere: Bool = false, read: () async throws -> [String: Any]?) async throws -> Bool {
+    func layUnsentChatCategoriesOverHost(_ host: [String: Any]?, start: SyncedPreferencesStart, changedHere: Bool = false, profile: String? = nil, read: () async throws -> [String: Any]?) async throws -> Bool {
         guard let screen = dashboardIDOnScreen, farChatCategoriesUnsent(screen) || changedHere else { return false }
         guard start != .useDevice else { return true }
         var values = host
@@ -310,8 +351,8 @@ extension AppState {
         guard let values, dashboardIDOnScreen == screen, farChatCategoriesUnsent(screen) || changedHere else { return false }
         // A key the host cleared (the plugin drops it) or never kept holds nothing.
         let hostCopy = ChatCategories(value: values[ChatCategories.syncKey])
-        setChatCategories(ChatCategories.merging(local: chatCategories, base: chatCategoriesBase(screen), host: hostCopy))
-        setChatCategoriesBase(hostCopy, for: screen)
+        setChatCategories(ChatCategories.merging(local: chatCategories, base: chatCategoriesBase(screen, profile: profile), host: hostCopy))
+        setChatCategoriesBase(hostCopy, for: screen, profile: profile)
         return true
     }
 
@@ -319,7 +360,7 @@ extension AppState {
     /// now, and an unsent mark it sent goes. A change made while it was
     /// out is marked, so it isn't lost to a read of the host's copy if this
     /// dashboard becomes another's before its next sync.
-    func noteScreenChatCategoriesSynced(host values: [String: Any], sentUnsent: Bool) {
+    func noteScreenChatCategoriesSynced(host values: [String: Any], sentUnsent: Bool, profile: String? = nil) {
         guard let screen = dashboardIDOnScreen else { return }
         let agreed = ChatCategories(value: values[ChatCategories.syncKey])
         if chatCategories != agreed {
@@ -327,6 +368,6 @@ extension AppState {
         } else if sentUnsent {
             markFarChatCategoriesUnsent(screen, false)
         }
-        setChatCategoriesBase(agreed, for: screen)
+        setChatCategoriesBase(agreed, for: screen, profile: profile)
     }
 }

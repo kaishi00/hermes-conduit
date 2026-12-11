@@ -49,9 +49,17 @@ struct ChatCategories: Equatable {
         scope.map { "\(storageKey).\($0)" } ?? storageKey
     }
 
-    /// The copy last agreed with a host this device files for from another
-    /// dashboard (issue 3899): what a change made here is told apart from.
+    /// The copies last agreed with a dashboard's host (issue 3899): what a
+    /// change made here is told apart from. One per profile, by its name in
+    /// lower case, since the host keeps one copy in each profile (issue 4367).
     static func baseStorageKey(scope: String?) -> String {
+        "conduit.chatCategories.base.v2." + (scope ?? "default")
+    }
+
+    /// Before issue 4367: one agreed copy per dashboard, whichever profile's
+    /// host copy synced last. Only read to tell that this device has agreed
+    /// on a copy with the dashboard before.
+    static func legacyBaseStorageKey(scope: String?) -> String {
         "conduit.chatCategories.base.v1." + (scope ?? "default")
     }
 

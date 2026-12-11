@@ -825,7 +825,7 @@ extension AppState {
             farChatCategoriesReadBridges[dashboardID] = nil
             markFarChatCategoriesUnsent(dashboardID, false)
             farChatCategoriesUploadTail[dashboardID] = nil
-            setChatCategoriesBase(nil, for: dashboardID)
+            forgetChatCategoriesBases(for: dashboardID)
             farPinnedChatOrders[dashboardID] = nil
             // Anything queued for it before now is from an older lifecycle and
             // must not send through a later connection (desktop#1427 review).
