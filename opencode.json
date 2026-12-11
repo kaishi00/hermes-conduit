@@ -18,6 +18,9 @@
             "reasoningEffort": "high"
           }
         },
+        "muse-ember-1.1-free": {
+          "name": "Muse Ember 1.1 Free"
+        },
         "beam-contributor": {
           "name": "Beam",
           "interleaved": {
