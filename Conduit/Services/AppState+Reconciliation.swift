@@ -2215,6 +2215,7 @@ extension AppState {
                    referenceIdentity.durableSessionID == nil
                     || referenceIdentity.durableSessionID == established {
                     context?.resolvedDurableSessionId = established
+                    noteDelegateTailPromotion(from: referenceIdentity, to: established)
                 }
                 // Commit the admitted result as FRESH AUTHORITATIVE evidence
                 // in the shared identity index: the app just accepted this
@@ -3469,7 +3470,7 @@ extension AppState {
         // Agents this chat started that are still running: a chat opened
         // (or reconnected) after they began never saw them start.
         let resumedSessionID = result.sessionId
-        Task { [weak self] in _ = await self?.adoptDelegateRoster(for: resumedSessionID) }
+        scheduleDelegateRosterAdoption(for: resumedSessionID)
         // Its standing goal, loop and heartbeat, for the dock above the
         // composer.
         Task { [weak self] in await self?.refreshSessionControl(for: resumedSessionID) }
