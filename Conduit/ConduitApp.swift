@@ -47,6 +47,15 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
             NewChatControlRequests.handler = {
                 _ = AppStateRuntimeRegistry.shared.appState.startNewChatFromShortcut(profile: nil)
             }
+            // The Talk and Voice Message controls (issue 3826): Talk starts
+            // a voice conversation as Talk to Conduit does, in the profile
+            // its rule picks; Voice Message opens a new chat recording one.
+            TalkControlRequests.talk = {
+                PendingVoiceIntentStore.shared.enqueue(PendingVoiceLaunchPolicy.makeSiriPendingIntent(profile: nil))
+            }
+            TalkControlRequests.voiceMessage = {
+                AppStateRuntimeRegistry.shared.appState.startVoiceMessageFromShortcut(profile: nil)
+            }
             // Calls from Hermes ring through PushKit (#449): a call that
             // launched Conduit is delivered once the registry is up.
             HermesNativeCalls.shared.activate()

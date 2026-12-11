@@ -102,7 +102,7 @@ struct CombinedRoomPortrait: View {
             if let onDisband, appState.canDisbandCombinedRoom(tile) {
                 Divider()
                 Button(role: .destructive) { onDisband(tile) } label: {
-                    Label(AppLocalization.string("Disband Group"), systemImage: "trash")
+                    Label(AppLocalization.string("Delete Group Chat"), systemImage: "trash")
                 }
             }
         }

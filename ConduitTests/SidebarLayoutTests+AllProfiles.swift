@@ -197,6 +197,35 @@ extension SidebarLayoutTests {
         XCTAssertNil(defaults.data(forKey: AllProfilesChatsSettings.storageKey))
     }
 
+    /// A dashboard switch picked from the Chats bar while All is the view
+    /// lands on the next dashboard's All (issue 3903); that dashboard's own
+    /// choices stay, and with All off nothing is carried.
+    @MainActor
+    func testADashboardSwitchFromAllKeepsAllOnTheNextDashboard() {
+        let defaults = makeScratchDefaults("AllProfilesCarry")
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            clearSessionPresentationCache: {},
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults)
+        )
+        appState.profiles = ["default", "atlas"]
+        let next = UUID()
+        var settings = appState.allProfilesChatsSettings
+        settings[dashboard: next].excluded = ["nova"]
+        appState.allProfilesChatsSettings = settings
+
+        appState.carryAllProfilesChats(to: next)
+        XCTAssertFalse(appState.allProfilesChatsSettings[dashboard: next].isOn, "one profile on screen: nothing to keep")
+
+        appState.setAllProfilesChatsOn(true)
+        appState.carryAllProfilesChats(to: next)
+        XCTAssertTrue(appState.allProfilesChatsSettings[dashboard: next].isOn)
+        XCTAssertEqual(appState.allProfilesChatsSettings[dashboard: next].excluded, ["nova"], "its own choices stay")
+        XCTAssertTrue(AllProfilesChatsSettings(defaults: defaults)[dashboard: next].isOn, "saved")
+        XCTAssertTrue(appState.isAllProfilesChatsOn, "the dashboard left keeps its All")
+    }
+
     func testAllProfilesListIDsCarryTheRowsProfile() {
         let nodes = [
             SessionNesting.Node(session: allRow("same", profile: "default", at: 2), children: []),

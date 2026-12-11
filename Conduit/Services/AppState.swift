@@ -676,6 +676,8 @@ final class AppState: ObservableObject {
                     // Asked for to type (the Action Button, issue 2860):
                     // the keyboard comes up on a phone too.
                     case .shortcut: self.focusNewChatComposer(onEveryDevice: true)
+                    // Asked for to talk (issue 3826): it records at once.
+                    case .voiceMessage: self.startVoiceMessageInNewChat()
                     case .widget: break
                     }
                 }
@@ -687,9 +689,9 @@ final class AppState: ObservableObject {
                 switch origin {
                 case .widget:
                     message = widgetMessage
-                case .shortcut where self.isVoiceCallInProgress:
+                case .shortcut where self.isVoiceCallInProgress, .voiceMessage where self.isVoiceCallInProgress:
                     message = AppLocalization.string("End the call to start a new chat.")
-                case .app, .shortcut:
+                case .app, .shortcut, .voiceMessage:
                     message = AppLocalization.string("Couldn't start a new chat. Check your connection and try again.")
                 }
                 self.errorMessage = message

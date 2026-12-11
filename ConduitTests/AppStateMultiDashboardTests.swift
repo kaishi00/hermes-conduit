@@ -594,14 +594,14 @@ final class AppStateMultiDashboardTests: XCTestCase {
     /// included) ends; the row says Connecting… only until then.
     func testASwitchsSheetClosesOnceItsDashboardIsConnected() {
         let target = UUID()
-        XCTAssertTrue(ProfilePickerSheet.closesForConnectedSwitch(connected: true, alreadyClosed: false, switchingTo: target, active: target))
-        XCTAssertFalse(ProfilePickerSheet.closesForConnectedSwitch(connected: false, alreadyClosed: false, switchingTo: target, active: target),
+        XCTAssertTrue(SavedDashboardsSwitchSection.closesForConnectedSwitch(connected: true, alreadyClosed: false, switchingTo: target, active: target))
+        XCTAssertFalse(SavedDashboardsSwitchSection.closesForConnectedSwitch(connected: false, alreadyClosed: false, switchingTo: target, active: target),
                        "not before the socket is up")
-        XCTAssertFalse(ProfilePickerSheet.closesForConnectedSwitch(connected: true, alreadyClosed: false, switchingTo: target, active: UUID()),
+        XCTAssertFalse(SavedDashboardsSwitchSection.closesForConnectedSwitch(connected: true, alreadyClosed: false, switchingTo: target, active: UUID()),
                        "another dashboard connecting isn't this switch's")
-        XCTAssertFalse(ProfilePickerSheet.closesForConnectedSwitch(connected: true, alreadyClosed: false, switchingTo: nil, active: target),
+        XCTAssertFalse(SavedDashboardsSwitchSection.closesForConnectedSwitch(connected: true, alreadyClosed: false, switchingTo: nil, active: target),
                        "no switch from this sheet")
-        XCTAssertFalse(ProfilePickerSheet.closesForConnectedSwitch(connected: true, alreadyClosed: true, switchingTo: target, active: target),
+        XCTAssertFalse(SavedDashboardsSwitchSection.closesForConnectedSwitch(connected: true, alreadyClosed: true, switchingTo: target, active: target),
                        "closes once")
 
         XCTAssertTrue(SavedDashboardRowLabel.showsConnecting(isConnecting: false, isSwitching: true, isConnected: false))

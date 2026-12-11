@@ -1025,6 +1025,9 @@ private struct DashboardSwitchMenu: ViewModifier {
                         Button {
                             Haptics.medium()
                             appState.switchEndingCall(to: dashboard.label, dashboard: dashboard.id, pending: &pendingCallEndingSwitch) {
+                                // Picked from All, the next dashboard opens
+                                // on its All too (issue 3903).
+                                appState.carryAllProfilesChats(to: dashboard.id)
                                 Task { await appState.switchDashboard(to: dashboard.id) }
                             }
                         } label: {
