@@ -122,12 +122,26 @@ extension AppState {
     /// copy is agreed apart, since the host keeps one per profile and another
     /// device may write another profile's (issue 4367).
     func chatCategoriesBase(_ dashboardID: UUID?, profile: String? = nil) -> ChatCategories {
-        let bases = chatCategoriesBases(dashboardID)
-        return ChatCategories(value: bases[chatCategoriesBaseProfile(dashboardID, profile)] as? [String: Any])
+        ChatCategories(value: agreedChatCategories(dashboardID, profile: profile) as? [String: Any])
     }
 
     func hasChatCategoriesBase(_ dashboardID: UUID?, profile: String? = nil) -> Bool {
-        chatCategoriesBases(dashboardID)[chatCategoriesBaseProfile(dashboardID, profile)] != nil
+        agreedChatCategories(dashboardID, profile: profile) != nil
+    }
+
+    /// A profile's agreed copy as kept, or, kept before each profile had
+    /// one (issue 4367), what its sync ledger says this phone had right
+    /// after that profile last synced on screen: a filing taken out here
+    /// since then is still a change, not one the host's copy brings back.
+    /// Nil when this phone never agreed on one.
+    private func agreedChatCategories(_ dashboardID: UUID?, profile: String?) -> Any? {
+        if let kept = chatCategoriesBases(dashboardID)[chatCategoriesBaseProfile(dashboardID, profile)] { return kept }
+        guard let dashboardID,
+              let ledger = syncedPreferences.ledger(for: "\(dashboardID.uuidString)|\(profile ?? chatCategoriesSyncProfile(dashboardID))")
+        else { return nil }
+        // A key the ledger lacks had the default: nothing filed.
+        return ledger.lastLocal[ChatCategories.syncKey]
+            .flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } ?? [String: Any]()
     }
 
     /// Whether this phone has agreed on a copy with any of the dashboard's
@@ -353,6 +367,10 @@ extension AppState {
         let hostCopy = ChatCategories(value: values[ChatCategories.syncKey])
         setChatCategories(ChatCategories.merging(local: chatCategories, base: chatCategoriesBase(screen, profile: profile), host: hostCopy))
         setChatCategoriesBase(hostCopy, for: screen, profile: profile)
+        // Owed until the host takes it: a sync that fails after this finds
+        // the copy agreed on and no ledger, and would take the host's copy
+        // in the merge's place (noteScreenChatCategoriesSynced clears it).
+        markFarChatCategoriesUnsent(screen, true)
         return true
     }
 

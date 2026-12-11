@@ -471,7 +471,10 @@ final class ChatCategoriesTests: XCTestCase {
         }
         XCTAssertTrue(laid, "sent to work's host")
         XCTAssertEqual(appState.chatCategories.chats, ["default": ["a": "Home", "b": "Desk"]], "neither copy's filings vanish")
+        XCTAssertTrue(appState.farChatCategoriesUnsent(mac.id),
+                      "owed until the host takes it: a failed PUT's retry sends the merge, not the host's copy")
         appState.noteScreenChatCategoriesSynced(host: [ChatCategories.syncKey: appState.chatCategories.value ?? [:]], sentUnsent: true, profile: "work")
+        XCTAssertFalse(appState.farChatCategoriesUnsent(mac.id), "taken")
         XCTAssertEqual(appState.chatCategoriesBase(mac.id, profile: "work").chats, ["default": ["a": "Home", "b": "Desk"]])
         XCTAssertEqual(appState.chatCategoriesBase(mac.id, profile: "default").chats, ["default": ["a": "Home"]],
                        "default's agreed copy stays default's")
@@ -497,6 +500,25 @@ final class ChatCategoriesTests: XCTestCase {
         defaults.set(["order": ["Home"]], forKey: ChatCategories.legacyBaseStorageKey(scope: AppState.dashboardPreferenceBucket(mac.id)))
         XCTAssertTrue(appState.hasAnyChatCategoriesBase(mac.id))
         XCTAssertFalse(appState.hasChatCategoriesBase(mac.id, profile: "default"), "but agrees on no profile's copy")
+
+        // A profile synced on screen before each profile kept a copy: its
+        // ledger says what this phone had right after, so a filing taken out
+        // here since then is a change the host's copy doesn't bring back.
+        let synced = ChatCategories(order: BotOrder(names: ["Desk"]), chats: ["default": ["b": "Desk"]])
+        appState.syncedPreferences.setLedger(
+            SyncedPreferencesLedgerEntry(lastLocal: [ChatCategories.syncKey: try XCTUnwrap(SyncedPreferencesEngine.canonical(synced.value))]),
+            for: "\(mac.id.uuidString)|work"
+        )
+        XCTAssertTrue(appState.hasChatCategoriesBase(mac.id, profile: "work"))
+        XCTAssertEqual(appState.chatCategoriesBase(mac.id, profile: "work"), synced)
+        let removedHere = ChatCategories(order: BotOrder(names: ["Desk"]), chats: [:])
+        XCTAssertEqual(
+            ChatCategories.merging(local: removedHere, base: appState.chatCategoriesBase(mac.id, profile: "work"), host: synced).chats, [:],
+            "b stays out"
+        )
+        appState.syncedPreferences.setLedger(SyncedPreferencesLedgerEntry(), for: "\(mac.id.uuidString)|work")
+        XCTAssertTrue(appState.hasChatCategoriesBase(mac.id, profile: "work"), "a ledger without the key had nothing filed")
+        XCTAssertTrue(appState.chatCategoriesBase(mac.id, profile: "work").isEmpty)
     }
 
     /// Issue 3899: this device's changes since the copy it last agreed with
