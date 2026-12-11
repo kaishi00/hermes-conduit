@@ -2238,6 +2238,7 @@ struct V2PulsePage: View {
     /// after its visit ended marks nothing seen.
     private func load(in visit: UUID) async {
         let dashboard = appState.pulseDashboardID
+        let started = Date()
         await appState.readyShownPulseRuntime()
         guard appState.pulseDashboardID == dashboard else { return }
         do {
@@ -2249,6 +2250,8 @@ struct V2PulsePage: View {
                 return card.withTapHere(tap.at)
             }
             page = shown
+            // The read has the brief line marks confirmed before it started.
+            briefLineMarks = briefLineMarks.filter { $0.value.at >= started }
             if newCards == nil, isOnScreen(in: visit) {
                 newCards = Set(loaded.cards.filter { $0.seenAt == nil && !$0.isCleared }.map(\.id))
             }
@@ -2441,10 +2444,10 @@ struct V2PulsePage: View {
             do {
                 let changed = try await client.markBriefLine(card: card.id, item: item, mark: mark)
                 guard appState.pulseDashboardID == dashboard else { return }
-                if changed { briefLineMarks[key] = BriefLineMark(mark: mark) }
+                // Shown until a feed read that started after it lands (load).
+                if changed { briefLineMarks[key] = BriefLineMark(mark: mark, at: Date()) }
                 errorMessage = nil
                 await load(in: visit)
-                if appState.pulseDashboardID == dashboard { briefLineMarks[key] = nil }
             } catch {
                 guard appState.pulseDashboardID == dashboard else { return }
                 showError(PulseRefusal.message(for: error))
@@ -3318,4 +3321,6 @@ struct PulseColumnsLayout: Layout {
 /// A brief line's mark made on this screen (nil: taken off with Undo).
 private struct BriefLineMark: Equatable {
     let mark: PulseBriefLine.Mark?
+    /// When the plugin confirmed it.
+    let at: Date
 }

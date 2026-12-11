@@ -2483,6 +2483,9 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertEqual(parts.open, [PulseBriefLine(text: "Send Mara the deck", item: 31, mark: .rest),
                                     PulseBriefLine(text: "Renew the passport", item: nil, mark: nil),
                                     PulseBriefLine(text: "Call the bank", item: 40, mark: .done(byUser: false))])
+        // A line that isn't text is skipped without moving the others' items.
+        XCTAssertEqual(PulseBriefLine.lines([NSNull(), "Call the bank"], items: [12, 40], marks: [:]),
+                       [PulseBriefLine(text: "Call the bank", item: 40, mark: nil)])
     }
 
     func testABriefLineMarkPostsTheItem() async throws {

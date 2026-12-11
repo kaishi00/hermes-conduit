@@ -299,7 +299,10 @@ struct PulseBriefLine: Equatable {
 
     static func lines(_ texts: Any?, items: Any?, marks: [String: Any]) -> [PulseBriefLine] {
         let ids = items as? [Any] ?? []
-        return PulseJSON.strings(texts).enumerated().map { index, text in
+        // Paired by position before a line that isn't text is skipped, so
+        // no line takes another's item.
+        return (texts as? [Any] ?? []).enumerated().compactMap { index, raw in
+            guard let text = raw as? String else { return nil }
             let item = index < ids.count ? PulseJSON.int(ids[index]) : nil
             return PulseBriefLine(text: text, item: item, mark: item.flatMap { parsedMark(marks[String($0)]) })
         }
