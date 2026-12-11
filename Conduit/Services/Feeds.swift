@@ -264,8 +264,9 @@ struct FeedsClient {
     }
 
     @MainActor
-    func saveListener(port: Int? = nil, bind: String? = nil) async throws -> FeedListener {
+    func saveListener(enabled: Bool? = nil, port: Int? = nil, bind: String? = nil) async throws -> FeedListener {
         var body: [String: Any] = [:]
+        if let enabled { body["enabled"] = enabled }
         if let port { body["port"] = port }
         if let bind { body["bind"] = bind }
         let answer = try await send(route("listener"), "PUT", body)

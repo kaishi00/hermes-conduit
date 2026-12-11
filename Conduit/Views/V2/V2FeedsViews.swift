@@ -903,7 +903,7 @@ struct V2FeedSettingsForm: View {
                     ForEach(FeedPush.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 Stepper(value: $keepDays, in: 1...365) {
-                    Text(AppLocalization.string("Keep reports \(keepDays) days"))
+                    LabeledContent(AppLocalization.string("Keep reports"), value: Self.days(keepDays))
                 } onEditingChanged: { editing in
                     if !editing, keepDays != feed.keepDays { save(["keep_days": keepDays]) }
                 }
@@ -979,6 +979,17 @@ struct V2FeedSettingsForm: View {
         }
     }
 
+    /// "30 days", in the app's language.
+    static func days(_ count: Int) -> String {
+        let formatter = DateComponentsFormatter()
+        formatter.allowedUnits = [.day]
+        formatter.unitsStyle = .full
+        var calendar = Calendar.current
+        calendar.locale = AppLocalization.formattingLocale
+        formatter.calendar = calendar
+        return formatter.string(from: DateComponents(day: count)) ?? String(count)
+    }
+
     private func copyRow(_ title: String, value: String, masked: Bool = false) -> some View {
         Button {
             UIPasteboard.general.string = value
@@ -1001,6 +1012,9 @@ struct V2FeedSettingsForm: View {
     @ViewBuilder
     private func listenerSection(_ listener: FeedListener) -> some View {
         Section {
+            Toggle(AppLocalization.string("Take reports"),
+                   isOn: Binding(get: { listener.enabled }, set: { saveListener(enabled: $0) }))
+                .disabled(listenerSaving)
             LabeledContent(AppLocalization.string("Status")) {
                 switch listener.state {
                 case .listening: Text(AppLocalization.string("Listening on port \(String(listener.port))"))
@@ -1071,13 +1085,13 @@ struct V2FeedSettingsForm: View {
         }
     }
 
-    private func saveListener(bind: String) {
+    private func saveListener(enabled: Bool? = nil, bind: String? = nil) {
         listenerSaving = true
         failure = nil
         Task {
             defer { listenerSaving = false }
             do {
-                _ = try await appState.feedsClient(for: row.source).saveListener(bind: bind)
+                _ = try await appState.feedsClient(for: row.source).saveListener(enabled: enabled, bind: bind)
                 await appState.refreshFeeds()
             } catch {
                 failure = FeedsListModel.describe(error)
