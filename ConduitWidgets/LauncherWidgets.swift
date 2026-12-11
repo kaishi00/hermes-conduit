@@ -43,6 +43,8 @@ struct ConduitWidgets: WidgetBundle {
         UsageWidget()
         HermesTurnLiveActivity()
         NewChatControl()
+        TalkControl()
+        VoiceMessageControl()
     }
 }
 
@@ -58,6 +60,36 @@ struct NewChatControl: ControlWidget {
         }
         .displayName("New Chat")
         .description("Open Conduit on a new chat, ready to type.")
+    }
+}
+
+/// Talk for Control Center, the Lock Screen and the Action Button (issue
+/// 3826): starts a voice conversation as Talk to Conduit does, in the
+/// profile its rule picks (Shared/Widgets/TalkControlIntents.swift).
+struct TalkControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: ConduitWidgetKind.talkControl) {
+            ControlWidgetButton(action: OpenTalkIntent()) {
+                Label("Talk", systemImage: "waveform")
+            }
+        }
+        .displayName("Talk")
+        .description("Open Conduit and start a voice conversation.")
+    }
+}
+
+/// Voice Message for Control Center, the Lock Screen and the Action Button
+/// (issue 3826): opens Conduit on a new chat in the profile on screen with
+/// a voice message recording, sent when the person sends it.
+struct VoiceMessageControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: ConduitWidgetKind.voiceMessageControl) {
+            ControlWidgetButton(action: OpenVoiceMessageIntent()) {
+                Label("Voice Message", systemImage: "mic.fill")
+            }
+        }
+        .displayName("Voice Message")
+        .description("Open Conduit on a new chat, recording a voice message.")
     }
 }
 

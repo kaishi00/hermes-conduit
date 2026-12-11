@@ -8,6 +8,9 @@ enum NewChatLaunchOrigin: Equatable {
     case widget
     case app
     case shortcut
+    /// The Voice Message control or shortcut (issue 3826): the new chat
+    /// records a voice message rather than bringing the keyboard up.
+    case voiceMessage
 }
 
 enum WidgetLaunchOutcome: Equatable {

@@ -1126,11 +1126,11 @@ private struct ConversationDialogs: ViewModifier {
             // may never show.
             .modifier(GroupRoomPicturePicker(request: $choosesRoomPicture))
             .confirmationDialog(
-                AppLocalization.string("Disband this group chat?"),
+                AppLocalization.string("Delete this group chat?"),
                 isPresented: $confirmsRoomDisband,
                 titleVisibility: .visible
             ) {
-                Button(AppLocalization.string("Disband"), role: .destructive) {
+                Button(AppLocalization.string("Delete"), role: .destructive) {
                     Task { await appState.disbandActiveRoom() }
                 }
                 Button(AppLocalization.string("Cancel"), role: .cancel) {}
