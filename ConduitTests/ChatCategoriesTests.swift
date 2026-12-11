@@ -233,6 +233,8 @@ final class ChatCategoriesTests: XCTestCase {
         // A name both have is one heading, in the screen's spelling.
         appState.fileChat(chat("b", on: vps.id), under: "work")
         XCTAssertEqual(appState.listedChatCategories.names, ["Work", "Home"])
+        XCTAssertEqual(appState.listedChatCategory(chat("b", on: vps.id), in: appState.listedChatCategories), "Work",
+                       "its row sits under the screen's heading")
 
         appState.renameChatCategory("Home", to: "Family")
         XCTAssertEqual(appState.chatCategory(far), "Family")
@@ -253,7 +255,8 @@ final class ChatCategoriesTests: XCTestCase {
 
     /// Issue 3899: a far filing goes to its host's `chats.categories`
     /// through its kept connection; its host's copy is read once per
-    /// connection, and a change its host hasn't taken goes before a read.
+    /// connection, and a change its host hasn't taken goes before a read,
+    /// each send over the host's copy as it is then.
     @MainActor
     func testAFarFilingIsSentToItsHostAndItsHostsCopyIsRead() async throws {
         let suite = "ChatCategoriesTests.\(UUID().uuidString)"
@@ -305,15 +308,18 @@ final class ChatCategoriesTests: XCTestCase {
         XCTAssertNil(appState.chatCategory(chat("a", on: vps.id)))
 
         // A send its host refused stays unsent, and goes again with the next
-        // read, in place of the host's copy, on a connection already read.
+        // read, over the host's copy read anew.
         appState.fileChat(chat("e", on: vps.id), under: "Home")
         try await farHeld.answer(["error": "down"], toPathEnding: SyncedPreferencesEngine.path, status: 500)
         _ = await appState.farChatCategoriesUploadTail[vps.id]?.value
+        XCTAssertEqual(reads, 3, "each send reads the host's copy first")
         XCTAssertTrue(appState.farChatCategoriesUnsent(vps.id), "kept for the next try")
+        XCTAssertEqual(appState.chatCategoriesBase(vps.id).chats, ["default": ["c": "Desk"]],
+                       "the host's copy it read is agreed, so only e is this phone's change")
         let read = Task { await appState.readFarChatCategories(dashboardID: vps.id, bridge: farHeld.bridge) }
         try await farHeld.answer(["ok": true], toPathEnding: SyncedPreferencesEngine.path, status: 200)
         await read.value
-        XCTAssertEqual(reads, 2, "sent, not read")
+        XCTAssertEqual(reads, 4, "read again before the retry")
         XCTAssertFalse(appState.farChatCategoriesUnsent(vps.id))
         XCTAssertEqual(appState.chatCategory(chat("e", on: vps.id)), "Home")
 
@@ -330,7 +336,7 @@ final class ChatCategoriesTests: XCTestCase {
         let relaunched = Task { await appState.readFarChatCategories(dashboardID: vps.id, bridge: farHeld.bridge) }
         try await farHeld.answer(["ok": true], toPathEnding: SyncedPreferencesEngine.path, status: 200)
         await relaunched.value
-        XCTAssertEqual(reads, 3, "the host's copy read before the send")
+        XCTAssertEqual(reads, 5, "the host's copy read before the send")
         let laid = try XCTUnwrap(farHeld.requests(method: "PUT").last)
         let laidBody = try XCTUnwrap(laid.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] })
         let laidChanges = try XCTUnwrap(laidBody["changes"] as? [String: Any])
@@ -343,6 +349,55 @@ final class ChatCategoriesTests: XCTestCase {
         appState.markFarChatCategoriesUnsent(vps.id, true)
         appState.loadDashboardLists(dashboardID: vps.id)
         XCTAssertTrue(appState.farChatCategoriesUnsent(vps.id), "kept until its own sync sends it")
+    }
+
+    /// Issue 3899: the dashboard on screen's categories changed while it
+    /// was another's go over its host's copy in its own sync; with
+    /// `.useDevice` this phone's copy goes as it is.
+    @MainActor
+    func testScreenCategoriesLeftUnsentGoOverItsHostsCopy() async {
+        let suite = "ChatCategoriesTests.\(UUID().uuidString)"
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let (appState, mac, _) = combinedFixture(suite)
+        appState.setChatCategories(ChatCategories(order: BotOrder(names: ["Work"]), chats: ["default": ["a": "Work", "f": "Work"]]))
+        appState.setChatCategoriesBase(ChatCategories(order: BotOrder(names: ["Work"]), chats: ["default": ["a": "Work"]]), for: mac.id)
+        let none = await appState.layUnsentChatCategoriesOverHost([:], start: .useHost) { nil }
+        XCTAssertFalse(none, "nothing unsent")
+
+        appState.markFarChatCategoriesUnsent(mac.id, true)
+        let host: [String: Any] = [ChatCategories.syncKey: ["order": ["Work"], "chats": ["default": ["a": "Work", "d": "Work"]]]]
+        let laid = await appState.layUnsentChatCategoriesOverHost(host, start: .useHost) {
+            XCTFail("read already")
+            return nil
+        }
+        XCTAssertTrue(laid)
+        XCTAssertEqual(appState.chatCategories.chats, ["default": ["a": "Work", "d": "Work", "f": "Work"]],
+                       "f filed here, d filed there")
+        XCTAssertEqual(appState.chatCategoriesBase(mac.id).chats, ["default": ["a": "Work", "d": "Work"]],
+                       "the host's copy is agreed")
+
+        // A host whose copy can't be read leaves it for the next sync.
+        let unread = await appState.layUnsentChatCategoriesOverHost(nil, start: .useHost) { throw URLError(.notConnectedToInternet) }
+        XCTAssertFalse(unread)
+        XCTAssertTrue(appState.farChatCategoriesUnsent(mac.id))
+
+        // A host that cleared the key: what wasn't changed here goes.
+        let cleared = await appState.layUnsentChatCategoriesOverHost([:], start: .useHost) { nil }
+        XCTAssertTrue(cleared)
+        XCTAssertEqual(appState.chatCategories.chats, ["default": ["f": "Work"]])
+
+        let before = appState.chatCategories
+        let device = await appState.layUnsentChatCategoriesOverHost(nil, start: .useDevice) {
+            XCTFail("this phone's copy goes as it is")
+            return nil
+        }
+        XCTAssertTrue(device)
+        XCTAssertEqual(appState.chatCategories, before)
+
+        appState.noteScreenChatCategoriesSynced(host: host, sentUnsent: true)
+        XCTAssertFalse(appState.farChatCategoriesUnsent(mac.id))
+        XCTAssertEqual(appState.chatCategoriesBase(mac.id).chats, ["default": ["a": "Work", "d": "Work"]],
+                       "the host's answer is what it agrees with")
     }
 
     /// Issue 3899: this device's changes since the copy it last agreed with

@@ -195,6 +195,18 @@ struct ConduitVoiceShortcuts: AppShortcutsProvider {
             shortTitle: "New Chat",
             systemImageName: "square.and.pencil"
         )
+        // Opens on a new chat with a voice message recording (issue 3826).
+        AppShortcut(
+            intent: StartVoiceMessageIntent(),
+            phrases: [
+                "Record a voice message in \(.applicationName)",
+                "Voice message in \(.applicationName)",
+                "New \(.applicationName) voice message",
+                "Send \(\.$profile) a voice message in \(.applicationName)"
+            ],
+            shortTitle: "Voice Message",
+            systemImageName: "mic.fill"
+        )
         AppShortcut(
             intent: OpenConduitChatIntent(),
             phrases: [

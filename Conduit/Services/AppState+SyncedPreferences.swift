@@ -86,7 +86,7 @@ extension AppState {
             }
             // Categories changed while it was another dashboard's go too,
             // over the host's copy (issue 3899).
-            let sendsUnsentCategories = try await layUnsentChatCategoriesOverHost(host) {
+            let sendsUnsentCategories = await layUnsentChatCategoriesOverHost(host, start: start) {
                 let response = try await bridge.requestJSON(path: path)
                 return isCurrent() ? SyncedPreferencesEngine.hostValues(response) : nil
             }
@@ -115,7 +115,7 @@ extension AppState {
                 slots: slots, uploaded: Set(changes.keys), ledger: ledger, before: before
             )
             controller.setLedger(entry, for: scope)
-            noteScreenChatCategoriesSynced(sentUnsent: sendsUnsentCategories)
+            noteScreenChatCategoriesSynced(host: values, sentUnsent: sendsUnsentCategories)
             if !(entry.held?.isEmpty ?? true) {
                 controller.syncWhenReleased(isHeld: { [weak self] in self?.holdsSyncedVoicePreferences ?? false }) { [weak self] in
                     await self?.syncPreferences()
