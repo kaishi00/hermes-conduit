@@ -282,7 +282,7 @@ private final class RelativeFormatterCache: @unchecked Sendable {
 }
 
 /// One line of the morning brief (pulse_brief.look): its words and, when it
-/// is about one remembered item (plugin 0.252.0), that item, which the line
+/// is about one remembered item (plugin 0.253.0), that item, which the line
 /// offers Done and Not now on (`POST /pulse/brief_line`), and how it stands.
 struct PulseBriefLine: Equatable {
     enum Mark: Equatable {

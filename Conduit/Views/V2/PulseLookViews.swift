@@ -440,7 +440,7 @@ struct PulseDateColumn: View {
 
 /// The morning brief in its parts (0.150.0): its summary, then what's on
 /// today and what's still open, each counted, and how many held cards it
-/// brought. A line about one remembered item (plugin 0.252.0) has Done, its
+/// brought. A line about one remembered item (plugin 0.253.0) has Done, its
 /// circle or a long press, and Not now, which keeps the item out of the
 /// brief and the report for a week; each takes Undo the same way.
 struct PulseBriefParts: View {

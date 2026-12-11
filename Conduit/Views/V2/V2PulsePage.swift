@@ -2450,7 +2450,7 @@ struct V2PulsePage: View {
     }
 
     /// Done, Not now or Undo on a brief's line about a remembered item
-    /// (plugin 0.252.0): the line shows it at once, and the feed is read
+    /// (plugin 0.253.0): the line shows it at once, and the feed is read
     /// again for how it stands.
     private func markBriefLine(_ card: PulseCard, _ line: PulseBriefLine, _ mark: PulseBriefLine.Mark?) {
         guard let item = line.item, markingLines[item] == nil else { return }

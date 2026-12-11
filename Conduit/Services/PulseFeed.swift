@@ -1276,7 +1276,7 @@ extension PulseClient {
     }
 
     /// Done (`.done`) or Not now (`.rest`) on a morning brief's line about
-    /// a remembered item, or Undo (nil), plugin 0.252.0: Done closes the
+    /// a remembered item, or Undo (nil), plugin 0.253.0: Done closes the
     /// item, Not now keeps it out of the brief and the report for a week;
     /// whether it changed.
     @discardableResult
