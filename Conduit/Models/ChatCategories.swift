@@ -61,10 +61,17 @@ struct ChatCategories: Equatable {
     /// so filings made elsewhere stay.
     static func merging(local: ChatCategories, base: ChatCategories, host: ChatCategories) -> ChatCategories {
         var chats = host.chats
-        for profile in Set(local.chats.keys).union(base.chats.keys) {
-            let mine = local.chats[profile] ?? [:]
-            let was = base.chats[profile] ?? [:]
-            let key = chats[profile] != nil ? profile : chats.keys.sorted().first { $0.lowercased() == profile.lowercased() } ?? profile
+        // One profile spelled two ways here and in `base` is merged once.
+        func spelled(_ from: ChatCategories, _ lower: String) -> [String: String] {
+            from.chats.keys.sorted().filter { $0.lowercased() == lower }
+                .reduce(into: [:]) { filed, profile in filed.merge(from.chats[profile] ?? [:]) { _, later in later } }
+        }
+        let profiles = local.chats.keys.sorted() + base.chats.keys.sorted()
+        for lower in Set(profiles.map { $0.lowercased() }) {
+            let mine = spelled(local, lower)
+            let was = spelled(base, lower)
+            let named = profiles.first { $0.lowercased() == lower } ?? lower
+            let key = chats[named] != nil ? named : chats.keys.sorted().first { $0.lowercased() == lower } ?? named
             var filed = chats[key] ?? [:]
             for id in Set(mine.keys).union(was.keys) where mine[id] != was[id] {
                 filed[id] = mine[id]
@@ -74,6 +81,7 @@ struct ChatCategories: Equatable {
         let order = local.order.names != base.order.names ? local.order : host.order
         return ChatCategories(order: order, chats: chats)
     }
+
 
     /// From a synced or saved value: names cleaned, blank ones dropped.
     init(value: Any?) {

@@ -430,6 +430,13 @@ final class ChatCategoriesTests: XCTestCase {
         XCTAssertEqual(merged.chats, ["Default": ["a": "Home", "c": "Work", "d": "Desk"]])
         XCTAssertEqual(merged.order.names, ["Home", "Work"], "the order changed here")
         XCTAssertEqual(ChatCategories.merging(local: base, base: base, host: host), host, "nothing changed here")
+        // One profile spelled two ways here and in the agreed copy is merged once.
+        let twice = ChatCategories.merging(
+            local: ChatCategories(order: BotOrder(names: []), chats: ["Default": ["a": "Work", "e": "Home"]]),
+            base: ChatCategories(order: BotOrder(names: []), chats: ["default": ["a": "Work"]]),
+            host: ChatCategories(order: BotOrder(names: []), chats: ["default": ["a": "Work"]])
+        )
+        XCTAssertEqual(twice.chats, ["default": ["a": "Work", "e": "Home"]])
     }
 
     private struct Row: Identifiable { let id: String }
