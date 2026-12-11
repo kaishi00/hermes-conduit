@@ -599,6 +599,12 @@ struct LoginDashboardsScreen: View {
                 rows.append(.dashboard(dashboard))
             } else if dashboard.id == members[0].id {
                 rows.append(.group(members, opens: opens))
+                // The dashboard the group opens couldn't be: each of the
+                // others can be opened on its own, so one down never locks
+                // the group out (issue 3898).
+                if flow.failure(at: .dashboard(opens.id)) != nil {
+                    rows.append(contentsOf: members.filter { $0.id != opens.id }.map { .dashboard($0) })
+                }
             }
         }
         return rows

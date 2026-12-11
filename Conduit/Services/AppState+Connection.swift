@@ -428,6 +428,8 @@ extension AppState {
             showLogin = true
             pendingLoginFailure = .presenting(ConnectionFailureClassifier.classify(error))
             endLockScreenTurnsForSignIn(plugin: pluginStateBeforeSignIn)
+            // Down, in a group: another of it opens in its place (issue 3898).
+            noteCombinedScreenFailure(failure)
         }
     }
 

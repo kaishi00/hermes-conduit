@@ -473,6 +473,10 @@ final class AppState: ObservableObject {
     /// Combined dashboards whose quiet sign-in was refused (the password or
     /// the grant turned down): no pass asks again until it's opened.
     var combinedSignInsRefused: Set<UUID> = []
+    /// The combined dashboard on screen that couldn't be reached (issue
+    /// 3898): while it stays down, the group's others sign in beside it
+    /// anyway, and the first that connects opens in its place.
+    var combinedScreenUnreachable: UUID?
     /// The first retry's wait; each one after doubles it, up to
     /// `combinedDashboardRetryMaxDelay`. Shorter in tests.
     var combinedDashboardRetryBaseDelay: TimeInterval = 30
@@ -1951,6 +1955,10 @@ final class AppState: ObservableObject {
             if lastConnectionFailure == nil {
                 quietReconnectFailure = nil
                 quietRenewalFailures = 0
+            } else if let failure = lastConnectionFailure {
+                // A combined dashboard on screen that can't be reached
+                // doesn't hold the rest of the group back (issue 3898).
+                noteCombinedScreenFailure(failure)
             }
         }
     }
