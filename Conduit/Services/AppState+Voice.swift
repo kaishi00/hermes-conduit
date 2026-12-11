@@ -511,8 +511,11 @@ extension AppState {
         let callDashboard = (id: activeDashboardID?.uuidString ?? "-", owner: currentDashboardRuntimeOwner())
         let owner = callDashboard.owner
         // A call from a long chat is kept with that chat too, though its
-        // requests run in a side chat (notifier issue 1247).
-        let thread = voiceBackgroundJobSupervisor.liveThread ?? voiceBackgroundJobSupervisor.sideChatHome
+        // requests run in a side chat (notifier issue 1247). A scheduled
+        // run's call isn't: it's kept with the chat its first request makes,
+        // or as a row of its own (issue 4376).
+        let supervisor = voiceBackgroundJobSupervisor
+        let thread = supervisor.liveThread ?? (supervisor.sideChatHomeTakesNoTurns ? nil : supervisor.sideChatHome)
         // A call attached to a chat is kept with it, not as a row of its own
         // (#556); a Bot Chat's in the bot's profile, where the chat lives.
         let chatID = resume == nil ? thread.flatMap { voiceCallChatID(for: $0, profile: profile) } : nil
@@ -569,7 +572,9 @@ extension AppState {
         }
         // A ring answered in the chat right after a call there goes on as
         // that call, and is still Hermes' call: its ring goes with the saves.
-        if let ringID = liveHermesCall?.ringID { recorder.ringID = ringID }
+        // A scheduled run's call hands its words to no chat: the run takes
+        // none, and its requests already ran in the call's own (issue 4376).
+        if let ringID = liveHermesCall?.ringID, liveHermesCall?.scheduled != true { recorder.ringID = ringID }
         if resume != nil || previous != nil { recorder.note(AppLocalization.string("Voice call resumed")) }
         // A reconnect picks up where the call left off; a Hermes call
         // opens with its own news instead.

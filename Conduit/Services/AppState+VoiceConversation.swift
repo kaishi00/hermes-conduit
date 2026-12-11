@@ -50,12 +50,19 @@ extension AppState {
             // how it went.
             await answerWaitingBySpeech(transcript)
         }
+        // A scheduled run's call talks in a new chat: its first turn carries
+        // the run's latest messages (issue 4376), put back if it didn't go.
+        let runContext = classicCallRunContext
+        classicCallRunContext = nil
+        let text = transcript + (runContext ?? "")
         // Marks this exact text as a spoken turn for the prompt.submit it
         // reaches, so Hermes asks for a reply meant to be read aloud. A typed
         // send interleaving on another text never matches.
-        spokenSubmissionText = transcript
+        spokenSubmissionText = text
         defer { spokenSubmissionText = nil }
-        return await submitComposerForCall(text: transcript)
+        let sent = await submitComposerForCall(text: text)
+        if !sent, let runContext, classicCallRunContext == nil { classicCallRunContext = runContext }
+        return sent
     }
 
     /// Speech while Hermes thinks: the words steer the running turn, as
@@ -849,11 +856,15 @@ extension AppState {
         // (notifier issue 1247): its requests go on in a side chat, not in
         // the side chat they ran in as if it were the call's chat.
         let home = voiceBackgroundJobSupervisor.sideChatHome
+        // A scheduled run's call stays out of the run in the new mode too
+        // (issue 4376).
+        let homeTakesNoTurns = voiceBackgroundJobSupervisor.sideChatHomeTakesNoTurns
         guard case .proceed(let handedThread) = await handOffVoiceMode(to: choice) else { return }
         let homeLeft: VoiceThreadTarget? = home.flatMap { voiceBackgroundJobSupervisor.isDeletedChat($0) ? nil : $0 }
         let thread = home == nil ? handedThread : homeLeft
         if let thread, home != nil, choice.engine != nil {
             voiceBackgroundJobSupervisor.pendingSideChat = thread
+            voiceBackgroundJobSupervisor.pendingSideChatTakesNoTurns = homeTakesNoTurns
         }
         defer { voiceBackgroundJobSupervisor.pendingSideChat = nil }
         switch choice.engine {
@@ -865,9 +876,10 @@ extension AppState {
         case nil:
             // Classic voice talks in the open chat: the call's chat opens
             // first. A call with no chat, or one in a Bot Chat off screen,
-            // starts a new conversation, as a new call does.
-            var inChat = thread.map { isOpenChat($0) } ?? false
-            if let thread, !inChat, thread.profile == nil {
+            // starts a new conversation, as a new call does, and so does a
+            // scheduled run's call: the run takes no messages (issue 4376).
+            var inChat = !homeTakesNoTurns && (thread.map { isOpenChat($0) } ?? false)
+            if let thread, !inChat, !homeTakesNoTurns, thread.profile == nil {
                 switch await openSessionOutcome(thread.storedSessionID ?? thread.runtimeSessionID) {
                 case .opened: inChat = true
                 case .superseded: return
@@ -1504,6 +1516,7 @@ extension AppState {
         archiveClassicVoiceChatIfStarted()
         // A Hermes call's opening never carries over to a later conversation.
         voiceBackgroundJobSupervisor.clearCallOpening()
+        classicCallRunContext = nil
         showVoiceSheet = false
         // Close removes the surface the capture gate was open for, so restate
         // the gates from bookkeeping rather than leaving the capture gate

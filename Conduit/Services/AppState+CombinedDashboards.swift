@@ -486,7 +486,7 @@ extension AppState {
         // jobs' and its turns' events, as it does on screen (no-switch
         // stage 2, calls and voice).
         if isLiveCallUp, liveCallHolds(dashboard: id) {
-            voiceBackgroundJobSupervisor.observe(event)
+            voiceBackgroundJobSupervisor.observe(event, turnFailure: client.deliveringTurnFailure)
             if isLocalLiveActive { localLiveTurns.observe(event) }
         }
         if case .sessionsChanged = event {

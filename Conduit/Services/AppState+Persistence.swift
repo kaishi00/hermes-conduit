@@ -490,8 +490,9 @@ extension AppState {
     /// id turns up.
     func keepVoiceCallWithAdoptedChat(_ thread: VoiceThreadTarget) {
         // A call from a long chat stays its home's: the chat its first
-        // request made is its side chat (notifier issue 1247).
-        if voiceBackgroundJobSupervisor.sideChatHome != nil {
+        // request made is its side chat (notifier issue 1247). A scheduled
+        // run's call takes that chat as its own (issue 4376).
+        if voiceBackgroundJobSupervisor.sideChatHome != nil, !voiceBackgroundJobSupervisor.sideChatHomeTakesNoTurns {
             noteVoiceCallSideChat(thread)
             return
         }

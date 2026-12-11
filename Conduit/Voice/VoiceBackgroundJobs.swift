@@ -156,6 +156,10 @@ struct VoiceBackgroundJob: Identifiable, Equatable {
     /// A thread turn the liveness poll settled before its completion event
     /// arrived. That late event is its own reply, not a typed turn's.
     var settledByPoll = false
+    /// Hermes ended its turn on an error (`message.complete` with
+    /// `status: "error"`, a refusal included): its reason is Hermes' words,
+    /// told with the job's failed notice, never spoken bare (issue 4376).
+    var failedInTurn = false
     /// Runs in a chat an earlier job of the call made (`continueJob`,
     /// #1250): until its request goes in, that chat's turn isn't its own.
     var continuesChat = false
@@ -2522,10 +2526,12 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// turns are never announced to this call.
     func attachLiveThread(_ thread: VoiceThreadTarget?) {
         let side = thread == nil ? pendingSideChat : nil
+        let takesNoTurns = side != nil && pendingSideChatTakesNoTurns
         pendingSideChat = nil
         detachLiveThread()
         liveThread = thread
         sideChatHome = side
+        sideChatHomeTakesNoTurns = takesNoTurns
         sideChatContext = nil
     }
 
@@ -2566,13 +2572,24 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// on the home's bot, as an unattached call's does (#1250), so the
     /// home's compression never pauses the call. Cleared when the call
     /// leaves.
-    @Published private(set) var sideChatHome: VoiceThreadTarget?
+    @Published private(set) var sideChatHome: VoiceThreadTarget? {
+        didSet { if sideChatHome == nil { sideChatHomeTakesNoTurns = false } }
+    }
+    /// The home is a scheduled job's run (a call it placed, issue 4376):
+    /// Hermes keeps its chat read-only, so the chat the first request makes
+    /// is the call's own, kept and listed as any chat a call makes, not a
+    /// side chat filed under the home, and nothing is recapped to the home.
+    private(set) var sideChatHomeTakesNoTurns = false
     /// The home's latest turns, for the side chat's first request: the
     /// call's seed, set as the call's recording begins.
     private(set) var sideChatContext: String?
     /// Set just before a call starts: the next attach (with no chat) takes
     /// it as that call's home. Anything else that attaches drops it.
-    var pendingSideChat: VoiceThreadTarget?
+    var pendingSideChat: VoiceThreadTarget? {
+        didSet { if pendingSideChat == nil { pendingSideChatTakesNoTurns = false } }
+    }
+    /// The pending home is a scheduled job's run (sideChatHomeTakesNoTurns).
+    var pendingSideChatTakesNoTurns = false
 
     func noteSideChatContext(_ context: String) {
         guard sideChatHome != nil else { return }
@@ -2590,7 +2607,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     private func takeSideChatContext(for jobID: UUID) -> String {
         guard sideChatHome != nil, callChatClaim?.jobID == jobID, let context = sideChatContext, !context.isEmpty else { return "" }
         sideChatContext = nil
-        return Self.sideChatContextBlock(context, title: sideChatHome?.title ?? "")
+        return Self.sideChatContextBlock(context, title: sideChatHome?.title ?? "", scheduledRun: sideChatHomeTakesNoTurns)
     }
 
     /// The side chat's context block, once, for a Local Live call whose
@@ -2598,7 +2615,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     func takeSideChatContextForTurn() -> String {
         guard let home = sideChatHome, let context = sideChatContext, !context.isEmpty else { return "" }
         sideChatContext = nil
-        return Self.sideChatContextBlock(context, title: home.title)
+        return Self.sideChatContextBlock(context, title: home.title, scheduledRun: sideChatHomeTakesNoTurns)
     }
 
     /// The home's turns a request took and didn't send, back for the next
@@ -2610,8 +2627,14 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     }
 
     /// Read by Hermes, not shown: not localized.
-    nonisolated static func sideChatContextBlock(_ context: String, title: String) -> String {
+    /// `scheduledRun`: the home is a scheduled job's run, which takes no
+    /// messages (issue 4376).
+    nonisolated static func sideChatContextBlock(_ context: String, title: String, scheduledRun: Bool = false) -> String {
         let named = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if scheduledRun {
+            let run = named.isEmpty ? "a scheduled job's run" : "the scheduled job run \"\(named)\""
+            return "\n\n[This call was placed by \(run), whose chat takes no messages, so its requests run here. The run's latest messages, for context only:]\n\(context)"
+        }
         let chat = named.isEmpty ? "the chat" : "the chat \"\(named)\""
         return "\n\n[This call started in \(chat), which is long, so its requests run here. Its latest messages, for context only:]\n\(context)"
     }
@@ -3453,7 +3476,9 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
 
     /// Observes every gateway event before AppState's active-session filter.
     /// Only events addressed to a job session change anything.
-    func observe(_ event: StreamEvent) {
+    /// `turnFailure`: the error a failed `message.complete` carries, so a
+    /// turn Hermes refused or failed is the job's failure, not its result.
+    func observe(_ event: StreamEvent, turnFailure: TurnFailure? = nil) {
         guard let sessionID = Self.sessionID(for: event) else { return }
         if case .messageStart = event { noteTurnStart(sessionID) }
         guard let index = Self.observingIndex(in: jobs, sessionID: sessionID) else {
@@ -3563,8 +3588,18 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             // the tool loop ends (intermediate assistant text arrives as
             // deltas around tool.start/tool.complete). Voice turns rely on
             // the same event to finish speaking, so a job treats it as final.
-            jobs[index].status = .finished
-            jobs[index].result = content
+            // One that ended on an error (a refusal, a provider failure) is
+            // the job's failure, with Hermes' reason, so the call says it
+            // failed rather than waiting on it or reading it as the answer
+            // (issue 4376).
+            if let turnFailure {
+                jobs[index].status = .failed(Self.turnFailureReason(turnFailure, content: content))
+                jobs[index].failedInTurn = true
+                jobs[index].result = nil
+            } else {
+                jobs[index].status = .finished
+                jobs[index].result = content
+            }
         case .messageError(_, let message):
             jobs[index].status = .failed(message)
         case .messageInterrupted:
@@ -4120,7 +4155,8 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 return (.submit(prompt: Self.outcomePrompt(for: job, result: result), fallback: openChat), job.id)
             case .failed(let message):
                 // A chat turn's reason says what Hermes did with the request.
-                if job.isThreadTurn, !message.isEmpty { return (.speak(message), job.id) }
+                // One Hermes failed on is told as a failure, its reason Hermes'.
+                if job.isThreadTurn, !message.isEmpty, !job.failedInTurn { return (.speak(message), job.id) }
                 return (.speak(Self.failedNotice(job.title, reason: withReason ? message : "")), job.id)
             case .cancelled:
                 return (.speak(Self.cancelledNotice(job.title)), job.id)
@@ -4173,6 +4209,13 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     }
 
     static let maximumReasonCharacters = 160
+
+    /// A failed turn's reason: what Hermes wrote for the turn, else its raw
+    /// error.
+    nonisolated static func turnFailureReason(_ failure: TurnFailure, content: String?) -> String {
+        let written = (content ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return written.isEmpty ? failure.detail.trimmingCharacters(in: .whitespacesAndNewlines) : written
+    }
 
     static func cancelledNotice(_ title: String) -> String {
         AppLocalization.string("\(title) was cancelled.")

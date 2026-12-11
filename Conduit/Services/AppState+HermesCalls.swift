@@ -471,10 +471,21 @@ extension AppState {
             result: thread.flatMap { latestReplyInOpenChat($0) },
             reason: call.reason,
             sessionIDs: call.sessionIDs + chatIDs.subtracting(call.sessionIDs).sorted(),
-            ringID: call.id.isEmpty ? "hermes-call" : call.id
+            ringID: call.id.isEmpty ? "hermes-call" : call.id,
+            scheduled: call.scheduled
         )
         let profile = activeProfile
         let intent = PendingVoiceIntent(profile: profile, startsFreshConversation: false, source: .hermesCall)
+        // Classic talks in the chat it opens in, and a scheduled run's chat
+        // takes no messages (issue 4376): it starts a new conversation, whose
+        // first turn carries the run's latest messages, as a live call's
+        // first request does.
+        let classicRunContext: String? = call.scheduled ? thread.flatMap { run in
+            let recent = VoiceResumeContext.chat(messages, runningNotes: nil)?.recent ?? []
+            guard !recent.isEmpty else { return nil }
+            return VoiceBackgroundJobSupervisor.sideChatContextBlock(
+                VoiceResumePlan.transcriptLines(recent), title: run.title, scheduledRun: true)
+        } : nil
         hermesCallOpenTask?.cancel()
         let generation = UUID()
         hermesCallOpenGeneration = generation
@@ -504,7 +515,12 @@ extension AppState {
                 let brief = opening.spokenBrief(waiting: self.hermesCallWaiting(opening), name: self.hermesCallContactName(profile))
                 classicBrief = brief
                 self.voiceBackgroundJobSupervisor.queueCallOpening(brief)
-                opened = await self.openVoiceConversation(intent)
+                if call.scheduled {
+                    opened = await self.openVoiceConversation(PendingVoiceIntent(profile: profile, startsFreshConversation: true, source: .hermesCall))
+                    if opened { self.classicCallRunContext = classicRunContext }
+                } else {
+                    opened = await self.openVoiceConversation(intent)
+                }
                 if !opened || !self.showVoiceSheet {
                     self.voiceBackgroundJobSupervisor.clearCallOpening(brief)
                 } else {
