@@ -332,6 +332,11 @@ final class LiveTurnActivities {
             Task { await activity.end(nil, dismissalPolicy: .immediate) }
             return
         }
+        // A start the relay sent again (the first never registered) replaces
+        // the chat's older card, as a new turn's does.
+        for id in matching(Set(activity.attributes.sessionIDs)) {
+            finish(id, phase: .stopped, dismissal: .immediate)
+        }
         track(activity, state: activity.content.state)
     }
 
