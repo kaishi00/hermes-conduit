@@ -13891,7 +13891,7 @@ Watch and CarPlay (Studio is a desktop window for now)
 - Renders need FFmpeg installed; Studio says so and names the command, but doesn't install it.
 - A Claude Desktop chat (not Claude Code) hears changes only on its next turn.
 
-**Checked:** 2026-12-11, this PR (the MCP config added once, joining by name: desktop#1623).
+**Checked:** 2026-12-11, #4368 (the MCP config added once, joining by name: desktop#1623).
 
 ## Feature map rules
 
