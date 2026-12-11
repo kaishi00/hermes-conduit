@@ -13794,8 +13794,8 @@ section) · its switch in Settings, Browser & this computer, the tip on Studio's
 that points there, and the lines that point there while it is off (the
 rail's menu, the Mac's File menu) · agents joining over MCP: Claude Code (told of changes at once
 through its inbox) and any MCP client (told on its next turn) · Hermes bots
-through the plugin's `conduit_studio` tool (notifier#1460: `studio_tool.py`,
-`studio_store.py`, `dashboard/api/studio.py`), relayed by the desktop
+through the plugin's `conduit_studio` tool (notifier#1460: `notifier/studio_tool.py`,
+`notifier/studio_store.py`, `notifier/dashboard/api/studio.py`), relayed by the desktop
 (desktop#1597), told of changes in the chat they last called from · text that
 describes it: the tools' descriptions, the brief `studio_join` returns and
 the scene kit `studio_kit` writes (`desktop/src/main/studio/server.ts`,
@@ -13812,11 +13812,11 @@ Watch and CarPlay (Studio is a desktop window for now)
 - A production: `desktop/src/main/studio/production.ts` (scene versions, render queue, Working and Approved Cut, passes, changes and batches, notes, pins, shelf, agents; all kept in the production folder's `.conduit-studio`), shared types in `desktop/src/shared/studio.ts`
 - Renders and the Cut: `desktop/src/main/studio/render.ts` (an offscreen window per render), `desktop/src/main/studio/media.ts` (FFmpeg: frame-exact assembly, frames, music peaks)
 - Agents: `desktop/src/main/studio/server.ts` (the MCP tools, `studio_plan` included, and the window's files, on 127.0.0.1 behind a key), `desktop/resources/studio-mcp.js` (the stdio bridge an MCP client starts with Conduit's own executable), `desktop/src/main/studio/reach.ts` (whether a poke reaches a Claude Code session)
-- Hermes bots: `studio_tool.py`, `studio_store.py` (one queue per host, in the root home's `conduit-studio/`), `dashboard/api/studio.py` (`/studio/next`, `/studio/result`, `/studio/blob`, `/studio/computer`; capability `studio`), `desktop/src/main/studio/hermes.ts` (the relay, the bots' pokes), `desktop/src/main/connection.ts` (upload, studioFile)
+- Hermes bots: `notifier/studio_tool.py`, `notifier/studio_store.py` (one queue per host, in the root home's conduit-studio folder), `notifier/dashboard/api/studio.py` (`/studio/next`, `/studio/result`, `/studio/blob`, `/studio/computer`; capability `studio`), `desktop/src/main/studio/hermes.ts` (the relay, the bots' pokes), `desktop/src/main/connection.ts` (upload, studioFile)
 - The window: `desktop/src/main/studio/index.ts` (registry, IPC, FFmpeg discovery), `desktop/src/preload/studio.ts`, `desktop/src/renderer/src/studio/Studio.tsx`, `desktop/src/renderer/src/studio/Stage.tsx`, `desktop/src/renderer/src/studio/Cut.tsx`, `desktop/src/renderer/src/studio/Side.tsx`
 - The mode (on unless turned off): `desktop/src/main/settings.ts` (studioOn, chooseStudio), `desktop/src/renderer/src/components/StudioSetting.tsx` (the switch), `desktop/src/renderer/src/state/settingsIndex.ts` (browser.studio)
 - The rail's Studio button: `desktop/src/shared/ipc.ts` (RailSection 'studio', openStudio), `desktop/src/renderer/src/components/navGlyphs.tsx` (its clapperboard), `desktop/src/renderer/src/App.tsx` (selectRailSection opens the window)
-- Tests: `desktop/test/studioServer.test.ts`, `desktop/test/studioMedia.test.ts`, `tests/test_studio.py`
+- Tests: `desktop/test/studioServer.test.ts`, `desktop/test/studioMedia.test.ts`, `notifier/tests/test_studio.py`
 
 **Rulings**
 - A creative production experience, not an editor: the timeline, tracks, waveforms and source ranges are there to understand and communicate decisions; a drag or a selection composes an instruction for the agent and never edits the film itself. Test for any addition: does it help the person make or communicate a creative decision, or only perform technical labor (Eric, 2026-12-10).
