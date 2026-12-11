@@ -134,7 +134,7 @@ extension AppState {
     private func layFarChatCategoriesOverHostCopy(_ far: UUID, bridge: DashboardTicketBridge, profile: String) async -> Bool {
         let path = DashboardPath.withProfile(SyncedPreferencesEngine.path, profile: profile)
         guard let response = try? await readKeptDashboardJSON(bridge, path: path),
-              keptDashboardRuntimes[far]?.bridge === bridge,
+              farChatCategoriesSyncs(far), keptDashboardRuntimes[far]?.bridge === bridge,
               let values = SyncedPreferencesEngine.hostValues(response) else { return false }
         farChatCategoriesReadBridges[far] = ObjectIdentifier(bridge)
         // A key the host cleared, or never kept, holds nothing.
@@ -255,7 +255,7 @@ extension AppState {
         let path = DashboardPath.withProfile(SyncedPreferencesEngine.path, profile: farChatCategoriesProfile(far))
         let response = try? await readKeptDashboardJSON(bridge, path: path)
         guard let response,
-              keptDashboardRuntimes[far]?.bridge === bridge,
+              farChatCategoriesSyncs(far), keptDashboardRuntimes[far]?.bridge === bridge,
               isInCombinedGroup(far), far != dashboardIDOnScreen,
               (farChatCategoriesRevisions[far] ?? 0) == revision,
               !farChatCategoriesUnsent(far),
