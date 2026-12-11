@@ -114,8 +114,8 @@ final class TurnFailureTests: XCTestCase {
         return AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: registry)
     }
 
-    /// Storing a failure and completing a turn attaches `turnFailure` to the
-    /// settled assistant reply row.
+    /// Completing a failed turn attaches `turnFailure` to the settled
+    /// assistant reply row.
     @MainActor
     func testCompletedFailedTurnAttachesFailureToLastAssistantRow() {
         let state = makeAppState()
@@ -129,27 +129,28 @@ final class TurnFailureTests: XCTestCase {
             detail: "HTTP 429",
             textIsForPeople: false
         )
-        state.pendingTurnFailures["s1"] = failure
 
-        state.handleStreamEvent(.messageComplete(
-            sessionId: "s1",
-            messageId: "r1",
-            content: "API call failed: HTTP 429",
-            reasoning: nil
-        ))
+        state.handleStreamEvent(
+            .messageComplete(
+                sessionId: "s1",
+                messageId: "r1",
+                content: "API call failed: HTTP 429",
+                reasoning: nil
+            ),
+            turnFailure: failure
+        )
         state.finalizePendingStreamingCompletion()
 
         XCTAssertEqual(state.messages.last?.id, "r1")
         XCTAssertEqual(state.messages.last?.role, .assistant)
         XCTAssertEqual(state.messages.last?.turnFailure, failure)
-        XCTAssertNil(state.pendingTurnFailures["s1"])
     }
 
     /// A `.messageStart` arriving during a failed reply's drain window settles
-    /// the pending completion with its card first; a leftover failure with no
-    /// pending completion is cleared so the next turn never inherits it.
+    /// the pending completion with its card first, and a subsequent healthy
+    /// completion never inherits the prior turn's failure.
     @MainActor
-    func testMessageStartDuringDrainPreservesCardAndClearsLeftover() {
+    func testMessageStartDuringDrainPreservesCardAndNextHealthyTurnStaysClean() {
         let state = makeAppState()
         state.setActiveSessionState(id: "s1")
         state.messages = [ChatMessage(id: "u1", role: .user, content: "First", timestamp: "1")]
@@ -161,27 +162,24 @@ final class TurnFailureTests: XCTestCase {
             detail: "HTTP 503",
             textIsForPeople: false
         )
-        state.pendingTurnFailures["s1"] = failure
 
         // Completion starts draining on screen; immediately followed by the next
         // turn's `.messageStart` before the 180-1200 ms drain timer fires.
-        state.handleStreamEvent(.messageComplete(
-            sessionId: "s1",
-            messageId: "r1",
-            content: "HTTP 503",
-            reasoning: nil
-        ))
+        state.handleStreamEvent(
+            .messageComplete(
+                sessionId: "s1",
+                messageId: "r1",
+                content: "HTTP 503",
+                reasoning: nil
+            ),
+            turnFailure: failure
+        )
         state.handleStreamEvent(.messageStart(sessionId: "s1"))
 
         XCTAssertEqual(state.messages.last?.id, "r1")
         XCTAssertEqual(state.messages.last?.turnFailure, failure)
-        XCTAssertNil(state.pendingTurnFailures["s1"])
 
-        // A stale failure left without a pending completion is dropped by
-        // `.messageStart`, so the subsequent healthy completion carries none.
-        state.pendingTurnFailures["s1"] = failure
-        state.handleStreamEvent(.messageStart(sessionId: "s1"))
-        XCTAssertNil(state.pendingTurnFailures["s1"])
+        // The subsequent healthy completion carries no failure.
         state.handleStreamEvent(.messageComplete(
             sessionId: "s1",
             messageId: "r2",
@@ -209,14 +207,16 @@ final class TurnFailureTests: XCTestCase {
             detail: "HTTP 503",
             textIsForPeople: false
         )
-        state.pendingTurnFailures["s1"] = failure
 
-        state.handleStreamEvent(.messageComplete(
-            sessionId: "s1",
-            messageId: nil,
-            content: "",
-            reasoning: nil
-        ))
+        state.handleStreamEvent(
+            .messageComplete(
+                sessionId: "s1",
+                messageId: nil,
+                content: "",
+                reasoning: nil
+            ),
+            turnFailure: failure
+        )
         state.finalizePendingStreamingCompletion()
 
         XCTAssertEqual(state.messages.count, 2)
@@ -241,14 +241,16 @@ final class TurnFailureTests: XCTestCase {
             detail: "notice",
             textIsForPeople: false
         )
-        state.pendingTurnFailures["s1"] = failure
 
-        state.handleStreamEvent(.messageComplete(
-            sessionId: "s1",
-            messageId: nil,
-            content: "[System: session paused]",
-            reasoning: nil
-        ))
+        state.handleStreamEvent(
+            .messageComplete(
+                sessionId: "s1",
+                messageId: nil,
+                content: "[System: session paused]",
+                reasoning: nil
+            ),
+            turnFailure: failure
+        )
         state.finalizePendingStreamingCompletion()
 
         let earlier = state.messages.first(where: { $0.id == "a1" })
@@ -256,10 +258,56 @@ final class TurnFailureTests: XCTestCase {
         XCTAssertEqual(state.messages.last?.role, .system)
     }
 
-    /// A chat left mid-turn attaches the failure to its live background row,
-    /// and a later `.messageStart` on that left chat clears any leftover.
+    /// A distinct failed completion ID gets its own reply row even when its
+    /// text repeats the previous failed assistant reply (e.g. a fast failure
+    /// from another device before its user row is read in).
     @MainActor
-    func testLeftChatFailureAndMessageStartCleanup() throws {
+    func testRepeatedFailedCompletionWithDistinctIDGetsItsOwnRow() {
+        let state = makeAppState()
+        state.setActiveSessionState(id: "s1")
+        let fail1 = TurnFailure(
+            kind: .limit,
+            layer: "provider",
+            code: "rate_limit",
+            retryable: true,
+            detail: "HTTP 429 first",
+            textIsForPeople: false
+        )
+        let fail2 = TurnFailure(
+            kind: .outage,
+            layer: "provider",
+            code: "server_error",
+            retryable: true,
+            detail: "HTTP 503 second",
+            textIsForPeople: false
+        )
+        var firstReply = ChatMessage(id: "r1", role: .assistant, content: "Request failed", timestamp: "1")
+        firstReply.turnFailure = fail1
+        state.messages = [
+            ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1"),
+            firstReply,
+        ]
+
+        state.handleStreamEvent(
+            .messageComplete(
+                sessionId: "s1",
+                messageId: "r2",
+                content: "Request failed",
+                reasoning: nil
+            ),
+            turnFailure: fail2
+        )
+        state.finalizePendingStreamingCompletion()
+
+        XCTAssertEqual(state.messages.filter { $0.role == .assistant }.count, 2)
+        XCTAssertEqual(state.messages.first(where: { $0.id == "r1" })?.turnFailure, fail1)
+        XCTAssertEqual(state.messages.first(where: { $0.id == "r2" })?.turnFailure, fail2)
+    }
+
+    /// A chat left mid-turn attaches the failure to its live background row,
+    /// and a subsequent healthy completion on that left chat stays clean.
+    @MainActor
+    func testLeftChatFailureAttachesToBackgroundRow() throws {
         let state = makeAppState()
         state.sessions = [
             SessionSummary(
@@ -307,22 +355,30 @@ final class TurnFailureTests: XCTestCase {
             detail: "HTTP 429",
             textIsForPeople: false
         )
-        state.pendingTurnFailures["a"] = failure
-        state.handleStreamEvent(.messageComplete(
-            sessionId: "a",
-            messageId: "r-bg",
-            content: "HTTP 429",
-            reasoning: nil
-        ))
+        state.handleStreamEvent(
+            .messageComplete(
+                sessionId: "a",
+                messageId: "r-bg",
+                content: "HTTP 429",
+                reasoning: nil
+            ),
+            turnFailure: failure
+        )
 
         let left = try XCTUnwrap(state.backgroundChats.first)
         XCTAssertEqual(left.rows.last?.id, "r-bg")
         XCTAssertEqual(left.rows.last?.turnFailure, failure)
 
-        // Leftover failure on a background chat is cleared on `.messageStart`.
-        state.pendingTurnFailures["a"] = failure
+        // A later healthy turn on that background chat does not inherit it.
         state.handleStreamEvent(.messageStart(sessionId: "a"))
-        XCTAssertNil(state.pendingTurnFailures["a"])
+        state.handleStreamEvent(.messageComplete(
+            sessionId: "a",
+            messageId: "r-bg-2",
+            content: "Recovered",
+            reasoning: nil
+        ))
+        XCTAssertEqual(left.rows.last?.id, "r-bg-2")
+        XCTAssertNil(left.rows.last?.turnFailure)
     }
 
     /// A followed chat reopened on screen while finishing receives the same

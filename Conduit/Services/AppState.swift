@@ -1889,10 +1889,6 @@ final class AppState: ObservableObject {
     /// Counts every write to `errorMessage`, the same text again included,
     /// so an open can tell whether it said why it failed (issue 2079).
     private(set) var errorMessageWrites = 0
-    /// A turn that ended on an error, by its session id, from its
-    /// `message.complete` until the completion settles its row, which then
-    /// draws the error card (TurnFailure, Turn errors).
-    var pendingTurnFailures: [String: TurnFailure] = [:]
     /// The error an open's own failure put on the line (`showChatOpenFailure`):
     /// a chat that couldn't be opened, or is no longer there. A chat opening
     /// fine afterwards takes it down (issue 3317).

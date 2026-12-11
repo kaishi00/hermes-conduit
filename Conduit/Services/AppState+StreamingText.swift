@@ -264,7 +264,6 @@ extension AppState {
         if !finalProjection.isEmpty {
             streamingText = finalProjection
         }
-        let resolvedFailure = turnFailure ?? pendingTurnFailures.removeValue(forKey: sessionId)
         shownChat.pendingStreamingCompletion = PendingStreamingCompletion(
             sessionId: sessionId,
             messageId: messageId,
@@ -272,7 +271,7 @@ extension AppState {
             reasoning: reasoning,
             shownRowID: shownRowID,
             keepsTurnState: settlesSettledReply,
-            turnFailure: resolvedFailure
+            turnFailure: turnFailure
         )
         // The gateway turn is complete immediately; only its final visual tail
         // remains buffered. This keeps Send/Stop/Steer state truthful. A
@@ -363,7 +362,6 @@ extension AppState {
         let systemNotice = MessageNormalizer.systemNoticeText(fromText: finalContent)
         let displayContent = systemNotice ?? finalContent
         let displayRole: MessageRole = systemNotice == nil ? .assistant : .system
-        let resolvedFailure = turnFailure ?? pendingTurnFailures.removeValue(forKey: sessionId)
         // In-place finalization only for GATEWAY-SUPPLIED ids: a cross-surface
         // persisted advancement can merge the persisted row before the live
         // completion arrives, and the completion must finalize that row in
@@ -371,12 +369,17 @@ extension AppState {
         // minted locally per completion — matching on it could overwrite an
         // unrelated same-second completion — so it keeps the historical
         // append semantics.
+        var settledRowIndex: Int?
+        let isDistinctFailedCompletion = turnFailure != nil
+            && trimmedMessageID != nil
+            && messages.last?.id != trimmedMessageID
         if let trimmedMessageID,
            let existingIndex = messages.lastIndex(where: { $0.id == trimmedMessageID }) {
             if !displayContent.isEmpty {
                 messages[existingIndex].content = displayContent
                 messages[existingIndex].rawContent = systemNotice == nil ? nil : finalContent
             }
+            settledRowIndex = existingIndex
         } else if let shownRowID,
                   let shownIndex = messages.lastIndex(where: { $0.id == shownRowID }) {
             // Hermes says this answer is the one its interim already showed.
@@ -384,8 +387,9 @@ extension AppState {
             if !shownText.isEmpty, systemNotice == nil {
                 messages[shownIndex].content = shownText
             }
+            settledRowIndex = shownIndex
         } else if !displayContent.isEmpty,
-                  (messages.last?.role != displayRole || messages.last?.content != displayContent) {
+                  (isDistinctFailedCompletion || messages.last?.role != displayRole || messages.last?.content != displayContent) {
             messages.append(ChatMessage(
                 id: resolvedMessageID,
                 role: displayRole,
@@ -394,7 +398,8 @@ extension AppState {
                 timestamp: Self.localTimestamp(),
                 author: actingProfile
             ))
-        } else if let failure = resolvedFailure, displayContent.isEmpty {
+            settledRowIndex = messages.count - 1
+        } else if let failure = turnFailure, displayContent.isEmpty {
             // A failed turn whose completion carried no text (e.g. HTTP 503
             // before any token streamed) still needs a reply row so the card
             // and its Details render instead of disappearing silently.
@@ -405,16 +410,18 @@ extension AppState {
                 timestamp: Self.localTimestamp(),
                 author: actingProfile
             ))
+            settledRowIndex = messages.count - 1
+        } else if trimmedMessageID == nil, displayRole == .assistant {
+            // An ID-less duplicate completion whose text matched the last
+            // assistant row settles onto that row without overwriting an
+            // unrelated completion that carried a different ID.
+            settledRowIndex = messages.lastIndex(where: { $0.role == .assistant })
         }
 
         // A turn that ended on an error: its reply row draws the error card
-        // (Turn errors), whichever way the row was settled above. Limit the
-        // last-assistant fallback to completions producing an assistant row so
-        // a notice-only system row cannot overwrite an earlier reply.
-        if let failure = resolvedFailure,
-           let rowIndex = trimmedMessageID.flatMap({ id in messages.lastIndex { $0.id == id } })
-               ?? shownRowID.flatMap({ id in messages.lastIndex { $0.id == id } })
-               ?? (displayRole == .assistant ? messages.lastIndex(where: { $0.role == .assistant }) : nil),
+        // (Turn errors), attached only to the row matched or created above.
+        if let failure = turnFailure,
+           let rowIndex = settledRowIndex,
            messages[rowIndex].role == .assistant {
             messages[rowIndex].turnFailure = failure
         }

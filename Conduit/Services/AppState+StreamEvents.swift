@@ -81,12 +81,13 @@ extension AppState {
         // A rebound id Hermes has since bound to another chat leaves the
         // open first, so the chat it went to can't take it with it.
         dropReboundIDIfMovedOn(sessionID(for: event))
-        // Capture one immutable failure value before either projection runs so
-        // a followed chat reopened on screen supplies the same failure to both
-        // the background copy and the screen (or reconciliation buffer).
+        // Carry one immutable failure value on `.messageComplete` before
+        // either projection runs so a followed chat reopened on screen
+        // supplies the same failure to both the followed copy and the screen
+        // (or reconciliation buffer).
         let resolvedTurnFailure: TurnFailure?
-        if case .messageComplete(let sessionID, _, _, _, _) = event {
-            resolvedTurnFailure = turnFailure ?? pendingTurnFailures.removeValue(forKey: sessionID)
+        if case .messageComplete = event {
+            resolvedTurnFailure = turnFailure
         } else {
             resolvedTurnFailure = nil
         }
@@ -719,10 +720,6 @@ extension AppState {
         switch event {
         case .messageStart:
             finalizePendingStreamingCompletion()
-            // Any failure left behind by a completion that settled no row
-            // belongs to the ended turn, never the one starting now.
-            pendingTurnFailures.removeValue(forKey: streamSessionId)
-            if let activeSessionId { pendingTurnFailures.removeValue(forKey: activeSessionId) }
             // A new turn's reply begins: any settled reply still waiting for
             // its completion is no longer the one this chat streams.
             shownChat.settledReplyAwaitingCompletion = nil
