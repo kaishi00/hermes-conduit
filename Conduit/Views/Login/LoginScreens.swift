@@ -564,6 +564,9 @@ struct LoginDashboardsScreen: View {
             Button(AppLocalization.string("Remove Dashboard", table: .connection), role: .destructive) {
                 if let dashboard = pendingRemoval {
                     flow.clearFailure()
+                    // The failure it showed is gone, and with it the
+                    // group's members listed on their own.
+                    groupMemberFailed = false
                     appState.removeDashboard(dashboard.id)
                 }
                 pendingRemoval = nil
