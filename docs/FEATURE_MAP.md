@@ -13907,7 +13907,7 @@ Watch and CarPlay (Studio is a desktop window for now)
 - A Claude Desktop chat (not Claude Code) hears changes only on its next turn.
 - Steps 2 to 6 of the build order aren't built yet: render commands, Studio's own editing operations (speed, freezes, transforms, shake, stills, layers, audio tracks), live scenes v2, OpenTimelineIO export and full-size masters, frame servers. The Cut is a preview at most 960 wide; `studio_frames` gives full-size frames, not a full-size film.
 
-**Checked:** 2026-12-11, #MAPPR with notifier #1484 and desktop#1644 (the Cut's rate, value-plus-rate times, plan edits, frames and contact sheets, source copies, Cut cleanup; the hub ruling and build order); 2026-12-11, #4379 with notifier #1479 (hosted paths, name-only fetch, people's text framed as data; Desktop: not needed, the tool runs on the host); 2026-12-11, #4368 (the MCP config added once, joining by name: desktop#1623).
+**Checked:** 2026-12-11, #4384 with notifier #1484 and desktop#1644 (the Cut's rate, value-plus-rate times, plan edits, frames and contact sheets, source copies, Cut cleanup; the hub ruling and build order); 2026-12-11, #4379 with notifier #1479 (hosted paths, name-only fetch, people's text framed as data; Desktop: not needed, the tool runs on the host); 2026-12-11, #4368 (the MCP config added once, joining by name: desktop#1623).
 
 ## Feature map rules
 
