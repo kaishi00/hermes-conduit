@@ -53,6 +53,7 @@ extension AppState {
         // A scheduled run's call talks in a new chat: its first turn carries
         // the run's latest messages (issue 4376), put back if it didn't go.
         let runContext = classicCallRunContext
+        let runFrom = classicCallRun
         classicCallRunContext = nil
         let text = transcript + (runContext ?? "")
         // Marks this exact text as a spoken turn for the prompt.submit it
@@ -61,7 +62,11 @@ extension AppState {
         spokenSubmissionText = text
         defer { spokenSubmissionText = nil }
         let sent = await submitComposerForCall(text: text)
-        if !sent, let runContext, classicCallRunContext == nil { classicCallRunContext = runContext }
+        // Back for a retry in the same call only: a hang-up meanwhile cleared
+        // the run, and its turns never go with a later call.
+        if !sent, let runContext, classicCallRunContext == nil, showVoiceSheet, runFrom != nil, classicCallRun == runFrom {
+            classicCallRunContext = runContext
+        }
         return sent
     }
 
@@ -913,7 +918,7 @@ extension AppState {
             ))
             // A scheduled run's call: the run's latest messages go with the
             // first words, in the new conversation.
-            if started, homeTakesNoTurns, let home {
+            if started, showVoiceSheet, homeTakesNoTurns, let home {
                 let carried = unsentClassicRunContext ?? unsentLiveRunContext.map {
                     VoiceBackgroundJobSupervisor.sideChatContextBlock($0, title: home.title, scheduledRun: true)
                 }

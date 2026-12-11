@@ -518,7 +518,9 @@ extension AppState {
                 self.voiceBackgroundJobSupervisor.queueCallOpening(brief)
                 if call.scheduled {
                     opened = await self.openVoiceConversation(PendingVoiceIntent(profile: profile, startsFreshConversation: true, source: .hermesCall))
-                    if opened, let classicRunContext {
+                    // Only once Classic is really open: a preparation that failed
+                    // shows its error and answers true with no sheet.
+                    if opened, self.showVoiceSheet, let classicRunContext {
                         self.classicCallRunContext = classicRunContext
                         self.classicCallRunLines = classicRunLines
                         self.classicCallRun = thread

@@ -497,9 +497,11 @@ extension AppState {
             return
         }
         let ids = [thread.runtimeSessionID, thread.storedSessionID].compactMap { $0 }.filter { !$0.isEmpty }
-        if var remembered = voiceJobSessionIDsByProfile[activeProfile], remembered.contains(where: { ids.contains($0) }) {
+        // The call's profile, which may not be the one on screen now.
+        let callProfile = voiceCallProfile
+        if var remembered = voiceJobSessionIDsByProfile[callProfile], remembered.contains(where: { ids.contains($0) }) {
             remembered.removeAll { ids.contains($0) }
-            voiceJobSessionIDsByProfile[activeProfile] = remembered
+            voiceJobSessionIDsByProfile[callProfile] = remembered
             persistVoiceJobSessions()
         }
         guard let recorder = voiceCallRecorder else { return }
