@@ -586,7 +586,7 @@ extension AppState {
               // as on the Bots screen.
               case .success(.openExisting(_, let target)) = BotChatResolver.resolve(
                   rows: rows,
-                  rosterCanonicalID: botRoster.first(where: { $0.name == profile })?.canonicalSessionID
+                  rosterCanonicalID: botRoster.first(where: { Self.profilesMatch($0.name, profile) })?.canonicalSessionID
               ), !target.isEmpty else { return nil }
         return VoiceThreadTarget(runtimeSessionID: target, storedSessionID: target,
                                  title: BotMode.canonicalChatTitle, profile: jobProfile(for: profile))

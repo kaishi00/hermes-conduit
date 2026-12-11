@@ -566,6 +566,33 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(lookups, 1, "the Bot Chat isn't tried again")
     }
 
+    /// The Bot Chat was deleted under the call's first request: the next
+    /// request makes the call a chat of its own, and that chat is kept for
+    /// the rest of the call, never thrown away for the deleted Bot Chat's
+    /// failed request.
+    func testAWatchCallWhoseBotChatIsDeletedKeepsTheChatItMakesNext() async {
+        let fake = FakeVoiceJobBackend()
+        let base = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600), threadWaitInterval: .milliseconds(5))
+        let watch = WatchCallJobSupervisor(base)
+        watch.findBotChat = {
+            VoiceThreadTarget(runtimeSessionID: "bot-tip", storedSessionID: "bot-tip", title: "Bot Chat")
+        }
+        fake.threadRuntimeError = RpcError(code: 4001, message: "session not found")
+        _ = await watch.startJob(instructions: "plan the trip", profile: nil, joinsCall: true, onJobCreated: nil)
+        guard await waitForCallChat({ base.jobs.first?.status.isActive == false }) else { return }
+        base.noteChatDeleted(["bot-tip"])
+        fake.threadRuntimeError = nil
+
+        _ = await watch.startJob(instructions: "and book the hotel", profile: nil, joinsCall: true, onJobCreated: nil)
+        XCTAssertEqual(fake.created, 1, "a chat of the call's own")
+        XCTAssertEqual(watch.callChat?.runtimeSessionID, "rt-1")
+        base.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "Booked.", reasoning: nil))
+
+        _ = await watch.startJob(instructions: "and the car", profile: nil, joinsCall: true, onJobCreated: nil)
+        XCTAssertEqual(fake.created, 1, "the call's own chat is kept")
+        XCTAssertEqual(watch.callChat?.runtimeSessionID, "rt-1")
+    }
+
     /// A profile switch while the Bot Chat is looked up resets the jobs: the
     /// request starts nothing, on the old profile or the new one.
     func testAWatchRequestWhoseJobsResetDuringTheBotChatLookupStartsNothing() async {

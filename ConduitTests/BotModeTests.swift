@@ -272,6 +272,38 @@ final class BotModeTests: XCTestCase {
         XCTAssertEqual(harness.appState.botRoster.first(where: { $0.name == "atlas" })?.displayLabel, "Atlas", "Only the main bot")
     }
 
+    /// A Watch call's requests go to the bot's Bot Chat found as the Bots
+    /// screen finds it: the roster's confirmed chat breaks a tie between
+    /// legacy forks, matched by profile however it's spelled (issue 4309).
+    func testAWatchCallFindsTheBotChatTheRosterConfirms() async {
+        var rows = [
+            BotChatLookupRow(id: "fork-a", title: BotMode.canonicalChatTitle),
+            BotChatLookupRow(id: "fork-b", resolvedID: "fork-b-tip", title: BotMode.canonicalChatTitle)
+        ]
+        var asked: [String] = []
+        let harness = makeBotHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+            botRoster: { _ in BotRosterSnapshot(bots: [self.makeBot(name: "raiden", canonicalID: "fork-b")], supportsBotProtocol: true) },
+            findBotChat: { _, profile in
+                asked.append(profile)
+                return rows
+            }
+        ))
+        harness.appState.client = HermesClient(
+            connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+            profile: "default"
+        )
+        await harness.appState.refreshBotRoster()
+
+        let found = await harness.appState.watchCallBotChat(profile: "Raiden ")
+        XCTAssertEqual(found?.runtimeSessionID, "fork-b-tip", "the roster's fork, at its tip")
+        XCTAssertEqual(found?.title, BotMode.canonicalChatTitle)
+        XCTAssertEqual(asked, ["Raiden "])
+
+        rows = [BotChatLookupRow(id: "watch-call", title: "Watch call")]
+        let none = await harness.appState.watchCallBotChat(profile: "raiden")
+        XCTAssertNil(none, "no Bot Chat: the call makes a chat of its own, never the bot's")
+    }
+
     /// The main bot nobody named reads "Hermes" in Bots, as everywhere else
     /// in Conduit, not "Default" (Eric 2026-10-28).
     func testAnUnnamedMainBotIsHermes() async {
