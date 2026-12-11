@@ -521,7 +521,7 @@ kept as a call's (see Bot workstreams) · `docs/VOICE_BACKGROUND_JOBS.md`
 | Local Live, Hermes turns | dropped: Hermes' reply is already the call's turn |
 | Watch | the relay's job news, at the next quiet moment; sent once more if the model says nothing for 6 s |
 
-**Desktop app:** has it: background jobs from live calls, told at the next quiet moment and kept in the bot's Work panel (`desktop/src/renderer/src/state/voiceJobs.ts`, desktop#52, desktop#54).
+**Desktop app:** has it: background jobs from live calls, told at the next quiet moment and kept in the bot's Work panel (`desktop/src/renderer/src/state/voiceJobs.ts`, desktop#52, desktop#54); a request whose turn failed is told with Hermes' reason (`turnPrompt` in `desktop/src/renderer/src/state/gptLive.ts`, desktop#1647).
 
 **Code**
 - All modes: `Conduit/Voice/VoiceBackgroundJobs.swift` (takeNotice, outcomePrompt, showOnScreen, VoiceJobCallAnchor)
