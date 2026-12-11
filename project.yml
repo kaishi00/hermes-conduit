@@ -326,6 +326,9 @@ targets:
       # The Bots widget draws each bot's face from the copies pushes use
       # (issue 3666).
       - path: Shared/Notifications/NotificationAvatarFiles.swift
+      # A card the relay started opens its sealed details with the pairing
+      # keys notifications use (issue 3605).
+      - path: Shared/NotificationE2E.swift
       - path: Conduit/Localizable.xcstrings
         buildPhase: resources
     settings:
