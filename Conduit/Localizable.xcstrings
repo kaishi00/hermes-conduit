@@ -210312,6 +210312,172 @@
           }
         }
       }
+    },
+    "Started from your computer" : {
+      "comment" : "Title of the alert iOS shows when the relay starts a turn's Live Activity for a message sent from Conduit for desktop (issue 3605). The relay sends this key as title-loc-key; keep it in step with hermes-conduit-notifier relay/src/live-activities.mjs START_ALERT_TITLE_KEY.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Von deinem Computer gestartet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciado desde tu ordenador"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lancé depuis votre ordinateur"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dimulai dari komputer Anda"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avviato dal tuo computer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンピュータから開始"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컴퓨터에서 시작됨"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozpoczęto z Twojego komputera"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciado no seu computador"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запущено с вашего компьютера"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilgisayarınızdan başlatıldı"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从电脑开始"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從電腦開始"
+          }
+        }
+      }
+    },
+    "Hermes is working on the message you sent from Conduit for desktop." : {
+      "comment" : "Body of the alert iOS shows when the relay starts a turn's Live Activity for a message sent from Conduit for desktop (issue 3605). The relay sends this key as body-loc-key; keep it in step with hermes-conduit-notifier relay/src/live-activities.mjs START_ALERT_BODY_KEY.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes arbeitet an der Nachricht, die du in Conduit für Desktop gesendet hast."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes está trabajando en el mensaje que enviaste desde Conduit para escritorio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes traite le message que vous avez envoyé depuis Conduit pour ordinateur."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes sedang mengerjakan pesan yang Anda kirim dari Conduit untuk desktop."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes sta lavorando al messaggio che hai inviato da Conduit per desktop."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit デスクトップ版から送信したメッセージに Hermes が取り組んでいます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "데스크톱용 Conduit에서 보낸 메시지를 Hermes가 처리하고 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes pracuje nad wiadomością wysłaną z Conduit na komputer."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Hermes está trabalhando na mensagem que você enviou pelo Conduit para computador."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes работает над сообщением, отправленным из Conduit для компьютера."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes, masaüstü için Conduit'ten gönderdiğiniz mesaj üzerinde çalışıyor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 正在处理你从桌面版 Conduit 发送的消息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 正在處理你從桌面版 Conduit 傳送的訊息。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

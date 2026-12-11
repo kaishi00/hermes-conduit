@@ -4485,6 +4485,7 @@ private struct NotificationsSettingsDetail: View {
     /// Bumped by a pairing, so the list of paired devices reads again.
     @State private var pairedDevicesRefresh = 0
     @AppStorage(LiveTurnActivities.enabledDefaultsKey) private var liveActivitiesEnabled = true
+    @AppStorage(LiveTurnActivities.computerTurnsDefaultsKey) private var computerTurnsEnabled = true
     /// What the app icon's number counts (issue 3458), kept in the App
     /// Group for the notification extension.
     @State private var badgeMode = AppIconBadge.mode
@@ -4578,6 +4579,7 @@ private struct NotificationsSettingsDetail: View {
                             Haptics.selection()
                             liveActivitiesEnabled = value
                             if !value { LiveTurnActivities.shared?.endAll() }
+                            LiveTurnActivities.shared?.syncStartToken()
                         }
                     )) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -4589,6 +4591,27 @@ private struct NotificationsSettingsDetail: View {
                     }
                     .tint(.conduitAccent)
                     .accessibilityIdentifier("notifications.live-activities")
+                    // Issue 3605: a turn sent from Conduit for desktop, which
+                    // the relay starts on this iPhone, so it needs
+                    // notifications on.
+                    Toggle(isOn: Binding(
+                        get: { liveActivitiesEnabled && computerTurnsEnabled },
+                        set: { value in
+                            Haptics.selection()
+                            computerTurnsEnabled = value
+                            LiveTurnActivities.shared?.computerTurnsChanged()
+                        }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(AppLocalization.string("Messages from your computer", table: .settings))
+                            Text(AppLocalization.string("Also shows a message you sent from Conduit for desktop, and lights the screen once when it starts. Needs notifications on.", table: .settings))
+                                .scaledFont(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .tint(.conduitAccent)
+                    .disabled(!liveActivitiesEnabled)
+                    .accessibilityIdentifier("notifications.live-activities.computer")
                 }
             }
 
