@@ -192,6 +192,11 @@ struct V2PulsePage: View {
     @State private var ratingCards: Set<Int> = []
     @State private var actingCard: Int?
     @State private var finishingCards: Set<Int> = []
+    /// A brief's lines marked here (Done, Not now or Undo), shown at once
+    /// until the next read of the feed has them: "brief card:item".
+    @State private var briefLineMarks: [String: BriefLineMark] = [:]
+    /// Items whose brief line mark is on its way.
+    @State private var markingLines: Set<Int> = []
     @State private var showsCleared = false
     /// The filter picked (`PulseFilter.key`); All each visit, so a filter
     /// never hides a new card (desktop issue 1060).
@@ -359,6 +364,8 @@ struct V2PulsePage: View {
             expandedWhy = []
             ratingCards = []
             finishingCards = []
+            briefLineMarks = [:]
+            markingLines = []
             actingCard = nil
             showsCleared = false
             expandedBriefs = []
@@ -974,7 +981,9 @@ struct V2PulsePage: View {
             // In its parts when the plugin sends them (0.150.0), else as Hermes wrote it.
             if let parts = brief.card.look?.briefParts,
                !(parts.summary.isEmpty && parts.today.isEmpty && parts.open.isEmpty && parts.held == 0) {
-                PulseBriefParts(summary: parts.summary, today: parts.today, open: parts.open, heldCount: parts.held)
+                PulseBriefParts(summary: parts.summary, today: briefLines(parts.today, in: brief.card),
+                                open: briefLines(parts.open, in: brief.card), heldCount: parts.held,
+                                mark: { line, mark in markBriefLine(brief.card, line, mark) }, busy: markingLines)
             } else if !brief.card.news.isEmpty {
                 Text(brief.card.formattedNews)
                     .scaledFont(.subheadline)
@@ -2407,6 +2416,42 @@ struct V2PulsePage: View {
         }
     }
 
+    /// A brief's lines as marked here since the feed was read.
+    private func briefLines(_ lines: [PulseBriefLine], in card: PulseCard) -> [PulseBriefLine] {
+        lines.map { line in
+            guard let item = line.item, let marked = briefLineMarks["\(card.id):\(item)"] else { return line }
+            var line = line
+            line.mark = marked.mark
+            return line
+        }
+    }
+
+    /// Done, Not now or Undo on a brief's line about a remembered item
+    /// (plugin 0.251.0): the line shows it at once, and the feed is read
+    /// again for how it stands.
+    private func markBriefLine(_ card: PulseCard, _ line: PulseBriefLine, _ mark: PulseBriefLine.Mark?) {
+        guard let item = line.item, !markingLines.contains(item) else { return }
+        markingLines.insert(item)
+        let key = "\(card.id):\(item)"
+        let dashboard = appState.pulseDashboardID
+        let client = self.client
+        let visit = self.visit
+        Task {
+            defer { if appState.pulseDashboardID == dashboard { markingLines.remove(item) } }
+            do {
+                let changed = try await client.markBriefLine(card: card.id, item: item, mark: mark)
+                guard appState.pulseDashboardID == dashboard else { return }
+                if changed { briefLineMarks[key] = BriefLineMark(mark: mark) }
+                errorMessage = nil
+                await load(in: visit)
+                if appState.pulseDashboardID == dashboard { briefLineMarks[key] = nil }
+            } catch {
+                guard appState.pulseDashboardID == dashboard else { return }
+                showError(PulseRefusal.message(for: error))
+            }
+        }
+    }
+
     /// Add on a suggestion (0.98.0): the plugin asks the phone for it from
     /// what it kept, and this phone applies it without its own change card
     /// (AppState.applyPulseApproval); the card then shows how it went.
@@ -3268,4 +3313,9 @@ struct PulseColumnsLayout: Layout {
             y[at] += heights[index] + spacing
         }
     }
+}
+
+/// A brief line's mark made on this screen (nil: taken off with Undo).
+private struct BriefLineMark: Equatable {
+    let mark: PulseBriefLine.Mark?
 }
