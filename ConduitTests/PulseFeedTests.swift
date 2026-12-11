@@ -2476,7 +2476,7 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertEqual(parts.held, 3)
     }
 
-    /// Plugin 0.251.0: each line names the remembered item it's about, and
+    /// Plugin 0.252.0: each line names the remembered item it's about, and
     /// the feed says which were marked, here or elsewhere.
     func testABriefLineCarriesItsItemAndMark() throws {
         let page = try XCTUnwrap(PulseFeedPage(json: json("""
