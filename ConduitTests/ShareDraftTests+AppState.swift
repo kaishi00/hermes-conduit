@@ -313,6 +313,47 @@ extension ShareDraftTests {
         XCTAssertEqual(inbox.pending().map(\.envelope.id), [envelope.id], "kept for the next pick-up")
     }
 
+    /// A Voice Message repeating a shared draft's New Chat still being made
+    /// (issue 4356, #4369's review): the draft brings text of its own, so
+    /// the launch stays the draft's, with its origin, the draft lands in the
+    /// chat it opens, and nothing records on top of it.
+    @MainActor
+    func testAVoiceMessageRepeatingADraftsNewChatLeavesItTheDrafts() async throws {
+        let appState = try makeAppState(active: home, dashboards: [home])
+        var recorder: VoiceMessageRecorder?
+        var askedFor: String?
+        recorder = VoiceMessageRecorder(authorize: {
+            askedFor = recorder?.sessionID
+            return false
+        })
+        appState.voiceMessageLaunchRecorder = recorder
+        let entered = WidgetLaunchTestGate()
+        let release = WidgetLaunchTestGate()
+        appState.widgetSessionCreatorOverride = { _, _ in
+            await entered.signal()
+            await release.wait()
+            return ("shared-new", "shared-new", "default")
+        }
+        let envelope = try share(workspace: WidgetWorkspaceID(dashboardID: home.id, profile: "default"))
+        appState.pickUpSharedDrafts()
+        XCTAssertEqual(appState.sharedDraftLaunch?.envelopeID, envelope.id)
+        guard await waitUntil({
+            appState.widgetLaunchCoordinator.readinessChanged()
+            return entered.isSignaled
+        }, "the draft's New Chat never reached session creation") else { return }
+
+        XCTAssertTrue(appState.startVoiceMessageFromShortcut(profile: nil))
+        XCTAssertEqual(appState.sharedDraftLaunch?.envelopeID, envelope.id, "it went on as the draft's launch")
+        XCTAssertEqual(appState.newChatLaunchOrigin, .widget, "the draft's launch keeps its origin")
+
+        await release.signal()
+        guard await waitForDelivery(appState) else { return }
+        for _ in 0..<200 { await Task.yield() }
+        XCTAssertEqual(appState.activeSessionId, "shared-new")
+        XCTAssertEqual(appState.composerRestoreRequests.last?.draft.text, envelope.text, "the draft is delivered")
+        XCTAssertNil(askedFor, "nothing records on top of the draft")
+    }
+
     @MainActor
     func testANewerLaunchLeavesTheDraftForNextTime() throws {
         let appState = try makeAppState(active: home, dashboards: [home])

@@ -47,8 +47,8 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertFalse(V2PulsePage.keepsLineMark(confirmedAt: confirmed, readStarted: reload), "the Done's own reload has it")
         XCTAssertTrue(V2PulsePage.showsRead(started: reload, shownStarted: poll))
         XCTAssertFalse(V2PulsePage.showsRead(started: poll, shownStarted: reload), "the older poll landing after the reload")
-        // Equal instants: a read that started as the Done was confirmed may not have it, and a read
-        // started with the one shown is as new as it.
+        // Equal instants: the mark stays over a read that started as the Done was confirmed (it may
+        // not have it yet), and a read started with the one shown is as new as it.
         XCTAssertTrue(V2PulsePage.keepsLineMark(confirmedAt: confirmed, readStarted: confirmed), "a read started at the confirmation")
         XCTAssertTrue(V2PulsePage.showsRead(started: reload, shownStarted: reload), "a read started with the one shown")
     }
