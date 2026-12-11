@@ -71,9 +71,13 @@ extension AppState {
     /// launch made, still on screen; a recording already running elsewhere
     /// is left alone.
     func startVoiceMessageInNewChat(recorder: VoiceMessageRecorder = .shared) {
-        guard let created = shownChat.newChatOpenedSessionID, activeSessionId == created,
-              !recorder.isActive else { return }
-        Task { await startVoiceMessage(recorder: recorder) }
+        guard let created = shownChat.newChatOpenedSessionID else { return }
+        Task {
+            // Checked when the task runs: another chat opened in between
+            // keeps its own composer.
+            guard activeSessionId == created, !recorder.isActive else { return }
+            await startVoiceMessage(recorder: recorder)
+        }
     }
 
     /// The New Chat shortcut's launch for `profile`: a widget's New Chat on
