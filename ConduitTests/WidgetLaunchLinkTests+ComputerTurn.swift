@@ -143,6 +143,11 @@ extension WidgetLaunchLinkTests {
         XCTAssertEqual(HermesTurnGlows.hex(dashboardID: "D2", profile: "furina", url: url), "#778899", "Another dashboard's same-named profile is another bot")
         XCTAssertNil(HermesTurnGlows.hex(dashboardID: "D2", profile: "default", url: url))
         XCTAssertNil(HermesTurnGlows.hex(dashboardID: "D1", profile: nil, url: url))
+        // A color changed after a read is drawn: the file is read again once
+        // its date moves (set here, so the clock's tick doesn't decide).
+        HermesTurnGlows.save(["furina": "#abcdef"], dashboardID: "D1", url: url)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: url.path)
+        XCTAssertEqual(HermesTurnGlows.hex(dashboardID: "D1", profile: "furina", url: url), "#abcdef")
     }
 
     /// What the relay is told about the push-to-start token: the token while
