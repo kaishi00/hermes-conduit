@@ -40,8 +40,10 @@ struct HermesTurnSealedCard: Equatable {
     /// a card many times. Only an opened one is kept, so details the
     /// Keychain couldn't read yet (before first unlock) are tried again.
     static func cached(_ sealed: HermesTurnSealed, sessionIDs: [String]) -> HermesTurnSealedCard? {
-        let key = "\(sealed.kid):\(sealed.msg)"
-        if let found = cache.value(for: key) { return found }
+        // The whole envelope, and the card's own chats on every hit: a relay
+        // can't reuse one card's opened details for another.
+        let key = [sealed.kid, sealed.msg, String(sealed.iat), sealed.tok, String(sealed.z), sealed.n, sealed.ct].joined(separator: ":")
+        if let found = cache.value(for: key) { return sessionIDs.contains(found.sessionID) ? found : nil }
         guard let opened = open(sealed, sessionIDs: sessionIDs, records: KeychainE2EKeyStore().records()) else { return nil }
         cache.store(opened, for: key)
         return opened
