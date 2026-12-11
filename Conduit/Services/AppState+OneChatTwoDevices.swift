@@ -399,11 +399,19 @@ extension AppState {
     }
 
     /// Holds the turn-end read until neither a reconciliation nor a refresh
-    /// runs, with the chat's ids as the catalog knows them now, so a resume
-    /// that moves it to a new runtime id still finds it.
+    /// runs, with the chat's own ids as they stand now (its row's and the
+    /// durable id Hermes confirmed for it), so a resume that moves it to a
+    /// new runtime id still finds it.
     private func holdTurnEndRead(_ sessionID: String) {
         heldTurnEndRead = sessionID
-        heldTurnEndReadChatIDs = knownSessionIDs(for: sessionID).union([sessionID])
+        heldTurnEndReadChatIDs = idsOfChat(sessionID)
+    }
+
+    /// A chat's ids: its row's (alternates included) and the durable id
+    /// Hermes confirmed for a runtime id the list may not show yet.
+    private func idsOfChat(_ sessionID: String) -> Set<String> {
+        chatOwnSessionIDs(for: sessionID, includingCronRuns: false)
+            .union(knownSessionIDs(for: sessionID))
     }
 
     /// The held turn-end read goes once neither runs, on the chat it was
@@ -414,7 +422,7 @@ extension AppState {
         heldTurnEndRead = nil
         heldTurnEndReadChatIDs = []
         guard let active = activeSessionId,
-              chatIDs.contains(active) || !knownSessionIDs(for: active).isDisjoint(with: chatIDs) else { return }
+              !idsOfChat(active).isDisjoint(with: chatIDs) else { return }
         readOpenChatRowsAfterItsTurnEnded(sessionID: active)
     }
 

@@ -343,9 +343,12 @@ final class ChatLiveWorkTests: XCTestCase {
         appState.applyChatLiveWork(ChatLiveWork(running: false), previous: ChatLiveWork(running: true), for: "api-1")
         XCTAssertNil(appState.openChatSyncRead, "Not beside the refresh")
         XCTAssertEqual(appState.heldTurnEndRead, "api-1")
-        // The refresh's resume: the same chat, under a new runtime id.
+        // The refresh's resume: the same chat, under a new runtime id that
+        // Hermes confirmed and the list doesn't show yet.
         let reconciliation = appState.beginReconciliation()
-        appState.sessions = [row("stored-1", alternateIds: ["api-2"])]
+        appState.conversationIdentityIndex.recordAuthoritative(
+            runtimeID: "api-2", durableID: "stored-1", profile: appState.activeProfile, source: .resume
+        )
         appState.activeSessionId = "api-2"
         XCTAssertTrue(appState.settleReconciliation(reconciliation))
         XCTAssertEqual(appState.heldTurnEndRead, "api-1", "Still held while the refresh runs")
