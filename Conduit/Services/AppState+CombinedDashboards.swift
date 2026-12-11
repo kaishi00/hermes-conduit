@@ -668,6 +668,7 @@ extension AppState {
         let bridgePrefix = "\(id.uuidString)|"
         farPinnedOrderReadBridges = farPinnedOrderReadBridges.filter { !$0.key.hasPrefix(bridgePrefix) }
         farPinnedOrderReadInFlight = farPinnedOrderReadInFlight.filter { !$0.hasPrefix(bridgePrefix) }
+        forgetFarChatCategoriesRead(id)
         if !keepingLists { forgetCombinedDashboardLists(id) }
         if id != activeDashboardID {
             needsYou.forgetOtherDashboards(otherThan: Set(keptDashboardRuntimes.keys))

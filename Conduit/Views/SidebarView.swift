@@ -1464,9 +1464,9 @@ struct SessionActionMenuItems: View {
 
     var body: some View {
         // Another combined dashboard's chat on screen (its row from that
-        // dashboard's list): Rename, Pin/Unpin, Star, Done, Read, Mute,
-        // Archive and Delete, which run there or keep that dashboard's own
-        // state; Move to Project stays on its own dashboard (desktop#1427).
+        // dashboard's list): Rename, Pin/Unpin, Star, Done, Category, Read,
+        // Mute, Archive and Delete, which run there or keep that dashboard's
+        // own state; Move to Project stays on its own dashboard (desktop#1427).
         if session.combinedDashboardID != nil {
             renameButton
             Button {
@@ -1483,6 +1483,10 @@ struct SessionActionMenuItems: View {
             }
             if appState.canMarkSessionDone(session) {
                 DoneToggleButton(session: session)
+            }
+            // Filed on its own dashboard, under the headings All shows (issue 3899).
+            if V2ShellPreference.isOn && appState.canFileChat(session) {
+                ChatCategoryMenu(session: session)
             }
             ReadStateToggleButton(session: session)
             if appState.canMuteSession(session) {
@@ -1660,7 +1664,7 @@ struct ChatCategoryMenu: View {
     var body: some View {
         BotCategoryMenu(
             current: appState.chatCategory(session),
-            names: appState.chatCategories.names,
+            names: appState.listedChatCategories.names,
             onFile: { name in
                 Haptics.selection()
                 appState.fileChat(session, under: name)

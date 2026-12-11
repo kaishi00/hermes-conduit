@@ -183,6 +183,136 @@ final class ChatCategoriesTests: XCTestCase {
         )
     }
 
+    /// Two combined dashboards, the Mac on screen, with All on.
+    @MainActor
+    private func combinedFixture(_ suite: String) -> (AppState, mac: SavedDashboard, vps: SavedDashboard) {
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        let mac = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://mac.example", combined: true)
+        let vps = SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://vps.example", combined: true)
+        let registry = SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps])
+        let appState = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: registry)
+        appState.allProfilesChatsSettings[dashboard: mac.id].isOn = true
+        return (appState, mac, vps)
+    }
+
+    private func chat(_ id: String, on dashboard: UUID? = nil, source: SessionSource = .chat) -> SessionSummary {
+        var row = SessionSummary(
+            id: id, alternateIds: [], title: id, model: "Hermes", updatedLabel: "now",
+            profile: "default", source: source, isActive: false, isArchived: false, lineageRootId: nil
+        )
+        row.combinedDashboardID = dashboard
+        return row
+    }
+
+    /// Issue 3899: in All, another combined dashboard's chat is filed on its
+    /// own dashboard, and the headings gather each name's chats from every
+    /// dashboard; a rename, a move or a delete reaches each one.
+    @MainActor
+    func testAFarChatIsFiledOnItsOwnDashboardUnderTheSameHeadings() {
+        let suite = "ChatCategoriesTests.\(UUID().uuidString)"
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let (appState, mac, vps) = combinedFixture(suite)
+        XCTAssertEqual(appState.chatCategoryDashboards, [mac.id, vps.id])
+        // One id on both Hermes: two chats.
+        let mine = chat("a")
+        let far = chat("a", on: vps.id)
+        XCTAssertTrue(appState.canFileChat(far))
+        XCTAssertFalse(appState.canFileChat(chat("run", on: vps.id, source: .cron)), "a cron run isn't filed")
+        XCTAssertFalse(appState.canFileChat(chat("b", on: UUID())), "nor a dashboard's outside the group")
+
+        appState.fileChat(mine, under: "Work")
+        appState.fileChat(far, under: "Home")
+        XCTAssertEqual(appState.chatCategory(mine), "Work")
+        XCTAssertEqual(appState.chatCategory(far), "Home", "filed on its own dashboard")
+        XCTAssertEqual(appState.chatCategories.chats, ["default": ["a": "Work"]], "the screen's filings are its own")
+        let vpsScope = AppState.dashboardPreferenceBucket(vps.id)
+        XCTAssertEqual(ChatCategories(defaults: appState.defaults, scope: vpsScope).chats, ["default": ["a": "Home"]],
+                       "saved for the VPS, as it shows when it's on screen")
+        XCTAssertEqual(appState.listedChatCategories.names, ["Work", "Home"], "the screen's first, then the VPS's")
+
+        // A name both have is one heading.
+        appState.fileChat(chat("b", on: vps.id), under: "work")
+        XCTAssertEqual(appState.listedChatCategories.names.map { $0.lowercased() }, ["work", "home"])
+
+        appState.renameChatCategory("Home", to: "Family")
+        XCTAssertEqual(appState.chatCategory(far), "Family")
+        appState.moveChatCategory("Family", by: -1, shown: ["Work", "Family"])
+        XCTAssertEqual(appState.listedChatCategories.names.map { $0.lowercased() }, ["family", "work"])
+        XCTAssertEqual(appState.chatCategories(forDashboard: vps.id).names.map { $0.lowercased() }, ["family", "work"],
+                       "the VPS takes the order too")
+        appState.deleteChatCategory("Work")
+        XCTAssertNil(appState.chatCategory(mine))
+        XCTAssertNil(appState.chatCategory(chat("b", on: vps.id)), "deleted on every dashboard")
+        XCTAssertEqual(appState.chatCategory(far), "Family")
+
+        // Out of All the list is the screen's alone, and so are its headings.
+        appState.allProfilesChatsSettings[dashboard: mac.id].isOn = false
+        XCTAssertEqual(appState.chatCategoryDashboards, [mac.id])
+        XCTAssertEqual(appState.listedChatCategories, appState.chatCategories)
+    }
+
+    /// Issue 3899: a far filing goes to its host's `chats.categories`
+    /// through its kept connection; its host's copy is read once per
+    /// connection, and a change its host hasn't taken goes before a read.
+    @MainActor
+    func testAFarFilingIsSentToItsHostAndItsHostsCopyIsRead() async throws {
+        let suite = "ChatCategoriesTests.\(UUID().uuidString)"
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let (appState, _, vps) = combinedFixture(suite)
+        appState.syncedPreferences.setEnabled(true)
+        let farHeld = HeldDashboardRequests(baseURL: vps.normalizedURL)
+        addTeardownBlock { @MainActor in farHeld.shutdown() }
+        let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "held")
+        let kept = KeptDashboardRuntime(
+            client: HermesClient(connection: connection, profile: "default"),
+            bridge: farHeld.bridge,
+            connection: connection,
+            keptAt: Date()
+        )
+        kept.runtime.notifierPlugin.state = .reported(version: "9.0.0", capabilities: [SyncedPreferencesEngine.capability])
+        appState.keptDashboardRuntimes[vps.id] = kept
+
+        appState.fileChat(chat("a", on: vps.id), under: "Home")
+        XCTAssertTrue(appState.farChatCategoriesUnsent(vps.id))
+        try await farHeld.answer(["ok": true], toPathEnding: SyncedPreferencesEngine.path, status: 200)
+        _ = await appState.farChatCategoriesUploadTail[vps.id]?.value
+        XCTAssertFalse(appState.farChatCategoriesUnsent(vps.id), "its host took it")
+        let put = try XCTUnwrap(farHeld.requests(method: "PUT").last)
+        let body = try XCTUnwrap(put.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] })
+        let changes = try XCTUnwrap(body["changes"] as? [String: Any])
+        XCTAssertEqual(ChatCategories(value: changes[ChatCategories.syncKey]).chats, ["default": ["a": "Home"]])
+
+        // Its host's copy (the desktop filed another chat) wins on a read.
+        var reads = 0
+        let hostCopy: [String: Any] = ["order": ["Desk"], "chats": ["default": ["b": "Desk"]]]
+        appState.keptDashboardJSONReader = { _, _ in
+            reads += 1
+            return ["values": [ChatCategories.syncKey: ["value": hostCopy]]]
+        }
+        await appState.readFarChatCategories(dashboardID: vps.id, bridge: farHeld.bridge)
+        XCTAssertEqual(reads, 1)
+        XCTAssertEqual(appState.chatCategory(chat("b", on: vps.id)), "Desk")
+        XCTAssertNil(appState.chatCategory(chat("a", on: vps.id)))
+        await appState.readFarChatCategories(dashboardID: vps.id, bridge: farHeld.bridge)
+        XCTAssertEqual(reads, 1, "once per connection")
+
+        // A change its host never took goes out on the next connection's
+        // read, in place of the host's copy.
+        appState.forgetFarChatCategoriesRead(vps.id)
+        appState.markFarChatCategoriesUnsent(vps.id, true)
+        let read = Task { await appState.readFarChatCategories(dashboardID: vps.id, bridge: farHeld.bridge) }
+        try await farHeld.answer(["ok": true], toPathEnding: SyncedPreferencesEngine.path, status: 200)
+        await read.value
+        XCTAssertEqual(reads, 1, "sent, not read")
+        XCTAssertFalse(appState.farChatCategoriesUnsent(vps.id))
+        XCTAssertEqual(appState.chatCategory(chat("b", on: vps.id)), "Desk")
+
+        // Once it's on screen its own sync takes over.
+        appState.markFarChatCategoriesUnsent(vps.id, true)
+        appState.loadDashboardLists(dashboardID: vps.id)
+        XCTAssertFalse(appState.farChatCategoriesUnsent(vps.id))
+    }
+
     private struct Row: Identifiable { let id: String }
 
     /// A heading marks the unread and waiting chats it hides: all of them

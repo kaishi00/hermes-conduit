@@ -84,6 +84,26 @@ extension SidebarLayoutTests {
         XCTAssertEqual(filterIDs(selection, unread: ["chat-old", "voice", "telegram"]), ["chat-old"])
     }
 
+    /// Issue 3899: a dashboard is a filter of its own group, saved by id,
+    /// that sits out when it isn't offered and leaves the others' counts
+    /// narrowed to it.
+    func testV2DashboardFiltersRoundTripAndSitOutWhenNotOffered() {
+        let mac = UUID(), vps = UUID()
+        let selection = V2FilterSelection(filters: [.dashboard(vps), .source(.chat), .unread])
+        XCTAssertEqual(V2FilterSelection(rawValue: selection.rawValue), selection)
+        XCTAssertEqual(selection.dashboards, [vps])
+        XCTAssertEqual(selection.sources, [.source(.chat)], "not a source")
+        XCTAssertTrue(selection.flattens, "Unread still flattens")
+        XCTAssertFalse(V2FilterSelection(filters: [.dashboard(vps)]).flattens, "a dashboard alone is a browse")
+        XCTAssertEqual(selection.keepingDashboards(in: [mac]).dashboards, [], "a dashboard not offered sits out")
+        XCTAssertEqual(selection.withoutDashboards, V2FilterSelection(filters: [.source(.chat), .unread]))
+        XCTAssertEqual(selection.facet(.dashboard(mac)), V2FilterSelection(filters: [.dashboard(mac), .source(.chat), .unread]),
+                       "a dashboard counts its own among the other choices")
+        XCTAssertEqual(selection.facet(.running), V2FilterSelection(filters: [.dashboard(vps), .source(.chat), .running]),
+                       "the others count within the chosen dashboards")
+        XCTAssertEqual(V2SessionFilter(rawValue: "dashboard.not-a-uuid"), .all)
+    }
+
     func testV2FiltersTwoSourcesListEither() {
         XCTAssertEqual(
             filterIDs(V2FilterSelection(filters: [.source(.chat), .source(.telegram)])),
