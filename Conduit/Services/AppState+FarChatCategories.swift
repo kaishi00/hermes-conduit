@@ -275,7 +275,8 @@ extension AppState {
             farChatCategoryCache[far] = taken
             taken.save(to: defaults, scope: Self.dashboardPreferenceBucket(far))
         }
-        // A change made here while it was out goes to its host too.
+        // Kept for a copy that differs from the agreed one with no mark (none
+        // does today): it goes to its host rather than staying only here.
         if taken != synced { sendFarChatCategories(far) }
     }
 
@@ -295,8 +296,9 @@ extension AppState {
         guard start != .useDevice else { return true }
         var values = host
         if values == nil { values = try await read() }
-        // Not this sync's host or profile any more: it applies nothing.
-        guard let values else { return false }
+        // Not this sync's host or profile any more, or another dashboard on
+        // screen meanwhile: it applies nothing.
+        guard let values, dashboardIDOnScreen == screen, farChatCategoriesUnsent(screen) else { return false }
         // A key the host cleared (the plugin drops it) or never kept holds nothing.
         let hostCopy = ChatCategories(value: values[ChatCategories.syncKey])
         setChatCategories(ChatCategories.merging(local: chatCategories, base: chatCategoriesBase(screen), host: hostCopy))
