@@ -41,6 +41,8 @@ protocol CarPlayInterfacing: AnyObject {
         animated: Bool,
         completion: ((Bool, (any Error)?) -> Void)?
     )
+    /// Current navigation stack (root first, top last).
+    var templates: [CPTemplate] { get }
     /// The car screen's scale, which the voice screen's icons are drawn at.
     var carDisplayScale: CGFloat { get }
     /// The car screen's appearance, which list and grid icons are tinted for.
@@ -649,7 +651,6 @@ final class CarPlayVoiceCoordinator {
         replacing previous: PresentedTemplate? = nil
     ) {
         guard let interfacing else { return }
-        let isReplacement = previous != nil
         let generation = connectionGeneration
         let builtControls = controls
         let template = CarPlayVoiceTemplateFactory.makeTemplate(
@@ -762,9 +763,15 @@ final class CarPlayVoiceCoordinator {
         guard let home, let interfacing, !isBrowsing else { return }
         isBrowsing = true
         selectedTab = firstHomeTab
-        interfacing.setRootTemplate(home.tabBar, animated: false) { success, error in
-            guard !success || error != nil else { return }
-            carPlayLogger.error("home fallback install failed: \(LogRedaction.describing(error), privacy: .public)")
+        let generation = connectionGeneration
+        interfacing.setRootTemplate(home.tabBar, animated: false) { [weak self] success, error in
+            guard success, error == nil else {
+                carPlayLogger.error("home fallback install failed: \(LogRedaction.describing(error), privacy: .public)")
+                return
+            }
+            Task { @MainActor [weak self] in
+                self?.homeShown(generation: generation, success: true, error: nil)
+            }
         }
     }
 
@@ -1058,11 +1065,19 @@ final class CarPlayVoiceCoordinator {
     /// and its speech providers; for a live mode its host, then a denied
     /// microphone. nil
     /// when nothing in the setup explains the failure.
+    /// Whether the app has no signed-in Hermes dashboard to connect to (not
+    /// merely offline or mid-restore).
+    static func isSignedOut(in appState: AppState) -> Bool {
+        guard !appState.isConnected, !appState.isConnecting, !appState.isRestoringSavedCredentials else { return false }
+        return appState.connection == nil || appState.showLogin
+    }
+
     static func setupIssue(
         in appState: AppState,
         mode: CarPlayVoiceMode,
         isMicrophoneDenied: Bool = VoiceSetupIssue.isMicrophoneDenied
     ) -> VoiceSetupIssue? {
+        if Self.isSignedOut(in: appState) { return .notSignedIn }
         if !appState.isConnected { return .notConnected }
         // Voice never turned on is the first thing to fix: until it is,
         // iOS never asked for the microphone.
@@ -1108,6 +1123,7 @@ final class CarPlayVoiceCoordinator {
     private static func liveIssue(_ hostIssue: LiveVoiceHostIssue?, _ mode: LiveVoiceModeName) -> VoiceSetupIssue? {
         switch hostIssue {
         case .pluginMissing: return .notifierPluginMissing
+        case .pluginOff(let remedy): return .notifierPluginOff(detail: remedy)
         case .notSetUp: return .liveModeNotSetUp(mode)
         case nil: return nil
         }
@@ -1244,6 +1260,29 @@ final class CarPlayVoiceCoordinator {
         guard let template, appeared === template, isTemplatePresented else { return }
         // A chat picked or renamed while the home showed is in the title.
         scheduleChatTitleRefresh()
+    }
+
+    /// When CarPlay removes the active voice template from the stack (as
+    /// distinct from switching to Apple Maps or CarPlay Home/Dashboard, where
+    /// the template stays on `templates`), end any running conversation or
+    /// in-flight connection wait.
+    func handleTemplateDidDisappear(_ disappeared: CPTemplate) {
+        guard isConnected, !isBrowsing,
+              let template, disappeared === template else { return }
+        // Switching to Apple Maps or CarPlay Home/Dashboard fires
+        // templateDidDisappear while keeping the voice template on the stack;
+        // only removal from `templates` ends the call.
+        guard !(interfacing?.templates.contains { $0 === template } ?? false) else { return }
+        isTemplatePresented = false
+        isBrowsing = true
+        lastActivatedState = nil
+        pendingPresentationState = nil
+        soundedPendingState = nil
+        voiceStartRequest &+= 1
+        driverStartRequestAtLastEnd = driverStartRequest
+        connectionWaitTask?.cancel()
+        connectionWaitTask = nil
+        endConversation()
     }
 
     /// The tab lists live as long as the connection, filled from the bound
@@ -1480,6 +1519,9 @@ final class CarPlayVoiceCoordinator {
             appState.$pinnedSessionIDs.map { _ in () }.dropFirst().eraseToAnyPublisher(),
             appState.$pinnedChatOrder.removeDuplicates().map { _ in () }.dropFirst().eraseToAnyPublisher(),
             appState.isConnectedValues.removeDuplicates().map { _ in () }.dropFirst().eraseToAnyPublisher(),
+            appState.isConnectingValues.removeDuplicates().map { _ in () }.dropFirst().eraseToAnyPublisher(),
+            appState.$showLogin.removeDuplicates().map { _ in () }.dropFirst().eraseToAnyPublisher(),
+            appState.$isRestoringSavedCredentials.removeDuplicates().map { _ in () }.dropFirst().eraseToAnyPublisher(),
             appState.$activeSessionId.removeDuplicates().map { _ in () }.dropFirst().eraseToAnyPublisher(),
             // Which chats are this agent's, and which are bots'.
             appState.activeProfileValues.removeDuplicates().map { _ in () }.dropFirst().eraseToAnyPublisher(),
@@ -1552,6 +1594,9 @@ final class CarPlayVoiceCoordinator {
                 return AppLocalization.string("Loading chats…")
             }
             return nil
+        }
+        if Self.isSignedOut(in: appState) {
+            return AppLocalization.string("Sign in to Conduit on your iPhone", table: .voice)
         }
         if !appState.isConnected { return AppLocalization.string("Connecting…") }
         if chatCatalogLoad != nil || !didRequestChatCatalog { return AppLocalization.string("Loading chats…") }
@@ -2674,6 +2719,10 @@ final class CarPlayVoiceCoordinator {
     /// wait over.
     private func waitForHermes(appState: AppState, generation: UInt64) async -> Bool {
         guard !appState.isConnected else { return true }
+        if Self.isSignedOut(in: appState) {
+            forward(.error)
+            return false
+        }
         let startRequest = voiceStartRequest
         appState.recoverTransportForCarPlayIfNeeded()
         forward(.processing)
@@ -2713,16 +2762,31 @@ final class CarPlayVoiceCoordinator {
     /// the rest of the wait.
     static func awaitConnection(of appState: AppState, timeout: Duration) async -> Bool {
         if appState.isConnected { return true }
+        if isSignedOut(in: appState) { return false }
         return await withTaskGroup(of: Bool.self) { group in
             group.addTask { @MainActor in
-                let states = appState.isConnectedValues.combineLatest(appState.isConnectingValues).values
-                for await (connected, connecting) in states {
-                    if connected { return true }
+                let stream = AsyncStream<Void> { continuation in
+                    let cancellable = Publishers.CombineLatest4(
+                        appState.isConnectedValues,
+                        appState.isConnectingValues,
+                        appState.$showLogin,
+                        appState.$isRestoringSavedCredentials
+                    )
+                    .sink { _ in
+                        continuation.yield(())
+                    }
+                    continuation.onTermination = { _ in
+                        cancellable.cancel()
+                    }
+                }
+                for await _ in stream {
+                    if appState.isConnected { return true }
+                    if isSignedOut(in: appState) { return false }
                     // Neither connected nor connecting — including on the
                     // first emission, so a restore that failed before this
                     // watcher subscribed is not missed. The recovery guard
                     // and planReconnect never double-arm an armed cycle.
-                    if !connecting {
+                    if !appState.isConnecting, !appState.isRestoringSavedCredentials {
                         appState.recoverTransportForCarPlayIfNeeded()
                     }
                 }

@@ -44,7 +44,7 @@ enum VoiceBargeInRoutePolicy: Equatable {
         // AVAudioSession exposes no accessory UID to disambiguate them.
         let pairedHeadsetInputNames = Set(
             inputs
-                .filter { $0.type == .bluetoothHFP && !$0.name.isEmpty }
+                .filter { ($0.type == .bluetoothHFP || $0.type == .bluetoothLE) && !$0.name.isEmpty }
                 .map(\.name)
         )
         let everyOutputIsSafe = outputs.allSatisfy { output in
@@ -53,7 +53,7 @@ enum VoiceBargeInRoutePolicy: Equatable {
                 // Wired headset/earphones: output sits in the user's ears,
                 // away from the device microphone.
                 return true
-            case .bluetoothHFP, .bluetoothA2DP:
+            case .bluetoothHFP, .bluetoothA2DP, .bluetoothLE:
                 return pairedHeadsetInputNames.contains(output.name)
             default:
                 // Built-in speaker/receiver, AirPlay, USB, CarPlay, and

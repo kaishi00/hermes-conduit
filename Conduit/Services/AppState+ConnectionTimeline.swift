@@ -290,6 +290,7 @@ extension AppState {
             // a stale request after the user signs back in.
             let didReturnFromBackground = hasEnteredBackgroundScenePhase
             hasEnteredBackgroundScenePhase = false
+            syncBackgroundVoiceInactivityGuards()
             // What streamed while hidden shows, in one publish.
             if sceneHidesLiveRows {
                 sceneHidesLiveRows = false
@@ -477,6 +478,7 @@ extension AppState {
             isSceneActive = false
             disarmWakeListeningForBackground()
             hasEnteredBackgroundScenePhase = true
+            syncBackgroundVoiceInactivityGuards()
             sceneHidesLiveRows = true
             // Chats may change elsewhere meanwhile: the list says it's
             // updating while the return's read runs (issue 2706).

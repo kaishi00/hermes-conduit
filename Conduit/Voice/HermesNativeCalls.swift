@@ -77,10 +77,16 @@ enum HermesNativeCallPlan: Equatable {
     /// A push this much older than when the relay sent it rings no more.
     static let lateAfter: TimeInterval = 90
 
-    static func plan(for call: PushNotificationService.VoIPCall, now: Date, voiceInUse: Bool) -> HermesNativeCallPlan {
+    static func plan(
+        for call: PushNotificationService.VoIPCall,
+        now: Date,
+        voiceInUse: Bool,
+        ringingEnabled: Bool = true
+    ) -> HermesNativeCallPlan {
         guard call.target != nil else { return .endAtOnce(.unreadable) }
         guard !call.replayed else { return .endAtOnce(.none) }
         if let sentAt = call.sentAt, now.timeIntervalSince(sentAt) > lateAfter { return .endAtOnce(.missed) }
+        guard ringingEnabled else { return .endAtOnce(.talk) }
         return voiceInUse ? .endAtOnce(.busy) : .ring
     }
 
@@ -169,6 +175,8 @@ final class HermesNativeCalls: NSObject {
         var watchStopped = false
         /// Telling the relay this phone answered it.
         var settling: Task<HermesRingSettleResult, Never>? = nil
+        /// What settling this ring on the relay returned, once known.
+        var settlementResult: HermesRingSettleResult? = nil
         var answered = false
         /// When it was answered, so a hang-up says how long after.
         var answeredAt: Date?
@@ -227,6 +235,38 @@ final class HermesNativeCalls: NSObject {
     private var volumeNote: Task<Void, Never>?
     private var audioWaiters: [CheckedContinuation<Void, Never>] = []
 
+    /// Whether `PKPushRegistry` should be instantiated with its delegate at
+    /// launch (regardless of the user's "Ring like a phone call" toggle) so a
+    /// late VoIP push delivered before the relay clears the token is still
+    /// handled and synchronously reported to CallKit when required.
+    nonisolated static func shouldInstantiatePushRegistry(ringingBuilt: Bool, offersRinging: Bool) -> Bool {
+        ringingBuilt && offersRinging
+    }
+
+    /// Whether a Watch handoff `start` carried by a `ringSettled` push should
+    /// launch a Watch session: suppress only when this iPhone already owns the
+    /// settled call (confirmed settlement win or kept on its headset). While
+    /// settlement is still unresolved (`settlement == nil`) or when the Watch
+    /// won (`.alreadySettled(_, by: .watch)`), the start must still dispatch
+    /// so `connect` ending the iPhone call as `.answeredElsewhere` never
+    /// strands the call on both devices.
+    nonisolated static func shouldStartWatchCall(
+        hasStart: Bool,
+        isAnsweredHere: Bool,
+        settlement: HermesRingSettleResult?,
+        keptFromWatch: Bool = false
+    ) -> Bool {
+        guard hasStart else { return false }
+        guard isAnsweredHere else { return true }
+        if keptFromWatch { return false }
+        switch settlement {
+        case .settled, .alreadySettled(_, by: .phone):
+            return false
+        case nil, .alreadySettled(_, by: .watch), .failed, .unconfirmed:
+            return true
+        }
+    }
+
     /// At launch, before it returns: a call that launched Conduit waits on
     /// the PushKit registry.
     func activate() {
@@ -238,6 +278,13 @@ final class HermesNativeCalls: NSObject {
         // finds the registry (an empty value: no App Store answer yet).
         if let known = UserDefaults.standard.string(forKey: HermesNativeCallStorefront.defaultsKey) {
             storefrontChanged(known.isEmpty ? nil : known)
+        }
+        // Keep the PushKit delegate attached even when "Ring like a phone
+        // call" is off: if a VoIP push arrives before the relay forgets the
+        // token, PushKit still delivers it so we can synchronously report-and-
+        // end when required instead of getting terminated by iOS.
+        if Self.shouldInstantiatePushRegistry(ringingBuilt: Self.ringingBuilt, offersRinging: Self.offersRinging) {
+            ensurePushRegistry()
         }
         storefrontTask = Task {
             let current = await Storefront.current
@@ -303,20 +350,23 @@ final class HermesNativeCalls: NSObject {
         self.provider = provider
     }
 
+    private func ensurePushRegistry() {
+        guard registry == nil else { return }
+        let registry = PKPushRegistry(queue: .main)
+        registry.delegate = self
+        self.registry = registry
+    }
+
     private func startRinging() {
         guard !isRinging else { return }
         isRinging = true
         ensureProvider()
+        ensurePushRegistry()
         if let registry {
             registry.desiredPushTypes = [.voIP]
             // Ringing again: the token PushKit already gave goes back to
             // the relay.
             if let token = registry.pushToken(for: .voIP) { PushNotificationService.shared.updateVoIPToken(Self.hex(token)) }
-        } else {
-            let registry = PKPushRegistry(queue: .main)
-            registry.delegate = self
-            registry.desiredPushTypes = [.voIP]
-            self.registry = registry
         }
         nativeCallsLogger.info("Hermes calls ring natively")
     }
@@ -371,10 +421,21 @@ final class HermesNativeCalls: NSObject {
         if let ring, let target = call.target, let record = HermesRingRecords.Entry(ring: ring, target: target, sentAt: call.sentAt, at: Date()) {
             HermesRingRecords.record(record, in: ringRecords)
         }
+        // If ringing was turned off (or disallowed) before the relay cleared
+        // our VoIP token, re-trigger token clearance and downgrade the call to
+        // a regular notification while still obeying PushKit's mustReport rule.
+        if !isRinging {
+            PushNotificationService.shared.updateVoIPToken(nil)
+        }
         // Never created here: reporting comes first.
         let appState = AppStateRuntimeRegistry.shared.existing
         let busy = appState.map { $0.isVoiceInUse || $0.isWatchVoiceCallActive } ?? false
-        let plan = HermesNativeCallPlan.plan(for: call, now: Date(), voiceInUse: busy || !calls.isEmpty || !outgoing.isEmpty)
+        let plan = HermesNativeCallPlan.plan(
+            for: call,
+            now: Date(),
+            voiceInUse: busy || !calls.isEmpty || !outgoing.isEmpty,
+            ringingEnabled: isRinging
+        )
         // Read once, as the call arrives: CarPlay coming up while it rings
         // leaves the Watch ringing too.
         let inCar = CarPlayVoiceCoordinator.shared.isConnected || WakeRoutePolicy.currentRouteIsCarPlay()
@@ -406,17 +467,19 @@ final class HermesNativeCalls: NSObject {
         update.supportsGrouping = false
         update.supportsUngrouping = false
         update.supportsDTMF = false
-        guard let provider else {
-            // Never registered for VoIP pushes without a provider.
-            if traced { HermesCallTrace.shared.note("No CallKit provider") }
-            completion()
-            return
+        if Self.showsCall(plan, mustReport: mustReport), provider == nil {
+            ensureProvider()
         }
         guard Self.showsCall(plan, mustReport: mustReport) else {
             // Nothing to ring, and iOS doesn't need a call reported: none
             // is shown and ended, which only gives CallKit more to do.
             if traced { HermesCallTrace.shared.note("Not shown: iOS needs no call for it") }
             endedAtOnce(plan, target: call.target, sentAt: call.sentAt, ringID: ring?.id)
+            completion()
+            return
+        }
+        guard let provider else {
+            if traced { HermesCallTrace.shared.note("No CallKit provider") }
             completion()
             return
         }
@@ -657,7 +720,11 @@ final class HermesNativeCalls: NSObject {
         // background time is needed). A call kept from the Watch's answer
         // is the Watch's ring already.
         if let ring = calls[id]?.ring, calls[id]?.keptFromWatch != true {
-            calls[id]?.settling = Task { await HermesRingSettler.settle(ring, by: .phone, outcome: .answered) }
+            calls[id]?.settling = Task {
+                let result = await HermesRingSettler.settle(ring, by: .phone, outcome: .answered)
+                self.calls[id]?.settlementResult = result
+                return result
+            }
         }
         calls[id]?.work = Task { await self.connect(id) }
     }
@@ -694,11 +761,15 @@ final class HermesNativeCalls: NSObject {
         // The Apple Watch rang too and was answered first: the call is there.
         // Declined there first, the answer here still stands: the user
         // picked up on the iPhone.
-        if let settling = calls[id]?.settling, case .alreadySettled(.answered, by: .watch) = await settling.value {
-            guard calls[id] != nil else { return }
-            HermesCallTrace.shared.note("Answered on the Watch first")
-            finish(id, reason: .answeredElsewhere, notice: .none, end: .elsewhere(.answered))
-            return
+        if let settling = calls[id]?.settling {
+            let result = await settling.value
+            calls[id]?.settlementResult = result
+            if case .alreadySettled(.answered, by: .watch) = result {
+                guard calls[id] != nil else { return }
+                HermesCallTrace.shared.note("Answered on the Watch first")
+                finish(id, reason: .answeredElsewhere, notice: .none, end: .elsewhere(.answered))
+                return
+            }
         }
         // Answered unlocked, Conduit comes to the front with the call, and
         // its return to the app (a connection check, maybe a reconnect, the
@@ -1301,9 +1372,8 @@ final class HermesNativeCalls: NSObject {
     /// false: a call is still on here, or Conduit is in the foreground),
     /// none is reported.
     private func ringSettled(_ settled: HermesRingSettled, mustReport: Bool = true, completion: @escaping () -> Void) {
-        guard let provider else {
-            completion()
-            return
+        if mustReport, provider == nil {
+            ensureProvider()
         }
         let match = calls.first { $0.value.ring?.id == settled.id }
         // Kept on disk: a stop that launched Conduit afresh has no call here,
@@ -1320,9 +1390,20 @@ final class HermesNativeCalls: NSObject {
                 finish(match.key, reason: reason, notice: settled.outcome == .answered ? .none : .missed, end: .elsewhere(settled.outcome))
             }
             if match == nil { declinedOnWatch(settled, record: record) }
-            if let start = settled.start {
+            let activeCall = self.calls.values.first { $0.ring?.id == settled.id }
+            if let start = settled.start,
+               Self.shouldStartWatchCall(
+                   hasStart: true,
+                   isAnsweredHere: activeCall?.answered ?? false,
+                   settlement: activeCall?.settlementResult,
+                   keptFromWatch: activeCall?.keptFromWatch ?? false
+               ) {
                 startWatchCall(start, ringID: settled.id, ring: match?.value.ring ?? record?.ring, target: match?.value.target ?? record?.target, sentAt: match?.value.sentAt ?? record?.sentAt)
             }
+            completion()
+            return
+        }
+        guard let provider else {
             completion()
             return
         }
@@ -1331,10 +1412,19 @@ final class HermesNativeCalls: NSObject {
         update.remoteHandle = HermesCallerName.callHandle(profile: match?.value.target.profile ?? record?.profile)
         update.localizedCallerName = match?.value.callerName ?? record.map { Self.callerName($0.target) } ?? HermesCallerName.fallback
         update.hasVideo = false
-        provider.reportNewIncomingCall(with: id, update: update) { _ in
+        provider.reportNewIncomingCall(with: id, update: update) { error in
             // CallKit calls back on its own queue: the provider is read again
             // on the main actor rather than carried over from there.
             Task { @MainActor in
+                if let error {
+                    let code = (error as? CXErrorCodeIncomingCallError)?.code
+                    // Re-reporting an already-ringing call's UUID can return
+                    // callUUIDAlreadyExists; log any other failure explicitly.
+                    if match == nil || code != .callUUIDAlreadyExists {
+                        nativeCallsLogger.notice("ring settle CallKit report failed: \(LogRedaction.message(error), privacy: .public)")
+                        HermesCallTrace.shared.note("Ring settle report failed (code \(code.map { String($0.rawValue) } ?? "unknown"))")
+                    }
+                }
                 if match != nil, self.calls[id]?.answered == false, self.keepWatchAnswer(id, settled: settled) {
                     completion()
                     return
@@ -1345,15 +1435,24 @@ final class HermesNativeCalls: NSObject {
                         HermesCallTrace.shared.note(settled.outcome == .answered ? "Answered on the Watch" : "Declined on the Watch")
                         // Declined there, it leaves the same missed call a decline here does.
                         self.finish(id, reason: reason, notice: settled.outcome == .answered ? .none : .missed, end: .elsewhere(settled.outcome))
-                    } else if self.calls[id] == nil {
+                    } else if self.calls[id] == nil, error == nil {
                         // Ended meanwhile: the report above may have rung it again.
                         self.provider?.reportCall(with: id, endedAt: Date(), reason: reason)
                     }
                 } else {
-                    self.provider?.reportCall(with: id, endedAt: Date(), reason: reason)
+                    if error == nil {
+                        self.provider?.reportCall(with: id, endedAt: Date(), reason: reason)
+                    }
                     self.declinedOnWatch(settled, record: record)
                 }
-                if let start = settled.start {
+                let activeCall = self.calls.values.first { $0.ring?.id == settled.id }
+                if let start = settled.start,
+                   Self.shouldStartWatchCall(
+                       hasStart: true,
+                       isAnsweredHere: activeCall?.answered ?? false,
+                       settlement: activeCall?.settlementResult,
+                       keptFromWatch: activeCall?.keptFromWatch ?? false
+                   ) {
                     self.startWatchCall(start, ringID: settled.id, ring: match?.value.ring ?? record?.ring, target: match?.value.target ?? record?.target, sentAt: match?.value.sentAt ?? record?.sentAt)
                 }
                 completion()

@@ -56,12 +56,10 @@ extension AppState {
         let runFrom = classicCallRun
         classicCallRunContext = nil
         let text = transcript + (runContext ?? "")
-        // Marks this exact text as a spoken turn for the prompt.submit it
-        // reaches, so Hermes asks for a reply meant to be read aloud. A typed
-        // send interleaving on another text never matches.
-        spokenSubmissionText = text
-        defer { spokenSubmissionText = nil }
-        let sent = await submitComposerForCall(text: text)
+        // Passed directly on this submission rather than via shared mutable
+        // state, so an interleaved typed send with identical text is never
+        // marked as a spoken voice turn.
+        let sent = await submitComposerForCall(text: text, voiceTurn: true)
         // Back for a retry in the same call only: a hang-up meanwhile cleared
         // the run, and its turns never go with a later call.
         if !sent, let runContext, classicCallRunContext == nil, showVoiceSheet, runFrom != nil, classicCallRun == runFrom {

@@ -471,12 +471,18 @@ extension AppState {
         context: ComposerSubmissionContext? = nil,
         onBusy: (() -> Void)? = nil,
         busyMode: BusyInputMode? = nil,
-        runsSlashCommands: Bool = true
+        runsSlashCommands: Bool = true,
+        voiceTurn: Bool = false,
+        turnSurface: TurnSurface? = nil
     ) async -> Bool {
         // On the chat's own runtime: another combined dashboard's chat
         // opened in place acts there (AppState+FarChat.swift).
         if let done = await onChatRuntime(unreachable: false, {
-            await self.submitComposer(text: text, attachments: attachments, context: context, onBusy: onBusy, busyMode: busyMode, runsSlashCommands: runsSlashCommands)
+            await self.submitComposer(
+                text: text, attachments: attachments, context: context,
+                onBusy: onBusy, busyMode: busyMode, runsSlashCommands: runsSlashCommands,
+                voiceTurn: voiceTurn, turnSurface: turnSurface
+            )
         }) { return done }
         noteUserWordsSent()
         var submissionContext = context ?? composerSubmissionContext()
@@ -495,7 +501,9 @@ extension AppState {
             submissionContext: submissionContext,
             onBusy: onBusy,
             busyMode: busyMode ?? chatBusyInputMode,
-            runsSlashCommands: runsSlashCommands
+            runsSlashCommands: runsSlashCommands,
+            voiceTurn: voiceTurn,
+            turnSurface: turnSurface
         )
         // Only something Hermes took moves the registry's count; a refused
         // or busy-diverted submission leaves another device's turn due. A
@@ -566,7 +574,9 @@ extension AppState {
         submissionContext: ComposerSubmissionContext,
         onBusy: (() -> Void)?,
         busyMode: BusyInputMode,
-        runsSlashCommands: Bool = true
+        runsSlashCommands: Bool = true,
+        voiceTurn: Bool = false,
+        turnSurface: TurnSurface? = nil
     ) async -> Bool {
         guard isCurrentComposerSubmission(submissionContext) else { return false }
 
@@ -597,7 +607,10 @@ extension AppState {
 
         if isBusy {
             if let onBusy { onBusy(); return false }
-            return await submitWhileBusy(text, attachments: attachments, mode: busyMode, context: submissionContext)
+            return await submitWhileBusy(
+                text, attachments: attachments, mode: busyMode, context: submissionContext,
+                voiceTurn: voiceTurn, turnSurface: turnSurface
+            )
         }
 
         // A lifecycle/recovery boundary (scene dip, reconnect, ambiguous
@@ -611,7 +624,10 @@ extension AppState {
            await checkingBeforeSend(submissionContext, { await correctStaleIdleTurnState(using: submissionContext) }) {
             if let onBusy { onBusy(); return false }
             lifecycleLog.notice("submitComposer: stale-idle corrected to running → busy \(busyMode.rawValue, privacy: .public)")
-            return await submitWhileBusy(text, attachments: attachments, mode: busyMode, context: submissionContext)
+            return await submitWhileBusy(
+                text, attachments: attachments, mode: busyMode, context: submissionContext,
+                voiceTurn: voiceTurn, turnSurface: turnSurface
+            )
         }
 
         // The stale-idle probe above can lose a race with a live busy edge:
@@ -622,7 +638,10 @@ extension AppState {
         if turnState.isRunning {
             if let onBusy { onBusy(); return false }
             lifecycleLog.notice("submitComposer: busy edge raced the stale-idle probe → busy \(busyMode.rawValue, privacy: .public)")
-            return await submitWhileBusy(text, attachments: attachments, mode: busyMode, context: submissionContext)
+            return await submitWhileBusy(
+                text, attachments: attachments, mode: busyMode, context: submissionContext,
+                voiceTurn: voiceTurn, turnSurface: turnSurface
+            )
         }
 
         // Transcript freshness is a separate concern from turn-state
@@ -647,7 +666,10 @@ extension AppState {
                 lifecycleLog.notice(
                     "submitComposer: freshness recovery found live turn → busy \(busyMode.rawValue, privacy: .public)"
                 )
-                return await submitWhileBusy(text, attachments: attachments, mode: busyMode, context: submissionContext)
+                return await submitWhileBusy(
+                    text, attachments: attachments, mode: busyMode, context: submissionContext,
+                    voiceTurn: voiceTurn, turnSurface: turnSurface
+                )
             case .blocked(let message):
                 errorMessage = message
                 return false
@@ -661,7 +683,9 @@ extension AppState {
         let sent = await sendMessage(
             text,
             attachments: attachments + [screenshot?.attachment].compactMap { $0 },
-            context: submissionContext
+            context: submissionContext,
+            voiceTurn: voiceTurn,
+            turnSurface: turnSurface
         )
         if !sent, let screenshot {
             restorePendingScreenshot(screenshot)
@@ -712,10 +736,15 @@ extension AppState {
         _ text: String,
         attachments: [Attachment] = [],
         mode: BusyInputMode,
-        context: ComposerSubmissionContext
+        context: ComposerSubmissionContext,
+        voiceTurn: Bool = false,
+        turnSurface: TurnSurface? = nil
     ) async -> Bool {
         if !attachments.isEmpty {
-            return await sendMessage(text, attachments: attachments, context: context, queued: true)
+            return await sendMessage(
+                text, attachments: attachments, context: context, queued: true,
+                voiceTurn: voiceTurn, turnSurface: turnSurface
+            )
         }
         // A steer or redirect waits behind an open connect card too.
         if let sessionId = activeSessionId { continueOpenConnections(beforeSendingIn: sessionId) }
@@ -723,9 +752,14 @@ extension AppState {
         case .steer:
             return await steer(text, context: context)
         case .interrupt:
-            return await redirectOrInterruptAndSend(text, context: context)
+            return await redirectOrInterruptAndSend(
+                text, context: context, voiceTurn: voiceTurn, turnSurface: turnSurface
+            )
         case .queue:
-            return await sendMessage(text, context: context, queued: true)
+            return await sendMessage(
+                text, context: context, queued: true,
+                voiceTurn: voiceTurn, turnSurface: turnSurface
+            )
         }
     }
 

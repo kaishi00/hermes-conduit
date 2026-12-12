@@ -176,6 +176,20 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(calls.watches.map(\.target.runtimeSessionID), ["rt-1"])
     }
 
+    func testCallMeLatestAfterFinishedJobReturnsAlreadyEndedWithoutArmingNextJob() async {
+        let (supervisor, _, calls) = hermesCallSupervisor()
+        beginHermesCall(supervisor)
+        _ = await supervisor.performVoiceCommand(.start(instructions: "check the router"))
+        supervisor.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "All good.", reasoning: nil))
+
+        XCTAssertEqual(supervisor.requestCallback(.latest), .alreadyEnded(title: "check the router"))
+        _ = await supervisor.performVoiceCommand(.start(instructions: "find a dinner recipe"))
+        await supervisor.callbackPassesSettled()
+
+        XCTAssertTrue(calls.watches.isEmpty, "ended newest job must not arm callbackLater = .next for a later job")
+        XCTAssertEqual(supervisor.jobs.map(\.callsBackWhenDone), [false, false])
+    }
+
     func testCallMeWhenHermesCantCallMarksNothing() async {
         let (supervisor, _, calls) = hermesCallSupervisor()
         calls.availability = .callsOff
@@ -981,6 +995,89 @@ extension VoiceConversationControllerTests {
         XCTAssertFalse(HermesNativeCallStorefront.allowsCalls("CHN"))
         XCTAssertEqual(HermesCallCopy.callerName(profile: nil, mainName: nil, title: nil), "Hermes")
         XCTAssertEqual(HermesCallCopy.callerName(profile: nil, mainName: "Ada", title: "Check \"it\""), "Hermes · Check 'it'")
+    }
+
+    func testPushKitRegistryPolicyAndLateVoIPPushWhenRingingDisabled() {
+        XCTAssertTrue(HermesNativeCalls.shouldInstantiatePushRegistry(ringingBuilt: true, offersRinging: true))
+        XCTAssertFalse(HermesNativeCalls.shouldInstantiatePushRegistry(ringingBuilt: false, offersRinging: true))
+        XCTAssertFalse(HermesNativeCalls.shouldInstantiatePushRegistry(ringingBuilt: true, offersRinging: false))
+
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let target = ConduitNotificationTarget(
+            profile: nil,
+            sessionId: "st-1",
+            type: HermesCallRequest.type,
+            call: HermesCallRequest(id: "c1", kind: .done, title: "Hello", sessionIDs: ["st-1"])
+        )
+        let liveCall = PushNotificationService.VoIPCall(target: target, sentAt: now.addingTimeInterval(-2), replayed: false)
+        XCTAssertEqual(
+            HermesNativeCallPlan.plan(for: liveCall, now: now, voiceInUse: false, ringingEnabled: false),
+            .endAtOnce(.talk),
+            "late VoIP push after turning ringing off posts the regular notification instead of ringing"
+        )
+        XCTAssertTrue(
+            HermesNativeCalls.showsCall(.endAtOnce(.talk), mustReport: true),
+            "still synchronously reports-and-ends to CallKit when mustReport is true"
+        )
+        XCTAssertFalse(
+            HermesNativeCalls.showsCall(.endAtOnce(.talk), mustReport: false),
+            "skips CallKit when iOS says no report is required"
+        )
+    }
+
+    func testRingSettledWatchStartPolicyHandlesBothAnsweredRace() {
+        // Not answered on iPhone: Watch start always dispatches when present.
+        XCTAssertTrue(HermesNativeCalls.shouldStartWatchCall(hasStart: true, isAnsweredHere: false, settlement: nil))
+        XCTAssertFalse(HermesNativeCalls.shouldStartWatchCall(hasStart: false, isAnsweredHere: false, settlement: nil))
+
+        // Both-answered race: while iPhone's settlement is still unresolved or
+        // the Watch won settlement, the Watch start must STILL dispatch so
+        // `connect` ending the iPhone call as `.answeredElsewhere` never drops
+        // the call on both devices.
+        XCTAssertTrue(
+            HermesNativeCalls.shouldStartWatchCall(hasStart: true, isAnsweredHere: true, settlement: nil),
+            "unresolved settlement must not drop the Watch handoff start"
+        )
+        XCTAssertTrue(
+            HermesNativeCalls.shouldStartWatchCall(
+                hasStart: true,
+                isAnsweredHere: true,
+                settlement: .alreadySettled(.answered, by: .watch)
+            ),
+            "Watch-won settlement must still dispatch the Watch handoff start"
+        )
+        XCTAssertTrue(
+            HermesNativeCalls.shouldStartWatchCall(hasStart: true, isAnsweredHere: true, settlement: .unconfirmed),
+            "unconfirmed settlement must not drop the Watch handoff start"
+        )
+        XCTAssertTrue(
+            HermesNativeCalls.shouldStartWatchCall(hasStart: true, isAnsweredHere: true, settlement: .failed),
+            "failed settlement must not drop the Watch handoff start"
+        )
+
+        // Only suppress when iPhone already owns the settled call (confirmed
+        // settlement win or kept from the Watch on its headset).
+        XCTAssertFalse(
+            HermesNativeCalls.shouldStartWatchCall(hasStart: true, isAnsweredHere: true, settlement: .settled),
+            "confirmed iPhone settlement win suppresses duplicate Watch start"
+        )
+        XCTAssertFalse(
+            HermesNativeCalls.shouldStartWatchCall(
+                hasStart: true,
+                isAnsweredHere: true,
+                settlement: .alreadySettled(.declined, by: .phone)
+            ),
+            "prior iPhone settlement suppresses duplicate Watch start"
+        )
+        XCTAssertFalse(
+            HermesNativeCalls.shouldStartWatchCall(
+                hasStart: true,
+                isAnsweredHere: true,
+                settlement: nil,
+                keptFromWatch: true
+            ),
+            "call kept on iPhone headset suppresses duplicate Watch start"
+        )
     }
 
     func testInTheCarOrSilencedTheWatchStopsRinging() {

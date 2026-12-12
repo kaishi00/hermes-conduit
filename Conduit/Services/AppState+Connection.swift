@@ -356,7 +356,9 @@ extension AppState {
                     isConnecting = true
                 }
             }
+            let restoreToken = beginSavedCredentialRestore(switchGeneration: switchGeneration)
             Task {
+                defer { endSavedCredentialRestore(restoreToken) }
                 await restoreSavedCredentials(
                     credentials,
                     dashboardID: activeID,

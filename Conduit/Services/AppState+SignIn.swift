@@ -137,6 +137,8 @@ extension AppState {
         switchGeneration: UInt64? = nil,
         widgetLease: WidgetLaunchLease? = nil
     ) async {
+        let restoreToken = beginSavedCredentialRestore(switchGeneration: switchGeneration)
+        defer { endSavedCredentialRestore(restoreToken) }
         // A superseded dashboard switch owns the flow; this stale restore
         // must not prompt, spend network, or install its connection — and it
         // must not touch presentation state the newer switch now owns.

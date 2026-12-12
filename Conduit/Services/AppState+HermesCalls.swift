@@ -360,7 +360,7 @@ extension AppState {
     /// How GPT-Live asks for a call, when the host takes call watches.
     /// Gemini and Grok Live have the call_me_when_done tool instead.
     func hermesCallsInstructions(delegation: Bool) -> String {
-        guard delegation, supportsHermesCalls else { return "" }
+        guard delegation, onCallRuntime({ supportsHermesCalls }) else { return "" }
         return GPTLiveConversationController.callMeRule
     }
 
@@ -857,6 +857,7 @@ extension AppState {
         guard isNativeHermesCallAnswered != answered else { return }
         isNativeHermesCallAnswered = answered
         reassertVoiceSurfaceGate()
+        syncBackgroundVoiceInactivityGuards()
     }
 
     /// CallKit gave an answered call its audio back (#1145). Classic voice

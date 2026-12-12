@@ -1333,4 +1333,38 @@ extension VoiceAudioSessionCoordinatorTests {
         XCTAssertEqual(session.categoryCalls.last?.category, .playback)
         XCTAssertEqual(session.activationCount, 1)
     }
+
+    func testNativeCallEndedDeactivatesWhenConduitSelfActivatedAndLeasesEmpty() throws {
+        coordinator.configureForIncomingCall()
+        // Conduit activates before CallKit activates call audio.
+        let capture = try coordinator.acquire(.conversationCapture)
+        XCTAssertEqual(session.activationCount, 1)
+        // Releasing while still in the native call defers deactivation.
+        coordinator.release(capture)
+        XCTAssertEqual(session.deactivationCount, 0)
+
+        // Ending the call with no leases left deactivates and notifies others.
+        coordinator.nativeCallEnded()
+
+        XCTAssertEqual(session.deactivationCount, 1)
+        XCTAssertEqual(session.lastDeactivationOptions, .notifyOthersOnDeactivation)
+    }
+
+    func testNativeCallConfiguredOverAlreadyActiveSessionDeactivatesWhenCallEndsWithoutCallKitAudio() throws {
+        // Conduit already owns an active session before CallKit rings.
+        let capture = try coordinator.acquire(.conversationCapture)
+        XCTAssertEqual(session.activationCount, 1)
+
+        // Incoming call configured (and even overlapping configureForIncomingCall)
+        // must preserve selfActivatedDuringNativeCall while CallKit hasn't activated audio.
+        coordinator.configureForIncomingCall()
+        coordinator.configureForIncomingCall()
+        coordinator.release(capture)
+        XCTAssertEqual(session.deactivationCount, 0)
+
+        coordinator.nativeCallEnded()
+
+        XCTAssertEqual(session.deactivationCount, 1)
+        XCTAssertEqual(session.lastDeactivationOptions, .notifyOthersOnDeactivation)
+    }
 }
