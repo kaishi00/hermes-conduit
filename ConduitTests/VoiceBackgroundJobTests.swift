@@ -3828,10 +3828,11 @@ extension VoiceConversationControllerTests {
         _ = await supervisor.followUp(jobID: job.id, words: "make it Alex")
         supervisor.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "Booked for Sam.", reasoning: nil))
         XCTAssertEqual(supervisor.jobs.first?.status, .running, "held for the queued words")
+        XCTAssertEqual(supervisor.jobs.first?.heldCompletion, "Booked for Sam.")
 
+        // No messageStart first: it would clear the held state itself.
         let failure = TurnFailure(kind: .generic, layer: "gateway", code: "provider_error", retryable: true,
                                   provider: nil, model: nil, detail: "Provider error", ref: nil, resetAt: nil, textIsForPeople: false)
-        supervisor.observe(.messageStart(sessionId: "rt-1"))
         supervisor.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "", reasoning: nil), turnFailure: failure)
 
         guard case .failed? = supervisor.jobs.first?.status else { return XCTFail("a failure, not a finish") }
