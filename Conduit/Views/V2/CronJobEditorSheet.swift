@@ -287,7 +287,12 @@ struct CronJobEditorSheet: View {
                 Text(AppLocalization.string("The monitor runs first, and the bot runs only when its output changes.", table: .tasks))
                     .settingsCaption()
             case .url:
-                TextField(text: $draft.monitorURL, prompt: nil) { Text(verbatim: "URL") }
+                TextField(
+                    text: $draft.monitorURL,
+                    prompt: Text(verbatim: "https://example.com")
+                ) {
+                    Text(AppLocalization.string("Address"))
+                }
                     .textFieldStyle(.roundedBorder)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()

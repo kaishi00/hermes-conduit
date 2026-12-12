@@ -183,6 +183,7 @@ struct RichMapPicture: View {
     let looked: Bool
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.conduitAccent) private var conduitAccent
     @State private var image: UIImage?
     /// The snapshot couldn't be drawn: a still icon rather than a spinner.
     @State private var failed = false
@@ -217,7 +218,7 @@ struct RichMapPicture: View {
     }
 
     private func key(width: CGFloat) -> String {
-        "\(coordinates.map { "\($0.latitude),\($0.longitude)" })|\(RichMapSnapshot.routeKey(route))|\(Int(width))|\(colorScheme == .dark)"
+        "\(coordinates.map { "\($0.latitude),\($0.longitude)" })|\(RichMapSnapshot.routeKey(route))|\(Int(width))|\(colorScheme == .dark)|\(conduitAccent.rawValue)"
     }
 
     private func draw(width: CGFloat) async {
@@ -228,7 +229,8 @@ struct RichMapPicture: View {
         }
         let drawn = await RichMapSnapshot.image(
             coordinates: coordinates, route: route, size: CGSize(width: width, height: height),
-            dark: colorScheme == .dark, accent: UIColor(Color.conduitAccent)
+            dark: colorScheme == .dark, accent: conduitAccent.color(dark: colorScheme == .dark),
+            accentKey: conduitAccent.rawValue
         )
         // A newer size or scheme started its own snapshot.
         guard !Task.isCancelled else { return }

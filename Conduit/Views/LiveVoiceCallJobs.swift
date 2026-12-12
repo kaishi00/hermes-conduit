@@ -58,7 +58,7 @@ struct LiveVoiceJobCard: View {
                 .controlSize(.small)
         case .needsInput:
             Image(systemName: "questionmark.bubble.fill")
-                .foregroundStyle(.orange)
+                .foregroundStyle(Color.conduitAttention)
         case .finished:
             Image(systemName: "checkmark.circle.fill")
                 .foregroundStyle(Color.conduitAccent)
@@ -443,14 +443,43 @@ struct LiveVoiceJobResultSheet: View {
 /// doesn't redraw with it.
 struct LiveVoiceWaitingPanel: View {
     @ObservedObject var jobs: VoiceBackgroundJobSupervisor
+    /// When true (the V2 call stage at large text sizes), a tall waiting card
+    /// scrolls inside its own bounded viewport instead of pushing choices or
+    /// the Send button off screen while captions and level bars stay visible.
+    var scrollsWhenTall = false
     @EnvironmentObject private var appState: AppState
+    @State private var contentHeight: CGFloat = 0
 
     var body: some View {
         let chatCards = appState.openChatWaitingCards
         if !chatCards.isEmpty {
-            VoiceApprovalPanel(approvals: chatCards)
+            wrap(VoiceApprovalPanel(approvals: chatCards))
         } else if let job = jobs.callJobs(jobs.liveCallID).first(where: Self.waits) {
-            LiveVoiceJobWaitingCard(job: job, jobs: jobs)
+            wrap(LiveVoiceJobWaitingCard(job: job, jobs: jobs))
+        }
+    }
+
+    /// Fallback ceiling before the first geometry pass measures the waiting
+    /// card, so the `ScrollView` never expands greedily on frame 1 at AX sizes.
+    static let initialScrollMaxHeight: CGFloat = 240
+
+    @ViewBuilder
+    private func wrap<Content: View>(_ card: Content) -> some View {
+        if scrollsWhenTall {
+            ScrollView {
+                card
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                        var transaction = Transaction()
+                        transaction.disablesAnimations = true
+                        withTransaction(transaction) {
+                            contentHeight = height
+                        }
+                    }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: contentHeight > 0 ? contentHeight : Self.initialScrollMaxHeight)
+        } else {
+            card
         }
     }
 
@@ -478,7 +507,7 @@ struct LiveVoiceJobWaitingCard: View {
             if let approval = job.waitingApproval {
                 Text("APPROVAL NEEDED")
                     .scaledFont(.caption2.weight(.semibold))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Color.conduitAttention)
                 let asked = HermesApprovalText.description(approval.description).trimmingCharacters(in: .whitespacesAndNewlines)
                 if !asked.isEmpty {
                     Text(verbatim: asked)

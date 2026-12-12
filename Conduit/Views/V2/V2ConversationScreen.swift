@@ -359,7 +359,7 @@ struct V2ConversationScreen: View {
                     sidePanelFar = far
                 }
                 .frame(width: sidePanelWidth)
-                .transition(.move(edge: .trailing))
+                .transition(.conduitSlide(edge: .trailing, reduceMotion: reduceMotion))
             }
             if showsWorkPanel, let workProfile {
                 if let foldHalves {
@@ -378,7 +378,7 @@ struct V2ConversationScreen: View {
                 )
                 .id("\(appState.farChatDashboardID?.uuidString ?? "")\u{1F}\(workProfile)")
                 .frame(width: sidePanelWidth)
-                .transition(.move(edge: .trailing))
+                .transition(.conduitSlide(edge: .trailing, reduceMotion: reduceMotion))
             }
         }
     }
