@@ -144,7 +144,7 @@ extension NotificationCopyTests {
             flock(fd, LOCK_UN)
             close(fd)
         }
-        XCTAssertEqual(flock(fd, LOCK_EX | LOCK_NB), 0)
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { return XCTFail("couldn't hold the lock to contend with") }
         let updated = AppIconBadge.Ledger(known: [AppIconBadge.Chat(ids: ["s3"], waits: false)], cleared: [])
         let waited = ContinuousClock().measure {
             AppIconBadge.updateLedger(defaults: defaults, lockURL: lockURL) { _ in updated }
