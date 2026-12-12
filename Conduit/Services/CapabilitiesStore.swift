@@ -1502,11 +1502,26 @@ final class CapabilitiesStore {
     /// A change makes Hermes rewrite the profile's config (its plugin
     /// switches), so it waits its turn with every other config save, as the
     /// dashboard routes did: a save that read the config before it would
-    /// otherwise write the old switches back.
+    /// otherwise write the old switches back. One still waiting when the
+    /// dashboard or profile switches is never sent: the manager would send
+    /// it to the dashboard switched to. A refusal Hermes answers as
+    /// `ok: false` (a scan that held it back) throws with Hermes' reason; a
+    /// consent it asks for is the caller's to read.
     private func managePlugins() throws -> PluginManager {
         guard let pluginManager else { throw CapabilitiesStoreError.notConnected }
-        return { action, profile, params in
-            try await ProfileConfigWriteQueue.runThrowing { try await pluginManager(action, profile, params) }
+        let token = generation
+        return { [weak self] action, profile, params in
+            let response = try await ProfileConfigWriteQueue.runThrowing {
+                guard let self, token == self.generation else { throw CancellationError() }
+                return try await pluginManager(action, profile, params)
+            }
+            if response["ok"] as? Bool == false, response["consent_required"] as? Bool != true {
+                throw CapabilitiesStoreError.declined(
+                    (response["error"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                        ?? AppLocalization.string("Hermes' security scan held the update back.", table: .bots)
+                )
+            }
+            return response
         }
     }
 
@@ -1662,13 +1677,6 @@ final class CapabilitiesStore {
         if response["consent_required"] as? Bool == true {
             let lines = (response["delta_lines"] as? [Any])?.compactMap { $0 as? String } ?? []
             return .needsConsent(lines: lines.isEmpty ? [response["error"] as? String ?? ""].filter { !$0.isEmpty } : lines)
-        }
-        // Hermes' scan held it back: nothing changed.
-        if response["ok"] as? Bool == false {
-            throw CapabilitiesStoreError.declined(
-                (response["error"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-                    ?? AppLocalization.string("Hermes' security scan held the update back.", table: .bots)
-            )
         }
         let updated = response["unchanged"] as? Bool != true
         if updated {

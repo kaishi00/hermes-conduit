@@ -794,7 +794,7 @@ struct AgentPluginRow: Equatable, Identifiable {
 
     /// The folder name the update and remove routes take.
     var folderName: String {
-        guard let path, let last = path.split(separator: "/").last, !last.isEmpty else { return name }
+        guard let path, let last = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last, !last.isEmpty else { return name }
         return String(last)
     }
 

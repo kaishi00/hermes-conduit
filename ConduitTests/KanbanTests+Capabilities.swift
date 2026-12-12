@@ -1583,6 +1583,45 @@ extension KanbanTests {
         XCTAssertEqual(store.toolCalls, ["terminal": 4])
     }
 
+    /// Right after a change Hermes' dashboard answers with the plugin list it
+    /// kept from before it: a refresh then leaves the installed list alone,
+    /// so a removed plugin doesn't come back, until the read once it lets go.
+    func testARefreshBeforeTheSettleReadLeavesTheInstalledList() async throws {
+        let requester = CapabilityMockRequester(responses: [
+            "/api/dashboard/plugins/hub": ["plugins": [["name": "Weather", "source": "git", "runtime_status": "enabled"]]],
+            "/api/dashboard/plugins/catalog": ["entries": [[String: Any]]()],
+            "plugins.manage remove": ["ok": true],
+        ])
+        let store = CapabilitiesStore()
+        store.hubSettleDelay = .seconds(600)
+        store.configure(requester: requester, profile: "default", plugins: requester.manage)
+        await store.loadPlugins()
+        try await store.removePlugin(try XCTUnwrap(store.plugins.first))
+        requester.calls.removeAll()
+        await store.loadPlugins()
+        XCTAssertTrue(store.plugins.isEmpty, "Hermes' kept list doesn't bring the removed plugin back")
+        XCTAssertFalse(requester.calls.contains { $0.path == "/api/dashboard/plugins/hub" })
+    }
+
+    /// A refusal Hermes answers as `ok: false` says why and changes nothing.
+    func testAPluginChangeHermesRefusesSaysWhy() async throws {
+        let requester = CapabilityMockRequester(responses: [
+            "/api/dashboard/plugins/hub": ["plugins": [["name": "Weather", "source": "git", "runtime_status": "enabled"]]],
+            "/api/dashboard/plugins/catalog": ["entries": [[String: Any]]()],
+            "plugins.manage remove": ["ok": false, "error": "held back"],
+        ])
+        let store = CapabilitiesStore()
+        store.configure(requester: requester, profile: "default", plugins: requester.manage)
+        await store.loadPlugins()
+        do {
+            try await store.removePlugin(try XCTUnwrap(store.plugins.first))
+            XCTFail("Hermes refused it")
+        } catch {
+            XCTAssertEqual(error as? CapabilitiesStoreError, .declined("held back"))
+        }
+        XCTAssertEqual(store.plugins.map(\.name), ["Weather"])
+    }
+
     /// Each tab opens on the lists it showed last time, kept on the phone,
     /// until Hermes answers (#1533): a read that fails keeps them up, and
     /// Hermes' answer takes their place. A server's command arguments are
