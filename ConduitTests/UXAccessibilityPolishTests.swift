@@ -90,6 +90,42 @@ final class UXAccessibilityPolishTests: XCTestCase {
         XCTAssertNil(host.shownID)
     }
 
+    @MainActor
+    func testSheetAboveAllHostKeepsRetainedSheetsConnectedToEnvironmentUpdatesUntilDismissed() {
+        let host = SheetAboveAllHost()
+        let initial = SheetAboveAllEnvironment(
+            locale: Locale(identifier: "en_US"),
+            preferredColorScheme: nil,
+            conduitAccent: .preset(.amber),
+            conduitBackgroundOwner: nil
+        )
+        let updated = SheetAboveAllEnvironment(
+            locale: Locale(identifier: "fr_FR"),
+            preferredColorScheme: .dark,
+            conduitAccent: .preset(.blue),
+            conduitBackgroundOwner: ConduitBackgroundOwner(dashboard: UUID(), profile: "hermes")
+        )
+        let box = SheetAboveAllEnvironmentBox(initial)
+        let controller = SheetAboveAllHostingController(rootView: Text(verbatim: "Retained")) {}
+        let token = UUID()
+
+        host.registerLiveSheet(token: token, controller: controller, environmentBox: box)
+        XCTAssertEqual(host.trackedSheetCount, 1)
+
+        // Closing the host's route must not disconnect a retained controller
+        // that remains presented beneath another modal.
+        host.close()
+        XCTAssertEqual(host.trackedSheetCount, 1)
+
+        host.updateEnvironment(updated)
+        XCTAssertEqual(box.environment, updated)
+        XCTAssertEqual(controller.overrideUserInterfaceStyle, .dark)
+
+        // Unregistering on actual dismissal stops further tracking.
+        host.unregisterLiveSheet(token: token)
+        XCTAssertEqual(host.trackedSheetCount, 0)
+    }
+
     // MARK: - StreamingText
 
     func testStreamingTextTimerDoesNotTickUnderReduceMotionOrIdle() {
@@ -97,6 +133,18 @@ final class UXAccessibilityPolishTests: XCTestCase {
         XCTAssertFalse(StreamingText.shouldTickTimer(reduceMotion: true, isAnimating: false))
         XCTAssertFalse(StreamingText.shouldTickTimer(reduceMotion: false, isAnimating: false))
         XCTAssertTrue(StreamingText.shouldTickTimer(reduceMotion: false, isAnimating: true))
+    }
+
+    func testStreamingTextRevealTaskIDChangesOnStreamCompletionWhileDraining() {
+        let streaming = StreamingText.revealTaskID(reduceMotion: false, isAnimating: true, active: true)
+        let draining = StreamingText.revealTaskID(reduceMotion: false, isAnimating: true, active: false)
+        let idle = StreamingText.revealTaskID(reduceMotion: false, isAnimating: false, active: false)
+
+        XCTAssertTrue(streaming.shouldTick)
+        XCTAssertTrue(draining.shouldTick)
+        XCTAssertNotEqual(streaming, draining, "Flipping active true->false must restart the reveal task for fast drain")
+        XCTAssertFalse(idle.shouldTick)
+        XCTAssertNotEqual(draining, idle)
     }
 
     // MARK: - Reduce Motion Transition

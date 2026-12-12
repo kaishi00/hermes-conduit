@@ -83,14 +83,29 @@ struct StreamingText: View {
 
     private let fadeDuration = 0.18
 
+    /// Task identity for the 30 Hz reveal loop: restarts when ticking starts/
+    /// stops OR when `active` flips (e.g. stream completion switches to the
+    /// fast drain batch of 18), without restarting on incoming text deltas.
+    struct RevealTaskID: Equatable {
+        let shouldTick: Bool
+        let active: Bool
+    }
+
     /// Whether the 30 Hz reveal loop should run: off under Reduce Motion and
     /// whenever the reveal/fade queue is idle.
     static func shouldTickTimer(reduceMotion: Bool, isAnimating: Bool) -> Bool {
         !reduceMotion && isAnimating
     }
 
-    private var shouldTick: Bool {
-        Self.shouldTickTimer(reduceMotion: reduceMotion, isAnimating: isAnimating)
+    static func revealTaskID(reduceMotion: Bool, isAnimating: Bool, active: Bool) -> RevealTaskID {
+        RevealTaskID(
+            shouldTick: shouldTickTimer(reduceMotion: reduceMotion, isAnimating: isAnimating),
+            active: active
+        )
+    }
+
+    private var revealTaskID: RevealTaskID {
+        Self.revealTaskID(reduceMotion: reduceMotion, isAnimating: isAnimating, active: active)
     }
 
     /// Tail window: the live region kept out of the stable chunks so it can
@@ -108,8 +123,8 @@ struct StreamingText: View {
                 smallBody
             }
         }
-        .task(id: shouldTick) {
-            guard shouldTick else { return }
+        .task(id: revealTaskID) {
+            guard revealTaskID.shouldTick else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(33))
                 guard !Task.isCancelled else { break }

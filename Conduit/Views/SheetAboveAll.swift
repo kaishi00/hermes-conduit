@@ -201,16 +201,44 @@ private struct SheetAboveAll<Item: Identifiable, Sheet: View>: ViewModifier {
 final class SheetAboveAllHost {
     enum Route { case root, overTop }
 
+    private struct LiveSheet {
+        weak var controller: UIViewController?
+        let environmentBox: SheetAboveAllEnvironmentBox
+    }
+
     private(set) var decided: (id: AnyHashable, route: Route)?
     private weak var controller: UIViewController?
-    private var environmentBox: SheetAboveAllEnvironmentBox?
+    /// Every live `.overTop` controller and its environment box, including any
+    /// controller deliberately retained beneath a newer modal after `close()`.
+    /// Entries are removed only when their controller dismisses or presentation
+    /// aborts.
+    private var liveSheets: [UUID: LiveSheet] = [:]
     private(set) var shownID: AnyHashable?
 
-    /// Updates the environment propagated into any currently presented
-    /// `.overTop` sheet (e.g. live theme, language, or accent changes).
+    var trackedSheetCount: Int {
+        liveSheets.values.filter { $0.controller != nil }.count
+    }
+
+    func registerLiveSheet(
+        token: UUID,
+        controller: UIViewController,
+        environmentBox: SheetAboveAllEnvironmentBox
+    ) {
+        liveSheets[token] = LiveSheet(controller: controller, environmentBox: environmentBox)
+    }
+
+    func unregisterLiveSheet(token: UUID) {
+        liveSheets.removeValue(forKey: token)
+    }
+
+    /// Updates the environment propagated into every currently live `.overTop`
+    /// sheet (including any retained under a newer modal).
     func updateEnvironment(_ environment: SheetAboveAllEnvironment) {
-        environmentBox?.environment = environment
-        controller?.overrideUserInterfaceStyle = environment.userInterfaceStyle
+        liveSheets = liveSheets.filter { $0.value.controller != nil }
+        for entry in liveSheets.values {
+            entry.environmentBox.environment = environment
+            entry.controller?.overrideUserInterfaceStyle = environment.userInterfaceStyle
+        }
     }
 
     /// The route for `id`: over the top when any sheet was up as it
@@ -244,8 +272,8 @@ final class SheetAboveAllHost {
         // The sheet it goes over, once presented: gone or going when this
         // one disappears means it was taken down with it.
         weak var below: UIViewController?
+        let sheetToken = UUID()
         let box = SheetAboveAllEnvironmentBox(environment)
-        environmentBox = box
         let wrapped = SheetAboveAllRoot(box: box, content: view)
         let hosting = SheetAboveAllHostingController(rootView: wrapped) { [weak self] in
             // Runs once however it closed: swipe-down, its own dismiss,
@@ -254,6 +282,7 @@ final class SheetAboveAllHost {
             Task { @MainActor in
                 let tookDown = under.map { $0.presentingViewController == nil || $0.isBeingDismissed } ?? false
                 Self.showing.remove(key)
+                self?.unregisterLiveSheet(token: sheetToken)
                 // Gone, so the same item can show again; a newer one keeps its own.
                 // (Its controller too, so the presentation check doesn't
                 // take a quick swipe for a refusal and show it again.)
@@ -261,7 +290,6 @@ final class SheetAboveAllHost {
                     self.shownID = nil
                     self.decided = nil
                     self.controller = nil
-                    self.environmentBox = nil
                 }
                 // Shown again only once the sheet under it has finished going.
                 if tookDown, let coordinator = under?.transitionCoordinator {
@@ -274,21 +302,23 @@ final class SheetAboveAllHost {
         hosting.overrideUserInterfaceStyle = environment.userInterfaceStyle
         hosting.presentationController?.delegate = hosting
         Self.showing.insert(key)
+        registerLiveSheet(token: sheetToken, controller: hosting, environmentBox: box)
         controller = hosting
         shownID = id
         func present(retrying: Bool) {
             // The top again: what was going may have gone, or another sheet come.
             guard self.controller === hosting else {
                 Self.showing.remove(key)
+                self.unregisterLiveSheet(token: sheetToken)
                 return
             }
             guard let top = Self.topPresenter() else {
                 // No window to show it in: forget it, so it can show again.
                 Self.showing.remove(key)
+                self.unregisterLiveSheet(token: sheetToken)
                 self.controller = nil
                 self.shownID = nil
                 self.decided = nil
-                self.environmentBox = nil
                 closed(false)
                 return
             }
@@ -303,14 +333,15 @@ final class SheetAboveAllHost {
                 guard hosting.presentingViewController == nil, !hosting.isBeingPresented else { return }
                 guard let self, self.controller === hosting else {
                     Self.showing.remove(key)
+                    self?.unregisterLiveSheet(token: sheetToken)
                     return
                 }
                 if retrying { return present(retrying: false) }
                 Self.showing.remove(key)
+                self.unregisterLiveSheet(token: sheetToken)
                 self.controller = nil
                 self.shownID = nil
                 self.decided = nil
-                self.environmentBox = nil
                 closed(false)
             }
         }
@@ -329,10 +360,11 @@ final class SheetAboveAllHost {
     func close() {
         decided = nil
         shownID = nil
-        environmentBox = nil
         // Dismissing it would take down whatever came up over it too (a room
         // approval over an invite), so with something above it stays: the
         // person closes it themselves, and its item is no longer the binding's.
+        // Its entry in `liveSheets` stays connected to environment updates
+        // until the controller actually dismisses.
         if let controller, controller.presentingViewController != nil, !controller.isBeingDismissed,
            controller.presentedViewController == nil {
             controller.dismiss(animated: true)

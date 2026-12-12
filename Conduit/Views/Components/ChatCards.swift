@@ -117,7 +117,9 @@ private struct CardIconButton: View {
                 .foregroundStyle(isOn ? Color.conduitAccent : .secondary)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
-                .padding(-8)
+                // Trim vertical chrome only so adjacent 44 pt buttons keep
+                // non-overlapping horizontal tap targets.
+                .padding(.vertical, -8)
         }
         .buttonStyle(PressableButtonStyle())
         .accessibilityLabel(Text(label))

@@ -369,7 +369,7 @@ struct LiveVoiceCallSheet: View {
                 .scrollBounceBehavior(.basedOnSize)
                 .defaultScrollAnchor(.bottom)
                 .padding(.top, 6)
-                .frame(maxHeight: .infinity)
+                .frame(minHeight: 72, maxHeight: .infinity)
             } else {
                 v2Captions
                     .padding(.horizontal, 24)
@@ -403,7 +403,7 @@ struct LiveVoiceCallSheet: View {
             Spacer(minLength: dynamicTypeSize.isAccessibilitySize ? 8 : 16)
             LiveVoiceQuickHint(jobs: jobs)
                 .padding(.horizontal, 24)
-            LiveVoiceWaitingPanel(jobs: jobs)
+            LiveVoiceWaitingPanel(jobs: jobs, scrollsWhenTall: dynamicTypeSize >= .xxLarge)
                 .environmentObject(appState)
                 .padding(.horizontal, 24)
             LiveVoiceCallJobStrip(jobs: jobs, onSelectJob: selectJob, onSelectScreen: selectScreen)
