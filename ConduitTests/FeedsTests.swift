@@ -292,6 +292,34 @@ final class FeedsTests: XCTestCase {
         XCTAssertFalse(model.lists(listed))
     }
 
+    /// A folder's page stays once its last feed moves out (its name,
+    /// "Nothing in this folder yet."), and closes once neither the folder
+    /// nor a feed it showed is listed (#4413).
+    func testAFolderPageStandsWhileItsFeedsAreListed() async throws {
+        let source = FeedSource(profile: "default")
+        let left = UUID()
+        let stub = FeedsStub()
+        stub.answers["GET \(named(base))"] = .success(["feeds": [feed("f_0123456789ab", name: "Backups", group: "Servers")]])
+        let model = FeedsListModel()
+        await model.reload([source], on: left) { _ in stub.client() }
+        let folder = try XCTUnwrap(FeedsListModel.sections(model.rows).folders.first)
+        let shown = folder.rows
+        XCTAssertTrue(model.listsFolder(folder.id, shown: shown))
+        // Its last feed moves out: the folder's gone, the page stays.
+        let moved = try XCTUnwrap(FeedSummary(feed("f_0123456789ab", name: "Backups")))
+        model.replace(moved, in: source, askedOn: left)
+        XCTAssertTrue(FeedsListModel.sections(model.rows).folders.isEmpty)
+        XCTAssertTrue(model.listsFolder(folder.id, shown: shown))
+        // That feed deleted: nothing it showed is listed.
+        model.remove("f_0123456789ab", in: source, askedOn: left)
+        XCTAssertFalse(model.listsFolder(folder.id, shown: shown))
+        // A switch taking the list closes it too.
+        await model.reload([source], on: left) { _ in stub.client() }
+        XCTAssertTrue(model.listsFolder(folder.id, shown: shown))
+        model.reset()
+        XCTAssertFalse(model.listsFolder(folder.id, shown: shown))
+    }
+
     func testARenamedStoreKeepsItsFeedsWhenItsReadFails() async {
         let stub = FeedsStub()
         stub.answers["GET \(named(base, profile: "work"))"] = .success(["feeds": [feed("f_0123456789ab", name: "Backups")]])

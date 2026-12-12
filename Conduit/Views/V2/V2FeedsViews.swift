@@ -407,7 +407,7 @@ struct V2FeedFolderPage: View {
     /// feed moved out keeps the page (its name, "Nothing in this folder
     /// yet."), a dashboard or profile switch taking the list closes it.
     private var isListed: Bool {
-        folder != nil || shown.contains { model.lists($0) }
+        model.listsFolder(folderID, shown: shown)
     }
 
     var body: some View {

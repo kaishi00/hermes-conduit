@@ -671,6 +671,13 @@ final class FeedsListModel: ObservableObject {
         rows.contains { $0.id == row.id }
     }
 
+    /// Whether a folder's page still stands: its folder is listed, or one
+    /// of the feeds it showed last is (a feed moved out keeps the page, with
+    /// the name the folder had); a switch taking the list closes it.
+    func listsFolder(_ id: String, shown: [FeedRow]) -> Bool {
+        Self.sections(rows).folders.contains { $0.id == id } || shown.contains { lists($0) }
+    }
+
     func remove(_ feedID: String, in source: FeedSource, askedOn dashboard: UUID?) {
         guard owns(dashboard) else { return }
         edits[source, default: 0] += 1
