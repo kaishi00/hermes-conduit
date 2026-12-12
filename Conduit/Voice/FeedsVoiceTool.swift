@@ -46,7 +46,12 @@ enum FeedsVoiceTool {
     /// The reports the call's lists named, by id, so a read reaches the
     /// store it came from. Ids are random per report, so another store's
     /// can't take its place.
-    static var listed: [String: FeedReportRow] = [:]
+    static var listed: [String: FeedReportRow] = [:] {
+        didSet { if listed.isEmpty { listedOrder = [] } }
+    }
+    /// The listed ids, oldest first: past `listedLimit` the oldest go.
+    static var listedOrder: [String] = []
+    static let listedLimit = 200
 
     /// Critical first, then newest; `feed` keeps one feed's (any casing).
     static func ordered(_ rows: [FeedReportRow], feed: String?) -> [FeedReportRow] {
@@ -196,9 +201,11 @@ enum FeedsVoiceTool {
             }
             let byPriority = ordered(rows, feed: nil)
             let shown = Array(byPriority.prefix(listLimit))
-            // Older lists' ids still read, up to a bound.
-            if listed.count > 200 { listed = [:] }
-            for row in shown { listed[row.report.id] = row }
+            // Older lists' ids still read, the oldest going past a bound.
+            for row in shown {
+                if listed.updateValue(row, forKey: row.report.id) == nil { listedOrder.append(row.report.id) }
+            }
+            while listedOrder.count > listedLimit { listed[listedOrder.removeFirst()] = nil }
             return listing(shown, total: max(total, byPriority.count), unreadable: unreadable)
         case "read":
             guard let id = (arguments["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),

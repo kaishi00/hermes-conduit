@@ -60,7 +60,7 @@ The app works with any Hermes dashboard on its own. The free [Hermes Conduit Not
 
 - Live voice calls with Gemini Live, Qwen Live, GPT-Live (ChatGPT subscription or API key), Grok Live, or Local Live on your own speech server, with echo cancellation and talking over Hermes
 - Start, check and cancel Hermes jobs by voice; results come back into the call
-- Ask a call what's new in your Inbox feeds, in the car or on the Watch too: it lists the unread reports, critical first, and reads the one you pick, which then counts as read
+- Ask a call what's new in your Inbox feeds, in the car too, or on the Watch with Gemini, Qwen or Grok: it lists the unread reports, critical first, and reads the one you pick, which then counts as read
 - Phone GPT-Live can read relevant Hermes memory automatically after a user turn when memory sharing is on. See [automatic memory and its limits](docs/VOICE_SETTINGS.md#automatic-hermes-memory-in-gpt-live).
 - Show a call what you're looking at: take a photo mid-call and it joins the call's chat for Hermes; Gemini Live and Qwen Live see it themselves, and the other modes pass your questions about it to Hermes
 - Calls stay with their chat, keep going with the screen locked, shrink to a bar while you read, and are saved as chats you can resume
