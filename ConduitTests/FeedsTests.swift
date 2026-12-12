@@ -610,15 +610,15 @@ final class FeedsTests: XCTestCase {
         for batch in 0..<(count / FeedsVoiceTool.listLimit) {
             let reports = (0..<FeedsVoiceTool.listLimit).map { index -> [String: Any] in
                 let number = batch * FeedsVoiceTool.listLimit + index
-                return self.voiceReport(String(format: "r_%016x", number), name: "Backups", at: Double(1_000 + number))
+                return self.voiceReport(String(format: "r_%016lx", number), name: "Backups", at: Double(1_000 + number))
             }
             stub.answers["GET \(named("\(base)/reports?limit=20&unread=true&unmuted=true"))"] = .success(["reports": reports])
             _ = await FeedsVoiceTool.run(["action": "list"], sources: [FeedSource(profile: "default")], dashboard: nil,
                                          client: { stub.client(profile: $0.profile) }) { _ in true }
         }
         XCTAssertEqual(FeedsVoiceTool.listed.count, FeedsVoiceTool.listedLimit)
-        XCTAssertNil(FeedsVoiceTool.listed[String(format: "r_%016x", 0)], "the first list's go")
-        XCTAssertNotNil(FeedsVoiceTool.listed[String(format: "r_%016x", count - 1)], "the latest list's stay")
+        XCTAssertNil(FeedsVoiceTool.listed[String(format: "r_%016lx", 0)], "the first list's go")
+        XCTAssertNotNil(FeedsVoiceTool.listed[String(format: "r_%016lx", count - 1)], "the latest list's stay")
         FeedsVoiceTool.listed = [:]
         XCTAssertTrue(FeedsVoiceTool.listedOrder.isEmpty)
     }
