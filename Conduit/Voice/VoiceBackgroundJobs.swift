@@ -1953,6 +1953,9 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             // cancel that landed mid-submit reached Hermes before the turn
             // existed, so it is repeated now that there is one to stop.
             guard generation == self.generation, self.job(job.id)?.status != .cancelled else {
+                // Never adopted either: the home's turns go with the next
+                // request (the fence skips them after a reset or a new home).
+                putBackSideChatContext(homeContext, from: contextHome)
                 return await abandonStart(job, sessionID: runtimeID, generation: generation)
             }
             if case .failed = self.job(job.id)?.status {
