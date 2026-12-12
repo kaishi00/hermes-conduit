@@ -127,6 +127,7 @@ extension AppState {
     /// and a report open from it go with it.
     func resetFeedsForDashboardLeave() {
         presentedFeedReport = nil
+        FeedsVoiceTool.listed = [:]
         feedsList.reset()
     }
 
