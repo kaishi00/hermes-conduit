@@ -63,6 +63,7 @@ struct WatchCallView: View {
 /// state with the jobs and the call's clock, then Mute and End.
 struct WatchCallControls: View {
     @EnvironmentObject private var call: WatchVoiceCall
+    @Environment(\.isLuminanceReduced) private var isLuminanceReduced
 
     var body: some View {
         VStack(spacing: 4) {
@@ -124,7 +125,7 @@ struct WatchCallControls: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                if let since = call.liveSince {
+                if let since = call.liveSince, !isLuminanceReduced {
                     Text(since, style: .timer)
                         .font(.footnote.monospacedDigit())
                         .foregroundStyle(.tertiary)
@@ -156,6 +157,7 @@ struct WatchCallControls: View {
                     .foregroundStyle(call.phase == .lost || call.phase == .needsTap ? Color.watchAttention : Color.secondary)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
+                    .minimumScaleFactor(0.85)
             }
         }
         .accessibilityElement(children: .combine)
@@ -174,8 +176,8 @@ struct WatchCallControls: View {
                     .background(Circle().fill(call.isMuted ? Color.white : Color.white.opacity(0.16)))
                     .overlay(Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
             }
-            .disabled(!call.isActive)
-            .opacity(call.isActive ? 1 : 0.4)
+            .disabled(!canMute)
+            .opacity(canMute ? 1 : 0.4)
             .accessibilityLabel(Text(call.isMuted ? String(localized: "Unmute") : String(localized: "Mute")))
             Button(role: .destructive) {
                 call.end()
@@ -201,6 +203,10 @@ struct WatchCallControls: View {
         case .lost, .needsTap: return .attention
         case .ending, .ended: return .done
         }
+    }
+
+    private var canMute: Bool {
+        call.phase == .listening || call.phase == .speaking || call.phase == .onPhone
     }
 
     private var tapDoesSomething: Bool {
@@ -457,7 +463,7 @@ struct WatchCallSummary: View {
                 } label: {
                     Text("Done")
                         .fontWeight(.semibold)
-                        .foregroundStyle(.black)
+                        .foregroundStyle(WatchAccent.foreground(on: accent))
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)

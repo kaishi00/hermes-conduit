@@ -57,6 +57,7 @@ CATALOGS = (
     "Conduit/AppShortcuts.xcstrings",
     "Conduit/InfoPlist.xcstrings",
     "ConduitWatch/Localizable.xcstrings",
+    "ConduitWatch/AppShortcuts.xcstrings",
     "ConduitWatch/InfoPlist.xcstrings",
 )
 TABLES_DIRECTORY = "Conduit/Strings"

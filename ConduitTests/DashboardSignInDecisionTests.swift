@@ -78,6 +78,63 @@ final class DashboardSignInDecisionTests: XCTestCase {
         XCTAssertFalse(HermesProviderCheck.advertisesSessionToken(["basic"]))
     }
 
+    func testEmptyProviderListPreservesStatusServerOutageAndAccessRefusal() async {
+        // When `/api/auth/providers` returns an empty list on a session-token
+        // deployment and `/api/status` fails with 5xx / 403 / Cloudflare
+        // refusal, surface that failure instead of falsely claiming no sign-in
+        // method is configured.
+        let preservedCases: [(AuthClientError, ConnectionFailure)] = [
+            (.providerDiscoveryFailed(status: 503, detail: "HTTP 503"), .dashboardUnavailable),
+            (.providerDiscoveryFailed(status: 500, detail: "HTTP 500"), .dashboardUnavailable),
+            (.providerDiscoveryFailed(status: 403, detail: "HTTP 403"), .accessDenied),
+            (.cloudflareServiceTokenRejected, .cloudflareTokenRejected),
+        ]
+        for (probeError, expectedFailure) in preservedCases {
+            let resolver = DashboardSignInResolver(
+                supportsNativeOAuth: { false },
+                supportsSessionToken: { throw probeError }
+            )
+            do {
+                _ = try await resolver.mode(for: .providers([]))
+                XCTFail("Expected \(expectedFailure)")
+            } catch {
+                XCTAssertEqual(ConnectionFailureClassifier.classify(error), expectedFailure, "\(probeError)")
+            }
+        }
+
+        // Transport failures (`URLError`) and `NativeOAuthError` also propagate
+        // rather than reporting `.noSignInMethod`.
+        let transportErrors: [(Error, ConnectionFailure)] = [
+            (URLError(.networkConnectionLost), .unreachable),
+            (URLError(.timedOut), .timedOut),
+            (NativeOAuthError.requestFailed(status: 503), .dashboardUnavailable),
+        ]
+        for (probeError, expectedFailure) in transportErrors {
+            let resolver = DashboardSignInResolver(
+                supportsNativeOAuth: { false },
+                supportsSessionToken: { throw probeError }
+            )
+            do {
+                _ = try await resolver.mode(for: .providers([]))
+                XCTFail("Expected \(expectedFailure) for \(probeError)")
+            } catch {
+                XCTAssertEqual(ConnectionFailureClassifier.classify(error), expectedFailure, "\(probeError)")
+            }
+        }
+
+        // A 404 on `/api/status` (older server without the route) still reports `.noSignInMethod`.
+        let notFound = DashboardSignInResolver(
+            supportsNativeOAuth: { false },
+            supportsSessionToken: { throw AuthClientError.providerDiscoveryFailed(status: 404, detail: "Not Found") }
+        )
+        do {
+            _ = try await notFound.mode(for: .providers([]))
+            XCTFail("Expected .noSignInMethod")
+        } catch {
+            XCTAssertEqual(error as? DashboardSignInError, .noSignInMethod)
+        }
+    }
+
     func testPasswordOnlyIsPasswordWithoutACapabilityRequest() async throws {
         let (mode, calls) = try await mode(.providers([password]))
         XCTAssertEqual(mode, .password)
@@ -222,17 +279,17 @@ final class DashboardSignInDecisionTests: XCTestCase {
     }
 
     func testUnrecognizedAndEmptyAnswersAreErrorsNotSignInModes() async {
-        for (discovery, expected) in [
-            (AuthProviderDiscoveryResult.unrecognized, DashboardSignInError.unrecognizedServer),
-            (.providers([]), .noSignInMethod),
-            (.providers([["name": "drain", "supports_password": false, "supports_session": false]]), .noSignInMethod)
+        for (discovery, expected, expectedFailure) in [
+            (AuthProviderDiscoveryResult.unrecognized, DashboardSignInError.unrecognizedServer, ConnectionFailure.unexpectedServerResponse),
+            (.providers([]), .noSignInMethod, .noSignInMethod),
+            (.providers([["name": "drain", "supports_password": false, "supports_session": false]]), .noSignInMethod, .noSignInMethod)
         ] {
             do {
                 let (mode, _) = try await mode(discovery)
                 XCTFail("\(discovery) must not become a sign-in mode, got \(mode)")
             } catch {
                 XCTAssertEqual(error as? DashboardSignInError, expected)
-                XCTAssertEqual(ConnectionFailureClassifier.classify(error), .unexpectedServerResponse)
+                XCTAssertEqual(ConnectionFailureClassifier.classify(error), expectedFailure)
             }
         }
     }

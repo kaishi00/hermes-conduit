@@ -46,19 +46,17 @@ struct RoomCopyRosterRow: View {
         .accessibilityValue(Text(verbatim: ((talking ? [BotRoomTalkingText.now] : [])
             + [AppLocalization.string("With linked people"), line]).joined(separator: ", ")))
         .accessibilityHint(Text(AppLocalization.string("Opens this group chat.")))
+        .conduitContextMenu(when: canDelete) {
+            Button(role: .destructive) {
+                confirmingDelete = true
+            } label: {
+                Label(AppLocalization.string("Delete"), systemImage: "trash")
+            }
+        }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if canDelete {
                 Button(AppLocalization.string("Delete"), role: .destructive) {
                     confirmingDelete = true
-                }
-            }
-        }
-        .contextMenu {
-            if canDelete {
-                Button(role: .destructive) {
-                    confirmingDelete = true
-                } label: {
-                    Label(AppLocalization.string("Delete"), systemImage: "trash")
                 }
             }
         }
@@ -96,13 +94,11 @@ struct RoomCopyPortrait: View {
             .opacity(copy.isOver ? 0.55 : 1)
         }
         .buttonStyle(PressableButtonStyle())
-        .contextMenu {
-            if canDelete {
-                Button(role: .destructive) {
-                    confirmingDelete = true
-                } label: {
-                    Label(AppLocalization.string("Delete"), systemImage: "trash")
-                }
+        .conduitContextMenu(when: canDelete) {
+            Button(role: .destructive) {
+                confirmingDelete = true
+            } label: {
+                Label(AppLocalization.string("Delete"), systemImage: "trash")
             }
         }
         .modifier(RoomCopyDelete(copy: copy, confirming: $confirmingDelete))

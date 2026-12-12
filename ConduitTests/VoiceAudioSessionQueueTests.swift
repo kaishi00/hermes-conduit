@@ -140,6 +140,51 @@ final class VoiceAudioSessionQueueTests: XCTestCase {
         XCTAssertEqual(backend.ranOnMainThread, [false])
     }
 
+    func testDeactivationRetriesIsBusyAndSucceeds() throws {
+        let busyError = NSError(domain: NSOSStatusErrorDomain, code: AVAudioSession.ErrorCode.isBusy.rawValue)
+        backend.deactivateErrors = [busyError, busyError]
+        session = SystemVoiceAudioSession(
+            backend: backend,
+            queue: queue,
+            busyDeactivationRetryDelays: [.milliseconds(10), .milliseconds(15), .milliseconds(20)]
+        )
+
+        try session.setActive(false, options: .notifyOthersOnDeactivation)
+
+        let deadline = Date().addingTimeInterval(2)
+        while backend.ops.filter({ $0 == .deactivate(.notifyOthersOnDeactivation) }).count < 3 && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+        }
+        drainQueue()
+
+        XCTAssertEqual(backend.ops, [
+            .deactivate(.notifyOthersOnDeactivation),
+            .deactivate(.notifyOthersOnDeactivation),
+            .deactivate(.notifyOthersOnDeactivation),
+        ])
+    }
+
+    func testBusyDeactivationRetryIsCancelledByNewerActivation() throws {
+        let busyError = NSError(domain: NSOSStatusErrorDomain, code: AVAudioSession.ErrorCode.isBusy.rawValue)
+        backend.deactivateErrors = [busyError]
+        session = SystemVoiceAudioSession(
+            backend: backend,
+            queue: queue,
+            busyDeactivationRetryDelays: [.milliseconds(60), .milliseconds(60)]
+        )
+
+        try session.setActive(false, options: .notifyOthersOnDeactivation)
+        drainQueue()
+        XCTAssertEqual(backend.ops, [.deactivate(.notifyOthersOnDeactivation)])
+
+        // Newer activation bumps generation before the 60ms retry fires.
+        try session.setActive(true, options: [])
+        RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+        drainQueue()
+
+        XCTAssertEqual(backend.ops, [.deactivate(.notifyOthersOnDeactivation), .activate], "stale busy retry must not fire after activation")
+    }
+
     // MARK: Helpers
 
     /// Blocks the session queue until the returned gate is signalled.
@@ -178,6 +223,7 @@ private final class FakeAudioSessionBackend: VoiceAudioSessionBackend, @unchecke
     private var recordedOps: [Op] = []
     private var recordedThreads: [Bool] = []
     var activateError: Error?
+    var deactivateErrors: [Error] = []
 
     var ops: [Op] { lock.withLock { recordedOps } }
     var ranOnMainThread: [Bool] { lock.withLock { recordedThreads } }
@@ -208,6 +254,11 @@ private final class FakeAudioSessionBackend: VoiceAudioSessionBackend, @unchecke
             lock.withLock { recordedOps.append(.activate) }
         } else {
             record(.deactivate(options))
+            let error: Error? = lock.withLock {
+                guard !deactivateErrors.isEmpty else { return nil }
+                return deactivateErrors.removeFirst()
+            }
+            if let error { throw error }
         }
     }
 

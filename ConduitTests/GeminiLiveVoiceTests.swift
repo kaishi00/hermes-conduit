@@ -431,6 +431,27 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(status, .pluginMissing)
         XCTAssertEqual(status.userFacingReason, "Install or update the Hermes notifier plugin on your Hermes server.")
     }
+
+    func testFreshTokenPreservesMeaningfulProvider502And503Details() async {
+        let cases: [(DirectLiveProvider, Int, String)] = [
+            (.gemini, 502, "Google rejected the live voice token request (API key invalid)"),
+            (.gemini, 503, "CONDUIT_PUSH_PROXY could not be applied on this Hermes host"),
+            (.qwen, 502, "Qwen Live token request was rejected by DashScope"),
+            (.qwen, 503, "CONDUIT_PUSH_PROXY could not be applied on this Hermes host"),
+        ]
+        for (provider, status, detail) in cases {
+            let client = GeminiLiveTokenClient(provider: { provider }, request: { _, _, _, _ in
+                throw DashboardTicketBridgeError.http(status: status, detail: detail)
+            })
+            do {
+                _ = try await client.freshToken()
+                XCTFail("Expected freshToken() to throw for \(provider) HTTP \(status)")
+            } catch {
+                XCTAssertEqual(error.localizedDescription, detail, "\(provider) HTTP \(status)")
+                XCTAssertEqual(UserFacingError.message(for: error), detail, "\(provider) HTTP \(status)")
+            }
+        }
+    }
 }
 
 // MARK: - Session, tools, controller
@@ -4256,6 +4277,84 @@ extension VoiceConversationControllerTests {
         await second.value
         XCTAssertEqual(sessionsMade, 1, "only the newer start connects")
         XCTAssertEqual(session.started, 1)
+        controller.stop()
+    }
+
+    func testLocalLiveHostIssueMapsPluginMissingPluginOffAndNotSetUp() {
+        XCTAssertEqual(
+            LiveVoiceHostIssue(error: LocalLiveClientError.unavailable(LocalLiveProtocol.pluginMissingReason)),
+            .pluginMissing
+        )
+        let remedy = "Hermes has the conduit_push plugin turned off."
+        XCTAssertEqual(
+            LiveVoiceHostIssue(error: LocalLiveClientError.pluginOff(remedy)),
+            .pluginOff(remedy)
+        )
+        XCTAssertEqual(LocalLiveClientError.pluginOff(remedy).errorDescription, remedy)
+        XCTAssertEqual(
+            LiveVoiceHostIssue(error: LocalLiveClientError.unavailable("No speech server configured.")),
+            .notSetUp
+        )
+        XCTAssertNil(LiveVoiceHostIssue(error: LocalLiveClientError.socketUnavailable))
+    }
+
+    func testGeminiLiveBackgroundInactivityWatchdogAutoEndsUnattendedCall() async {
+        let session = FakeGeminiLiveSessionControl()
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        var ended = 0
+        let controller = GeminiLiveConversationController(
+            makeSession: { session },
+            availability: { .available(model: "gemini-3.8-live") },
+            tools: GeminiLiveToolBridge(supervisor: supervisor),
+            input: FakeGeminiLiveInput(),
+            output: FakeGeminiLiveOutput(),
+            routePolicy: { .fullDuplex },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute())
+        )
+        controller.backgroundInactivityTimeout = .milliseconds(40)
+        controller.onEndConversation = { ended += 1 }
+
+        await controller.start()
+        session.onStateChange?(.ready)
+        XCTAssertFalse(controller.isBackgroundInactivityWatchdogArmed)
+
+        controller.setBackgroundInactivityGuarded(true)
+        XCTAssertTrue(controller.isBackgroundInactivityWatchdogArmed)
+        await settle(until: { !controller.isActive }, limit: .seconds(2))
+
+        XCTAssertFalse(controller.isActive)
+        XCTAssertEqual(ended, 1)
+    }
+
+    func testGeminiLiveBackgroundInactivityWatchdogDisarmsWhileAudioIsPaused() async {
+        let session = FakeGeminiLiveSessionControl()
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        let input = FakeGeminiLiveInput()
+        var ended = 0
+        let controller = GeminiLiveConversationController(
+            makeSession: { session },
+            availability: { .available(model: "gemini-3.8-live") },
+            tools: GeminiLiveToolBridge(supervisor: supervisor),
+            input: input,
+            output: FakeGeminiLiveOutput(),
+            routePolicy: { .fullDuplex },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute())
+        )
+        controller.backgroundInactivityTimeout = .milliseconds(40)
+        controller.onEndConversation = { ended += 1 }
+
+        await controller.start()
+        session.onStateChange?(.ready)
+        controller.setBackgroundInactivityGuarded(true)
+        XCTAssertTrue(controller.isBackgroundInactivityWatchdogArmed)
+
+        // System audio interruption (e.g. cellular call / Siri) pauses audio and must disarm the watchdog.
+        input.onInterrupted?()
+        XCTAssertEqual(controller.phase, .paused)
+        XCTAssertFalse(controller.isBackgroundInactivityWatchdogArmed, "system-paused background call must not keep counting down")
+        try? await Task.sleep(for: .milliseconds(90))
+        XCTAssertTrue(controller.isActive, "system-paused background call must not auto-end during pause")
+        XCTAssertEqual(ended, 0)
         controller.stop()
     }
 }

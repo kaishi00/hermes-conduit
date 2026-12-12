@@ -631,4 +631,35 @@ extension ChatOnScreenTests {
         store.apply([try asked("P8", at: 2)], profile: "atlas", dashboardID: dashboard) { _ in false }
         XCTAssertEqual(store.items.map(\.waitID), ["asked-P8"])
     }
+
+    @MainActor
+    func testPushNotificationServiceCapsRelayGatewayIDsAndRowCardSealContexts() {
+        let savedRows = UserDefaults.standard.object(forKey: PushNotificationService.rowCardSealContextsKey)
+        addTeardownBlock {
+            if let savedRows {
+                UserDefaults.standard.set(savedRows, forKey: PushNotificationService.rowCardSealContextsKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: PushNotificationService.rowCardSealContextsKey)
+            }
+        }
+        UserDefaults.standard.removeObject(forKey: PushNotificationService.rowCardSealContextsKey)
+
+        let service = PushNotificationService()
+        let dashboard = UUID()
+        for index in 0..<(PushNotificationService.relayGatewayIDsLimit + 20) {
+            let context = PushNotificationService.RowCardSealContext(
+                gatewayID: "gw-\(index)",
+                dashboardID: dashboard,
+                profile: "default"
+            )
+            service.retainRelayGatewayID("gw-\(index)", forRequestID: "req-\(index)", sealContext: context)
+        }
+        XCTAssertEqual(service.cachedRelayGatewayIDCount, PushNotificationService.relayGatewayIDsLimit)
+        XCTAssertEqual(service.cachedRowCardSealContextCount, PushNotificationService.rowCardSealContextsLimit)
+        XCTAssertNil(service.relayGatewayID(forRequestID: "req-0"), "oldest gateway discriminator must be evicted")
+        XCTAssertEqual(
+            service.relayGatewayID(forRequestID: "req-\(PushNotificationService.relayGatewayIDsLimit + 19)"),
+            "gw-\(PushNotificationService.relayGatewayIDsLimit + 19)"
+        )
+    }
 }

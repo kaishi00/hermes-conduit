@@ -61,8 +61,9 @@ extension AppState {
             : []
         // Maps run on this iPhone's MapKit for every live mode; "me" and
         // saved places check the mode's location consent at each call.
-        // Confirmations Hermes put on screen, answered out loud.
-        let local = phoneTools + [MapsVoiceTool.tool] + presentVoiceTools
+        // Confirmations Hermes put on screen, answered out loud, and the
+        // Inbox's feeds read aloud.
+        let local = phoneTools + [MapsVoiceTool.tool] + presentVoiceTools + feedsVoiceTools
         guard !keys.isEmpty || phoneAllowed else { return ([], local) }
         // The connection or the plugin's report isn't back yet (a gateway
         // restart): can't ask now, which isn't "nothing offered".
@@ -164,6 +165,9 @@ extension AppState {
         case PresentVoiceTool.key:
             guard tool.name == PresentVoiceTool.name else { return ["error": "That isn't available on this call."] }
             return await callPresentVoiceTool(arguments)
+        case FeedsVoiceTool.key:
+            guard tool.name == FeedsVoiceTool.name else { return ["error": "That isn't available on this call."] }
+            return await callFeedsVoiceTool(arguments)
         case MapsVoiceTool.key:
             guard let mode, tool.name == MapsVoiceTool.name else { return ["error": "That isn't available on this call."] }
             let location = LocationSharingController.shared
@@ -414,6 +418,7 @@ extension AppState {
         // (each read still checks consent); another mode's were cleared above.
         let host = fetched.host ?? supervisor.hostTools.filter {
             $0.key != PhoneVoiceTools.key && $0.key != MapsVoiceTool.key && $0.key != PresentVoiceTool.key
+                && $0.key != FeedsVoiceTool.key
         }
         supervisor.hostToolsMode = mode
         supervisor.hostTools = host + fetched.local

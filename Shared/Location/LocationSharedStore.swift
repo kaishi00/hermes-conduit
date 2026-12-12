@@ -54,7 +54,15 @@ enum LocationSharedStore {
     /// The device id in a config file that no longer decodes, so starting
     /// over keeps this phone's identity on the host.
     static func salvageDeviceID(at url: URL? = folder?.appendingPathComponent("config.json")) -> String? {
-        guard let url, let data = try? Data(contentsOf: url) else { return nil }
+        guard let url else { return nil }
+        var data: Data?
+        var coordinationError: NSError?
+        NSFileCoordinator(filePresenter: nil).coordinate(
+            readingItemAt: url, options: [], error: &coordinationError
+        ) { coordinatedURL in
+            data = try? Data(contentsOf: coordinatedURL)
+        }
+        guard let data else { return nil }
         let text = String(decoding: data, as: UTF8.self)
         guard let expression = try? NSRegularExpression(pattern: #""deviceID"\s*:\s*"([A-Za-z0-9_-]{8,64})""#),
               let match = expression.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
@@ -106,10 +114,26 @@ enum LocationSharedStore {
 
     private static func read<Value: Decodable>(_ type: Value.Type, at url: URL?) -> Read<Value> {
         guard let url else { return .missing }
-        guard FileManager.default.fileExists(atPath: url.path) else { return .missing }
-        guard let data = try? Data(contentsOf: url) else { return .unreadable }
-        guard let value = try? JSONDecoder().decode(Value.self, from: data) else { return .unreadable }
-        return .value(value)
+        var result: Read<Value> = .unreadable
+        var coordinationError: NSError?
+        NSFileCoordinator(filePresenter: nil).coordinate(
+            readingItemAt: url, options: [], error: &coordinationError
+        ) { coordinatedURL in
+            guard FileManager.default.fileExists(atPath: coordinatedURL.path) else {
+                result = .missing
+                return
+            }
+            guard let data = try? Data(contentsOf: coordinatedURL),
+                  let value = try? JSONDecoder().decode(Value.self, from: data) else {
+                result = .unreadable
+                return
+            }
+            result = .value(value)
+        }
+        if coordinationError != nil {
+            return FileManager.default.fileExists(atPath: url.path) ? .unreadable : .missing
+        }
+        return result
     }
 
     private static func write<Value: Encodable>(_ value: Value, to url: URL?) -> Bool {
@@ -126,7 +150,20 @@ enum LocationSharedStore {
                 // The write still goes: losing the data would be worse.
                 log.error("Location folder backup exclusion failed: \(LogRedaction.message(error), privacy: .public)")
             }
-            try JSONEncoder().encode(value).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            let encoded = try JSONEncoder().encode(value)
+            var writeError: Error?
+            var coordinationError: NSError?
+            NSFileCoordinator(filePresenter: nil).coordinate(
+                writingItemAt: url, options: .forReplacing, error: &coordinationError
+            ) { coordinatedURL in
+                do {
+                    try encoded.write(to: coordinatedURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                } catch {
+                    writeError = error
+                }
+            }
+            if let coordinationError { throw coordinationError }
+            if let writeError { throw writeError }
             return true
         } catch {
             log.error("Location \(url.lastPathComponent, privacy: .public) write failed: \(LogRedaction.message(error), privacy: .public)")

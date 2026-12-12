@@ -1394,6 +1394,44 @@ final class KanbanV3DTests: XCTestCase {
         XCTAssertNil(cleartext.value(forHTTPHeaderField: "CF-Access-Client-Id"))
         XCTAssertNil(cleartext.value(forHTTPHeaderField: "CF-Access-Client-Secret"))
     }
+
+    func testReconnectDelayAddsJitterAndCapsAtSixtySeconds() {
+        let low = KanbanLiveUpdatePolicy.reconnectDelayNanoseconds(consecutiveFailures: 0, random: 0.0)
+        let high = KanbanLiveUpdatePolicy.reconnectDelayNanoseconds(consecutiveFailures: 0, random: 1.0)
+        XCTAssertEqual(low, 750_000_000)
+        XCTAssertEqual(high, 1_000_000_000)
+        XCTAssertLessThan(low, high, "jitter must spread reconnect attempts")
+
+        let cappedLow = KanbanLiveUpdatePolicy.reconnectDelayNanoseconds(consecutiveFailures: 20, random: 0.0)
+        let cappedHigh = KanbanLiveUpdatePolicy.reconnectDelayNanoseconds(consecutiveFailures: 20, random: 1.0)
+        XCTAssertEqual(cappedLow, 45_000_000_000)
+        XCTAssertEqual(cappedHigh, 60_000_000_000, "backoff must cap at 60s")
+    }
+
+    func testImmediateDropAfterOpenPingDoesNotResetBackoff() async {
+        let stamp = KanbanBoardContextStamp(boardSlug: "alpha", configurationGeneration: 1)
+        let s1 = MockSocket(scripts: [.fail(URLError(.networkConnectionLost))])
+        let s2 = MockSocket(scripts: [.fail(URLError(.networkConnectionLost))])
+        let s3 = MockSocket() // parks
+        let recorder = StreamRecorder(minterTickets: ["t1", "t2", "t3"])
+        let coordinator = recorder.makeCoordinator(
+            stamp: stamp,
+            boardSlug: "alpha",
+            initialCursor: 1,
+            baseURL: "https://a.test",
+            sockets: [s1, s2, s3],
+            pinger: { _ in true }
+        )
+        let task = Task { await coordinator.run() }
+        await recorder.waitUntilURLCount(3)
+        task.cancel()
+        await drain()
+
+        XCTAssertGreaterThanOrEqual(coordinator.recordedBackoffs.count, 2)
+        // Second immediate drop must back off past step 0 (1s) instead of resetting on open ping.
+        XCTAssertGreaterThan(coordinator.recordedBackoffs[1], 1_000_000_000,
+                             "an immediate drop after open ping must not reset consecutiveFailures")
+    }
 }
 
 // MARK: - Test doubles

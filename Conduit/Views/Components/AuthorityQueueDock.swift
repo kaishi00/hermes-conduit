@@ -32,6 +32,9 @@ struct AuthorityQueueDock: View {
     var keptChat: BackgroundChat? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var editing: QueuedPrompt?
+    /// Queued edit chosen inside `AuthorityQueueSheet`, promoted to `editing`
+    /// once the sheet finishes dismissing so the alert never races it.
+    @State private var pendingEdit: QueuedPrompt?
     @State private var editText = ""
     /// The rows' own height, so the dock is only as tall as they are, up
     /// to a cap past which they scroll and the composer stays in reach.
@@ -91,9 +94,16 @@ struct AuthorityQueueDock: View {
             if let notice = store.notice { UIAccessibility.post(notification: .announcement, argument: notice) }
         }
         .onChange(of: store.queued.isEmpty) {
-            if store.queued.isEmpty { managing = false }
+            if store.queued.isEmpty {
+                pendingEdit = nil
+                managing = false
+            }
         }
-        .sheet(isPresented: $managing) {
+        .sheet(isPresented: $managing, onDismiss: {
+            guard let row = pendingEdit else { return }
+            pendingEdit = nil
+            editing = row
+        }) {
             AuthorityQueueSheet(store: store, appState: appState, keptChat: keptChat, editing: startEditing)
         }
         .alert("Edit queued message", isPresented: editingBinding) {
@@ -115,13 +125,11 @@ struct AuthorityQueueDock: View {
     private func startEditing(_ row: QueuedPrompt) {
         // The user's own words: the @mention note is rebuilt on save.
         editText = BotMentions.strippingAnnotation(row.text)
-        // Out of the sheet first: the alert shows over the chat.
+        // Out of the sheet first: promote `pendingEdit` in the sheet's
+        // onDismiss so the alert shows cleanly over the chat.
         if managing {
+            pendingEdit = row
             managing = false
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(450))
-                editing = row
-            }
         } else {
             editing = row
         }

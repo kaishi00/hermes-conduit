@@ -37,7 +37,10 @@ final class CarPlayTransportRecoveryTests: XCTestCase {
                 recorder.onExecute?()
             }
         )
+        let dashboard = SavedDashboard(id: UUID(), label: "Hermes", normalizedURL: "https://example.com")
+        appState.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: dashboard.id, dashboards: [dashboard])
         appState.connection = HermesConnection(baseUrl: "https://example.com", ticket: "test-ticket")
+        appState.showLogin = false
         appState.isConnected = false
         appState.isConnecting = false
         // The backoff's jitter at its top, so each step's delay is its cap.
@@ -802,5 +805,85 @@ final class CarPlayTransportRecoveryTests: XCTestCase {
         XCTAssertTrue(connected)
         XCTAssertEqual(checks, 1)
         XCTAssertTrue(recorder.scheduledDelays.isEmpty, "a socket that answers needs no reconnect")
+    }
+
+    func testAwaitConnectionShortCircuitsWhenSignedOut() async {
+        let recorder = ReconnectRecorder()
+        let appState = makeAppState(recorder: recorder)
+        appState.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: nil, dashboards: [])
+        appState.connection = nil
+        appState.showLogin = true
+
+        let start = ContinuousClock.now
+        let connected = await CarPlayVoiceCoordinator.awaitConnection(of: appState, timeout: .seconds(5))
+        let elapsed = ContinuousClock.now - start
+
+        XCTAssertFalse(connected)
+        XCTAssertLessThan(elapsed, .seconds(1))
+        XCTAssertTrue(recorder.scheduledDelays.isEmpty, "signed-out state must not arm reconnect")
+    }
+
+    func testIsSignedOutAndAwaitConnectionWaitDuringPendingSavedCredentialRestore() async {
+        let recorder = ReconnectRecorder()
+        let appState = makeAppState(recorder: recorder)
+        appState.connection = nil
+        appState.isConnected = false
+        appState.isConnecting = false
+        appState.showLogin = true
+
+        // Cold launch with saved password (no offline chat cache or awaiting Face ID):
+        // connection is still nil and showLogin is still true while restore runs.
+        let generation = appState.dashboardSwitchGeneration
+        let restoreToken = appState.beginSavedCredentialRestore(switchGeneration: generation)
+        XCTAssertTrue(appState.isRestoringSavedCredentials)
+        XCTAssertFalse(
+            CarPlayVoiceCoordinator.isSignedOut(in: appState),
+            "pending saved-password restore must not look signed out"
+        )
+        XCTAssertEqual(
+            CarPlayVoiceCoordinator.setupIssue(in: appState, mode: .classic, isMicrophoneDenied: false),
+            .notConnected,
+            "pending restore reports notConnected rather than notSignedIn"
+        )
+
+        // awaitConnection waits while the restore runs and resolves true when it connects.
+        let waitTask = Task { @MainActor in
+            await CarPlayVoiceCoordinator.awaitConnection(of: appState, timeout: .seconds(5))
+        }
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertTrue(recorder.scheduledDelays.isEmpty, "active credential restore must not arm a competing reconnect")
+        appState.connection = HermesConnection(baseUrl: "https://example.com", ticket: "restored")
+        appState.showLogin = false
+        appState.isConnected = true
+        appState.endSavedCredentialRestore(restoreToken)
+
+        let connected = await waitTask.value
+        XCTAssertTrue(connected, "awaitConnection must stay open until the saved-password restore connects")
+        XCTAssertFalse(appState.isRestoringSavedCredentials)
+
+        // If a saved-password restore fails and ends on login, awaitConnection
+        // fails fast as soon as the restore clears instead of waiting out timeout.
+        appState.isConnected = false
+        appState.connection = nil
+        appState.showLogin = true
+        let failingToken = appState.beginSavedCredentialRestore(switchGeneration: appState.dashboardSwitchGeneration)
+        let start = ContinuousClock.now
+        let failWaitTask = Task { @MainActor in
+            await CarPlayVoiceCoordinator.awaitConnection(of: appState, timeout: .seconds(5))
+        }
+        for _ in 0..<20 { await Task.yield() }
+        appState.endSavedCredentialRestore(failingToken)
+        let failedResult = await failWaitTask.value
+        XCTAssertFalse(failedResult)
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(1))
+        XCTAssertTrue(CarPlayVoiceCoordinator.isSignedOut(in: appState))
+
+        // Superseding the dashboard switch generation immediately clears a stale restore.
+        let staleToken = appState.beginSavedCredentialRestore(switchGeneration: appState.dashboardSwitchGeneration)
+        XCTAssertTrue(appState.isRestoringSavedCredentials)
+        appState.dashboardSwitchGeneration &+= 1
+        XCTAssertFalse(appState.isRestoringSavedCredentials)
+        XCTAssertTrue(CarPlayVoiceCoordinator.isSignedOut(in: appState))
+        appState.endSavedCredentialRestore(staleToken)
     }
 }

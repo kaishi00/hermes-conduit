@@ -28,7 +28,7 @@ struct UsageWidgetTimelineProvider: TimelineProvider {
     /// How often WidgetKit is asked to reload it. Hermes refreshes its
     /// quota cache in the background whenever it's asked, so each read
     /// also brings the next one up to date.
-    static let refresh: TimeInterval = 30 * 60
+    static let refresh: TimeInterval = 45 * 60
 
     func placeholder(in context: Context) -> UsageWidgetEntry {
         UsageWidgetEntry(date: Date(), snapshot: nil)
@@ -122,6 +122,11 @@ private struct UsageWidgetView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .containerBackground(.background, for: .widget)
+        .widgetURL(WidgetLaunchLink(
+            action: .open,
+            workspace: entry.snapshot.map { WidgetWorkspaceID(dashboardID: $0.dashboardID, profile: $0.profile) },
+            reference: nil
+        )?.url)
     }
 
     private var header: some View {

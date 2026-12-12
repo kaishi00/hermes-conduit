@@ -953,4 +953,31 @@ final class WidgetSnapshotTests: XCTestCase {
     func testTheBotsWidgetReadsTheSamePictureCopiesAsPushes() {
         XCTAssertEqual(NotificationAvatars.appGroup, NotificationE2E.appGroup)
     }
+
+    func testWidgetSnapshotAndUsageStoresCoordinateReadWriteAndRemove() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("widget-coord-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        var writes = 0
+        let snapshotStore = WidgetSnapshotStore(directory: folder, writeObserver: { writes += 1 })
+        let snapshot = WidgetSnapshot(appLanguage: "en", currentWorkspaceID: nil, workspaces: [])
+        XCTAssertTrue(try snapshotStore.write(snapshot))
+        XCTAssertFalse(try snapshotStore.write(snapshot), "unchanged snapshot skips coordinated write")
+        XCTAssertEqual(writes, 1)
+        XCTAssertEqual(snapshotStore.read(), snapshot)
+
+        let usageStore = UsageWidgetStore(directory: folder)
+        let usage = UsageWidgetSnapshot(
+            dashboardID: UUID(),
+            profile: "default",
+            appLanguage: "en",
+            providers: [],
+            readAt: Date(timeIntervalSince1970: 1_800_000_000)
+        )
+        try usageStore.write(usage)
+        XCTAssertEqual(usageStore.read(), usage)
+        XCTAssertTrue(usageStore.remove())
+        XCTAssertFalse(usageStore.remove())
+        XCTAssertNil(usageStore.read())
+    }
 }

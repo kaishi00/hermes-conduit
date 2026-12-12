@@ -158,6 +158,9 @@ final class LocationSharingController: ObservableObject {
     /// only for the dashboard sharing is bound to, so it names the binding
     /// while the config can't be read.
     var hostPassDashboardID: () -> UUID? = { LocationKeychain.loadHostPass()?.dashboardID }
+    /// Clears the Keychain host pass once background sharing is off and
+    /// flushed to the host (injectable for tests).
+    var clearHostPass: () -> Void = { LocationKeychain.clearHostPass() }
 
     init(
         engine: LocationSyncEngine? = nil,
@@ -225,6 +228,12 @@ final class LocationSharingController: ObservableObject {
     var settings: LocationSharingSettings { config.settings }
     var places: [LocationSavedPlace] { config.places }
     var binding: LocationBinding? { config.binding }
+    /// Whether this device still needs a background `LocationHostPass` in the
+    /// Keychain: true while background sharing is on, or while an off/change
+    /// state hasn't yet flushed to the host.
+    var needsHostPass: Bool {
+        config.binding != nil && (config.settings.background || config.settingsPending)
+    }
 
     func isPaused(at date: Date? = nil) -> Bool { settings.isPaused(at: date ?? now()) }
 
@@ -766,6 +775,9 @@ final class LocationSharingController: ObservableObject {
            config.voiceReaders == sentReaders {
             save { $0.settingsPending = false }
         }
+        if !config.settings.background, !config.settingsPending {
+            clearHostPass()
+        }
         unsent.remove(fixID: pending.fix?.id, eventIDs: Set(pending.events.map(\.id)),
                       spotEntryIDs: Set(pending.spotEntries.map(\.id)))
         saveUnsent()
@@ -843,6 +855,9 @@ final class LocationSharingController: ObservableObject {
         }
         reconfigureMonitors()
         await flush(settingsOnly: true)
+        if !config.settings.background, !config.settingsPending {
+            clearHostPass()
+        }
     }
 
     func setPrecision(_ precision: LocationPrecision, for layer: Layer) async {

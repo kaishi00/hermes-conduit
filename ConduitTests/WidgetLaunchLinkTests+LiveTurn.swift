@@ -331,4 +331,29 @@ extension WidgetLaunchLinkTests {
         XCTAssertTrue(LiveTurnActivities.startsRecoveredActivity(sameTurn: false, hasActivity: false))
         XCTAssertFalse(LiveTurnActivities.startsRecoveredActivity(sameTurn: false, hasActivity: true))
     }
+
+    func testLiveTurnPushTokenHexAndRegistrationDeduplication() {
+        XCTAssertEqual(LiveTurnActivities.hexToken(Data([0x0a, 0xbc, 0x01, 0xff])), "0abc01ff")
+
+        // Seeded token with no registration yet needs registration.
+        XCTAssertTrue(LiveTurnActivities.needsRegistration(pushToken: "tok1", tokenInstallationID: nil))
+        XCTAssertTrue(LiveTurnActivities.needsRegistration(pushToken: "tok1", tokenInstallationID: nil, registeringToken: nil))
+        // In-flight registration for the same token is deduplicated.
+        XCTAssertFalse(LiveTurnActivities.needsRegistration(pushToken: "tok1", tokenInstallationID: nil, registeringToken: "tok1"))
+        XCTAssertFalse(LiveTurnActivities.shouldStartRegistration(pushToken: "tok1", tokenInstallationID: nil, registeringToken: "tok1", candidateToken: "tok1"))
+        // Already registered for the same token is skipped.
+        XCTAssertFalse(LiveTurnActivities.shouldStartRegistration(pushToken: "tok1", tokenInstallationID: "inst-1", registeringToken: nil, candidateToken: "tok1"))
+        // A rotated token still starts registration even while an older one was registered or in flight.
+        XCTAssertTrue(LiveTurnActivities.shouldStartRegistration(pushToken: "tok1", tokenInstallationID: "inst-1", registeringToken: nil, candidateToken: "tok2"))
+        XCTAssertTrue(LiveTurnActivities.shouldStartRegistration(pushToken: "tok1", tokenInstallationID: nil, registeringToken: "tok1", candidateToken: "tok2"))
+    }
+
+    func testUsageWidgetOpenLinkRoundTripsWorkspace() throws {
+        let workspace = WidgetWorkspaceID(dashboardID: UUID(uuidString: "00000000-0000-0000-0000-000000002796")!, profile: "work")
+        let link = try XCTUnwrap(WidgetLaunchLink(action: .open, workspace: workspace, reference: nil))
+        let parsed = try XCTUnwrap(WidgetLaunchLink(url: link.url))
+        XCTAssertEqual(parsed, link)
+        XCTAssertEqual(parsed.action, .open)
+        XCTAssertEqual(parsed.workspace, workspace)
+    }
 }

@@ -32,6 +32,15 @@ extension AppState {
         ids.append(roomID)
         defaults.set(Array(ids.suffix(200)), forKey: Self.dismissedRoomDraftsKey)
     }
+
+    func forgetDismissedRoomEntries() {
+        let hadDrafts = defaults.object(forKey: Self.dismissedRoomDraftsKey) != nil
+        let hadInvites = defaults.object(forKey: Self.dismissedRoomInvitesKey) != nil
+        guard hadDrafts || hadInvites else { return }
+        objectWillChange.send()
+        defaults.removeObject(forKey: Self.dismissedRoomDraftsKey)
+        defaults.removeObject(forKey: Self.dismissedRoomInvitesKey)
+    }
 }
 
 // MARK: - Linked Rooms' invites removed from Group Chats

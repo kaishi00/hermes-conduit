@@ -279,6 +279,37 @@ final class GatewayRestartTests: XCTestCase {
         let outcome = await dashboard.restarter().run { _ in }
         XCTAssertEqual(outcome, .failed(detail: "✗ systemctl restart failed"))
     }
+
+    func testGatewayWaitViewHidesRestartNowOnManagedHostWithoutPendingRestart() {
+        var unmanaged = NotifierPluginStatus()
+        unmanaged.state = .reported(version: "0.255.0", capabilities: Set(NotifierPluginStatus.usedCapabilities))
+        unmanaged.runtime = NotifierPluginStatus.Runtime(loadedVersion: "0.255.0", restartNeeded: false, bootID: "b1")
+        XCTAssertFalse(unmanaged.isManaged)
+        XCTAssertFalse(unmanaged.restartPending)
+        XCTAssertTrue(GatewayWaitView.showsRestartNow(plugin: unmanaged))
+
+        var unmanagedPending = unmanaged
+        unmanagedPending.runtime = NotifierPluginStatus.Runtime(loadedVersion: "0.254.0", restartNeeded: true, bootID: "b1")
+        XCTAssertTrue(GatewayWaitView.showsRestartNow(plugin: unmanagedPending))
+
+        var managedIdle = unmanaged
+        managedIdle.managedBy = "Family farm"
+        XCTAssertTrue(managedIdle.isManaged)
+        XCTAssertFalse(managedIdle.restartPending)
+        XCTAssertFalse(
+            GatewayWaitView.showsRestartNow(plugin: managedIdle),
+            "Managed hosts without a pending plugin restart must hide Restart Now"
+        )
+
+        var managedPending = managedIdle
+        managedPending.runtime = NotifierPluginStatus.Runtime(loadedVersion: "0.254.0", restartNeeded: true, bootID: "b1")
+        XCTAssertTrue(managedPending.isManaged)
+        XCTAssertTrue(managedPending.restartPending)
+        XCTAssertTrue(
+            GatewayWaitView.showsRestartNow(plugin: managedPending),
+            "Managed hosts with a pending plugin restart still allow Restart Now"
+        )
+    }
 }
 
 /// A dashboard that answers the restart's requests from scripts. A script

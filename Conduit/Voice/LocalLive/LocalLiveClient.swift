@@ -13,12 +13,15 @@ import Foundation
 
 enum LocalLiveClientError: LocalizedError, Equatable {
     case unavailable(String)
+    case pluginOff(String)
     case socketUnavailable
 
     var errorDescription: String? {
         switch self {
         case .unavailable(let reason):
             return PluginUpdateAsk.reason(reason) ?? reason
+        case .pluginOff(let remedy):
+            return remedy
         case .socketUnavailable:
             return AppLocalization.string("Could not open the Local Live connection.", table: .voice)
         }

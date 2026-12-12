@@ -141,10 +141,8 @@ final class AppStateTurnSurfaceTests: XCTestCase {
         let recorder = TurnSurfaceRecorder()
         let harness = makeHarness(recorder: recorder)
         openChat("rt-shortcut", in: harness)
-        harness.appState.submissionTurnSurface = ("Log my water", .shortcut)
-        defer { harness.appState.submissionTurnSurface = nil }
 
-        _ = await harness.appState.submitComposer(text: "Log my water")
+        _ = await harness.appState.submitComposer(text: "Log my water", turnSurface: .shortcut)
 
         XCTAssertEqual(recorder.events.first, "report rt-shortcut siri -")
     }
@@ -167,12 +165,117 @@ final class AppStateTurnSurfaceTests: XCTestCase {
         let recorder = TurnSurfaceRecorder()
         let harness = makeHarness(recorder: recorder)
         openChat("rt-mixed", in: harness)
-        harness.appState.submissionTurnSurface = ("Log my water", .shortcut)
-        defer { harness.appState.submissionTurnSurface = nil }
 
-        _ = await harness.appState.submitComposer(text: "Something else")
+        _ = await harness.appState.submitComposer(text: "Log my water", turnSurface: .shortcut)
+        // A typed send queued while the shortcut's turn is running carries its
+        // own typed surface even with identical text.
+        _ = await harness.appState.submitComposer(text: "Log my water", busyMode: .queue)
 
-        XCTAssertEqual(recorder.events.first, "report rt-mixed \(TurnSurface.device.rawValue) typed")
+        XCTAssertEqual(recorder.events.filter { $0.hasPrefix("report ") }, [
+            "report rt-mixed siri -",
+            "report rt-mixed \(TurnSurface.device.rawValue) typed",
+        ])
+    }
+
+    func testInterleavedTypedSubmissionWithIdenticalTextIsNotMarkedVoiceTurn() async throws {
+        let defaults = makeScratchDefaults("AppStateTurnSurfaceTests-interleaved")
+        let recorder = TurnSurfaceRecorder()
+        var probeDidEnter = false
+        var releaseProbe: CheckedContinuation<[LiveSessionStatus], Error>?
+        var operations = ChatResumeLifecycleOperations()
+        operations.probeActiveSessions = { _ in
+            probeDidEnter = true
+            return try await withCheckedThrowingContinuation { continuation in
+                releaseProbe = continuation
+            }
+        }
+        let store = ChatResumeStore(defaults: defaults)
+        let appState = AppState(
+            defaults: defaults,
+            chatResumeCoordinator: ChatResumeCoordinator(store: store),
+            recoverySequence: ChatResumeRecoverySequence(),
+            loadSavedConnection: false,
+            clearSessionPresentationCache: {},
+            chatResumeLifecycleOperations: operations,
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults)
+        )
+        appState.turnSurfaceSender = { body in try await recorder.report(body) }
+
+        let socket = ClarifyFakeSocket()
+        let transport = ClarifyFakeTransport()
+        transport.nextSocket = { socket }
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        let client = HermesClient(connection: connection, profile: "default", transportFactory: { transport })
+        appState.connection = connection
+        appState.client = client
+        let connectTask = Task { try await client.connect() }
+        transport.open(socket)
+        _ = try await connectTask.value
+        defer { client.disconnect() }
+
+        var promptParams: [[String: Any]] = []
+        socket.onSend = { [weak socket] in
+            guard let socket, let raw = socket.sentTexts.last,
+                  let payload = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any],
+                  let id = payload["id"] as? Int,
+                  let method = payload["method"] as? String else { return }
+            if method == "prompt.submit", let params = payload["params"] as? [String: Any] {
+                promptParams.append(params)
+                let reply = try! JSONSerialization.data(withJSONObject: [
+                    "jsonrpc": "2.0", "id": id, "result": ["status": "streaming"]
+                ])
+                socket.deliver(String(decoding: reply, as: UTF8.self))
+            }
+        }
+
+        appState.sessions = [SessionSummary(
+            id: "rt-race",
+            storedSessionId: nil,
+            alternateIds: [],
+            title: "rt-race",
+            model: "Hermes",
+            updatedLabel: "now",
+            profile: "default",
+            source: .chat,
+            isActive: false,
+            isArchived: false,
+            lineageRootId: nil
+        )]
+        appState.activeSessionId = "rt-race"
+        appState.turnStateIsStale = true
+
+        // Start a spoken submission and suspend it in the pre-send stale-idle probe.
+        let spokenTask = Task {
+            await appState.submitVoiceTranscript("Check status")
+        }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while releaseProbe == nil, ContinuousClock.now < deadline {
+            await Task.yield()
+        }
+        XCTAssertTrue(probeDidEnter, "spoken submission should suspend inside stale-idle probe")
+        XCTAssertNotNil(releaseProbe)
+
+        // While the spoken submission is suspended, interleave a typed composer
+        // submission with the EXACT SAME text.
+        appState.turnStateIsStale = false
+        let typedSent = await appState.submitComposer(text: "Check status")
+        XCTAssertTrue(typedSent)
+        XCTAssertEqual(promptParams.count, 1)
+        XCTAssertNil(promptParams[0]["voice_turn"], "interleaved typed send with identical text must not be marked voice_turn")
+        XCTAssertNil(promptParams[0]["surface"], "interleaved typed send must not inherit spoken surface")
+
+        // Reset idle and let the suspended spoken submission complete its send.
+        appState.turnState = .idle
+        releaseProbe?.resume(returning: [])
+        let spokenSent = await spokenTask.value
+        XCTAssertTrue(spokenSent)
+        XCTAssertEqual(promptParams.count, 2)
+        XCTAssertEqual(promptParams[1]["voice_turn"] as? Bool, true)
+        XCTAssertEqual(promptParams[1]["surface"] as? String, AppState.spokenPromptSurface)
+        XCTAssertEqual(recorder.events, [
+            "report rt-race \(TurnSurface.device.rawValue) typed",
+            "report rt-race \(TurnSurface.device.rawValue) spoken",
+        ])
     }
 
     func testASlowPluginDoesNotHoldTheSendUp() async {

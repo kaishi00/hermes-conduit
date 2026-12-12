@@ -169,4 +169,126 @@ extension GatewayRestartTests {
         XCTAssertEqual(untyped.first?.displayKind, "internal_notification")
         XCTAssertEqual(CronBotChatReport.parse(untyped.first?.content ?? "")?.job, "Proposals")
     }
+
+    func testSetCronJobLetsBotActDropsStaleResponseAfterDashboardSwitch() async throws {
+        let suite = "CronNotificationsSwitchTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let dashA = SavedDashboard(id: UUID(), label: "A", normalizedURL: "http://127.0.0.1:1")
+        let dashB = SavedDashboard(id: UUID(), label: "B", normalizedURL: "http://127.0.0.1:2")
+        let registry = SavedDashboardRegistry(activeDashboardID: dashA.id, dashboards: [dashA, dashB])
+        let appState = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: registry)
+        appState.notifierPlugin = NotifierPluginStatus(state: .reported(
+            version: NotifierPluginStatus.recommendedVersion,
+            capabilities: [CronNotificationsClient.capability, CronNotificationsClient.botChatReportsCapability]
+        ))
+
+        let held = HeldDashboardRequests(baseURL: dashA.normalizedURL, dashboardID: dashA.id)
+        addTeardownBlock { @MainActor in held.shutdown() }
+        appState.dashboardTicketBridge = held.bridge
+
+        let save = Task {
+            try await appState.setCronJobLetsBotAct(true, jobID: "job-1", profile: "default")
+        }
+        try await held.waitForRequests(1)
+
+        // Dashboard switched mid-flight.
+        appState.savedDashboardRegistry.activeDashboardID = dashB.id
+        try await held.answer(["ok": true, "muted": ["m1"], "act": ["job-1"], "shows_reports": true])
+        try await save.value
+
+        XCTAssertFalse(appState.shownBot.cronActingJobIDs.contains("job-1"), "stale response must not mutate switched dashboard's bot state")
+        XCTAssertFalse(appState.shownBot.cronMutedJobIDs.contains("m1"))
+        XCTAssertFalse(appState.shownBot.cronShowsBotChatReports)
+    }
+
+    func testOverlappingAndCrossDashboardSetCronJobLetsBotActPreservesAuthoritativeSave() async throws {
+        let suite = "CronNotificationsOverlapTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let dashA = SavedDashboard(id: UUID(), label: "A", normalizedURL: "http://127.0.0.1:1")
+        let dashB = SavedDashboard(id: UUID(), label: "B", normalizedURL: "http://127.0.0.1:2")
+        let registry = SavedDashboardRegistry(activeDashboardID: dashA.id, dashboards: [dashA, dashB])
+        let appState = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: registry)
+        appState.notifierPlugin = NotifierPluginStatus(state: .reported(
+            version: NotifierPluginStatus.recommendedVersion,
+            capabilities: [CronNotificationsClient.capability, CronNotificationsClient.botChatReportsCapability]
+        ))
+
+        let heldA = HeldDashboardRequests(baseURL: dashA.normalizedURL, dashboardID: dashA.id)
+        let heldB = HeldDashboardRequests(baseURL: dashB.normalizedURL, dashboardID: dashB.id)
+        addTeardownBlock { @MainActor in heldA.shutdown(); heldB.shutdown() }
+        appState.dashboardTicketBridge = heldA.bridge
+
+        // 1. Overlapping saves on the same dashboard: earlier call finishing first must NOT bump
+        // generation and discard the newer authoritative call's response.
+        let save1 = Task { try await appState.setCronJobLetsBotAct(true, jobID: "job-1", profile: "default") }
+        try await heldA.waitForRequests(1)
+        let save2 = Task { try await appState.setCronJobLetsBotAct(false, jobID: "job-1", profile: "default") }
+        try await heldA.waitForRequests(2)
+
+        try await heldA.answer(["ok": true, "muted": [], "act": ["job-1"], "shows_reports": true], at: 0)
+        try await save1.value
+        XCTAssertFalse(appState.shownBot.cronActingJobIDs.contains("job-1"), "superseded save1 must be ignored")
+
+        try await heldA.answer(["ok": true, "muted": ["m2"], "act": ["job-2"], "shows_reports": true], at: 0)
+        try await save2.value
+        XCTAssertEqual(appState.shownBot.cronActingJobIDs, ["job-2"], "authoritative save2 must apply cleanly")
+        XCTAssertEqual(appState.shownBot.cronMutedJobIDs, ["m2"])
+
+        // 2. Cross-dashboard switch: Dash A finishing while Dash B's save is in flight must NOT
+        // bump Dash B's generation or drop Dash B's response.
+        let saveA = Task { try await appState.setCronJobLetsBotAct(true, jobID: "job-a", profile: "default") }
+        try await heldA.waitForRequests(3)
+        appState.savedDashboardRegistry.activeDashboardID = dashB.id
+        appState.dashboardTicketBridge = heldB.bridge
+
+        let saveB = Task { try await appState.setCronJobLetsBotAct(true, jobID: "job-b", profile: "default") }
+        try await heldB.waitForRequests(1)
+
+        try await heldA.answer(["ok": true, "muted": [], "act": ["job-a"], "shows_reports": true])
+        try await saveA.value
+
+        try await heldB.answer(["ok": true, "muted": [], "act": ["job-b"], "shows_reports": true])
+        try await saveB.value
+        XCTAssertEqual(appState.shownBot.cronActingJobIDs, ["job-b"], "Dash A finishing must not corrupt Dash B's generation")
+    }
+
+    func testPerformAndDeleteCronJobSuppressStaleAndCancelledErrorMessages() async throws {
+        let suite = "CronActionsStaleErrorTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let dashA = SavedDashboard(id: UUID(), label: "A", normalizedURL: "http://127.0.0.1:1")
+        let dashB = SavedDashboard(id: UUID(), label: "B", normalizedURL: "http://127.0.0.1:2")
+        let registry = SavedDashboardRegistry(activeDashboardID: dashA.id, dashboards: [dashA, dashB])
+        let appState = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: registry)
+        let heldA = HeldDashboardRequests(baseURL: dashA.normalizedURL, dashboardID: dashA.id)
+        let heldB = HeldDashboardRequests(baseURL: dashB.normalizedURL, dashboardID: dashB.id)
+        addTeardownBlock { @MainActor in heldA.shutdown(); heldB.shutdown() }
+        appState.dashboardTicketBridge = heldA.bridge
+
+        let job = CronJob(enabled: true, id: "j1")
+
+        // 1. performCronAction error after bridge switch must not clobber errorMessage.
+        let pauseTask = Task { await appState.performCronAction(.pause, for: job) }
+        try await heldA.waitForRequests(1)
+        appState.dashboardTicketBridge = heldB.bridge
+        appState.errorMessage = nil
+        try await heldA.answer(["error": "boom"], status: 500)
+        let paused = await pauseTask.value
+        XCTAssertFalse(paused)
+        XCTAssertNil(appState.errorMessage, "stale performCronAction failure must not write errorMessage after switch")
+
+        // 2. deleteCronJob error after profile switch must not clobber errorMessage.
+        appState.dashboardTicketBridge = heldB.bridge
+        appState.activeProfile = "default"
+        let deleteTask = Task { await appState.deleteCronJob(job) }
+        try await heldB.waitForRequests(1)
+        appState.activeProfile = "work"
+        appState.errorMessage = nil
+        try await heldB.answer(["error": "boom"], status: 500)
+        let deleted = await deleteTask.value
+        XCTAssertFalse(deleted)
+        XCTAssertNil(appState.errorMessage, "stale deleteCronJob failure must not write errorMessage after profile switch")
+    }
 }

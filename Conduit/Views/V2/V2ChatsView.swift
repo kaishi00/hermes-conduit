@@ -2642,7 +2642,7 @@ struct V2ChatsView: View {
     private func contentSearchRow(_ row: SessionContentSearchRow) -> some View {
         let button = Button {
             Haptics.light()
-            appState.dismissSidebarDrawer()
+            appState.dismissSidebarDrawer(opening: true)
             if let session = row.session, session.combinedDashboardID != nil {
                 // Another combined dashboard's chat opens as its row does.
                 appState.openListedSession(session)
@@ -3531,7 +3531,7 @@ struct V2ChatsRowContent: View, Equatable {
         )
         return Button {
             Haptics.light()
-            appState.dismissSidebarDrawer()
+            appState.dismissSidebarDrawer(opening: true)
             appState.openListedSession(session)
         } label: {
             V2SessionRow(
@@ -3612,7 +3612,7 @@ struct V2ChatsRowContent: View, Equatable {
         let dashboardBadge = appState.combinedChatBadge(session)
         return Button {
             Haptics.light()
-            appState.dismissSidebarDrawer()
+            appState.dismissSidebarDrawer(opening: true)
             appState.openListedSession(session)
         } label: {
             HStack(spacing: 7) {

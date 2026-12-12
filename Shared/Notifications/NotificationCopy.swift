@@ -38,6 +38,8 @@ enum NotificationCopy {
                     AppLocalization.string("Tap to review it in Conduit."))
         case "room.invite":
             return (AppLocalization.string("Room invite"), AppLocalization.string("Someone you've linked with invited you to a room."))
+        case "feed.report":
+            return (AppLocalization.string("New report"), AppLocalization.string("One of your Inbox feeds has a new report."))
         default:
             return (AppLocalization.string("Response ready"),
                     named ? AppLocalization.string("\(name) has finished responding.") : AppLocalization.string("Hermes has finished responding."))
@@ -138,6 +140,10 @@ enum NotificationCopy {
     /// sent one: nil for a label Conduit doesn't know.
     private static func labelTitle(_ label: String, content: [String: Any]) -> String? {
         let sessionTitle = chatTitle(content)
+        if label == "feed.report" {
+            // The feed's name, which the user gave it, as a chat's title.
+            return nonEmpty(oneLine((content["feed"] as? [String: Any])?["name"])) ?? AppLocalization.string("New report")
+        }
         if label == "response.ready" {
             // The most common push: a reply outside a named chat is titled by
             // the bot that wrote it, not "Response ready" over its name, which

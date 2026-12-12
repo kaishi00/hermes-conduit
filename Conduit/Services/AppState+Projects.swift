@@ -390,8 +390,8 @@ extension AppState {
         }
 
         let profile = activeProfile
-        sessionMutationID = session.id
-        defer { sessionMutationID = nil }
+        let mutationToken = beginSessionMutation(session.id)
+        defer { endSessionMutation(session.id, token: mutationToken) }
         do {
             // `session_key` is the DURABLE stored key: a live catalog row's
             // `id` is its runtime session id, which the gateway's state.db
@@ -478,8 +478,8 @@ extension AppState {
         let profile = activeProfile
         // Read before the move suspends: the move goes to this profile.
         let filingScope = filingProfile(for: sessionKey, client: client)
-        sessionMutationID = open
-        defer { sessionMutationID = nil }
+        let mutationToken = beginSessionMutation(open)
+        defer { endSessionMutation(open, token: mutationToken) }
         do {
             let moved: String
             if let move = chatResumeLifecycleOperations.moveSessionWorkspace {

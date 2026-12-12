@@ -11,6 +11,8 @@ enum ConduitWidgetKind {
     static let usage = "com.milim.relay.widgets.usage"
     /// Every bot with its face, a tap from its Bot Chat (issue 3666).
     static let bots = "com.milim.relay.widgets.bots"
+    /// Inbox feeds' unread reports, newest first.
+    static let inbox = "com.milim.relay.widgets.inbox"
     /// The New Chat control (issue 2860).
     static let newChatControl = "com.milim.relay.widgets.newchat.control"
     /// The Talk and Voice Message controls (issue 3826).

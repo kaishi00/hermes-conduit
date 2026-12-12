@@ -2265,12 +2265,19 @@ extension AppState {
                 "display_name": bot.displayLabel,
             ]
         }
+        let dashboardID = activeDashboardID
+        let requestClient = client
         do {
-            let room = try await groupsCreate(client, roomID: roomID, name: trimmedName, members: members)
+            let room = try await groupsCreate(requestClient, roomID: roomID, name: trimmedName, members: members)
+            guard activeDashboardID == dashboardID, self.client === requestClient else { return true }
             await refreshGroupRooms()
+            guard activeDashboardID == dashboardID, self.client === requestClient else { return true }
             await openGroupRoom(room)
             return true
         } catch {
+            guard !(error is CancellationError), activeDashboardID == dashboardID, self.client === requestClient else {
+                return false
+            }
             errorMessage = AppLocalization.string("Could not create the group chat: \(UserFacingError.message(for: error))")
             return false
         }

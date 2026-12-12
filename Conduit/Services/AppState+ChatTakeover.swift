@@ -320,13 +320,15 @@ extension AppState {
     func submitComposerForCall(
         text: String,
         onBusy: (() -> Void)? = nil,
-        stillWanted: @escaping () -> Bool = { true }
+        stillWanted: @escaping () -> Bool = { true },
+        voiceTurn: Bool = true,
+        turnSurface: TurnSurface? = nil
     ) async -> Bool {
         callSubmissionTexts.append(text)
         defer {
             if let index = callSubmissionTexts.firstIndex(of: text) { callSubmissionTexts.remove(at: index) }
         }
-        if await submitComposer(text: text, onBusy: onBusy) { return true }
+        if await submitComposer(text: text, onBusy: onBusy, voiceTurn: voiceTurn, turnSurface: turnSurface) { return true }
         guard let sessionID = activeSessionId, chatTakeoverMatches(sessionID),
               let refused = chatTakeover, refused.phase == .offered, refused.isRefusedMessage(text),
               await takeOverChatForCall(stillWanted: stillWanted) else { return false }
@@ -334,7 +336,7 @@ extension AppState {
         // request belongs to the chat that refused it, never that one.
         guard !Task.isCancelled, stillWanted(), let current = activeSessionId,
               chatTakeoverGuardKey(current) == chatTakeoverGuardKey(sessionID) else { return false }
-        return await submitComposer(text: text, onBusy: onBusy)
+        return await submitComposer(text: text, onBusy: onBusy, voiceTurn: voiceTurn, turnSurface: turnSurface)
     }
 
     /// Takes the refused open chat over for a call's request, waiting 20

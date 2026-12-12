@@ -1563,6 +1563,94 @@ extension BotModeTests {
         XCTAssertEqual(defaults.dictionary(forKey: HiddenChatSources.key) as? [String: [String]], [:])
     }
 
+    @MainActor
+    func testSignOutWipesReadLedgerFoldedBriefsPinnedCronJobsDismissedRoomsAndNotes() throws {
+        let suite = "BotWorkstreamsTests.SignOutWipe.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+
+        let d1 = UUID()
+        let d2 = UUID()
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.savedDashboardRegistry = SavedDashboardRegistry(
+            activeDashboardID: d2,
+            dashboards: [
+                SavedDashboard(id: d1, label: "One", normalizedURL: "https://one.example"),
+                SavedDashboard(id: d2, label: "Two", normalizedURL: "https://two.example"),
+            ]
+        )
+
+        // Seed dashboard-scoped and global caches that must clear on sign-out.
+        let ledger1 = ChatReadLedger(seenCounts: ["default": ["s1": 3]], markedUnread: [:], seenTimes: [:], botChatSeenTimes: ["b1": 100])
+        let ledger2 = ChatReadLedger(seenCounts: ["default": ["s2": 4]], markedUnread: [:], seenTimes: [:], botChatSeenTimes: ["b2": 200])
+        defaults.set(try JSONEncoder().encode(ledger1), forKey: AppState.chatReadLedgerKey(scope: d1.uuidString))
+        defaults.set(try JSONEncoder().encode(ledger2), forKey: AppState.chatReadLedgerKey(scope: d2.uuidString))
+        defaults.set([d1.uuidString: ["1": ["10": 1.0]], d2.uuidString: ["2": ["20": 2.0]]], forKey: AppState.pulseFoldedBriefsKey)
+        defaults.set("default\tcron-1", forKey: "conduit.v2.pinnedCronJobs")
+        appState.dismissRoomDraft("room-draft-1")
+        appState.dismissRoomInvite("room-invite-1")
+        defaults.set(Data("notes".utf8), forKey: appState.localChatNoteCacheKey)
+        defaults.set(Data("reviews".utf8), forKey: appState.reviewSummaryCacheKey)
+
+        // Wipe and forget non-active dashboard d1 while d2 remains saved & active.
+        appState.wipeOfflineChatCache(dashboardID: d1)
+        appState.forgetDashboardLists(dashboardID: d1)
+
+        // d1's dashboard-scoped keys are wiped, while d2's stay intact.
+        XCTAssertNil(defaults.data(forKey: AppState.chatReadLedgerKey(scope: d1.uuidString)))
+        XCTAssertNotNil(defaults.data(forKey: AppState.chatReadLedgerKey(scope: d2.uuidString)), "Other dashboard's read ledger must stay")
+        let remainingBriefs = defaults.dictionary(forKey: AppState.pulseFoldedBriefsKey) as? [String: [String: [String: Double]]]
+        XCTAssertNil(remainingBriefs?[d1.uuidString])
+        XCTAssertNotNil(remainingBriefs?[d2.uuidString], "Other dashboard's folded briefs must stay")
+
+        // Global / active-dashboard keys stay intact while d2 is still saved & active.
+        XCTAssertNotNil(defaults.object(forKey: appState.localChatNoteCacheKey), "Signing out non-active d1 must not wipe active d2's notes")
+        XCTAssertNotNil(defaults.object(forKey: appState.reviewSummaryCacheKey), "Signing out non-active d1 must not wipe active d2's review summaries")
+        XCTAssertEqual(defaults.string(forKey: "conduit.v2.pinnedCronJobs"), "default\tcron-1", "Global pinned cron jobs stay while another dashboard remains")
+        XCTAssertEqual(appState.dismissedRoomDraftIDs, ["room-draft-1"])
+        XCTAssertEqual(appState.dismissedRoomInviteIDs, ["room-invite-1"])
+
+        // When only d2 remains (active & last saved dashboard), wiping & forgetting d2 clears its scoped keys AND global keys.
+        appState.savedDashboardRegistry = SavedDashboardRegistry(
+            activeDashboardID: d2,
+            dashboards: [SavedDashboard(id: d2, label: "Two", normalizedURL: "https://two.example")]
+        )
+        appState.wipeOfflineChatCache(dashboardID: d2)
+        appState.forgetDashboardLists(dashboardID: d2)
+
+        XCTAssertNil(defaults.object(forKey: appState.localChatNoteCacheKey))
+        XCTAssertNil(defaults.object(forKey: appState.reviewSummaryCacheKey))
+        XCTAssertNil(defaults.data(forKey: AppState.chatReadLedgerKey(scope: d2.uuidString)))
+        let afterLastBriefs = defaults.dictionary(forKey: AppState.pulseFoldedBriefsKey) as? [String: [String: [String: Double]]]
+        XCTAssertNil(afterLastBriefs?[d2.uuidString])
+        XCTAssertNil(defaults.object(forKey: "conduit.v2.pinnedCronJobs"))
+        XCTAssertTrue(appState.dismissedRoomDraftIDs.isEmpty)
+        XCTAssertTrue(appState.dismissedRoomInviteIDs.isEmpty)
+
+        // Unscoped sign-out (`dashboardID == nil`) also wipes global keys even when multiple dashboards are saved.
+        appState.savedDashboardRegistry = SavedDashboardRegistry(
+            activeDashboardID: d2,
+            dashboards: [
+                SavedDashboard(id: d1, label: "One", normalizedURL: "https://one.example"),
+                SavedDashboard(id: d2, label: "Two", normalizedURL: "https://two.example"),
+            ]
+        )
+        defaults.set("default\tcron-2", forKey: "conduit.v2.pinnedCronJobs")
+        appState.dismissRoomDraft("room-draft-2")
+        appState.dismissRoomInvite("room-invite-2")
+        defaults.set(Data("notes".utf8), forKey: appState.localChatNoteCacheKey)
+        defaults.set(Data("reviews".utf8), forKey: appState.reviewSummaryCacheKey)
+
+        appState.wipeOfflineChatCache(dashboardID: nil)
+        appState.forgetDashboardLists(dashboardID: nil)
+
+        XCTAssertNil(defaults.object(forKey: appState.localChatNoteCacheKey))
+        XCTAssertNil(defaults.object(forKey: appState.reviewSummaryCacheKey))
+        XCTAssertNil(defaults.object(forKey: "conduit.v2.pinnedCronJobs"))
+        XCTAssertTrue(appState.dismissedRoomDraftIDs.isEmpty)
+        XCTAssertTrue(appState.dismissedRoomInviteIDs.isEmpty)
+    }
+
     /// A phone with no saved dashboard at launch moves the phone-wide copies
     /// to the first dashboard registered, as its appearance does.
     @MainActor
@@ -3203,6 +3291,232 @@ extension BotModeTests {
         let doneAsking = try XCTUnwrap(BotWorkItem(row: done))
         XCTAssertTrue(doneAsking.isActive)
         XCTAssertTrue(doneAsking.needsYou)
+    }
+
+    @MainActor
+    func testSendCallRequestToWorkstreamExitsPromptlyOnCancellation() async throws {
+        let suite = "BotWorkstreamsCancelTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        // Mark bot work as currently reading and recently pre-read so the 5s wait loop runs.
+        _ = appState.botWork.beginReading("default")
+        appState.botWork.callPreReads["default"] = Date()
+        let thread = VoiceThreadTarget(runtimeSessionID: "ws-cancel-1", storedSessionID: nil, title: "Work", profile: "default")
+
+        let sendTask = Task {
+            await appState.sendCallRequestToWorkstream(thread, "status update")
+        }
+        try await Task.sleep(for: .milliseconds(30))
+        let start = ContinuousClock.now
+        sendTask.cancel()
+        let result = await sendTask.value
+        let elapsed = ContinuousClock.now - start
+
+        XCTAssertNil(result)
+        XCTAssertLessThan(elapsed, .seconds(2), "cancelled sendCallRequestToWorkstream must not spin for 5s")
+        appState.botWork.endReading("default")
+    }
+
+    @MainActor
+    func testAnswerWorkstreamApprovalSkipsRefusalAndRefreshAfterDashboardSwitch() async throws {
+        let suite = "BotWorkstreamsApprovalSwitchTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let dashA = SavedDashboard(id: UUID(), label: "A", normalizedURL: "https://a.example.test")
+        let dashB = SavedDashboard(id: UUID(), label: "B", normalizedURL: "https://b.example.test")
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: dashA.id, dashboards: [dashA, dashB])
+        )
+        let transport = WorkstreamHangingTransport()
+        let connection = HermesConnection(baseUrl: dashA.normalizedURL, ticket: "t")
+        let client = HermesClient(
+            connection: connection,
+            profile: "default",
+            transportFactory: { transport },
+            keepaliveInterval: nil,
+            monitorsPath: false
+        )
+        try await client.connect()
+        defer { client.disconnect() }
+        appState.client = client
+        appState.isConnected = true
+        appState.activeSessionId = "s-work"
+
+        let approval = ApprovalActivity(
+            sessionId: "s-work",
+            requestId: "req-42",
+            command: "rm -rf /tmp/x",
+            description: "Clean temp",
+            choices: ["once", "deny"],
+            allowPermanent: false,
+            smartDenied: false,
+            status: .pending,
+            choice: nil,
+            error: nil
+        )
+        appState.messages = [
+            ChatMessage(id: "msg-approval", role: .assistant, content: "", timestamp: "1", approval: approval)
+        ]
+        let item = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "status": "waiting"]))
+        let workApproval = BotWorkItem.Approval(requestID: "req-42", command: "rm -rf /tmp/x", description: "Clean temp")
+
+        let answerTask = Task {
+            await appState.answerWorkstreamApproval(workApproval, item: item, profile: "default", approve: true)
+        }
+        for _ in 0..<50 where transport.sentCount == 0 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        // Dashboard switches while approval.respond is in flight.
+        appState.savedDashboardRegistry.activeDashboardID = dashB.id
+        appState.botWork.clear()
+        transport.failSocket()
+
+        let took = await answerTask.value
+        XCTAssertFalse(took)
+        XCTAssertNil(appState.botWork.refusal("default", ref: "W1"), "stale approval failure must not set refusal on new dashboard")
+        XCTAssertFalse(appState.botWork.isActing("W1", profile: "default"))
+    }
+
+    func testBotScreenStreamBufferCapsPendingBytesAndPumpStopsCleanlyOnOverflow() async {
+        let buffer = BotScreenStreamBuffer(pieceBytes: 64, maxPendingBytes: 128)
+        XCTAssertTrue(buffer.append(Data(repeating: 0x41, count: 64)))
+        XCTAssertTrue(buffer.append(Data(repeating: 0x42, count: 64)))
+        // Exceeding 128 bytes fails cleanly and drops buffered bytes rather than growing unboundedly.
+        XCTAssertFalse(buffer.append(Data(repeating: 0x43, count: 1)))
+        XCTAssertTrue(buffer.drain().isEmpty)
+
+        // Pump exits cleanly when a single oversized frame overflows the buffer.
+        let pumpBuffer = BotScreenStreamBuffer(pieceBytes: 32, maxPendingBytes: 64)
+        let delivered = LockedCounter()
+        await BotScreenStreamPump.run(
+            receive: { .data(Data(repeating: 0x55, count: 65)) },
+            buffer: pumpBuffer,
+            deliver: { pieces in delivered.add(pieces.count) }
+        )
+        XCTAssertEqual(delivered.value, 0, "overflow frame must stop the pump cleanly")
+    }
+
+    @MainActor
+    func testBotScreenSupportCancelsTasksOnResetAndDeinit() async throws {
+        let transport = WorkstreamHangingTransport()
+        let connection = HermesConnection(baseUrl: "https://screen.example.test", ticket: "t")
+        let client = HermesClient(
+            connection: connection,
+            profile: "default",
+            transportFactory: { transport },
+            keepaliveInterval: nil,
+            monitorsPath: false
+        )
+        try await client.connect()
+        defer { client.disconnect() }
+
+        var support: BotScreenSupport? = BotScreenSupport()
+        support?.check("default", client: client)
+        for _ in 0..<50 where transport.sentCount == 0 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(transport.sentCount, 1)
+
+        // Reset cancels in-flight probe without crashing or marking supported.
+        support?.reset()
+        XCTAssertFalse(support?.isSupported("default") ?? true)
+
+        // Deinit cancels any remaining probe/retry tasks cleanly while a probe is in flight.
+        weak var weakSupport = support
+        support?.check("default", client: client)
+        for _ in 0..<50 where transport.sentCount < 2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(transport.sentCount, 2, "replacement probe must be in flight before releasing support")
+        support = nil
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertNil(weakSupport, "BotScreenSupport must not leak via strong Task self captures")
+    }
+}
+
+private final class LockedCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int {
+        lock.lock(); defer { lock.unlock() }
+        return count
+    }
+    func add(_ delta: Int) {
+        lock.lock(); count += delta; lock.unlock()
+    }
+}
+
+private final class WorkstreamHangingTransport: HermesWebSocketTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _sentCount = 0
+    private var receiveContinuation: CheckedContinuation<URLSessionWebSocketTask.Message, Error>?
+
+    var sentCount: Int {
+        lock.lock(); defer { lock.unlock() }
+        return _sentCount
+    }
+
+    func makeSocket(
+        request: URLRequest,
+        onOpen: @escaping (any HermesWebSocket) -> Void,
+        onCloseBeforeOpen: @escaping (any HermesWebSocket) -> Void
+    ) -> any HermesWebSocket {
+        WorkstreamHangingSocket(
+            onResume: { sock in onOpen(sock) },
+            onSend: { [weak self] in
+                self?.lock.lock()
+                self?._sentCount += 1
+                self?.lock.unlock()
+            },
+            onReceive: { [weak self] cont in
+                self?.lock.lock()
+                self?.receiveContinuation = cont
+                self?.lock.unlock()
+            }
+        )
+    }
+
+    func failSocket() {
+        lock.lock()
+        let cont = receiveContinuation
+        receiveContinuation = nil
+        lock.unlock()
+        cont?.resume(throwing: URLError(.networkConnectionLost))
+    }
+
+    func invalidate() { failSocket() }
+    func handshakeStatus(for socket: any HermesWebSocket) -> Int? { nil }
+    func refusedRedirectTarget(for socket: any HermesWebSocket) -> URL? { nil }
+}
+
+private final class WorkstreamHangingSocket: HermesWebSocket {
+    var closeCode: URLSessionWebSocketTask.CloseCode = .invalid
+    private let onResume: (WorkstreamHangingSocket) -> Void
+    private let onSend: () -> Void
+    private let onReceive: (CheckedContinuation<URLSessionWebSocketTask.Message, Error>) -> Void
+
+    init(
+        onResume: @escaping (WorkstreamHangingSocket) -> Void,
+        onSend: @escaping () -> Void,
+        onReceive: @escaping (CheckedContinuation<URLSessionWebSocketTask.Message, Error>) -> Void
+    ) {
+        self.onResume = onResume
+        self.onSend = onSend
+        self.onReceive = onReceive
+    }
+
+    func resume() { onResume(self) }
+    func cancel(with closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) { self.closeCode = closeCode }
+    func receive() async throws -> URLSessionWebSocketTask.Message {
+        try await withCheckedThrowingContinuation { onReceive($0) }
+    }
+    func send(_ message: URLSessionWebSocketTask.Message, completionHandler: @escaping @Sendable (Error?) -> Void) {
+        onSend()
+        completionHandler(nil)
     }
 }
 

@@ -1316,6 +1316,7 @@ extension AppState {
         let token = UUID()
         let bufferedEvents = reconciliation?.bufferedEvents ?? []
         let bufferedGenerations = reconciliation?.bufferedGenerations ?? []
+        let bufferedTurnFailures = reconciliation?.bufferedTurnFailures ?? []
         let reboundSessionIDs = reconciliation?.reboundSessionIDs ?? [:]
         let movedOnSessionIDs = reconciliation?.movedOnSessionIDs ?? []
         let streamTextAtBoundary: String?
@@ -1337,6 +1338,7 @@ extension AppState {
             streamSessionIDAtBoundary: streamSessionIDAtBoundary,
             bufferedEvents: bufferedEvents,
             bufferedGenerations: bufferedGenerations,
+            bufferedTurnFailures: bufferedTurnFailures,
             reboundSessionIDs: reboundSessionIDs,
             movedOnSessionIDs: movedOnSessionIDs
         )
@@ -1881,6 +1883,7 @@ extension AppState {
         let priorReconciliation = reconciliation?.token == token ? reconciliation : nil
         let bufferedEvents = priorReconciliation?.bufferedEvents ?? []
         let bufferedGenerations = priorReconciliation?.bufferedGenerations ?? []
+        let bufferedTurnFailures = priorReconciliation?.bufferedTurnFailures ?? []
         // A rebound id already routed to the screen for this conversation
         // stays accepted, so its buffered events replay and later ones reach
         // the screen (issue 2503). One routed for an open this one overtook
@@ -1916,6 +1919,7 @@ extension AppState {
             streamSessionIDAtBoundary: priorReconciliation?.streamSessionIDAtBoundary,
             bufferedEvents: bufferedEvents,
             bufferedGenerations: bufferedGenerations,
+            bufferedTurnFailures: bufferedTurnFailures,
             reboundSessionIDs: reboundSessionIDs,
             movedOnSessionIDs: stillMovedOn
         )
@@ -2517,6 +2521,7 @@ extension AppState {
                 : []
             var bufferedEvents = bufferedEntries.map { $0.event }
             var bufferedGenerations = bufferedEntries.map { $0.generation }
+            var bufferedTurnFailures = bufferedEntries.map { $0.turnFailure }
             if result.snapshot.hasLiveProjection {
                 let resumedInflightText = shownChat.streamingBuffer
                 let boundary = reconciliation?.token == token ? reconciliation : nil
@@ -2581,6 +2586,9 @@ extension AppState {
                 bufferedGenerations = Self.generations(
                     bufferedGenerations, of: bufferedEvents, keptIn: deduplicated
                 )
+                bufferedTurnFailures = Self.alignedValues(
+                    bufferedTurnFailures, of: bufferedEvents, keptIn: deduplicated
+                )
                 bufferedEvents = deduplicated
             }
             let bufferedYoloAuthority = reconcileExplicitYolo ? result.snapshot.yolo : nil
@@ -2588,10 +2596,11 @@ extension AppState {
             // per-session YOLO write gate: a user toggle during the resume must
             // not let a stale buffered event re-impose an outdated floor.
             let bufferedApprovalsModeAuthority = result.snapshot.approvalsMode
-            zip(bufferedEvents, bufferedGenerations).forEach { event, generation in
+            for index in bufferedEvents.indices {
                 applyNumberedStreamEvent(
-                    event,
-                    turnGeneration: generation,
+                    bufferedEvents[index],
+                    turnGeneration: bufferedGenerations[index],
+                    turnFailure: bufferedTurnFailures[index],
                     authoritativeYolo: bufferedYoloAuthority,
                     authoritativeApprovalsMode: bufferedApprovalsModeAuthority
                 )
@@ -3662,18 +3671,28 @@ extension AppState {
         of events: [StreamEvent],
         keptIn deduplicated: [StreamEvent]
     ) -> [Int?] {
-        guard generations.count == events.count else {
+        alignedValues(generations, of: events, keptIn: deduplicated)
+    }
+
+    /// Per-event metadata kept in lockstep with `deduplicatingBufferedEvents`
+    /// (which drops only leading `.messageDelta` entries).
+    nonisolated static func alignedValues<T>(
+        _ values: [T?],
+        of events: [StreamEvent],
+        keptIn deduplicated: [StreamEvent]
+    ) -> [T?] {
+        guard values.count == events.count else {
             return Array(repeating: nil, count: deduplicated.count)
         }
         var dropped = events.count - deduplicated.count
-        var kept: [Int?] = []
+        var kept: [T?] = []
         kept.reserveCapacity(deduplicated.count)
-        for (event, generation) in zip(events, generations) {
+        for (event, value) in zip(events, values) {
             if dropped > 0, case .messageDelta = event {
                 dropped -= 1
                 continue
             }
-            kept.append(generation)
+            kept.append(value)
         }
         return kept
     }

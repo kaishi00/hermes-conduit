@@ -244,21 +244,61 @@ struct SystemContactsSource: PhoneContactsSource {
     }
 }
 
-/// The picked people, kept in the app's settings.
+/// The picked people, kept in an encrypted, backup-excluded file under
+/// `Application Support/PhoneSync/people.json` (migrating once from legacy
+/// `UserDefaults`).
 enum PhonePeopleStore {
     static let storageKey = "conduit.phoneSync.people.v1"
 
-    static func load(from defaults: UserDefaults) -> [PhonePerson] {
-        defaults.data(forKey: storageKey).flatMap { try? JSONDecoder().decode([PhonePerson].self, from: $0) } ?? []
+    static var standardURL: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("PhoneSync", isDirectory: true)
+            .appendingPathComponent("people.json")
     }
 
-    static func save(_ people: [PhonePerson], to defaults: UserDefaults) {
+    static func load(from defaults: UserDefaults = .standard, url: URL = standardURL) -> [PhonePerson] {
+        if let data = try? Data(contentsOf: url),
+           let people = try? JSONDecoder().decode([PhonePerson].self, from: data) {
+            if defaults.object(forKey: storageKey) != nil {
+                defaults.removeObject(forKey: storageKey)
+            }
+            return people
+        }
+        guard let legacyData = defaults.data(forKey: storageKey),
+              let legacy = try? JSONDecoder().decode([PhonePerson].self, from: legacyData) else {
+            return []
+        }
+        if save(legacy, to: defaults, url: url) {
+            defaults.removeObject(forKey: storageKey)
+        }
+        return legacy
+    }
+
+    @discardableResult
+    static func save(_ people: [PhonePerson], to defaults: UserDefaults = .standard, url: URL = standardURL) -> Bool {
         guard !people.isEmpty else {
             defaults.removeObject(forKey: storageKey)
-            return
+            try? FileManager.default.removeItem(at: url)
+            return true
         }
-        guard let data = try? JSONEncoder().encode(Array(people.prefix(PhonePerson.maximum))) else { return }
-        defaults.set(data, forKey: storageKey)
+        guard let data = try? JSONEncoder().encode(Array(people.prefix(PhonePerson.maximum))) else { return false }
+        do {
+            var folder = url.deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [
+                .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication,
+            ])
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try? folder.setResourceValues(values)
+            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            var fileURL = url
+            try? fileURL.setResourceValues(values)
+            defaults.removeObject(forKey: storageKey)
+            return true
+        } catch {
+            return false
+        }
     }
 
     /// The picked contacts added to `people`: someone picked again keeps

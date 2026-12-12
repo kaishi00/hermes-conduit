@@ -226,6 +226,9 @@ final class LiveTurnActivities {
         /// counts while it is still this iPhone's installation: turning
         /// notifications off or moving relays drops it.
         var tokenInstallationID: String?
+        /// Token whose registration request with the relay is currently in flight,
+        /// so `tokenTask` and `registerUnregistered()` don't double-register it.
+        var registeringToken: String?
         var tokenTask: Task<Void, Never>?
         var stateTask: Task<Void, Never>?
         /// The last update handed to ActivityKit; each waits for the one
@@ -704,6 +707,7 @@ final class LiveTurnActivities {
             }
             track(activity, state: activity.content.state)
         }
+        registerUnregistered()
     }
 
     // MARK: - Internals
@@ -719,12 +723,21 @@ final class LiveTurnActivities {
         running.filter { !$0.value.sessionIDs.isDisjoint(with: sessionIDs) }.map { $0.key }
     }
 
+    nonisolated static func hexToken(_ data: Data) -> String {
+        data.map { String(format: "%02x", $0) }.joined()
+    }
+
     private func track(_ activity: Activity<HermesTurnAttributes>, state: HermesTurnAttributes.ContentState) {
         let id = activity.id
         let sessionIDs = Set(activity.attributes.sessionIDs)
+        // Seed from the activity's current push token so an adopted activity
+        // whose token was already issued before relaunch can be registered
+        // (and unregistered on end/dismiss) even if pushTokenUpdates doesn't
+        // replay it.
+        let initialToken = activity.pushToken.map(Self.hexToken)
         let tokenTask = Task { [weak self] in
             for await data in activity.pushTokenUpdates {
-                let token = data.map { String(format: "%02x", $0) }.joined()
+                let token = Self.hexToken(data)
                 await self?.register(token: token, for: id, sessionIDs: sessionIDs)
             }
         }
@@ -739,7 +752,14 @@ final class LiveTurnActivities {
                 }
             }
         }
-        running[id] = Running(activity: activity, sessionIDs: sessionIDs, state: state, tokenTask: tokenTask, stateTask: stateTask)
+        running[id] = Running(
+            activity: activity,
+            sessionIDs: sessionIDs,
+            state: state,
+            pushToken: initialToken,
+            tokenTask: tokenTask,
+            stateTask: stateTask
+        )
         throttle.started(id, showing: state, at: Date())
     }
 
@@ -757,7 +777,13 @@ final class LiveTurnActivities {
     }
 
     private func register(token: String, for id: String, sessionIDs: Set<String>) async {
-        guard let entry = running[id] else { return }
+        guard let entry = running[id],
+              Self.shouldStartRegistration(
+                  pushToken: entry.pushToken,
+                  tokenInstallationID: entry.tokenInstallationID,
+                  registeringToken: entry.registeringToken,
+                  candidateToken: token
+              ) else { return }
         // Finished even if Conduit leaves the screen right after sending:
         // until the relay has the token, nothing from the host can end the
         // activity.
@@ -765,6 +791,12 @@ final class LiveTurnActivities {
         defer { endBackground() }
         let previous = entry.pushToken
         running[id]?.pushToken = token
+        running[id]?.registeringToken = token
+        defer {
+            if running[id]?.registeringToken == token {
+                running[id]?.registeringToken = nil
+            }
+        }
         if previous != token { running[id]?.tokenInstallationID = nil }
         if let previous, previous != token {
             await PushNotificationService.shared.unregisterLiveActivity(token: previous)
@@ -787,9 +819,29 @@ final class LiveTurnActivities {
     }
 
     /// Whether an activity's token still has to reach the relay: it has
-    /// one, and no relay installation took it yet.
-    nonisolated static func needsRegistration(pushToken: String?, tokenInstallationID: String?) -> Bool {
-        pushToken != nil && tokenInstallationID == nil
+    /// one, no relay installation took it yet, and no registration for it is
+    /// already in flight.
+    nonisolated static func needsRegistration(
+        pushToken: String?,
+        tokenInstallationID: String?,
+        registeringToken: String? = nil
+    ) -> Bool {
+        guard let pushToken, tokenInstallationID == nil else { return false }
+        return registeringToken != pushToken
+    }
+
+    /// Whether a registration attempt for `candidateToken` should start,
+    /// deduplicating in-flight and already-completed registrations for the
+    /// same token.
+    nonisolated static func shouldStartRegistration(
+        pushToken: String?,
+        tokenInstallationID: String?,
+        registeringToken: String?,
+        candidateToken: String
+    ) -> Bool {
+        if registeringToken == candidateToken { return false }
+        if pushToken == candidateToken && tokenInstallationID != nil { return false }
+        return true
     }
 
     /// Conduit is back on screen: an activity whose registration didn't
@@ -797,8 +849,11 @@ final class LiveTurnActivities {
     /// again. One whose turn ended meanwhile is ended by the relay at once.
     private func registerUnregistered() {
         for (id, entry) in running {
-            guard Self.needsRegistration(pushToken: entry.pushToken, tokenInstallationID: entry.tokenInstallationID),
-                  let token = entry.pushToken else { continue }
+            guard Self.needsRegistration(
+                pushToken: entry.pushToken,
+                tokenInstallationID: entry.tokenInstallationID,
+                registeringToken: entry.registeringToken
+            ), let token = entry.pushToken else { continue }
             let sessionIDs = entry.sessionIDs
             Task { [weak self] in
                 await self?.register(token: token, for: id, sessionIDs: sessionIDs)
@@ -820,7 +875,9 @@ final class LiveTurnActivities {
             : LiveTurnProgress.finished(entry.state, phase, now: Date())
         if !endKnown, !entry.state.turnPhase.isFinished { lastState.endedAt = nil }
         let pendingUpdate = entry.updateTask
+        let endBackground = BackgroundTaskHold.begin("conduit.liveActivity.finish")
         Task {
+            defer { endBackground() }
             await pendingUpdate?.value
             await entry.activity.end(ActivityContent(state: lastState, staleDate: nil), dismissalPolicy: dismissal)
             if let token = entry.pushToken {

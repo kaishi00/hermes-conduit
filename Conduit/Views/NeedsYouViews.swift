@@ -16,6 +16,7 @@ import SwiftUI
 struct NeedsYouBanner: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @EnvironmentObject private var appState: AppState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var store: NeedsYouStore
     @State private var showsList = false
 
@@ -27,7 +28,7 @@ struct NeedsYouBanner: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 6)
                     .frame(maxWidth: 560)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .transition(.conduitSlide(edge: .top, reduceMotion: reduceMotion))
                     .task(id: item.id) {
                         UIAccessibility.post(notification: .announcement, argument: announcement(item))
                         // Cancelled (the banner moved over a call's screen, or
@@ -37,7 +38,7 @@ struct NeedsYouBanner: View {
                     }
             }
         }
-        .animation(.snappy, value: store.banner)
+        .animation(reduceMotion ? ConduitMotion.settle : .snappy, value: store.banner)
         .sheet(isPresented: $showsList) {
             NeedsYouSheet(store: store)
                 .foldAwareDetents([.medium, .large])
@@ -141,13 +142,18 @@ struct NeedsYouDot: View {
 
 /// A profile chip's count of waiting chats.
 struct NeedsYouCountBadge: View {
+    @Environment(\.colorScheme) private var colorScheme
     let count: Int
+
+    static func foregroundColor(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? .black : .white
+    }
 
     var body: some View {
         // Fixed size: a badge on a fixed-size profile picture, as the unread dot.
         Text(verbatim: count > 9 ? "9+" : "\(count)")
             .font(.system(size: 10, weight: .bold).monospacedDigit())
-            .foregroundStyle(Color.black)
+            .foregroundStyle(Self.foregroundColor(for: colorScheme))
             .padding(.horizontal, 4)
             .frame(minWidth: 16, minHeight: 16)
             .background(Capsule().fill(Color.conduitAttention))
@@ -365,7 +371,7 @@ struct ChatAskedQuestionBar: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(question.headline)
                         .scaledFont(.caption.weight(.semibold))
-                        .foregroundStyle(Color.orange)
+                        .foregroundStyle(Color.conduitAttention)
                     Spacer(minLength: 4)
                     if waiting.count > 1 {
                         Text(AppLocalization.string("\(waiting.count - 1) more waiting"))

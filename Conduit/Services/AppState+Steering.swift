@@ -91,7 +91,9 @@ extension AppState {
     func redirectOrInterruptAndSend(
         _ text: String,
         retriedAfterResume: Bool = false,
-        context: ComposerSubmissionContext? = nil
+        context: ComposerSubmissionContext? = nil,
+        voiceTurn: Bool = false,
+        turnSurface: TurnSurface? = nil
     ) async -> Bool {
         let submissionContext = context ?? composerSubmissionContext()
         guard isCurrentComposerSubmission(submissionContext) else { return false }
@@ -131,11 +133,15 @@ extension AppState {
                     return await sendMessage(
                         text,
                         attachments: [],
-                        context: recoveredContext
+                        context: recoveredContext,
+                        voiceTurn: voiceTurn,
+                        turnSurface: turnSurface
                     )
                 }
                 guard turnState == .running else { return false }
-                return await interruptAndSendLegacy(text, context: recoveredContext)
+                return await interruptAndSendLegacy(
+                    text, context: recoveredContext, voiceTurn: voiceTurn, turnSurface: turnSurface
+                )
             }
         } catch let error as RpcError {
             guard isCurrentOrAliasedComposerSubmission(submissionContext) else { return false }
@@ -143,7 +149,9 @@ extension AppState {
                 guard let currentContext = currentComposerSubmissionContextIfOwnedAndAliased(submissionContext) else {
                     return false
                 }
-                return await interruptAndSendLegacy(text, context: currentContext)
+                return await interruptAndSendLegacy(
+                    text, context: currentContext, voiceTurn: voiceTurn, turnSurface: turnSurface
+                )
             }
 
             // A runtime session can be rotated while the app was backgrounded.
@@ -157,14 +165,18 @@ extension AppState {
                     return await redirectOrInterruptAndSend(
                         text,
                         retriedAfterResume: true,
-                        context: recoveredContext
+                        context: recoveredContext,
+                        voiceTurn: voiceTurn,
+                        turnSurface: turnSurface
                     )
                 }
                 if turnState == .idle {
                     return await sendMessage(
                         text,
                         attachments: [],
-                        context: recoveredContext
+                        context: recoveredContext,
+                        voiceTurn: voiceTurn,
+                        turnSurface: turnSurface
                     )
                 }
                 return false
@@ -187,13 +199,18 @@ extension AppState {
 
     private func interruptAndSendLegacy(
         _ text: String,
-        context: ComposerSubmissionContext
+        context: ComposerSubmissionContext,
+        voiceTurn: Bool = false,
+        turnSurface: TurnSurface? = nil
     ) async -> Bool {
         guard await interruptForReplacement(context: context) else { return false }
         guard let currentContext = currentComposerSubmissionContextIfOwnedAndAliased(context) else {
             return false
         }
-        return await sendMessage(text, attachments: [], context: currentContext)
+        return await sendMessage(
+            text, attachments: [], context: currentContext,
+            voiceTurn: voiceTurn, turnSurface: turnSurface
+        )
     }
 
     static func isLocalSteerTwin(_ candidate: ChatMessage, of persisted: ChatMessage) -> Bool {

@@ -52,9 +52,10 @@ extension AppState {
             // and the queued message it ran from.
             let turnGeneration = client?.deliveringEventGeneration
             let admissionID = client?.deliveringEventAdmissionID
+            let turnFailure = client?.deliveringTurnFailure
             Task { @MainActor [weak self] in
                 guard let self, self.activeClientEpoch == epoch else { return }
-                self.handleStreamEvent(event, turnGeneration: turnGeneration)
+                self.handleStreamEvent(event, turnGeneration: turnGeneration, turnFailure: turnFailure)
                 if case .messageStart(let sessionID) = event,
                    let admissionID = self.admissionStarting(named: admissionID, by: client, in: sessionID) {
                     self.noteQueuedTurnStarted(sessionID: sessionID, admissionID: admissionID)
@@ -136,6 +137,8 @@ extension AppState {
         switchGeneration: UInt64? = nil,
         widgetLease: WidgetLaunchLease? = nil
     ) async {
+        let restoreToken = beginSavedCredentialRestore(switchGeneration: switchGeneration)
+        defer { endSavedCredentialRestore(restoreToken) }
         // A superseded dashboard switch owns the flow; this stale restore
         // must not prompt, spend network, or install its connection — and it
         // must not touch presentation state the newer switch now owns.
@@ -288,6 +291,14 @@ extension AppState {
             return fingerprint == Self.faceIDUnlockFingerprint(credentials)
         }
         return faceIDUnlockedThisLaunch && !faceIDRelockedDashboards.contains(dashboardID)
+    }
+
+    /// Whether the active dashboard is protected with Face ID / biometric lock,
+    /// so Conduit shields chat content in iOS app-switcher snapshots.
+    var activeDashboardRequiresBiometricLock: Bool {
+        guard let dashboardID = activeDashboardID else { return false }
+        if faceIDUnlockedDashboards[dashboardID] != nil { return true }
+        return KeychainHelper.loadCredentials(dashboardID: dashboardID)?.requiresFaceID == true
     }
 
     private static func faceIDUnlockFingerprint(_ credentials: DashboardCredentials) -> SHA256.Digest {

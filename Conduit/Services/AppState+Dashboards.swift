@@ -818,6 +818,12 @@ extension AppState {
         dashboardSwitchGeneration &+= 1
         // Usage Details is about a row of the dashboard left (issue 2740).
         if sessionUsageTarget != nil { sessionUsageTarget = nil }
+        // Any in-flight session mutation belonged to the outgoing dashboard;
+        // clear the lock so the new dashboard isn't blocked until it settles.
+        sessionMutationID = nil
+        sessionMutationToken = nil
+        // Its feeds, their dot and a report open from it are the dashboard left's.
+        resetFeedsForDashboardLeave()
         let generation = dashboardSwitchGeneration
         let previousDashboardID = activeDashboardID
         chatSyncSettledDashboardID = nil
@@ -882,6 +888,7 @@ extension AppState {
         if let previousDashboardID, previousDashboardID != id {
             removePulseWidget(dashboardID: previousDashboardID)
             removeUsageWidget(dashboardID: previousDashboardID)
+            removeInboxWidget(dashboardID: previousDashboardID)
         }
         rememberDashboardURL(dashboard.normalizedURL)
         let crossedServer = prepareChatResumeForConnection(to: dashboard.normalizedURL, dashboardID: id, keepingLiveCall: keepsCall)
@@ -1122,6 +1129,7 @@ extension AppState {
         forgetRelayGatewayIDs(of: id)
         // Drafts shared for this dashboard belong to the signed-out user.
         discardSharedDrafts(forDashboard: id)
+        Self.clearWatchAgentPictures()
         if id == activeDashboardID {
             // The signed-out user's waits leave the chips with them.
             needsYou.reset(dashboardID: nil)
@@ -1132,6 +1140,7 @@ extension AppState {
         // (issue 2702): they belong to the signed-out user.
         forgetDrafts(ofDashboard: id)
         removeWidgetSnapshot(dashboardID: id)
+        HermesTurnGlows.remove(dashboardID: id.uuidString)
         liveTurnActivitiesEndDashboard(id.uuidString, false)
         endServerSignIn(dashboardID: id, baseURL: dashboard.normalizedURL)
         KeychainHelper.clearConnection(dashboardID: id)
@@ -1166,7 +1175,7 @@ extension AppState {
         serverSignOutQueue.signOut(
             dashboardID: dashboardID,
             baseURL: baseURL,
-            refreshTokens: ServerSignOut.refreshTokens(
+            credentials: ServerSignOut.credentials(
                 native: KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID),
                 cookies: cookies,
                 baseURL: baseURL

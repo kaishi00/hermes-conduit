@@ -324,7 +324,7 @@ extension AppState {
             pendingArtifactReveal = ArtifactReveal(messageID: item.messageID, opening: chatIsOpen ? nil : item.sessionID)
         }
         guard !chatIsOpen else { return }
-        dismissSidebarDrawer()
+        dismissSidebarDrawer(opening: true)
         if item.isBotChat {
             // A Bot Chat opens the way Bots opens it, under the bot's profile.
             openLinkedBotChat(item.otherProfile ?? activeProfile)

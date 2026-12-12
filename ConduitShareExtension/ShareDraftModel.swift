@@ -64,7 +64,12 @@ final class ShareDraftModel: ObservableObject {
         target = .newChat
     }
 
+    deinit {
+        if let staging { inbox?.discard(staging) }
+    }
+
     func collect(_ items: [NSExtensionItem]) async {
+        guard !Task.isCancelled else { return }
         guard let inbox else {
             phase = .failed(AppLocalization.string("Conduit can't keep shared drafts on this device."))
             return
@@ -78,12 +83,21 @@ final class ShareDraftModel: ObservableObject {
         }
         self.staging = staging
         let collected = await ShareDraftCollector(staging: staging, fileByteLimit: fileByteLimit).collect(items)
+        if Task.isCancelled {
+            discardStaging()
+            return
+        }
         // Known before Add can be tapped. Quiet (provisional) notifications
         // show no banner to tap, so they aren't promised.
         let settings = await UNUserNotificationCenter.current().notificationSettings()
+        if Task.isCancelled {
+            discardStaging()
+            return
+        }
         notifiesWhenSaved = settings.authorizationStatus == .authorized
         collection = collected
         if collected.isEmpty {
+            discardStaging()
             phase = .failed(AppLocalization.string("There's nothing here Conduit can add to a chat."))
         } else {
             phase = .ready
@@ -104,6 +118,7 @@ final class ShareDraftModel: ObservableObject {
         do {
             try inbox.commit(envelope, from: staging)
         } catch {
+            discardStaging()
             phase = .failed(AppLocalization.string("Conduit couldn't save the draft. Share it again."))
             return
         }
@@ -114,23 +129,33 @@ final class ShareDraftModel: ObservableObject {
             CFNotificationName(ShareDraftInbox.stagedNotificationName as CFString),
             nil, nil, true
         )
-        if notifiesWhenSaved { postReadyNotification(for: envelope) }
-        phase = .saved
+        if notifiesWhenSaved {
+            Task { [weak self] in
+                await self?.postReadyNotification(for: envelope)
+                self?.phase = .saved
+            }
+        } else {
+            phase = .saved
+        }
     }
 
     func done() {
         onFinish?(.saved)
     }
 
-    func cancel() {
+    func discardStaging() {
         if let staging { inbox?.discard(staging) }
         staging = nil
+    }
+
+    func cancel() {
+        discardStaging()
         onFinish?(.cancelled)
     }
 
     /// Tapping it brings Conduit to the front, which picks up the draft:
     /// the notification itself carries nothing but its id.
-    private func postReadyNotification(for envelope: ShareDraftEnvelope) {
+    private func postReadyNotification(for envelope: ShareDraftEnvelope) async {
         let content = UNMutableNotificationContent()
         if envelope.action.sendsOnPickup {
             content.title = AppLocalization.string("Ready to send in Conduit")
@@ -145,7 +170,7 @@ final class ShareDraftModel: ObservableObject {
             content: content,
             trigger: nil
         )
-        UNUserNotificationCenter.current().add(request)
+        try? await UNUserNotificationCenter.current().add(request)
     }
 }
 

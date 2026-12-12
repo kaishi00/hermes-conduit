@@ -42796,6 +42796,170 @@
           }
         }
       }
+    },
+    "Conduit reached Hermes, but this dashboard doesn’t offer a sign-in method Conduit can use. If this is a local Webapp, enable remote sign-in or a session token on Hermes, then try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit hat Hermes erreicht, aber dieses Dashboard bietet keine Anmeldemethode, die Conduit verwenden kann. Wenn es sich um eine lokale Webapp handelt, aktiviere die Remote-Anmeldung oder ein Sitzungs-Token in Hermes und versuche es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit se comunicó con Hermes, pero este panel no ofrece ningún método de inicio de sesión que Conduit pueda usar. Si se trata de una Webapp local, activa el inicio de sesión remoto o un token de sesión en Hermes y vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit a joint Hermes, mais ce tableau de bord ne propose aucune méthode de connexion utilisable par Conduit. S’il s’agit d’une Webapp locale, activez la connexion à distance ou un jeton de session dans Hermes, puis réessayez."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit berhasil menjangkau Hermes, tetapi dasbor ini tidak menawarkan metode masuk yang dapat digunakan Conduit. Jika ini adalah Webapp lokal, aktifkan masuk jarak jauh atau token sesi di Hermes, lalu coba lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit ha raggiunto Hermes, ma questa dashboard non offre alcun metodo di accesso utilizzabile da Conduit. Se si tratta di una Webapp locale, attiva l’accesso remoto o un token di sessione su Hermes, poi riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit は Hermes に到達しましたが、このダッシュボードでは Conduit が使用できるサインイン方法が提供されていません。ローカルの Webapp の場合は、Hermes でリモートサインインまたはセッショントークンを有効にしてからもう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit가 Hermes에 연결되었지만 이 대시보드에서는 Conduit가 사용할 수 있는 로그인 방법을 제공하지 않습니다. 로컬 Webapp인 경우 Hermes에서 원격 로그인 또는 세션 토큰을 활성화한 후 다시 시도해 주세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit połączył się z Hermesem, ale ten panel nie oferuje żadnej metody logowania obsługiwanej przez Conduit. Jeśli to lokalna Webapp, włącz logowanie zdalne lub token sesji w Hermesie i spróbuj ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Conduit alcançou o Hermes, mas este painel não oferece nenhum método de login que o Conduit possa usar. Se for uma Webapp local, ative o login remoto ou um token de sessão no Hermes e tente novamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit связался с Hermes, но эта панель не предлагает ни одного способа входа, который поддерживает Conduit. Если это локальное веб-приложение Webapp, включите удалённый вход или токен сессии в Hermes и попробуйте снова."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit, Hermes’e ulaştı ancak bu pano Conduit’in kullanabileceği bir oturum açma yöntemi sunmuyor. Bu yerel bir Webapp ise Hermes’te uzaktan oturum açmayı veya bir oturum belirtecini etkinleştirip tekrar deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 已连接到 Hermes，但此面板未提供 Conduit 可用的登录方式。如果这是本地 Webapp，请在 Hermes 中启用远程登录或会话令牌，然后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 已連線到 Hermes，但此儀表板未提供 Conduit 可用的登入方式。如果這是本機 Webapp，請在 Hermes 中啟用遠端登入或工作階段權杖，然後再試一次。"
+          }
+        }
+      }
+    },
+    "No sign-in method available" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Anmeldemethode verfügbar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay método de inicio de sesión disponible"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune méthode de connexion disponible"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak ada metode masuk yang tersedia"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun metodo di accesso disponibile"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "利用可能なサインイン方法がありません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용 가능한 로그인 방법이 없습니다"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brak dostępnej metody logowania"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum método de login disponível"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет доступного способа входа"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kullanılabilir oturum açma yöntemi yok"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有可用的登录方式"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有可用的登入方式"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

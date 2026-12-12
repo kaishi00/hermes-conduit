@@ -64,11 +64,17 @@ extension AppState {
         guard supportsCronNotifications, cronNotificationsChangingJobID == nil else { return false }
         let profile = activeProfile
         let key = cronNotificationsKey(profile: profile)
+        let dashboardID = activeDashboardID
         cronNotificationsChangingJobID = job.id
         shownBot.cronNotificationsGeneration += 1
+        let generation = shownBot.cronNotificationsGeneration
         defer {
-            cronNotificationsChangingJobID = nil
-            shownBot.cronNotificationsGeneration += 1
+            if cronNotificationsChangingJobID == job.id {
+                cronNotificationsChangingJobID = nil
+            }
+            if activeDashboardID == dashboardID, shownBot.cronNotificationsGeneration == generation {
+                shownBot.cronNotificationsGeneration += 1
+            }
             if shownBot.cronNotificationsReadDeferred { refreshCronNotificationsAfterSave() }
         }
         // The switch moves at once; the host's answer settles it. Not read
@@ -143,11 +149,19 @@ extension AppState {
     /// Throws when the host didn't take it.
     func setCronJobLetsBotAct(_ act: Bool, jobID: String, profile: String) async throws {
         guard supportsCronBotChatReports else { return }
-        shownBot.cronNotificationsGeneration += 1
-        defer { shownBot.cronNotificationsGeneration += 1 }
-        let choices = try await cronNotificationsClient.setActs(act, jobID: jobID, profile: profile)
         let key = cronNotificationsKey(profile: profile)
-        guard key == cronNotificationsKey(profile: activeProfile) else { return }
+        let dashboardID = activeDashboardID
+        shownBot.cronNotificationsGeneration += 1
+        let generation = shownBot.cronNotificationsGeneration
+        defer {
+            if activeDashboardID == dashboardID, shownBot.cronNotificationsGeneration == generation {
+                shownBot.cronNotificationsGeneration += 1
+            }
+        }
+        let choices = try await cronNotificationsClient.setActs(act, jobID: jobID, profile: profile)
+        guard activeDashboardID == dashboardID,
+              key == cronNotificationsKey(profile: activeProfile),
+              shownBot.cronNotificationsGeneration == generation else { return }
         shownBot.cronMutedJobIDs = choices.muted
         shownBot.cronActingJobIDs = choices.act
         shownBot.cronShowsBotChatReports = choices.showsReports

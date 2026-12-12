@@ -79,6 +79,7 @@ struct ShareDraftCollector {
         var attempts = 0
 
         for provider in providers {
+            if Task.isCancelled { break }
             switch Self.kind(of: provider) {
             case .unsupported:
                 continue
@@ -298,7 +299,7 @@ struct ShareDraftCollector {
         if type.map({ $0.conforms(to: .image) }) ?? true, provider.canLoadObject(ofClass: UIImage.self) {
             let (image, error) = await ProviderPicture.loadImage(provider)
             let name = Self.pngName(suggested: suggestedName, ordinal: ordinal)
-            let written = image.map { write(ProviderPicture.pngData($0), type: .png, displayName: name, ordinal: ordinal) }
+            let written = image.map { writeImage($0, displayName: name, ordinal: ordinal) }
             if let written, Self.settles(written) { return written }
             failed("image", written, error: error)
         }
@@ -315,6 +316,7 @@ struct ShareDraftCollector {
         if identifiers.isEmpty, let first = registered.first { identifiers = [first] }
         for identifier in identifiers {
             let asFileURL = UTType(identifier)?.conforms(to: .fileURL) == true
+            let isImageIdentifier = type?.conforms(to: .image) == true || UTType(identifier)?.conforms(to: .image) == true
             let (item, error): (StagedFile?, Error?) = await withCheckedContinuation { continuation in
                 provider.loadItem(forTypeIdentifier: identifier, options: nil) { item, error in
                     // A file URL handed over as bytes is the URL, not the file.
@@ -328,17 +330,18 @@ struct ShareDraftCollector {
                         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
                         let name = Self.displayName(suggested: suggestedName ?? url.lastPathComponent, type: type, ordinal: ordinal)
                         continuation.resume(returning: (copy(url, type: UTType(filenameExtension: url.pathExtension) ?? type, displayName: name, ordinal: ordinal), error))
-                    case let image as UIImage:
-                        continuation.resume(returning: (write(ProviderPicture.pngData(image), type: .png, displayName: Self.pngName(suggested: suggestedName, ordinal: ordinal), ordinal: ordinal), error))
-                    case let data as Data where !asFileURL:
-                        // Picture bytes count only when they decode, as in step 2.
-                        let isPicture = type?.conforms(to: .image) == true
+                    case let image as UIImage where type.map({ $0.conforms(to: .image) }) ?? true:
+                        continuation.resume(returning: (writeImage(image, displayName: Self.pngName(suggested: suggestedName, ordinal: ordinal), ordinal: ordinal), error))
+                    case let data as Data where !asFileURL && isImageIdentifier:
+                        // Picture bytes only: a document or video materialised
+                        // in memory as Data can exceed the extension's Jetsam
+                        // cap, and picture bytes count only when they decode.
                         if Int64(data.count) > fileByteLimit {
                             continuation.resume(returning: (.tooLarge(displayName), error))
-                        } else if isPicture, !ProviderPicture.decodes(data) {
+                        } else if !ProviderPicture.decodes(data) {
                             continuation.resume(returning: (nil, error))
                         } else {
-                            continuation.resume(returning: (write(data, type: type, displayName: displayName, ordinal: ordinal), error))
+                            continuation.resume(returning: (write(data, type: type ?? UTType(identifier), displayName: displayName, ordinal: ordinal), error))
                         }
                     default:
                         continuation.resume(returning: (nil, error))
@@ -407,13 +410,37 @@ struct ShareDraftCollector {
         return .staged(ShareDraftAttachment(storedName: storedName, displayName: displayName, typeIdentifier: type?.identifier, byteCount: copied))
     }
 
+    /// Encodes a `UIImage` straight to disk as PNG via ImageIO so the share
+    /// extension never holds an uncompressed RGBA bitmap and encoded PNG
+    /// `Data` in memory at the same time.
+    private func writeImage(_ image: UIImage, displayName: String, ordinal: Int) -> StagedFile {
+        let storedName = ShareDraftNames.storedName(ordinal: ordinal, pathExtension: Self.pathExtension(displayName: displayName, type: .png))
+        guard let destination = ShareDraftInbox.file(named: storedName, in: staging.url) else {
+            return .failed(displayName, reason: nil)
+        }
+        guard ProviderPicture.writePNG(image, to: destination) else {
+            try? FileManager.default.removeItem(at: destination)
+            return .failed(displayName, reason: nil)
+        }
+        guard let byteCount = (try? destination.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init),
+              byteCount > 0 else {
+            try? FileManager.default.removeItem(at: destination)
+            return .failed(displayName, reason: nil)
+        }
+        guard byteCount <= fileByteLimit else {
+            try? FileManager.default.removeItem(at: destination)
+            return .tooLarge(displayName)
+        }
+        return .staged(ShareDraftAttachment(storedName: storedName, displayName: displayName, typeIdentifier: UTType.png.identifier, byteCount: byteCount))
+    }
+
     private func write(_ data: Data?, type: UTType?, displayName: String, ordinal: Int) -> StagedFile {
         guard let data, !data.isEmpty else { return .failed(displayName, reason: nil) }
         guard Int64(data.count) <= fileByteLimit else { return .tooLarge(displayName) }
         let storedName = ShareDraftNames.storedName(ordinal: ordinal, pathExtension: Self.pathExtension(displayName: displayName, type: type))
         guard let destination = ShareDraftInbox.file(named: storedName, in: staging.url) else { return .failed(displayName, reason: nil) }
         do {
-            try data.write(to: destination, options: .atomic)
+            try data.write(to: destination, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
             return .failed(displayName, reason: error.localizedDescription)
         }

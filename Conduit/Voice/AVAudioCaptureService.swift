@@ -144,6 +144,12 @@ final class AVAudioCaptureService: NSObject, AudioCaptureService {
             name: AVAudioSession.routeChangeNotification,
             object: session
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleMediaServicesReset(_:)),
+            name: AVAudioSession.mediaServicesWereResetNotification,
+            object: session
+        )
     }
 
     deinit {
@@ -479,6 +485,25 @@ final class AVAudioCaptureService: NSObject, AudioCaptureService {
     /// `handleInterruption`; `coordinator.reassert()` is MainActor-isolated.
     @objc private func handleRouteChange(_ notification: Notification) {
         Task { @MainActor [weak self] in self?.handleRouteChangeOnMain() }
+    }
+
+    /// Media services reset invalidates the live `AVAudioEngine` and session.
+    /// Tear down cleanly and notify the controller as an interruption when
+    /// capture was active, fenced to the capture generation observed synchronously.
+    @objc func handleMediaServicesReset(_ notification: Notification) {
+        let observedGeneration = generationForInterruptionObservers
+        Task { @MainActor [weak self] in
+            guard let self, observedGeneration == self.captureGeneration else { return }
+            let wasActive = !self.paused && (self.captureLease != nil || self.shouldKeepEngineRunning || self.activelyRecording)
+            guard wasActive else {
+                self.teardownRendering()
+                return
+            }
+            voiceAudioLogger.notice("Media services were reset during capture; tearing down")
+            self.stop()
+            let postStopGeneration = self.captureGeneration
+            self.continuation?.yield(.interrupted(generation: postStopGeneration))
+        }
     }
 
     private func handleRouteChangeOnMain() {

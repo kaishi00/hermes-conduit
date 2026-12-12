@@ -195,6 +195,116 @@ extension HermesClientTests {
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertTrue(elsewhere.receivedRequests.isEmpty, "The redirect is not followed")
     }
+
+    @MainActor
+    func testConnectAbortsImmediatelyWhenCancelledDuringHandshakeWait() async throws {
+        let transport = NeverOpeningTransport()
+        let client = HermesClient(
+            connection: HermesConnection(baseUrl: "https://hang.example.test", ticket: "t"),
+            profile: "default",
+            transportFactory: { transport },
+            keepaliveInterval: nil,
+            monitorsPath: false
+        )
+
+        let connectTask = Task {
+            try await client.connect()
+        }
+        for _ in 0..<50 where transport.resumedCount == 0 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let start = ContinuousClock.now
+        connectTask.cancel()
+        do {
+            try await connectTask.value
+            XCTFail("cancelled connect() must throw CancellationError")
+        } catch is CancellationError {
+            // Expected
+        }
+        let elapsed = ContinuousClock.now - start
+        XCTAssertLessThan(elapsed, .seconds(2), "connect() cancellation must abort handshake immediately instead of waiting 15s")
+        XCTAssertTrue(transport.invalidated, "cancelled handshake must invalidate its transport")
+        XCTAssertFalse(client.isConnected)
+    }
+
+    func testURLSessionWebSocketTransportInvalidatesPriorSessionOnMakeSocketAndDeinit() async throws {
+        var transport: URLSessionWebSocketTransport? = URLSessionWebSocketTransport()
+        let url = try XCTUnwrap(URL(string: "wss://127.0.0.1:1/api/ws"))
+        let first = try XCTUnwrap(
+            transport?.makeSocket(request: URLRequest(url: url), onOpen: { _ in }, onCloseBeforeOpen: { _ in }) as? URLSessionWebSocketTask
+        )
+        XCTAssertEqual(first.state, .suspended)
+
+        // Making a second socket must invalidate the first session and cancel the first socket.
+        let second = try XCTUnwrap(
+            transport?.makeSocket(request: URLRequest(url: url), onOpen: { _ in }, onCloseBeforeOpen: { _ in }) as? URLSessionWebSocketTask
+        )
+        for _ in 0..<50 where first.state == .suspended || first.state == .running {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(first.state == .canceling || first.state == .completed, "replacing socket must cancel prior socket")
+        XCTAssertEqual(second.state, .suspended)
+
+        // Releasing the transport must invalidate its session and cancel the second socket.
+        transport = nil
+        for _ in 0..<50 where second.state == .suspended || second.state == .running {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(second.state == .canceling || second.state == .completed, "deinit must cancel active socket")
+    }
+}
+
+private final class NeverOpeningTransport: HermesWebSocketTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _resumedCount = 0
+    private var _invalidated = false
+
+    var resumedCount: Int {
+        lock.lock(); defer { lock.unlock() }
+        return _resumedCount
+    }
+
+    var invalidated: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return _invalidated
+    }
+
+    func makeSocket(
+        request: URLRequest,
+        onOpen: @escaping (any HermesWebSocket) -> Void,
+        onCloseBeforeOpen: @escaping (any HermesWebSocket) -> Void
+    ) -> any HermesWebSocket {
+        NeverOpeningSocket(onResume: { [weak self] in
+            self?.lock.lock()
+            self?._resumedCount += 1
+            self?.lock.unlock()
+        })
+    }
+
+    func invalidate() {
+        lock.lock()
+        _invalidated = true
+        lock.unlock()
+    }
+
+    func handshakeStatus(for socket: any HermesWebSocket) -> Int? { nil }
+    func refusedRedirectTarget(for socket: any HermesWebSocket) -> URL? { nil }
+}
+
+private final class NeverOpeningSocket: HermesWebSocket {
+    var closeCode: URLSessionWebSocketTask.CloseCode = .invalid
+    private let onResume: () -> Void
+
+    init(onResume: @escaping () -> Void) {
+        self.onResume = onResume
+    }
+
+    func resume() { onResume() }
+    func cancel(with closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) { self.closeCode = closeCode }
+    func receive() async throws -> URLSessionWebSocketTask.Message { throw URLError(.cancelled) }
+    func send(_ message: URLSessionWebSocketTask.Message, completionHandler: @escaping @Sendable (Error?) -> Void) {
+        completionHandler(nil)
+    }
 }
 
 /// A value a URLSession delegate queue writes and the test reads.

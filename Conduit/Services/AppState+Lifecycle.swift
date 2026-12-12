@@ -35,6 +35,10 @@ extension AppState {
         /// step with `bufferedEvents`, so a replay is told apart as live
         /// events are (`takeVoiceEventAfterCancel`).
         var bufferedGenerations: [Int?] = []
+        /// The error-card facts each buffered `message.complete` carried, in
+        /// step with `bufferedEvents`, so multiple failed completions inside
+        /// one reconciliation boundary replay with their own diagnostics.
+        var bufferedTurnFailures: [TurnFailure?] = []
         /// Runtime ids Hermes rebound the chat being opened to while it was
         /// away, routed to the screen before the open knew them (issue
         /// 2503), each with the chat on screen it was routed for: accepted,
@@ -80,6 +84,7 @@ extension AppState {
             streamSessionIDAtBoundary: String? = nil,
             bufferedEvents: [StreamEvent] = [],
             bufferedGenerations: [Int?] = [],
+            bufferedTurnFailures: [TurnFailure?] = [],
             reboundSessionIDs: [String: String] = [:],
             movedOnSessionIDs: Set<String> = []
         ) {
@@ -93,16 +98,22 @@ extension AppState {
             self.streamSessionIDAtBoundary = streamSessionIDAtBoundary
             self.bufferedEvents = bufferedEvents
             self.bufferedGenerations = bufferedGenerations
+            self.bufferedTurnFailures = bufferedTurnFailures
             self.reboundSessionIDs = reboundSessionIDs
             self.movedOnSessionIDs = movedOnSessionIDs
         }
 
-        /// Each buffered event with the turn it named (nil when none).
-        var bufferedEntries: [(event: StreamEvent, generation: Int?)] {
+        /// Each buffered event with the turn it named and any error-card facts.
+        var bufferedEntries: [(event: StreamEvent, generation: Int?, turnFailure: TurnFailure?)] {
             let generations = bufferedGenerations.count == bufferedEvents.count
                 ? bufferedGenerations
                 : Array(repeating: nil, count: bufferedEvents.count)
-            return zip(bufferedEvents, generations).map { (event: $0, generation: $1) }
+            let failures = bufferedTurnFailures.count == bufferedEvents.count
+                ? bufferedTurnFailures
+                : Array(repeating: nil, count: bufferedEvents.count)
+            return bufferedEvents.indices.map { i in
+                (event: bufferedEvents[i], generation: generations[i], turnFailure: failures[i])
+            }
         }
 
         func accepts(_ sessionId: String) -> Bool {
@@ -126,6 +137,10 @@ extension AppState {
         /// This completion finalizes a reply already settled into rows; it
         /// must leave whatever turn is running now alone.
         var keepsTurnState = false
+        /// Error card facts for a failed turn (`status: "error"`), captured
+        /// when the completion is scheduled so a racing `.messageStart` or
+        /// later event cannot wipe it during the drain window.
+        var turnFailure: TurnFailure? = nil
     }
 
     /// One live reasoning segment as projected to the UI: the identity and
@@ -1157,7 +1172,11 @@ extension AppState {
         let open = reconciliation
         for entry in open?.bufferedEntries ?? []
         where open?.movedOnSessionIDs.contains(sessionID(for: entry.event)) != true {
-            applyNumberedStreamEvent(entry.event, turnGeneration: entry.generation)
+            applyNumberedStreamEvent(
+                entry.event,
+                turnGeneration: entry.generation,
+                turnFailure: entry.turnFailure
+            )
         }
     }
 

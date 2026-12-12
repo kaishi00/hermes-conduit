@@ -244,9 +244,10 @@ extension AppState {
             // its own now, as after Conduit was stopped.
             returnPendingComposerSendAfterLongAbsence()
             widgetLaunchCoordinator.readinessChanged()
-            // A Pulse or Plan limits widget added since gets what it reads with.
+            // A Pulse, Plan limits or Inbox widget added since gets what it reads with.
             Task { await savePulseWidgetAccess() }
             Task { await saveUsageWidgetAccess() }
+            Task { await saveInboxWidgetAccess() }
             // A sign-out that couldn't reach Hermes tries again.
             serverSignOutQueue.retryPending()
             // A draft shared from another app opens its chat (#812).
@@ -289,6 +290,7 @@ extension AppState {
             // a stale request after the user signs back in.
             let didReturnFromBackground = hasEnteredBackgroundScenePhase
             hasEnteredBackgroundScenePhase = false
+            syncBackgroundVoiceInactivityGuards()
             // What streamed while hidden shows, in one publish.
             if sceneHidesLiveRows {
                 sceneHidesLiveRows = false
@@ -465,6 +467,7 @@ extension AppState {
             // the next time Conduit is on screen.
             sharedDraftLaunch = nil
             publishShareDraftSettings()
+            widgetReloadDebouncer?.flushNow()
             widgetLaunchCoordinator.supersede()
             // Only a departure from active counts: coming back passes
             // through .inactive too, and that is not "last used".
@@ -475,6 +478,7 @@ extension AppState {
             isSceneActive = false
             disarmWakeListeningForBackground()
             hasEnteredBackgroundScenePhase = true
+            syncBackgroundVoiceInactivityGuards()
             sceneHidesLiveRows = true
             // Chats may change elsewhere meanwhile: the list says it's
             // updating while the return's read runs (issue 2706).

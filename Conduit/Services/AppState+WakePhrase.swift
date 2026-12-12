@@ -305,6 +305,7 @@ extension AppState {
     func setCarPlayVoiceSurfaceActive(_ active: Bool) {
         isCarPlayVoiceSurfaceActive = active
         if active { noteVoiceCallStartedForLocation() }
+        syncBackgroundVoiceInactivityGuards()
         // CarPlay feeds BOTH gates (`hasActiveVoiceSurface` and
         // `hasForegroundApplicationSurface`), so this publishes both rather
         // than only the app-foreground one: the adjacent
@@ -399,5 +400,27 @@ extension AppState {
     /// never fired (the phone may be locked throughout a CarPlay session).
     func reassertVoiceSurfaceGate() {
         publishVoiceRuntimeGates()
+    }
+
+    /// Whether a live voice call running in the background has neither CarPlay
+    /// nor a native CallKit call presenting it, so prolonged silence should
+    /// auto-end the call rather than streaming an open mic / API billing forever.
+    var shouldGuardBackgroundVoiceInactivity: Bool {
+        hasEnteredBackgroundScenePhase
+            && !isSceneActive
+            && !isCarPlayVoiceSurfaceActive
+            && !isNativeCallVoiceSurfaceActive
+            && !isNativeHermesCallAnswered
+    }
+
+    /// Updates the background inactivity watchdog on every live voice
+    /// controller that has been created, without lazily constructing idle ones.
+    func syncBackgroundVoiceInactivityGuards() {
+        let guarded = shouldGuardBackgroundVoiceInactivity
+        if geminiLiveControllerCreated { geminiLiveController.setBackgroundInactivityGuarded(guarded) }
+        if qwenLiveControllerCreated { qwenLiveController.setBackgroundInactivityGuarded(guarded) }
+        if gptLiveControllerCreated { gptLiveController.setBackgroundInactivityGuarded(guarded) }
+        if grokLiveControllerCreated { grokLiveController.setBackgroundInactivityGuarded(guarded) }
+        if localLiveControllerCreated { localLiveController.setBackgroundInactivityGuarded(guarded) }
     }
 }

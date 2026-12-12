@@ -561,8 +561,12 @@ final class MediaPreviewPresenter {
         let directory = stagingRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let file = directory.appendingPathComponent(sanitizedFilename(filename))
         do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try data.write(to: file, options: .atomic)
+            try FileManager.default.createDirectory(
+                at: directory,
+                withIntermediateDirectories: true,
+                attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
+            )
+            try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             return (directory, file)
         } catch {
             removeDirectory(directory)

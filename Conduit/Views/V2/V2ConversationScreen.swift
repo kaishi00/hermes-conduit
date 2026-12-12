@@ -359,7 +359,7 @@ struct V2ConversationScreen: View {
                     sidePanelFar = far
                 }
                 .frame(width: sidePanelWidth)
-                .transition(.move(edge: .trailing))
+                .transition(.conduitSlide(edge: .trailing, reduceMotion: reduceMotion))
             }
             if showsWorkPanel, let workProfile {
                 if let foldHalves {
@@ -378,7 +378,7 @@ struct V2ConversationScreen: View {
                 )
                 .id("\(appState.farChatDashboardID?.uuidString ?? "")\u{1F}\(workProfile)")
                 .frame(width: sidePanelWidth)
-                .transition(.move(edge: .trailing))
+                .transition(.conduitSlide(edge: .trailing, reduceMotion: reduceMotion))
             }
         }
     }
@@ -574,6 +574,27 @@ struct V2ConversationScreen: View {
             // Editing makes no new chat: nothing to open when it closes.
             BotEditorSheet(mode: mode) { _, warning, _ in pendingEditBotWarning = warning }
                 .environmentObject(appState)
+        }
+        .onChange(of: appState.activeDashboardID) { _, _ in
+            workPanelOpen = false
+            editAfterOverview = nil
+            screenTarget = nil
+            artifactSessionIDs = nil
+            editedBot = nil
+            pendingEditBotWarning = nil
+            editBotWarning = nil
+            showsRoomSettings = false
+            showsRoomInfo = false
+            chatTitlePendingRename = nil
+            chatTitlePendingDeletion = nil
+            confirmsRoomDisband = false
+            roomCopyPendingDelete = nil
+            choosesRoomPicture = nil
+            showsNeedsYou = false
+            changesFolder = false
+            folderMoveFailure = nil
+            pendingFolderMoveFailure = nil
+            folderPickerChat = nil
         }
     }
 

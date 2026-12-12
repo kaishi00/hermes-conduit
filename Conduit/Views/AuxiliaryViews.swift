@@ -4657,6 +4657,11 @@ private struct NotificationsSettingsDetail: View {
                     if appState.notifierPlugin.reports(RoomInvitesClient.capability) {
                         notificationToggle(AppLocalization.string("Room invites", table: .settings), detail: AppLocalization.string("Someone you've linked with invites you to a room", table: .settings), keyPath: \.roomInvite)
                     }
+                    // Inbox feeds: while the host's plugin keeps feeds. Each
+                    // feed's own push level still decides which notify.
+                    if appState.offersFeeds {
+                        notificationToggle(AppLocalization.string("Feed reports", table: .settings), detail: AppLocalization.string("A new report in an Inbox feed that notifies", table: .settings), keyPath: \.feedReport)
+                    }
                     notificationToggle(AppLocalization.string("Approval & input sound", table: .settings), detail: AppLocalization.string("Play a sound when Hermes is waiting on you", table: .settings), keyPath: \.attentionSound)
                     notificationToggle(AppLocalization.string("Completion sound", table: .settings), detail: AppLocalization.string("Play a sound when a turn or task finishes", table: .settings), keyPath: \.completionSound)
                     notificationDetailPicker

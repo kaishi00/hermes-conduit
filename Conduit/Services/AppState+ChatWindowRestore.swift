@@ -133,10 +133,15 @@ extension AppState {
         defer { reopeningChatWindowKeys.remove(key) }
         let deadline = Date().addingTimeInterval(60)
         var found = runtimeToReopen(saved)
-        while found == nil, Date() < deadline, reopeningChatWindowKeys.contains(key) {
-            try? await Task.sleep(nanoseconds: 500_000_000)
+        while found == nil, Date() < deadline, reopeningChatWindowKeys.contains(key), !Task.isCancelled {
+            do {
+                try await Task.sleep(nanoseconds: 500_000_000)
+            } catch {
+                return false
+            }
             found = runtimeToReopen(saved)
         }
+        guard !Task.isCancelled else { return false }
         // Its window was closed while it waited.
         guard reopeningChatWindowKeys.contains(key) else { return false }
         guard let target = saved.durableSessionID ?? saved.sessionIDs.first else {

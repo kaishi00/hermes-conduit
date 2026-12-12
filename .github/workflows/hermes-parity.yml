@@ -35,6 +35,7 @@ jobs:
           path: hermes-agent
           persist-credentials: false
           sparse-checkout: |
+            apps/docs/content/en/developer-guide/gateway-command-parity.md
             website/docs/developer-guide/gateway-command-parity.md
             hermes_cli/commands.py
             tui_gateway/command_discovery.py

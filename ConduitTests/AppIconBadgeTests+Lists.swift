@@ -151,4 +151,147 @@ extension NotificationCopyTests {
                 bridge: ObjectIdentifier(appState), unseen: 0, homeChatID: "far-pulse", profile: nil, at: Date())
         }, "another dashboard's Pulse chat")
     }
+
+    /// Issue 4366: hidden Bot Chats (`hidden=1`) aren't in `sessions` or
+    /// `allProfilesCatalog.sessions`, so opening or replying in a Bot Chat
+    /// must mark its delivered notifications seen and clear the badge, while a
+    /// newer reply arriving later still counts until seen again.
+    @MainActor
+    func testBadgeClearsHiddenBotChatAfterOpeningAndRecountsOnNewerReply() {
+        let defaults = makeScratchDefaults("BadgeHiddenBotChat")
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        let dashboardID = UUID()
+        let dashboard = SavedDashboard(
+            id: dashboardID,
+            label: "Home",
+            normalizedURL: "https://home.example"
+        )
+        appState.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: dashboardID, dashboards: [dashboard])
+        appState.chatReadStateDashboardID = dashboardID
+        appState.isSceneActive = true
+        appState.showSidebar = false
+
+        var clock = Date(timeIntervalSince1970: 1_000)
+        appState.chatReadStateNow = { clock }
+
+        let atlas = BotProfile(
+            name: "atlas", botTitle: nil, displayName: "Atlas", profileDescription: "", model: nil,
+            provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
+            appearanceColor: nil,
+            canonicalSession: BotCanonicalSession(id: "bot-canon", resolvedID: "bot-tip", lastActive: 1_000, preview: nil),
+            lastActive: 1_000
+        )
+        appState.botModePhase = .available
+        appState.botRoster = [atlas]
+        // Hidden Bot Chat is NOT in `appState.sessions`.
+        appState.sessions = []
+
+        let deliveredChat = AppIconBadge.Chat(ids: ["bot-canon"], waits: false)
+        let target = ConduitNotificationTarget(
+            profile: "atlas",
+            sessionId: "bot-canon",
+            dashboardID: dashboardID,
+            type: "response.ready"
+        )
+
+        XCTAssertFalse(
+            appState.appIconBadgeKnowsDone(deliveredChat, target: target, deliveredAt: Date(timeIntervalSince1970: 1_000)),
+            "An unopened hidden Bot Chat notification stays counted"
+        )
+
+        // Opening the Bot Chat (under its resolved tip ID) marks all its IDs seen.
+        clock = Date(timeIntervalSince1970: 1_010)
+        appState.noteBotChatSession("bot-tip", profile: "atlas")
+        appState.activeSessionId = "bot-tip"
+        appState.noteActiveChatSeen()
+
+        XCTAssertTrue(
+            appState.appIconBadgeKnowsDone(deliveredChat, target: target, deliveredAt: Date(timeIntervalSince1970: 1_000)),
+            "Opening the Bot Chat marks its delivered notification done and clears the badge"
+        )
+
+        // Leave the Bot Chat; a newer reply lands at t=1050.
+        appState.activeSessionId = "other-chat"
+        appState.botRoster = [BotProfile(
+            name: "atlas", botTitle: nil, displayName: "Atlas", profileDescription: "", model: nil,
+            provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
+            appearanceColor: nil,
+            canonicalSession: BotCanonicalSession(id: "bot-canon", resolvedID: "bot-tip", lastActive: 1_050, preview: nil),
+            lastActive: 1_050
+        )]
+        XCTAssertFalse(
+            appState.appIconBadgeKnowsDone(deliveredChat, target: target, deliveredAt: Date(timeIntervalSince1970: 1_050)),
+            "A newer reply after the last seen time counts again on the badge"
+        )
+
+        // Replying in the Bot Chat stamps a newer seen watermark and clears it.
+        clock = Date(timeIntervalSince1970: 1_060)
+        if let botIDs = appState.botChatBadgeSessionIDs(for: "bot-tip") {
+            appState.noteBotChatSeen(sessionIDs: botIDs)
+        }
+        XCTAssertTrue(
+            appState.appIconBadgeKnowsDone(deliveredChat, target: target, deliveredAt: Date(timeIntervalSince1970: 1_050)),
+            "Replying in the Bot Chat clears the newer delivered notification"
+        )
+    }
+
+    /// `.switchFirst` checks the target far dashboard's own `keptBotChatCopies`
+    /// rather than the on-screen dashboard's, so a far Bot Chat seen under one
+    /// alias clears a delivered notification naming another alias kept in the
+    /// far runtime.
+    @MainActor
+    func testBadgeSwitchFirstUsesFarRuntimesKeptBotChatCopies() {
+        let defaults = makeScratchDefaults("BadgeFarBotChatCopies")
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        let activeID = UUID()
+        let farID = UUID()
+        appState.savedDashboardRegistry = SavedDashboardRegistry(
+            activeDashboardID: activeID,
+            dashboards: [
+                SavedDashboard(id: activeID, label: "Home", normalizedURL: "https://home.example"),
+                SavedDashboard(id: farID, label: "Work", normalizedURL: "https://work.example"),
+            ]
+        )
+
+        let farConnection = HermesConnection(baseUrl: "https://127.0.0.9:1", ticket: "far")
+        let kept = KeptDashboardRuntime(
+            client: HermesClient(connection: farConnection, profile: "default"),
+            bridge: DashboardTicketBridge(baseURL: farConnection.baseUrl, dashboardID: farID),
+            connection: farConnection,
+            keptAt: Date()
+        )
+        kept.runtime.keptBotChatCopies["\(farID.uuidString)|atlas"] = AppState.KeptBotChatCopy(
+            sessionIDs: ["far-bot-canon", "far-bot-tip"],
+            transcript: OfflineCachedTranscript(
+                sessionID: "far-bot-tip",
+                title: "Atlas",
+                savedAt: Date(timeIntervalSince1970: 2_000),
+                messages: []
+            )
+        )
+        var farRead = ChatReadState()
+        farRead.markBotChatSeen(sessionIDs: ["far-bot-tip"], at: Date(timeIntervalSince1970: 2_010))
+        kept.runtime.chatReadState = farRead
+        appState.keptDashboardRuntimes[farID] = kept
+        addTeardownBlock { @MainActor in appState.keptDashboardRuntimes[farID] = nil }
+
+        // On-screen runtime has no keptBotChatCopies at all.
+        XCTAssertTrue(appState.keptBotChatCopies.isEmpty)
+
+        let farChat = AppIconBadge.Chat(ids: ["far-bot-canon"], waits: false)
+        let farTarget = ConduitNotificationTarget(
+            profile: "atlas",
+            sessionId: "far-bot-canon",
+            dashboardID: farID,
+            type: "response.ready"
+        )
+        XCTAssertTrue(
+            appState.appIconBadgeKnowsDone(farChat, target: farTarget, deliveredAt: Date(timeIntervalSince1970: 2_000)),
+            "Far dashboard's keptBotChatCopies aliases bridge far-bot-canon to far-bot-tip's seen watermark"
+        )
+        XCTAssertFalse(
+            appState.appIconBadgeKnowsDone(farChat, target: farTarget, deliveredAt: Date(timeIntervalSince1970: 2_050)),
+            "A newer far notification after the far seen time still counts"
+        )
+    }
 }

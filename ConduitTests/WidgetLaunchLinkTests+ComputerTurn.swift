@@ -148,6 +148,15 @@ extension WidgetLaunchLinkTests {
         HermesTurnGlows.save(["furina": "#abcdef"], dashboardID: "D1", url: url)
         try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: url.path)
         XCTAssertEqual(HermesTurnGlows.hex(dashboardID: "D1", profile: "furina", url: url), "#abcdef")
+
+        // Removing one dashboard drops only its glow entries; removing the last deletes the file.
+        HermesTurnGlows.remove(dashboardID: "D1", url: url)
+        XCTAssertNil(HermesTurnGlows.hex(dashboardID: "D1", profile: "furina", url: url))
+        XCTAssertNil(HermesTurnGlows.hex(dashboardID: "D1", profile: "default", url: url))
+        XCTAssertEqual(HermesTurnGlows.hex(dashboardID: "D2", profile: "furina", url: url), "#778899")
+        HermesTurnGlows.remove(dashboardID: "D2", url: url)
+        XCTAssertNil(HermesTurnGlows.hex(dashboardID: "D2", profile: "furina", url: url))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
 
     /// What the relay is told about the push-to-start token: the token while
@@ -205,5 +214,36 @@ extension WidgetLaunchLinkTests {
         forged.ct = String(forged.ct.reversed())
         XCTAssertNil(HermesTurnSealedCard.cached(forged, sessionIDs: ["stored-1"], records: records, now: at),
                      "The same kid and msg with another ciphertext isn't the cached card")
+    }
+
+    func testComputerTurnGlowsTrimsOldestEntriesInsteadOfWipingAllDashboardsAndUpdatesCacheUnderLock() {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("glows-trim-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        // Save more than HermesTurnGlows.limit entries across dashboards.
+        HermesTurnGlows.save(["oldest": "#000001"], dashboardID: "D0", url: url)
+        for index in 1..<(HermesTurnGlows.limit + 10) {
+            HermesTurnGlows.save(["bot-\(index)": String(format: "#%06x", index)], dashboardID: "D-\(index % 4)", url: url)
+        }
+
+        // Oldest entry was trimmed, while recent entries across other dashboards survive (no full wipe).
+        XCTAssertNil(HermesTurnGlows.hex(dashboardID: "D0", profile: "oldest", url: url))
+        let lastIndex = HermesTurnGlows.limit + 9
+        XCTAssertEqual(
+            HermesTurnGlows.hex(dashboardID: "D-\(lastIndex % 4)", profile: "bot-\(lastIndex)", url: url),
+            String(format: "#%06x", lastIndex)
+        )
+        let earlierSurviving = HermesTurnGlows.limit
+        XCTAssertEqual(
+            HermesTurnGlows.hex(dashboardID: "D-\(earlierSurviving % 4)", profile: "bot-\(earlierSurviving)", url: url),
+            String(format: "#%06x", earlierSurviving)
+        )
+
+        // Updating an entry refreshes the in-process cache immediately without advancing mtime.
+        HermesTurnGlows.save(["bot-\(lastIndex)": "#fedcba"], dashboardID: "D-\(lastIndex % 4)", url: url)
+        XCTAssertEqual(
+            HermesTurnGlows.hex(dashboardID: "D-\(lastIndex % 4)", profile: "bot-\(lastIndex)", url: url),
+            "#fedcba"
+        )
     }
 }

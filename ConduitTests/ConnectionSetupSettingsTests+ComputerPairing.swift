@@ -8,6 +8,7 @@
 //
 
 import CryptoKit
+import SwiftUI
 import XCTest
 @testable import Conduit
 
@@ -159,5 +160,19 @@ extension ConnectionSetupSettingsTests {
             XCTAssertFalse(appState.routeComputerPairingLink(try XCTUnwrap(URL(string: other))), other)
         }
         XCTAssertNil(appState.pendingComputerPairing)
+    }
+
+    func testRootViewPrivacyShieldAndDeferredPairingWhileLocked() {
+        // Privacy shield only covers live content when Face ID / biometric lock is on and scene leaves active.
+        XCTAssertFalse(RootView.shouldShowPrivacyShield(scenePhase: .active, showLogin: false, showingContent: true, requiresBiometricLock: true))
+        XCTAssertTrue(RootView.shouldShowPrivacyShield(scenePhase: .inactive, showLogin: false, showingContent: true, requiresBiometricLock: true))
+        XCTAssertTrue(RootView.shouldShowPrivacyShield(scenePhase: .background, showLogin: false, showingContent: true, requiresBiometricLock: true))
+        XCTAssertFalse(RootView.shouldShowPrivacyShield(scenePhase: .background, showLogin: false, showingContent: true, requiresBiometricLock: false))
+        XCTAssertFalse(RootView.shouldShowPrivacyShield(scenePhase: .background, showLogin: true, showingContent: true, requiresBiometricLock: true))
+        XCTAssertFalse(RootView.shouldShowPrivacyShield(scenePhase: .background, showLogin: false, showingContent: false, requiresBiometricLock: true))
+
+        // Deep-link pairing & room link sheets stay deferred while LoginView is showing.
+        XCTAssertNil(RootView.deferredUntilUnlocked("pair-link", showLogin: true))
+        XCTAssertEqual(RootView.deferredUntilUnlocked("pair-link", showLogin: false), "pair-link")
     }
 }

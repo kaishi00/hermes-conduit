@@ -44,6 +44,7 @@ extension AppState {
     func setSessionMute(_ session: SessionSummary, duration: ChatMutes.Duration?) {
         guard canMuteSession(session), let home = chatMarksHome(session) else { return }
         let (bridge, profile, dashboardID, row) = (home.bridge, home.profile, home.dashboardID, home.session)
+        let isFar = session.combinedDashboardID != nil
         let key = chatDoneMarksKey(profile, dashboardID: dashboardID)
         keepChatMutes(mutes(of: dashboardID).setting(row, duration: duration, profile: profile, dashboardID: dashboardID),
                       of: dashboardID)
@@ -58,7 +59,9 @@ extension AppState {
                 answer = try await bridge.requestJSON(path: ChatMutes.path(profile: profile), method: "PUT", body: body)
             } catch {
                 sessionCatalogLog.notice("Chat mute not saved: \(LogRedaction.describing(error), privacy: .public)")
-                if !(error is CancellationError), self?.chatMarksBridge(dashboardID) != nil {
+                if !(error is CancellationError),
+                   self?.chatMarksBridge(dashboardID) === bridge,
+                   isFar || self?.activeDashboardID == dashboardID {
                     self?.errorMessage = AppLocalization.string(
                         "Could not change this chat's notifications: \(UserFacingError.message(for: error))", table: .chat)
                 }

@@ -424,6 +424,37 @@ class SheetEnvironmentTests(unittest.TestCase):
         }
         """), [])
 
+    def test_uninjected_sheet_above_all_is_reported(self):
+        found = problems(APP_STATE_CHILD, """
+        struct Parent: View {
+            @EnvironmentObject var appState: AppState
+            @State private var item: Item?
+            var body: some View {
+                Color.clear.sheetAboveAll(item: $item) { _ in
+                    Child()
+                }
+            }
+        }
+        """)
+        self.assertEqual(len(found), 1)
+        self.assertIn("needs AppState", found[0])
+
+    def test_injected_sheet_above_all_passes(self):
+        self.assertEqual(problems(APP_STATE_CHILD, """
+        struct Parent: View {
+            @EnvironmentObject var appState: AppState
+            @State private var item: Item?
+            var body: some View {
+                Color.clear.sheetAboveAll(item: $item) { _ in
+                    Child().environmentObject(appState)
+                }
+            }
+        }
+        """), [])
+
+    def test_share_extension_is_in_source_dirs(self):
+        self.assertIn("ConduitShareExtension", check_sheet_environment.SOURCE_DIRS)
+
 
 class CommandLineTests(unittest.TestCase):
     def test_a_root_without_swift_sources_fails(self):

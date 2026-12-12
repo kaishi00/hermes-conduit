@@ -368,7 +368,8 @@ extension AppState {
     func sendVoiceMessageWhenStopped(
         take: UInt64,
         recorder: VoiceMessageRecorder = .shared,
-        startWait: Duration = .seconds(5)
+        startWait: Duration = .seconds(5),
+        finishWait: Duration = .seconds(10)
     ) async -> Bool {
         guard recorder.requestSend(take: take) else { return false }
         defer { recorder.endSendRequest(take: take) }
@@ -379,22 +380,33 @@ extension AppState {
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: startWait)
         while recorder.take == take, recorder.phase == .starting {
+            guard !Task.isCancelled else { return false }
             guard clock.now < deadline else {
                 if !voiceMessageIsForChatOnScreen(recorder) { recorder.cancel() }
                 return false
             }
-            try? await Task.sleep(for: .milliseconds(50))
+            do {
+                try await Task.sleep(for: .milliseconds(50))
+            } catch {
+                return false
+            }
         }
-        guard recorder.take == take else { return false }
+        guard !Task.isCancelled, recorder.take == take else { return false }
         if recorder.phase == .recording || recorder.phase == .paused {
             await recorder.stop()
         }
         // Already stopping on its own (the length cap, or the microphone
-        // went away): still sent once it's ready.
+        // went away): still sent once it's ready, bounded by `finishWait`.
+        let finishDeadline = clock.now.advanced(by: finishWait)
         while recorder.take == take, recorder.phase == .finishing {
-            try? await Task.sleep(for: .milliseconds(50))
+            guard !Task.isCancelled, clock.now < finishDeadline else { return false }
+            do {
+                try await Task.sleep(for: .milliseconds(50))
+            } catch {
+                return false
+            }
         }
-        guard recorder.take == take, recorder.phase == .recorded else { return false }
+        guard !Task.isCancelled, recorder.take == take, recorder.phase == .recorded else { return false }
         return await sendRecordedVoiceMessage(recorder: recorder)
     }
 }

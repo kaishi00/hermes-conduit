@@ -426,6 +426,51 @@ extension NotificationE2ETests {
                                                      now: now.addingTimeInterval(NotificationE2E.previousKeyGrace)), [old])
     }
 
+    func testExpiredRetiredKeyIsRejectedByEvaluateAndOpenSealed() throws {
+        let old = record.retired(at: now)
+        func sealPush(type: String, at timestamp: Date) throws -> [String: Any] {
+            let iat = Int(timestamp.timeIntervalSince1970)
+            let msg = "msg-\(iat)"
+            let tok = "5d671a3554c84fb7"
+            let aad = NotificationE2E.pushAAD(
+                kid: old.kid, installationID: old.installationID, gatewayID: old.gatewayID,
+                msg: msg, type: type, iat: iat, tok: tok, z: 0, requestID: ""
+            )
+            let plaintext = try JSONSerialization.data(withJSONObject: ["title": "Done", "body": "Ready"])
+            let nonce = ChaChaPoly.Nonce()
+            let box = try ChaChaPoly.seal(plaintext, using: NotificationE2E.keys(secret: old.secret).push, nonce: nonce, authenticating: aad)
+            let nonceData = nonce.withUnsafeBytes { Data($0) }
+            return [
+                "v": 1, "kid": old.kid, "msg": msg, "iat": iat, "tok": tok, "z": 0, "req": "",
+                "n": NotificationE2E.base64URL(nonceData),
+                "ct": NotificationE2E.base64URL(box.ciphertext + box.tag),
+            ]
+        }
+
+        let justBefore = now.addingTimeInterval(NotificationE2E.previousKeyGrace - 1)
+        let beforeEnvelope = try sealPush(type: "response.ready", at: justBefore)
+        guard case .verified = NotificationE2E.evaluate(
+            delivered(envelope: beforeEnvelope, type: "response.ready"),
+            records: [old], knownGatewayIDs: [], keysProvisioned: true, now: justBefore
+        ) else {
+            return XCTFail("A retired key inside its grace period must still open pushes")
+        }
+        XCTAssertNotNil(NotificationE2E.openSealed(beforeEnvelope, type: "response.ready", records: [old], now: justBefore))
+
+        let expiredAt = now.addingTimeInterval(NotificationE2E.previousKeyGrace)
+        let expiredEnvelope = try sealPush(type: "response.ready", at: expiredAt)
+        guard case .untrusted = NotificationE2E.evaluate(
+            delivered(envelope: expiredEnvelope, type: "response.ready"),
+            records: [old], knownGatewayIDs: [], keysProvisioned: true, now: expiredAt
+        ) else {
+            return XCTFail("A retired key past previousKeyGrace must be rejected by evaluate")
+        }
+        XCTAssertNil(
+            NotificationE2E.openSealed(expiredEnvelope, type: "response.ready", records: [old], now: expiredAt),
+            "A retired key past previousKeyGrace must be rejected by openSealed"
+        )
+    }
+
     func testAPairingThatNeverRotatesKeepsWorking() throws {
         // An older app or notifier never rotates: its one key keeps opening
         // pushes, sealing answers and closing the padlock, at any age.

@@ -162,6 +162,29 @@ final class CapabilitiesStore {
     private(set) var pluginBusy: Set<String> = []
     /// A plugin change Hermes applies only after a gateway restart.
     var pluginsNeedRestart = false
+    /// Hermes' catalog as it answers, its marks for the dashboard's own
+    /// (default) profile: `pluginCatalog` is it with the profile's own.
+    @ObservationIgnored private var hermesPluginCatalog: [PluginCatalogEntry] = []
+    /// The profile's own plugin list (`plugins.manage` `list`): what it has
+    /// from the catalog. Nil until it answers.
+    private(set) var pluginRecords: PluginProfileRecords?
+    @ObservationIgnored private var pluginRecordsEpoch = 0
+    /// Hermes' plugin actions for a profile (`HermesClient.managePlugins`).
+    @ObservationIgnored private var pluginManager: PluginManager?
+    /// The installed list's read once Hermes' dashboard lets go of the one
+    /// it kept from before a change.
+    @ObservationIgnored private var pluginsSettle: Task<Void, Never>?
+    /// A change waits for that read: until it runs, a refresh leaves the
+    /// installed list alone, since Hermes would answer with its kept one.
+    @ObservationIgnored private var pluginsSettling = false
+    /// Hermes' dashboard keeps its plugin list this long
+    /// (`_PLUGINS_HUB_CACHE_TTL_SECONDS`, 5 s), and only its own routes
+    /// clear it, so after a `plugins.manage` change the list is read again
+    /// once it has passed: a read sooner brings back what the change undid.
+    @ObservationIgnored var hubSettleDelay: Duration = .milliseconds(5_500)
+
+    /// One of Hermes' plugin actions (`plugins.manage`) for a profile.
+    typealias PluginManager = @MainActor (_ action: String, _ profile: String, _ params: [String: Any]) async throws -> [String: Any]
 
     @ObservationIgnored private weak var requester: (any DashboardJSONRequester)?
     /// Where the profile's answers are kept, and the dashboard's own.
@@ -204,9 +227,11 @@ final class CapabilitiesStore {
         requester: (any DashboardJSONRequester)?,
         profile: String,
         answers: KeptAnswers? = nil,
-        dashboardAnswers: KeptAnswers? = nil
+        dashboardAnswers: KeptAnswers? = nil,
+        plugins pluginManager: PluginManager? = nil
     ) {
         self.requester = requester
+        self.pluginManager = pluginManager
         self.profile = profile
         self.answers = answers
         self.dashboardAnswers = dashboardAnswers
@@ -232,6 +257,12 @@ final class CapabilitiesStore {
         connectorInstalls = [:]
         plugins = []
         pluginCatalog = []
+        hermesPluginCatalog = []
+        pluginRecords = nil
+        pluginRecordsEpoch &+= 1
+        pluginsSettle?.cancel()
+        pluginsSettle = nil
+        pluginsSettling = false
         pluginCatalogLoading = false
         pluginCatalogFailed = false
         pluginsLoaded = false
@@ -268,7 +299,7 @@ final class CapabilitiesStore {
             plugins = AgentPluginRow.list(from: kept)
             showsKept.insert(.plugins)
             if let catalog = dashboardAnswers?.kept(KeptRoute.pluginCatalog) {
-                pluginCatalog = PluginCatalogEntry.list(from: catalog)
+                showCatalog(PluginCatalogEntry.list(from: catalog))
                 showsKept.insert(.pluginCatalog)
             }
         }
@@ -287,8 +318,8 @@ final class CapabilitiesStore {
     /// `.env` (never read back), then the values through Hermes' plugin
     /// settings call (`write`, given the values and the profile), which
     /// also tells the plugin they changed. Answers the fields as Hermes now
-    /// has them. Only on the default profile, where Hermes keeps plugin
-    /// settings. A dashboard or profile switch while a write waits stops the
+    /// has them. Each profile keeps its own plugin settings, as its own
+    /// plugins. A dashboard or profile switch while a write waits stops the
     /// rest, so no key or value lands on the new host or profile; when some
     /// keys were already saved, the error says so.
     /// `generation` is the store's when Save was pressed: a switch before
@@ -300,7 +331,6 @@ final class CapabilitiesStore {
     ) async throws -> [PluginSettingField]? {
         let token = pressed ?? generation
         guard token == generation else { throw CapabilitiesStoreError.profileChanged }
-        try requirePluginProfile()
         let profile = profile
         let envPath = scoped("/api/env")
         var written: [String] = []
@@ -404,12 +434,6 @@ final class CapabilitiesStore {
     /// One path segment or query value, percent-encoded.
     static func component(_ value: String) -> String {
         DashboardPath.encodedQueryComponent(value) ?? value
-    }
-
-    /// A plugin key may hold `/` (Hermes' routes take it as a path), so each
-    /// segment is encoded on its own.
-    static func pluginPath(_ name: String) -> String {
-        name.split(separator: "/", omittingEmptySubsequences: true).map { component(String($0)) }.joined(separator: "/")
     }
 
     /// Polls a background action until it stops. A few failed polls in a row
@@ -1280,29 +1304,72 @@ final class CapabilitiesStore {
 
     // MARK: Plugins
 
-    func loadPlugins() async {
+    /// Reads the profile's plugins: Hermes' installed list, the profile's
+    /// own list (what it has from the catalog) and, unless `catalog` is
+    /// false, the catalog. A change to one profile's plugins leaves the
+    /// catalog as it is, so it isn't read again after one: it's about 10 MB.
+    func loadPlugins(catalog readsCatalog: Bool = true) async {
         let token = generation
         pluginsEpoch &+= 1
         let epoch = pluginsEpoch
+        async let recordsRead: Void = loadPluginRecords()
+        guard readsCatalog else {
+            guard !pluginsSettling else {
+                await recordsRead
+                return
+            }
+            let hub: Result<[String: Any], Error>
+            do { hub = .success(try await read(scoped(KeptRoute.plugins), keptAs: KeptRoute.plugins, in: answers)) } catch { hub = .failure(error) }
+            showInstalledPlugins(hub, token: token, epoch: epoch)
+            await recordsRead
+            return
+        }
         pluginCatalogEpoch &+= 1
         let catalogEpoch = pluginCatalogEpoch
         pluginCatalogRead &+= 1
         let catalogRead = pluginCatalogRead
         pluginCatalogLoading = true
         defer { if token == generation, catalogRead == pluginCatalogRead { pluginCatalogLoading = false } }
-        async let hubResponse = read(scoped(KeptRoute.plugins), keptAs: KeptRoute.plugins, in: answers)
+        // Right after a change Hermes' dashboard answers with the list it
+        // kept from before it: the read once it lets go brings the list.
+        let readsHub = !pluginsSettling
+        async let hubResponse: [String: Any] = readsHub ? read(scoped(KeptRoute.plugins), keptAs: KeptRoute.plugins, in: answers) : [:]
         // The same for every profile: kept once per dashboard.
         async let catalogResponse = try? readPluginCatalog()
         // The installed list shows as soon as Hermes lists it: the catalog
         // (about 10 MB, ten seconds or more on a large host) follows on its
         // own rather than holding it (Eric, 2026-11-29).
+        if readsHub {
+            let hub: Result<[String: Any], Error>
+            do { hub = .success(try await hubResponse) } catch { hub = .failure(error) }
+            showInstalledPlugins(hub, token: token, epoch: epoch)
+        }
+        let catalog = await catalogResponse
+        if token == generation, catalogRead == pluginCatalogRead, !Task.isCancelled {
+            if catalog != nil { pluginCatalogFailed = false } else if catalogEpoch == pluginCatalogEpoch { pluginCatalogFailed = true }
+        }
+        // A catalog read that fails keeps the catalog shown: a kept one
+        // asks again when the tab next shows. It shows without waiting for
+        // the profile's own list, which marks it again when it answers.
+        if token == generation, catalogEpoch == pluginCatalogEpoch, let catalog {
+            showCatalog(PluginCatalogEntry.list(from: catalog))
+            showsKept.remove(.pluginCatalog)
+        }
+        if token == generation, catalogRead == pluginCatalogRead { pluginCatalogLoading = false }
+        await recordsRead
+    }
+
+    /// Shows Hermes' installed list, unless a switch or a newer read or
+    /// change came first.
+    private func showInstalledPlugins(_ response: Result<[String: Any], Error>, token: Int, epoch: Int) {
         do {
-            let plugins = AgentPluginRow.list(from: try await hubResponse)
+            let plugins = AgentPluginRow.list(from: try response.get())
             if token == generation, epoch == pluginsEpoch {
                 self.plugins = plugins
                 pluginsError = nil
                 showsKept.remove(.plugins)
                 pluginsLoaded = true
+                showCatalog()
             }
         } catch {
             // A read cut off by leaving the tab isn't a failure: the tab
@@ -1312,17 +1379,62 @@ final class CapabilitiesStore {
                 pluginsLoaded = true
             }
         }
-        let catalog = await catalogResponse
-        if token == generation, catalogRead == pluginCatalogRead, !Task.isCancelled {
-            if catalog != nil { pluginCatalogFailed = false } else if catalogEpoch == pluginCatalogEpoch { pluginCatalogFailed = true }
+    }
+
+    /// Reads the profile's own plugin list (`plugins.manage` `list`): what
+    /// it has from the catalog, and the keys its plugins switch by. Hermes'
+    /// catalog marks only what the default profile has. A read that fails
+    /// keeps what was read.
+    private func loadPluginRecords() async {
+        guard let pluginManager else { return }
+        let token = generation
+        pluginRecordsEpoch &+= 1
+        let epoch = pluginRecordsEpoch
+        guard let answer = try? await pluginManager("list", profile, [:]),
+              let records = PluginProfileRecords(answer),
+              token == generation, epoch == pluginRecordsEpoch else { return }
+        pluginRecords = records
+        showCatalog()
+    }
+
+    /// Shows Hermes' catalog (`catalog`, or the one it last answered) with
+    /// the profile's own installed and update marks.
+    private func showCatalog(_ catalog: [PluginCatalogEntry]? = nil) {
+        if let catalog { hermesPluginCatalog = catalog }
+        let records = pluginRecords ?? PluginProfileRecords.fallback(profile: profile, installed: plugins)
+        let next = records?.marking(hermesPluginCatalog) ?? hermesPluginCatalog
+        if next != pluginCatalog { pluginCatalog = next }
+    }
+
+    /// The catalog entry an installed plugin came from, by the profile's
+    /// install record when it has one.
+    func catalogEntry(for plugin: AgentPluginRow) -> PluginCatalogEntry? {
+        PluginCatalogEntry.entry(for: plugin, in: pluginCatalog, records: pluginRecords)
+    }
+
+    /// Reads the installed list again once Hermes' dashboard has let go of
+    /// the one it kept from before a change (`hubSettleDelay`).
+    private func settlePlugins() {
+        pluginsSettle?.cancel()
+        pluginsSettling = true
+        let token = generation
+        let delay = hubSettleDelay
+        pluginsSettle = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self, token == self.generation else { return }
+            self.pluginsSettling = false
+            await self.loadPlugins(catalog: false)
         }
-        guard token == generation, catalogEpoch == pluginCatalogEpoch else { return }
-        // A catalog read that fails keeps the catalog shown: a kept one
-        // asks again when the tab next shows.
-        if let catalog {
-            pluginCatalog = PluginCatalogEntry.list(from: catalog)
-            showsKept.remove(.pluginCatalog)
-        }
+    }
+
+    /// The read after a change, now rather than once Hermes' dashboard
+    /// lets go of its kept list (tests read what it brings).
+    func settlePluginsNow() async {
+        guard pluginsSettling else { return }
+        pluginsSettle?.cancel()
+        pluginsSettle = nil
+        pluginsSettling = false
+        await loadPlugins(catalog: false)
     }
 
     /// The catalog, the same for every profile and kept once per dashboard:
@@ -1388,33 +1500,54 @@ final class CapabilitiesStore {
         return kept
     }
 
-    /// Hermes' plugin routes act on the dashboard's own (default) profile
-    /// whatever profile asks, so other profiles only read.
-    var canManagePlugins: Bool { profile == "default" }
-
-    private func requirePluginProfile() throws {
-        guard canManagePlugins else {
-            throw CapabilitiesStoreError.declined(
-                AppLocalization.string("Hermes installs plugins for the host's default profile. Switch to it to change them.")
-            )
+    /// Hermes' plugin actions, for the profile on screen: every bot installs,
+    /// switches, updates and removes its own plugins (its profile's plugins
+    /// folder) through `plugins.manage`, since Hermes' dashboard routes act
+    /// on the dashboard's own (default) profile whatever profile asks (Eric,
+    /// 2026-12-12: installed on Furina, missing on Nahida).
+    /// A change makes Hermes rewrite the profile's config (its plugin
+    /// switches), so it waits its turn with every other config save, as the
+    /// dashboard routes did: a save that read the config before it would
+    /// otherwise write the old switches back. One still waiting when the
+    /// dashboard or profile switches is never sent: the manager would send
+    /// it to the dashboard switched to. A refusal Hermes answers as
+    /// `ok: false` (a scan that held it back) throws with Hermes' reason; a
+    /// consent an update asks for is the caller's to read.
+    private func managePlugins() throws -> PluginManager {
+        guard let pluginManager else { throw CapabilitiesStoreError.notConnected }
+        let token = generation
+        return { [weak self] action, profile, params in
+            let response = try await ProfileConfigWriteQueue.runThrowing {
+                guard let self, token == self.generation else { throw CancellationError() }
+                return try await pluginManager(action, profile, params)
+            }
+            if response["ok"] as? Bool == false, !(action == "update" && response["consent_required"] as? Bool == true) {
+                throw CapabilitiesStoreError.declined(
+                    (response["error"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                        ?? AppLocalization.string("Hermes didn't make the change.", table: .bots)
+                )
+            }
+            return response
         }
+    }
+
+    /// The key Hermes switches a plugin by: its row's in the profile's own
+    /// list (names collide across category folders), else its name.
+    private func pluginKey(_ plugin: AgentPluginRow) -> String {
+        pluginRecords?.keys[plugin.name] ?? pluginRecords?.keys[plugin.folderName] ?? plugin.name
     }
 
     /// Turns a plugin on or off. Turning one on loads it live when the
     /// gateway answers; turning one off always waits for a restart.
     func setPluginEnabled(_ plugin: AgentPluginRow, enabled: Bool) async throws {
-        try requirePluginProfile()
-        let token = generation
+        let manage = try managePlugins()
+        let token = generation, profile = profile
         let answers = self.answers
         pluginBusy.insert(plugin.name)
         defer { if token == generation { pluginBusy.remove(plugin.name) } }
         let response: [String: Any]
         do {
-            response = try await request(
-                "/api/dashboard/agent-plugins/\(Self.pluginPath(plugin.name))/\(enabled ? "enable" : "disable")",
-                method: "POST",
-                timeout: 60_000
-            )
+            response = try await manage("toggle", profile, ["key": pluginKey(plugin), "enable": enabled])
         } catch {
             // Refused: a list still showing its kept copy reads again, as
             // after a switch Hermes took.
@@ -1433,9 +1566,10 @@ final class CapabilitiesStore {
         if response["restart_required"] as? Bool == true {
             pluginsNeedRestart = true
         }
-        // A list still showing its kept copy reads it again, since the read
-        // on its way was asked before the switch and no longer commits.
-        if showsKept.contains(.plugins) { await loadPlugins() }
+        // The list is read again once Hermes' dashboard lets go of the one
+        // it kept, a kept copy's too: the read on its way was asked before
+        // the switch and no longer commits.
+        settlePlugins()
     }
 
     /// Sets `field` in the kept rows of the route's list (under `key`) that
@@ -1511,10 +1645,11 @@ final class CapabilitiesStore {
         guard token == generation else { return }
         pluginsEpoch &+= 1
         pluginCatalogEpoch &+= 1
-        for index in pluginCatalog.indices where matches(pluginCatalog[index].name, pluginCatalog[index].installed) {
-            pluginCatalog[index].installed = installed
-            pluginCatalog[index].updateAvailable = false
+        for index in hermesPluginCatalog.indices where matches(hermesPluginCatalog[index].name, hermesPluginCatalog[index].installed) {
+            hermesPluginCatalog[index].installed = installed
+            hermesPluginCatalog[index].updateAvailable = false
         }
+        showCatalog()
     }
 
     /// The kept catalog's side of `markCatalog`, over any catalog read asked
@@ -1537,17 +1672,15 @@ final class CapabilitiesStore {
     }
 
     func updatePlugin(_ plugin: AgentPluginRow, acceptCapabilities: Bool = false) async throws -> PluginUpdateOutcome {
-        try requirePluginProfile()
-        let token = generation
+        let manage = try managePlugins()
+        let token = generation, profile = profile
         let answers = self.answers, dashboardAnswers = self.dashboardAnswers
         pluginBusy.insert(plugin.name)
         defer { if token == generation { pluginBusy.remove(plugin.name) } }
-        let response = try await request(
-            "/api/dashboard/agent-plugins/\(Self.pluginPath(plugin.folderName))/update",
-            method: "POST",
-            body: acceptCapabilities ? ["accept_capabilities": true] : [:],
-            timeout: 180_000
-        )
+        let source = catalogEntry(for: plugin)?.name
+        var params: [String: Any] = ["name": plugin.folderName]
+        if acceptCapabilities { params["accept_capabilities"] = true }
+        let response = try await manage("update", profile, params)
         if response["consent_required"] as? Bool == true {
             let lines = (response["delta_lines"] as? [Any])?.compactMap { $0 as? String } ?? []
             return .needsConsent(lines: lines.isEmpty ? [response["error"] as? String ?? ""].filter { !$0.isEmpty } : lines)
@@ -1557,59 +1690,65 @@ final class CapabilitiesStore {
             // Its new version comes with Hermes' answer: a read asked before
             // the update isn't kept after it.
             answers?.noteWrite(KeptRoute.plugins)
-            await markCatalog(installed: true, token: token, in: dashboardAnswers) { name, installed in
-                PluginCatalogEntry.isSource(named: name, installed: installed, of: plugin)
+            // The catalog's own marks are the default profile's, kept once
+            // per dashboard: another profile's update leaves them.
+            if profile == "default" {
+                await markCatalog(installed: true, token: token, in: dashboardAnswers) { name, installed in
+                    name == source || PluginCatalogEntry.isSource(named: name, installed: installed, of: plugin)
+                }
             }
         }
         // A profile or dashboard switch discards the answer.
         guard token == generation else { throw CancellationError() }
         guard updated else { return .upToDate }
+        if let source {
+            pluginRecords?.updates.remove(source)
+            showCatalog()
+        }
         // A git pull reports no activation: the gateway loads the new code on
         // its next start.
         let restart = response["restart_required"] as? Bool ?? true
         if restart { pluginsNeedRestart = true }
-        await loadPlugins()
+        settlePlugins()
+        await loadPluginRecords()
         return .updated(restartRequired: restart)
     }
 
     func removePlugin(_ plugin: AgentPluginRow) async throws {
-        try requirePluginProfile()
-        let token = generation
+        let manage = try managePlugins()
+        let token = generation, profile = profile
         let answers = self.answers, dashboardAnswers = self.dashboardAnswers
         pluginBusy.insert(plugin.name)
         defer { if token == generation { pluginBusy.remove(plugin.name) } }
-        _ = try await request(
-            "/api/dashboard/agent-plugins/\(Self.pluginPath(plugin.folderName))",
-            method: "DELETE",
-            timeout: 60_000
-        )
+        let source = catalogEntry(for: plugin)?.name
+        _ = try await manage("remove", profile, ["name": plugin.folderName])
         // Kept without it, over any read asked before the removal.
         await keepChange(KeptRoute.plugins, list: "plugins", in: answers) { rows in
             rows.filter { ($0 as? [String: Any])?["name"] as? String != plugin.name }
         }
-        await markCatalog(installed: false, token: token, in: dashboardAnswers) { name, installed in
-            PluginCatalogEntry.isSource(named: name, installed: installed, of: plugin)
+        if profile == "default" {
+            await markCatalog(installed: false, token: token, in: dashboardAnswers) { name, installed in
+                name == source || PluginCatalogEntry.isSource(named: name, installed: installed, of: plugin)
+            }
         }
         guard token == generation else { return }
         pluginsEpoch &+= 1
         plugins.removeAll { $0.name == plugin.name }
+        pluginRecords?.forget(plugin, source: source)
+        showCatalog()
         // Hermes can't unload a plugin while the gateway runs.
         pluginsNeedRestart = true
-        await loadPlugins()
+        settlePlugins()
+        await loadPluginRecords()
     }
 
     func installPlugin(_ entry: PluginCatalogEntry) async throws -> PluginInstallOutcome {
-        try requirePluginProfile()
-        let token = generation
+        let manage = try managePlugins()
+        let token = generation, profile = profile
         let answers = self.answers, dashboardAnswers = self.dashboardAnswers
         pluginBusy.insert(entry.name)
         defer { if token == generation { pluginBusy.remove(entry.name) } }
-        let response = try await request(
-            "/api/dashboard/agent-plugins/install",
-            method: "POST",
-            body: ["identifier": "", "catalog_name": entry.name, "enable": true],
-            timeout: 180_000
-        )
+        let response = try await manage("install", profile, ["catalog_name": entry.name, "enable": true])
         let missing = (response["missing_env"] as? [Any])?.compactMap { value -> String? in
             if let name = value as? String { return name }
             return (value as? [String: Any])?["name"] as? String
@@ -1623,10 +1762,34 @@ final class CapabilitiesStore {
         // Its row comes with Hermes' answer: a read asked before the
         // install isn't kept after it.
         answers?.noteWrite(KeptRoute.plugins)
-        await keepCatalog(installed: true, in: dashboardAnswers) { name, _ in name == entry.name }
+        if profile == "default" {
+            await keepCatalog(installed: true, in: dashboardAnswers) { name, _ in name == entry.name }
+        }
         guard token == generation else { return outcome }
         if restart { pluginsNeedRestart = true }
-        await loadPlugins()
+        pluginRecords?.have.insert(entry.name)
+        // Without the profile's own list, the default profile's catalog
+        // marks stand: they take the install too.
+        if profile == "default", let index = hermesPluginCatalog.firstIndex(where: { $0.name == entry.name }) {
+            pluginCatalogEpoch &+= 1
+            hermesPluginCatalog[index].installed = true
+        }
+        showCatalog()
+        settlePlugins()
+        await loadPluginRecords()
+        guard token == generation else { return outcome }
+        showInstalledRow(of: entry)
         return outcome
+    }
+
+    /// Lists a plugin just installed from `entry` from the profile's own
+    /// list, until Hermes' dashboard, which keeps its list a few seconds,
+    /// lists it too.
+    private func showInstalledRow(of entry: PluginCatalogEntry) {
+        guard let records = pluginRecords,
+              let row = records.rows.first(where: { records.source[$0.name] == entry.name || $0.name == entry.name }),
+              row.isListed, !plugins.contains(where: { $0.name == row.name }) else { return }
+        pluginsEpoch &+= 1
+        plugins = (plugins + [row]).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 }

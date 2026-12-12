@@ -56,11 +56,15 @@ enum NotificationE2E {
             .max { $0.createdAt < $1.createdAt }
     }
 
+    /// Whether a replaced key is past the grace period and must no longer open
+    /// notifications or sealed envelopes.
+    static func isExpired(_ record: E2EKeyRecord, now: Date = Date()) -> Bool {
+        record.retiredAt.map { now.timeIntervalSince($0) >= previousKeyGrace } ?? false
+    }
+
     /// Replaced keys past the grace period, which nothing opens with anymore.
     static func expiredRecords(_ records: [E2EKeyRecord], now: Date = Date()) -> [E2EKeyRecord] {
-        records.filter { record in
-            record.retiredAt.map { now.timeIntervalSince($0) >= previousKeyGrace } ?? false
-        }
+        records.filter { isExpired($0, now: now) }
     }
 
     /// A new pairing key: a random secret and an unrelated random key id.
@@ -243,7 +247,8 @@ enum NotificationE2E {
         }
         guard let envelope = Envelope(userInfo[userInfoKey]),
               let type, !type.isEmpty,
-              let record = records.first(where: { $0.kid == envelope.kid }) else {
+              let record = records.first(where: { $0.kid == envelope.kid }),
+              !isExpired(record, now: now) else {
             return .untrusted(type: type)
         }
         let issuedAt = Date(timeIntervalSince1970: TimeInterval(envelope.iat))
@@ -284,7 +289,8 @@ enum NotificationE2E {
     /// it or it's stale. `type` is what the plugin bound it to.
     static func openSealed(_ object: [String: Any], type: String, records: [E2EKeyRecord], now: Date = Date()) -> (record: E2EKeyRecord, content: [String: Any])? {
         guard let envelope = Envelope(object), envelope.req.isEmpty,
-              let record = records.first(where: { $0.kid == envelope.kid }) else { return nil }
+              let record = records.first(where: { $0.kid == envelope.kid }),
+              !isExpired(record, now: now) else { return nil }
         let issuedAt = Date(timeIntervalSince1970: TimeInterval(envelope.iat))
         guard issuedAt >= now.addingTimeInterval(-maxAge), issuedAt <= now.addingTimeInterval(maxClockSkew) else { return nil }
         let aad = pushAAD(

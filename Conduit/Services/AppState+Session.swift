@@ -900,15 +900,18 @@ extension AppState {
     /// and is created once Hermes can take it, the way a widget's New Chat
     /// waits (AppState+WidgetLaunch.swift).
     func startNewChat() {
-        dismissSidebarDrawer()
+        dismissSidebarDrawer(opening: true)
         guard !showsPendingNewChat, !isStartingNewChat else { return }
         if canStartNewChatNow {
             isStartingNewChat = true
             Task {
                 // Only the chat this New Chat created, while it's open.
-                if let created = await createNewSessionMarkingStart(), activeSessionId == created {
-                    focusNewChatComposer()
+                guard let created = await createNewSessionMarkingStart() else {
+                    // Nothing opens: the chat the list closed over shows again.
+                    releaseChatListHold()
+                    return
                 }
+                if activeSessionId == created { focusNewChatComposer() }
             }
             return
         }
@@ -917,7 +920,10 @@ extension AppState {
                   action: .newChat,
                   workspace: WidgetWorkspaceID(dashboardID: dashboardID, profile: activeProfile),
                   reference: nil
-              ) else { return }
+              ) else {
+            releaseChatListHold()
+            return
+        }
         // As for a widget's link: the automatic resume would otherwise take
         // the screen the new chat is on.
         cancelChatResumeRestoration()

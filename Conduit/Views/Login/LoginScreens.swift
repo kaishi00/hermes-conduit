@@ -144,37 +144,54 @@ struct LoginAddressStep: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 4)
-            HStack(spacing: 10) {
-                // The system paste control: it reads the clipboard only when
-                // tapped, so iOS asks nothing first.
-                PasteButton(payloadType: String.self) { strings in
-                    guard let pasted = strings.first?.trimmingCharacters(in: .whitespacesAndNewlines),
-                          !pasted.isEmpty else { return }
-                    DispatchQueue.main.async {
-                        flow.address = pasted
-                        flow.clearFailure()
-                    }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    addressPasteButton
+                        .fixedSize(horizontal: true, vertical: false)
+                    addressScanCodeButton
+                        .fixedSize(horizontal: true, vertical: false)
                 }
-                .buttonBorderShape(.capsule)
-                .labelStyle(.titleAndIcon)
-                .tint(.conduitAccent)
-                .accessibilityIdentifier("\(prefix).paste")
-                // A sign-in code from Hermes, or an address on another screen.
-                Button {
-                    Haptics.selection()
-                    focusedField = nil
-                    flow.showsScanner = true
-                } label: {
-                    Label(AppLocalization.string("Scan Code", table: .connection), systemImage: "qrcode.viewfinder")
+                VStack(alignment: .leading, spacing: 10) {
+                    addressPasteButton
+                    addressScanCodeButton
                 }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .tint(.conduitAccent)
-                .disabled(flow.isWorking)
-                .accessibilityIdentifier("\(prefix).scan")
             }
             .padding(.top, 2)
         }
+    }
+
+    private var addressPasteButton: some View {
+        // The system paste control: it reads the clipboard only when
+        // tapped, so iOS asks nothing first.
+        PasteButton(payloadType: String.self) { strings in
+            guard let pasted = strings.first?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !pasted.isEmpty else { return }
+            DispatchQueue.main.async {
+                flow.address = pasted
+                flow.clearFailure()
+            }
+        }
+        .buttonBorderShape(.capsule)
+        .labelStyle(.titleAndIcon)
+        .tint(.conduitAccent)
+        .accessibilityIdentifier("\(prefix).paste")
+    }
+
+    private var addressScanCodeButton: some View {
+        // A sign-in code from Hermes, or an address on another screen.
+        Button {
+            Haptics.selection()
+            focusedField = nil
+            flow.showsScanner = true
+        } label: {
+            Label(AppLocalization.string("Scan Code", table: .connection), systemImage: "qrcode.viewfinder")
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+        .tint(.conduitAccent)
+        .disabled(flow.isWorking)
+        .accessibilityIdentifier("\(prefix).scan")
     }
 
     private var addressLabel: String {

@@ -35,8 +35,15 @@ import os
 import re
 import sys
 
-SOURCE_DIRS = ("Conduit", "ConduitWatch", "ConduitWidgets", "ConduitNotificationService", "Shared")
-PRESENTATIONS = re.compile(r"\.(sheet|fullScreenCover|popover)\s*\(")
+SOURCE_DIRS = (
+    "Conduit",
+    "ConduitWatch",
+    "ConduitWidgets",
+    "ConduitNotificationService",
+    "ConduitShareExtension",
+    "Shared",
+)
+PRESENTATIONS = re.compile(r"\.(sheet|fullScreenCover|popover|sheetAboveAll)\s*\(")
 VIEW_DECL = re.compile(r"\bstruct\s+(\w+)\s*(?:<[^>{]*>)?\s*:\s*([^{]*)\{")
 EXTENSION_DECL = re.compile(r"\bextension\s+(\w+)\b[^{]*\{")
 ENV_OBJECT = re.compile(r"@EnvironmentObject\s+(?:(?:private|fileprivate)\s+)?var\s+(\w+)\s*:\s*(\w+)")

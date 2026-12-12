@@ -56,7 +56,7 @@ extension Color {
     static let conduitAdaptiveAttention = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 0.96, green: 0.65, blue: 0.24, alpha: 1)
-            : UIColor(red: 0.74, green: 0.42, blue: 0.04, alpha: 1)
+            : UIColor(red: 0.60, green: 0.33, blue: 0.02, alpha: 1)
     })
 
     static let conduitAdaptiveSuccess = Color(uiColor: UIColor { traits in
@@ -363,6 +363,14 @@ enum ConduitMotion {
 
     static func overshoot(reduceMotion: Bool) -> Animation {
         reduceMotion ? settle : overshootSpring
+    }
+}
+
+extension AnyTransition {
+    /// Slides from `edge` with an opacity fade, collapsing to `.opacity` when
+    /// Reduce Motion is enabled.
+    static func conduitSlide(edge: Edge, reduceMotion: Bool) -> AnyTransition {
+        reduceMotion ? .opacity : .move(edge: edge).combined(with: .opacity)
     }
 }
 

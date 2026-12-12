@@ -23,9 +23,9 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
     // exactly once and the task is cancelled whichever comes first.
     private let lock = NSLock()
     private var completion: (() -> Void)?
-    private var manager: CLLocationManager?
-    private var serviceSession: AnyObject?
-    private var fixContinuation: CheckedContinuation<CLLocation?, Never>?
+    @MainActor private var manager: CLLocationManager?
+    @MainActor private var serviceSession: AnyObject?
+    @MainActor private var fixWait: LocationFixWait<CLLocation>?
     private var work: Task<Void, Never>?
     /// The locate claimed in the replay store and not answered yet:
     /// released if the extension finishes or is stopped without posting.
@@ -75,8 +75,8 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
         finish()
     }
 
-    /// Ends the push: releases an unanswered replay key, stops a fix still
-    /// waiting, and calls the completion once.
+    /// Ends the push: releases an unanswered replay key, tears down location
+    /// hardware on the main thread, and invokes completion only afterward.
     private func finish() {
         let (handler, unanswered, namespace): ((() -> Void)?, String?, String) = lock.withLock {
             defer {
@@ -87,13 +87,17 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
             return (completion, pendingReplayKey, pendingNamespace)
         }
         if let unanswered { E2ESeenStore.shared.remove(unanswered, namespace: namespace) }
-        DispatchQueue.main.async {
-            self.resumeFix(nil)
-            self.manager?.delegate = nil
-            self.manager = nil
-            self.serviceSession = nil
+        let complete = {
+            MainActor.assumeIsolated {
+                self.teardownLocation()
+            }
+            handler?()
         }
-        handler?()
+        if Thread.isMainThread {
+            complete()
+        } else {
+            DispatchQueue.main.async(execute: complete)
+        }
     }
 
     private func answer(_ payload: [AnyHashable: Any]) async {
@@ -199,8 +203,9 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
         let id = request.id
         guard case .value(let config) = LocationSharedStore.readConfig(),
               request.isForBinding(of: config),
+              config.settings.background,
               let binding = config.binding
-        else { return Self.unanswered(id, "not for the dashboard and profile sharing is bound to, or its config unreadable") }
+        else { return Self.unanswered(id, "not for the dashboard and profile sharing is bound to, background sharing is off, or its config unreadable") }
         guard let key = LocationKeychain.loadKey(), key.deviceID == config.deviceID, key.answersMaps,
               let deviceQuery = Self.queryValue(key.deviceID), let kidQuery = Self.queryValue(key.kid)
         else { return Self.unanswered(id, "no location key that answers maps") }
@@ -343,45 +348,53 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
 
     // MARK: One fix
 
+    @MainActor
     private func fix(precision: LocationPrecision) async -> (CLLocation?, Bool) {
-        await withCheckedContinuation { (continuation: CheckedContinuation<(CLLocation?, Bool), Never>) in
-            DispatchQueue.main.async {
-                let manager = CLLocationManager()
-                // iOS 18 lets an extension use location only inside a
-                // session for the authorization the app holds.
-                self.serviceSession = CLServiceSession(authorization: .always)
-                manager.delegate = self
-                manager.desiredAccuracy = precision == .precise ? kCLLocationAccuracyNearestTenMeters : kCLLocationAccuracyHundredMeters
-                self.manager = manager
-                let approximate = manager.accuracyAuthorization == .reducedAccuracy
-                Task {
-                    let location = await withCheckedContinuation { (inner: CheckedContinuation<CLLocation?, Never>) in
-                        DispatchQueue.main.async {
-                            self.fixContinuation = inner
-                            manager.requestLocation()
-                        }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + Self.fixTimeout) { self.resumeFix(nil) }
-                    }
-                    continuation.resume(returning: (location, approximate))
-                }
-            }
-        }
+        guard !Task.isCancelled else { return (nil, false) }
+        let manager = CLLocationManager()
+        // iOS 18 lets an extension use location only inside a
+        // session for the authorization the app holds.
+        self.serviceSession = CLServiceSession(authorization: .always)
+        manager.delegate = self
+        manager.desiredAccuracy = precision == .precise ? kCLLocationAccuracyNearestTenMeters : kCLLocationAccuracyHundredMeters
+        self.manager = manager
+        let approximate = manager.accuracyAuthorization == .reducedAccuracy
+
+        let wait = LocationFixWait<CLLocation>()
+        self.fixWait = wait
+        let location = await wait.wait(
+            timeout: Self.fixTimeout,
+            start: { manager.requestLocation() },
+            teardown: { self.teardownLocation() }
+        )
+        return (location, approximate)
     }
 
-    /// Main queue only.
+    @MainActor
+    private func teardownLocation() {
+        resumeFix(nil)
+        fixWait = nil
+        manager?.delegate = nil
+        manager = nil
+        serviceSession = nil
+    }
+
+    @MainActor
     private func resumeFix(_ location: CLLocation?) {
-        let continuation = fixContinuation
-        fixContinuation = nil
-        continuation?.resume(returning: location)
+        fixWait?.resolve(location)
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         let location = locations.last
-        DispatchQueue.main.async { self.resumeFix(location) }
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { self.resumeFix(location) }
+        }
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        DispatchQueue.main.async { self.resumeFix(nil) }
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { self.resumeFix(nil) }
+        }
     }
 
     // MARK: Area

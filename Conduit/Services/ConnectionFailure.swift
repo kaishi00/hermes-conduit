@@ -71,6 +71,11 @@ enum ConnectionFailure: Equatable {
     case accessDenied
     case dashboardUnavailable
     case unexpectedServerResponse
+    /// Hermes answered provider discovery, but offers no sign-in method
+    /// Conduit can use (for example, upstream 1.0.x's default local loopback
+    /// `private_launch` Webapp, or a dashboard with no interactive/password
+    /// provider or session token enabled).
+    case noSignInMethod
 
     case unknown
 }
@@ -112,9 +117,15 @@ enum ConnectionFailureClassifier {
         if let nativeError = error as? NativeOAuthError {
             return classify(nativeError)
         }
-        if error is DashboardSignInError {
-            // Discovery answered, but with no sign-in Conduit can use.
-            return .unexpectedServerResponse
+        if let signInError = error as? DashboardSignInError {
+            switch signInError {
+            case .unrecognizedServer:
+                // Discovery answered, but without Hermes provider structure.
+                return .unexpectedServerResponse
+            case .noSignInMethod:
+                // Hermes answered, but offers no sign-in Conduit can use.
+                return .noSignInMethod
+            }
         }
         if let handshakeError = error as? DashboardSocketHandshakeError {
             return classify(handshakeError)
@@ -467,6 +478,7 @@ extension ConnectionFailure {
         case .accessDenied: return AppLocalization.string("Server refused access", table: .connection)
         case .dashboardUnavailable: return AppLocalization.string("Dashboard unavailable", table: .connection)
         case .unexpectedServerResponse: return AppLocalization.string("Unexpected response", table: .connection)
+        case .noSignInMethod: return AppLocalization.string("No sign-in method available", table: .connection)
         case .unknown: return AppLocalization.string("Couldn’t connect", table: .connection)
         }
     }
@@ -515,6 +527,8 @@ extension ConnectionFailure {
             return AppLocalization.string("The dashboard is reachable but reported a server error. It may be restarting or unhealthy — try again in a moment.", table: .connection)
         case .unexpectedServerResponse:
             return AppLocalization.string("The dashboard responded in a way Conduit didn’t expect. Make sure the address points at a Hermes dashboard.", table: .connection)
+        case .noSignInMethod:
+            return AppLocalization.string("Conduit reached Hermes, but this dashboard doesn’t offer a sign-in method Conduit can use. If this is a local Webapp, enable remote sign-in or a session token on Hermes, then try again.", table: .connection)
         case .unknown:
             return AppLocalization.string("Something went wrong while connecting to the dashboard. Try again.", table: .connection)
         }
@@ -533,7 +547,7 @@ extension ConnectionFailure {
         case .loginRequired: return nil
         case .signInPageFailed: return nil
         case .cloudflareTokenRejected: return .cloudflare
-        case .sessionTicketFailure, .dashboardUnavailable, .unexpectedServerResponse: return .dashboard
+        case .sessionTicketFailure, .dashboardUnavailable, .unexpectedServerResponse, .noSignInMethod: return .dashboard
         case .unknown: return nil
         }
     }

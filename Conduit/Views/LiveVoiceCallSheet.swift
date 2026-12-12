@@ -87,6 +87,9 @@ struct LiveVoiceCallSheet: View {
     @State private var autoOpenedCardIDs: Set<UUID> = []
     /// Whether what's open opened by itself, so a newer card may replace it.
     @State private var selectionIsAutomatic = false
+    /// Transient banner for the Ask First toggle, rendered inline below the
+    /// header so it never collides with audio route pills or captions.
+    @State private var askFirstCaption: String?
 
     /// What the sheet over the call shows.
     private enum Selection: Identifiable {
@@ -112,19 +115,19 @@ struct LiveVoiceCallSheet: View {
             ConduitBackdrop()
             VStack(spacing: 0) {
                 header
+                if isMinimisable, consent == nil, let askFirstCaption {
+                    LiveVoiceAskFirstBanner(text: askFirstCaption)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                        .transition(.opacity)
+                }
                 if let consent {
                     LiveVoiceConsentPanel(mode: consent, onAllow: onAllowConsent, onNotNow: onEnd)
                         .frame(maxHeight: .infinity)
                 } else if showsTranscript {
                     transcriptList
                 } else if usesV2 {
-                    if dynamicTypeSize >= .xxLarge {
-                        // Large text can outgrow a small screen.
-                        ScrollView { v2Stage }
-                            .scrollBounceBehavior(.basedOnSize)
-                    } else {
-                        v2Stage
-                    }
+                    v2Stage
                 } else if dynamicTypeSize >= .xxLarge {
                     // Large text can outgrow a small screen.
                     ScrollView { stage }
@@ -221,69 +224,90 @@ struct LiveVoiceCallSheet: View {
     // MARK: Header
 
     private var header: some View {
-        // Room between the chat link and the buttons beside it, so a tap
-        // meant for the chat doesn't minimise or close the call (#698).
-        HStack(spacing: 24) {
-            Button {
-                // The sheet's dismissal minimises a running call; a waiting
-                // one hangs up.
-                if waitsToStart { onEnd() } else { dismiss() }
-            } label: {
-                Image(systemName: isMinimisable ? "chevron.down" : "xmark")
-                    .scaledFont(.body.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .conduitGlassControl(cornerRadius: 22)
-            // A call that isn't running closes instead of minimising.
-            .accessibilityLabel(isMinimisable ? Text("Minimise call") : Text("Close"))
-
-            VStack(spacing: 6) {
-                VStack(spacing: 2) {
-                    if usesV2 {
-                        V2CallHeaderTitle(
-                            jobs: jobs,
-                            // The mode menu under the title names the engine.
-                            engine: modeSwitch == nil ? title : "",
-                            profile: appState.profileDisplayName(appState.voiceCallProfile),
-                            onOpenChat: openAttachedChat
-                        )
-                    } else {
-                        Text(verbatim: title)
-                            .scaledFont(.headline)
-                            .lineLimit(1)
-                    }
-                    if let billingBadge {
-                        LiveVoiceBillingBadge(billing: billingBadge)
-                            // The chat link's tap area reaches under the badge.
-                            .allowsHitTesting(false)
-                    }
-                    if !usesV2 {
-                        LiveVoiceCallThreadLabel(jobs: jobs, onOpenChat: openAttachedChat)
+        VStack(spacing: 8) {
+            // Room between the chat link and the buttons beside it, so a tap
+            // meant for the chat doesn't minimise or close the call (#698).
+            HStack(spacing: dynamicTypeSize.isAccessibilitySize ? 12 : 24) {
+                Button {
+                    // The sheet's dismissal minimises a running call; a waiting
+                    // one hangs up.
+                    if waitsToStart { onEnd() } else { dismiss() }
+                } label: {
+                    Image(systemName: isMinimisable ? "chevron.down" : "xmark")
+                        .scaledFont(.body.weight(.semibold))
+                        .conduitFixedGlyph()
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .conduitGlassControl(cornerRadius: 22)
+                .accessibilityShowsLargeContentViewer {
+                    Label {
+                        isMinimisable ? Text("Minimise call") : Text("Close")
+                    } icon: {
+                        Image(systemName: isMinimisable ? "chevron.down" : "xmark")
                     }
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isHeader)
-                // Its own element: a header read as one would swallow it.
-                if let modeSwitch {
-                    VoiceModeCapsule(modeSwitch: modeSwitch)
-                }
-                // The microphone and output pickers (issue 2389).
-                VoiceCallAudioDeviceButtons()
-            }
-            .frame(maxWidth: .infinity)
+                // A call that isn't running closes instead of minimising.
+                .accessibilityLabel(isMinimisable ? Text("Minimise call") : Text("Close"))
 
-            if isMinimisable {
-                LiveVoiceAskFirstButton(jobs: jobs)
-            } else {
-                // Balances the chevron so the title stays centred.
-                Color.clear.frame(width: 44, height: 44)
+                VStack(spacing: 6) {
+                    VStack(spacing: 2) {
+                        if usesV2 {
+                            V2CallHeaderTitle(
+                                jobs: jobs,
+                                // The mode menu under the title names the engine.
+                                engine: modeSwitch == nil ? title : "",
+                                profile: appState.profileDisplayName(appState.voiceCallProfile),
+                                onOpenChat: openAttachedChat
+                            )
+                        } else {
+                            Text(verbatim: title)
+                                .scaledFont(.headline)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                                .multilineTextAlignment(.center)
+                        }
+                        if let billingBadge {
+                            LiveVoiceBillingBadge(billing: billingBadge)
+                                // The chat link's tap area reaches under the badge.
+                                .allowsHitTesting(false)
+                        }
+                        if !usesV2 {
+                            LiveVoiceCallThreadLabel(jobs: jobs, onOpenChat: openAttachedChat)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isHeader)
+                    if !dynamicTypeSize.isAccessibilitySize {
+                        headerPickers
+                    }
+                }
+                .frame(maxWidth: .infinity)
+
+                if isMinimisable, consent == nil {
+                    LiveVoiceAskFirstButton(jobs: jobs, caption: $askFirstCaption)
+                } else {
+                    // Balances the chevron so the title stays centred.
+                    Color.clear.frame(width: 44, height: 44)
+                }
+            }
+            if dynamicTypeSize.isAccessibilitySize {
+                headerPickers
             }
         }
         .padding(.horizontal, 16)
         .padding(.top, 14)
+    }
+
+    @ViewBuilder
+    private var headerPickers: some View {
+        // Its own element: a header read as one would swallow it.
+        if let modeSwitch {
+            VoiceModeCapsule(modeSwitch: modeSwitch)
+        }
+        // The microphone and output pickers (issue 2389).
+        VoiceCallAudioDeviceButtons()
     }
 
     /// The chat name in the header opens the chat the call works in. The
@@ -333,33 +357,53 @@ struct LiveVoiceCallSheet: View {
     /// call's colour over a breathing glow, and the state under them.
     private var v2Stage: some View {
         VStack(spacing: 0) {
-            v2Captions
-                .padding(.horizontal, 24)
-                .padding(.top, 20)
-            Spacer(minLength: 16)
-            V2CallLevelBars(phase: phase)
-                .frame(height: 96)
-                .padding(.horizontal, 28)
-                .accessibilityHidden(true)
-            VStack(spacing: 6) {
-                Text(statusText)
-                    .scaledFont(.headline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                if let note {
-                    Text(note)
-                        .scaledFont(.footnote)
+            if dynamicTypeSize >= .xxLarge {
+                // At large text sizes, captions scroll inside their own region
+                // so the level bars and status label stay visible and unclipped.
+                ScrollView {
+                    v2Captions
+                        .padding(.horizontal, 24)
+                        .padding(.top, 12)
+                        .padding(.bottom, 8)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .defaultScrollAnchor(.bottom)
+                .padding(.top, 6)
+                .frame(minHeight: 72, maxHeight: .infinity)
+            } else {
+                v2Captions
+                    .padding(.horizontal, 24)
+                    .padding(.top, 20)
+                Spacer(minLength: 16)
+            }
+            VStack(spacing: 0) {
+                V2CallLevelBars(phase: phase)
+                    .frame(height: dynamicTypeSize.isAccessibilitySize ? 64 : 96)
+                    .padding(.horizontal, 28)
+                    .accessibilityHidden(true)
+                VStack(spacing: 6) {
+                    Text(statusText)
+                        .scaledFont(.headline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let note {
+                        Text(note)
+                            .scaledFont(.footnote)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                .padding(.horizontal, 24)
+                .padding(.top, dynamicTypeSize.isAccessibilitySize ? 10 : 18)
+                .accessibilityElement(children: .combine)
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 18)
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: 16)
+            .layoutPriority(1)
+            Spacer(minLength: dynamicTypeSize.isAccessibilitySize ? 8 : 16)
             LiveVoiceQuickHint(jobs: jobs)
                 .padding(.horizontal, 24)
-            LiveVoiceWaitingPanel(jobs: jobs)
+            LiveVoiceWaitingPanel(jobs: jobs, scrollsWhenTall: dynamicTypeSize >= .xxLarge)
                 .environmentObject(appState)
                 .padding(.horizontal, 24)
             LiveVoiceCallJobStrip(jobs: jobs, onSelectJob: selectJob, onSelectScreen: selectScreen)
@@ -557,13 +601,13 @@ struct LiveVoiceCallSheet: View {
     }
 }
 
-/// Who pays for a GPT-Live call. The API key stands out in orange: it is
+/// Who pays for a GPT-Live call. The API key stands out in attention amber: it is
 /// billed per minute, unlike the ChatGPT plan.
 struct LiveVoiceBillingBadge: View {
     let billing: GPTLiveBilling
 
     var body: some View {
-        let tint: Color = billing == .api ? .orange : .secondary
+        let tint: Color = billing == .api ? .conduitAttention : .secondary
         Label {
             Text(verbatim: billing.badge)
         } icon: {
@@ -602,6 +646,7 @@ private struct CallChatTitleLink<Title: View>: View {
     let link: ConduitAppLink?
     let onOpenChat: ((ConduitAppLink) -> Void)?
     @ViewBuilder let label: () -> Title
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         if let link, let onOpenChat {
@@ -609,9 +654,12 @@ private struct CallChatTitleLink<Title: View>: View {
                 onOpenChat(link)
             } label: {
                 HStack(spacing: 3) {
-                    label().lineLimit(1)
+                    label()
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                        .multilineTextAlignment(.center)
                     Image(systemName: "chevron.forward")
                         .scaledFont(.caption2.weight(.semibold))
+                        .conduitFixedGlyph()
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                 }
@@ -630,8 +678,32 @@ private struct CallChatTitleLink<Title: View>: View {
             // The header reads as one element; this keeps the link reachable.
             .accessibilityAction(named: Text(verbatim: AppLocalization.string("Open chat"))) { onOpenChat(link) }
         } else {
-            label().lineLimit(1)
+            label()
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                .multilineTextAlignment(.center)
         }
+    }
+}
+
+/// Inline transient banner under the call header for the Ask First toggle,
+/// reserving its own vertical space so it never covers route pills or captions.
+private struct LiveVoiceAskFirstBanner: View {
+    let text: String
+
+    var body: some View {
+        HStack {
+            Spacer(minLength: 0)
+            Text(verbatim: text)
+                .scaledFont(.footnote.weight(.medium))
+                .foregroundStyle(.primary)
+                .multilineTextAlignment(.trailing)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .conduitGlassControl(cornerRadius: 16, interactive: false)
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
 }
 
@@ -641,8 +713,9 @@ private struct CallChatTitleLink<Title: View>: View {
 /// switches, and the first time it shows.
 private struct LiveVoiceAskFirstButton: View {
     @ObservedObject var jobs: VoiceBackgroundJobSupervisor
+    @Binding var caption: String?
     @AppStorage("conduit.liveVoiceAskFirstHintShown") private var hintShown = false
-    @State private var caption: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var captionTask: Task<Void, Never>?
 
     var body: some View {
@@ -652,38 +725,23 @@ private struct LiveVoiceAskFirstButton: View {
         } label: {
             Image(systemName: isOn ? "hand.raised.fill" : "hand.raised.slash")
                 .scaledFont(.body.weight(.semibold))
+                .conduitFixedGlyph()
                 .foregroundStyle(isOn ? Color.conduitAccent : Color.secondary)
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .conduitGlassControl(cornerRadius: 22, tint: isOn ? .conduitAccent.opacity(0.14) : .clear)
+        .accessibilityShowsLargeContentViewer {
+            Label {
+                Text("Ask before sending to Hermes")
+            } icon: {
+                Image(systemName: isOn ? "hand.raised.fill" : "hand.raised.slash")
+            }
+        }
         .accessibilityLabel(Text("Ask before sending to Hermes"))
         .accessibilityValue(isOn ? Text("On") : Text("Off"))
         .accessibilityAddTraits(isOn ? .isSelected : [])
-        // Below the button, over the stage: it never moves the header.
-        .overlay(alignment: .topTrailing) {
-            if let caption {
-                Text(verbatim: caption)
-                    .scaledFont(.footnote.weight(.medium))
-                    .foregroundStyle(.primary)
-                    // Wraps rather than running off the leading edge, at
-                    // large text sizes and in longer languages. Capped since
-                    // it sits over the stage: larger, it would cover the orb
-                    // (the button itself says the same to VoiceOver).
-                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-                    .multilineTextAlignment(.trailing)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .conduitGlassControl(cornerRadius: 16, interactive: false)
-                    .frame(width: 280, alignment: .trailing)
-                    .offset(y: 52)
-                    .transition(.opacity)
-                    .accessibilityHidden(true)
-                    .allowsHitTesting(false)
-            }
-        }
         .onChange(of: isOn) { _, on in
             // Switched it: they've seen what it means.
             hintShown = true
@@ -693,7 +751,10 @@ private struct LiveVoiceAskFirstButton: View {
             guard !hintShown else { return }
             showCaption(for: isOn)
         }
-        .onDisappear { captionTask?.cancel() }
+        .onDisappear {
+            captionTask?.cancel()
+            caption = nil
+        }
     }
 
     private func showCaption(for on: Bool) {
@@ -701,7 +762,7 @@ private struct LiveVoiceAskFirstButton: View {
         let text = on
             ? AppLocalization.string("Asking before sending to Hermes", table: .voice)
             : AppLocalization.string("Sending straight to Hermes", table: .voice)
-        withAnimation(.easeOut(duration: 0.2)) { caption = text }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { caption = text }
         // The caption itself is hidden from VoiceOver: said once instead.
         AccessibilityNotification.Announcement(text).post()
         captionTask = Task { @MainActor in
@@ -709,7 +770,7 @@ private struct LiveVoiceAskFirstButton: View {
             guard !Task.isCancelled else { return }
             // The first-time hint counts once it was on screen in full.
             hintShown = true
-            withAnimation(.easeIn(duration: 0.3)) { caption = nil }
+            withAnimation(reduceMotion ? nil : .easeIn(duration: 0.3)) { caption = nil }
         }
     }
 }
@@ -735,14 +796,11 @@ struct LiveVoiceCallButton: View {
     var voiceOverHint: String?
     let action: () -> Void
 
-    @Environment(\.isEnabled) private var isEnabled
-
     var body: some View {
         Button(action: action) {
             LiveVoiceCallButtonFace(symbol: symbol, title: title, style: style)
         }
         .buttonStyle(.plain)
-        .opacity(isEnabled ? 1 : 0.4)
         .accessibilityLabel(Text(verbatim: voiceOverLabel ?? title))
         .accessibilityHint(Text(verbatim: voiceOverHint ?? ""))
     }
@@ -758,18 +816,28 @@ struct LiveVoiceCallButtonFace<Icon: View>: View {
     /// caption is then only for the eye.
     var iconIsControl = false
 
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var captionColor: Color {
+        if isEnabled {
+            return Color.primary.opacity(contrast == .increased ? 0.92 : 0.80)
+        }
+        return Color.primary.opacity(contrast == .increased ? 0.68 : 0.56)
+    }
+
     var body: some View {
         VStack(spacing: 6) {
             icon
             Text(verbatim: title)
                 .scaledFont(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
+                .foregroundStyle(captionColor)
+                .lineLimit(1)
                 .multilineTextAlignment(.center)
-                .minimumScaleFactor(0.7)
-                // A fifth of the width can't hold larger titles;
-                // touch and hold shows the name large.
-                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                .minimumScaleFactor(0.75)
+                // A fifth of the width can't hold larger titles without
+                // hyphenating; touch and hold shows the name large.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .accessibilityHidden(iconIsControl)
         }
         .frame(maxWidth: .infinity)
@@ -817,9 +885,11 @@ struct LiveVoiceCallButtonIcon: View {
 
     @ScaledMetric(relativeTo: .title3) private var scaledDiameter: CGFloat = 62
     @Environment(\.liveVoiceCallButtonSlotWidth) private var slotWidth
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorSchemeContrast) private var contrast
     /// Capped so five buttons still fit across a phone at the largest
     /// text sizes, and narrower when a row holds six or seven (Camera, and
-    /// Speaker in a call from Hermes); the glyph inside keeps scaling.
+    /// Speaker in a call from Hermes).
     private var diameter: CGFloat {
         let fits = slotWidth.map { max(44, $0 - 6) } ?? .infinity
         return min(scaledDiameter, 66, fits)
@@ -828,22 +898,29 @@ struct LiveVoiceCallButtonIcon: View {
     var body: some View {
         let glyph = Image(systemName: symbol)
             .scaledFont(.title3.weight(.semibold))
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .frame(width: diameter, height: diameter)
         switch style {
         case .normal:
             glyph
-                .foregroundStyle(.primary)
-                .conduitGlassControl(cornerRadius: diameter / 2)
+                .foregroundStyle(
+                    isEnabled
+                        ? Color.primary
+                        : Color.primary.opacity(contrast == .increased ? 0.68 : 0.55)
+                )
+                .conduitGlassControl(cornerRadius: diameter / 2, interactive: isEnabled)
         case .selected:
             glyph
                 .foregroundStyle(Color(.systemBackground))
                 .background(Circle().fill(Color.primary))
                 .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
+                .opacity(isEnabled ? 1 : 0.65)
         case .destructive:
             glyph
                 .foregroundStyle(.white)
                 .background(Circle().fill(Color.red))
                 .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
+                .opacity(isEnabled ? 1 : 0.65)
         }
     }
 }
@@ -1030,6 +1107,7 @@ struct V2CallHeaderTitle: View {
     let profile: String
     /// Opens the attached chat when its name is tapped; nil leaves it text.
     var onOpenChat: ((ConduitAppLink) -> Void)? = nil
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(spacing: 2) {
@@ -1046,7 +1124,10 @@ struct V2CallHeaderTitle: View {
                 Text(verbatim: subtitle(at: context.date))
                     .scaledFont(.footnote.monospacedDigit())
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                    .multilineTextAlignment(.center)
+                    .minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             // The header reads as one element: a label changing every second
             // would keep VoiceOver from settling on it. The state is announced.
@@ -1086,6 +1167,7 @@ struct V2CallCaptions: View {
     let label: (VoiceConversationTranscriptEntry) -> String
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .title) private var currentLineSize: CGFloat = 28
     @ScaledMetric(relativeTo: .title3) private var previousLineSize: CGFloat = 19
 
@@ -1116,7 +1198,7 @@ struct V2CallCaptions: View {
                     .accessibilityHint(Text("Still listening"))
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 120, alignment: .bottomLeading)
+        .frame(maxWidth: .infinity, minHeight: dynamicTypeSize.isAccessibilitySize ? 72 : 120, alignment: .bottomLeading)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: shown.map(\.id))
     }
 }

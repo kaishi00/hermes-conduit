@@ -225,13 +225,16 @@ final class LoginFlowSignInDecisionTests: XCTestCase {
     }
 
     func testAPageThatIsNotHermesIsAnErrorNeverTheBrowser() async {
-        for host in ["flow-foreign.example.test", "flow-empty.example.test"] {
+        for (host, expected) in [
+            ("flow-foreign.example.test", ConnectionFailure.unexpectedServerResponse),
+            ("flow-empty.example.test", ConnectionFailure.noSignInMethod),
+        ] {
             let (flow, _) = makeWireFlow()
             flow.address = "https://\(host)"
 
             await flow.continueFromAddress()
 
-            XCTAssertEqual(flow.failure(at: .address)?.classifiedFailure, .unexpectedServerResponse, host)
+            XCTAssertEqual(flow.failure(at: .address)?.classifiedFailure, expected, host)
             XCTAssertNil(flow.browserRequest, host)
             XCTAssertNil(flow.nativeOAuthRequest, host)
             XCTAssertFalse(flow.showsCredentials, host)
@@ -619,6 +622,10 @@ private final class LoginFlowDiscoveryURLProtocol: URLProtocol {
             return (200, ["Content-Type": "text/html"], "<html>not hermes</html>")
         case ("flow-empty.example.test", "/api/auth/providers"):
             return (200, json, #"{"providers":[]}"#)
+        case ("flow-empty.example.test", "/api/status"):
+            // An empty provider list asks the status for a session token
+            // (#4395); this Hermes names none.
+            return (200, json, #"{"status":"ok"}"#)
         default:
             return nil
         }

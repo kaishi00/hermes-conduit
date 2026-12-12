@@ -13,11 +13,19 @@ import Foundation
 
 @MainActor
 extension AppState {
+    /// Whether no Hermes dashboard is signed in and able to connect in the
+    /// background (no saved dashboards, or sitting on sign-in with no active
+    /// connection attempt).
+    var isSignedOutForBackgroundRun: Bool {
+        savedDashboardRegistry.dashboards.isEmpty || (showLogin && !isConnecting && !isConnected)
+    }
+
     func sendFromShortcut(_ request: ShortcutSendRequest, deadline: Date) async throws -> ShortcutSendOutcome {
         // Off screen, the run may reconnect on its own while it lasts (#2164).
         shortcutSendsRunning += 1
         defer { endShortcutSend() }
         releaseLaunchDashboardChoice(for: "a shortcut")
+        if isSignedOutForBackgroundRun { throw ShortcutSendError.signInRequired }
         return try await ShortcutSender(backend: makeShortcutSendBackend(onlyOn: request.onlyOnDashboard)).send(request, deadline: deadline)
     }
 
@@ -26,6 +34,7 @@ extension AppState {
     /// `deadline`; whether Hermes can be reached. The run holds
     /// `shortcutSendsRunning` meanwhile, so it may reconnect on its own.
     func connectForBackgroundRun(deadline: Date) async -> Bool {
+        if isSignedOutForBackgroundRun { return false }
         // With Conduit in the background, iOS may have let the socket die
         // while it was suspended: a quiet one is checked first, as a call's
         // request is, and a dead one reconnects at once rather than at the
@@ -161,13 +170,11 @@ extension AppState {
                     if self.isOpenChat(scoped), self.activeSessionId == runtimeID, !self.isBusy {
                         // A turn the composer finds running is never steered or
                         // interrupted from here: it declines and the gateway queues.
-                        self.submissionTurnSurface = (text, surface)
-                        defer { self.submissionTurnSurface = nil }
                         // Whether the composer wrote the error, even one reading
                         // the same as a banner already on screen.
                         var wroteError = false
                         let errorWrites = self.$errorMessage.dropFirst().sink { wroteError = $0 != nil }
-                        let sent = await self.submitComposer(text: text, onBusy: {})
+                        let sent = await self.submitComposer(text: text, onBusy: {}, turnSurface: surface)
                         errorWrites.cancel()
                         if sent {
                             // Admitted behind a turn a restart cut off: no reply

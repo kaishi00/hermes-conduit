@@ -150,6 +150,9 @@ private struct DecodedFrame: @unchecked Sendable {
     let response: JsonRpcResponse?
     /// The parsed stream event, for an `event` notification.
     let event: StreamEvent?
+    /// A `message.complete` that ended its turn on an error: the error
+    /// card's facts (TurnFailure), delivered beside the event.
+    let turnFailure: TurnFailure?
     let byteCount: Int
 
     init(_ data: Data) {
@@ -157,8 +160,10 @@ private struct DecodedFrame: @unchecked Sendable {
         self.response = response
         if response?.method == "event", let params = response?.params {
             event = StreamEventParser.parse(params: params)
+            turnFailure = StreamEventParser.turnFailure(params: params)
         } else {
             event = nil
+            turnFailure = nil
         }
         byteCount = data.count
     }
@@ -1221,6 +1226,9 @@ final class URLSessionWebSocketTransport: HermesWebSocketTransport {
         onOpen: @escaping (any HermesWebSocket) -> Void,
         onCloseBeforeOpen: @escaping (any HermesWebSocket) -> Void
     ) -> any HermesWebSocket {
+        session?.invalidateAndCancel()
+        session = nil
+        delegate = nil
         let delegate = DashboardWebSocketDelegate()
         let session = URLSession(
             configuration: DashboardWebSocketSessionPolicy.configuration(waitsForConnectivity: true),
@@ -1254,6 +1262,10 @@ final class URLSessionWebSocketTransport: HermesWebSocketTransport {
         session?.invalidateAndCancel()
         session = nil
         delegate = nil
+    }
+
+    deinit {
+        session?.invalidateAndCancel()
     }
 
     func handshakeStatus(for socket: any HermesWebSocket) -> Int? {
@@ -1420,10 +1432,11 @@ final class HermesClient: ObservableObject {
         var unwritten = false
     }
     private var closedIntentionally = false
-    private var receiveTask: Task<Void, Never>?
+    // nonisolated(unsafe): deinit cancels them; cancel() is thread-safe.
+    nonisolated(unsafe) private var receiveTask: Task<Void, Never>?
     private var socketHasOpened = false
     private var openContinuation: CheckedContinuation<Void, Error>?
-    private var openTimeoutTask: Task<Void, Never>?
+    nonisolated(unsafe) private var openTimeoutTask: Task<Void, Never>?
     /// Keepalive: a `ping` after `keepaliveInterval` without any frame from
     /// the gateway. Tailscale relays, carrier NATs and proxies drop idle
     /// connections without a close, so a quiet socket can be dead for
@@ -1576,6 +1589,8 @@ final class HermesClient: ObservableObject {
 
     deinit {
         keepaliveTask?.cancel()
+        receiveTask?.cancel()
+        openTimeoutTask?.cancel()
     }
 
     // MARK: - Connection
@@ -1993,13 +2008,25 @@ final class HermesClient: ObservableObject {
     private func waitForSocketOpen(_ socket: any HermesWebSocket) async throws {
         // The prior continuation (if any) is already resumed by connect()'s
         // teardown before we reach here, so just install this one.
-        try await withCheckedThrowingContinuation { continuation in
-            openContinuation = continuation
-            openTimeoutTask?.cancel()
-            openTimeoutTask = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(15))
-                guard !Task.isCancelled else { return }
-                self?.failSocketOpen(socket, error: HermesError.timeout(AppLocalization.string("WebSocket connection", table: .connection)))
+        let socketID = ObjectIdentifier(socket)
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                openContinuation = continuation
+                guard !Task.isCancelled else {
+                    failSocketOpen(socket, error: CancellationError())
+                    return
+                }
+                openTimeoutTask?.cancel()
+                openTimeoutTask = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(15))
+                    guard !Task.isCancelled else { return }
+                    self?.failSocketOpen(socket, error: HermesError.timeout(AppLocalization.string("WebSocket connection", table: .connection)))
+                }
+            }
+        } onCancel: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, let current = self.socket, ObjectIdentifier(current) == socketID else { return }
+                self.failSocketOpen(current, error: CancellationError())
             }
         }
     }
@@ -2028,7 +2055,7 @@ final class HermesClient: ObservableObject {
     }
 
     private func failSocketOpen(_ socket: any HermesWebSocket, error: Error) {
-        guard self.socket === socket else { return }
+        guard self.socket === socket, !socketHasOpened else { return }
         openTimeoutTask?.cancel()
         openTimeoutTask = nil
         socket.cancel(with: .goingAway, reason: nil)
@@ -2256,11 +2283,13 @@ final class HermesClient: ObservableObject {
             if let event = frame.event {
                 deliveringEventGeneration = Self.exactIntValue(eventObject?["execution_generation"])
                 deliveringEventAdmissionID = speaksSessionAuthority ? eventObject?["admission_id"]?.stringValue : nil
+                deliveringTurnFailure = frame.turnFailure
                 for shown in silenceMarkerFilter.filter(event) {
                     onEvent?(shown)
                 }
                 deliveringEventGeneration = nil
                 deliveringEventAdmissionID = nil
+                deliveringTurnFailure = nil
             }
         } else {
             logger.debug("Received non-event WebSocket notification without an RPC id")
@@ -2512,9 +2541,11 @@ final class HermesClient: ObservableObject {
 
     private func handleStreamEvent(params: AnyCodable) {
         if let event = StreamEventParser.parse(params: params) {
+            deliveringTurnFailure = StreamEventParser.turnFailure(params: params)
             for shown in silenceMarkerFilter.filter(event) {
                 onEvent?(shown)
             }
+            deliveringTurnFailure = nil
         }
     }
 
@@ -2626,8 +2657,9 @@ final class HermesClient: ObservableObject {
                     return
                 }
 
-                // Timeout
-                let timer = Timer.scheduledTimer(withTimeInterval: timeout, repeats: false) { _ in
+                // Timeout — scheduled in `.common` so tracking (scrolling)
+                // never stalls RPC expiry.
+                let timer = Timer(timeInterval: timeout, repeats: false) { _ in
                     Task { @MainActor in
                         home.client?.requestsBeingWritten.remove(id)
                         if let pending = home.client?.pending.removeValue(forKey: id) {
@@ -2635,6 +2667,7 @@ final class HermesClient: ObservableObject {
                         }
                     }
                 }
+                RunLoop.main.add(timer, forMode: .common)
 
                 pending[id] = PendingRequest(
                     continuation: continuation,
@@ -2840,6 +2873,10 @@ final class HermesClient: ObservableObject {
     /// `execution_generation` it names: nil when it names none, as
     /// `hermes dashboard`'s events don't. Read while `onEvent` runs.
     private(set) var deliveringEventGeneration: Int?
+    /// The error card's facts for the `message.complete` being delivered,
+    /// when its turn ended on an error (`status: "error"`); nil otherwise.
+    /// Read in `onEvent`, as `deliveringEventGeneration` is.
+    private(set) var deliveringTurnFailure: TurnFailure?
 
     /// The queued message the stream event `onEvent` is delivering ran from
     /// (the authority's `admission_id`, on a turn's `message.start`): nil
@@ -4959,6 +4996,24 @@ final class HermesClient: ObservableObject {
         let result = try await rpc("vault.remove", params: ["id": id])
         guard let removed = result.objectValue?["removed"]?.boolValue else { throw HermesError.invalidResponse }
         return removed
+    }
+
+    // MARK: Plugins
+
+    /// One of Hermes' plugin actions (`plugins.manage`: list, install,
+    /// toggle, update, remove) for `profile`, its own plugins folder and
+    /// switches. Hermes' dashboard routes for plugins act on the dashboard's
+    /// own (default) profile whatever profile asks, so every bot's changes
+    /// go here (Eric, 2026-12-12). An install or update clones and scans a
+    /// repository: it gets the three minutes its dashboard route had.
+    func managePlugins(action: String, profile: String, params: [String: Any] = [:]) async throws -> [String: Any] {
+        var params = params
+        params["action"] = action
+        params["profile"] = profile
+        let timeout: TimeInterval = action == "install" || action == "update" ? 180 : action == "list" ? Self.requestTimeout : 60
+        let result = try await rpc("plugins.manage", params: params, timeout: timeout)
+        guard let object = result.anyValue as? [String: Any] else { throw HermesError.invalidResponse }
+        return object
     }
 
     // MARK: Plugin settings

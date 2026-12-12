@@ -156,13 +156,13 @@ extension AppState {
     /// socket was down, so no `subagent.*` frame of theirs reached it, and
     /// the chat would read as finished while they work (issue 2142).
     /// Gateways without `subagent.list` leave the cards as they are.
-    /// A read that failed on the way (not Hermes' own answer) is tried once
-    /// more while the chat is still the open one: with no cards, the chat
-    /// would show no waiting line until an agent's next frame.
+    /// A failed read gets one retry while the chat is still open. Hermes'
+    /// dispatchers also use bare internal errors for handler failures; those
+    /// can be temporary. An explicit refusal is not retried.
     @discardableResult
-    private func adoptDelegateRoster(for sessionID: String, retries: Int = 1,
+    func adoptDelegateRoster(for sessionID: String, retries: Int = 1,
                                      adoption: DelegateRosterAdoption? = nil) async -> [DelegateAgentActivity]? {
-        guard let client, !sessionID.isEmpty else { return nil }
+        guard let client, !sessionID.isEmpty, !Task.isCancelled else { return nil }
         let runtime = shownRuntime
         let viewport = chatViewportTransitionGeneration
         let dashboard = dashboardSwitchGeneration
@@ -181,8 +181,16 @@ extension AppState {
         do {
             roster = try await client.subagentRoster(sessionId: sessionID)
         } catch {
-            guard retries > 0, !(error is RpcError), stillOpen() else { return nil }
-            try? await Task.sleep(for: .seconds(3))
+            guard retries > 0, !(error is CancellationError), !Task.isCancelled, stillOpen() else { return nil }
+            if let rpcError = error as? RpcError {
+                // Legacy Hermes maps handler exceptions to -32000; the
+                // WebSocket dispatcher uses -32603. Neither guarantees a
+                // temporary fault, so retry this read only once, and never
+                // retry a structured refusal or another RPC error code.
+                guard rpcError.reason == nil, rpcError.code == -32000 || rpcError.code == -32603 else { return nil }
+            }
+            do { try await Task.sleep(for: .seconds(3)) }
+            catch { return nil }
             guard stillOpen() else { return nil }
             return await adoptDelegateRoster(for: sessionID, retries: retries - 1, adoption: adoption)
         }

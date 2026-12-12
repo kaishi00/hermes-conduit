@@ -336,11 +336,16 @@ extension AppState {
         // A read already under way (the launch's own): its answer, not a
         // job, decides, for up to five seconds.
         var waited = 0
-        while botWork.workstream(forSession: ids) == nil, botWork.snapshot(bot) == nil,
+        while !Task.isCancelled, botWork.workstream(forSession: ids) == nil, botWork.snapshot(bot) == nil,
               botWork.isReading(bot), waited < 50 {
-            try? await Task.sleep(for: .milliseconds(100))
+            do {
+                try await Task.sleep(for: .milliseconds(100))
+            } catch {
+                return nil
+            }
             waited += 1
         }
+        guard !Task.isCancelled else { return nil }
         guard let (profile, item) = botWork.workstream(forSession: ids) else {
             // A workstream's chat whose row isn't loaded (an older resolved
             // one): still no job of its own.
@@ -694,11 +699,17 @@ extension AppState {
             guard let shown = message.approval, shown.status == .pending || shown.status == .error else { return false }
             return shown.requestId == approval.requestID
         }) {
-            guard botWork.begin(item.ref, profile: profile) else { return false }
-            defer { botWork.end(item.ref, profile: profile) }
-            botWork.setRefusal(nil, profile: profile)
-            botWork.noteAction(profile)
+            let workStore = botWork
+            let dashboardID = activeDashboardID
+            guard workStore.begin(item.ref, profile: profile) else { return false }
+            defer { workStore.end(item.ref, profile: profile) }
+            workStore.setRefusal(nil, profile: profile)
+            workStore.noteAction(profile)
+            let mark = workStore.mark(profile)
             await respondToApproval(messageId: message.id, choice: approve ? "once" : "deny")
+            guard activeDashboardID == dashboardID, botWork === workStore, workStore.mark(profile).epoch == mark.epoch else {
+                return false
+            }
             let status = messages.first { $0.id == message.id }?.approval?.status
             let took = status == .approved || status == .rejected
             if took {
@@ -709,16 +720,20 @@ extension AppState {
                 let text = status == .expired
                     ? AppLocalization.string("\(item.ref) isn't waiting on that any more.", table: .bots)
                     : AppLocalization.string("Couldn't reach this bot's work. Try again in a moment.")
-                botWork.setRefusal(text, profile: profile, ref: item.ref)
+                workStore.setRefusal(text, profile: profile, ref: item.ref)
             } else if status == .pending || status == .submitting {
                 // The chat's card didn't take it (its send was held back):
                 // the tap says so instead of looking dead.
                 Haptics.warning()
-                botWork.setRefusal(AppLocalization.string("Couldn't reach this bot's work. Try again in a moment."),
-                                   profile: profile, ref: item.ref)
+                workStore.setRefusal(AppLocalization.string("Couldn't reach this bot's work. Try again in a moment."),
+                                     profile: profile, ref: item.ref)
             }
             // Otherwise (the chat changed meanwhile) the refresh below says where it is.
-            Task { await refreshBotWork(profile: profile, afterAction: true) }
+            Task { [weak self] in
+                guard let self, self.activeDashboardID == dashboardID, self.botWork === workStore,
+                      workStore.mark(profile).epoch == mark.epoch else { return }
+                await self.refreshBotWork(profile: profile, afterAction: true)
+            }
             return took
         }
         return await actOnWorkstream(item, profile: profile, action: approve ? .approve : .deny,

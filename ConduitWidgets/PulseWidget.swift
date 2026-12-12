@@ -26,7 +26,7 @@ struct PulseWidgetEntry: TimelineEntry {
 
 struct PulseWidgetProvider: TimelineProvider {
     /// How often WidgetKit is asked to reload it; every Pulse push does too.
-    static let refresh: TimeInterval = 30 * 60
+    static let refresh: TimeInterval = 45 * 60
 
     func placeholder(in context: Context) -> PulseWidgetEntry {
         PulseWidgetEntry(date: Date(), snapshot: nil)
@@ -233,31 +233,36 @@ private struct PulseWidgetView: View {
         }
     }
 
-    /// The words, which open the card on the Pulse screen.
+    /// The words, which open the card on the Pulse screen on medium/large
+    /// widgets where `Link(destination:)` is supported.
     private func words(_ card: PulseWidgetCard, snapshot: PulseWidgetSnapshot, headlineLines: Int,
                        sentenceLines: Int) -> some View {
         Link(destination: PulseWidgetLink(dashboardID: snapshot.dashboardID, card: card.id).url) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: card.heading)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.tint)
-                    .lineLimit(1)
-                Text(verbatim: card.headline)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(headlineLines)
-                if sentenceLines > 0, !card.sentence.isEmpty {
-                    Text(verbatim: card.sentence)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(sentenceLines)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .multilineTextAlignment(.leading)
-            .privacySensitive()
+            wordsContent(card, headlineLines: headlineLines, sentenceLines: sentenceLines)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private func wordsContent(_ card: PulseWidgetCard, headlineLines: Int, sentenceLines: Int) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: card.heading)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.tint)
+                .lineLimit(1)
+            Text(verbatim: card.headline)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(headlineLines)
+            if sentenceLines > 0, !card.sentence.isEmpty {
+                Text(verbatim: card.sentence)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(sentenceLines)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .multilineTextAlignment(.leading)
+        .privacySensitive()
     }
 
     /// The top card with Not now and Done under it, so a small widget does
@@ -265,9 +270,11 @@ private struct PulseWidgetView: View {
     /// small widgets, sends their button taps to the iPhone and can't open
     /// an iPhone app (issue 2561). Do it stays on medium and large: a small
     /// widget can't tell it's on a screen the whole household sees.
+    /// Small widgets use `.widgetURL` on the root rather than `Link`.
     private func smallCard(_ card: PulseWidgetCard, snapshot: PulseWidgetSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            words(card, snapshot: snapshot, headlineLines: 3, sentenceLines: 0)
+            wordsContent(card, headlineLines: 3, sentenceLines: 0)
+                .accessibilityElement(children: .combine)
             buttons(card, snapshot: snapshot, offersDoIt: false)
                 .layoutPriority(1)
         }

@@ -576,6 +576,10 @@ struct ConduitNotificationPreferences: Codable, Equatable {
     /// relay keeps them off until a Conduit that shows them turns them on:
     /// an older one would show an invite as a reply.
     var roomInvite = true
+    /// New reports in Inbox feeds (plugin 0.258+, relay 0.31+), each feed
+    /// with its own push level. Off on the relay until a Conduit that opens
+    /// them turns it on, as room invites are.
+    var feedReport = true
 
     enum CodingKeys: String, CodingKey {
         case enabled
@@ -590,6 +594,7 @@ struct ConduitNotificationPreferences: Codable, Equatable {
         case showChatNames = "show_chat_names"
         case decisionCards = "decision_cards"
         case roomInvite = "room_invite"
+        case feedReport = "feed_report"
     }
 }
 
@@ -617,6 +622,7 @@ extension ConduitNotificationPreferences {
         showChatNames = try container.decodeIfPresent(Bool.self, forKey: .showChatNames) ?? false
         decisionCards = try container.decodeIfPresent(Bool.self, forKey: .decisionCards) ?? true
         roomInvite = try container.decodeIfPresent(Bool.self, forKey: .roomInvite) ?? true
+        feedReport = try container.decodeIfPresent(Bool.self, forKey: .feedReport) ?? true
     }
 }
 
@@ -688,6 +694,8 @@ final class PushNotificationService: ObservableObject {
     /// A tapped invite to a room (Linked Rooms), waiting for ConduitApp to
     /// open its join card.
     @Published private(set) var pendingRoomInvite: RoomInviteTarget?
+    /// A tapped `feed.report` push: the report it opens (Inbox feeds).
+    @Published private(set) var pendingFeedReport: FeedReportTarget?
     @Published private(set) var navigationAttempt = 0
     /// The pending tap's open stopped for a call it would have ended: it
     /// waits, however long the call lasts, and opens once it has ended,
@@ -776,7 +784,21 @@ final class PushNotificationService: ObservableObject {
     /// holding same-id decisions can never be cross-answered. Session-only:
     /// a card restored after relaunch answers through the relay's legacy
     /// resolution (unambiguous → answered; ambiguous → fail closed).
+    static let relayGatewayIDsLimit = 256
     private var relayGatewayIDsByRequestID: [String: String] = [:]
+    private var relayGatewayIDOrder: [String] = []
+
+    var cachedRelayGatewayIDCount: Int { relayGatewayIDsByRequestID.count }
+
+    private func recordRelayGatewayID(_ gatewayID: String, forRequestID requestID: String) {
+        relayGatewayIDsByRequestID[requestID] = gatewayID
+        relayGatewayIDOrder.removeAll { $0 == requestID }
+        relayGatewayIDOrder.append(requestID)
+        while relayGatewayIDOrder.count > Self.relayGatewayIDsLimit {
+            let evicted = relayGatewayIDOrder.removeFirst()
+            relayGatewayIDsByRequestID.removeValue(forKey: evicted)
+        }
+    }
 
     /// The discriminator to echo for this request id, if one was retained.
     func relayGatewayID(forRequestID requestID: String) -> String? {
@@ -824,7 +846,21 @@ final class PushNotificationService: ObservableObject {
         let dashboardID: UUID?
         let profile: String
     }
+    static let rowCardSealContextsLimit = 64
     private var rowCardSealContexts: [String: RowCardSealContext] = [:]
+    private var rowCardSealContextOrder: [String] = []
+
+    var cachedRowCardSealContextCount: Int { rowCardSealContexts.count }
+
+    private func recordRowCardSealContext(_ context: RowCardSealContext, forRequestID requestID: String) {
+        rowCardSealContexts[requestID] = context
+        rowCardSealContextOrder.removeAll { $0 == requestID }
+        rowCardSealContextOrder.append(requestID)
+        while rowCardSealContextOrder.count > Self.rowCardSealContextsLimit {
+            let evicted = rowCardSealContextOrder.removeFirst()
+            rowCardSealContexts.removeValue(forKey: evicted)
+        }
+    }
 
     /// Kept across relaunches, so a card restored with its chat is
     /// refused the same before its wait is read again; newest last, capped.
@@ -850,11 +886,11 @@ final class PushNotificationService: ObservableObject {
 
     func retainRelayGatewayID(_ gatewayID: String, forRequestID requestID: String, sealContext: RowCardSealContext? = nil) {
         if let sealContext, rowCardSealContexts[requestID] != sealContext {
-            rowCardSealContexts[requestID] = sealContext
+            recordRowCardSealContext(sealContext, forRequestID: requestID)
             Self.persistRowCardSealContext(sealContext, requestID: requestID)
         }
         guard relayGatewayID(forRequestID: requestID) == nil else { return }
-        relayGatewayIDsByRequestID[requestID] = gatewayID
+        recordRelayGatewayID(gatewayID, forRequestID: requestID)
         if Self.keepsGatewayAcrossRelaunch(gatewayID, installationID: installationID, records: Self.e2eKeyStore.records()) {
             Self.persistEncryptedGatewayID(gatewayID, requestID: requestID)
         }
@@ -1806,6 +1842,7 @@ final class PushNotificationService: ObservableObject {
         removeEncryptionKeys(installationID: previous.installationID)
         forgottenInstallationID = previous.installationID
         relayGatewayIDsByRequestID.removeAll()
+        relayGatewayIDOrder.removeAll()
         pairingCode = nil
         pairingExpiry = nil
         relayForgotRegistration = false
@@ -2258,6 +2295,7 @@ final class PushNotificationService: ObservableObject {
         // Gateway discriminators belong to the old relay; echoing one to
         // the new relay could only fail or mis-route.
         relayGatewayIDsByRequestID.removeAll()
+        relayGatewayIDOrder.removeAll()
         relayNotice = AppLocalization.string("Moved to the new relay. Pair each Hermes profile again to keep receiving notifications.", table: .notifications)
         await refreshMeta()
     }
@@ -2683,6 +2721,15 @@ final class PushNotificationService: ObservableObject {
             pendingRoomInvite = invite
             return
         }
+        if Self.isFeedReportPush(userInfo) {
+            // A feed's report opens the report, not a chat, under the same rules.
+            guard let report = Self.feedReportTarget(for: evaluation, userInfo: userInfo) else { return }
+            if case .verified(let verified) = evaluation {
+                guard Self.e2eSeenStore.insert(verified.envelope.replayKey, namespace: "routed") else { return }
+            }
+            pendingFeedReport = report
+            return
+        }
         guard var target = Self.target(for: evaluation, userInfo: userInfo) else { return }
         if case .verified(let verified) = evaluation {
             // A sealed message routes once: a replay of it can't open
@@ -3016,7 +3063,9 @@ final class PushNotificationService: ObservableObject {
                     || registration.voipToken != voipToken || registration.watchVoipToken != ringingWatchVoIPToken
                     || locationTokenChange(registered: registration.locationToken) != .keep
                     || Self.resendsRoomInvite(relayCapabilities: relayMeta?.capabilities,
-                                              relayKeepsRoomInvite: registration.relayKeepsRoomInvite) else { return }
+                                              relayKeepsRoomInvite: registration.relayKeepsRoomInvite)
+                    || Self.resendsFeedReport(relayCapabilities: relayMeta?.capabilities,
+                                              relayKeepsFeedReport: registration.relayKeepsFeedReport) else { return }
             try await updateRegistration(deviceToken: deviceToken, resendWatchToken: resendsWatchToken)
         }
         registrationUpdate = update
@@ -3034,9 +3083,26 @@ final class PushNotificationService: ObservableObject {
     /// Whether a relay's answer to a registration or an update kept the
     /// room invites switch, set either way.
     nonisolated static func relayKeepsRoomInvite(_ data: Data) -> Bool {
+        relayKeeps("room_invite", data)
+    }
+
+    /// The relay sends feed reports (0.31+, `feed-reports`) but its last
+    /// answer didn't keep their switch: the preferences go again, once.
+    nonisolated static func resendsFeedReport(relayCapabilities: [String]?, relayKeepsFeedReport: Bool?) -> Bool {
+        relayCapabilities?.contains(feedReportsRelayCapability) == true && relayKeepsFeedReport != true
+    }
+
+    /// The relay's capability for `feed.report` pushes.
+    nonisolated static let feedReportsRelayCapability = "feed-reports"
+
+    nonisolated static func relayKeepsFeedReport(_ data: Data) -> Bool {
+        relayKeeps("feed_report", data)
+    }
+
+    private nonisolated static func relayKeeps(_ key: String, _ data: Data) -> Bool {
         let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         let preferences = (body?["installation"] as? [String: Any])?["preferences"] as? [String: Any]
-        return preferences?["room_invite"] is Bool
+        return preferences?[key] is Bool
     }
 
     /// A "Hermes wants to talk" notification Conduit posted itself (#449).
@@ -3087,9 +3153,9 @@ final class PushNotificationService: ObservableObject {
         guard let gatewayID = target.relayGatewayID else { return }
         switch target.decision {
         case .clarify(let requestID, _, _):
-            relayGatewayIDsByRequestID[requestID] = gatewayID
+            recordRelayGatewayID(gatewayID, forRequestID: requestID)
         case .clarifyBatch(let requestID, _):
-            relayGatewayIDsByRequestID[requestID] = gatewayID
+            recordRelayGatewayID(gatewayID, forRequestID: requestID)
         case .approval:
             // Approvals answer through the gateway's approval.respond
             // directly; the relay discriminator is never involved.
@@ -3098,6 +3164,18 @@ final class PushNotificationService: ObservableObject {
             // A plain routing push carries no decision at all.
             break
         }
+    }
+
+    /// The Inbox widget's tapped report: it opens as a tapped push's does,
+    /// once Hermes is connected and the plugin has said what it keeps.
+    func openFeedReportFromWidget(_ report: FeedReportTarget) {
+        pendingFeedReport = report
+    }
+
+    /// The tapped report has opened, or can't: a newer tap stays.
+    func clearPendingFeedReport(_ report: FeedReportTarget) {
+        guard pendingFeedReport == report else { return }
+        pendingFeedReport = nil
     }
 
     /// The tapped invite has opened, or can't: a newer tap stays.
@@ -3367,6 +3445,40 @@ final class PushNotificationService: ObservableObject {
         }
     }
 
+    /// The report a `feed.report` push opens, under the same end-to-end
+    /// rules as a chat's tap.
+    static func parseFeedReportTarget(
+        from userInfo: [AnyHashable: Any],
+        records: [E2EKeyRecord],
+        knownGatewayIDs: Set<String>,
+        keysProvisioned: Bool,
+        now: Date = Date()
+    ) -> FeedReportTarget? {
+        feedReportTarget(
+            for: NotificationE2E.evaluate(userInfo, records: records, knownGatewayIDs: knownGatewayIDs, keysProvisioned: keysProvisioned, now: now),
+            userInfo: userInfo
+        )
+    }
+
+    private static func feedReportTarget(for evaluation: NotificationE2E.Evaluation, userInfo: [AnyHashable: Any]) -> FeedReportTarget? {
+        switch evaluation {
+        case .legacy:
+            // The relay keeps the feed in body.conduit, as a room invite's room.
+            let direct = userInfo["conduit"] as? [String: Any]
+            let nested = (userInfo["body"] as? [String: Any])?["conduit"] as? [String: Any]
+            return FeedReportTarget.parse((nested?["feed"] is [String: Any] ? nested : direct) ?? [:])
+        case .untrusted:
+            return nil
+        case .verified(let verified):
+            return FeedReportTarget.parse(verified.routingPayload)
+        }
+    }
+
+    /// The relay's routing stub says it's a feed's report.
+    nonisolated static func isFeedReportPush(_ userInfo: [AnyHashable: Any]) -> Bool {
+        NotificationE2E.routingStub(userInfo)?["type"] as? String == "feed.report"
+    }
+
     /// The relay's routing stub says it's an invite to a room. Whether it
     /// opens anything is `parseRoomInviteTarget`'s call.
     nonisolated static func isRoomInvitePush(_ userInfo: [AnyHashable: Any]) -> Bool {
@@ -3633,6 +3745,7 @@ final class PushNotificationService: ObservableObject {
         // says it sends locates (`location-push`).
         registration?.locationToken = responseBody.installation.location != false ? locationToken : nil
         registration?.relayKeepsRoomInvite = Self.relayKeepsRoomInvite(data)
+        registration?.relayKeepsFeedReport = Self.relayKeepsFeedReport(data)
         preferences = registration!.preferences
         persistRegistration()
         // A PushKit token that came while this was on its way goes next
@@ -3679,6 +3792,7 @@ final class PushNotificationService: ObservableObject {
         guard self.registration?.installationID == registration.installationID else { return }
         self.registration?.preferences = sentPreferences
         self.registration?.relayKeepsRoomInvite = Self.relayKeepsRoomInvite(data)
+        self.registration?.relayKeepsFeedReport = Self.relayKeepsFeedReport(data)
         if let token = body.deviceToken {
             self.registration?.deviceToken = token
             if token == self.deviceToken { clearTokenUpdateError() }
@@ -3826,6 +3940,8 @@ private struct StoredRegistration: Codable {
     /// 0.21 drops the key, and one registered before Conduit showed invites
     /// has never had it. Nil for registrations saved before it was recorded.
     var relayKeepsRoomInvite: Bool? = nil
+    /// The same for the feed reports switch (relay 0.31+).
+    var relayKeepsFeedReport: Bool? = nil
 }
 
 private struct RegistrationRequest: Encodable {

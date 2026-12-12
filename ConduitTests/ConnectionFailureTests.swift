@@ -672,4 +672,21 @@ final class ConnectionFailureTests: XCTestCase {
         XCTAssertEqual(presentation.helpDestination, .network)
         XCTAssertEqual(presentation.title, "Connection timed out")
     }
+
+    func testNoSignInMethodIsDistinguishedFromUnrecognizedServer() {
+        XCTAssertEqual(
+            ConnectionFailureClassifier.classify(DashboardSignInError.unrecognizedServer),
+            .unexpectedServerResponse
+        )
+        let failure = ConnectionFailureClassifier.classify(DashboardSignInError.noSignInMethod)
+        XCTAssertEqual(failure, .noSignInMethod)
+
+        let presentation = ConnectionFailurePresentation.presenting(failure)
+        XCTAssertEqual(presentation.title, "No sign-in method available")
+        XCTAssertTrue(presentation.message.contains("local Webapp"))
+        XCTAssertTrue(presentation.message.contains("session token"))
+        XCTAssertEqual(presentation.helpDestination, .dashboard)
+        XCTAssertTrue(presentation.offersRecoveryActions)
+        XCTAssertEqual(presentation.classifiedFailure, .noSignInMethod)
+    }
 }

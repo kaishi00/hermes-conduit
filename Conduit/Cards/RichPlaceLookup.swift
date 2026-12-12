@@ -258,11 +258,34 @@ enum RichMapSnapshot {
         return "\(route.pointCount)@\(Int(rect.origin.x)),\(Int(rect.origin.y)),\(Int(rect.size.width)),\(Int(rect.size.height))"
     }
 
-    static func image(coordinates: [CLLocationCoordinate2D], route: MKPolyline?, size: CGSize,
-                      dark: Bool, accent: UIColor) async -> UIImage? {
-        guard !coordinates.isEmpty, size.width > 1, size.height > 1 else { return nil }
+    static func cacheKey(
+        coordinates: [CLLocationCoordinate2D],
+        route: MKPolyline?,
+        size: CGSize,
+        dark: Bool,
+        accentKey: String
+    ) -> String {
         let points = coordinates.map { "\($0.latitude),\($0.longitude)" }.joined(separator: ";")
-        let key = "\(points)|\(routeKey(route))|\(Int(size.width))x\(Int(size.height))|\(dark)" as NSString
+        return "\(points)|\(routeKey(route))|\(Int(size.width))x\(Int(size.height))|\(dark)|\(accentKey)"
+    }
+
+    private static func colorKey(_ color: UIColor) -> String {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        color.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return String(format: "%.3f,%.3f,%.3f,%.3f", r, g, b, a)
+    }
+
+    static func image(coordinates: [CLLocationCoordinate2D], route: MKPolyline?, size: CGSize,
+                      dark: Bool, accent: UIColor, accentKey: String? = nil) async -> UIImage? {
+        guard !coordinates.isEmpty, size.width > 1, size.height > 1 else { return nil }
+        let resolvedAccentKey = accentKey ?? colorKey(accent)
+        let key = cacheKey(
+            coordinates: coordinates,
+            route: route,
+            size: size,
+            dark: dark,
+            accentKey: resolvedAccentKey
+        ) as NSString
         if let cached = cache.object(forKey: key) { return cached }
         let options = MKMapSnapshotter.Options()
         options.region = region(fitting: coordinates, route: route)

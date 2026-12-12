@@ -453,10 +453,13 @@ struct NotifierPluginUpdater {
                 if Task.isCancelled { return .ended(.idle) }
                 switch Self.httpStatus(of: error) {
                 case 409:
+                    guard let running = Self.runningChatsCount(in: Self.detail(of: error)) else {
+                        return .ended(.failed(detail: Self.detail(of: error) ?? UserFacingError.message(for: error)))
+                    }
                     guard now().timeIntervalSince(waitStarted) < Self.chatsWaitLimit else {
                         return .ended(.needsDashboardRestart(detail: Self.detail(of: error)))
                     }
-                    progress(.updating(.waitingForChats(count: Self.runningChats(in: Self.detail(of: error)))))
+                    progress(.updating(.waitingForChats(count: running)))
                     do { try await sleep(pollInterval) } catch { return .ended(.idle) }
                 case 404, 405, 501:
                     return .ended(.needsDashboardRestart(detail: Self.detail(of: error)))
@@ -547,12 +550,21 @@ struct NotifierPluginUpdater {
             // the job: follow one that runs rather than start a second
             // update from here.
             let status = Self.httpStatus(of: error)
-            // Any other answer (an older Hermes' 404, a proxy's 502 while
-            // the host restarts) started nothing; Hermes' own pull runs from
-            // here only on a host that says it doesn't manage the plugin
-            // (issue 2061).
-            guard status == nil || status == 0 else {
-                return await managedRefusal(request: request)
+            // Only 404/405/501 mean the host doesn't support self-update yet
+            // (older plugin) and may fall back to the legacy client-side flow —
+            // and even then only on a host that says it doesn't manage the
+            // plugin (issue 2061). Refusals like 403 (_owner_only, notifier
+            // 0.255.0 #1479), 429, 400, 423 fail immediately without falling
+            // through to legacy update/restart.
+            if let status, status != 0 {
+                switch status {
+                case 404, 405, 501:
+                    return await managedRefusal(request: request)
+                case 400, 403, 423, 429:
+                    return .failed(detail: UserFacingError.message(for: error))
+                default:
+                    return await managedRefusal(request: request) ?? .failed(detail: UserFacingError.message(for: error))
+                }
             }
             if let probe = try? await request(path, "GET", nil),
                let running = probe["job"] as? [String: Any],
@@ -759,10 +771,26 @@ struct NotifierPluginUpdater {
         }
     }
 
+    /// "2 chat turns still running…" → 2; 1 when a chat/turn 409 omits the
+    /// leading count; nil when the 409 detail is not about running chat turns
+    /// (for example, `"409 Conflict"`, `"Self-restart is turned off by host"`,
+    /// or a managed host refusing `/self/restart`).
+    static func runningChatsCount(in detail: String?) -> Int? {
+        guard let detail else { return nil }
+        let trimmed = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              trimmed.range(of: #"\b(chats?|turns?)\b"#, options: [.regularExpression, .caseInsensitive]) != nil else {
+            return nil
+        }
+        if let first = trimmed.split(separator: " ").first, let count = Int(first), count > 0 {
+            return count
+        }
+        return 1
+    }
+
     /// "2 chat turns still running…" → 2; 1 when the count can't be read.
     static func runningChats(in detail: String?) -> Int {
-        guard let detail, let first = detail.split(separator: " ").first, let count = Int(first), count > 0 else { return 1 }
-        return count
+        runningChatsCount(in: detail) ?? 1
     }
 
     static func outcome(forRequestError error: Error) -> NotifierPluginUpdateState {

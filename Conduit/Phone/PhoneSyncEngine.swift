@@ -234,6 +234,7 @@ final class PhoneSyncEngine: ObservableObject {
     /// answered card is: nothing else would send it while Conduit stays open.
     var onRanWithoutAsking: (@MainActor () async -> Void)?
     private let store: PhoneSyncStateStore
+    private let peopleURL: URL
     private let keys: PhoneSyncKeyStore
     private let defaults: UserDefaults
     private let now: () -> Date
@@ -287,6 +288,7 @@ final class PhoneSyncEngine: ObservableObject {
         shortcutRunner: PhoneShortcutRunning? = nil,
         photoSource: PhonePhotoSource? = nil,
         store: PhoneSyncStateStore = .standard,
+        peopleURL: URL? = nil,
         keys: PhoneSyncKeyStore = .keychain,
         defaults: UserDefaults = .standard,
         calendar: Calendar = .current,
@@ -301,13 +303,14 @@ final class PhoneSyncEngine: ObservableObject {
         self.photoSource = photoSource ?? SystemPhotoLibrary.shared
         contactsAccess = contactsSource.access
         self.store = store
+        self.peopleURL = peopleURL ?? store.url.deletingLastPathComponent().appendingPathComponent("people.json")
         self.keys = keys
         self.defaults = defaults
         self.calendar = calendar
         self.now = now
         self.deviceName = deviceName
         preferences = PhoneSyncPreferences.load(from: defaults)
-        people = PhonePeopleStore.load(from: defaults)
+        people = PhonePeopleStore.load(from: defaults, url: self.peopleURL)
         if let state = store.loadIfReadable() {
             self.state = state
             saved = state
@@ -330,7 +333,7 @@ final class PhoneSyncEngine: ObservableObject {
 
     func savePeople(_ people: [PhonePerson]) {
         let kept = Array(people.prefix(PhonePerson.maximum))
-        PhonePeopleStore.save(kept, to: defaults)
+        PhonePeopleStore.save(kept, to: defaults, url: peopleURL)
         self.people = kept
         peopleProblems = peopleProblems.filter { id, _ in kept.contains { $0.id == id } }
     }

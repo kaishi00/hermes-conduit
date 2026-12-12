@@ -210,7 +210,11 @@ enum AttachmentStaging {
 
     static func destination(for name: String) throws -> URL {
         let folder = directory
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: folder,
+            withIntermediateDirectories: true,
+            attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
+        )
         let safeName = name.replacingOccurrences(of: "/", with: "_")
         return folder.appendingPathComponent("\(UUID().uuidString)-\(safeName)")
     }
@@ -348,7 +352,7 @@ enum AttachmentStaging {
         }
         guard !data.isEmpty,
               let url = try? destination(for: baseName),
-              (try? data.write(to: url, options: .atomic)) != nil else {
+              (try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else {
             return .failed(baseName)
         }
         guard let type = imageType(at: url) else {

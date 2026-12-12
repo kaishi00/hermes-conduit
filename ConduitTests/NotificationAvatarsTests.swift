@@ -263,4 +263,41 @@ extension BotModeTests {
         let botOnly = NotificationAvatars.sender(profile: "kaleb", dashboardID: nil, botName: "Kaleb", title: "Kaleb", conversation: "s1")!
         XCTAssertNil(NotificationSenderPicture.recipients(of: botOnly, bot: bot), "titled only by the bot: one-to-one")
     }
+
+    func testSenderPictureApplyTimeoutFallsBackToDecryptedContent() {
+        let original = UNMutableNotificationContent()
+        original.title = "Decrypted title"
+        original.body = "Decrypted body"
+
+        // Stalled update falls back to original decrypted content once timeout elapses, invoked once.
+        let stalledExpectation = expectation(description: "fallback delivered on timeout")
+        var deliveredCount = 0
+        var lateDone: ((UNMutableNotificationContent) -> Void)?
+        NotificationSenderPicture.apply(to: original, timeout: 0.05, update: { _, done in
+            lateDone = done
+        }, completion: { result in
+            deliveredCount += 1
+            XCTAssertEqual(result.title, "Decrypted title")
+            XCTAssertEqual(result.body, "Decrypted body")
+            stalledExpectation.fulfill()
+        })
+        wait(for: [stalledExpectation], timeout: 2)
+        // Late callback after timeout must not fire completion a second time.
+        let late = UNMutableNotificationContent()
+        late.title = "Late"
+        lateDone?(late)
+        XCTAssertEqual(deliveredCount, 1)
+
+        // Fast update delivers the updated content promptly.
+        let fastExpectation = expectation(description: "updated content delivered")
+        NotificationSenderPicture.apply(to: original, timeout: 2, update: { _, done in
+            let updated = UNMutableNotificationContent()
+            updated.title = "With avatar"
+            done(updated)
+        }, completion: { result in
+            XCTAssertEqual(result.title, "With avatar")
+            fastExpectation.fulfill()
+        })
+        wait(for: [fastExpectation], timeout: 2)
+    }
 }

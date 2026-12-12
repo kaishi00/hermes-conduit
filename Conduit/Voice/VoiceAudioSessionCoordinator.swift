@@ -137,15 +137,30 @@ final class SharedAVAudioSessionBackend: VoiceAudioSessionBackend {
 /// resume other apps' audio for an instant.
 @MainActor
 final class SystemVoiceAudioSession: VoiceAudioSessionControlling {
+    /// Bounded backoff retries when `AVAudioSession.setActive(false)` fails
+    /// with `AVAudioSessionErrorCodeIsBusy` (`560030580`, audio I/O still
+    /// winding down after stopping an engine).
+    static let defaultBusyDeactivationRetryDelays: [DispatchTimeInterval] = [
+        .milliseconds(150),
+        .milliseconds(400),
+        .milliseconds(800),
+    ]
+
     private let backend: VoiceAudioSessionBackend
     private let queue: DispatchQueue
+    private let busyDeactivationRetryDelays: [DispatchTimeInterval]
     /// Bumped by every change other than deactivation; a queued
     /// deactivation runs only if nothing newer was asked for since.
     private let generation = OSAllocatedUnfairLock<UInt64>(initialState: 0)
 
-    init(backend: VoiceAudioSessionBackend? = nil, queue: DispatchQueue? = nil) {
+    init(
+        backend: VoiceAudioSessionBackend? = nil,
+        queue: DispatchQueue? = nil,
+        busyDeactivationRetryDelays: [DispatchTimeInterval] = SystemVoiceAudioSession.defaultBusyDeactivationRetryDelays
+    ) {
         self.backend = backend ?? SharedAVAudioSessionBackend()
         self.queue = queue ?? DispatchQueue(label: "com.milim.relay.audio-session", qos: .userInitiated)
+        self.busyDeactivationRetryDelays = busyDeactivationRetryDelays
     }
 
     func setCategory(
@@ -165,13 +180,25 @@ final class SystemVoiceAudioSession: VoiceAudioSessionControlling {
         }
         let generation = self.generation
         let scheduled = generation.withLock { $0 }
-        queue.async {
+        let queue = self.queue
+        let delays = self.busyDeactivationRetryDelays
+        func attemptDeactivation(retryIndex: Int) {
             guard generation.withLock({ $0 }) == scheduled else { return }
             do {
                 try backend.setActive(false, options: options)
+            } catch let error as NSError
+                where error.code == AVAudioSession.ErrorCode.isBusy.rawValue && retryIndex < delays.count {
+                let delay = delays[retryIndex]
+                audioSessionLogger.notice("audio session busy during deactivation; retrying (\(retryIndex + 1, privacy: .public)/\(delays.count, privacy: .public))")
+                queue.asyncAfter(deadline: .now() + delay) {
+                    attemptDeactivation(retryIndex: retryIndex + 1)
+                }
             } catch {
                 audioSessionLogger.error("audio session deactivation failed: \(LogRedaction.describing(error), privacy: .public)")
             }
+        }
+        queue.async {
+            attemptDeactivation(retryIndex: 0)
         }
     }
 
@@ -278,6 +305,11 @@ final class VoiceAudioSessionCoordinator {
     /// the call screen's Speaker button back off while the audio stayed on
     /// the loudspeaker.
     private var isNativeCallAudioActive = false
+    /// Conduit itself activated the session during a native call (before
+    /// CallKit activated call audio, or after CallKit deactivated it). If all
+    /// leases release before the call ends, deactivation is deferred until
+    /// `nativeCallEnded()` so other apps' audio isn't left permanently ducked.
+    private var selfActivatedDuringNativeCall = false
 
     /// The call screen's Speaker button, while a call from Hermes is up.
     let nativeCallSpeaker: NativeCallSpeakerState
@@ -441,7 +473,10 @@ final class VoiceAudioSessionCoordinator {
     /// conversation's acquire then applies it in full on the session
     /// CallKit activated.
     func configureForIncomingCall() {
-        if !isInNativeCall { nativeCallNumber &+= 1 }
+        if !isInNativeCall {
+            nativeCallNumber &+= 1
+            selfActivatedDuringNativeCall = appliedPolicy != nil
+        }
         isInNativeCall = true
         isNativeCallAudioActive = false
         nativeCallSpeaker.isShown = hasEarpiece
@@ -466,6 +501,7 @@ final class VoiceAudioSessionCoordinator {
     func nativeCallAudioActivated() {
         guard isInNativeCall else { return }
         isNativeCallAudioActive = true
+        selfActivatedDuringNativeCall = false
         nativeCallRouteChanged()
     }
 
@@ -531,12 +567,23 @@ final class VoiceAudioSessionCoordinator {
     /// session goes back to its own policy now, speaker by default.
     func nativeCallEnded() {
         guard isInNativeCall else { return }
+        let shouldDeactivate = leases.isEmpty && selfActivatedDuringNativeCall
         isInNativeCall = false
         isNativeCallAudioActive = false
+        selfActivatedDuringNativeCall = false
         nativeCallSpeaker.isShown = false
         nativeCallSpeaker.isOn = false
         needsReapply = true
-        guard !leases.isEmpty else { return }
+        guard !leases.isEmpty else {
+            if shouldDeactivate {
+                do {
+                    try session.setActive(false, options: .notifyOthersOnDeactivation)
+                } catch {
+                    audioSessionLogger.error("audio session deactivation after the call failed: \(LogRedaction.describing(error), privacy: .public)")
+                }
+            }
+            return
+        }
         do {
             try applyDominantPolicy()
         } catch {
@@ -626,6 +673,7 @@ final class VoiceAudioSessionCoordinator {
                 // took it back, the conversation activates it as usual.
                 if !(isInNativeCall && isNativeCallAudioActive) {
                     try session.setActive(true, options: [])
+                    if isInNativeCall { selfActivatedDuringNativeCall = true }
                 }
                 // Best effort: losing the speaker must not fail capture. And
                 // only if the change really took it: an override posts a

@@ -3,6 +3,13 @@ import Foundation
 /// Pure-function stream event parser extracted from HermesClient so the
 /// gateway-to-app boundary can be unit-tested without a live WebSocket.
 enum StreamEventParser {
+    /// A `message.complete` whose turn ended on an error (`status:
+    /// "error"`): the error card's facts. Nil for any other event.
+    static func turnFailure(params: AnyCodable) -> TurnFailure? {
+        guard let obj = params.objectValue, obj["type"]?.stringValue == "message.complete" else { return nil }
+        return TurnFailure.parse(obj["payload"]?.objectValue)
+    }
+
     static func parse(params: AnyCodable) -> StreamEvent? {
         guard let obj = params.objectValue else { return nil }
         let type = obj["type"]?.stringValue ?? ""

@@ -13,6 +13,11 @@ extension AppState {
             openPulseFromWidget(pulse)
             return true
         }
+        // The Inbox widget's report.
+        if let inbox = InboxWidgetLink(url: url) {
+            openInboxFromWidget(inbox)
+            return true
+        }
         guard let link = WidgetLaunchLink(url: url) else { return true }
         cancelChatResumeRestoration()
         // Another combined dashboard's chat opens in place, with no switch

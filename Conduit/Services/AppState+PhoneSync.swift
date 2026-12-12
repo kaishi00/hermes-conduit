@@ -341,12 +341,26 @@ extension AppState {
     /// The calendar changing while Conduit runs, and Focus filters.
     func startPhoneObservers() {
         guard phoneSync.preferences.isOn else { return }
-        phoneSync.calendarSource.startObservingChanges {
-            Task { @MainActor in
-                // EventKit reports a burst of changes at once.
-                try? await Task.sleep(for: .seconds(5))
-                await AppStateRuntimeRegistry.shared.appState.runPhoneSync(reason: .calendarChanged)
+        phoneSync.calendarSource.startObservingChanges { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.scheduleCalendarChangedPhoneSync()
             }
+        }
+    }
+
+    /// Coalesces EventKit change bursts into a single sync after `delay`.
+    func scheduleCalendarChangedPhoneSync(delay: Duration = .seconds(5)) {
+        phoneCalendarDebounceTask?.cancel()
+        phoneCalendarDebounceTask = Task { @MainActor [weak self] in
+            do {
+                // EventKit reports a burst of changes at once.
+                try await Task.sleep(for: delay)
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.phoneCalendarDebounceTask = nil
+            await self.runPhoneSync(reason: .calendarChanged)
         }
     }
 

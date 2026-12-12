@@ -50,6 +50,11 @@ struct HermesCallRequest: Equatable {
     /// Why Hermes calls, in its words (a call it asked for, or the approval
     /// or question it waits on); nil with `redact` or previews off.
     var reason: String? = nil
+    /// A scheduled job's run placed it (a call watch's, or a job that calls):
+    /// Hermes keeps the run's chat read-only, so the call's requests run in a
+    /// new chat (issue 4376). Never set on an approval or a question, which
+    /// the call answers in the run.
+    var scheduled: Bool = false
 
     static let type = "call.requested"
     static let maximumTitleCharacters = 120
@@ -71,7 +76,8 @@ struct HermesCallRequest: Equatable {
             kind: (call["kind"] as? String).flatMap(Kind.init(rawValue:)),
             title: cleanedTitle(call["title"] as? String),
             sessionIDs: Array(sessionIDs.prefix(4)),
-            reason: cleanedReason(call["reason"] as? String)
+            reason: cleanedReason(call["reason"] as? String),
+            scheduled: call["scheduled"] as? Bool == true
         )
     }
 
@@ -186,12 +192,17 @@ struct HermesCallOpening: Equatable {
     /// that lost its call object has no id, and answerHermesCall gives the
     /// generic "hermes-call": the call still came from a ring.
     let ringID: String?
+    /// A scheduled job's run placed the call (HermesCallRequest.scheduled):
+    /// its requests run in a new chat, and its words aren't handed to the
+    /// run, which takes no messages.
+    let scheduled: Bool
 
     static let maximumResultCharacters = 4_000
 
-    init(kind: HermesCallRequest.Kind?, title: String?, result: String?, reason: String? = nil, sessionIDs: [String] = [], ringID: String? = nil) {
+    init(kind: HermesCallRequest.Kind?, title: String?, result: String?, reason: String? = nil, sessionIDs: [String] = [], ringID: String? = nil, scheduled: Bool = false) {
         self.kind = kind
         self.ringID = ringID
+        self.scheduled = scheduled
         self.title = HermesCallRequest.cleanedTitle(title)
         self.reason = HermesCallRequest.cleanedReason(reason)
         self.sessionIDs = sessionIDs
@@ -1176,7 +1187,9 @@ enum HermesCallNotifications {
     /// The local notification for `target`, routed like a call push.
     /// `callerName`: who the call is from (HermesCallerName), which its title
     /// and lines name.
-    static func localRequest(for target: VoiceCallbackTarget, kind: HermesCallRequest.Kind?, profile: String, dashboardID: UUID?, reason: String? = nil, missed: Bool = false, callerName: String = HermesCallerName.fallback) -> UNNotificationRequest {
+    /// `scheduled`: a scheduled job's run placed the call, so Call Back runs
+    /// its requests in a new chat as the call would have (issue 4376).
+    static func localRequest(for target: VoiceCallbackTarget, kind: HermesCallRequest.Kind?, profile: String, dashboardID: UUID?, reason: String? = nil, missed: Bool = false, callerName: String = HermesCallerName.fallback, scheduled: Bool = false) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = missed ? HermesCallCopy.missedCallTitle(from: callerName) : HermesCallCopy.notificationTitle(from: callerName)
         content.body = HermesCallCopy.summary(kind: kind, title: HermesCallRequest.cleanedTitle(target.title),
@@ -1194,6 +1207,7 @@ enum HermesCallNotifications {
         if let kind { routing["kind"] = kind.rawValue }
         if let reason = HermesCallRequest.cleanedReason(reason) { routing["reason"] = reason }
         if let dashboardID { routing["dashboard_id"] = dashboardID.uuidString }
+        if scheduled { routing["scheduled"] = true }
         content.userInfo = [localPayloadKey: routing, callerNameKey: callerName]
         // One per job: a second post for the same job replaces the first.
         return UNNotificationRequest(identifier: "hermes-call-\(target.runtimeSessionID)", content: content, trigger: nil)
@@ -1212,7 +1226,7 @@ enum HermesCallNotifications {
             storedSessionID: target.durableSessionID,
             profile: target.profile
         )
-        return localRequest(for: callback, kind: call.kind, profile: target.profile ?? "", dashboardID: target.dashboardID, reason: call.reason, missed: missed, callerName: callerName)
+        return localRequest(for: callback, kind: call.kind, profile: target.profile ?? "", dashboardID: target.dashboardID, reason: call.reason, missed: missed, callerName: callerName, scheduled: call.scheduled)
     }
 
     /// A call Conduit couldn't read (its keys are locked away until the
@@ -1287,7 +1301,8 @@ enum HermesCallNotifications {
             kind: (routing["kind"] as? String).flatMap(HermesCallRequest.Kind.init(rawValue:)),
             title: HermesCallRequest.cleanedTitle(routing["title"] as? String),
             sessionIDs: (routing["session_ids"] as? [String]) ?? [sessionID],
-            reason: HermesCallRequest.cleanedReason(routing["reason"] as? String)
+            reason: HermesCallRequest.cleanedReason(routing["reason"] as? String),
+            scheduled: routing["scheduled"] as? Bool == true
         )
         return ConduitNotificationTarget(
             profile: profile?.isEmpty == false ? profile : nil,

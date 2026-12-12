@@ -665,7 +665,7 @@ struct V2ProjectPage: View {
         }
         guard let path = newConversationPath else { return }
         Haptics.medium()
-        appState.dismissSidebarDrawer()
+        appState.dismissSidebarDrawer(opening: true)
         appState.createNewSession(cwd: path, inProfile: profile)
     }
 }
@@ -785,7 +785,7 @@ struct V2ProjectSessionRowContent: View, Equatable {
         let _ = TranscriptPerf.note(.chatsListRowBody)
         Button {
             Haptics.light()
-            appState.dismissSidebarDrawer()
+            appState.dismissSidebarDrawer(opening: true)
             if appState.isOtherProfileRow(session) {
                 // The switch to its profile, then the chat, as All opens it.
                 appState.openListedSession(session)

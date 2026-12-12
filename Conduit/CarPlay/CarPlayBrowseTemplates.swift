@@ -75,6 +75,16 @@ struct CarPlayChatList: Equatable {
 }
 
 enum CarPlayBrowse {
+    /// CarPlay's driving list limit: at most 12 rows per list template.
+    static let maximumListItems = 12
+
+    /// Effective driving list cap, honoring CarPlay's system limit when tighter.
+    @MainActor
+    static var drivingItemCap: Int {
+        let systemLimit = CPListTemplate.maximumItemCount
+        return systemLimit > 0 ? min(systemLimit, maximumListItems) : maximumListItems
+    }
+
     /// Chats in the list; with the New voice chat row the list holds twelve,
     /// what CarPlay shows of a list while driving.
     static let maximumChats = 11
@@ -142,19 +152,42 @@ enum CarPlayBrowse {
         }
     }
 
-    /// Background Voice Jobs, newest first.
-    static func jobRows(from jobs: [VoiceBackgroundJob]) -> [CarPlayJobRow] {
-        jobs.filter { !$0.isThreadTurn }
-            .sorted { $0.startedAt > $1.startedAt }
-            .map { job in
-                CarPlayJobRow(
-                    id: job.id,
-                    title: job.title,
-                    status: statusText(job.status),
-                    symbol: statusSymbol(job.status),
-                    canReplay: !job.status.isActive
-                )
+    /// Background Voice Jobs, newest first, capped to CarPlay's driving item
+    /// limit. When over the cap, jobs waiting for input and active jobs are
+    /// kept ahead of older settled jobs.
+    @MainActor
+    static func jobRows(from jobs: [VoiceBackgroundJob], limit: Int? = nil) -> [CarPlayJobRow] {
+        let cap = max(0, limit ?? drivingItemCap)
+        let nonThread = jobs.filter { !$0.isThreadTurn }
+        let kept: [VoiceBackgroundJob]
+        if nonThread.count > cap {
+            let prioritized = nonThread.sorted { lhs, rhs in
+                let leftRank = jobPriorityRank(lhs.status)
+                let rightRank = jobPriorityRank(rhs.status)
+                if leftRank != rightRank { return leftRank < rightRank }
+                return lhs.startedAt > rhs.startedAt
             }
+            kept = Array(prioritized.prefix(cap)).sorted { $0.startedAt > $1.startedAt }
+        } else {
+            kept = nonThread.sorted { $0.startedAt > $1.startedAt }
+        }
+        return kept.map { job in
+            CarPlayJobRow(
+                id: job.id,
+                title: job.title,
+                status: statusText(job.status),
+                symbol: statusSymbol(job.status),
+                canReplay: !job.status.isActive
+            )
+        }
+    }
+
+    private static func jobPriorityRank(_ status: VoiceBackgroundJob.Status) -> Int {
+        switch status {
+        case .needsInput: return 0
+        case .starting, .running: return 1
+        case .finished, .failed, .cancelled: return 2
+        }
     }
 
     static func statusText(_ status: VoiceBackgroundJob.Status) -> String {
@@ -558,22 +591,37 @@ enum CarPlayBrowseTemplateFactory {
     }
 
     /// The Voice tab: the voice modes, then the agents when there is more
-    /// than one.
+    /// than one, capped so total items stay within CarPlay's driving limit
+    /// while keeping the currently selected agent visible.
     static func voiceSections(
         modes: [CarPlayModeRow],
         agents: [CarPlayOptionRow],
-        handlers: CarPlayBrowseHandlers
+        handlers: CarPlayBrowseHandlers,
+        limit: Int? = nil
     ) -> [CPListSection] {
+        let cap = max(0, limit ?? CarPlayBrowse.drivingItemCap)
+        let visibleModes = Array(modes.prefix(cap))
         var sections = [CPListSection(
-            items: modes.map { row in
+            items: visibleModes.map { row in
                 optionItem(title: row.title, symbol: row.symbol, isSelected: row.isSelected) { handlers.selectMode(row.mode) }
             },
             header: AppLocalization.string("Voice mode"),
             sectionIndexTitle: nil
         )]
-        if !agents.isEmpty {
+        let agentBudget = max(0, cap - visibleModes.count)
+        if !agents.isEmpty, agentBudget > 0 {
+            let indexedAgents = Array(agents.enumerated())
+            let visibleAgents: [(offset: Int, element: CarPlayOptionRow)]
+            if indexedAgents.count <= agentBudget {
+                visibleAgents = indexedAgents
+            } else if let selectedOffset = indexedAgents.firstIndex(where: { $0.element.isSelected }),
+                      selectedOffset >= agentBudget {
+                visibleAgents = Array(indexedAgents.prefix(agentBudget - 1)) + [indexedAgents[selectedOffset]]
+            } else {
+                visibleAgents = Array(indexedAgents.prefix(agentBudget))
+            }
             sections.append(CPListSection(
-                items: agents.enumerated().map { index, row in
+                items: visibleAgents.map { index, row in
                     optionItem(
                         title: row.title,
                         symbol: "person.crop.circle.fill",

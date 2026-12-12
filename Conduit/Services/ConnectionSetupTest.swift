@@ -549,7 +549,7 @@ struct ConnectionSetupProbe: ConnectionSetupTesting {
     ) {
         // The classification is a semantic enum — safe at public privacy;
         // credentials, tickets, and response bodies are never logged.
-        logger.error("Connection test failed at \(stage.objectiveLabel, privacy: .public): \(String(describing: failure), privacy: .public)")
+        logger.error("Connection test failed at \(stage.objectiveLabel, privacy: .public): \(String(describing: failure), privacy: .private(mask: .hash))")
         onEvent(.failed(stage, failure))
     }
 

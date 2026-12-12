@@ -43,6 +43,14 @@ final class CarPlayVoiceSceneDelegate: NSObject, CPTemplateApplicationSceneDeleg
         }
     }
 
+    /// Forwards template disappearance so the coordinator can end a running
+    /// voice session if CarPlay removes the voice template from the stack.
+    func templateDidDisappear(_ aTemplate: CPTemplate, animated: Bool) {
+        MainActor.assumeIsolated {
+            CarPlayVoiceCoordinator.shared.handleTemplateDidDisappear(aTemplate)
+        }
+    }
+
     /// The phone left the car. The protocol's name is
     /// `didDisconnectInterfaceController:`: a method named like
     /// `didConnect`'s (`didDisconnect:`) is never called, and the call

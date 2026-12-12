@@ -347,6 +347,72 @@ final class WidgetSnapshotPublisherTests: XCTestCase {
         XCTAssertEqual(failed.first { $0.id.profile == "coder" }?.choices.isEmpty, true)
     }
 
+    func testWidgetReloadDebouncerCoalescesBurstsAndPropagatesBotsChanged() async throws {
+        var calls: [Bool] = []
+        let debouncer = WidgetReloadDebouncer(delay: 0.05) { botsChanged in
+            calls.append(botsChanged)
+        }
+        debouncer.schedule(botsChanged: false)
+        debouncer.schedule(botsChanged: true)
+        debouncer.schedule(botsChanged: false)
+        XCTAssertTrue(debouncer.isPending)
+        XCTAssertEqual(calls, [], "reloads coalesce within the debounce window")
+
+        try await Task.sleep(for: .milliseconds(120))
+        XCTAssertFalse(debouncer.isPending)
+        XCTAssertEqual(calls, [true], "a single coalesced reload remembers botsChanged == true")
+
+        debouncer.schedule(botsChanged: false)
+        debouncer.flushNow()
+        XCTAssertEqual(calls, [true, false], "non-bot updates reload without bots")
+    }
+
+    func testPublisherDiffsWidgetBotsBeforeMarkingBotsReload() throws {
+        var botsFlags: [Bool] = []
+        let diffingPublisher = WidgetSnapshotPublisher(store: store, reloadWithBots: { botsFlags.append($0) })
+        let id = WidgetWorkspaceID(dashboardID: dashboardA, profile: "default")
+        let chatRef = WidgetConversationReference(kind: .dashboard, scopeProfile: "default", botName: nil, botLabel: nil, sessionID: "c1", isUnverified: false)
+        let chatRef2 = WidgetConversationReference(kind: .dashboard, scopeProfile: "default", botName: nil, botLabel: nil, sessionID: "c2", isUnverified: false)
+        let botRef = WidgetConversationReference(kind: .bot, scopeProfile: "atlas", botName: "atlas", botLabel: "Atlas", sessionID: "b1", isUnverified: false)
+
+        let first = WidgetWorkspaceSnapshot(
+            id: id, dashboardLabel: "D", profileLabel: "Default", lastConversation: chatRef,
+            choices: [
+                WidgetConversationChoice(reference: chatRef, title: "Chat 1", isPinned: false, recency: 1),
+                WidgetConversationChoice(reference: botRef, title: "Atlas", isPinned: true, recency: 2),
+            ],
+            recency: 2
+        )
+        try diffingPublisher.publish(first, current: id, language: "en")
+        XCTAssertEqual(botsFlags, [true], "initial write reloads bots")
+
+        // Adding a plain chat without changing bots skips bots reload.
+        let chatAdded = WidgetWorkspaceSnapshot(
+            id: id, dashboardLabel: "D", profileLabel: "Default", lastConversation: chatRef2,
+            choices: first.choices + [WidgetConversationChoice(reference: chatRef2, title: "Chat 2", isPinned: false, recency: 3)],
+            recency: 3
+        )
+        try diffingPublisher.publish(chatAdded, current: id, language: "en")
+        XCTAssertEqual(botsFlags, [true, false], "plain chat changes do not reload bots widget")
+
+        // Changing a bot's recency or pin reloads bots.
+        let botMoved = WidgetWorkspaceSnapshot(
+            id: id, dashboardLabel: "D", profileLabel: "Default", lastConversation: chatRef2,
+            choices: [
+                WidgetConversationChoice(reference: chatRef, title: "Chat 1", isPinned: false, recency: 1),
+                WidgetConversationChoice(reference: chatRef2, title: "Chat 2", isPinned: false, recency: 3),
+                WidgetConversationChoice(reference: botRef, title: "Atlas", isPinned: true, recency: 9),
+            ],
+            recency: 9
+        )
+        try diffingPublisher.publish(botMoved, current: id, language: "en")
+        XCTAssertEqual(botsFlags, [true, false, true], "bot roster change reloads bots widget")
+
+        // Language change reloads bots too.
+        try diffingPublisher.updateLanguage("fr")
+        XCTAssertEqual(botsFlags, [true, false, true, true], "language change reloads bots widget")
+    }
+
     private let dashboardA = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
     private let dashboardB = UUID(uuidString: "00000000-0000-0000-0000-000000000002")!
 

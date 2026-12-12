@@ -356,7 +356,7 @@ struct ChatView: View {
             // to this one (V2ListCallBar), so it's the only one there.
             if Self.showsMinimisedCallBar(composerTyping: composerTyping, besideList: shell.hasChatBeside) {
                 MinimisedLiveVoiceBar()
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.conduitSlide(edge: .bottom, reduceMotion: composerReduceMotion))
             }
             planDock
             // Predictive guesses (off unless turned on in Settings > Chat).
@@ -1133,7 +1133,7 @@ struct ChatView: View {
             .padding(.horizontal, 12)
             .padding(.top, 6)
             .padding(.bottom, 4)
-            .transition(.move(edge: .top).combined(with: .opacity))
+            .transition(.conduitSlide(edge: .top, reduceMotion: composerReduceMotion))
         }
     }
 
@@ -3250,8 +3250,9 @@ struct AssistantMessageMoreMenu: View {
             .disabled(rowState.isBusy || rowState.isBranchingChat || rowState.isOffline)
 
             // The newest reply only, while it answers the last message sent:
-            // /retry sends that message again (issue 1420).
-            if message.id == rowState.retryableReplyID {
+            // /retry sends that message again (issue 1420), except on a failed
+            // turn whose kind cannot benefit from retrying unchanged.
+            if message.id == rowState.retryableReplyID, message.turnFailure?.offersRetry != false {
                 Button {
                     if AppState.latestTurnRanTools(in: appState.messages) {
                         confirmsRetry = true
@@ -3454,21 +3455,27 @@ struct AssistantBubble: View {
         let _ = TranscriptPerf.note(.settledBubbleBody)
         let identity = rowState.agentIdentity
         VStack(alignment: .leading, spacing: 6) {
-            SettledAssistantMessageContent(
-                message: shownContent.map(message.withContent) ?? message,
-                identity: identity,
-                gatewayResolver: gatewayResolver,
-                sizeCategory: sizeCategory,
-                chatTextSize: chatTextSize,
-                placedBoards: message.role == .assistant ? rowState.placedBoards(in: message.id) : []
-            )
-            .equatable()
-            // Pin sits in the reply's long-press menu, not its action row
-            // (#918): Pin for the selected passage, Pin reply for all of it
-            // (#1147). A pinned passage's jump flashes it in this text.
-            .environment(\.chatPinReplyAction, rowState.canPinReplies
-                ? ChatPinReplyAction(message: message, appState: appState)
-                : nil)
+            if let failure = message.turnFailure {
+                // The turn ended on an error: a card that says what failed
+                // and what to do, the raw error under Details (Turn errors).
+                TurnFailureCard(message: message, failure: failure)
+            } else {
+                SettledAssistantMessageContent(
+                    message: shownContent.map(message.withContent) ?? message,
+                    identity: identity,
+                    gatewayResolver: gatewayResolver,
+                    sizeCategory: sizeCategory,
+                    chatTextSize: chatTextSize,
+                    placedBoards: message.role == .assistant ? rowState.placedBoards(in: message.id) : []
+                )
+                .equatable()
+                // Pin sits in the reply's long-press menu, not its action row
+                // (#918): Pin for the selected passage, Pin reply for all of it
+                // (#1147). A pinned passage's jump flashes it in this text.
+                .environment(\.chatPinReplyAction, rowState.canPinReplies
+                    ? ChatPinReplyAction(message: message, appState: appState)
+                    : nil)
+            }
 
             if !message.reactions.isEmpty {
                 MessageReactionChips(
@@ -4577,7 +4584,8 @@ struct ClarifyCard: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
                         Image(systemName: "questionmark.bubble")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Color.conduitAttention)
+                            .accessibilityHidden(true)
                         CardHeaderCaption(timestamp: message.timestamp) {
                             Text(statusTitle(for: displayStatus))
                                 .scaledFont(.caption2.weight(.bold))
@@ -4636,6 +4644,7 @@ struct ClarifyCard: View {
                                 .scaledFont(.subheadline.weight(.semibold))
                             Spacer()
                             Image(systemName: "arrow.up")
+                                .accessibilityHidden(true)
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
@@ -4684,7 +4693,42 @@ struct ClarifyCard: View {
             }
             .padding(16)
             .chatCard(cornerRadius: 22, tint: .conduitAccent.opacity(0.08))
+            .onChange(of: Set(clarify.questions.filter(\.isFreeText).map(\.id))) { previousFreeTextIDs, _ in
+                ownAnswerFields = Self.ownAnswerFieldsPreservingTypedDrafts(
+                    currentOwnAnswerFields: ownAnswerFields,
+                    previousFreeTextIDs: previousFreeTextIDs,
+                    questions: clarify.questions,
+                    customAnswers: customAnswers,
+                    multiSelections: multiSelections
+                )
+            }
         }
+    }
+
+    /// When a pending form card upgrades in place (for example, a redacted
+    /// push card receiving choices from `/waiting`) and a field transitions
+    /// from free-text to choice-backed, promote any non-empty typed draft into
+    /// `ownAnswerFields` so the draft stays visible and is included when the
+    /// form is sent, without overriding an explicit "Leave blank" (which
+    /// clears `customAnswers[qid]` to `""`).
+    static func ownAnswerFieldsPreservingTypedDrafts(
+        currentOwnAnswerFields: Set<String>,
+        previousFreeTextIDs: Set<String>,
+        questions: [ClarifyQuestion],
+        customAnswers: [String: String],
+        multiSelections: [String: Set<String>]
+    ) -> Set<String> {
+        var updated = currentOwnAnswerFields
+        for question in questions where !question.isFreeText && previousFreeTextIDs.contains(question.id) {
+            let hasTypedDraft = !(customAnswers[question.id]?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .isEmpty ?? true)
+            let hasSelection = !(multiSelections[question.id]?.isEmpty ?? true)
+            if hasTypedDraft, !hasSelection {
+                updated.insert(question.id)
+            }
+        }
+        return updated
     }
 
     private func bindingForCustomAnswer(_ question: ClarifyQuestion) -> Binding<String> {
@@ -4774,7 +4818,7 @@ struct ClarifyCard: View {
 
     private func statusColor(for status: ClarifyActivity.Status) -> Color {
         switch status {
-        case .pending, .submitting: return .orange
+        case .pending, .submitting: return .conduitAttention
         case .answered: return .green
         case .error: return .red
         case .expired: return .secondary
@@ -5358,6 +5402,7 @@ struct ApprovalCard: View {
                         } else if approval.status == .approved || approval.status == .rejected {
                             Image(systemName: approval.status == .approved ? "checkmark.circle.fill" : "xmark.circle.fill")
                                 .foregroundStyle(statusColor(for: approval.status))
+                                .accessibilityHidden(true)
                         } else if approval.status == .expired {
                             Image(systemName: "clock.badge.xmark")
                                 .foregroundStyle(.secondary)
@@ -5591,7 +5636,7 @@ struct ApprovalCard: View {
 
     private func statusColor(for status: ApprovalActivity.Status) -> Color {
         switch status {
-        case .pending, .submitting: return .orange
+        case .pending, .submitting: return .conduitAttention
         case .approved: return .green
         case .rejected, .expired, .error: return .red
         }
@@ -5888,7 +5933,7 @@ struct InputPromptCard: View {
 
     private func statusColor(for status: InputPromptActivity.Status) -> Color {
         switch status {
-        case .pending, .submitting: return .orange
+        case .pending, .submitting: return .conduitAttention
         case .submitted: return .green
         case .skipped: return .secondary
         case .expired, .error: return .red

@@ -41,6 +41,48 @@ enum WatchAccent {
         default: return Color(red: 0.88, green: 0.67, blue: 0.28)
         }
     }
+
+    /// Black or white, whichever has the higher WCAG 2.1 contrast ratio on
+    /// `color` (matching `ConduitAccentChoice.markColor(on:)` on iPhone).
+    static func foreground(on color: Color) -> Color {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        guard UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return .black }
+        let luminance = CustomAccentColor.luminance(.init(red: Double(red), green: Double(green), blue: Double(blue)))
+        let onBlack = (luminance + 0.05) / 0.05
+        let onWhite = 1.05 / (luminance + 0.05)
+        return onBlack >= onWhite ? .black : .white
+    }
+}
+
+/// Observes Low Power Mode and thermal state so Watch animations pause
+/// immediately when either changes mid-call.
+@MainActor
+final class WatchDevicePower: ObservableObject {
+    static let shared = WatchDevicePower()
+
+    @Published private(set) var isLowPowerModeEnabled: Bool
+    @Published private(set) var thermalState: ProcessInfo.ThermalState
+
+    private init(processInfo: ProcessInfo = .processInfo) {
+        isLowPowerModeEnabled = processInfo.isLowPowerModeEnabled
+        thermalState = processInfo.thermalState
+        NotificationCenter.default.addObserver(
+            forName: .NSProcessInfoPowerStateDidChange, object: processInfo, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                let value = processInfo.isLowPowerModeEnabled
+                if self?.isLowPowerModeEnabled != value { self?.isLowPowerModeEnabled = value }
+            }
+        }
+        NotificationCenter.default.addObserver(
+            forName: ProcessInfo.thermalStateDidChangeNotification, object: processInfo, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                let value = processInfo.thermalState
+                if self?.thermalState != value { self?.thermalState = value }
+            }
+        }
+    }
 }
 
 private struct WatchAccentKey: EnvironmentKey {
@@ -154,6 +196,7 @@ struct WatchLevelBars: View {
     @Environment(\.watchAccent) private var accent
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var power = WatchDevicePower.shared
 
     private var tint: Color {
         switch mood {
@@ -179,9 +222,8 @@ struct WatchLevelBars: View {
     /// Also still in Low Power Mode or when the Watch runs hot, as the
     /// iPhone's bars are: a call already works the battery hard.
     private var moves: Bool {
-        let process = ProcessInfo.processInfo
-        return motion.amplitude > 0 && !isLuminanceReduced && !reduceMotion
-            && !process.isLowPowerModeEnabled && process.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue
+        motion.amplitude > 0 && !isLuminanceReduced && !reduceMotion
+            && !power.isLowPowerModeEnabled && power.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue
     }
 
     var body: some View {
@@ -265,6 +307,7 @@ struct WatchAgentRing: View {
     @Environment(\.watchAccent) private var accent
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var power = WatchDevicePower.shared
 
     private var tint: Color {
         switch mood {
@@ -287,9 +330,8 @@ struct WatchAgentRing: View {
     }
 
     private var moves: Bool {
-        let process = ProcessInfo.processInfo
-        return motion.amplitude > 0 && !isLuminanceReduced && !reduceMotion
-            && !process.isLowPowerModeEnabled && process.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue
+        motion.amplitude > 0 && !isLuminanceReduced && !reduceMotion
+            && !power.isLowPowerModeEnabled && power.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue
     }
 
     var body: some View {

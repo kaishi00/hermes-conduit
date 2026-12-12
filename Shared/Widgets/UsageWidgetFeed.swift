@@ -400,24 +400,55 @@ struct UsageWidgetStore {
     private var url: URL { directory.appendingPathComponent(Self.filename) }
 
     func read() -> UsageWidgetSnapshot? {
-        guard let data = try? Data(contentsOf: url),
-              let snapshot = try? JSONDecoder().decode(UsageWidgetSnapshot.self, from: data),
-              snapshot.schemaVersion == UsageWidgetSnapshot.currentSchemaVersion else { return nil }
-        return snapshot
+        guard fileManager.fileExists(atPath: url.path) else { return nil }
+        var loaded: UsageWidgetSnapshot?
+        var coordinationError: NSError?
+        NSFileCoordinator(filePresenter: nil).coordinate(
+            readingItemAt: url, options: [], error: &coordinationError
+        ) { coordinatedURL in
+            guard let data = try? Data(contentsOf: coordinatedURL),
+                  let snapshot = try? JSONDecoder().decode(UsageWidgetSnapshot.self, from: data),
+                  snapshot.schemaVersion == UsageWidgetSnapshot.currentSchemaVersion else { return }
+            loaded = snapshot
+        }
+        return loaded
     }
 
     func write(_ snapshot: UsageWidgetSnapshot) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(snapshot)
-        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-        try data.write(to: url, options: .atomic)
+        if !fileManager.fileExists(atPath: directory.path) {
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [
+                .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication,
+            ])
+        }
+        var writeError: Error?
+        var coordinationError: NSError?
+        NSFileCoordinator(filePresenter: nil).coordinate(
+            writingItemAt: url, options: .forReplacing, error: &coordinationError
+        ) { coordinatedURL in
+            do {
+                try data.write(to: coordinatedURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            } catch {
+                writeError = error
+            }
+        }
+        if let coordinationError { throw coordinationError }
+        if let writeError { throw writeError }
     }
 
     /// Whether there was one to remove.
     @discardableResult
     func remove() -> Bool {
-        guard fileManager.fileExists(atPath: url.path) else { return false }
-        return (try? fileManager.removeItem(at: url)) != nil
+        var removed = false
+        var coordinationError: NSError?
+        NSFileCoordinator(filePresenter: nil).coordinate(
+            writingItemAt: url, options: .forDeleting, error: &coordinationError
+        ) { coordinatedURL in
+            guard fileManager.fileExists(atPath: coordinatedURL.path) else { return }
+            removed = (try? fileManager.removeItem(at: coordinatedURL)) != nil
+        }
+        return removed
     }
 }

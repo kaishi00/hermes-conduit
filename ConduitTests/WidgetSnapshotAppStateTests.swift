@@ -118,6 +118,36 @@ final class WidgetSnapshotAppStateTests: XCTestCase {
         XCTAssertEqual(reloadCount - reloadsBefore, 1)
     }
 
+    func testPublishWidgetLanguageWithSettledCatalogWritesAndReloadsOnce() async throws {
+        await appState.loadSessions(forceRefresh: true)
+        let seedPublisher = WidgetSnapshotPublisher(store: store, reload: {})
+        try seedPublisher.updateLanguage("fr-CA")
+        let writesBefore = writeCount
+        let reloadsBefore = reloadCount
+
+        appState.publishWidgetLanguage()
+
+        XCTAssertEqual(store.read()?.appLanguage, AppLanguageStore.shared.selection.rawValue)
+        XCTAssertEqual(writeCount - writesBefore, 1, "settled language update collapses to a single write")
+        XCTAssertEqual(reloadCount - reloadsBefore, 1, "settled language update collapses to a single reload")
+    }
+
+    func testBackgroundScenePhaseFlushesPendingWidgetReloadDebouncer() {
+        var flushed: [Bool] = []
+        let debouncer = WidgetReloadDebouncer(delay: 60) { botsChanged in
+            flushed.append(botsChanged)
+        }
+        appState.widgetReloadDebouncer = debouncer
+        debouncer.schedule(botsChanged: true)
+        XCTAssertTrue(debouncer.isPending)
+        XCTAssertEqual(flushed, [])
+
+        _ = appState.handleScenePhase(.background)
+
+        XCTAssertFalse(debouncer.isPending, "entering background flushes pending debounced widget reload")
+        XCTAssertEqual(flushed, [true])
+    }
+
     func testActiveArchivePublishesOnlySettledSnapshotOnce() async throws {
         await appState.loadSessions(forceRefresh: true)
         let active = try XCTUnwrap(appState.sessions.first(where: { $0.id == "first" }))

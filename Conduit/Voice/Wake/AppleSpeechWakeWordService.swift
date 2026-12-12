@@ -285,6 +285,27 @@ final class AppleSpeechWakeWordService: WakeWordService {
             let interruption = AudioSessionInterruption(notification)
             Task { @MainActor [weak self] in self?.handleInterruption(interruption) }
         })
+        observers.append(center.addObserver(
+            forName: AVAudioSession.mediaServicesWereResetNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.handleMediaServicesReset() }
+        })
+    }
+
+    private func handleMediaServicesReset() {
+        guard isArmed else { return }
+        wakeLogger.notice("wake listening restarting after media services reset")
+        cycleGeneration &+= 1
+        cycleTask?.cancel()
+        cycleTask = nil
+        audioSink.replace(with: [])
+        cancelRecognition()
+        stopAudio()
+        clearPreferredInput()
+        guard !isInterrupted else { return }
+        scheduleAudioRecovery()
     }
 
     private func handleInterruption(_ interruption: AudioSessionInterruption?) {
@@ -524,13 +545,16 @@ private final class WakeAudioSink: @unchecked Sendable {
     /// never for a contended mutex with priority inversion.
     private let state = OSAllocatedUnfairLock<[SFSpeechAudioBufferRecognitionRequest]>(uncheckedState: [])
 
-    /// Both calls hold the lock for the whole operation, so a render-thread
-    /// append never runs concurrently with endAudio on the same request.
+    /// Swaps the active recognition requests under the unfair lock, then calls
+    /// `endAudio()` outside the lock so the audio render thread never blocks on
+    /// Speech framework work.
     func replace(with newRequests: [SFSpeechAudioBufferRecognitionRequest]) {
-        state.withLockUnchecked { requests in
-            for request in requests { request.endAudio() }
+        let old = state.withLockUnchecked { requests -> [SFSpeechAudioBufferRecognitionRequest] in
+            let previous = requests
             requests = newRequests
+            return previous
         }
+        for request in old { request.endAudio() }
     }
 
     func append(_ buffer: AVAudioPCMBuffer) {
