@@ -111,8 +111,10 @@ extension AppState {
     /// One call of the feeds tool over the Inbox's stores. A report read
     /// aloud is marked read in its store, and every list showing it follows.
     func callFeedsVoiceTool(_ arguments: [String: Any]) async -> [String: String] {
-        await FeedsVoiceTool.run(arguments, sources: feedSources, dashboard: activeDashboardID,
-                                 client: feedsClient(for:)) { [weak self] row in
+        let visit = dashboardSwitchGeneration
+        return await FeedsVoiceTool.run(arguments, sources: feedSources, dashboard: activeDashboardID,
+                                        stillCurrent: { [weak self] in self?.dashboardSwitchGeneration == visit },
+                                        client: feedsClient(for:)) { [weak self] row in
             guard let self else { return false }
             do {
                 try await self.feedsClient(for: row).mark([row.report.id], read: true)
