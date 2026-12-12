@@ -6744,6 +6744,13 @@ keyboard line (done, #2270) · no Settings caption describes it
   app froze mid-typing until force-quit (2026-11-05, #1785, issue 1781).
   A chat's field, a room's and the full editor share the code
   (ReturnKeyTextView.setFocusIntent), the field being dismantled included.
+  Typing turned on or off waits the same way, focused or not: changing
+  `isEditable` inside the update made UIKit resign the field and re-enter
+  the graph, and the main thread spun until iOS killed the app, a black
+  screen right after a Face ID sign-in while the dashboard connected (an
+  iPhone 13 Pro on iOS 26.5.2; the biggest watchdog group on builds
+  296-300). A field not yet in a window starts as asked
+  (ReturnKeyTextView.setTyping) (2026-12-12, #4438).
 - On a Mac a chat or room that opens focuses its composer, as a desktop
   client does: a click on a row, a notification, a chat switch. While the
   chat can't take text yet (a sync, a chat still being made) the field
@@ -6780,7 +6787,7 @@ keyboard line (done, #2270) · no Settings caption describes it
   row's own gestures). Typing letters with the transcript holding the keys
   doesn't go to the composer (#2270).
 
-**Checked:** 2026-11-25, #3267 (issue 3191, Eric's ruling replacing #1556's for the iPhone: with a hardware keyboard an iPhone keeps the field's focus after a send or Stop, `keepsFocusAfterSend(onMac:hardwareKeyboard:)` with no idiom left; chats, group rooms, the full editor and the long-press sends share the rule; the minimised call bar and the resting composer follow focus as on a narrow iPad; docs/PLAN_CARD.md says so; the desktop always kept focus, not needed; tested); 2026-11-19, #2867 (the New Chat shortcut's and control's chat opens focused on an iPhone and iPad too, #2863); 2026-11-12, #2284 (a chat or room switch drops a transcript paste still waiting for focus); 2026-11-12, #2270 (on a Mac a chat or room opens with its composer focused, and ⌘V in its transcript pastes there, issue 1692); 2026-11-11, #2217 (a wish whose restore is queued drops when the keyboard is put away; the plan strip puts a waiting wish away only where an on-screen keyboard is up, as the Plan card ruling has it); 2026-11-11, #2210 (issue 2208: typing turned off under focus keeps the wish and takes focus back once on; the chat composer, rooms' field and the full editor share it); 2026-11-05, #1785 (focus changes after the update that asked, in every composer field, issue 1781); 2026-10-31, #1556 (an iPhone always lets go; rooms follow chats); 2026-10-30, #1527 (new entry).
+**Checked:** 2026-12-12, #4438 (typing turned on or off waits until after the update that asked, focused or not, in every composer field: inside it UIKit resigned the field and the app spun until the watchdog killed it, a black screen after a Face ID sign-in on an iPhone 13 Pro; the desktop has no UIKit field, not needed; tested); 2026-11-25, #3267 (issue 3191, Eric's ruling replacing #1556's for the iPhone: with a hardware keyboard an iPhone keeps the field's focus after a send or Stop, `keepsFocusAfterSend(onMac:hardwareKeyboard:)` with no idiom left; chats, group rooms, the full editor and the long-press sends share the rule; the minimised call bar and the resting composer follow focus as on a narrow iPad; docs/PLAN_CARD.md says so; the desktop always kept focus, not needed; tested); 2026-11-19, #2867 (the New Chat shortcut's and control's chat opens focused on an iPhone and iPad too, #2863); 2026-11-12, #2284 (a chat or room switch drops a transcript paste still waiting for focus); 2026-11-12, #2270 (on a Mac a chat or room opens with its composer focused, and ⌘V in its transcript pastes there, issue 1692); 2026-11-11, #2217 (a wish whose restore is queued drops when the keyboard is put away; the plan strip puts a waiting wish away only where an on-screen keyboard is up, as the Plan card ruling has it); 2026-11-11, #2210 (issue 2208: typing turned off under focus keeps the wish and takes focus back once on; the chat composer, rooms' field and the full editor share it); 2026-11-05, #1785 (focus changes after the update that asked, in every composer field, issue 1781); 2026-10-31, #1556 (an iPhone always lets go; rooms follow chats); 2026-10-30, #1527 (new entry).
 
 ## A chat's last reply
 
