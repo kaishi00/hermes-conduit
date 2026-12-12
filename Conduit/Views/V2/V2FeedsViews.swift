@@ -439,7 +439,9 @@ struct V2FeedFolderPage: View {
         }
         .onChange(of: folder?.name) { _, new in if let new { name = new } }
         .onChange(of: folder?.rows) { _, rows in if let rows { shown = rows } }
-        .onChange(of: isListed) { _, listed in
+        // Initial too: a feed or folder gone in the tick before the page
+        // first showed closes it, rather than leaving it over the new list.
+        .onChange(of: isListed, initial: true) { _, listed in
             if !listed { dismiss() }
         }
         .sheet(item: $settings) { row in
@@ -533,7 +535,7 @@ struct V2FeedReportsPage: View {
             .task(id: Reading(dashboard: appState.activeDashboardID, severity: severity, unreadOnly: unreadOnly, latest: latest)) {
                 await load()
             }
-            .onChange(of: isListed) { _, listed in
+            .onChange(of: isListed, initial: true) { _, listed in
                 if !listed { dismiss() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .conduitFeedReportRead)) { note in
@@ -1289,6 +1291,8 @@ struct V2FeedSettingsForm: View {
         .navigationBarTitleDisplayMode(.inline)
         // A dashboard or profile switch (its list goes), or the feed deleted
         // elsewhere: these settings are no longer the list's.
+        // Not on the first value: New Feed opens these settings for a feed
+        // the list may not have read yet.
         .onChange(of: isListed) { _, listed in
             if !listed { close() }
         }
