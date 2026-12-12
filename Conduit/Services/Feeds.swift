@@ -663,6 +663,14 @@ final class FeedsListModel: ObservableObject {
         rows = Self.ordered(rows)
     }
 
+    /// Whether a feed a page opened is still on the list: a dashboard or
+    /// profile switch takes the list (and with it every feed it held), as
+    /// does the feed deleted, here or elsewhere. A store whose read failed
+    /// keeps its feeds listed.
+    func lists(_ row: FeedRow) -> Bool {
+        rows.contains { $0.id == row.id }
+    }
+
     func remove(_ feedID: String, in source: FeedSource, askedOn dashboard: UUID?) {
         guard owns(dashboard) else { return }
         edits[source, default: 0] += 1
