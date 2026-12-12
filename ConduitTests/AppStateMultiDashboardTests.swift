@@ -3074,6 +3074,21 @@ extension AppStateMultiDashboardTests {
         XCTAssertFalse(saved)
     }
 
+    /// A plugin change made on one dashboard is never sent once another
+    /// opens: the Capabilities store's plugin actions go to the gateway of
+    /// the dashboard they were made on, or nowhere.
+    func testAPluginChangeMadeBeforeASwitchIsNeverSent() async throws {
+        let (appState, _, vps) = heldSwitchFixture()
+        let manage = appState.pluginManager()
+        await appState.switchDashboard(to: vps.id)
+        do {
+            _ = try await manage("remove", "default", ["name": "weather"])
+            XCTFail("the Mac's plugin change went to the VPS")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "\(error)")
+        }
+    }
+
     /// The fallback saver is fenced like its sibling savers: a save that
     /// fails on the Mac after a switch says nothing over the VPS.
     func testAFallbackModelsSaveFailingAfterASwitchSaysNothingOnTheNewDashboard() async throws {

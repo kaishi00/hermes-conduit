@@ -177,6 +177,10 @@ final class CapabilitiesStore {
     /// A change waits for that read: until it runs, a refresh leaves the
     /// installed list alone, since Hermes would answer with its kept one.
     @ObservationIgnored private var pluginsSettling = false
+    /// Catalog entries installed since Hermes' dashboard last listed what
+    /// the profile has: whichever read of the profile's own list wins
+    /// lists them, so a slow one the settle read overtakes loses none.
+    @ObservationIgnored private var pendingInstalls: Set<String> = []
     /// Hermes' dashboard keeps its plugin list this long
     /// (`_PLUGINS_HUB_CACHE_TTL_SECONDS`, 5 s), and only its own routes
     /// clear it, so after a `plugins.manage` change the list is read again
@@ -263,6 +267,7 @@ final class CapabilitiesStore {
         pluginsSettle?.cancel()
         pluginsSettle = nil
         pluginsSettling = false
+        pendingInstalls = []
         pluginCatalogLoading = false
         pluginCatalogFailed = false
         pluginsLoaded = false
@@ -1366,6 +1371,7 @@ final class CapabilitiesStore {
             let plugins = AgentPluginRow.list(from: try response.get())
             if token == generation, epoch == pluginsEpoch {
                 self.plugins = plugins
+                pendingInstalls = []
                 pluginsError = nil
                 showsKept.remove(.plugins)
                 pluginsLoaded = true
@@ -1394,6 +1400,7 @@ final class CapabilitiesStore {
               let records = PluginProfileRecords(answer),
               token == generation, epoch == pluginRecordsEpoch else { return }
         pluginRecords = records
+        for name in pendingInstalls { showInstalledRow(of: name) }
         showCatalog()
     }
 
@@ -1653,8 +1660,8 @@ final class CapabilitiesStore {
     }
 
     /// The kept catalog's side of `markCatalog`, over any catalog read asked
-    /// before the change. An install changes only this one: the catalog
-    /// shown keeps its entry until Hermes' answer brings the installed row.
+    /// before the change. On the default profile an install marks the
+    /// catalog shown too; on another, the profile's own list marks it.
     private func keepCatalog(
         installed: Bool,
         in answers: KeptAnswers?,
@@ -1775,21 +1782,23 @@ final class CapabilitiesStore {
             hermesPluginCatalog[index].installed = true
         }
         showCatalog()
+        // A list Hermes read before the install doesn't list it.
+        pluginsEpoch &+= 1
+        pendingInstalls.insert(entry.name)
         settlePlugins()
         await loadPluginRecords()
-        guard token == generation else { return outcome }
-        showInstalledRow(of: entry)
         return outcome
     }
 
-    /// Lists a plugin just installed from `entry` from the profile's own
+    /// Lists a plugin just installed from catalog entry `name` from the profile's own
     /// list, until Hermes' dashboard, which keeps its list a few seconds,
     /// lists it too.
-    private func showInstalledRow(of entry: PluginCatalogEntry) {
+    private func showInstalledRow(of name: String) {
         guard let records = pluginRecords,
-              let row = records.rows.first(where: { records.source[$0.name] == entry.name || $0.name == entry.name }),
+              let row = records.rows.first(where: { records.source[$0.name] == name || $0.name == name }),
               row.isListed, !plugins.contains(where: { $0.name == row.name }) else { return }
-        pluginsEpoch &+= 1
+        // No epoch bump: the install already fenced the reads asked before
+        // it, and a read of Hermes' list asked since is newer than this row.
         plugins = (plugins + [row]).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 }
