@@ -1211,6 +1211,20 @@ final class ComposerPasteTextViewTests: XCTestCase {
         field.setTyping(false)
         settleFocus()
         XCTAssertFalse(field.isEditable, "back to where it was: nothing changes")
+
+        // A group room's field and the full editor share the rule.
+        let editor = ReturnKeyTextView(frame: CGRect(x: 0, y: 60, width: 320, height: 44))
+        editor.setTyping(false)
+        XCTAssertFalse(editor.isEditable)
+        window.addSubview(editor)
+        editor.setTyping(true)
+        XCTAssertFalse(editor.isEditable, "turned on inside the asking update")
+        settleFocus()
+        XCTAssertTrue(editor.isEditable)
+        editor.setTyping(false)
+        XCTAssertTrue(editor.isEditable, "turned off inside the asking update")
+        settleFocus()
+        XCTAssertFalse(editor.isEditable)
     }
 
     /// Lets the focus change queued after an update run.
