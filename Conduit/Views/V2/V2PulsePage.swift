@@ -371,6 +371,9 @@ struct V2PulsePage: View {
             if phase != .active { visit = UUID() }
         }
         .onChange(of: appState.pulseDashboardID) { _, _ in
+            // A report still being read for the last dashboard never opens,
+            // even after coming back to it.
+            reportRequest += 1
             reasonCard = nil
             restCard = nil
             undoCard = nil
@@ -1712,7 +1715,7 @@ struct V2PulsePage: View {
                 return appState.pulseDashboardID == dashboard
             }
             do {
-                guard case .read(let row) = try await appState.readPulseFeedReport(report), stillWanted() else { return }
+                guard let row = try await appState.readPulseFeedReport(report, on: dashboard), stillWanted() else { return }
                 appState.presentedFeedReport = row
             } catch is CancellationError {
                 return

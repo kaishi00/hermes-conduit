@@ -189,31 +189,16 @@ extension AppState {
         }
     }
 
-    /// What reading a Pulse card's report came to.
-    enum PulseFeedReportReading {
-        /// Read from the Hermes whose Pulse it is: the page shows it if the
-        /// tap is still the page's latest.
-        case read(FeedReportRow)
-        /// Another combined dashboard whose connection was let go: it
-        /// switched and opened there, as a report's push does.
-        case switched
-    }
-
-    /// A Pulse card's report (plugin 0.260.0), read from the dashboard
-    /// whose Pulse it is, through its kept connection when that's another
-    /// combined dashboard, so nothing switches (one whose connection was let
-    /// go switches, as a report's push does). The page presents it, so a
+    /// A Pulse card's report (plugin 0.260.0), read from ``dashboard``, the
+    /// one whose Pulse showed the card when it was tapped: through its kept
+    /// connection when that's another combined dashboard, so nothing
+    /// switches. nil once that connection was let go (the page has moved to
+    /// the dashboard on screen's cards by then). The page presents it, so a
     /// slow read that a later tap, a chip or leaving the page outdated shows
     /// nothing; opening it marks it read, and Pulse puts the card away.
-    func readPulseFeedReport(_ target: FeedReportTarget) async throws -> PulseFeedReportReading {
-        let dashboard = pulseDashboardID ?? activeDashboardID
+    func readPulseFeedReport(_ target: FeedReportTarget, on dashboard: UUID?) async throws -> FeedReportRow? {
         let far = dashboard != activeDashboardID ? dashboard : nil
-        if let far, keptDashboardRuntimes[far] == nil {
-            var there = target
-            there.dashboardID = far
-            _ = await openFeedReport(there)
-            return .switched
-        }
+        if let far, keptDashboardRuntimes[far] == nil { return nil }
         let label: String? = if let far {
             savedDashboardRegistry.dashboards.first { $0.id == far }.map { dashboard in
                 let name = dashboard.label.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -224,7 +209,7 @@ extension AppState {
         }
         let source = FeedSource(profile: target.profile, label: label, dashboardID: far)
         let report = try await feedsClient(for: source).report(target.reportID)
-        return .read(FeedReportRow(source: source, report: report, dashboard: dashboard))
+        return FeedReportRow(source: source, report: report, dashboard: dashboard)
     }
 
     /// Ask Hermes about a report: a new chat in the report's profile (on

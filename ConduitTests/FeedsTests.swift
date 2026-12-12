@@ -281,6 +281,18 @@ final class FeedsTests: XCTestCase {
         XCTAssertNil(FeedReportTarget.pulseSubject(""))
     }
 
+    /// A card tapped on another combined dashboard's Pulse whose kept
+    /// connection was let go since reads nothing, and switches nowhere.
+    func testAPulseReportFromALetGoDashboardReadsNothing() async throws {
+        let appState = AppState(defaults: makeScratchDefaults("PulseReportLetGo"), loadSavedConnection: false)
+        let target = try XCTUnwrap(FeedReportTarget.pulseSubject("feed:work:f_0123456789ab:r_0123456789abcdef"))
+        let far = UUID()
+        let row = try await appState.readPulseFeedReport(target, on: far)
+        XCTAssertNil(row)
+        XCTAssertNotEqual(appState.activeDashboardID, far)
+        XCTAssertNil(appState.presentedFeedReport)
+    }
+
     func testTheAddressUsesTheDashboardsHostUnlessHostOnly() {
         let path = "/p/default/feeds/f_0123456789ab"
         let network = FeedListener(["host": "0.0.0.0", "port": 8650, "state": "listening"])
