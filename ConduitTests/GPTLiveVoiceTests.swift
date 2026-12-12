@@ -6152,10 +6152,12 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(controller.isBackgroundInactivityWatchdogArmed)
 
         // System audio interruption stops gap capture and must disarm the watchdog.
+        // A window the interruption outlasts, set while still armed (no await
+        // between) so the timer restarts on it: a watchdog the interruption
+        // failed to stop would end the call during the wait below.
+        controller.backgroundInactivityTimeout = .milliseconds(40)
         inputs[0].onInterrupted?()
         XCTAssertFalse(controller.isBackgroundInactivityWatchdogArmed, "gap-capture interruption must disarm the watchdog")
-        // A window the interruption outlasts: an armed watchdog would end the call.
-        controller.backgroundInactivityTimeout = .milliseconds(40)
         try? await Task.sleep(for: .milliseconds(90))
         XCTAssertTrue(controller.isActive, "interrupted reconnect must not auto-end during interruption")
         XCTAssertEqual(ended, 0)
