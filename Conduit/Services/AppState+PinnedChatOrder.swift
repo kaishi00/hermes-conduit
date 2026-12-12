@@ -810,8 +810,24 @@ extension AppState {
             BotCategories.roomStorageKey(scope: scope),
             ChatCategories.storageKey(scope: scope),
             ProjectOrder.storageKey(scope: scope),
+            Self.chatReadLedgerKey(scope: scope),
         ] {
             defaults.removeObject(forKey: key)
+        }
+        if let dashboardID {
+            forgetPulseFoldedBriefs(of: dashboardID)
+        } else {
+            defaults.removeObject(forKey: Self.pulseFoldedBriefsKey)
+            pulseFoldedBriefs = [:]
+        }
+        // Global lists shared across dashboards stay intact while another saved
+        // dashboard remains; clear them only on unscoped sign-out or when no
+        // other saved dashboard exists.
+        let clearsGlobalLists = dashboardID == nil
+            || savedDashboardRegistry.dashboards.allSatisfy { $0.id == dashboardID }
+        if clearsGlobalLists {
+            defaults.removeObject(forKey: "conduit.v2.pinnedCronJobs")
+            forgetDismissedRoomEntries()
         }
         for key in [HiddenChatProjects.key, HiddenChatSources.key] {
             guard var hidden = defaults.dictionary(forKey: key) as? [String: [String]] else { continue }

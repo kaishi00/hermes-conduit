@@ -972,17 +972,15 @@ struct SessionList: View {
     ) -> some View {
         let isSavedRow = appState.isSavedChatRow(session)
         return content
-            .contextMenu {
-                if !isSavedRow {
-                    SessionActionMenuItems(
-                        session: session,
-                        nest: nest,
-                        onRename: { sessionPendingRename = session },
-                        onDelete: { sessionPendingDeletion = session },
-                        onReorderPinned: { pinnedOrderTarget = PinnedChatsOrderTarget(profile: appState.rowProfile(session)) },
-                        onUsageDetails: { sessionPendingUsage = session }
-                    )
-                }
+            .conduitContextMenu(when: !isSavedRow) {
+                SessionActionMenuItems(
+                    session: session,
+                    nest: nest,
+                    onRename: { sessionPendingRename = session },
+                    onDelete: { sessionPendingDeletion = session },
+                    onReorderPinned: { pinnedOrderTarget = PinnedChatsOrderTarget(profile: appState.rowProfile(session)) },
+                    onUsageDetails: { sessionPendingUsage = session }
+                )
             }
             .swipeActions(edge: .leading, allowsFullSwipe: false) {
                 if !isSavedRow {

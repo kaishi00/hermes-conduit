@@ -263,10 +263,8 @@ struct GroupRoomPortrait: View {
             }
         }
         .buttonStyle(PressableButtonStyle())
-        .contextMenu {
-            if let actions {
-                GroupRoomTileMenu(room: room, actions: actions) { done in open(then: done) }
-            }
+        .conduitContextMenu(for: actions) { actions in
+            GroupRoomTileMenu(room: room, actions: actions) { done in open(then: done) }
         }
         .modifier(RoomTileDrag(roomID: room.roomID, enabled: actions != nil) {
             // Drawn outside the view's environment, as a bot's preview.
@@ -545,11 +543,9 @@ struct DesktopGroupPortrait: View {
             }
         }
         .buttonStyle(PressableButtonStyle())
-        .contextMenu {
-            if let onRemove {
-                Button(role: .destructive, action: onRemove) {
-                    Label(AppLocalization.string("Remove Group Chat"), systemImage: "trash")
-                }
+        .conduitContextMenu(for: onRemove) { onRemove in
+            Button(role: .destructive, action: onRemove) {
+                Label(AppLocalization.string("Remove Group Chat"), systemImage: "trash")
             }
         }
         .accessibilityLabel(Text(group.name))

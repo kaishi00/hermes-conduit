@@ -1577,6 +1577,35 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertTrue(problems.isEmpty)
     }
 
+    func testPhonePeopleStoreMigratesFromUserDefaultsToProtectedFile() throws {
+        let suite = "PhonePeopleStoreMigration.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("phone-people-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let fileURL = folder.appendingPathComponent("people.json")
+
+        let legacy = [PhonePerson(id: "p_1", name: "Sam Lee", relation: "wife", contactID: "C-sam")]
+        defaults.set(try JSONEncoder().encode(legacy), forKey: PhonePeopleStore.storageKey)
+
+        let loaded = PhonePeopleStore.load(from: defaults, url: fileURL)
+        XCTAssertEqual(loaded, legacy)
+        XCTAssertNil(defaults.object(forKey: PhonePeopleStore.storageKey), "Migration must delete the legacy UserDefaults key")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL.path))
+        let values = try fileURL.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        XCTAssertEqual(values.isExcludedFromBackup, true)
+
+        // Subsequent loads read from the protected file store without touching UserDefaults.
+        XCTAssertEqual(PhonePeopleStore.load(from: defaults, url: fileURL), legacy)
+
+        // Saving an empty list removes the file and keeps UserDefaults clean.
+        XCTAssertTrue(PhonePeopleStore.save([], to: defaults, url: fileURL))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
+        XCTAssertNil(defaults.object(forKey: PhonePeopleStore.storageKey))
+    }
+
     /// An update that names another calendar or list moves the item there,
     /// or fails: one that's gone or can't be changed is never silently
     /// skipped while the rest of the change is applied.

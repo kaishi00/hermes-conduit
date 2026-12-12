@@ -3818,6 +3818,29 @@ extension VoiceConversationControllerTests {
         XCTAssertNotEqual(supervisor.jobs.first?.result, "Booked for Sam.", "the failed turn's text never becomes the result")
     }
 
+    func testAQueuedFollowUpWhoseTurnFailsKeepsNoFollowUpStateOrHeldText() async throws {
+        // The queued case of the test above: a completion held for the queued
+        // words, then a failed turn, is the job's failure (issue 4376).
+        let (supervisor, fake) = makeSupervisor()
+        _ = await supervisor.startJob(instructions: "book a table for Sam")
+        let job = try XCTUnwrap(supervisor.jobs.first)
+        fake.redirectResults = [.queued]
+        _ = await supervisor.followUp(jobID: job.id, words: "make it Alex")
+        supervisor.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "Booked for Sam.", reasoning: nil))
+        XCTAssertEqual(supervisor.jobs.first?.status, .running, "held for the queued words")
+        XCTAssertEqual(supervisor.jobs.first?.heldCompletion, "Booked for Sam.")
+
+        // No messageStart first: it would clear the held state itself.
+        let failure = TurnFailure(kind: .generic, layer: "gateway", code: "provider_error", retryable: true,
+                                  provider: nil, model: nil, detail: "Provider error", ref: nil, resetAt: nil, textIsForPeople: false)
+        supervisor.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "", reasoning: nil), turnFailure: failure)
+
+        guard case .failed? = supervisor.jobs.first?.status else { return XCTFail("a failure, not a finish") }
+        XCTAssertNil(supervisor.jobs.first?.followUp)
+        XCTAssertNil(supervisor.jobs.first?.heldCompletion)
+        XCTAssertNotEqual(supervisor.jobs.first?.result, "Booked for Sam.")
+    }
+
     func testAFollowUpHermesWasntRunningYetIsTriedAgain() async throws {
         let (supervisor, fake) = makeFollowUpRetrySupervisor()
         _ = await supervisor.startJob(instructions: "book a table for Sam")

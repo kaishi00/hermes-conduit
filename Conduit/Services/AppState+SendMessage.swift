@@ -159,6 +159,12 @@ extension AppState {
         // The identity under probe must be captured BEFORE any await — never
         // re-derived from the mutable active session afterwards.
         let submissionSessionIDs = acceptedIdentitySessionIDs(forRequested: sessionId)
+        // Replying in a hidden Bot Chat marks it seen so delivered Bot Chat
+        // notifications clear from the app icon badge (#4366).
+        if let botIDs = botChatBadgeSessionIDs(for: sessionId) {
+            noteBotChatSeen(sessionIDs: botIDs.union(submissionSessionIDs))
+            clearShownChatNotifications()
+        }
         // A first message into an empty chat made here: if Hermes has lost
         // the chat, it goes into a fresh one instead (once).
         let sendsIntoEmptyNewChat = !afterReplacingLostChat

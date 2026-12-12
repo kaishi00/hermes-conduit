@@ -729,9 +729,14 @@ extension AppState {
         presentedScreens.forgetAnswers(dashboardID: dashboardID)
         // So do the summaries describing its runs of steps.
         forgetStepSummaries(scopePrefix: dashboardID.map { "\(Self.dashboardPreferenceBucket($0))." })
-        // And the open dashboard's predictions: guesses, the draft they
-        // read, hidden follow-ups and the checks still waiting.
-        if dashboardID == nil || dashboardID == activeDashboardID { forgetPredictiveState() }
+        // Local slash/notice notes, review summaries, and predictions aren't
+        // dashboard-scoped, so clear them only when wiping the active dashboard
+        // (or all dashboards), never when signing out a non-active dashboard.
+        if dashboardID == nil || dashboardID == activeDashboardID {
+            defaults.removeObject(forKey: reviewSummaryCacheKey)
+            defaults.removeObject(forKey: localChatNoteCacheKey)
+            forgetPredictiveState()
+        }
         leaveSavedChats(dashboardID: dashboardID)
     }
 
@@ -1351,25 +1356,32 @@ extension AppState {
         // The list closed over it for another chat's open: until that chat
         // shows, or this one shows again (a plain close of the list, a tap
         // on it), a reply it got under the list hasn't shown (issue 4390).
-        guard isSceneActive, !showSidebar, !botChatCoversOpenChat, !chatListHoldsChatOnScreen,
-              let session = readStateSessions.first(where: sessionMatchesActiveSession) else { return }
+        guard isSceneActive, !showSidebar, !botChatCoversOpenChat, !chatListHoldsChatOnScreen else { return }
         // It shows again: leaving it counts from here on (noteChatLeft).
         chatLeftForList = nil
-        let profile = activeProfile
-        if respectingMarks {
-            if chatReadState.isExplicitlyUnread(session, profile: profile) { return }
-            // Catch-up never re-sends a write Hermes hasn't confirmed yet.
-            if !chatReadState.mayRewritePassively(session, profile: profile) {
-                updateChatReadState { state in
-                    state.markSeen(session, profile: profile)
-                    if state.serverUnread(session, profile: profile) {
-                        state.recordLocalRead(session, profile: profile)
+        if let session = readStateSessions.first(where: sessionMatchesActiveSession) {
+            let profile = activeProfile
+            if respectingMarks {
+                if chatReadState.isExplicitlyUnread(session, profile: profile) { return }
+                // Catch-up never re-sends a write Hermes hasn't confirmed yet.
+                if !chatReadState.mayRewritePassively(session, profile: profile) {
+                    updateChatReadState { state in
+                        state.markSeen(session, profile: profile)
+                        if state.serverUnread(session, profile: profile) {
+                            state.recordLocalRead(session, profile: profile)
+                        }
                     }
+                    return
                 }
-                return
             }
+            markSessionRead(session)
+            return
         }
-        markSessionRead(session)
+        // Hidden Bot Chats aren't in `readStateSessions` (`hidden=1`), so record
+        // their seen watermark in the read ledger (#4366).
+        if let sessionID = activeSessionId, let botIDs = botChatBadgeSessionIDs(for: sessionID) {
+            noteBotChatSeen(sessionIDs: botIDs)
+        }
     }
 
     /// The list closed over the open chat: it is seen again (#454), unless
@@ -1384,12 +1396,51 @@ extension AppState {
     /// was seen.
     func noteChatLeft(_ sessionID: String?) {
         // The list covering it noted it already; what came after never showed.
-        guard isSceneActive,
-              let sessionID, sessionID != chatLeftForList,
-              let session = readStateSessions.first(where: { ([$0.id] + $0.alternateIds).contains(sessionID) }),
-              !chatReadState.isExplicitlyUnread(session, profile: activeProfile) else { return }
-        let profile = activeProfile
-        updateChatReadState { $0.markSeen(session, profile: profile, restamp: true) }
+        guard isSceneActive, let sessionID, sessionID != chatLeftForList else { return }
+        if let session = readStateSessions.first(where: { ([$0.id] + $0.alternateIds).contains(sessionID) }) {
+            guard !chatReadState.isExplicitlyUnread(session, profile: activeProfile) else { return }
+            let profile = activeProfile
+            updateChatReadState { $0.markSeen(session, profile: profile, restamp: true) }
+            return
+        }
+        if let botIDs = botChatBadgeSessionIDs(for: sessionID) {
+            noteBotChatSeen(sessionIDs: botIDs)
+        }
+    }
+
+    /// All known session IDs for `sessionID` when it is a Bot Chat (its open
+    /// ID, durable ID, roster canonical/resolved IDs, registry IDs, and kept
+    /// Bot Chat copy IDs), or `nil` for an ordinary listed chat.
+    func botChatBadgeSessionIDs(for sessionID: String) -> Set<String>? {
+        guard let bot = botConversationProfile(for: sessionID) ?? botChatCopyOwner(openAs: sessionID) else {
+            return nil
+        }
+        var ids = chatOwnSessionIDs(for: sessionID)
+        ids.insert(sessionID)
+        for profile in botRoster where Self.profilesMatch(profile.name, bot) {
+            for candidate in [profile.canonicalSession?.id, profile.canonicalSession?.resolvedID] {
+                if let trimmed = candidate?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
+                    ids.insert(trimmed)
+                }
+            }
+        }
+        for (id, owner) in botChatSessionProfiles where Self.profilesMatch(owner, bot) {
+            ids.insert(id)
+        }
+        if let dashboardID = activeDashboardID,
+           let rpcBot = ChatResumeStore.rpcProfileName(bot),
+           let kept = keptBotChatCopies[Self.keptBotChatCopyKey(dashboardID: dashboardID, bot: rpcBot)] {
+            ids.formUnion(kept.sessionIDs)
+        }
+        return ids.isEmpty ? nil : ids
+    }
+
+    /// Stamps `sessionIDs` as seen in the read ledger for the current dashboard
+    /// so delivered Bot Chat notifications clear from the app icon badge (#4366).
+    func noteBotChatSeen(sessionIDs: Set<String>) {
+        guard !sessionIDs.isEmpty else { return }
+        let now = chatReadStateNow()
+        updateChatReadState { $0.markBotChatSeen(sessionIDs: sessionIDs, at: now) }
     }
 
     /// Writes Hermes' shared read flag, which Desktop shows and clears too.

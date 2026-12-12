@@ -2576,13 +2576,11 @@ struct GroupRosterRow: View {
             }
         }
         .buttonStyle(.plain)
-        .contextMenu {
-            if let actions {
-                GroupRoomTileMenu(room: room, actions: actions) { done in
-                    Task {
-                        await appState.openGroupRoom(room)
-                        done(appState.activeRoomSurface?.room.roomID == room.roomID)
-                    }
+        .conduitContextMenu(for: actions) { actions in
+            GroupRoomTileMenu(room: room, actions: actions) { done in
+                Task {
+                    await appState.openGroupRoom(room)
+                    done(appState.activeRoomSurface?.room.roomID == room.roomID)
                 }
             }
         }

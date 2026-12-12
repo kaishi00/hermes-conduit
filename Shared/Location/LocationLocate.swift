@@ -129,3 +129,51 @@ struct LocationLocateRequest: Equatable {
         return trimmed.isEmpty ? "default" : trimmed
     }
 }
+
+/// Main-actor, cancellation-aware single-fix wait used by `LocationPushService`.
+/// Guarantees the continuation resumes at most once (on value, timeout, or task
+/// cancellation) and runs `teardown` on the main actor before returning.
+@MainActor
+final class LocationFixWait<Value> {
+    private var continuation: CheckedContinuation<Value?, Never>?
+
+    func resolve(_ value: Value?) {
+        let pending = continuation
+        continuation = nil
+        pending?.resume(returning: value)
+    }
+
+    func wait(
+        timeout: TimeInterval,
+        start: @MainActor () -> Void,
+        teardown: @MainActor () -> Void
+    ) async -> Value? {
+        guard !Task.isCancelled else {
+            teardown()
+            return nil
+        }
+        let timer = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.resolve(nil) }
+        }
+        defer {
+            timer.cancel()
+            resolve(nil)
+            teardown()
+        }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Value?, Never>) in
+                guard !Task.isCancelled else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                self.continuation = continuation
+                start()
+                DispatchQueue.main.asyncAfter(deadline: .now() + max(0, timeout), execute: timer)
+            }
+        } onCancel: {
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated { self?.resolve(nil) }
+            }
+        }
+    }
+}

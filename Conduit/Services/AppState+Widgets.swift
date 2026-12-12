@@ -6,16 +6,40 @@ extension AppState {
         widgetSnapshotStoreOverride ?? WidgetSnapshotStore.production
     }
 
-    private var widgetReload: () -> Void {
-        if let widgetSnapshotReloadOverride { return widgetSnapshotReloadOverride }
-        let store = widgetStore
-        return {
-            WidgetCenter.shared.reloadTimelines(ofKind: ConduitWidgetKind.native)
-            WidgetCenter.shared.reloadTimelines(ofKind: ConduitWidgetKind.character)
-            WidgetCenter.shared.reloadTimelines(ofKind: ConduitWidgetKind.bots)
-            // Spotlight and Siri know the same chats the widget offers.
-            MainActor.assumeIsolated { ConduitChatSpotlight.refresh(from: store) }
+    private var widgetReload: (_ botsChanged: Bool) -> Void {
+        if let widgetSnapshotReloadOverride {
+            return { _ in widgetSnapshotReloadOverride() }
         }
+        let debouncer: WidgetReloadDebouncer
+        if let existing = widgetReloadDebouncer {
+            debouncer = existing
+        } else {
+            let store = widgetStore
+            let created = WidgetReloadDebouncer { botsChanged in
+                WidgetCenter.shared.reloadTimelines(ofKind: ConduitWidgetKind.native)
+                WidgetCenter.shared.reloadTimelines(ofKind: ConduitWidgetKind.character)
+                if botsChanged {
+                    WidgetCenter.shared.reloadTimelines(ofKind: ConduitWidgetKind.bots)
+                }
+                // Spotlight and Siri know the same chats the widget offers.
+                ConduitChatSpotlight.refresh(from: store)
+            }
+            widgetReloadDebouncer = created
+            debouncer = created
+        }
+        return { botsChanged in
+            debouncer.schedule(botsChanged: botsChanged)
+        }
+    }
+
+    private var canPublishWidgetSnapshot: Bool {
+        guard widgetSnapshotPublicationSuppressionDepth == 0,
+              widgetStore != nil,
+              let dashboardID = activeDashboardID,
+              savedDashboardRegistry.dashboard(with: dashboardID) != nil,
+              widgetSettledCatalogOwner == WidgetWorkspaceID(dashboardID: dashboardID, profile: activeProfile)
+        else { return false }
+        return WidgetWorkspaceID(dashboardID: dashboardID, profile: activeProfile).isValid
     }
 
     func publishWidgetSnapshot() {
@@ -98,7 +122,7 @@ extension AppState {
             choices: choices,
             recency: choices.map(\.recency).max() ?? 0
         )
-        let publisher = WidgetSnapshotPublisher(store: store, reload: widgetReload)
+        let publisher = WidgetSnapshotPublisher(store: store, reloadWithBots: widgetReload)
         do {
             try publisher.publish(snapshot, current: workspaceID, language: AppLanguageStore.shared.selection.rawValue)
         } catch {
@@ -138,7 +162,7 @@ extension AppState {
             )
         }
         guard !workspaces.isEmpty else { return }
-        let publisher = WidgetSnapshotPublisher(store: store, reload: widgetReload)
+        let publisher = WidgetSnapshotPublisher(store: store, reloadWithBots: widgetReload)
         do { try publisher.publish(others: workspaces, over: stored, language: AppLanguageStore.shared.selection.rawValue) }
         catch { /* Widget data is a best-effort cache; the last valid one stays. */ }
     }
@@ -252,10 +276,15 @@ extension AppState {
 
     func publishWidgetLanguage() {
         guard let store = widgetStore else { return }
-        let publisher = WidgetSnapshotPublisher(store: store, reload: widgetReload)
-        do { try publisher.updateLanguage(AppLanguageStore.shared.selection.rawValue) }
-        catch { /* Retain the last valid snapshot if the cache cannot be written. */ }
-        publishWidgetSnapshot()
+        if canPublishWidgetSnapshot {
+            // Single write and reload carrying both the new language and
+            // any localized workspace labels.
+            publishWidgetSnapshot()
+        } else {
+            let publisher = WidgetSnapshotPublisher(store: store, reloadWithBots: widgetReload)
+            do { try publisher.updateLanguage(AppLanguageStore.shared.selection.rawValue) }
+            catch { /* Retain the last valid snapshot if the cache cannot be written. */ }
+        }
         // The Pulse and Plan limits widgets word what they show in the app's language.
         reloadPulseWidget()
         reloadUsageWidget()
@@ -264,7 +293,7 @@ extension AppState {
     func publishWidgetCurrentWorkspace(dashboardID: UUID?, profile: String) {
         guard let store = widgetStore else { return }
         let current = dashboardID.map { WidgetWorkspaceID(dashboardID: $0, profile: profile) }
-        let publisher = WidgetSnapshotPublisher(store: store, reload: widgetReload)
+        let publisher = WidgetSnapshotPublisher(store: store, reloadWithBots: widgetReload)
         do { try publisher.updateCurrentWorkspace(current, language: AppLanguageStore.shared.selection.rawValue) }
         catch { /* Keep the prior valid cache if atomic replacement fails. */ }
     }
@@ -272,14 +301,14 @@ extension AppState {
     /// The widgets' and Siri's copy of a dashboard's name, after a rename.
     func relabelWidgetSnapshot(dashboardID: UUID) {
         guard let store = widgetStore, let label = savedDashboardRegistry.dashboard(with: dashboardID)?.label else { return }
-        let publisher = WidgetSnapshotPublisher(store: store, reload: widgetReload)
+        let publisher = WidgetSnapshotPublisher(store: store, reloadWithBots: widgetReload)
         do { try publisher.relabel(dashboardID: dashboardID, label: label) }
         catch { /* Keep the previous valid cache if atomic replacement fails. */ }
     }
 
     func removeWidgetSnapshot(dashboardID: UUID) {
         guard let store = widgetStore else { return }
-        let publisher = WidgetSnapshotPublisher(store: store, reload: widgetReload)
+        let publisher = WidgetSnapshotPublisher(store: store, reloadWithBots: widgetReload)
         do { try publisher.remove(dashboardID: dashboardID) }
         catch { /* Keep the previous valid cache if atomic replacement fails. */ }
         removePulseWidget(dashboardID: dashboardID)
@@ -288,7 +317,7 @@ extension AppState {
 
     func retainWidgetProfiles(_ profiles: Set<String>, dashboardID: UUID) {
         guard let store = widgetStore else { return }
-        let publisher = WidgetSnapshotPublisher(store: store, reload: widgetReload)
+        let publisher = WidgetSnapshotPublisher(store: store, reloadWithBots: widgetReload)
         do { try publisher.retainProfiles(profiles, dashboardID: dashboardID) }
         catch { /* Keep the previous valid cache if atomic replacement fails. */ }
     }
