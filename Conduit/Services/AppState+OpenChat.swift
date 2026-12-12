@@ -1110,6 +1110,8 @@ extension AppState {
         if openChatIsSettled(as: sessionId) {
             cancelExplicitSessionOpen()
             widgetLaunchCoordinator.supersede()
+            // Under any of its ids.
+            chatListClosedForOpen = nil
             noteActiveChatSeen()
             clearChatOpenFailure()
             // A tapped reply push still lands at its reply (issue 4225).
@@ -1135,6 +1137,10 @@ extension AppState {
             guard self.explicitSessionOpenRequestID == requestID else { return opened }
             self.explicitSessionOpenRequestID = nil
             self.explicitSessionOpenTask = nil
+            // The open the list closed for didn't happen: the chat under it
+            // is the one on screen again, read from its next listing on
+            // (issue 4390).
+            if !opened, self.chatListClosedForOpen == self.activeSessionId { self.chatListClosedForOpen = nil }
             return opened
         }
         explicitSessionOpenTask = task

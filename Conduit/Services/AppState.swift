@@ -1046,9 +1046,18 @@ final class AppState: ObservableObject {
             if oldValue != activeSessionId {
                 // Read replies aloud follows only the open chat's turn.
                 messageReadAloudController.stopFollowing { self.eventBelongsToActiveSession($0) }
+                // A new id for the same conversation (a resume rotating it)
+                // keeps what the list noted about it: still not shown
+                // (issue 4390).
+                let rebound = leftChatIsChatOnScreen(oldValue)
                 noteChatLeft(oldValue)
-                chatLeftForList = nil
-                chatListClosedForOpen = nil
+                if rebound {
+                    if chatLeftForList == oldValue { chatLeftForList = activeSessionId }
+                    if chatListClosedForOpen == oldValue { chatListClosedForOpen = activeSessionId }
+                } else {
+                    chatLeftForList = nil
+                    chatListClosedForOpen = nil
+                }
                 noteActiveChatSeen()
                 // A file lookup's "isn't on the server" was about the chat
                 // left, and an answer still coming is too.
