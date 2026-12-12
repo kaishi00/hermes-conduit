@@ -537,16 +537,21 @@ final class ServerSignOutTests: XCTestCase {
         XCTAssertTrue(harness.stored.isEmpty)
     }
 
-    func testNativeRevoke503PreservesPreparedLogoutForLater404Fallback() async throws {
-        // If /auth/native/revoke transiently returns 503 and Remove Dashboard
-        // deletes Cloudflare proxy credentials from Keychain before a later
-        // drain returns 404 and falls back to /auth/logout, the prepared
-        // authenticated /auth/logout request must still carry its proxy headers.
+    func testNativeRevoke503PreservesBothPreparedNativeRevokeAndLogoutAcrossRetries() async throws {
+        // If /auth/native/revoke transiently returns 503 after Remove Dashboard
+        // deletes Cloudflare proxy credentials from Keychain, subsequent drains
+        // must reuse BOTH the prepared /auth/native/revoke request (with its
+        // captured proxy headers) AND the prepared /auth/logout request if a
+        // later drain returns 404 and falls back to logout.
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        defer { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+
         let harness = Harness()
         var responses: [(status: Int, location: String?)?] = [
             (503, nil),      // Drain 1: /auth/native/revoke transient 503 -> retryLater
-            (404, nil),      // Drain 2: /auth/native/revoke 404 -> fallback to logout
-            (302, "/login"), // Drain 2: prepared /auth/logout with CF headers -> ended
+            (503, nil),      // Drain 2: /auth/native/revoke retried with CF headers -> retryLater
+            (404, nil),      // Drain 3: /auth/native/revoke retried with CF headers -> fallback to logout
+            (302, "/login"), // Drain 3: prepared /auth/logout with CF headers -> ended
         ]
         let queue = ServerSignOutQueue(
             send: { request in
@@ -569,21 +574,44 @@ final class ServerSignOutTests: XCTestCase {
             cloudflare: CloudflareAccessCredentials(clientID: "cf-id", clientSecret: "cf-secret")
         )
         await queue.retryPending().value
-
         XCTAssertEqual(harness.sent.map(\.url?.absoluteString), ["\(baseURL)/auth/native/revoke"])
         XCTAssertEqual(harness.stored.count, 1)
 
         await queue.retryPending().value
-
         XCTAssertEqual(
             harness.sent.map(\.url?.absoluteString),
-            ["\(baseURL)/auth/native/revoke", "\(baseURL)/auth/native/revoke", "\(baseURL)/auth/logout"]
+            ["\(baseURL)/auth/native/revoke", "\(baseURL)/auth/native/revoke"]
         )
         XCTAssertEqual(
-            harness.sent.last?.value(forHTTPHeaderField: "CF-Access-Client-Id"),
+            harness.sent[1].value(forHTTPHeaderField: "CF-Access-Client-Id"),
             "cf-id",
-            "Prepared authenticated logout request must survive a transient native revoke 503"
+            "Prepared native revoke request must keep its Cloudflare proxy headers across transient 503 retries"
         )
+        XCTAssertEqual(harness.sent[1].value(forHTTPHeaderField: "CF-Access-Client-Secret"), "cf-secret")
+        XCTAssertEqual(harness.stored.count, 1)
+
+        await queue.retryPending().value
+        XCTAssertEqual(
+            harness.sent.map(\.url?.absoluteString),
+            [
+                "\(baseURL)/auth/native/revoke",
+                "\(baseURL)/auth/native/revoke",
+                "\(baseURL)/auth/native/revoke",
+                "\(baseURL)/auth/logout",
+            ]
+        )
+        for (index, request) in harness.sent.enumerated() {
+            XCTAssertEqual(
+                request.value(forHTTPHeaderField: "CF-Access-Client-Id"),
+                "cf-id",
+                "Request \(index) (\(request.url?.path ?? "")) must retain CF-Access-Client-Id across retries"
+            )
+            XCTAssertEqual(
+                request.value(forHTTPHeaderField: "CF-Access-Client-Secret"),
+                "cf-secret",
+                "Request \(index) (\(request.url?.path ?? "")) must retain CF-Access-Client-Secret across retries"
+            )
+        }
         XCTAssertTrue(harness.stored.isEmpty)
     }
 

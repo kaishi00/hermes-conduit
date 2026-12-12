@@ -1787,17 +1787,21 @@ final class ClarifyBatchStateTests: XCTestCase {
         XCTAssertTrue(AppState.pushCardSupersededBy(pushed, live: korean))
     }
 
-    func testRedactedPlaceholderSingleAndBatchPushCardsAreSupersededByMatchingLiveCards() {
+    func testRedactedPlaceholderPushCardsAreNeverSupersededBeforeWaitingUpgrade() {
         // Notifier #1472 (`redact on`): pushed clarify cards carry placeholder
         // question text ("Question 1", "Question 2", …) and omit choices /
-        // multi_select, while preserving real gateway qids.
+        // multi_select. Because Hermes 1.0 mints `q0`, `q1`, … independently
+        // per clarification, equal non-synthetic qid sets at equal count do
+        // NOT prove two cards are the same request. Never supersede a redacted
+        // push card before `/waiting` upgrades it in place with real question
+        // text (`shouldUpgradePendingClarify`).
         let redactedSingle = ClarifyActivity(
             requestId: "conduit-push-redacted-1",
-            questions: [ClarifyQuestion(id: "env", question: "Question 1", choices: [])]
+            questions: [ClarifyQuestion(id: "q0", question: "Question 1", choices: [])]
         )
         let liveSingleMatchingQid = ClarifyActivity(
             requestId: "gw-1",
-            questions: [ClarifyQuestion(id: "env", question: "Which environment?", choices: [ClarifyChoice(label: "prod", value: "prod")])]
+            questions: [ClarifyQuestion(id: "q0", question: "Which environment?", choices: [ClarifyChoice(label: "prod", value: "prod")])]
         )
         let liveSingleDifferentQid = ClarifyActivity(
             requestId: "gw-2",
@@ -1820,30 +1824,29 @@ final class ClarifyBatchStateTests: XCTestCase {
             )]
         )
         XCTAssertTrue(AppState.isRedactedClarifyPlaceholder(redactedSingle))
-        XCTAssertTrue(AppState.pushCardSupersededBy(redactedSingle, live: liveSingleMatchingQid))
+        XCTAssertFalse(
+            AppState.pushCardSupersededBy(redactedSingle, live: liveSingleMatchingQid),
+            "Matching qid alone must not supersede a redacted placeholder before /waiting supplies real text"
+        )
         XCTAssertFalse(AppState.pushCardSupersededBy(redactedSingle, live: liveSingleDifferentQid))
-        XCTAssertFalse(
-            AppState.pushCardSupersededBy(redactedSingle, live: liveSingleSynthetic),
-            "Synthetic-ID scalar live cards carry no qid identity; defer until /waiting provides real text"
-        )
-        XCTAssertFalse(
-            AppState.pushCardSupersededBy(redactedSingle, live: unrelatedHistory),
-            "Completed history cards with synthetic IDs must never supersede a pending redacted push card"
-        )
+        XCTAssertFalse(AppState.pushCardSupersededBy(redactedSingle, live: liveSingleSynthetic))
+        XCTAssertFalse(AppState.pushCardSupersededBy(redactedSingle, live: unrelatedHistory))
         XCTAssertFalse(AppState.pushCardSupersededBy(redactedSingle, live: makeBatchActivity()))
 
+        // Unrelated 2-question live batch reusing Hermes 1.0's `q0`/`q1` qids
+        // must never delete the user's pending redacted 2-question batch.
         let redactedBatch = ClarifyActivity(
             requestId: "conduit-push-redacted-batch",
             questions: [
-                ClarifyQuestion(id: "environment", question: "Question 1", choices: []),
-                ClarifyQuestion(id: "tests", question: "Question 2", choices: []),
+                ClarifyQuestion(id: "q0", question: "Question 1", choices: []),
+                ClarifyQuestion(id: "q1", question: "Question 2", choices: []),
             ]
         )
-        let liveBatchMatching = ClarifyActivity(
+        let liveBatchSameQids = ClarifyActivity(
             requestId: "gw-batch-1",
             questions: [
-                ClarifyQuestion(id: "tests", question: "Which tests?", choices: [ClarifyChoice(label: "unit", value: "unit")], multiSelect: true),
-                ClarifyQuestion(id: "environment", question: "Which environment?", choices: [ClarifyChoice(label: "staging", value: "staging")]),
+                ClarifyQuestion(id: "q0", question: "Which environment?", choices: [ClarifyChoice(label: "staging", value: "staging")]),
+                ClarifyQuestion(id: "q1", question: "Which tests?", choices: [ClarifyChoice(label: "unit", value: "unit")], multiSelect: true),
             ]
         )
         let liveBatchDifferentQids = ClarifyActivity(
@@ -1854,17 +1857,32 @@ final class ClarifyBatchStateTests: XCTestCase {
             ]
         )
         XCTAssertTrue(AppState.isRedactedClarifyPlaceholder(redactedBatch))
-        XCTAssertTrue(AppState.pushCardSupersededBy(redactedBatch, live: liveBatchMatching))
+        XCTAssertFalse(
+            AppState.pushCardSupersededBy(redactedBatch, live: liveBatchSameQids),
+            "Hermes 1.0 mints q0/q1 independently per batch, so equal qid sets must not supersede a redacted card"
+        )
         XCTAssertFalse(AppState.pushCardSupersededBy(redactedBatch, live: liveBatchDifferentQids))
         XCTAssertFalse(AppState.pushCardSupersededBy(redactedBatch, live: unrelatedHistory))
         XCTAssertFalse(AppState.pushCardSupersededBy(redactedBatch, live: makeBatchActivity()))
-        XCTAssertTrue(AppState.hermesCardHoldsQuestion(redactedBatch, in: [
-            ChatMessage(id: "clarify-gw-batch-1", role: .clarify, content: "Which tests?", timestamp: "1", clarify: liveBatchMatching)
+        XCTAssertFalse(AppState.hermesCardHoldsQuestion(redactedBatch, in: [
+            ChatMessage(id: "clarify-gw-batch-1", role: .clarify, content: "Which environment?", timestamp: "1", clarify: liveBatchSameQids)
         ]))
 
-        // Legacy scalar redacted placeholders (synthetic qid) carry no qid or
-        // real text and must not be superseded by unrelated cards before
-        // `/waiting` upgrades them with real question text.
+        // Once `/waiting` upgrades the redacted card with real question text,
+        // `shouldUpgradePendingClarify` approves the upgrade and normal
+        // unredacted text-matching handles supersession.
+        let upgradedBatch = ClarifyActivity(
+            requestId: "conduit-push-redacted-batch",
+            questions: [
+                ClarifyQuestion(id: "q0", question: "Which environment?", choices: [ClarifyChoice(label: "staging", value: "staging")]),
+                ClarifyQuestion(id: "q1", question: "Which tests?", choices: [ClarifyChoice(label: "unit", value: "unit")], multiSelect: true),
+            ]
+        )
+        XCTAssertTrue(AppState.shouldUpgradePendingClarify(redactedBatch, with: upgradedBatch))
+        XCTAssertTrue(AppState.pushCardSupersededBy(upgradedBatch, live: liveBatchSameQids))
+
+        // Legacy scalar redacted placeholders (synthetic qid) also stay
+        // unsuperseded until `/waiting` upgrades them with real question text.
         for placeholder in [
             "Hermes needs your answer. Open Conduit for details.",
             "Hermes has a question — open Conduit to answer",
@@ -1873,7 +1891,7 @@ final class ClarifyBatchStateTests: XCTestCase {
             XCTAssertTrue(AppState.isRedactedClarifyPlaceholder(scalarRedacted), placeholder)
             XCTAssertFalse(AppState.pushCardSupersededBy(scalarRedacted, live: unrelatedHistory), placeholder)
             XCTAssertFalse(AppState.pushCardSupersededBy(scalarRedacted, live: liveSingleSynthetic), placeholder)
-            XCTAssertFalse(AppState.pushCardSupersededBy(scalarRedacted, live: liveBatchMatching), placeholder)
+            XCTAssertFalse(AppState.pushCardSupersededBy(scalarRedacted, live: liveBatchSameQids), placeholder)
         }
     }
 

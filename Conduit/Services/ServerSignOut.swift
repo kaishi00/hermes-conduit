@@ -553,11 +553,10 @@ final class ServerSignOutQueue {
                         preparedRequests[entry.id]?.fellBackToLogout = true
                         fellBackToLogout.insert(entry.id)
                     case .retryLater:
-                        // Clear only nativeRevoke so the prepared authenticated
-                        // `/auth/logout` request (carrying proxy headers captured
-                        // before Remove Dashboard cleared Keychain) stays intact
-                        // if a later drain gets 404/405 and falls back to logout.
-                        preparedRequests[entry.id]?.nativeRevoke = nil
+                        // Keep both prepared requests (`nativeRevoke` and `logout`)
+                        // intact across transient failures so subsequent drains
+                        // reuse the Cloudflare proxy headers captured before Remove
+                        // Dashboard deleted the Keychain token.
                         if answer.status < 500, answer.status != 429 {
                             refused.insert(entry.id)
                         }

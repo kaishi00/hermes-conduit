@@ -1380,20 +1380,13 @@ extension AppState {
         let liveTexts = live.questions.map { normalized($0.question) }.filter { !$0.isEmpty }
         guard !liveTexts.isEmpty else { return false }
         if isRedactedClarifyPlaceholder(pushed) {
-            // A redacted placeholder has no real question text, so it may only
-            // be superseded when both cards carry matching non-synthetic
-            // gateway qids. Completed history cards (`ClarifyHistoryRecord`)
-            // and scalar gateway prompts use synthetic IDs and provide no
-            // request identity — defer supersession until `/waiting` upgrades
-            // the redacted card with real question text.
-            guard !pushed.questions.contains(where: \.isSyntheticID),
-                  !live.questions.contains(where: \.isSyntheticID),
-                  pushed.questions.count == live.questions.count else {
-                return false
-            }
-            let pushedQids = Set(pushed.questions.map(\.id))
-            let liveQids = Set(live.questions.map(\.id))
-            return !pushedQids.isEmpty && pushedQids == liveQids
+            // A redacted placeholder has no real question text, and Hermes 1.0
+            // mints `q0`, `q1`, … independently per clarification, so equal
+            // qid sets cannot prove two cards belong to the same request.
+            // Defer supersession until `/waiting` upgrades the redacted card
+            // in place with real question text (`shouldUpgradePendingClarify`),
+            // after which normal text-matching handles supersession.
+            return false
         }
         func sameQuestion(_ live: String, _ pushedText: String) -> Bool {
             guard live != pushedText else { return true }
