@@ -1956,6 +1956,10 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 return await abandonStart(job, sessionID: runtimeID, generation: generation)
             }
             if case .failed = self.job(job.id)?.status {
+                // Its turn failed while the request went (a scheduled run's
+                // chat refusing it, issue 4376): the call never adopts this
+                // chat, so its next request carries the home's turns instead.
+                putBackSideChatContext(homeContext, from: contextHome)
                 return failedStartReply(job.id)
             }
             // Hermes took the request: the job is kept in its bot's work

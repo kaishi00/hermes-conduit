@@ -3797,6 +3797,27 @@ extension VoiceConversationControllerTests {
         XCTAssertNil(supervisor.jobs.first?.heldCompletion)
     }
 
+    func testAFollowUpWhoseTurnFailsKeepsNoFollowUpStateOrHeldText() async throws {
+        // A failed message.complete while a follow-up is on its way (a turn
+        // Hermes refused, issue 4376) is the job's failure, not its result.
+        let (supervisor, fake) = makeSupervisor()
+        _ = await supervisor.startJob(instructions: "book a table for Sam")
+        let job = try XCTUnwrap(supervisor.jobs.first)
+        let failure = TurnFailure(kind: .generic, layer: "gateway", code: "provider_error", retryable: true,
+                                  provider: nil, model: nil, detail: "Provider error", ref: nil, resetAt: nil, textIsForPeople: false)
+        fake.onRedirect = {
+            supervisor.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "Booked for Sam.", reasoning: nil),
+                               turnFailure: failure)
+        }
+        _ = await supervisor.followUp(jobID: job.id, words: "make it Alex")
+
+        guard case .failed(let reason)? = supervisor.jobs.first?.status else { return XCTFail("a failure, not a finish") }
+        XCTAssertFalse(reason.isEmpty)
+        XCTAssertNil(supervisor.jobs.first?.followUp)
+        XCTAssertNil(supervisor.jobs.first?.heldCompletion)
+        XCTAssertNotEqual(supervisor.jobs.first?.result, "Booked for Sam.", "the failed turn's text never becomes the result")
+    }
+
     func testAFollowUpHermesWasntRunningYetIsTriedAgain() async throws {
         let (supervisor, fake) = makeFollowUpRetrySupervisor()
         _ = await supervisor.startJob(instructions: "book a table for Sam")
