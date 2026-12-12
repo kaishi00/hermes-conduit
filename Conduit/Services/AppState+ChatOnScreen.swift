@@ -88,7 +88,7 @@ extension AppState {
             return
         }
         #endif
-        let sessionIDs = sessionID.map { chatOwnSessionIDs(for: $0) } ?? []
+        let sessionIDs = sessionID.map { chatOwnSessionIDs(for: $0).union(botChatBadgeSessionIDs(for: $0) ?? []) } ?? []
         let activeDashboardID = activeDashboardID
         let savedDashboardIDs = savedDashboardRegistry.dashboards.map(\.id)
         let gatewayIDs = activeDashboardRelayGatewayIDs

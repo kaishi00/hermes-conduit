@@ -113,10 +113,15 @@ extension AppState {
     func locationHostConnected() async {
         let controller = LocationSharingController.shared
         // Bound, on or not: turning sharing off or pausing it must still
-        // reach the host, and that may need the pass.
+        // reach the host, and that may need the pass. Once background sharing
+        // is off and flushed to the host, clear the pass and stop refreshing it.
         guard let binding = controller.binding,
               activeDashboardID == binding.dashboardID, dashboardTicketBridge != nil else { return }
-        await saveLocationHostPass(dashboardID: binding.dashboardID)
+        if controller.needsHostPass {
+            await saveLocationHostPass(dashboardID: binding.dashboardID)
+        } else if LocationKeychain.loadHostPass()?.dashboardID == binding.dashboardID {
+            LocationKeychain.clearHostPass()
+        }
         controller.hostConnected()
     }
 
@@ -125,7 +130,8 @@ extension AppState {
     /// bearer token is swapped for the rotated one (the rest of the pass,
     /// address and proxy headers, didn't change).
     func locationHostTokensRotated(dashboardID: UUID) async {
-        guard LocationSharingController.shared.binding?.dashboardID == dashboardID else { return }
+        guard LocationSharingController.shared.binding?.dashboardID == dashboardID,
+              LocationSharingController.shared.needsHostPass else { return }
         if activeDashboardID == dashboardID, dashboardTicketBridge != nil {
             await saveLocationHostPass(dashboardID: dashboardID)
             return
@@ -169,6 +175,7 @@ extension AppState {
     func saveLocationHostPass(dashboardID: UUID) async {
         let controller = LocationSharingController.shared
         guard controller.binding?.dashboardID == dashboardID,
+              controller.needsHostPass,
               activeDashboardID == dashboardID, let bridge = dashboardTicketBridge else { return }
         let generation = locationHostPassGeneration
         if let pass = await dashboardHostPass(bridge: bridge, dashboardID: dashboardID),

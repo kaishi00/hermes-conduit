@@ -246,6 +246,9 @@ struct ProvidersSettingsSection: View {
             AddProviderSheet(service: service, retryCatalog: { await context.reloadCatalog() })
                 .environmentObject(appState)
         }
+        .onChange(of: appState.activeDashboardID) { _, _ in
+            adding = false
+        }
     }
 
     private var failedRow: some View {
@@ -582,6 +585,7 @@ private struct ProviderConnectPage: View {
 /// A connected provider: its models, its key or account, and Remove.
 struct ProviderDetailPage: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
+    @EnvironmentObject private var appState: AppState
     @ObservedObject var service: ProviderSettingsService
     let entryID: String
     let context: ProviderModelContext
@@ -687,6 +691,9 @@ struct ProviderDetailPage: View {
             }
         }
         .navigationTitle(service.entry(entryID)?.name ?? "")
+        .onChange(of: appState.activeDashboardID) { _, _ in
+            confirmingRemove = false
+        }
         // Opened before the providers list's read again landed, which
         // leaving that list cancels: the provider's models are read again
         // here, through the same read (issue 1807).
@@ -838,6 +845,7 @@ enum ProviderKeyScope: Hashable {
 /// and the base URL override. Hermes tries a key before it's saved.
 private struct ProviderKeyEditor: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
+    @EnvironmentObject private var appState: AppState
     @ObservedObject var service: ProviderSettingsService
     let entry: ProviderEntry
     let key: ProviderEntry.KeyAccess
@@ -886,6 +894,10 @@ private struct ProviderKeyEditor: View {
                     .disabled(saving)
                     .accessibilityIdentifier("settings.providers.key.replace")
             }
+        }
+        .onChange(of: appState.activeDashboardID) { _, _ in
+            confirmingUnshare = false
+            confirmingRemoveKey = false
         }
         Text(verbatim: explanation)
             .scaledFont(.caption).foregroundStyle(.secondary)

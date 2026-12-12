@@ -86,7 +86,7 @@ enum PastedText {
         }
         guard !data.isEmpty,
               let url = try? AttachmentStaging.destination(for: name),
-              (try? data.write(to: url, options: .atomic)) != nil else {
+              (try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else {
             return .failed(displayName)
         }
         return .staged(Attachment(

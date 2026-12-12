@@ -88,7 +88,11 @@ extension AppState {
             let userInfo = notification.request.content.userInfo
             guard let chat = AppIconBadge.chat(userInfo: userInfo, mode: mode) else { continue }
             counted.append(chat)
-            if appIconBadgeKnowsDone(chat, target: PushNotificationService.readChatTarget(from: userInfo, records: records)) {
+            if appIconBadgeKnowsDone(
+                chat,
+                target: PushNotificationService.readChatTarget(from: userInfo, records: records),
+                deliveredAt: notification.date
+            ) {
                 cleared.append(chat.ids)
             }
         }
@@ -150,7 +154,15 @@ extension AppState {
     /// this device knows is read, or a wait it knows was answered: a chat
     /// read on another device keeps its notification here (only this
     /// device clears its own), and an answered wait's stays too.
-    private func appIconBadgeKnowsDone(_ chat: AppIconBadge.Chat, target: ConduitNotificationTarget?) -> Bool {
+    /// Hidden Bot Chat sessions (`hidden=1`) are excluded from `sessions` and
+    /// `allProfilesCatalog.sessions`, so their completion is checked against
+    /// bot roster / kept bot chats / the read ledger's Bot Chat seen watermarks
+    /// (#4366).
+    func appIconBadgeKnowsDone(
+        _ chat: AppIconBadge.Chat,
+        target: ConduitNotificationTarget?,
+        deliveredAt: Date? = nil
+    ) -> Bool {
         guard let target else { return false }
         let ownership = NotificationDashboardOwnership.resolve(
             targetDashboardID: target.dashboardID,
@@ -171,17 +183,112 @@ extension AppState {
             return read && !appIconBadgeWaits.contains { chat.shares($0.sessionIDs) }
         }
         // Read: the list on screen has the chat, and it isn't unread; or another combined dashboard's list
-        // has it read, as this phone reads its chats in place without switching (issue 3480). A dashboard
-        // this phone keeps no list of, and a push it can't place, stay counted.
+        // has it read, as this phone reads its chats in place without switching (issue 3480). Hidden Bot
+        // Chats aren't in those session lists, so check their roster/kept/read-ledger state too (#4366).
+        // A dashboard this phone keeps no list of, and a push it can't place, stay counted.
         switch ownership {
         case .route:
-            return AppIconBadge.isRead(chat, rows: appIconBadgeRows.map { (Self.ids($0), isSessionUnread($0)) })
+            if AppIconBadge.isRead(chat, rows: appIconBadgeRows.map { (Self.ids($0), isSessionUnread($0)) }) {
+                return true
+            }
+            return appIconBadgeBotChatIsDone(
+                chat,
+                dashboardID: activeDashboardID,
+                roster: botRoster,
+                readState: chatReadState,
+                registry: botChatSessionProfiles,
+                keptCopies: keptBotChatCopies,
+                shownOnScreen: farChatDashboardID == nil ? chatShownOnScreen : nil,
+                deliveredAt: deliveredAt
+            )
         case .switchFirst(let dashboardID):
-            guard let far = combinedDashboardChats[dashboardID]?.sessions else { return false }
-            return AppIconBadge.isRead(chat, rows: far.map { (Self.ids($0), isFarSessionUnread($0, in: dashboardID)) })
+            let farRows = (combinedDashboardChats[dashboardID]?.sessions ?? []).map {
+                (Self.ids($0), isFarSessionUnread($0, in: dashboardID))
+            }
+            if AppIconBadge.isRead(chat, rows: farRows) {
+                return true
+            }
+            let farRuntime = keptDashboardRuntimes[dashboardID]?.runtime
+            let farReadState = farRuntime?.chatReadState ?? ChatReadState(ledger: storedChatReadLedger(dashboardID: dashboardID))
+            return appIconBadgeBotChatIsDone(
+                chat,
+                dashboardID: dashboardID,
+                roster: farBotRoster(in: dashboardID),
+                readState: farReadState,
+                registry: farRuntime?.botChatSessionProfiles ?? [:],
+                keptCopies: farRuntime?.keptBotChatCopies ?? [:],
+                shownOnScreen: farChatDashboardID == dashboardID ? chatShownOnScreen : nil,
+                deliveredAt: deliveredAt
+            )
         case .failClosed:
             return false
         }
+    }
+
+    /// Evaluates whether a delivered notification for a hidden Bot Chat is
+    /// known to have been seen or replied to on this device (#4366).
+    private func appIconBadgeBotChatIsDone(
+        _ chat: AppIconBadge.Chat,
+        dashboardID: UUID?,
+        roster: [BotProfile],
+        readState: ChatReadState,
+        registry: [String: String],
+        keptCopies: [String: KeptBotChatCopy],
+        shownOnScreen: String?,
+        deliveredAt: Date?
+    ) -> Bool {
+        struct BotGroup {
+            var ids: Set<String> = []
+            var lastActive: TimeInterval?
+        }
+        var groups: [String: BotGroup] = [:]
+        func addID(_ raw: String?, to botKey: String) {
+            guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return }
+            groups[botKey, default: BotGroup()].ids.insert(trimmed)
+        }
+        for bot in roster {
+            let botKey = bot.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !botKey.isEmpty else { continue }
+            addID(bot.canonicalSession?.id, to: botKey)
+            addID(bot.canonicalSession?.resolvedID, to: botKey)
+            if let lastActive = bot.canonicalSession?.lastActive {
+                groups[botKey, default: BotGroup()].lastActive = max(groups[botKey]?.lastActive ?? -.infinity, lastActive)
+            }
+        }
+        for (sessionID, owner) in registry {
+            let botKey = owner.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !botKey.isEmpty else { continue }
+            addID(sessionID, to: botKey)
+        }
+        if let dashboardID {
+            let prefix = "\(dashboardID.uuidString)|"
+            for (copyKey, copy) in keptCopies where copyKey.hasPrefix(prefix) {
+                let botKey = String(copyKey.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                guard !botKey.isEmpty else { continue }
+                for id in copy.sessionIDs { addID(id, to: botKey) }
+            }
+        }
+        let botRows: [(ids: [String], unread: Bool)] = groups.values.compactMap { group in
+            guard !group.ids.isEmpty else { return nil }
+            let unread: Bool
+            if let shownOnScreen, !shownChatIsCovered, group.ids.contains(shownOnScreen) {
+                unread = false
+            } else if let seenAt = readState.botChatSeenTime(for: group.ids) {
+                let coversDelivered = deliveredAt.map { seenAt >= $0.timeIntervalSince1970 } ?? true
+                let coversActivity = group.lastActive.map { seenAt + ChatReadState.activityClockSlack >= $0 } ?? true
+                unread = !(coversDelivered && coversActivity)
+            } else {
+                unread = true
+            }
+            return (ids: Array(group.ids), unread: unread)
+        }
+        if botRows.contains(where: { chat.shares($0.ids) }) {
+            return AppIconBadge.isRead(chat, rows: botRows)
+        }
+        // Before the roster reloads after launch, a persisted Bot Chat seen
+        // watermark in the read ledger still answers for its own session IDs.
+        guard let seenAt = readState.botChatSeenTime(for: chat.ids) else { return false }
+        return deliveredAt.map { seenAt >= $0.timeIntervalSince1970 } ?? true
     }
 }
 

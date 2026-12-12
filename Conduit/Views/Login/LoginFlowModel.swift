@@ -449,7 +449,7 @@ final class LoginFlowModel {
     private func show(error: Error, at place: LoginFailurePlace) {
         // The classification only: the raw error can carry server text.
         let classified = ConnectionFailureClassifier.classify(error)
-        Self.logger.error("Sign-in failed: \(String(describing: classified), privacy: .public)")
+        Self.logger.error("Sign-in failed: \(String(describing: classified), privacy: .private(mask: .hash))")
         show(.presenting(classified), at: place)
     }
 

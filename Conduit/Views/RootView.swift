@@ -15,6 +15,33 @@ struct RootView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
     @State private var isPrimaryWindow = false
+    @State private var showPrivacyShield = false
+
+    static func shouldShowPrivacyShield(
+        scenePhase: ScenePhase,
+        showLogin: Bool,
+        showingContent: Bool,
+        requiresBiometricLock: Bool
+    ) -> Bool {
+        scenePhase != .active && !showLogin && showingContent && requiresBiometricLock
+    }
+
+    static func deferredUntilUnlocked<Value>(_ value: Value?, showLogin: Bool) -> Value? {
+        showLogin ? nil : value
+    }
+
+    private func updatePrivacyShield(for phase: ScenePhase) {
+        let showingContent = appState.connection != nil || appState.offlineChatPresentation != nil
+        let shouldShield = Self.shouldShowPrivacyShield(
+            scenePhase: phase,
+            showLogin: appState.showLogin,
+            showingContent: showingContent,
+            requiresBiometricLock: appState.activeDashboardRequiresBiometricLock
+        )
+        if showPrivacyShield != shouldShield {
+            showPrivacyShield = shouldShield
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -36,6 +63,19 @@ struct RootView: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
+
+            if showPrivacyShield {
+                ZStack {
+                    Rectangle()
+                        .fill(.ultraThinMaterial)
+                        .overlay(Color(.systemBackground).opacity(0.85))
+                    Image(systemName: "lock.fill")
+                        .scaledFont(.largeTitle)
+                        .foregroundStyle(.secondary)
+                }
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
+            }
         }
         .animation(.easeInOut(duration: 0.2), value: appState.showLogin)
         // A sign-in code link asks here, above both the sign-in screen and
@@ -47,15 +87,22 @@ struct RootView: View {
             ConnectLinkSheet(link: link)
                 .environmentObject(appState)
         }
-        // A Link invite, the same way: it waits there for Conduit to
-        // connect when it opened Conduit.
-        .sheetAboveAll(item: $appState.pendingRoomLink) { invite in
+        // A Link invite, deferred while the sign-in screen is up so saved
+        // dashboard names stay hidden until Face ID / sign-in completes.
+        .sheetAboveAll(item: Binding(
+            get: { Self.deferredUntilUnlocked(appState.pendingRoomLink, showLogin: appState.showLogin) },
+            set: { if $0 == nil, !appState.showLogin { appState.pendingRoomLink = nil } }
+        )) { invite in
             RoomLinkOpenedSheet(invite: invite)
                 .environmentObject(appState)
         }
-        // A computer's pairing code the Camera read: Pair a Computer, which
-        // asks before it sends anything.
-        .sheetAboveAll(item: $appState.pendingComputerPairing) { link in
+        // A computer's pairing code the Camera read: Pair a Computer, deferred
+        // while LoginView is locked so saved dashboard names aren't revealed
+        // before Face ID authentication.
+        .sheetAboveAll(item: Binding(
+            get: { Self.deferredUntilUnlocked(appState.pendingComputerPairing, showLogin: appState.showLogin) },
+            set: { if $0 == nil, !appState.showLogin { appState.pendingComputerPairing = nil } }
+        )) { link in
             PairComputerSheet(link: link)
                 .environmentObject(appState)
         }
@@ -158,6 +205,7 @@ struct RootView: View {
             }
         }
         .onChange(of: scenePhase) { _, newPhase in
+            updatePrivacyShield(for: newPhase)
             // Only the primary window drives the process-wide lifecycle: a
             // transient duplicate window's .background must never suspend a
             // conversation the primary window still presents. A chat
@@ -165,6 +213,12 @@ struct RootView: View {
             if isPrimaryWindow {
                 appState.noteScenePhase(newPhase, scene: AppState.mainWindowScene)
             }
+        }
+        .onChange(of: appState.showLogin) { _, _ in
+            updatePrivacyShield(for: scenePhase)
+        }
+        .onChange(of: appState.activeDashboardID) { _, _ in
+            updatePrivacyShield(for: scenePhase)
         }
         .onAppear {
             guard !isPrimaryWindow else { return }

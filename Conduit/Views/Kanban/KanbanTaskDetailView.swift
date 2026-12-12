@@ -468,6 +468,14 @@ struct KanbanTaskDetailView: View {
             } message: { _ in
                 Text(KanbanTriageActionsPolicy.decomposeConfirmationMessage)
             }
+            .onChange(of: appState.activeDashboardID) { _, _ in
+                fullText = nil
+                showReassignSheet = false
+                modelOverrideSession = nil
+                showModelSheet = false
+                showDeleteConfirmation = false
+                pendingDecompose = nil
+            }
             // Proactive disarm: when the loaded board identity changes, any
             // staged triage action AND any completion marker are now foreign.
             // The confirm-time store stamp revalidation remains the hard
