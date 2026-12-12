@@ -173,10 +173,63 @@ final class CallSideChatTests: XCTestCase {
             guard let supervisor, let id = supervisor.jobs.first?.id else { return }
             _ = await supervisor.cancel(jobID: id)
         }
+        var adopted: [VoiceThreadTarget] = []
+        supervisor.onCallChatAdopted = { adopted.append($0) }
         _ = await supervisor.startJob(instructions: "check the traffic again", joinsCall: true)
 
+        XCTAssertEqual(supervisor.jobs.first?.status, .cancelled)
+        XCTAssertEqual(adopted, [], "no chat adopted")
+        XCTAssertEqual(fake.cancelled.count, 2, "the cancel is repeated once the turn exists")
+        XCTAssertEqual(Set(fake.cancelled).count, 1, "both stop the same turn")
         XCTAssertEqual(supervisor.sideChatHome, home, "no chat adopted")
         XCTAssertEqual(supervisor.sideChatContext, "Assistant: the bridge is closed", "back for the next request")
+    }
+
+    func testAResetWhileTheRequestGoesNeverHandsItsTurnsToTheNextCall() async {
+        // The call ends mid-submit and a new one starts on the same home:
+        // the retired call's turns are never put back into the new one.
+        let (supervisor, fake) = makeSupervisor()
+        let home = VoiceThreadTarget(runtimeSessionID: "rt-run", storedSessionID: nil, title: "Traffic check")
+        supervisor.pendingSideChat = home
+        supervisor.pendingSideChatTakesNoTurns = true
+        supervisor.attachLiveThread(nil)
+        supervisor.beginLiveCall()
+        supervisor.noteSideChatContext("Assistant: the bridge is closed")
+        fake.duringSubmit = { [weak supervisor] in
+            guard let supervisor else { return }
+            supervisor.reset()
+            supervisor.pendingSideChat = home
+            supervisor.pendingSideChatTakesNoTurns = true
+            supervisor.attachLiveThread(nil)
+            supervisor.beginLiveCall()
+        }
+        _ = await supervisor.startJob(instructions: "check the traffic again", joinsCall: true)
+
+        XCTAssertEqual(supervisor.sideChatHome, home, "the new call is on the same home")
+        XCTAssertNil(supervisor.sideChatContext, "the retired call's turns stay out")
+    }
+
+    func testAResetWhileTheReportGoesNeverHandsItsTurnsToTheNextCall() async {
+        let (supervisor, fake) = makeSupervisor()
+        let home = VoiceThreadTarget(runtimeSessionID: "rt-run", storedSessionID: nil, title: "Traffic check")
+        supervisor.pendingSideChat = home
+        supervisor.pendingSideChatTakesNoTurns = true
+        supervisor.attachLiveThread(nil)
+        supervisor.beginLiveCall()
+        supervisor.noteSideChatContext("Assistant: the bridge is closed")
+        fake.onSurfaceReport = { [weak supervisor] in
+            guard let supervisor else { return }
+            supervisor.reset()
+            supervisor.pendingSideChat = home
+            supervisor.pendingSideChatTakesNoTurns = true
+            supervisor.attachLiveThread(nil)
+            supervisor.beginLiveCall()
+        }
+        _ = await supervisor.startJob(instructions: "check the traffic again", joinsCall: true)
+
+        XCTAssertTrue(fake.submissions.isEmpty, "nothing is sent")
+        XCTAssertEqual(supervisor.sideChatHome, home, "the new call is on the same home")
+        XCTAssertNil(supervisor.sideChatContext, "the retired call's turns stay out")
     }
 
     func testTurnsPutBackReachOnlyTheHomeTheyCameFrom() {

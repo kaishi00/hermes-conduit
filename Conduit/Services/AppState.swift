@@ -2787,6 +2787,7 @@ final class AppState: ObservableObject {
             // A side chat's first turn carries its chat's latest turns.
             let homeContext = self.voiceBackgroundJobSupervisor.sideChatContext
             let contextHome = self.voiceBackgroundJobSupervisor.sideChatHome
+            let ledger = self.voiceBackgroundJobSupervisor.ledgerGeneration
             let sent = chat.runtimeID == self.localLiveOwnChat?.runtimeSessionID
                 ? text + self.voiceBackgroundJobSupervisor.takeSideChatContextForTurn() : text
             let reportedOn = self.activeDashboardID
@@ -2806,7 +2807,11 @@ final class AppState: ObservableObject {
             } catch {
                 self.discardTurnSurface(runtimeSessionID: chat.runtimeID, text: sent, after: error, reportedOn: reportedOn)
                 // Not sent: the next turn carries the home's turns instead.
-                self.voiceBackgroundJobSupervisor.putBackSideChatContext(homeContext, from: contextHome)
+                // Not after a reset: a later call on the same home never
+                // gets a retired call's turns.
+                if self.voiceBackgroundJobSupervisor.ledgerGeneration == ledger {
+                    self.voiceBackgroundJobSupervisor.putBackSideChatContext(homeContext, from: contextHome)
+                }
                 throw error
             }
             switch outcome {

@@ -1936,7 +1936,9 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             // A cancel or reset while the report went: nothing is sent.
             guard startIsCurrent(job.id, generation: generation) else {
                 dropTurnSurface(VoiceJobNotSentError())
-                putBackSideChatContext(homeContext, from: contextHome)
+                // Not after a reset: a later call on the same home never
+                // gets a retired call's turns.
+                if generation == self.generation { putBackSideChatContext(homeContext, from: contextHome) }
                 return await abandonStart(job, sessionID: runtimeID, generation: generation)
             }
             notePromptSent(prompt, for: job.id)
