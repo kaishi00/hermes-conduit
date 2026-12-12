@@ -29,6 +29,12 @@ struct ChatReadLedger: Codable, Equatable {
     /// (seconds since 1970). With the host's time of the chat's newest row
     /// it shows, a count that grew only by hidden rows stays read (#3594).
     var seenTimes: [String: [String: TimeInterval]] = [:]
+    /// Hidden Bot Chat session/durable id → when the user last viewed or
+    /// replied in that Bot Chat (seconds since 1970). Bot Chats are born
+    /// hidden (`hidden=1`) and omitted from `sessions`, so this watermark
+    /// lets the app icon badge clear delivered Bot Chat notifications once
+    /// opened or replied to (#4366).
+    var botChatSeenTimes: [String: TimeInterval] = [:]
 
     /// Upper bound on remembered watermarks per profile. Past it, entries for
     /// conversations missing from the current listing are dropped; they
@@ -43,6 +49,7 @@ extension ChatReadLedger {
         seenCounts = try container.decodeIfPresent([String: [String: Int]].self, forKey: .seenCounts) ?? [:]
         markedUnread = try container.decodeIfPresent([String: [String]].self, forKey: .markedUnread) ?? [:]
         seenTimes = try container.decodeIfPresent([String: [String: TimeInterval]].self, forKey: .seenTimes) ?? [:]
+        botChatSeenTimes = try container.decodeIfPresent([String: TimeInterval].self, forKey: .botChatSeenTimes) ?? [:]
     }
 }
 
@@ -411,6 +418,34 @@ struct ChatReadState: Equatable {
             seenPendingRefresh[key] = date
         }
         clearMark(session, profile: profile)
+    }
+
+    /// Records that the user viewed or replied in a hidden Bot Chat under
+    /// `sessionIDs` at `date`, so delivered notifications from before that
+    /// moment clear from the app icon badge (#4366).
+    mutating func markBotChatSeen(sessionIDs: some Sequence<String>, at date: Date = Date()) {
+        let seenAt = date.timeIntervalSince1970
+        for raw in sessionIDs {
+            let id = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !id.isEmpty else { continue }
+            if ledger.botChatSeenTimes[id] ?? -.infinity < seenAt {
+                ledger.botChatSeenTimes[id] = seenAt
+            }
+        }
+        if ledger.botChatSeenTimes.count > ChatReadLedger.maxSeenCountsPerProfile {
+            let newest = ledger.botChatSeenTimes.sorted { $0.value > $1.value }.prefix(ChatReadLedger.maxSeenCountsPerProfile)
+            ledger.botChatSeenTimes = Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) })
+        }
+    }
+
+    /// The latest time this device saw or replied in a Bot Chat under any of
+    /// `sessionIDs` (seconds since 1970).
+    func botChatSeenTime(for sessionIDs: some Sequence<String>) -> TimeInterval? {
+        sessionIDs
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .compactMap { ledger.botChatSeenTimes[$0] }
+            .max()
     }
 
     mutating func markUnread(_ session: SessionSummary, profile: String) {

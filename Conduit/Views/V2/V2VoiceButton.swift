@@ -574,7 +574,7 @@ struct V2NewChatButton: View {
             guard !isCreating else { return }
             isCreating = true
             Haptics.medium()
-            appState.dismissSidebarDrawer()
+            appState.dismissSidebarDrawer(opening: true)
             Task { @MainActor in
                 defer { isCreating = false }
                 await appState.createNewSessionSwitchingIfNeeded(cwd: path, inProfile: target)

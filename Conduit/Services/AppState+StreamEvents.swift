@@ -31,7 +31,7 @@ extension AppState {
         if keepLeftChatSideAgentAnswer(event) { return }
         // Voice background jobs are not the active conversation, so they
         // observe every event before the active-session filter below.
-        voiceBackgroundJobSupervisor.observe(event)
+        voiceBackgroundJobSupervisor.observe(event, turnFailure: turnFailure)
         // A Local Live call's reply streams back to the speech server.
         if isLocalLiveActive { localLiveTurns.observe(event) }
         notePresentedCardEvent(event)

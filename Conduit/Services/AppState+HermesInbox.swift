@@ -180,7 +180,11 @@ extension AppState {
     }
 
     /// Opens an Inbox item's run session and marks it read if it was unread.
+    /// The chat's screen comes forward as a list row's does: the shell
+    /// pushes it when the list stops covering it (`showSidebar`), and an
+    /// open alone leaves the Inbox page standing over it (issue 4361).
     func openHermesInboxItem(_ item: HermesInboxItem) {
+        dismissSidebarDrawer(opening: true)
         requestOpenSession(item.sessionID)
         if item.unread {
             Task { @MainActor [weak self] in

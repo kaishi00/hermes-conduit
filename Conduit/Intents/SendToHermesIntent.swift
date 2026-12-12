@@ -93,6 +93,11 @@ struct ShortcutSendError: LocalizedError, Equatable {
         ShortcutSendError(message: AppLocalization.string("Conduit couldn't reach Hermes. Open Conduit and check the connection."))
     }
 
+    /// Conduit has no signed-in dashboard to connect to in the background.
+    static var signInRequired: ShortcutSendError {
+        ShortcutSendError(message: AppLocalization.string("Sign in to Hermes in Conduit first, then try again.", table: .phone))
+    }
+
     /// The picked chat isn't on Hermes any more (deleted, or a bot removed).
     static var chatUnavailable: ShortcutSendError {
         ShortcutSendError(message: AppLocalization.string("Conduit couldn't find that chat on Hermes, so nothing was sent. Pick another chat.", table: .phone))
@@ -555,13 +560,20 @@ struct SendToHermesIntent: AppIntent {
 
     /// The profile a send names, on the dashboard in use. Another combined
     /// dashboard's (Siri's list holds them too) is refused as a chat there
-    /// is, since a send goes out on the dashboard in use.
+    /// is, since a send goes out on the dashboard in use. Releases any
+    /// pending launch dashboard choice before inspecting `activeDashboardID`.
     @MainActor
-    static func profileOnScreen(_ id: String?) throws -> (profile: String?, dashboardID: UUID?) {
+    static func profileOnScreen(
+        _ id: String?,
+        appState: AppState? = nil,
+        reason: String = "a shortcut"
+    ) throws -> (profile: String?, dashboardID: UUID?) {
+        let appState = appState ?? AppStateRuntimeRegistry.shared.appState
+        appState.releaseLaunchDashboardChoice(for: reason)
         guard let id else { return (nil, nil) }
         let parts = ConduitProfileEntity.parts(of: id)
         guard let dashboardID = parts.dashboardID else { return (id, nil) }
-        guard AppStateRuntimeRegistry.shared.appState.activeDashboardID == dashboardID else {
+        guard appState.activeDashboardID == dashboardID else {
             throw ShortcutSendError.profileOnAnotherDashboard
         }
         return (parts.profile, dashboardID)

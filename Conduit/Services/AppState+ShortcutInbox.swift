@@ -64,6 +64,11 @@ struct ShortcutLogError: LocalizedError, Equatable {
     static var notStored: ShortcutLogError {
         ShortcutLogError(message: AppLocalization.string("Conduit couldn't keep this on the phone. Unlock your iPhone, then try again.", table: .phone))
     }
+
+    /// Not kept: Conduit has no signed-in dashboard to connect to in the background.
+    static var signInRequired: ShortcutLogError {
+        ShortcutLogError(message: AppLocalization.string("Sign in to Hermes in Conduit first, then try again.", table: .phone))
+    }
 }
 
 /// What a run did with its event.
@@ -97,15 +102,20 @@ extension AppState {
 
     func logShortcutEvent(_ event: ShortcutEvent, deadline: Date) async throws -> ShortcutLogOutcome {
         guard event.carriesSomething else { throw ShortcutLogError.empty }
-        guard event.at >= Date().addingTimeInterval(-Double(ShortcutInboxQueue.keepDays) * 86_400) else {
+        let now = Date()
+        guard event.at >= now.addingTimeInterval(-Double(ShortcutInboxQueue.keepDays) * 86_400) else {
             throw ShortcutLogError.tooOld
         }
+        let event = event.clampedToPresent(now: now)
         if ShortcutEventFilter.looksLikeCode(event) { return .skippedCode }
         if await ShortcutJunkFilter.shouldLeaveOut(event) { return .skippedJunk }
-        // Right after a cold launch in the background the dashboard
-        // connection takes a moment.
-        for _ in 0..<10 where dashboardTicketBridge == nil && Date().addingTimeInterval(8) < deadline {
-            try? await Task.sleep(for: .seconds(1))
+        // Off screen, the run may reconnect on its own while it lasts (#2164).
+        shortcutSendsRunning += 1
+        defer { endShortcutSend() }
+        releaseLaunchDashboardChoice(for: "a shortcut")
+        if isSignedOutForBackgroundRun { throw ShortcutLogError.signInRequired }
+        if dashboardTicketBridge == nil {
+            _ = await connectForBackgroundRun(deadline: deadline)
         }
         guard let scope = shortcutInboxScope else { throw ShortcutLogError.notReachable }
         let keys = ShortcutInboxKeyStore.keychain(scope)
@@ -122,7 +132,7 @@ extension AppState {
         guard let request = shortcutInboxRequest(for: scope, deadline: deadline) else { throw ShortcutLogError.notConnected }
         let sender = ShortcutInboxSender(queue: queue, keys: keys, deviceName: UIDevice.current.name)
         do {
-            return .logged(try await Self.shortcutInboxGate.run { try await sender.send(request: request) })
+            return .logged(try await Self.shortcutInboxGate.run(until: deadline) { try await sender.send(request: request) })
         } catch DashboardTicketBridgeError.http(let status, let detail) where status == 404 {
             // The profile turned the plugin off: the event waits for it.
             if let remedy = DashboardTicketBridgeError.pluginOffDetail(of: DashboardTicketBridgeError.http(status: status, detail: detail)) {
@@ -153,7 +163,7 @@ extension AppState {
         guard !queue.pending().isEmpty else { return }
         let sender = ShortcutInboxSender(queue: queue, keys: .keychain(scope), deviceName: UIDevice.current.name)
         do {
-            let sent = try await Self.shortcutInboxGate.run { try await sender.send(request: request) }
+            let sent = try await Self.shortcutInboxGate.run(until: deadline) { try await sender.send(request: request) }
             Self.shortcutInboxLog.info("Log to Hermes sent \(sent) waiting events on connect")
         } catch {
             Self.shortcutInboxLog.info("Log to Hermes events still wait: \(String(describing: error), privacy: .private)")

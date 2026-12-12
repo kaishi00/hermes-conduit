@@ -3775,6 +3775,91 @@ final class HermesClientTests: XCTestCase {
         )
     }
 
+    // MARK: - Roster adoption after opening a parent with no replayed start
+
+    func testDelegateRosterAdoptionRetriesAHandlerError() async throws {
+        for code in [-32000, -32603] {
+            let (state, client, socket) = try await delegateRosterHarness()
+            defer { client.disconnect() }
+            let sent = Gate()
+            socket.onSend = { sent.signal() }
+            let adopt = Task { try Task.checkCancellation(); return await state.adoptDelegateRoster(for: "parent") }
+            defer { adopt.cancel() }
+            try await sent.wait("initial subagent.list")
+            let firstID = try assertRosterRequest(on: socket)
+            let retried = Gate()
+            socket.onSend = { retried.signal() }
+            try await deliverRosterError(code, id: firstID, to: socket)
+            try await retried.wait("automatic subagent.list retry after \(code)", timeout: 6)
+            let secondID = try assertRosterRequest(on: socket)
+            XCTAssertNotEqual(firstID, secondID)
+            try await deliverFrame(["jsonrpc": "2.0", "id": secondID, "result": [
+                "subagents": [["subagent_id": "child", "status": "running", "goal": "Synthetic child"]]
+            ]], to: socket)
+            let roster = try await awaitResult(of: adopt, "adopt the successful retry")
+            XCTAssertEqual(roster?.map(\.id), ["child"])
+            XCTAssertEqual(state.delegateAgents.map(\.id), ["child"])
+            XCTAssertEqual(socket.sentTexts.count, 2)
+        }
+    }
+
+    func testDelegateRosterAdoptionDoesNotRetryRefusals() async throws {
+        let refusals: [(Int, String?)] = [(-32601, nil), (-32602, nil), (4001, nil), (403, nil), (4090, nil), (-32000, "permission_denied")]
+        for (code, reason) in refusals {
+            let (state, client, socket) = try await delegateRosterHarness()
+            defer { client.disconnect() }
+            let sent = Gate()
+            socket.onSend = { sent.signal() }
+            let adopt = Task { try Task.checkCancellation(); return await state.adoptDelegateRoster(for: "parent") }
+            defer { adopt.cancel() }
+            try await sent.wait("initial subagent.list")
+            try await deliverRosterError(code, id: assertRosterRequest(on: socket), to: socket, reason: reason)
+            let roster = try await awaitResult(of: adopt, "finish without retrying refusal \(code)", timeout: 5)
+            XCTAssertNil(roster)
+            XCTAssertTrue(state.delegateAgents.isEmpty)
+            XCTAssertEqual(socket.sentTexts.count, 1)
+        }
+    }
+
+    func testDelegateRosterAdoptionDoesNotRetryAfterChatChangesOrCancellation() async throws {
+        for cancel in [false, true] {
+            let (state, client, socket) = try await delegateRosterHarness()
+            defer { client.disconnect() }
+            let sent = Gate()
+            socket.onSend = { sent.signal() }
+            let adopt = Task { try Task.checkCancellation(); return await state.adoptDelegateRoster(for: "parent") }
+            defer { adopt.cancel() }
+            try await sent.wait("initial subagent.list")
+            try await deliverRosterError(-32000, id: assertRosterRequest(on: socket), to: socket)
+            if cancel { adopt.cancel() } else { state.activeSessionId = "other-parent" }
+            let roster = try await awaitResult(of: adopt, "abort retry for a stale or cancelled read", timeout: 5)
+            XCTAssertNil(roster)
+            XCTAssertTrue(state.delegateAgents.isEmpty)
+            XCTAssertEqual(socket.sentTexts.count, 1)
+        }
+    }
+
+    private func delegateRosterHarness() async throws -> (AppState, HermesClient, FakeSocket) {
+        let (client, socket) = try await connectedClientForServerRequests(profile: "default")
+        let state = AppState(defaults: makeScratchDefaults("DelegateRosterAdoption"), loadSavedConnection: false)
+        state.client = client
+        state.activeSessionId = "parent"
+        return (state, client, socket)
+    }
+
+    private func assertRosterRequest(on socket: FakeSocket) throws -> Int {
+        let frame = try sentFrame(socket)
+        XCTAssertEqual(frame["method"] as? String, "subagent.list")
+        XCTAssertEqual((frame["params"] as? [String: Any])?["session_id"] as? String, "parent")
+        return try XCTUnwrap(frame["id"] as? Int)
+    }
+
+    private func deliverRosterError(_ code: Int, id: Int, to socket: FakeSocket, reason: String? = nil) async throws {
+        var error: [String: Any] = ["code": code, "message": "Synthetic error"]
+        if let reason { error["data"] = ["reason": reason] }
+        try await deliverFrame(["jsonrpc": "2.0", "id": id, "error": error], to: socket)
+    }
+
     // MARK: - server→client requests (Hermes #110521 / #112548)
 
     /// Connects a client whose receive loop is ready for the next frame.

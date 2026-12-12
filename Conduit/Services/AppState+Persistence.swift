@@ -490,15 +490,18 @@ extension AppState {
     /// id turns up.
     func keepVoiceCallWithAdoptedChat(_ thread: VoiceThreadTarget) {
         // A call from a long chat stays its home's: the chat its first
-        // request made is its side chat (notifier issue 1247).
-        if voiceBackgroundJobSupervisor.sideChatHome != nil {
+        // request made is its side chat (notifier issue 1247). A scheduled
+        // run's call takes that chat as its own (issue 4376).
+        if voiceBackgroundJobSupervisor.sideChatHome != nil, !voiceBackgroundJobSupervisor.sideChatHomeTakesNoTurns {
             noteVoiceCallSideChat(thread)
             return
         }
         let ids = [thread.runtimeSessionID, thread.storedSessionID].compactMap { $0 }.filter { !$0.isEmpty }
-        if var remembered = voiceJobSessionIDsByProfile[activeProfile], remembered.contains(where: { ids.contains($0) }) {
+        // The call's profile, which may not be the one on screen now.
+        let callProfile = voiceCallProfile
+        if var remembered = voiceJobSessionIDsByProfile[callProfile], remembered.contains(where: { ids.contains($0) }) {
             remembered.removeAll { ids.contains($0) }
-            voiceJobSessionIDsByProfile[activeProfile] = remembered
+            voiceJobSessionIDsByProfile[callProfile] = remembered
             persistVoiceJobSessions()
         }
         guard let recorder = voiceCallRecorder else { return }

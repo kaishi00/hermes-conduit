@@ -818,6 +818,8 @@ extension AppState {
         dashboardSwitchGeneration &+= 1
         // Usage Details is about a row of the dashboard left (issue 2740).
         if sessionUsageTarget != nil { sessionUsageTarget = nil }
+        // Its feeds, their dot and a report open from it are the dashboard left's.
+        resetFeedsForDashboardLeave()
         let generation = dashboardSwitchGeneration
         let previousDashboardID = activeDashboardID
         chatSyncSettledDashboardID = nil
@@ -1132,6 +1134,7 @@ extension AppState {
         // (issue 2702): they belong to the signed-out user.
         forgetDrafts(ofDashboard: id)
         removeWidgetSnapshot(dashboardID: id)
+        HermesTurnGlows.remove(dashboardID: id.uuidString)
         liveTurnActivitiesEndDashboard(id.uuidString, false)
         endServerSignIn(dashboardID: id, baseURL: dashboard.normalizedURL)
         KeychainHelper.clearConnection(dashboardID: id)

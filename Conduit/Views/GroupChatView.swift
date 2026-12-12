@@ -2985,11 +2985,9 @@ struct DesktopGroupRosterRow: View {
         }
         .buttonStyle(.plain)
         .rosterListRow()
-        .contextMenu {
-            if let onRemove {
-                Button(role: .destructive, action: onRemove) {
-                    Label(AppLocalization.string("Remove Group Chat"), systemImage: "trash")
-                }
+        .conduitContextMenu(for: onRemove) { onRemove in
+            Button(role: .destructive, action: onRemove) {
+                Label(AppLocalization.string("Remove Group Chat"), systemImage: "trash")
             }
         }
         .accessibilityLabel(Text(group.name))

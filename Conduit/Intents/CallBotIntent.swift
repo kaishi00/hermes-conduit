@@ -50,8 +50,13 @@ struct CallBotIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        let appState = AppStateRuntimeRegistry.shared.appState
+        appState.releaseLaunchDashboardChoice(for: "a shortcut call")
+        if appState.isSignedOutForBackgroundRun { throw ShortcutSendError.signInRequired }
         // Siri's list holds the other combined dashboards' bots too.
-        guard let id = try SendToHermesIntent.profileOnScreen(profile.id).profile else { throw ShortcutSendError.callNotStarted }
+        guard let id = try SendToHermesIntent.profileOnScreen(profile.id, appState: appState, reason: "a shortcut call").profile else {
+            throw ShortcutSendError.callNotStarted
+        }
         // Before iOS 26 an intent has no way to come forward: none is
         // offered, so the call's trace names no attempt.
         var forward: (@MainActor () async -> Bool)?

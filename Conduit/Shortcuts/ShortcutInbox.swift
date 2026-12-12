@@ -60,6 +60,18 @@ struct ShortcutEvent: Codable, Equatable {
 
     var carriesSomething: Bool { [source, title, text, amount].contains { $0 != nil } }
 
+    /// Maximum future clock skew accepted for an automation event; dates
+    /// further ahead are clamped to `now` so a mis-dated event cannot stay
+    /// pinned at the top of the inbox.
+    static let maximumFutureSkew: TimeInterval = 5 * 60
+
+    func clampedToPresent(now: Date = Date()) -> ShortcutEvent {
+        guard at > now.addingTimeInterval(Self.maximumFutureSkew) else { return self }
+        var copy = self
+        copy.at = now
+        return copy
+    }
+
     /// The event as the batch sends it: its time with the phone's offset, so
     /// "this morning" means the user's morning.
     func json(timeZone: TimeZone = .current) -> [String: Any] {
@@ -440,19 +452,95 @@ enum ShortcutInboxDeadline {
 /// the one in flight, then reads the queue afresh.
 @MainActor
 final class ShortcutInboxGate {
+    @MainActor
+    private final class Waiter {
+        let id = UUID()
+        var continuation: CheckedContinuation<Bool, Never>?
+        var timeoutTask: Task<Void, Never>?
+    }
+
     private var busy = false
-    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var waiters: [Waiter] = []
 
     func run<T>(_ operation: () async throws -> T) async rethrows -> T {
         while busy {
-            await withCheckedContinuation { waiters.append($0) }
+            let waiter = Waiter()
+            _ = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                waiter.continuation = continuation
+                waiters.append(waiter)
+            }
         }
         busy = true
-        defer {
-            busy = false
-            if !waiters.isEmpty { waiters.removeFirst().resume() }
-        }
+        defer { release() }
         return try await operation()
+    }
+
+    /// Serializes with cancellation and `deadline`: returns `.outOfTime`
+    /// (`ShortcutInboxUnavailable.outOfTime`) if the gate does not open
+    /// before `deadline`, or throws `CancellationError` if cancelled while
+    /// waiting.
+    func run<T>(until deadline: Date, _ operation: () async throws -> T) async throws -> T {
+        while busy {
+            try Task.checkCancellation()
+            let remaining = deadline.timeIntervalSinceNow
+            guard remaining > 0 else { throw ShortcutInboxUnavailable.outOfTime }
+            let waiter = Waiter()
+            let waiterID = waiter.id
+            let acquired = await withTaskCancellationHandler {
+                await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                    if Task.isCancelled {
+                        continuation.resume(returning: false)
+                        return
+                    }
+                    waiter.continuation = continuation
+                    waiters.append(waiter)
+                    waiter.timeoutTask = Task { @MainActor [weak self] in
+                        try? await Task.sleep(for: .seconds(remaining))
+                        guard !Task.isCancelled else { return }
+                        self?.cancelWaiter(id: waiterID)
+                    }
+                }
+            } onCancel: {
+                Task { @MainActor [weak self] in
+                    self?.cancelWaiter(id: waiterID)
+                }
+            }
+            waiter.timeoutTask?.cancel()
+            waiter.timeoutTask = nil
+            if !acquired {
+                try Task.checkCancellation()
+                throw ShortcutInboxUnavailable.outOfTime
+            }
+        }
+        busy = true
+        defer { release() }
+        try Task.checkCancellation()
+        guard deadline.timeIntervalSinceNow > 0 else { throw ShortcutInboxUnavailable.outOfTime }
+        return try await operation()
+    }
+
+    private func cancelWaiter(id: UUID) {
+        guard let index = waiters.firstIndex(where: { $0.id == id }) else { return }
+        let waiter = waiters.remove(at: index)
+        waiter.timeoutTask?.cancel()
+        waiter.timeoutTask = nil
+        let continuation = waiter.continuation
+        waiter.continuation = nil
+        continuation?.resume(returning: false)
+    }
+
+    private func release() {
+        busy = false
+        while !waiters.isEmpty {
+            let waiter = waiters.removeFirst()
+            waiter.timeoutTask?.cancel()
+            waiter.timeoutTask = nil
+            if let continuation = waiter.continuation {
+                waiter.continuation = nil
+                continuation.resume(returning: true)
+                return
+            }
+        }
     }
 }
 
