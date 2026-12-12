@@ -5486,17 +5486,19 @@ extension AppStateMultiDashboardTests {
         XCTAssertTrue(appState.gatewayDiagnosticsLoading)
 
         // Stale A responses arrive: must neither overwrite diagnostics nor clear B's loading flag.
-        try await heldA.answer(["gateway_running": false, "version": "stale-A"])
-        try await heldA.answer(["platforms": []])
-        try await heldA.answer(["lines": ["stale-log"]])
+        // The three reads go out concurrently, in no set order, so each
+        // answer goes to its own path.
+        try await heldA.answer(["gateway_running": false, "version": "stale-A"], toPathEnding: "/api/status")
+        try await heldA.answer(["platforms": []], toPathEnding: "/api/messaging/platforms")
+        try await heldA.answer(["lines": ["stale-log"]], toPathEnding: "/api/logs")
         await refreshA.value
         XCTAssertTrue(appState.gatewayDiagnosticsLoading, "stale refresh A must not clear refresh B's loading indicator")
         XCTAssertNotEqual(appState.gatewayDiagnostics?.version, "stale-A")
 
         // Now B completes and populates diagnostics.
-        try await heldB.answer(["gateway_running": true, "version": "fresh-B"])
-        try await heldB.answer(["platforms": []])
-        try await heldB.answer(["lines": ["fresh-log"]])
+        try await heldB.answer(["gateway_running": true, "version": "fresh-B"], toPathEnding: "/api/status")
+        try await heldB.answer(["platforms": []], toPathEnding: "/api/messaging/platforms")
+        try await heldB.answer(["lines": ["fresh-log"]], toPathEnding: "/api/logs")
         await refreshB.value
         XCTAssertFalse(appState.gatewayDiagnosticsLoading)
         XCTAssertEqual(appState.gatewayDiagnostics?.version, "fresh-B")
@@ -5512,9 +5514,9 @@ extension AppStateMultiDashboardTests {
         // Switch dashboard / disconnect WITHOUT starting another refresh on the same runtime.
         appState.savedDashboardRegistry.activeDashboardID = vps.id
         appState.dashboardTicketBridge = nil
-        try await heldA.answer(["gateway_running": false, "version": "stale-A"])
-        try await heldA.answer(["platforms": []])
-        try await heldA.answer(["lines": []])
+        try await heldA.answer(["gateway_running": false, "version": "stale-A"], toPathEnding: "/api/status")
+        try await heldA.answer(["platforms": []], toPathEnding: "/api/messaging/platforms")
+        try await heldA.answer(["lines": []], toPathEnding: "/api/logs")
         await refreshA.value
 
         XCTAssertFalse(appState.gatewayDiagnosticsLoading, "gatewayDiagnosticsLoading must not stay stuck true after switch/disconnect")
