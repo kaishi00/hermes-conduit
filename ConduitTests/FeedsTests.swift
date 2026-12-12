@@ -577,6 +577,52 @@ final class FeedsTests: XCTestCase {
         XCTAssertNotNil(empty["error"])
     }
 
+    func testANamedFeedsOlderCriticalReportComesFirstAndAListAfterASwitchIsDropped() async throws {
+        let stub = FeedsStub()
+        stub.answers["GET \(named(base))"] = .success(["feeds": [feed("f_0123456789ab", name: "Backups", unread: 25, critical: 1)]])
+        let page = "\(base)/reports?limit=20&feed=f_0123456789ab&unread=true"
+        stub.answers["GET \(named(page))"] = .success(["reports": [voiceReport("r_000000000000000a", name: "Backups", at: 3_000)]])
+        stub.answers["GET \(named("\(page)&severity=critical"))"] = .success(["reports": [
+            voiceReport("r_000000000000000b", name: "Backups", at: 1_000, severity: "critical"),
+        ]])
+        let sources = [FeedSource(profile: "default")]
+        FeedsVoiceTool.listed = [:]
+        let named = await FeedsVoiceTool.run(["action": "list", "feed": "Backups"], sources: sources, dashboard: nil,
+                                             client: { stub.client(profile: $0.profile) }) { _ in true }
+        let text = try XCTUnwrap(named["result"])
+        let critical = try XCTUnwrap(text.range(of: "r_000000000000000b"))
+        let newest = try XCTUnwrap(text.range(of: "r_000000000000000a"))
+        XCTAssertLessThan(critical.lowerBound, newest.lowerBound, "the older critical one first")
+
+        FeedsVoiceTool.listed = [:]
+        let switched = await FeedsVoiceTool.run(["action": "list"], sources: sources, dashboard: nil, stillCurrent: { false },
+                                                client: { stub.client(profile: $0.profile) }) { _ in true }
+        XCTAssertNotNil(switched["error"])
+        XCTAssertTrue(FeedsVoiceTool.listed.isEmpty, "the dashboard left's reports can't be read")
+    }
+
+    func testTheOldestListedIdsGoFirst() async throws {
+        let stub = FeedsStub()
+        let count = FeedsVoiceTool.listedLimit + FeedsVoiceTool.listLimit
+        stub.answers["GET \(named(base))"] = .success(["feeds": [feed("f_0123456789ab", name: "Backups", unread: count)]])
+        FeedsVoiceTool.listed = [:]
+        // Each list names the next ten reports, oldest first by listing.
+        for batch in 0..<(count / FeedsVoiceTool.listLimit) {
+            let reports = (0..<FeedsVoiceTool.listLimit).map { index -> [String: Any] in
+                let number = batch * FeedsVoiceTool.listLimit + index
+                return self.voiceReport(String(format: "r_%016x", number), name: "Backups", at: Double(1_000 + number))
+            }
+            stub.answers["GET \(named("\(base)/reports?limit=20&unread=true&unmuted=true"))"] = .success(["reports": reports])
+            _ = await FeedsVoiceTool.run(["action": "list"], sources: [FeedSource(profile: "default")], dashboard: nil,
+                                         client: { stub.client(profile: $0.profile) }) { _ in true }
+        }
+        XCTAssertEqual(FeedsVoiceTool.listed.count, FeedsVoiceTool.listedLimit)
+        XCTAssertNil(FeedsVoiceTool.listed[String(format: "r_%016x", 0)], "the first list's go")
+        XCTAssertNotNil(FeedsVoiceTool.listed[String(format: "r_%016x", count - 1)], "the latest list's stay")
+        FeedsVoiceTool.listed = [:]
+        XCTAssertTrue(FeedsVoiceTool.listedOrder.isEmpty)
+    }
+
     func testTheFeedsToolIsAConduitToolGPTLiveCanDelegate() {
         XCTAssertEqual(FeedsVoiceTool.tool.marker, "Read feeds")
         XCTAssertTrue(VoiceHostTool.isToolName(FeedsVoiceTool.name))

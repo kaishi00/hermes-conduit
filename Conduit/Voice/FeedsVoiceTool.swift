@@ -132,6 +132,7 @@ enum FeedsVoiceTool {
     /// `mark` marks a report read in its store.
     static func run(
         _ arguments: [String: Any], sources: [FeedSource], dashboard: UUID?,
+        stillCurrent: @MainActor () -> Bool = { true },
         client: @MainActor (FeedSource) -> FeedsClient,
         mark: @MainActor (FeedReportRow) async -> Bool
     ) async -> [String: String] {
@@ -184,6 +185,9 @@ enum FeedsVoiceTool {
                     unreadable.append(source.label ?? "the Hermes in use")
                 }
             }
+            // A dashboard switch while the stores answered: this list is
+            // the dashboard left's, and a read of it would be too.
+            guard stillCurrent() else { return ["error": "The user switched Hermes meanwhile. List them again."] }
             if rows.isEmpty, unreadable.count == sources.count {
                 return ["error": "Couldn't reach the feeds now. Try again in a moment."]
             }
