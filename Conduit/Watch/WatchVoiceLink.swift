@@ -32,6 +32,40 @@ final class WatchVoiceLink: ObservableObject {
     private(set) var context: WatchPhoneContext?
     private var sharedContext: WatchPhoneContext?
 
+    /// Pure tracking of what `WCSession.updateApplicationContext` last took,
+    /// reset whenever the paired Watch is switched, unpaired, or loses the
+    /// Watch app so the next reachable Watch receives the full context.
+    struct ContextSyncState: Equatable {
+        private(set) var context: WatchPhoneContext?
+        private(set) var sharedContext: WatchPhoneContext?
+
+        mutating func setContext(_ context: WatchPhoneContext) {
+            self.context = context
+        }
+
+        mutating func resetShared() {
+            sharedContext = nil
+        }
+
+        /// Returns the context to push when `activated && paired && watchAppInstalled`
+        /// and it differs from `sharedContext`. Resets `sharedContext` whenever
+        /// the Watch is not paired or the Watch app is not installed.
+        mutating func nextContextToSend(activated: Bool, paired: Bool, watchAppInstalled: Bool) -> WatchPhoneContext? {
+            if !paired || !watchAppInstalled {
+                sharedContext = nil
+                return nil
+            }
+            guard activated, let context, context != sharedContext else { return nil }
+            return context
+        }
+
+        mutating func markShared(_ context: WatchPhoneContext) {
+            sharedContext = context
+        }
+    }
+
+    private var contextSync = ContextSyncState()
+
     private init() {}
 
     func activate() {
@@ -65,16 +99,24 @@ final class WatchVoiceLink: ObservableObject {
     /// is up and the Watch app installed.
     func share(_ context: WatchPhoneContext) {
         self.context = context
+        contextSync.setContext(context)
         sendContext()
     }
 
     private func sendContext() {
-        guard let context, context != sharedContext, WCSession.isSupported() else { return }
+        guard WCSession.isSupported() else { return }
         let session = WCSession.default
-        guard session.activationState == .activated, session.isPaired, session.isWatchAppInstalled else { return }
+        let next = contextSync.nextContextToSend(
+            activated: session.activationState == .activated,
+            paired: session.isPaired,
+            watchAppInstalled: session.isWatchAppInstalled
+        )
+        sharedContext = contextSync.sharedContext
+        guard let next else { return }
         do {
-            try session.updateApplicationContext(context.encoded())
-            sharedContext = context
+            try session.updateApplicationContext(next.encoded())
+            contextSync.markShared(next)
+            sharedContext = contextSync.sharedContext
         } catch {
             log.note("watchContextNotShared", ["error": error.localizedDescription])
         }
@@ -82,11 +124,20 @@ final class WatchVoiceLink: ObservableObject {
 
     // MARK: Receiving
 
+    fileprivate func sessionDeactivated() {
+        contextSync.resetShared()
+        sharedContext = nil
+    }
+
     fileprivate func sessionChanged(_ session: WCSession, activation: Bool = false) {
         isActivated = session.activationState == .activated
         isPaired = session.isPaired
         isWatchAppInstalled = session.isWatchAppInstalled
         isReachable = session.isReachable
+        if !session.isPaired || !session.isWatchAppInstalled {
+            contextSync.resetShared()
+            sharedContext = nil
+        }
         if activation {
             log.note("linkActivated", ["paired": session.isPaired, "watchAppInstalled": session.isWatchAppInstalled])
         }
@@ -135,7 +186,9 @@ private final class PhoneWatchSessionProxy: NSObject, WCSessionDelegate {
     func sessionDidBecomeInactive(_ session: WCSession) {}
 
     func sessionDidDeactivate(_ session: WCSession) {
-        // Another Watch was chosen: start talking to it.
+        // Another Watch was chosen: forget what the previous Watch had
+        // and start talking to the new one.
+        WatchVoiceMain.async { [weak self] in self?.link?.sessionDeactivated() }
         session.activate()
     }
 

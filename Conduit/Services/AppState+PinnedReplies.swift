@@ -256,7 +256,7 @@ extension AppState {
         let chatIsOpen = isOpenChatsPin(pin) && !openChatOpenFailed
         pendingPinnedReplyReveal = PinnedReplyReveal(pin: pin, opening: chatIsOpen ? nil : pin.sessionID)
         guard !chatIsOpen else { return }
-        dismissSidebarDrawer()
+        dismissSidebarDrawer(opening: true)
         let listed = (sessions + cronSessions).contains { session in
             session.id == pin.sessionID
                 || session.storedSessionId == pin.sessionID

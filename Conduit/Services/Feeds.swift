@@ -134,6 +134,111 @@ struct FeedReport: Identifiable, Hashable {
     static func opensOnTap(_ url: URL) -> Bool {
         ["http", "https"].contains(url.scheme?.lowercased() ?? "")
     }
+
+    /// The body as Conduit draws it. Its sender is outside Conduit, so
+    /// opening a report fetches nothing and runs nothing: a picture is a
+    /// link to it (named by its alt text), a line that is only a link
+    /// stays a link rather than a picture, a line of HTML (a page) shows as
+    /// the text written, and a `::` directive (a card, a Live Page) is
+    /// split by a zero-width space so it reads the same but draws nothing.
+    /// Code blocks are left as they are, read by the parser's own fence
+    /// rules so the two never disagree on where one ends. The page draws
+    /// it with diagrams and formulas as their source (no page that loads a
+    /// script), `markupDrawsInPlace` off. Nil when the parser would still
+    /// draw something that fetches (a line read differently from it, as in
+    /// a math block holding a fence): the page shows the body as plain text.
+    static func drawnBody(_ body: String) -> String? {
+        let drawn = linkedBody(body)
+        return drawsNothingFetched(MarkdownParser.parse(drawn)) ? drawn : nil
+    }
+
+    private static func drawsNothingFetched(_ blocks: [MarkdownBlock]) -> Bool {
+        blocks.allSatisfy { block in
+            switch block {
+            case .image, .htmlPage, .htmlPreview, .livePage, .desktopCard: return false
+            case .fold(let summary, let body, _):
+                return marksNoPicture([summary]) && drawsNothingFetched(MarkdownParser.parse(body))
+            case .columns(let columns):
+                return marksNoPicture(columns) && columns.allSatisfy { drawsNothingFetched(MarkdownParser.parse($0)) }
+            case .heading(_, let text), .paragraph(let text), .callout(_, let text):
+                return marksNoPicture([text])
+            case .quote(let lines): return marksNoPicture(lines.map(\.text))
+            case .unorderedList(let items, _), .orderedList(let items, _, _): return marksNoPicture(items)
+            case .table(let headers, _, let rows): return marksNoPicture(headers + rows.flatMap { $0 })
+            case .math, .code, .divider: return true
+            }
+        }
+    }
+
+    /// No picture inside a line's text (`[![…](…) Open](…)`), as the
+    /// line's text draws them.
+    private static func marksNoPicture(_ texts: [String]) -> Bool {
+        !texts.contains(where: drawsInlinePicture)
+    }
+
+    /// Whether a block's text may draw a web picture: any `![` left in it.
+    /// The body's own pictures are links by now, so one left is one the
+    /// rewrite didn't read as the text draws it (a formula marked first can
+    /// hide the `]` ending a picture's words, a callout joins its quote's
+    /// lines), and the report shows as plain text rather than track each
+    /// way InlineMarkdownContent.attributed marks a picture. Every picture
+    /// it marks has a `![` in the text, and marking a formula or joining
+    /// lines makes none.
+    static func drawsInlinePicture(_ text: String) -> Bool {
+        text.contains("![")
+    }
+
+    private static func linkedBody(_ body: String) -> String {
+        var fence: MarkdownFence?
+        return body.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n").map { line in
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if let open = fence {
+                if open.closes(trimmed) { fence = nil }
+                return line
+            }
+            if let opened = MarkdownFence.opening(trimmed) {
+                fence = opened
+                return line
+            }
+            if trimmed.hasPrefix("<") {
+                // Inline code, its fence longer than any run of backticks in it.
+                let ticks = String(repeating: "`", count: (longestBacktickRun(trimmed) + 1))
+                let indent = line.prefix { $0 == " " || $0 == "\t" }
+                return "\(indent)\(ticks) \(trimmed) \(ticks)"
+            }
+            let linked = line.replacingOccurrences(of: #"!\[([^\]]*)\]\(([^)]*)\)"#, with: "[$1]($2)", options: .regularExpression)
+                .replacingOccurrences(of: #"\[\]\("#, with: "[\(AppLocalization.string("Image"))](", options: .regularExpression)
+            let split = splittingDirectives(linked)
+            if trimmed.range(of: #"^https?://\S+$"#, options: [.regularExpression, .caseInsensitive]) != nil {
+                return "[\(trimmed)](\(trimmed))"
+            }
+            return split
+        }.joined(separator: "\n")
+    }
+
+    private static let directive = try? NSRegularExpression(pattern: #"::(?=[A-Za-z][\w-]*\{)"#)
+
+    /// A directive (`::name{`) split by a zero-width space, outside code
+    /// spans (drawn as written there): an address's `::` (IPv6) stays too.
+    private static func splittingDirectives(_ line: String) -> String {
+        guard line.contains("::"), let directive else { return line }
+        let code = ReplyHTML.codeSpans(in: line)
+        let result = NSMutableString(string: line)
+        let matches = directive.matches(in: line, range: NSRange(location: 0, length: (line as NSString).length))
+        for match in matches.reversed() where !code.contains(where: { NSLocationInRange(match.range.location, $0) }) {
+            result.replaceCharacters(in: match.range, with: ":\u{200B}:")
+        }
+        return result as String
+    }
+
+    private static func longestBacktickRun(_ text: String) -> Int {
+        var longest = 0, run = 0
+        for character in text {
+            run = character == "`" ? run + 1 : 0
+            longest = max(longest, run)
+        }
+        return longest
+    }
 }
 
 /// The host's feed listener: where it listens and whether it answers.
@@ -333,7 +438,9 @@ struct FeedsClient {
         let dashboardHost = dashboardURL.flatMap { URLComponents(string: $0)?.host }
         let host = listener.hostOnly ? "127.0.0.1"
             : (listener.host == "0.0.0.0" ? (dashboardHost ?? "127.0.0.1") : listener.host)
-        let shown = host.contains(":") ? "[\(host)]" : host
+        // An IPv6 host keeps one pair of brackets, whether or not the dashboard's address gave it one.
+        let bare = host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host
+        let shown = bare.contains(":") ? "[\(bare)]" : bare
         return "http://\(shown):\(listener.port)\(path)"
     }
 
@@ -349,9 +456,11 @@ struct FeedsClient {
 struct FeedSource: Hashable {
     let profile: String
     /// The host's or profile's name, shown on its feeds; nil for the profile in use.
-    var label: String?
+    /// Not part of its identity: a store renamed (a profile that becomes the one in
+    /// use) keeps its cached feeds, listener and edits.
+    @EqualityIgnored var label: String? = nil
     /// Another combined dashboard; nil for the one on screen.
-    var dashboardID: UUID?
+    var dashboardID: UUID? = nil
 }
 
 /// A feed in the Inbox, with the store that keeps it: two hosts may each
@@ -361,6 +470,23 @@ struct FeedRow: Identifiable, Hashable {
     var feed: FeedSummary
 
     var id: String { "\(source.dashboardID?.uuidString ?? "")|\(source.profile)|\(feed.id)" }
+}
+
+/// Feeds that share a folder (their group name), listed together.
+struct FeedFolder: Identifiable, Hashable {
+    /// As the first of its feeds in the list's order spells it.
+    let name: String
+    /// Its feeds, in the list's order: none pinned or muted.
+    let rows: [FeedRow]
+
+    var id: String { Self.key(name) }
+    var unread: Int { rows.reduce(0) { $0 + $1.feed.unread } }
+    var hasCriticalUnread: Bool { rows.contains { $0.feed.criticalUnread > 0 } }
+
+    /// One folder for every casing of a name.
+    static func key(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
 }
 
 /// A report in a list, with its store.
@@ -425,6 +551,40 @@ final class FeedsListModel: ObservableObject {
         }
     }
 
+    /// The feeds section's parts: pinned feeds (on top, wherever their
+    /// folder), each folder of the rest, then the feeds in none. A folder is
+    /// the feeds sharing a group name, any casing, on any store the Inbox
+    /// reads, so two hosts' "Servers" are one folder whose rows name their
+    /// host. Muted feeds stay out: they have a section of their own.
+    static func sections(_ rows: [FeedRow]) -> (pinned: [FeedRow], folders: [FeedFolder], loose: [FeedRow]) {
+        let active = ordered(rows).filter { !$0.feed.muted }
+        let pinned = active.filter(\.feed.pinned)
+        let rest = active.filter { !$0.feed.pinned }
+        var folders: [String: FeedFolder] = [:]
+        var loose: [FeedRow] = []
+        for row in rest {
+            let name = row.feed.group.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else {
+                loose.append(row)
+                continue
+            }
+            let key = FeedFolder.key(name)
+            folders[key] = FeedFolder(name: folders[key]?.name ?? name, rows: (folders[key]?.rows ?? []) + [row])
+        }
+        let sorted = folders.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return (pinned, sorted, loose)
+    }
+
+    /// Every folder name in use, for a feed's settings to offer.
+    static func folderNames(_ rows: [FeedRow]) -> [String] {
+        var seen: [String: String] = [:]
+        for row in ordered(rows) {
+            let name = row.feed.group.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !name.isEmpty, seen[FeedFolder.key(name)] == nil { seen[FeedFolder.key(name)] = name }
+        }
+        return seen.values.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
     /// The search over feed names, their groups and their host's name.
     static func matching(_ rows: [FeedRow], query: String) -> [FeedRow] {
         let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -463,21 +623,37 @@ final class FeedsListModel: ObservableObject {
             } catch {
                 guard reading == generation, !(error is CancellationError) else { return }
                 failure = failure ?? error
-                read += rows.filter { $0.source == source }
+                // Kept under the store's name now (a store's label isn't its identity).
+                read += rows.filter { $0.source == source }.map { FeedRow(source: source, feed: $0.feed) }
                 heard[source] = listeners[source]
             }
         }
         guard reading == generation else { return }
         let changed = Set(stamps.filter { edits[$0.key, default: 0] != $0.value }.keys)
-        read = read.filter { !changed.contains($0.source) } + rows.filter { changed.contains($0.source) }
+        let named = Dictionary(sources.map { ($0, $0) }, uniquingKeysWith: { first, _ in first })
+        read = read.filter { !changed.contains($0.source) }
+            + rows.filter { changed.contains($0.source) }.map { FeedRow(source: named[$0.source] ?? $0.source, feed: $0.feed) }
         for source in changed { heard[source] = listeners[source] }
         rows = Self.ordered(read)
         listeners = heard
-        phase = (failure != nil && answered == 0 && !sources.isEmpty) ? .failed(Self.describe(failure!)) : .loaded
+        if let failure, answered == 0, !sources.isEmpty {
+            phase = .failed(Self.describe(failure))
+        } else {
+            phase = .loaded
+        }
     }
 
-    /// A feed the host changed (a rename, a rotate, a setting): shown at once.
-    func replace(_ feed: FeedSummary, in source: FeedSource) {
+    /// Whether a change asked for on `dashboard` still belongs here: one
+    /// that answers after a switch is the dashboard left's, and shows on
+    /// the next read there rather than in this list.
+    private func owns(_ dashboard: UUID?) -> Bool {
+        dashboard == self.dashboard
+    }
+
+    /// A feed the host changed (a rename, a rotate, a setting): shown at
+    /// once, on the dashboard it was asked on.
+    func replace(_ feed: FeedSummary, in source: FeedSource, askedOn dashboard: UUID?) {
+        guard owns(dashboard) else { return }
         edits[source, default: 0] += 1
         guard let index = rows.firstIndex(where: { $0.source == source && $0.feed.id == feed.id }) else {
             rows = Self.ordered(rows + [FeedRow(source: source, feed: feed)])
@@ -487,13 +663,15 @@ final class FeedsListModel: ObservableObject {
         rows = Self.ordered(rows)
     }
 
-    func remove(_ feedID: String, in source: FeedSource) {
+    func remove(_ feedID: String, in source: FeedSource, askedOn dashboard: UUID?) {
+        guard owns(dashboard) else { return }
         edits[source, default: 0] += 1
         rows.removeAll { $0.source == source && $0.feed.id == feedID }
     }
 
     /// The listener as the host took it (turned on, a new port).
-    func setListener(_ listener: FeedListener, for source: FeedSource) {
+    func setListener(_ listener: FeedListener, for source: FeedSource, askedOn dashboard: UUID?) {
+        guard owns(dashboard) else { return }
         edits[source, default: 0] += 1
         listeners[source] = listener
     }

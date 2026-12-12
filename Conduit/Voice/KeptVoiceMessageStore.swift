@@ -66,7 +66,11 @@ struct KeptVoiceMessageStore: Sendable {
     /// The folder, made and kept out of backups, for a new recording.
     func prepareDirectory() -> URL {
         let fileManager = FileManager.default
-        try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        let attributes: [FileAttributeKey: Any] = [
+            .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication,
+        ]
+        try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true, attributes: attributes)
+        try? fileManager.setAttributes(attributes, ofItemAtPath: directory.path)
         var directoryURL = directory
         var values = URLResourceValues()
         values.isExcludedFromBackup = true

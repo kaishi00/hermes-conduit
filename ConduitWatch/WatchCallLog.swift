@@ -139,7 +139,8 @@ final class WatchCallLog: ObservableObject {
             _ = try? handle.seekToEnd()
             try? handle.write(contentsOf: data)
         } else {
-            try? data.write(to: unsentURL)
+            try? data.write(to: unsentURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            excludeFromBackup(unsentURL)
         }
         unsentFileBytes += data.count
         if unsentFileBytes > WatchCallLogBatch.maxWaitingBytes * 2 { saveUnsent() }
@@ -153,7 +154,8 @@ final class WatchCallLog: ObservableObject {
             unsentFileBytes = 0
         } else {
             let data = (batch.lines.joined(separator: "\n") + "\n").data(using: .utf8) ?? Data()
-            try? data.write(to: unsentURL, options: .atomic)
+            try? data.write(to: unsentURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            excludeFromBackup(unsentURL)
             unsentFileBytes = data.count
         }
     }
@@ -171,12 +173,20 @@ final class WatchCallLog: ObservableObject {
             _ = try? handle.seekToEnd()
             try? handle.write(contentsOf: data)
         } else {
-            try? data.write(to: fileURL)
+            try? data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            excludeFromBackup(fileURL)
         }
         bytesSinceTrim += data.count
         if bytesSinceTrim >= Self.maxFileBytes / 8 {
             bytesSinceTrim = 0
             WatchVoiceStats.trimLog(at: fileURL, maxBytes: Self.maxFileBytes)
         }
+    }
+
+    private func excludeFromBackup(_ url: URL) {
+        var fileURL = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? fileURL.setResourceValues(values)
     }
 }

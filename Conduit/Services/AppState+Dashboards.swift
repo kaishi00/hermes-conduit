@@ -1134,6 +1134,7 @@ extension AppState {
         // (issue 2702): they belong to the signed-out user.
         forgetDrafts(ofDashboard: id)
         removeWidgetSnapshot(dashboardID: id)
+        HermesTurnGlows.remove(dashboardID: id.uuidString)
         liveTurnActivitiesEndDashboard(id.uuidString, false)
         endServerSignIn(dashboardID: id, baseURL: dashboard.normalizedURL)
         KeychainHelper.clearConnection(dashboardID: id)

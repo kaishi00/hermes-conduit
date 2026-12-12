@@ -1100,6 +1100,12 @@ extension AppState {
         onFailure: (@MainActor (_ sessionWasNotFound: Bool) -> Void)? = nil,
         onFailed: (@MainActor (_ refused: Bool) -> Void)? = nil
     ) -> Task<Bool, Never> {
+        // A tap on the chat the list closed over shows it, under any of its
+        // ids (issue 4390).
+        // An id another listed chat owns isn't this one's (leftChatIsChatOnScreen).
+        if sessionId == activeSessionId || leftChatIsChatOnScreen(sessionId) {
+            chatListClosedForOpen = nil
+        }
         // Tapping the chat already open and settled reads it, and nothing
         // else: it shows Hermes' rows as they stand, streamed in live, so a
         // second open would only read them again and drop rows Load earlier
@@ -1108,6 +1114,8 @@ extension AppState {
         if openChatIsSettled(as: sessionId) {
             cancelExplicitSessionOpen()
             widgetLaunchCoordinator.supersede()
+            // Under any of its ids.
+            chatListClosedForOpen = nil
             noteActiveChatSeen()
             clearChatOpenFailure()
             // A tapped reply push still lands at its reply (issue 4225).
@@ -1133,6 +1141,10 @@ extension AppState {
             guard self.explicitSessionOpenRequestID == requestID else { return opened }
             self.explicitSessionOpenRequestID = nil
             self.explicitSessionOpenTask = nil
+            // The open the list closed for didn't happen: the chat under it
+            // is the one on screen again, read from its next listing on
+            // (issue 4390).
+            if !opened { self.releaseChatListHold() }
             return opened
         }
         explicitSessionOpenTask = task

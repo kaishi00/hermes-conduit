@@ -184,7 +184,7 @@ extension AppState {
         presentedScreens.answer(prompt, outcome: .edit, via: .tap)
         Task { await syncPresentedScreens() }
         if let session = prompt.sessionID {
-            dismissSidebarDrawer()
+            dismissSidebarDrawer(opening: session != activeSessionId)
             guard await openSession(session) else {
                 // Hermes already knows; say why the draft didn't appear.
                 if errorMessage == nil {

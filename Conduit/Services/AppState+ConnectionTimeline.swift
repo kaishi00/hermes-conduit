@@ -466,6 +466,7 @@ extension AppState {
             // the next time Conduit is on screen.
             sharedDraftLaunch = nil
             publishShareDraftSettings()
+            widgetReloadDebouncer?.flushNow()
             widgetLaunchCoordinator.supersede()
             // Only a departure from active counts: coming back passes
             // through .inactive too, and that is not "last used".
