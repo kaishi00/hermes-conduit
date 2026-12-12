@@ -40,6 +40,10 @@ struct PendingServerSignOut: Codable, Equatable {
     /// Whether this record came from a native OAuth grant handle that should
     /// try `POST /auth/native/revoke` before falling back to `/auth/logout`.
     var isNativeGrant: Bool = false
+    /// True once `POST /auth/native/revoke` answered `404`/`405` so later
+    /// retries go straight to `/auth/logout` with the already-prepared request
+    /// instead of rebuilding native revoke without deleted proxy credentials.
+    var skippedNativeRevoke: Bool = false
 
     init(
         id: UUID,
@@ -51,7 +55,8 @@ struct PendingServerSignOut: Codable, Equatable {
         cookieName: String? = nil,
         accessToken: String? = nil,
         accessCookieName: String? = nil,
-        isNativeGrant: Bool = false
+        isNativeGrant: Bool = false,
+        skippedNativeRevoke: Bool = false
     ) {
         self.id = id
         self.dashboardID = dashboardID
@@ -63,6 +68,7 @@ struct PendingServerSignOut: Codable, Equatable {
         self.accessToken = accessToken
         self.accessCookieName = accessCookieName
         self.isNativeGrant = isNativeGrant
+        self.skippedNativeRevoke = skippedNativeRevoke
     }
 
     init(from decoder: Decoder) throws {
@@ -77,10 +83,11 @@ struct PendingServerSignOut: Codable, Equatable {
         accessToken = try container.decodeIfPresent(String.self, forKey: .accessToken)
         accessCookieName = try container.decodeIfPresent(String.self, forKey: .accessCookieName)
         isNativeGrant = try container.decodeIfPresent(Bool.self, forKey: .isNativeGrant) ?? false
+        skippedNativeRevoke = try container.decodeIfPresent(Bool.self, forKey: .skippedNativeRevoke) ?? false
     }
 
     var usesNativeRevoke: Bool {
-        isNativeGrant || ServerSignOut.isNativeGrantHandle(refreshToken)
+        !skippedNativeRevoke && (isNativeGrant || ServerSignOut.isNativeGrantHandle(refreshToken))
     }
 }
 
@@ -422,6 +429,7 @@ final class ServerSignOutQueue {
     private struct PreparedRequests {
         var nativeRevoke: URLRequest?
         var logout: URLRequest?
+        var fellBackToLogout = false
     }
 
     /// Requests built at sign-out, while the dashboard's proxy headers still
@@ -538,8 +546,10 @@ final class ServerSignOutQueue {
         preparedRequests = preparedRequests.filter { liveIDs.contains($0.key) }
         var ended = Set<UUID>()
         var refused = Set<UUID>()
+        var fellBackToLogout = Set<UUID>()
         for entry in live {
-            if entry.usesNativeRevoke {
+            let alreadyFellBack = preparedRequests[entry.id]?.fellBackToLogout == true
+            if entry.usesNativeRevoke && !alreadyFellBack {
                 let revokeRequest = preparedRequests[entry.id]?.nativeRevoke ?? ServerSignOut.nativeRevokeRequest(
                     baseURL: entry.baseURL,
                     refreshToken: entry.refreshToken,
@@ -553,8 +563,12 @@ final class ServerSignOutQueue {
                         ended.insert(entry.id)
                         continue
                     case .fallbackToLogout:
-                        // Route not mounted on this Hermes; fall through to /auth/logout.
+                        // Route not mounted on this Hermes: remember the fallback
+                        // stage so an offline retry reuses the prepared authenticated
+                        // logout request directly instead of rebuilding native revoke.
                         preparedRequests[entry.id]?.nativeRevoke = nil
+                        preparedRequests[entry.id]?.fellBackToLogout = true
+                        fellBackToLogout.insert(entry.id)
                     case .retryLater:
                         preparedRequests[entry.id] = nil
                         if answer.status < 500, answer.status != 429 {
@@ -588,12 +602,15 @@ final class ServerSignOutQueue {
                 refused.insert(entry.id)
             }
         }
-        guard !ended.isEmpty || !refused.isEmpty else { return }
+        guard !ended.isEmpty || !refused.isEmpty || !fellBackToLogout.isEmpty else { return }
         // Re-read: a sign-out during the sends added its own records.
         let remaining: [PendingServerSignOut] = load().compactMap { entry in
             guard !ended.contains(entry.id) else { return nil }
-            guard refused.contains(entry.id) else { return entry }
             var entry = entry
+            if fellBackToLogout.contains(entry.id) {
+                entry.skippedNativeRevoke = true
+            }
+            guard refused.contains(entry.id) else { return entry }
             entry.refusals += 1
             guard entry.refusals < ServerSignOut.maximumRefusals else {
                 log.notice("Server sign-out given up after repeated refusals")

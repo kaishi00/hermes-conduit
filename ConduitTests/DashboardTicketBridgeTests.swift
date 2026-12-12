@@ -818,14 +818,23 @@ extension DashboardTicketBridgeTests {
     func testDescribePreservesMeaningfulDetailsOn501And502And503AndFallsBackForGenericOrHTML() {
         let proxyDetail = "CONDUIT_PUSH_PROXY could not be applied on this Hermes host"
         let providerDetail = "Google rejected the live voice token request (API key invalid)"
+        let angleBracketProse = "Set <GEMINI_API_KEY> in ~/.hermes/.env (retry after < 30s)"
 
         for status in [501, 502, 503] {
             XCTAssertEqual(DashboardTicketBridgeError.describe(status: status, detail: proxyDetail), proxyDetail, "HTTP \(status)")
             XCTAssertEqual(DashboardTicketBridgeError.describe(status: status, detail: "  \(providerDetail)\n"), providerDetail, "HTTP \(status)")
+            XCTAssertEqual(DashboardTicketBridgeError.describe(status: status, detail: angleBracketProse), angleBracketProse, "HTTP \(status)")
         }
 
         let unsupportedFallback = AppLocalization.string("Your Hermes server doesn't support this yet. Update Hermes, then try again.", table: .connection)
-        for generic in ["", "   ", "Not Implemented", "<html><body>501 Not Implemented</body></html>", "<!DOCTYPE html><html></html>"] {
+        for generic in [
+            "",
+            "   ",
+            "Not Implemented",
+            "<html><body>501 Not Implemented</body></html>",
+            "<!DOCTYPE html><html></html>",
+            "<h1>501 Not Implemented</h1>",
+        ] {
             XCTAssertEqual(DashboardTicketBridgeError.describe(status: 501, detail: generic), unsupportedFallback, generic)
             XCTAssertNil(DashboardTicketBridgeError.meaningfulDetail(generic, status: 501), generic)
         }
@@ -839,6 +848,10 @@ extension DashboardTicketBridgeTests {
                 "Service Unavailable",
                 "<html><body><h1>502 Bad Gateway</h1></body></html>",
                 "<!DOCTYPE html><html><head><title>503</title></head><body>Unavailable</body></html>",
+                "<h1>503 Service Unavailable</h1>",
+                "<p>502 Bad Gateway</p>",
+                "<div>Upstream unavailable</div>",
+                "<center><h1>502 Bad Gateway</h1></center><hr><center>nginx</center>",
             ] {
                 XCTAssertEqual(DashboardTicketBridgeError.describe(status: status, detail: generic), unreachableFallback, "HTTP \(status): \(generic)")
                 XCTAssertNil(DashboardTicketBridgeError.meaningfulDetail(generic, status: status), "HTTP \(status): \(generic)")

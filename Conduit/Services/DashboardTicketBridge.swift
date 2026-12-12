@@ -622,16 +622,16 @@ enum DashboardTicketBridgeError: LocalizedError {
         return trimmed
     }
 
+    /// Matches full HTML documents (`<!DOCTYPE ...>`, `<html>`, `<body>`) as
+    /// well as HTML fragments returned by proxies/gateways (e.g.
+    /// `<h1>503 Service Unavailable</h1>`, `<p>Bad Gateway</p>`), without
+    /// rejecting plain-text provider details or placeholder names like
+    /// `<GEMINI_API_KEY>`.
+    private static let htmlTagPattern = #"(?:<!doctype\b|</?(?:html|head|body|title|meta|style|script|h[1-6]|p|div|span|center|hr|br|pre|table|tr|td|ul|ol|li|a|section|article|main|header|footer)\b)[^>]*>"#
+
     private static func looksLikeHTML(_ trimmed: String) -> Bool {
-        guard trimmed.hasPrefix("<") else { return false }
-        let lowered = trimmed.lowercased()
-        return lowered.hasPrefix("<!doctype")
-            || lowered.hasPrefix("<html")
-            || lowered.hasPrefix("<head")
-            || lowered.hasPrefix("<body")
-            || lowered.hasPrefix("<title")
-            || lowered.contains("</html>")
-            || lowered.contains("</body>")
+        guard trimmed.contains("<"), trimmed.contains(">") else { return false }
+        return trimmed.range(of: htmlTagPattern, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     /// Whether a dashboard request's failure means its sign-in is gone.

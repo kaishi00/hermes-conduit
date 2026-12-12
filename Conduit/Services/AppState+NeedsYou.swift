@@ -300,8 +300,8 @@ extension AppState {
                 guard let existing = messages[existingIndex].clarify,
                       Self.shouldUpgradePendingClarify(existing, with: pushed) else { continue }
                 if Self.hermesCardHoldsQuestion(pushed, in: messages) {
-                    needsYou.noteHermesDrewCard(for: pushed.requestId)
                     onChatRuntimeNow {
+                        needsYou.noteHermesDrewCard(for: pushed.requestId)
                         let openIDs = presentationCacheSessionIDs(for: openID)
                         let profile = presentationProfile(for: openID)
                         sessionPresentationCache.removePendingDecision(

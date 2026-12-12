@@ -386,6 +386,7 @@ final class ServerSignOutTests: XCTestCase {
         XCTAssertNil(decoded.accessToken)
         XCTAssertNil(decoded.accessCookieName)
         XCTAssertFalse(decoded.isNativeGrant)
+        XCTAssertFalse(decoded.skippedNativeRevoke)
     }
 
     func testFarmGrantHandleCallsNativeRevokeFirstAndEndsOn200Or204Or401() async throws {
@@ -477,6 +478,63 @@ final class ServerSignOutTests: XCTestCase {
             XCTAssertEqual(harness.stored.count, 1)
             XCTAssertEqual(harness.stored.first?.refusals, noFallbackStatus == 403 ? 1 : 0)
         }
+    }
+
+    func testNativeRevoke404FollowedByOfflineLogoutRetriesPreparedLogoutDirectly() async throws {
+        // After Remove Dashboard deletes Cloudflare credentials from Keychain,
+        // a 404 on /auth/native/revoke followed by an offline /auth/logout must
+        // remember the logout fallback and retry the already-prepared
+        // authenticated /auth/logout directly instead of rebuilding an
+        // unauthenticated /auth/native/revoke request.
+        let harness = Harness()
+        var responses: [(status: Int, location: String?)?] = [
+            (404, nil),      // Drain 1: /auth/native/revoke not mounted -> fall back
+            nil,             // Drain 1: /auth/logout offline -> keep prepared logout
+            (302, "/login"), // Drain 2: /auth/logout retried directly -> ended
+        ]
+        let queue = ServerSignOutQueue(
+            send: { request in
+                harness.sent.append(request)
+                return responses.isEmpty ? nil : responses.removeFirst()
+            },
+            now: { harness.now },
+            load: { harness.stored },
+            save: { harness.stored = $0 }
+        )
+
+        queue.signOut(
+            dashboardID: UUID(),
+            baseURL: baseURL,
+            credentials: [ServerSignOut.Credential(
+                refreshToken: "hfr1.sealed.mac",
+                accessToken: "hna1.access",
+                isNativeGrant: true
+            )],
+            cloudflare: CloudflareAccessCredentials(clientID: "cf-id", clientSecret: "cf-secret")
+        )
+        await queue.retryPending().value
+
+        XCTAssertEqual(
+            harness.sent.map(\.url?.absoluteString),
+            ["\(baseURL)/auth/native/revoke", "\(baseURL)/auth/logout"]
+        )
+        XCTAssertEqual(harness.stored.count, 1)
+        XCTAssertEqual(harness.stored.first?.skippedNativeRevoke, true)
+
+        // Drain 2: must NOT call /auth/native/revoke again, and must keep the
+        // Cloudflare proxy header from the prepared logout request.
+        await queue.retryPending().value
+
+        XCTAssertEqual(
+            harness.sent.map(\.url?.absoluteString),
+            ["\(baseURL)/auth/native/revoke", "\(baseURL)/auth/logout", "\(baseURL)/auth/logout"]
+        )
+        XCTAssertEqual(
+            harness.sent.last?.value(forHTTPHeaderField: "CF-Access-Client-Id"),
+            "cf-id",
+            "Prepared authenticated logout request must survive an offline retry"
+        )
+        XCTAssertTrue(harness.stored.isEmpty)
     }
 
     // MARK: - Sign Out and Remove Dashboard

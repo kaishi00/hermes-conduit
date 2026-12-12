@@ -1380,21 +1380,20 @@ extension AppState {
         let liveTexts = live.questions.map { normalized($0.question) }.filter { !$0.isEmpty }
         guard !liveTexts.isEmpty else { return false }
         if isRedactedClarifyPlaceholder(pushed) {
-            if pushed.questions.contains(where: \.isSyntheticID) {
-                return true
+            // A redacted placeholder has no real question text, so it may only
+            // be superseded when both cards carry matching non-synthetic
+            // gateway qids. Completed history cards (`ClarifyHistoryRecord`)
+            // and scalar gateway prompts use synthetic IDs and provide no
+            // request identity — defer supersession until `/waiting` upgrades
+            // the redacted card with real question text.
+            guard !pushed.questions.contains(where: \.isSyntheticID),
+                  !live.questions.contains(where: \.isSyntheticID),
+                  pushed.questions.count == live.questions.count else {
+                return false
             }
-            if live.questions.count == 1, live.questions[0].isSyntheticID {
-                return true
-            }
-            if !live.questions.contains(where: \.isSyntheticID),
-               pushed.questions.count == live.questions.count {
-                let pushedQids = Set(pushed.questions.map(\.id))
-                let liveQids = Set(live.questions.map(\.id))
-                if !pushedQids.isEmpty, pushedQids == liveQids {
-                    return true
-                }
-            }
-            return false
+            let pushedQids = Set(pushed.questions.map(\.id))
+            let liveQids = Set(live.questions.map(\.id))
+            return !pushedQids.isEmpty && pushedQids == liveQids
         }
         func sameQuestion(_ live: String, _ pushedText: String) -> Bool {
             guard live != pushedText else { return true }

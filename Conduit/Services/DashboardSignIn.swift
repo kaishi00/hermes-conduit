@@ -160,11 +160,27 @@ struct DashboardSignInResolver {
                 // A Hermes set up with only its session token lists no
                 // provider. The token is entered on the native sign-in's
                 // sheet and used the way a native sign-in's tokens are.
-                // A status that fails or can't be read leaves the answer
-                // an empty list always had: discovery already reached the
-                // server, so it is not reported as unreachable.
-                guard (try? await supportsSessionToken()) == true else { throw DashboardSignInError.noSignInMethod }
-                return .interactive(.nativeOAuth(provider: NativeOAuthTokenSet.sessionTokenProvider))
+                // A server outage (5xx) or access refusal (401/403) on
+                // `/api/status` must surface as that failure rather than
+                // falsely telling the user to enable a session token that is
+                // already configured; other unreadable status answers leave
+                // the empty list as `.noSignInMethod` (discovery already
+                // reached the server, so it is not reported as unreachable).
+                do {
+                    guard try await supportsSessionToken() else { throw DashboardSignInError.noSignInMethod }
+                    return .interactive(.nativeOAuth(provider: NativeOAuthTokenSet.sessionTokenProvider))
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch let authError as AuthClientError {
+                    switch ConnectionFailureClassifier.classify(authError) {
+                    case .dashboardUnavailable, .accessDenied, .cloudflareTokenRejected:
+                        throw authError
+                    default:
+                        throw DashboardSignInError.noSignInMethod
+                    }
+                } catch {
+                    throw DashboardSignInError.noSignInMethod
+                }
             }
         }
     }

@@ -4691,7 +4691,42 @@ struct ClarifyCard: View {
             }
             .padding(16)
             .chatCard(cornerRadius: 22, tint: .conduitAccent.opacity(0.08))
+            .onChange(of: Set(clarify.questions.filter(\.isFreeText).map(\.id))) { previousFreeTextIDs, _ in
+                ownAnswerFields = Self.ownAnswerFieldsPreservingTypedDrafts(
+                    currentOwnAnswerFields: ownAnswerFields,
+                    previousFreeTextIDs: previousFreeTextIDs,
+                    questions: clarify.questions,
+                    customAnswers: customAnswers,
+                    multiSelections: multiSelections
+                )
+            }
         }
+    }
+
+    /// When a pending form card upgrades in place (for example, a redacted
+    /// push card receiving choices from `/waiting`) and a field transitions
+    /// from free-text to choice-backed, promote any non-empty typed draft into
+    /// `ownAnswerFields` so the draft stays visible and is included when the
+    /// form is sent, without overriding an explicit "Leave blank" (which
+    /// clears `customAnswers[qid]` to `""`).
+    static func ownAnswerFieldsPreservingTypedDrafts(
+        currentOwnAnswerFields: Set<String>,
+        previousFreeTextIDs: Set<String>,
+        questions: [ClarifyQuestion],
+        customAnswers: [String: String],
+        multiSelections: [String: Set<String>]
+    ) -> Set<String> {
+        var updated = currentOwnAnswerFields
+        for question in questions where !question.isFreeText && previousFreeTextIDs.contains(question.id) {
+            let hasTypedDraft = !(customAnswers[question.id]?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .isEmpty ?? true)
+            let hasSelection = !(multiSelections[question.id]?.isEmpty ?? true)
+            if hasTypedDraft, !hasSelection {
+                updated.insert(question.id)
+            }
+        }
+        return updated
     }
 
     private func bindingForCustomAnswer(_ question: ClarifyQuestion) -> Binding<String> {
