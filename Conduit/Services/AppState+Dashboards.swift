@@ -822,6 +822,8 @@ extension AppState {
         // clear the lock so the new dashboard isn't blocked until it settles.
         sessionMutationID = nil
         sessionMutationToken = nil
+        // Its feeds, their dot and a report open from it are the dashboard left's.
+        resetFeedsForDashboardLeave()
         let generation = dashboardSwitchGeneration
         let previousDashboardID = activeDashboardID
         chatSyncSettledDashboardID = nil

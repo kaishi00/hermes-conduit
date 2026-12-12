@@ -1059,6 +1059,7 @@ extension AppState {
         // The Inbox and any list read still out belong to the signed-out
         // session.
         resetHermesInboxForSignOut()
+        resetFeedsForDashboardLeave()
         cancelOwnedAutomaticOperations()
         activeAutomaticChatResumeWork = nil
         cancelScheduledReconnect()

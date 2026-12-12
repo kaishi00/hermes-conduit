@@ -350,7 +350,7 @@ extension AppState {
         if inboxAvailability == .unknown { await refreshHermesInbox() }
         return CronDeliveryTarget.withInbox(
             (result["targets"] as? [Any] ?? []).compactMap(CronDeliveryTarget.init),
-            available: showsInboxScreen
+            available: shownRuntime.hermesInbox.available
         )
     }
 
