@@ -913,7 +913,7 @@ struct ComposerBar: View {
                 )
                 .padding(.horizontal, 10)
                 .padding(.top, 8)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(.conduitSlide(edge: .bottom, reduceMotion: reduceMotion))
             }
 
             if !showsSlashSuggestionList && !mentionCandidates.isEmpty {
@@ -922,7 +922,7 @@ struct ComposerBar: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.top, 8)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(.conduitSlide(edge: .bottom, reduceMotion: reduceMotion))
             }
 
             // A voice message being recorded or previewed takes the field's
@@ -986,7 +986,7 @@ struct ComposerBar: View {
             // holds a recording there.
             if !rests && (!showsVoiceMessage || micHoldsVoiceMessage) {
                 controlsRow
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.conduitSlide(edge: .bottom, reduceMotion: reduceMotion))
             }
         }
         .background(composerFoundation, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
@@ -1862,7 +1862,7 @@ struct ComposerBar: View {
             if let actionTitle {
                 Text(actionTitle)
                     .scaledFont(.caption.weight(.semibold))
-                    .transition(.opacity.combined(with: .move(edge: .trailing)))
+                    .transition(.conduitSlide(edge: .trailing, reduceMotion: reduceMotion))
             }
         }
         .foregroundStyle(lookAction == .unavailable ? Color.secondary.opacity(0.48) : Color.white)
@@ -2891,7 +2891,7 @@ struct ComposerBar: View {
         }
         .padding(.leading, 12)
         .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .transition(.conduitSlide(edge: .bottom, reduceMotion: reduceMotion))
     }
 
     /// Opening a call, and a send or Stop where the field gives up focus
@@ -3677,6 +3677,7 @@ private struct SlashSuggestionsOverlay: View {
     /// The row a hardware keyboard's arrows highlighted.
     var highlighted: Int? = nil
     let onSelected: (SlashCommand) -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .caption2) private var categoryBadgeSize: CGFloat = 9
 
     var body: some View {
@@ -3688,41 +3689,11 @@ private struct SlashSuggestionsOverlay: View {
                         Haptics.selection()
                         onSelected(cmd)
                     } label: {
-                        HStack(spacing: 10) {
-                            // Command name
-                            HStack(spacing: 0) {
-                                Text("/")
-                                    .foregroundStyle(.secondary)
-                                Text(cmd.name)
-                                    .foregroundStyle(.primary)
-                            }
-                            .scaledFont(.subheadline.monospaced().weight(.semibold))
-                            .frame(minWidth: 90, alignment: .leading)
-
-                            // Description
-                            if !cmd.description.isEmpty {
-                                Text(cmd.description)
-                                    .scaledFont(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-
-                            Spacer(minLength: 0)
-
-                            // Category badge
-                            if let category = cmd.category, !category.isEmpty {
-                                Text(category)
-                                    .font(.system(size: categoryBadgeSize, weight: .medium))
-                                    .foregroundStyle(.conduitAccent)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(.conduitAccent.opacity(0.12), in: Capsule())
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
+                        rowContent(for: cmd)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .background(index == highlighted ? Color.conduitAccent.opacity(0.14) : Color.clear)
@@ -3744,9 +3715,67 @@ private struct SlashSuggestionsOverlay: View {
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
         }
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    @ViewBuilder
+    private func rowContent(for cmd: SlashCommand) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    commandName(cmd)
+                    Spacer(minLength: 4)
+                    categoryBadge(cmd)
+                }
+                if !cmd.description.isEmpty {
+                    Text(cmd.description)
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        } else {
+            HStack(spacing: 10) {
+                commandName(cmd)
+                    .frame(minWidth: 90, alignment: .leading)
+
+                if !cmd.description.isEmpty {
+                    Text(cmd.description)
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 0)
+
+                categoryBadge(cmd)
+            }
+        }
+    }
+
+    private func commandName(_ cmd: SlashCommand) -> some View {
+        HStack(spacing: 0) {
+            Text("/")
+                .foregroundStyle(.secondary)
+            Text(cmd.name)
+                .foregroundStyle(.primary)
+        }
+        .scaledFont(.subheadline.monospaced().weight(.semibold))
+    }
+
+    @ViewBuilder
+    private func categoryBadge(_ cmd: SlashCommand) -> some View {
+        if let category = cmd.category, !category.isEmpty {
+            Text(category)
+                .font(.system(size: categoryBadgeSize, weight: .medium))
+                .foregroundStyle(.conduitAccent)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(.conduitAccent.opacity(0.12), in: Capsule())
+        }
     }
 }
 

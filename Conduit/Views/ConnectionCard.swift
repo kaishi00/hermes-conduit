@@ -148,7 +148,7 @@ struct ConnectionCard: View {
             if let scan = scanLine(target) {
                 Label(scan.text, systemImage: scan.symbol)
                     .scaledFont(.caption)
-                    .foregroundStyle(scan.warns ? .orange : .secondary)
+                    .foregroundStyle(scan.warns ? Color.conduitAttention : Color.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let detail = target.detail ?? target.discoveryError, !target.resolved || target.discoveryError != nil {

@@ -1226,6 +1226,9 @@ final class URLSessionWebSocketTransport: HermesWebSocketTransport {
         onOpen: @escaping (any HermesWebSocket) -> Void,
         onCloseBeforeOpen: @escaping (any HermesWebSocket) -> Void
     ) -> any HermesWebSocket {
+        session?.invalidateAndCancel()
+        session = nil
+        delegate = nil
         let delegate = DashboardWebSocketDelegate()
         let session = URLSession(
             configuration: DashboardWebSocketSessionPolicy.configuration(waitsForConnectivity: true),
@@ -1259,6 +1262,10 @@ final class URLSessionWebSocketTransport: HermesWebSocketTransport {
         session?.invalidateAndCancel()
         session = nil
         delegate = nil
+    }
+
+    deinit {
+        session?.invalidateAndCancel()
     }
 
     func handshakeStatus(for socket: any HermesWebSocket) -> Int? {
@@ -1425,10 +1432,11 @@ final class HermesClient: ObservableObject {
         var unwritten = false
     }
     private var closedIntentionally = false
-    private var receiveTask: Task<Void, Never>?
+    // nonisolated(unsafe): deinit cancels them; cancel() is thread-safe.
+    nonisolated(unsafe) private var receiveTask: Task<Void, Never>?
     private var socketHasOpened = false
     private var openContinuation: CheckedContinuation<Void, Error>?
-    private var openTimeoutTask: Task<Void, Never>?
+    nonisolated(unsafe) private var openTimeoutTask: Task<Void, Never>?
     /// Keepalive: a `ping` after `keepaliveInterval` without any frame from
     /// the gateway. Tailscale relays, carrier NATs and proxies drop idle
     /// connections without a close, so a quiet socket can be dead for
@@ -1581,6 +1589,8 @@ final class HermesClient: ObservableObject {
 
     deinit {
         keepaliveTask?.cancel()
+        receiveTask?.cancel()
+        openTimeoutTask?.cancel()
     }
 
     // MARK: - Connection
@@ -1998,13 +2008,25 @@ final class HermesClient: ObservableObject {
     private func waitForSocketOpen(_ socket: any HermesWebSocket) async throws {
         // The prior continuation (if any) is already resumed by connect()'s
         // teardown before we reach here, so just install this one.
-        try await withCheckedThrowingContinuation { continuation in
-            openContinuation = continuation
-            openTimeoutTask?.cancel()
-            openTimeoutTask = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(15))
-                guard !Task.isCancelled else { return }
-                self?.failSocketOpen(socket, error: HermesError.timeout(AppLocalization.string("WebSocket connection", table: .connection)))
+        let socketID = ObjectIdentifier(socket)
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                openContinuation = continuation
+                guard !Task.isCancelled else {
+                    failSocketOpen(socket, error: CancellationError())
+                    return
+                }
+                openTimeoutTask?.cancel()
+                openTimeoutTask = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(15))
+                    guard !Task.isCancelled else { return }
+                    self?.failSocketOpen(socket, error: HermesError.timeout(AppLocalization.string("WebSocket connection", table: .connection)))
+                }
+            }
+        } onCancel: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, let current = self.socket, ObjectIdentifier(current) == socketID else { return }
+                self.failSocketOpen(current, error: CancellationError())
             }
         }
     }
@@ -2033,7 +2055,7 @@ final class HermesClient: ObservableObject {
     }
 
     private func failSocketOpen(_ socket: any HermesWebSocket, error: Error) {
-        guard self.socket === socket else { return }
+        guard self.socket === socket, !socketHasOpened else { return }
         openTimeoutTask?.cancel()
         openTimeoutTask = nil
         socket.cancel(with: .goingAway, reason: nil)
@@ -2635,8 +2657,9 @@ final class HermesClient: ObservableObject {
                     return
                 }
 
-                // Timeout
-                let timer = Timer.scheduledTimer(withTimeInterval: timeout, repeats: false) { _ in
+                // Timeout — scheduled in `.common` so tracking (scrolling)
+                // never stalls RPC expiry.
+                let timer = Timer(timeInterval: timeout, repeats: false) { _ in
                     Task { @MainActor in
                         home.client?.requestsBeingWritten.remove(id)
                         if let pending = home.client?.pending.removeValue(forKey: id) {
@@ -2644,6 +2667,7 @@ final class HermesClient: ObservableObject {
                         }
                     }
                 }
+                RunLoop.main.add(timer, forMode: .common)
 
                 pending[id] = PendingRequest(
                     continuation: continuation,

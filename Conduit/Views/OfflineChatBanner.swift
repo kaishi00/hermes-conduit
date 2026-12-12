@@ -24,36 +24,75 @@ struct OfflineChatBanner: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
-            Image(systemName: "icloud.slash")
-                .scaledFont(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .scaledFont(.footnote.weight(.semibold))
-                if let savedAt {
-                    Text(AppLocalization.string("Saved \(savedAt.formatted(.relative(presentation: .named).locale(AppLocalization.formattingLocale)))", table: .chat))
-                        .scaledFont(.caption)
-                        .foregroundStyle(.secondary)
-                }
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 10) {
+                bannerHeader
+                Spacer(minLength: 8)
+                bannerActions(singleLine: true)
+                    .fixedSize(horizontal: true, vertical: false)
             }
-            Spacer(minLength: 8)
-            Button(AppLocalization.string("Retry")) { appState.retryFromOfflineChat() }
-                .scaledFont(.footnote.weight(.semibold))
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.conduitAccent)
-            if appState.connection == nil {
-                Button(AppLocalization.string("Sign In")) { appState.signInFromOfflineChat() }
-                    .scaledFont(.footnote.weight(.semibold))
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color.conduitAccent)
+            VStack(alignment: .leading, spacing: 8) {
+                bannerHeader
+                bannerActions(singleLine: false)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .conduitGlassControl(cornerRadius: 16, tint: .conduitAccent.opacity(0.08))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("offline-chat-banner")
+    }
+
+    private var bannerHeader: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: "icloud.slash")
+                .scaledFont(.subheadline.weight(.semibold))
+                .conduitFixedGlyph()
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .scaledFont(.footnote.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                if let savedAt {
+                    Text(AppLocalization.string("Saved \(savedAt.formatted(.relative(presentation: .named).locale(AppLocalization.formattingLocale)))", table: .chat))
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private func bannerActions(singleLine: Bool) -> some View {
+        AdaptiveStack(horizontalAlignment: .leading, verticalAlignment: .center, spacing: 12) {
+            Button {
+                appState.retryFromOfflineChat()
+            } label: {
+                Text(AppLocalization.string("Retry"))
+                    .scaledFont(.footnote.weight(.semibold))
+                    .lineLimit(singleLine ? 1 : nil)
+                    .frame(minHeight: 44)
+                    .padding(.horizontal, 4)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.conduitAccent)
+            if appState.connection == nil {
+                Button {
+                    appState.signInFromOfflineChat()
+                } label: {
+                    Text(AppLocalization.string("Sign In"))
+                        .scaledFont(.footnote.weight(.semibold))
+                        .lineLimit(singleLine ? 1 : nil)
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, 4)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.conduitAccent)
+            }
+        }
     }
 }

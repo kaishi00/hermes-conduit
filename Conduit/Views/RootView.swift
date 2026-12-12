@@ -83,7 +83,7 @@ struct RootView: View {
         // while a saved dashboard connects at launch. These six show over a
         // sheet that's already up (sheetAboveAll), rather than waiting
         // unseen until it closes.
-        .sheetAboveAll(item: $appState.pendingConnectLink) { link in
+        .sheetAboveAll(item: $appState.pendingConnectLink, preferredColorScheme: appState.themePreference.colorScheme) { link in
             ConnectLinkSheet(link: link)
                 .environmentObject(appState)
         }
@@ -92,7 +92,7 @@ struct RootView: View {
         .sheetAboveAll(item: Binding(
             get: { Self.deferredUntilUnlocked(appState.pendingRoomLink, showLogin: appState.showLogin) },
             set: { if $0 == nil, !appState.showLogin { appState.pendingRoomLink = nil } }
-        )) { invite in
+        ), preferredColorScheme: appState.themePreference.colorScheme) { invite in
             RoomLinkOpenedSheet(invite: invite)
                 .environmentObject(appState)
         }
@@ -102,29 +102,29 @@ struct RootView: View {
         .sheetAboveAll(item: Binding(
             get: { Self.deferredUntilUnlocked(appState.pendingComputerPairing, showLogin: appState.showLogin) },
             set: { if $0 == nil, !appState.showLogin { appState.pendingComputerPairing = nil } }
-        )) { link in
+        ), preferredColorScheme: appState.themePreference.colorScheme) { link in
             PairComputerSheet(link: link)
                 .environmentObject(appState)
         }
         // Conduit for desktop's code to sign this phone in: it asks before
         // anything is sent, over the sign-in screen too.
-        .sheetAboveAll(item: $appState.pendingComputerSignIn) { link in
+        .sheetAboveAll(item: $appState.pendingComputerSignIn, preferredColorScheme: appState.themePreference.colorScheme) { link in
             ComputerSignInSheet(link: link)
                 .environmentObject(appState)
         }
         // An invite to a room whose notification was tapped: its join card.
-        .sheetAboveAll(item: $appState.presentedRoomInvite) { invite in
+        .sheetAboveAll(item: $appState.presentedRoomInvite, preferredColorScheme: appState.themePreference.colorScheme) { invite in
             RoomInviteSheet(invite: invite)
                 .environmentObject(appState)
         }
         // A feed's report whose notification was tapped.
-        .sheetAboveAll(item: $appState.presentedFeedReport) { row in
+        .sheetAboveAll(item: $appState.presentedFeedReport, preferredColorScheme: appState.themePreference.colorScheme) { row in
             V2FeedReportSheet(appState: appState, row: row)
                 .environmentObject(appState)
         }
         // An approval in a room hosted elsewhere whose notification was
         // tapped: its card.
-        .sheetAboveAll(item: $appState.presentedRoomApproval) { approval in
+        .sheetAboveAll(item: $appState.presentedRoomApproval, preferredColorScheme: appState.themePreference.colorScheme) { approval in
             RoomApprovalSheet(approval: approval)
                 .environmentObject(appState)
         }

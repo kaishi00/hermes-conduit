@@ -393,11 +393,25 @@ struct V2FeedFolderPage: View {
     let appState: AppState
     @ObservedObject var model: FeedsListModel
     let folderID: String
+    @Environment(\.dismiss) private var dismiss
     @State private var settings: FeedRow?
     @State private var name = ""
+    /// The feeds it showed last.
+    @State private var shown: [FeedRow] = []
+
+    private var folder: FeedFolder? {
+        FeedsListModel.sections(model.rows).folders.first { $0.id == folderID }
+    }
+
+    /// The folder, or one of the feeds it showed last, is on the list: a
+    /// feed moved out keeps the page (its name, "Nothing in this folder
+    /// yet."), a dashboard or profile switch taking the list closes it.
+    private var isListed: Bool {
+        model.listsFolder(folderID, shown: shown)
+    }
 
     var body: some View {
-        let folder = FeedsListModel.sections(model.rows).folders.first { $0.id == folderID }
+        let folder = self.folder
         List {
             if let folder {
                 ForEach(folder.rows) { row in
@@ -417,8 +431,19 @@ struct V2FeedFolderPage: View {
         // The name the folder had last, once its last feed has left it.
         .navigationTitle(Text(verbatim: folder?.name ?? name))
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { if let folder { name = folder.name } }
+        .onAppear {
+            if let folder {
+                name = folder.name
+                shown = folder.rows
+            }
+        }
         .onChange(of: folder?.name) { _, new in if let new { name = new } }
+        .onChange(of: folder?.rows) { _, rows in if let rows { shown = rows } }
+        // Initial too: a feed or folder gone in the tick before the page
+        // first showed closes it, rather than leaving it over the new list.
+        .onChange(of: isListed, initial: true) { _, listed in
+            if !listed { dismiss() }
+        }
         .sheet(item: $settings) { row in
             V2FeedSettingsSheet(appState: appState, model: model, row: row)
         }
@@ -436,6 +461,7 @@ struct V2FeedReportsPage: View {
     let appState: AppState
     @ObservedObject var model: FeedsListModel
     let scope: Scope
+    @Environment(\.dismiss) private var dismiss
 
     /// What's been read, newest first, across the stores.
     @State private var loaded: [FeedReportRow] = []
@@ -457,6 +483,15 @@ struct V2FeedReportsPage: View {
     private var feedRow: FeedRow? {
         guard case .feed(let row) = scope else { return nil }
         return model.rows.first { $0.id == row.id } ?? row
+    }
+
+    /// A feed's page belongs to the list it was opened from: a dashboard or
+    /// profile switch (its list goes), or the feed deleted, closes it rather
+    /// than reading a feed id from a store that never held it. All unread
+    /// stays, and reads the stores in use now.
+    private var isListed: Bool {
+        guard case .feed(let row) = scope else { return true }
+        return model.lists(row)
     }
 
     private var title: String {
@@ -499,6 +534,9 @@ struct V2FeedReportsPage: View {
             }
             .task(id: Reading(dashboard: appState.activeDashboardID, severity: severity, unreadOnly: unreadOnly, latest: latest)) {
                 await load()
+            }
+            .onChange(of: isListed, initial: true) { _, listed in
+                if !listed { dismiss() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .conduitFeedReportRead)) { note in
                 guard let other = note.object as? FeedReportRow, let read = note.userInfo?["read"] as? Bool else { return }
@@ -631,6 +669,8 @@ struct V2FeedReportsPage: View {
     private func load() async {
         generation += 1
         let reading = generation
+        // Closing with its list: nothing read from the store in use now.
+        guard isListed else { return }
         // The cursors were the last read's (another filter's, maybe): no next
         // page until this read brings its own.
         cursors = [:]
@@ -669,7 +709,7 @@ struct V2FeedReportsPage: View {
     /// The next page of each store whose oldest report read is the list's
     /// floor; a failed page keeps its cursor for the next try.
     private func loadMore() async {
-        guard !loadingMore, !cursors.isEmpty else { return }
+        guard !loadingMore, !cursors.isEmpty, isListed else { return }
         let reading = generation
         let floors = cursors.keys.map { source in
             (source, loaded.lazy.filter { $0.source == source }.map(\.report.at).min() ?? Date.distantFuture)
@@ -1145,7 +1185,7 @@ struct V2FeedSettingsForm: View {
     }
 
     private var isListed: Bool {
-        model.rows.contains { $0.id == row.id }
+        model.lists(row)
     }
 
     private var address: String? {
@@ -1251,6 +1291,8 @@ struct V2FeedSettingsForm: View {
         .navigationBarTitleDisplayMode(.inline)
         // A dashboard or profile switch (its list goes), or the feed deleted
         // elsewhere: these settings are no longer the list's.
+        // Not on the first value: New Feed opens these settings for a feed
+        // the list may not have read yet.
         .onChange(of: isListed) { _, listed in
             if !listed { close() }
         }

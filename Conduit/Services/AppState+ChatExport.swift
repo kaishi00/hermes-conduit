@@ -68,8 +68,8 @@ extension AppState {
             showSessionMutationNotice(AppLocalization.string("Reconnect to Hermes to export this conversation.", table: .chat))
             return false
         }
-        sessionMutationID = session.id
-        defer { sessionMutationID = nil }
+        let mutationToken = beginSessionMutation(session.id)
+        defer { endSessionMutation(session.id, token: mutationToken) }
         do {
             let export = try await owner.bridge.requestJSON(
                 path: ChatExport.path(sessionID: session.id, profile: profile), method: "GET", body: nil)

@@ -518,14 +518,11 @@ extension AppState {
         guard isNoticeClear || keptDashboardFollowsChats(id) else { return }
         let turnGeneration = client.deliveringEventGeneration
         let admissionID = client.deliveringEventAdmissionID
-        Task { @MainActor [weak self, weak client, event] in
-            guard let self, let client, let kept = self.keptDashboardRuntimes[id], kept.client === client else { return }
-            self.act(onRuntime: kept.runtime) {
-                self.handleStreamEvent(event, turnGeneration: turnGeneration)
-                if case .messageStart(let sessionID) = event,
-                   let admissionID = self.admissionStarting(named: admissionID, by: client, in: sessionID) {
-                    self.noteQueuedTurnStarted(sessionID: sessionID, admissionID: admissionID)
-                }
+        act(onRuntime: kept.runtime) {
+            handleStreamEvent(event, turnGeneration: turnGeneration)
+            if case .messageStart(let sessionID) = event,
+               let admissionID = admissionStarting(named: admissionID, by: client, in: sessionID) {
+                noteQueuedTurnStarted(sessionID: sessionID, admissionID: admissionID)
             }
         }
     }
@@ -850,17 +847,27 @@ extension AppState {
                 startQuietCombinedSignIn(id)
             }
             // Its plugin is read as it's kept, the start holding it.
-            while ContinuousClock.now < deadline, combinedSignInsUnderWay.contains(id), watchFarRuntime(id) == nil {
-                try? await Task.sleep(for: .milliseconds(200))
+            while !Task.isCancelled, ContinuousClock.now < deadline, combinedSignInsUnderWay.contains(id), watchFarRuntime(id) == nil {
+                do {
+                    try await Task.sleep(for: .milliseconds(200))
+                } catch {
+                    return nil
+                }
             }
         }
+        guard !Task.isCancelled else { return nil }
         // The call's setup asks the plugin (its voice tools, the Watch's
         // relay): wait for the read within what's left of `timeout`, the
         // start going on without it. A read still out finishes on its own.
-        while ContinuousClock.now < deadline, watchFarRuntime(id) != nil,
+        while !Task.isCancelled, ContinuousClock.now < deadline, watchFarRuntime(id) != nil,
               case .unknown? = keptDashboardRuntimes[id]?.runtime.notifierPlugin.state {
-            try? await Task.sleep(for: .milliseconds(100))
+            do {
+                try await Task.sleep(for: .milliseconds(100))
+            } catch {
+                return nil
+            }
         }
+        guard !Task.isCancelled else { return nil }
         return watchFarRuntime(id)
     }
 

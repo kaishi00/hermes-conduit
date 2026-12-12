@@ -78,8 +78,14 @@ extension AppState {
                 bridge = self.dashboardTicketBridge
             }
             guard let bridge else { throw DashboardTicketBridgeError.notReady }
-            return try await bridge.requestJSON(path: path, method: method, body: body,
-                                                timeoutMilliseconds: method == "GET" ? 30_000 : 20_000)
+            let answer = try await bridge.requestJSON(path: path, method: method, body: body,
+                                                      timeoutMilliseconds: method == "GET" ? 30_000 : 20_000)
+            // Reports marked, a feed muted or gone on the dashboard in use:
+            // the Inbox widget reads its unread ones again.
+            if method != "GET", source.dashboardID == nil || source.dashboardID == self.activeDashboardID {
+                self.reloadInboxWidget()
+            }
+            return answer
         }
     }
 
@@ -89,14 +95,45 @@ extension AppState {
     /// the dashboard on screen).
     func feedsClient(for row: FeedReportRow) -> FeedsClient {
         let dashboard = row.dashboard ?? row.source.dashboardID
-        guard let dashboard, dashboard != activeDashboardID else { return feedsClient(for: row.source) }
+        guard let dashboard else { return feedsClient(for: row.source) }
+        // Its dashboard is the one on screen now: its own connection.
+        guard dashboard != activeDashboardID else {
+            return feedsClient(for: FeedSource(profile: row.source.profile, label: row.source.label))
+        }
         return feedsClient(for: FeedSource(profile: row.source.profile, label: row.source.label, dashboardID: dashboard))
+    }
+
+    /// A live call's feeds tool, while any store the Inbox reads keeps feeds.
+    var feedsVoiceTools: [VoiceHostTool] {
+        offersFeeds ? [FeedsVoiceTool.tool] : []
+    }
+
+    /// One call of the feeds tool over the Inbox's stores. A report read
+    /// aloud is marked read in its store, and every list showing it follows.
+    func callFeedsVoiceTool(_ arguments: [String: Any]) async -> [String: String] {
+        let visit = dashboardSwitchGeneration
+        return await FeedsVoiceTool.run(arguments, sources: feedSources, dashboard: activeDashboardID,
+                                        stillCurrent: { [weak self] in self?.dashboardSwitchGeneration == visit },
+                                        client: feedsClient(for:)) { [weak self] row in
+            guard let self else { return false }
+            do {
+                try await self.feedsClient(for: row).mark([row.report.id], read: true)
+            } catch {
+                return false
+            }
+            var read = row
+            read.report.read = true
+            NotificationCenter.default.post(name: .conduitFeedReportRead, object: read, userInfo: ["read": true])
+            Task { await self.refreshFeeds() }
+            return true
+        }
     }
 
     /// Leaving a dashboard (a switch, a sign-out): its feeds, their count
     /// and a report open from it go with it.
     func resetFeedsForDashboardLeave() {
         presentedFeedReport = nil
+        FeedsVoiceTool.listed = [:]
         feedsList.reset()
     }
 
@@ -110,6 +147,7 @@ extension AppState {
     /// report's push while Conduit is open, a report marked).
     func refreshFeeds() async {
         let sources = feedSources
+        syncInboxWidgetSources()
         guard !sources.isEmpty else {
             feedsList.reset()
             return
@@ -187,6 +225,29 @@ extension AppState {
             errorMessage = AppLocalization.string("Couldn't open the report: \(FeedsListModel.describe(error))")
             return .failed
         }
+    }
+
+    /// A Pulse card's report (plugin 0.260.0), read from ``dashboard``, the
+    /// one whose Pulse showed the card when it was tapped: through its kept
+    /// connection when that's another combined dashboard, so nothing
+    /// switches. nil once that connection was let go (the page has moved to
+    /// the dashboard on screen's cards by then). The page presents it, so a
+    /// slow read that a later tap, another dashboard or leaving the page outdated shows
+    /// nothing; opening it marks it read, and Pulse puts the card away.
+    func readPulseFeedReport(_ target: FeedReportTarget, on dashboard: UUID?) async throws -> FeedReportRow? {
+        let far = dashboard != activeDashboardID ? dashboard : nil
+        if let far, keptDashboardRuntimes[far] == nil { return nil }
+        let label: String? = if let far {
+            savedDashboardRegistry.dashboards.first { $0.id == far }.map { dashboard in
+                let name = dashboard.label.trimmingCharacters(in: .whitespacesAndNewlines)
+                return target.profile == "default" ? name : "\(name) · \(target.profile)"
+            }
+        } else {
+            Self.profilesMatch(target.profile, activeProfile) ? nil : profileDisplayName(target.profile)
+        }
+        let source = FeedSource(profile: target.profile, label: label, dashboardID: far)
+        let report = try await feedsClient(for: source).report(target.reportID)
+        return FeedReportRow(source: source, report: report, dashboard: dashboard)
     }
 
     /// Ask Hermes about a report: a new chat in the report's profile (on

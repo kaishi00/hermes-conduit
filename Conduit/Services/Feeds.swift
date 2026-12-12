@@ -663,6 +663,21 @@ final class FeedsListModel: ObservableObject {
         rows = Self.ordered(rows)
     }
 
+    /// Whether a feed a page opened is still on the list: a dashboard or
+    /// profile switch takes the list (and with it every feed it held), as
+    /// does the feed deleted, here or elsewhere. A store whose read failed
+    /// keeps its feeds listed.
+    func lists(_ row: FeedRow) -> Bool {
+        rows.contains { $0.id == row.id }
+    }
+
+    /// Whether a folder's page still stands: its folder is listed, or one
+    /// of the feeds it showed last is (a feed moved out keeps the page, with
+    /// the name the folder had); a switch taking the list closes it.
+    func listsFolder(_ id: String, shown: [FeedRow]) -> Bool {
+        Self.sections(rows).folders.contains { $0.id == id } || shown.contains { lists($0) }
+    }
+
     func remove(_ feedID: String, in source: FeedSource, askedOn dashboard: UUID?) {
         guard owns(dashboard) else { return }
         edits[source, default: 0] += 1
@@ -728,5 +743,17 @@ struct FeedReportTarget: Identifiable, Equatable {
             hasMalformedDashboardID: !rawDashboardID.isEmpty && dashboardID == nil,
             relayGatewayID: gatewayID.isEmpty ? nil : gatewayID
         )
+    }
+
+    /// The report a Pulse card is about (plugin 0.260.0, pulse_feeds): its
+    /// subject, "feed:<profile>:<feed id>:<report id>"; nil for any other.
+    /// The dashboard is the one whose Pulse the card is on.
+    static func pulseSubject(_ subject: String) -> FeedReportTarget? {
+        let parts = subject.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count >= 4, parts[0] == "feed" else { return nil }
+        let feedID = parts[parts.count - 2], reportID = parts[parts.count - 1]
+        let profile = parts[1..<(parts.count - 2)].joined(separator: ":")
+        guard !profile.isEmpty, FeedsClient.isFeedID(feedID), FeedsClient.isReportID(reportID) else { return nil }
+        return FeedReportTarget(feedID: feedID, reportID: reportID, profile: profile)
     }
 }

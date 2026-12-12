@@ -296,4 +296,61 @@ final class SecurityBoundaryTests: XCTestCase {
         XCTAssertFalse(DataURLLimits.isBase64CharacterCountWithinLimit(DataURLLimits.maxBase64Characters + 1))
         XCTAssertTrue(DataURLLimits.isBoundedBase64DataURL("data:image/png;base64,AAAA", prefix: "data:image/"))
     }
+
+    func testPlainHTTPApprovalsPersistsOutsideLockWithoutDeadlockingObservers() throws {
+        let suite = "PlainHTTPApprovalsLockTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let approvals = PlainHTTPApprovals(defaults: defaults)
+        let observerSawApproved = LockedValue(false)
+        let token = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: defaults,
+            queue: nil
+        ) { _ in
+            // Re-entering PlainHTTPApprovals synchronously during defaults.set
+            // would deadlock if the lock were still held across defaults.set.
+            observerSawApproved.set(approvals.isApproved(host: "192.168.1.50", port: 8080))
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+
+        XCTAssertTrue(approvals.approve("http://192.168.1.50:8080"))
+        XCTAssertTrue(approvals.isApproved(host: "192.168.1.50", port: 8080))
+        XCTAssertTrue(observerSawApproved.value)
+    }
+
+    func testPlainHTTPApprovalsConcurrentApproveAndRevokeNeverPersistsStaleSnapshot() async throws {
+        let suite = "PlainHTTPApprovalsRaceTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let approvals = PlainHTTPApprovals(defaults: defaults)
+        let hosts = (1...12).map { "192.168.1.\($0)" }
+
+        await withTaskGroup(of: Void.self) { group in
+            for round in 0..<20 {
+                for host in hosts {
+                    let address = "http://\(host):8080"
+                    group.addTask {
+                        _ = approvals.approve(address)
+                        if round.isMultiple(of: 2) {
+                            approvals.revoke(address)
+                        }
+                        _ = approvals.isApproved(host: host, port: 8080)
+                    }
+                }
+            }
+        }
+
+        // Reload from UserDefaults: persisted state must match live in-memory state for every host.
+        let reloaded = PlainHTTPApprovals(defaults: defaults)
+        for host in hosts {
+            XCTAssertEqual(
+                reloaded.isApproved(host: host, port: 8080),
+                approvals.isApproved(host: host, port: 8080),
+                "persisted UserDefaults state must match in-memory cache for \(host)"
+            )
+        }
+    }
 }

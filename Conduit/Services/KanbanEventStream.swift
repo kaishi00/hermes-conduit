@@ -210,14 +210,19 @@ enum KanbanLiveUpdatePolicy {
     /// A deferred batch (store busy/loading) retries ONCE after this delay;
     /// if still busy it is dropped - the ordinary poll converges anyway.
     static let deferredRetryNanoseconds: UInt64 = 750_000_000
-    /// Bounded reconnect backoff, capped at the last entry.
+    /// Bounded reconnect backoff, capped at 60 s.
     static let reconnectBackoffNanoseconds: [UInt64] = [
         1_000_000_000,
         2_000_000_000,
         4_000_000_000,
         8_000_000_000,
         15_000_000_000,
+        30_000_000_000,
+        60_000_000_000,
     ]
+    /// Minimum duration a connection must stay up without events before its
+    /// reconnect backoff resets (prevents fast-drop reconnect storms).
+    static let healthyConnectionDuration: Duration = .seconds(15)
     /// Liveness heartbeat cadence while connected.
     static let heartbeatIntervalNanoseconds: UInt64 = 20_000_000_000
     /// Upper bound on how long a liveness ping may stay unanswered before
@@ -256,10 +261,19 @@ enum KanbanLiveUpdatePolicy {
         }
     }
 
-    static func reconnectDelayNanoseconds(consecutiveFailures: Int) -> UInt64 {
+    static func reconnectDelayNanoseconds(
+        consecutiveFailures: Int,
+        random: Double = Double.random(in: 0..<1)
+    ) -> UInt64 {
         guard !reconnectBackoffNanoseconds.isEmpty else { return 0 }
         let index = max(0, consecutiveFailures)
-        return reconnectBackoffNanoseconds[min(index, reconnectBackoffNanoseconds.count - 1)]
+        let base = reconnectBackoffNanoseconds[min(index, reconnectBackoffNanoseconds.count - 1)]
+        let maxCap = reconnectBackoffNanoseconds[reconnectBackoffNanoseconds.count - 1]
+        let clampedRandom = min(max(random, 0), 1)
+        // Jitter within 75%...100% of the step so peers spread out while
+        // staying strictly bounded by the 60 s cap.
+        let jittered = UInt64(Double(base) * (0.75 + 0.25 * clampedRandom))
+        return min(maxCap, jittered)
     }
 
     /// An integer watermark >= 0 from the authoritative REST snapshot is
@@ -318,10 +332,12 @@ final class KanbanEventStreamCoordinator {
     private let onConnectionChange: (@MainActor (Bool) -> Void)?
     private var reportedConnected = false
 
+    #if DEBUG
     /// Diagnostics/assertion surface for tests (capped - URLs embed tickets).
     private(set) var issuedURLs: [URL] = []
     private(set) var mintedTickets: [String] = []
     private(set) var recordedBackoffs: [UInt64] = []
+    #endif
     private(set) var cancelledSockets = 0
     private(set) var pingFailures = 0
     private(set) var cursor: Int
@@ -463,10 +479,12 @@ final class KanbanEventStreamCoordinator {
         !Task.isCancelled && myRun == runID
     }
 
+    #if DEBUG
     private func recordBackoff(_ delay: UInt64) {
         recordedBackoffs.append(delay)
         if recordedBackoffs.count > 50 { recordedBackoffs.removeFirst(recordedBackoffs.count - 50) }
     }
+    #endif
 
     private func retireConnection(_ socket: KanbanEventSocket) {
         if currentSocket?.socket === socket {
@@ -493,8 +511,10 @@ final class KanbanEventStreamCoordinator {
                 continue
             }
             guard isCurrent(myRun) else { return }
+            #if DEBUG
             mintedTickets.append(ticket)
             if mintedTickets.count > 50 { mintedTickets.removeFirst(mintedTickets.count - 50) }
+            #endif
 
             // 2. Authenticated URL: concrete board + resume watermark.
             let url: URL?
@@ -515,8 +535,10 @@ final class KanbanEventStreamCoordinator {
                 await backoff(myRun)
                 continue
             }
+            #if DEBUG
             issuedURLs.append(url)
             if issuedURLs.count > 50 { issuedURLs.removeFirst(issuedURLs.count - 50) }
+            #endif
 
             // 3. Connect.
             let socket: KanbanEventSocket
@@ -550,7 +572,7 @@ final class KanbanEventStreamCoordinator {
                 await backoff(myRun)
                 continue
             }
-            consecutiveFailures = 0
+            let connectedAt = ContinuousClock.now
             reportConnected(true)
 
             // 5. Heartbeat + receive until failure/cancellation.
@@ -568,6 +590,10 @@ final class KanbanEventStreamCoordinator {
                 }
             } catch {
                 guard isCurrent(myRun) else { return }
+            }
+
+            if ContinuousClock.now - connectedAt >= KanbanLiveUpdatePolicy.healthyConnectionDuration {
+                consecutiveFailures = 0
             }
 
             // 6. Failure path: retire the connection, reconnect same context,
@@ -619,12 +645,15 @@ final class KanbanEventStreamCoordinator {
                 return   // receive loop observes the close and reconnects
             }
             consecutiveRefusals = 0
+            consecutiveFailures = 0
         }
     }
 
     private func backoff(_ myRun: Int) async {
         let delay = KanbanLiveUpdatePolicy.reconnectDelayNanoseconds(consecutiveFailures: consecutiveFailures)
+        #if DEBUG
         recordBackoff(delay)
+        #endif
         consecutiveFailures += 1
         do {
             try await sleeper(delay)
@@ -648,6 +677,7 @@ final class KanbanEventStreamCoordinator {
         }
         consecutiveRefusals = 0
         guard !frame.events.isEmpty else { return }
+        consecutiveFailures = 0
         let ids = Set(frame.events.compactMap(\.taskID).filter { !$0.isEmpty })
         pendingTaskIDs.formUnion(ids)
         pendingBoardInvalidation = true

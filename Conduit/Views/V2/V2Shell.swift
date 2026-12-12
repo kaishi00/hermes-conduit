@@ -1471,7 +1471,7 @@ struct V2Shell: View {
                     } action: { height in
                         if abs(height - tabBarHeight) > 0.5 { tabBarHeight = height }
                     }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.conduitSlide(edge: .bottom, reduceMotion: reduceMotion))
                 }
             }
             .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: conversationVisible || pulseVisible)
@@ -1489,7 +1489,7 @@ struct V2Shell: View {
                     V2NoticeBanner(notice: notice) { appState.dismissPinSyncNotice(notice.id) }
                         .padding(.horizontal, 16)
                         .padding(.top, 6)
-                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .transition(.conduitSlide(edge: .top, reduceMotion: reduceMotion))
                 }
             }
             .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: appState.pinSyncNotice)
@@ -1524,7 +1524,7 @@ struct V2Shell: View {
                 .frame(width: strip.columnWidth)
                 .padding(strip.edge == .trailing ? .trailing : .leading, strip.columnOuterMargin)
                 .padding(.bottom, 6)
-                .transition(.move(edge: strip.edge == .trailing ? .trailing : .leading).combined(with: .opacity))
+                .transition(.conduitSlide(edge: strip.edge == .trailing ? .trailing : .leading, reduceMotion: reduceMotion))
             }
         }
         .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: path(of: selectedTab).isEmpty)

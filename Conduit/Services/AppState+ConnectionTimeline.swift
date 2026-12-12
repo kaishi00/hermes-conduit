@@ -244,9 +244,10 @@ extension AppState {
             // its own now, as after Conduit was stopped.
             returnPendingComposerSendAfterLongAbsence()
             widgetLaunchCoordinator.readinessChanged()
-            // A Pulse or Plan limits widget added since gets what it reads with.
+            // A Pulse, Plan limits or Inbox widget added since gets what it reads with.
             Task { await savePulseWidgetAccess() }
             Task { await saveUsageWidgetAccess() }
+            Task { await saveInboxWidgetAccess() }
             // A sign-out that couldn't reach Hermes tries again.
             serverSignOutQueue.retryPending()
             // A draft shared from another app opens its chat (#812).

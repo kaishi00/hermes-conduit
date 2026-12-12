@@ -44,6 +44,7 @@ extension AppState {
         // Pictures no listed bot wears any more go.
         let paths = Set(urls.compactMap { $0?.path })
         Self.watchAgentPictures = Self.watchAgentPictures.filter { paths.contains($0.key) }
+        Self.watchAgentPictureOrder.removeAll { !paths.contains($0) }
         let agents = zip(listed, urls).map { choice, url in
             guard let id = choice.dashboardID else {
                 return WatchPhoneContext.WatchAgent(
@@ -104,15 +105,36 @@ extension AppState {
         return [lead] + profiles.filter { !profilesMatch($0, first) }
     }
 
+    /// Maximum number of cached Watch agent thumbnails kept in memory.
+    static let watchAgentPicturesLimit = 64
+
     /// Each picture as last made for the Watch, by file and modification
     /// date: the context is built often, the pictures rarely change.
     private static var watchAgentPictures: [String: (modified: Date?, data: Data?)] = [:]
+    private static var watchAgentPictureOrder: [String] = []
 
-    private static func keptWatchAgentPicture(at url: URL) -> Data? {
+    static var cachedWatchAgentPictureCount: Int { watchAgentPictures.count }
+
+    static func clearWatchAgentPictures() {
+        watchAgentPictures.removeAll()
+        watchAgentPictureOrder.removeAll()
+    }
+
+    static func keptWatchAgentPicture(at url: URL) -> Data? {
         let modified = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
-        if let kept = watchAgentPictures[url.path], kept.modified == modified { return kept.data }
+        if let kept = watchAgentPictures[url.path], kept.modified == modified {
+            watchAgentPictureOrder.removeAll { $0 == url.path }
+            watchAgentPictureOrder.append(url.path)
+            return kept.data
+        }
         let data = watchAgentPicture(at: url)
         watchAgentPictures[url.path] = (modified, data)
+        watchAgentPictureOrder.removeAll { $0 == url.path }
+        watchAgentPictureOrder.append(url.path)
+        while watchAgentPictureOrder.count > watchAgentPicturesLimit {
+            let evicted = watchAgentPictureOrder.removeFirst()
+            watchAgentPictures.removeValue(forKey: evicted)
+        }
         return data
     }
 

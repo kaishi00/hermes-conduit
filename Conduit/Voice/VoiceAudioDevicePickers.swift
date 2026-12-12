@@ -108,8 +108,14 @@ final class VoiceInputPicker: NSObject, ObservableObject {
     }
 
     fileprivate func attach(to view: UIView) {
-        guard interaction == nil else { return }
         if #available(iOS 26.0, *) {
+            if let existing = interaction as? AVInputPickerInteraction {
+                if existing.view !== view {
+                    existing.view?.removeInteraction(existing)
+                    view.addInteraction(existing)
+                }
+                return
+            }
             let picker = AVInputPickerInteraction()
             picker.delegate = self
             view.addInteraction(picker)
@@ -227,49 +233,87 @@ private struct VoiceOutputPickerOverlay: UIViewRepresentable {
 struct VoiceCallAudioDeviceButtons: View {
     @ObservedObject private var names = VoiceAudioRouteNames.shared
     @StateObject private var picker = VoiceInputPicker()
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         if VoiceAudioRouteNames.isAvailable {
-            HStack(spacing: 8) {
-                Button { picker.present() } label: {
-                    capsule(symbol: "mic.fill", name: names.input)
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            inputButton(singleLine: true, stacked: false)
+                                .fixedSize(horizontal: true, vertical: false)
+                            outputControl(singleLine: true, stacked: false)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        VStack(spacing: 12) {
+                            inputButton(singleLine: false, stacked: true)
+                            outputControl(singleLine: false, stacked: true)
+                        }
+                    }
+                } else {
+                    HStack(spacing: 8) {
+                        inputButton(singleLine: true, stacked: false)
+                        outputControl(singleLine: true, stacked: false)
+                    }
                 }
-                .buttonStyle(.plain)
-                .background(VoiceInputPickerAnchor(picker: picker, cornerRadius: 14))
-                .accessibilityLabel(Text(AppLocalization.string("Microphone", table: .voice)))
-                .accessibilityValue(Text(verbatim: names.input ?? ""))
-                .accessibilityHint(Text(AppLocalization.string("Chooses the microphone and its Mic Mode", table: .voice)))
-
-                capsule(symbol: "speaker.wave.2.fill", name: names.output)
-                    .accessibilityHidden(true)
-                    .overlay(VoiceOutputPickerOverlay(device: names.output))
             }
             .onAppear { names.refresh() }
             .onDisappear { picker.releaseSession() }
         }
     }
 
-    private func capsule(symbol: String, name: String?) -> some View {
-        HStack(spacing: 4) {
+    private func inputButton(singleLine: Bool, stacked: Bool) -> some View {
+        Button { picker.present() } label: {
+            capsule(symbol: "mic.fill", name: names.input, singleLine: singleLine, stacked: stacked)
+        }
+        .buttonStyle(.plain)
+        .background(VoiceInputPickerAnchor(picker: picker, cornerRadius: 14))
+        .accessibilityLabel(Text(AppLocalization.string("Microphone", table: .voice)))
+        .accessibilityValue(Text(verbatim: names.input ?? ""))
+        .accessibilityHint(Text(AppLocalization.string("Chooses the microphone and its Mic Mode", table: .voice)))
+    }
+
+    private func outputControl(singleLine: Bool, stacked: Bool) -> some View {
+        capsule(symbol: "speaker.wave.2.fill", name: names.output, singleLine: singleLine, stacked: stacked)
+            .accessibilityHidden(true)
+            .overlay(VoiceOutputPickerOverlay(device: names.output))
+    }
+
+    @ViewBuilder
+    private func capsule(symbol: String, name: String?, singleLine: Bool, stacked: Bool) -> some View {
+        let pill = HStack(spacing: 4) {
             Image(systemName: symbol)
                 .scaledFont(.caption2.weight(.bold))
+                .conduitFixedGlyph()
                 .accessibilityHidden(true)
             if let name, !name.isEmpty {
                 Text(verbatim: name)
-                    .lineLimit(1)
+                    .lineLimit(singleLine ? 1 : 2)
                     .truncationMode(.middle)
+                    .minimumScaleFactor(0.8)
             }
         }
         .scaledFont(.footnote.weight(.semibold))
         .foregroundStyle(.secondary)
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .frame(maxWidth: 160)
+        .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? nil : 160)
         .conduitGlassControl(cornerRadius: 14)
-        // A 44 pt tap target without moving the header.
-        .padding(.vertical, 6)
-        .contentShape(Rectangle())
-        .padding(.vertical, -6)
+
+        if stacked {
+            // Stacked buttons avoid negative vertical padding so their 44 pt
+            // hit targets never overlap each other.
+            pill
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        } else {
+            // A 44 pt tap target without moving the header.
+            pill
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+                .padding(.vertical, -6)
+        }
     }
 }
 

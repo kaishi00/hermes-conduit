@@ -18,6 +18,9 @@ enum PulseNotifications {
     /// The Pulse widget's kind (ConduitWidgetKind.pulse, which this
     /// extension doesn't compile): a Pulse push reloads it (issue 2190).
     static let widgetKind = "com.milim.relay.widgets.pulse"
+    /// The Inbox widget's kind (ConduitWidgetKind.inbox): a feed report's
+    /// push reloads it.
+    static let inboxWidgetKind = "com.milim.relay.widgets.inbox"
 
     /// Whether a verified push is Pulse's (`title_label` pulse.<kind>).
     static func isPulse(titleLabel: String?) -> Bool {
