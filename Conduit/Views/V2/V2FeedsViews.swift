@@ -1163,9 +1163,9 @@ struct V2FeedSettingsForm: View {
     let row: FeedRow
     let close: () -> Void
 
-    /// The list has held the feed since these settings opened: a feed
-    /// tapped on the list starts so, a new feed once the list reads it.
-    @State private var listedOnce: Bool
+    /// When these settings close under the list: the feed gone from it,
+    /// or the list's dashboard no longer the one they opened on.
+    @State private var listing: FeedSettingsListing
     @State private var name: String
     @State private var group: String
     @State private var keepDays: Int
@@ -1179,7 +1179,7 @@ struct V2FeedSettingsForm: View {
         _model = ObservedObject(wrappedValue: model)
         self.row = row
         self.close = close
-        _listedOnce = State(initialValue: listedAtOpen)
+        _listing = State(initialValue: FeedSettingsListing(listedOnce: listedAtOpen, openedOn: model.dashboard))
         _name = State(initialValue: row.feed.name)
         _group = State(initialValue: row.feed.group)
         _keepDays = State(initialValue: row.feed.keepDays)
@@ -1302,13 +1302,10 @@ struct V2FeedSettingsForm: View {
         // A dashboard or profile switch (its list goes), or the feed deleted
         // elsewhere: these settings are no longer the list's. Initial too,
         // for a feed tapped on the list that went before the form first
-        // showed; New Feed's settings wait for the list to read the feed.
-        .onChange(of: isListed, initial: true) { _, listed in
-            if listed {
-                listedOnce = true
-            } else if listedOnce {
-                close()
-            }
+        // showed; New Feed's settings wait for the list to read the feed,
+        // but not past a dashboard switch.
+        .onChange(of: FeedSettingsListing.Seen(listed: isListed, dashboard: model.dashboard), initial: true) { _, seen in
+            if listing.closes(seen) { close() }
         }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
