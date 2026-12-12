@@ -61,6 +61,9 @@ enum LiveVoiceModeName: Equatable {
 enum LiveVoiceHostIssue: Equatable {
     /// The Hermes notifier plugin (or its routes for this mode) is missing.
     case pluginMissing
+    /// The Hermes notifier plugin is installed on the host but turned off for
+    /// this profile; `remedy` tells the user how to enable it.
+    case pluginOff(String)
     /// The host has the plugin but can't run the mode (no key, no sign-in).
     case notSetUp
 
@@ -68,7 +71,12 @@ enum LiveVoiceHostIssue: Equatable {
         switch availability {
         case .available: return nil
         case .pluginMissing: self = .pluginMissing
-        case .unavailable: self = .notSetUp
+        case .unavailable(let reason):
+            if let reason, DashboardTicketBridgeError.isPluginOffDetail(reason) {
+                self = .pluginOff(reason)
+            } else {
+                self = .notSetUp
+            }
         }
     }
 
@@ -76,7 +84,12 @@ enum LiveVoiceHostIssue: Equatable {
         switch availability {
         case .available: return nil
         case .pluginMissing: self = .pluginMissing
-        case .unavailable: self = .notSetUp
+        case .unavailable(let reason):
+            if let reason, DashboardTicketBridgeError.isPluginOffDetail(reason) {
+                self = .pluginOff(reason)
+            } else {
+                self = .notSetUp
+            }
         }
     }
 
@@ -84,7 +97,12 @@ enum LiveVoiceHostIssue: Equatable {
         switch availability {
         case .available: return nil
         case .pluginMissing: self = .pluginMissing
-        case .unavailable: self = .notSetUp
+        case .unavailable(let reason):
+            if let reason, DashboardTicketBridgeError.isPluginOffDetail(reason) {
+                self = .pluginOff(reason)
+            } else {
+                self = .notSetUp
+            }
         }
     }
 
@@ -95,8 +113,16 @@ enum LiveVoiceHostIssue: Equatable {
         case GeminiLiveTokenError.providerUnavailable(let availability, _): self.init(availability)
         case GPTLiveClientError.unavailable(let availability): self.init(availability)
         case GrokLiveClientError.unavailable(let availability): self.init(availability)
+        case LocalLiveClientError.pluginOff(let remedy):
+            self = .pluginOff(remedy)
         case LocalLiveClientError.unavailable(let reason):
-            self = reason == LocalLiveProtocol.pluginMissingReason ? .pluginMissing : .notSetUp
+            if reason == LocalLiveProtocol.pluginMissingReason {
+                self = .pluginMissing
+            } else if DashboardTicketBridgeError.isPluginOffDetail(reason) {
+                self = .pluginOff(reason)
+            } else {
+                self = .notSetUp
+            }
         default: return nil
         }
     }
@@ -124,6 +150,9 @@ enum VoiceSetupIssue: Equatable {
     case liveModeNotSetUp(LiveVoiceModeName)
     /// The Hermes notifier plugin this live voice mode needs is missing.
     case notifierPluginMissing
+    /// The Hermes notifier plugin is installed on the host but turned off for
+    /// this profile; `detail` carries the host's enable remedy when known.
+    case notifierPluginOff(detail: String?)
     /// The user hasn't yet allowed this live voice mode's provider to hear
     /// them (#827). Only the phone asks.
     case providerConsentNeeded(LiveVoiceModeName)
@@ -156,6 +185,9 @@ enum VoiceSetupIssue: Equatable {
             return AppLocalization.string("\(mode.displayName) isn't set up on your Hermes server. Settings > Voice shows what it needs.", table: .voice)
         case .notifierPluginMissing:
             return PluginUpdateAsk.text(AppLocalization.string("Install or update the Hermes notifier plugin on your Hermes server."))
+        case .notifierPluginOff(let detail):
+            if let detail, !detail.isEmpty { return detail }
+            return AppLocalization.string("Turn on the Conduit plugin on your Hermes host.", table: .voice)
         case .providerConsentNeeded(let mode):
             return AppLocalization.string("\(mode.displayName) sends your voice to \(mode.company). Allow it in Conduit on your iPhone to start the call.", table: .voice)
         }
@@ -216,6 +248,11 @@ enum VoiceSetupIssue: Equatable {
             return [
                 PluginUpdateAsk.title(AppLocalization.string("Update the Hermes notifier plugin", table: .voice)),
                 PluginUpdateAsk.title(AppLocalization.string("Plugin update needed", table: .voice)),
+            ]
+        case .notifierPluginOff:
+            return [
+                AppLocalization.string("Enable Conduit plugin on Hermes", table: .voice),
+                AppLocalization.string("Conduit plugin is off", table: .voice),
             ]
         case .providerConsentNeeded(let mode):
             return [

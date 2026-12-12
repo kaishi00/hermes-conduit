@@ -692,7 +692,7 @@ final class VoiceConversationController: ObservableObject {
         if isPlaybackCaptureSuspended {
             // On a speaker-safe route there is no "listen while Hermes
             // speaks": a listen request during playback means interrupt.
-            await interruptAssistantPlayback()
+            await interruptAssistantPlayback(expectedRevision: expectedRevision)
             return
         }
         if !isMicrophonePaused {
@@ -738,18 +738,22 @@ final class VoiceConversationController: ObservableObject {
     /// interruption seam, and open a fresh microphone window. Pre-roll is
     /// deliberately not reused — while Hermes spoke on an open speaker it
     /// may contain the assistant's own TTS.
-    func interruptAssistantPlayback() async {
+    func interruptAssistantPlayback(expectedRevision: UInt64? = nil) async {
         guard isPlaybackCaptureSuspended else { return }
-        await stopAssistantReplyAndListen()
+        if let expectedRevision, muteRequestRevision != expectedRevision { return }
+        await stopAssistantReplyAndListen(expectedRevision: expectedRevision)
     }
 
-    private func stopAssistantReplyAndListen() async {
+    private func stopAssistantReplyAndListen(expectedRevision: UInt64? = nil) async {
+        if let expectedRevision, muteRequestRevision != expectedRevision { return }
+        let revision = expectedRevision ?? muteRequestRevision
         bargeInTask?.cancel()
         bargeInTask = nil
         if approvalNoticeOpensAnswerWindow {
             // Interrupt over an approval's notice: the notice stops and the
             // microphone opens for the answer; the turn waiting on it goes on.
             stopApprovalNotice()
+            guard muteRequestRevision == revision else { return }
             await openApprovalAnswerWindow(operation: operationGeneration)
             return
         }
@@ -757,6 +761,7 @@ final class VoiceConversationController: ObservableObject {
             // Interrupt over Hermes' acknowledgement: it stops and the
             // microphone opens to steer; the work it acknowledged goes on.
             stopAcknowledgement()
+            guard muteRequestRevision == revision else { return }
             isMicrophonePaused = false
             let generation = operationGeneration
             isSteeringTurn = true
@@ -784,9 +789,6 @@ final class VoiceConversationController: ObservableObject {
         isAwaitingVoiceAssistant = false
         awaitedAssistantResponseStarted = false
         isPlaybackCaptureSuspended = false
-        // The tap itself is an explicit request to speak now, so a pending
-        // user pause ends with it.
-        isMicrophonePaused = false
         // Manual Interrupt proceeds on the attempt regardless of the
         // cancellation result: the local turn retirement below already
         // re-opened the listening window.
@@ -797,6 +799,15 @@ final class VoiceConversationController: ObservableObject {
         // down. The fence stops the stale continuation from resurrecting
         // capture (isCurrent also covers foreground loss and session teardown).
         guard isCurrent(generation) else { return }
+        // A newer mute/pause request arriving during the interrupt await wins:
+        // never clear `isMicrophonePaused` or restart capture over it.
+        guard muteRequestRevision == revision else {
+            if state == .speaking { state = .idle }
+            return
+        }
+        // The tap itself is an explicit request to speak now, so a pending
+        // user pause ends with it.
+        isMicrophonePaused = false
         await startListening()
     }
 

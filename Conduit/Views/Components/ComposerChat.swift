@@ -53,7 +53,9 @@ protocol ComposerChat: AnyObject, Sendable {
         context: ComposerSubmissionContext?,
         onBusy: (() -> Void)?,
         busyMode: BusyInputMode?,
-        runsSlashCommands: Bool
+        runsSlashCommands: Bool,
+        voiceTurn: Bool,
+        turnSurface: TurnSurface?
     ) async -> Bool
     @discardableResult
     func sendWhenConnected(_ text: String, replyReference: ComposerReplyReference?) -> Bool

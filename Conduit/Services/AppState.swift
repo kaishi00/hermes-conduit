@@ -2355,8 +2355,6 @@ final class AppState: ObservableObject {
     /// The host's memory for the next Qwen Live session, read when it
     /// starts so it reflects what Hermes has learned since the last one.
     var qwenLiveMemoryContext: GeminiLiveMemoryContext?
-    /// The transcript `submitVoiceTranscript` is submitting, while it is.
-    var spokenSubmissionText: String?
     /// A scheduled run's call answered in Classic (issue 4376): the run's
     /// latest messages, for the first thing said, which goes to a new chat.
     var classicCallRunContext: String?
@@ -2369,11 +2367,6 @@ final class AppState: ObservableObject {
     /// until they first do in this run. Classic voice's yes answers only a
     /// card asked for since (`noteUserWordsSent`).
     var phoneChangesWaitingAtLastWords: Set<String>?
-    /// Where a caller of `submitComposer` says `text` came from (a Shortcut,
-    /// a live call's request), for the plugin's report (#888). Keyed by the
-    /// text like `spokenSubmissionText`, so a typed send interleaving on
-    /// another text never takes it.
-    var submissionTurnSurface: (text: String, surface: TurnSurface)?
     /// Seam for tests: takes the plugin's turn-surface reports.
     var turnSurfaceSender: (([String: Any]) async throws -> Void)?
     /// Seam for tests: takes the discards of failed sends' reports.
@@ -2790,10 +2783,13 @@ final class AppState: ObservableObject {
                 // and streams it like Classic voice's turns.
                 var foundBusy = self.isBusy
                 if !foundBusy {
-                    self.spokenSubmissionText = text
-                    defer { self.spokenSubmissionText = nil }
                     let stillWanted = self.localLiveTurns.currentTurnCheck()
-                    if await self.submitComposerForCall(text: text, onBusy: { foundBusy = true }, stillWanted: stillWanted) {
+                    if await self.submitComposerForCall(
+                        text: text,
+                        onBusy: { foundBusy = true },
+                        stillWanted: stillWanted,
+                        voiceTurn: true
+                    ) {
                         // Admitted behind a turn a restart cut off: the
                         // chat's card holds it until it's discarded.
                         if client.chatIsHeldByLostTurn(chat.runtimeID) {

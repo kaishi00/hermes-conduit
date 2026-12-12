@@ -2140,7 +2140,9 @@ struct ComposerBar: View {
                 context: submissionContext,
                 onBusy: nil,
                 busyMode: choice?.busyInputMode,
-                runsSlashCommands: true
+                runsSlashCommands: true,
+                voiceTurn: false,
+                turnSurface: nil
             )
             guard didSubmit else {
                 restoreSubmittedDraftIfNeeded(

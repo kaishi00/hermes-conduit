@@ -60,6 +60,9 @@ extension AppState {
             guard let self else { throw LocalLiveClientError.socketUnavailable }
             let profile = self.voiceCallProfile
             let currentStatus = try await status()
+            if currentStatus.pluginOff, let remedy = currentStatus.reason, !remedy.isEmpty {
+                throw LocalLiveClientError.pluginOff(remedy)
+            }
             if let reason = LocalLiveClient.unavailableReason(currentStatus) {
                 throw LocalLiveClientError.unavailable(reason)
             }

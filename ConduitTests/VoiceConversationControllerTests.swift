@@ -3973,4 +3973,59 @@ extension ContinuousConversationPreferenceTests {
         XCTAssertEqual(controller.state, .idle)
         XCTAssertNil(systemMute.handler)
     }
+
+    func testHeadsetMuteArrivingDuringSpeakerSafeInterruptDoesNotReopenCapture() async {
+        let capture = MockCapture(permissionGranted: true)
+        let gateway = MockGateway(transcript: "Question", startsPlaybackOnOpen: true)
+        let systemMute = FakeSystemInputMute()
+        let headsetMute = HeadsetMicrophoneMute(system: systemMute)
+        let policy = RoutePolicyBox(.speakerSafeHalfDuplex)
+        var interruptDidEnter = false
+        var finishInterrupt: CheckedContinuation<Bool, Never>?
+        let controller = VoiceConversationController(
+            capture: capture,
+            playback: MockPlayback(),
+            gateway: gateway,
+            routePolicyProvider: { policy.policy },
+            submit: { _ in true },
+            interrupt: {
+                interruptDidEnter = true
+                return await withCheckedContinuation { continuation in
+                    finishInterrupt = continuation
+                }
+            },
+            headsetMute: headsetMute
+        )
+
+        await Self.driveToSpeaking(controller, gateway: gateway)
+        XCTAssertTrue(controller.isPlaybackCaptureSuspended)
+        XCTAssertEqual(capture.startCount, 1)
+
+        // Pause first so the headset reports muted, then unmute via headset:
+        // on a speaker-safe route that routes through interruptAssistantPlayback
+        // and suspends inside cancelRetiredTurn().
+        controller.pauseMicrophone()
+        XCTAssertTrue(controller.isMicrophonePaused)
+        XCTAssertEqual(systemMute.muted, true)
+
+        systemMute.press(muted: false)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while finishInterrupt == nil, ContinuousClock.now < deadline {
+            await Task.yield()
+        }
+        XCTAssertTrue(interruptDidEnter, "headset unmute should enter speaker-safe interrupt")
+        XCTAssertNotNil(finishInterrupt)
+
+        // A headset mute arrives while the interrupt await is in flight.
+        systemMute.press(muted: true)
+        XCTAssertTrue(controller.isMicrophonePaused)
+
+        finishInterrupt?.resume(returning: true)
+        for _ in 0..<50 { await Task.yield() }
+
+        XCTAssertTrue(controller.isMicrophonePaused, "pause arriving during interrupt must survive")
+        XCTAssertEqual(capture.startCount, 1, "stale unmute must not restart capture after a newer pause")
+        XCTAssertEqual(systemMute.muted, true)
+        XCTAssertEqual(controller.state, .idle)
+    }
 }

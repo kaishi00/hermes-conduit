@@ -1641,11 +1641,13 @@ extension AppState {
             // probe, is waited for: never steered or interrupted.
             var foundBusy = isBusy
             if !foundBusy {
-                spokenSubmissionText = text
-                defer { spokenSubmissionText = nil }
-                submissionTurnSurface = (text, messageTurnSurface(spoken: true))
-                defer { submissionTurnSurface = nil }
-                let sent = await submitComposerForCall(text: text, onBusy: { foundBusy = true }, stillWanted: stillWanted)
+                let sent = await submitComposerForCall(
+                    text: text,
+                    onBusy: { foundBusy = true },
+                    stillWanted: stillWanted,
+                    voiceTurn: true,
+                    turnSurface: messageTurnSurface(spoken: true)
+                )
                 // The id captured before the send: the user may have moved to
                 // another chat while it was in flight.
                 if sent {

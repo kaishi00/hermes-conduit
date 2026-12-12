@@ -176,6 +176,20 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(calls.watches.map(\.target.runtimeSessionID), ["rt-1"])
     }
 
+    func testCallMeLatestAfterFinishedJobReturnsAlreadyEndedWithoutArmingNextJob() async {
+        let (supervisor, _, calls) = hermesCallSupervisor()
+        beginHermesCall(supervisor)
+        _ = await supervisor.performVoiceCommand(.start(instructions: "check the router"))
+        supervisor.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "All good.", reasoning: nil))
+
+        XCTAssertEqual(supervisor.requestCallback(.latest), .alreadyEnded(title: "check the router"))
+        _ = await supervisor.performVoiceCommand(.start(instructions: "find a dinner recipe"))
+        await supervisor.callbackPassesSettled()
+
+        XCTAssertTrue(calls.watches.isEmpty, "ended newest job must not arm callbackLater = .next for a later job")
+        XCTAssertEqual(supervisor.jobs.map(\.callsBackWhenDone), [false, false])
+    }
+
     func testCallMeWhenHermesCantCallMarksNothing() async {
         let (supervisor, _, calls) = hermesCallSupervisor()
         calls.availability = .callsOff

@@ -1123,6 +1123,7 @@ final class CarPlayVoiceCoordinator {
     private static func liveIssue(_ hostIssue: LiveVoiceHostIssue?, _ mode: LiveVoiceModeName) -> VoiceSetupIssue? {
         switch hostIssue {
         case .pluginMissing: return .notifierPluginMissing
+        case .pluginOff(let remedy): return .notifierPluginOff(detail: remedy)
         case .notSetUp: return .liveModeNotSetUp(mode)
         case nil: return nil
         }

@@ -4259,11 +4259,17 @@ extension VoiceConversationControllerTests {
         controller.stop()
     }
 
-    func testLocalLiveHostIssueMapsPluginMissingAndNotSetUp() {
+    func testLocalLiveHostIssueMapsPluginMissingPluginOffAndNotSetUp() {
         XCTAssertEqual(
             LiveVoiceHostIssue(error: LocalLiveClientError.unavailable(LocalLiveProtocol.pluginMissingReason)),
             .pluginMissing
         )
+        let remedy = "Hermes has the conduit_push plugin turned off."
+        XCTAssertEqual(
+            LiveVoiceHostIssue(error: LocalLiveClientError.pluginOff(remedy)),
+            .pluginOff(remedy)
+        )
+        XCTAssertEqual(LocalLiveClientError.pluginOff(remedy).errorDescription, remedy)
         XCTAssertEqual(
             LiveVoiceHostIssue(error: LocalLiveClientError.unavailable("No speech server configured.")),
             .notSetUp
