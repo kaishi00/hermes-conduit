@@ -257,7 +257,12 @@ final class AppState: ObservableObject {
     @Published var networkPathUsable = true
     var profiles: [String] {
         get { shownRuntime.profiles }
-        set { shownRuntime.profiles = newValue }
+        set {
+            shownRuntime.profiles = newValue
+            // All's stores follow the profile order (the widget reads the first eight).
+            guard actingOnRuntimeOnScreen else { return }
+            syncInboxWidgetSources()
+        }
     }
     /// The Chats list's All view, per dashboard (`AllProfilesChatsSettings`).
     var allProfilesChatsSettings: AllProfilesChatsSettings {
@@ -372,6 +377,7 @@ final class AppState: ObservableObject {
         didSet {
             persistSiriProfileNames()
             stampMainBotConduitName()
+            syncInboxWidgetSources()
         }
     }
     /// Each profile's `display_name` set in Hermes, when it has one (#1046):
@@ -384,6 +390,7 @@ final class AppState: ObservableObject {
             guard actingOnRuntimeOnScreen else { return }
             persistSiriProfileNames()
             stampMainBotConduitName()
+            syncInboxWidgetSources()
         }
     }
     /// Each profile's bot title (`ui_meta['hermes-bots'].title`), the name
@@ -396,6 +403,7 @@ final class AppState: ObservableObject {
             guard actingOnRuntimeOnScreen else { return }
             persistSiriProfileNames()
             stampMainBotConduitName()
+            syncInboxWidgetSources()
         }
     }
     @Published var profileAvatarURLs: [String: URL] {
@@ -417,6 +425,7 @@ final class AppState: ObservableObject {
             shownRuntime.profileDeviceNames = newValue
             guard actingOnRuntimeOnScreen else { return }
             persistSiriProfileNames()
+            syncInboxWidgetSources()
         }
     }
     var profileAvatarRevision: Int {
@@ -1513,6 +1522,7 @@ final class AppState: ObservableObject {
             stampMainBotConduitName()
             invalidateBotOwnershipCache()
             publishWidgetSnapshot()
+            syncInboxWidgetSources()
         }
     }
     var isRefreshingBotRoster: Bool {

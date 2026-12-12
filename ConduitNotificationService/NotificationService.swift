@@ -150,6 +150,10 @@ final class NotificationService: UNNotificationServiceExtension {
             if PulseNotifications.isPulse(titleLabel: verified.content["title_label"] as? String) {
                 WidgetCenter.shared.reloadTimelines(ofKind: PulseNotifications.widgetKind)
             }
+            // A feed's new report: the Inbox widget reads the unread ones again.
+            if verified.type == "feed.report" {
+                WidgetCenter.shared.reloadTimelines(ofKind: PulseNotifications.inboxWidgetKind)
+            }
             // The bot's face instead of Conduit's icon, from the picture
             // Conduit left in the app group; none there keeps the icon.
             let thread = ReadChatHint.roomThread(note)

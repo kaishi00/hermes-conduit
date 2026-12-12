@@ -78,8 +78,14 @@ extension AppState {
                 bridge = self.dashboardTicketBridge
             }
             guard let bridge else { throw DashboardTicketBridgeError.notReady }
-            return try await bridge.requestJSON(path: path, method: method, body: body,
-                                                timeoutMilliseconds: method == "GET" ? 30_000 : 20_000)
+            let answer = try await bridge.requestJSON(path: path, method: method, body: body,
+                                                      timeoutMilliseconds: method == "GET" ? 30_000 : 20_000)
+            // Reports marked, a feed muted or gone on the dashboard in use:
+            // the Inbox widget reads its unread ones again.
+            if method != "GET", source.dashboardID == nil || source.dashboardID == self.activeDashboardID {
+                self.reloadInboxWidget()
+            }
+            return answer
         }
     }
 
@@ -110,6 +116,7 @@ extension AppState {
     /// report's push while Conduit is open, a report marked).
     func refreshFeeds() async {
         let sources = feedSources
+        syncInboxWidgetSources()
         guard !sources.isEmpty else {
             feedsList.reset()
             return

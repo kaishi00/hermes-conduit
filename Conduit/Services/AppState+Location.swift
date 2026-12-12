@@ -55,10 +55,11 @@ extension AppState {
             guard let dashboardID = note.userInfo?["dashboardID"] as? UUID else { return }
             Task { @MainActor in
                 await self?.locationHostTokensRotated(dashboardID: dashboardID)
-                // The Pulse and Plan limits widgets' passes carry the same token.
+                // The Pulse, Plan limits and Inbox widgets' passes carry the same token.
                 if self?.activeDashboardID == dashboardID {
                     await self?.savePulseWidgetAccess()
                     await self?.saveUsageWidgetAccess()
+                    await self?.saveInboxWidgetAccess()
                 }
             }
         }
