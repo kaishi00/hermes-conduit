@@ -953,6 +953,96 @@ extension AppState {
         await setSessionArchived(session, archived: true)
     }
 
+    struct BotChatArchiveTarget: Equatable {
+        let dashboardID: UUID?
+        let profile: String
+        let sessionID: String
+        let storedID: String
+    }
+
+    /// Canonical chats are hidden from Chats. Resolve their stored identity
+    /// under the bot's own profile, even when opened from another workspace.
+    var botChatOnScreenArchiveTarget: BotChatArchiveTarget? {
+        onChatRuntimeValue(unreachable: nil) {
+            guard activeRoomSurface == nil, activeWorkstream == nil,
+                  offlineChatPresentation == nil, !showsPendingNewChat,
+                  !turnState.isResyncing,
+                  let profile = activeBotChatProfile,
+                  let sessionID = ChatScrollIdentityNormalization.sessionID(activeSessionId) else { return nil }
+            return BotChatArchiveTarget(
+                dashboardID: activeDashboardID, profile: profile, sessionID: sessionID,
+                storedID: conversationIdentityIndex.durableID(forRuntime: sessionID, profile: profile) ?? sessionID
+            )
+        }
+    }
+
+    func archiveBotChatOnScreen(_ target: BotChatArchiveTarget) async -> Bool {
+        if let done = await onChatRuntime(unreachable: false, { await archiveBotChatOnScreen(target) }) { return done }
+        guard botChatOnScreenArchiveTarget == target else { return false }
+        let owner = currentDashboardRuntimeOwner()
+        let request: (String, String, [String: Any]?) async throws -> [String: Any]
+        if let widgetSessionMutationRequestOverride {
+            request = widgetSessionMutationRequestOverride
+        } else if let owner {
+            request = { path, method, body in
+                try await owner.bridge.requestJSON(path: path, method: method, body: body)
+            }
+        } else {
+            _ = sessionMutationCanStart(hasTransport: false)
+            return false
+        }
+        guard sessionMutationCanStart(hasTransport: true), canArchiveIdleBotChat() else { return false }
+
+        let workspace = activeProfile
+        let navigation = chatViewportTransitionGeneration
+        let token = beginSessionMutation(target.storedID)
+        defer { endSessionMutation(target.storedID, token: token) }
+        do {
+            // Older hosts can set the archive flag without giving up the
+            // canonical title or making history available in Archived.
+            let health = try await request("/api/health", "GET", nil)
+            guard sessionMutationResultIsCurrent(profile: workspace, owner: owner),
+                  chatViewportTransitionIsCurrent(generation: navigation),
+                  botChatOnScreenArchiveTarget == target, canArchiveIdleBotChat() else { return false }
+            guard Self.hermesVersionAtLeast(health["version"] as? String, minimum: "0.23.1") else {
+                showSessionMutationNotice(AppLocalization.string("Your Hermes server doesn't support this yet. Update Hermes, then try again.", table: .connection))
+                return false
+            }
+            try await sendSessionMutation(target.storedID, body: ["archived": true], profile: target.profile,
+                                          host: owner?.bridge.baseURL, explicitProfile: true, using: request)
+            guard sessionMutationResultIsCurrent(profile: workspace, owner: owner) else { return true }
+            // Keep the archived transcript on Hermes. Retire the in-memory
+            // canonical scope so a restored row can open as an ordinary chat.
+            let retired = botChatSessionProfiles.keys.filter { id in
+                botChatSessionProfiles[id] == target.profile && (id == target.sessionID || id == target.storedID
+                    || conversationIdentityIndex.durableID(forRuntime: id, profile: target.profile) == target.storedID)
+            }
+            for id in retired {
+                botChatSessionProfiles[id] = nil
+                botChatSessionLabels[id] = nil
+            }
+            if !retired.isEmpty { invalidateBotOwnershipCache() }
+            if chatViewportTransitionIsCurrent(generation: navigation),
+               chatOnScreenIsInScope, activeSessionId == target.sessionID {
+                clearActiveConversation(replacement: .archive)
+                showSidebar = true
+            }
+            return true
+        } catch {
+            guard sessionMutationResultIsCurrent(profile: workspace, owner: owner) else { return false }
+            showSessionMutationNotice(AppLocalization.string("Could not archive this conversation: \(UserFacingError.message(for: error))"))
+            return false
+        }
+    }
+
+    private func canArchiveIdleBotChat() -> Bool {
+        guard !isBusy else {
+            showSessionMutationNotice(AppLocalization.string("Stop the active response before archiving this conversation."))
+            return false
+        }
+        return true
+    }
+
     func restoreArchivedSession(_ session: SessionSummary) async -> Bool {
         await setSessionArchived(session, archived: false)
     }
@@ -1392,10 +1482,17 @@ extension AppState {
         body: [String: Any]?,
         profile: String,
         host: String? = nil,
+        explicitProfile: Bool = false,
         using request: @escaping (String, String, [String: Any]?) async throws -> [String: Any]
     ) async throws -> [String: Any] {
-        let path = dashboardPath("/api/sessions/\(encodedSessionID(sessionID))", profile: profile)
-        let snapshotPath = dashboardPath("/api/sessions/\(encodedSessionID(sessionID))/mutation-snapshot", profile: profile)
+        // A Bot Chat always supplies its actual profile, including `default`.
+        // The dashboard may have been launched for a named profile.
+        let basePath = "/api/sessions/\(encodedSessionID(sessionID))"
+        let scopedPath: (String) -> String = { path in
+            explicitProfile ? DashboardPath.withExplicitProfile(path, profile: profile) : self.dashboardPath(path, profile: profile)
+        }
+        let path = scopedPath(basePath)
+        let snapshotPath = scopedPath("\(basePath)/mutation-snapshot")
         let routeKey = "\(host ?? dashboardTicketBridge?.baseURL ?? "")|\(profile)"
         let attempt: () async throws -> [String: Any] = {
             var snapshot: [String: Any] = [:]
@@ -1412,6 +1509,7 @@ extension AppState {
             let identity = SessionMutationIdentity.fields(snapshot: snapshot)
             if var body {
                 if let identity { body.merge(identity) { _, new in new } }
+                if explicitProfile { body["profile"] = profile }
                 return try await request(path, "PATCH", DashboardPath.bodyWithProfile(body, profile: profile))
             }
             let deletePath = identity.map { SessionMutationIdentity.path(path, adding: $0) } ?? path

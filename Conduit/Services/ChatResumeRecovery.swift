@@ -175,6 +175,8 @@ struct ChatResumeLifecycleOperations {
     var botRoster: (@MainActor (HermesClient) async throws -> BotRosterSnapshot)?
     /// Bot Mode canonical-chat registry lookup (`session.list` exact title).
     var findBotChat: (@MainActor (HermesClient, String) async throws -> [BotChatLookupRow])?
+    /// Read-only check of a stale Bot Mode roster entry (`session.info`).
+    var botChatRosterEntryIsRetired: (@MainActor (HermesClient, String, String) async throws -> Bool)?
     /// Bot Mode canonical chat creation (`session.create`, hidden).
     var createBotChat: (@MainActor (HermesClient, String) async throws -> (sessionId: String, storedSessionId: String?))?
     /// Bot Mode canonical title write (`session.title`). The fourth
@@ -265,6 +267,7 @@ struct ChatResumeLifecycleOperations {
         ) async throws -> SessionCompressResult)? = nil,
         botRoster: (@MainActor (HermesClient) async throws -> BotRosterSnapshot)? = nil,
         findBotChat: (@MainActor (HermesClient, String) async throws -> [BotChatLookupRow])? = nil,
+        botChatRosterEntryIsRetired: (@MainActor (HermesClient, String, String) async throws -> Bool)? = nil,
         createBotChat: (@MainActor (HermesClient, String) async throws -> (sessionId: String, storedSessionId: String?))? = nil,
         titleBotChat: (@MainActor (HermesClient, String, String, String) async throws -> Void)? = nil,
         makeTransport: (@MainActor () -> any HermesWebSocketTransport)? = nil
@@ -301,6 +304,7 @@ struct ChatResumeLifecycleOperations {
         self.compressSession = compressSession
         self.botRoster = botRoster
         self.findBotChat = findBotChat
+        self.botChatRosterEntryIsRetired = botChatRosterEntryIsRetired
         self.createBotChat = createBotChat
         self.titleBotChat = titleBotChat
         self.makeTransport = makeTransport

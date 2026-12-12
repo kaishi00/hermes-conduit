@@ -1007,9 +1007,8 @@ private struct MainViewWindowWidthKey: PreferenceKey {
 /// The open chat's title. A tap scrolls to the top of the conversation;
 /// touch and hold opens the session list's actions for this chat (Rename,
 /// Pin, Move to Project, Archive, Delete), so it can be fixed without
-/// leaving the chat (#446), cron runs included (#512). A chat without a row of
-/// its own (a new chat, a Bot Chat, an offline copy) keeps the plain tap-only
-/// title.
+/// leaving the chat (#446), cron runs included (#512). A Bot Chat has its
+/// own Archive action. A new chat or an offline copy keeps the tap-only title.
 struct ChatTitleControl: View {
     @EnvironmentObject var appState: AppState
     let onRename: (SessionSummary) -> Void
@@ -1019,13 +1018,19 @@ struct ChatTitleControl: View {
     var compact = false
 
     var body: some View {
-        if let session = appState.chatOnScreenSessionSummary {
+        let botChat = appState.botChatOnScreenArchiveTarget
+        let session = appState.chatOnScreenSessionSummary
+        if botChat != nil || session != nil {
             Menu {
-                SessionActionMenuItems(
-                    session: session,
-                    onRename: { onRename(session) },
-                    onDelete: { onDelete(session) }
-                )
+                if let botChat {
+                    BotChatArchiveButton(target: botChat)
+                } else if let session {
+                    SessionActionMenuItems(
+                        session: session,
+                        onRename: { onRename(session) },
+                        onDelete: { onDelete(session) }
+                    )
+                }
             } label: {
                 titleLabel
             } primaryAction: {

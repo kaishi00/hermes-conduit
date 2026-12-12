@@ -23,12 +23,12 @@ extension AppState {
     func supportsCronAdvancedRun() async -> Bool {
         guard let dashboardTicketBridge,
               let answer = try? await dashboardTicketBridge.requestJSON(path: "/api/health") else { return false }
-        return Self.cronVersionAtLeast(answer["version"] as? String, minimum: "0.21.6")
+        return Self.hermesVersionAtLeast(answer["version"] as? String, minimum: "0.21.6")
     }
 
     /// A Hermes version against a minimum, ignoring a `-` or `+` suffix so a
     /// canary build of a release counts as that release.
-    nonisolated static func cronVersionAtLeast(_ version: String?, minimum: String) -> Bool {
+    nonisolated static func hermesVersionAtLeast(_ version: String?, minimum: String) -> Bool {
         func parts(_ text: String) -> [Int]? {
             let core = text.split(whereSeparator: { $0 == "-" || $0 == "+" }).first.map(String.init) ?? ""
             let pieces = core.split(separator: ".", omittingEmptySubsequences: false)

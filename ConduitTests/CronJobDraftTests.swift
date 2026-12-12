@@ -241,12 +241,12 @@ extension CronScheduleTextTests {
     }
 
     func testTheAdvancedFieldsNeedHermes0216() {
-        XCTAssertTrue(AppState.cronVersionAtLeast("0.21.6", minimum: "0.21.6"))
-        XCTAssertTrue(AppState.cronVersionAtLeast("0.23.6+canary.20261206", minimum: "0.21.6"))
-        XCTAssertTrue(AppState.cronVersionAtLeast("1.0", minimum: "0.21.6"))
-        XCTAssertFalse(AppState.cronVersionAtLeast("0.21.5", minimum: "0.21.6"))
-        XCTAssertFalse(AppState.cronVersionAtLeast(nil, minimum: "0.21.6"))
-        XCTAssertFalse(AppState.cronVersionAtLeast("dev", minimum: "0.21.6"))
+        XCTAssertTrue(AppState.hermesVersionAtLeast("0.21.6", minimum: "0.21.6"))
+        XCTAssertTrue(AppState.hermesVersionAtLeast("0.23.6+canary.20261206", minimum: "0.21.6"))
+        XCTAssertTrue(AppState.hermesVersionAtLeast("1.0", minimum: "0.21.6"))
+        XCTAssertFalse(AppState.hermesVersionAtLeast("0.21.5", minimum: "0.21.6"))
+        XCTAssertFalse(AppState.hermesVersionAtLeast(nil, minimum: "0.21.6"))
+        XCTAssertFalse(AppState.hermesVersionAtLeast("dev", minimum: "0.21.6"))
     }
 
     // MARK: Model and reasoning

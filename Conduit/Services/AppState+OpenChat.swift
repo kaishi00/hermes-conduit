@@ -402,7 +402,22 @@ extension AppState {
         // bot tapped): this open says nothing and makes nothing.
         guard botOpenFenceIsCurrent(epoch: epoch, client: client),
               chatViewportTransitionIsCurrent(viewportTransitionGeneration) else { return false }
-        switch BotChatResolver.resolve(rows: rows, rosterCanonicalID: bot.canonicalSessionID) {
+        var resolution = BotChatResolver.resolve(rows: rows, rosterCanonicalID: bot.canonicalSessionID)
+        if case .failure(.unconfirmedAbsence) = resolution, rows.isEmpty, let staleID = bot.canonicalSessionID {
+            // A deliberate archive releases the title. A stale roster still
+            // naming that row must not block the next open, but an unavailable
+            // backend or live row still cannot authorize creating another chat.
+            let retired: Bool?
+            if let probe = chatResumeLifecycleOperations.botChatRosterEntryIsRetired {
+                retired = try? await probe(client, staleID, bot.name)
+            } else {
+                retired = try? await client.botChatRosterEntryIsRetired(staleID, profile: bot.name)
+            }
+            guard botOpenFenceIsCurrent(epoch: epoch, client: client),
+                  chatViewportTransitionIsCurrent(viewportTransitionGeneration) else { return false }
+            if retired == true { resolution = .success(.create) }
+        }
+        switch resolution {
         case .failure(.unconfirmedAbsence):
             refuseBotChatConfirmation(bot, transition: viewportTransitionGeneration)
             return false

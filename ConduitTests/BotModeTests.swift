@@ -451,6 +451,11 @@ final class BotModeTests: XCTestCase {
                 BotRosterSnapshot(bots: [rosterBot], supportsBotProtocol: true)
             },
             findBotChat: { _, _ in [] },
+            botChatRosterEntryIsRetired: { _, id, profile in
+                XCTAssertEqual(id, "stored-1")
+                XCTAssertEqual(profile, "atlas")
+                return false
+            },
             createBotChat: { _, _ in
                 createCalls += 1
                 return ("runtime-x", nil)
@@ -468,6 +473,107 @@ final class BotModeTests: XCTestCase {
         XCTAssertFalse(opened)
         XCTAssertEqual(createCalls, 0, "empty lookup while the roster confirms a canonical chat must not mint")
         XCTAssertNotNil(harness.appState.errorMessage)
+    }
+
+    func testArchivingTheMainOrNamedBotChatReopensOneReplacement() async throws {
+        for profile in ["default", "atlas"] {
+            let bot = makeBot(name: profile, canonicalID: "old-stored")
+            var retired = false
+            var titled = false
+            var createCount = 0
+            var resumed: [String] = []
+            var archiveWrites = 0
+            let harness = makeBotHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+                openSessionWithProfile: { _, id, _, requestedProfile in
+                    XCTAssertEqual(requestedProfile, profile)
+                    resumed.append(id)
+                    return SessionResumeResult(
+                        sessionId: id == "old-stored" ? "old-runtime" : "new-runtime",
+                        storedSessionId: id,
+                        messages: [],
+                        snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                    )
+                },
+                persistedTranscript: { _, _, _ in .unavailable },
+                refreshContext: { _, _ in },
+                findBotChat: { _, requestedProfile in
+                    XCTAssertEqual(requestedProfile, profile)
+                    if titled { return [BotChatLookupRow(id: "new-stored", title: "Bot Chat")] }
+                    return retired ? [] : [BotChatLookupRow(id: "old-stored", title: "Bot Chat")]
+                },
+                botChatRosterEntryIsRetired: { _, id, requestedProfile in
+                    XCTAssertEqual(id, "old-stored")
+                    XCTAssertEqual(requestedProfile, profile)
+                    return retired
+                },
+                createBotChat: { _, requestedProfile in
+                    XCTAssertTrue(retired)
+                    XCTAssertEqual(requestedProfile, profile)
+                    createCount += 1
+                    return ("new-runtime", "new-stored")
+                },
+                titleBotChat: { _, id, title, requestedProfile in
+                    XCTAssertEqual(id, "new-runtime")
+                    XCTAssertEqual(title, "Bot Chat")
+                    XCTAssertEqual(requestedProfile, profile)
+                    titled = true
+                }
+            ))
+            let app = harness.appState
+            app.client = HermesClient(
+                connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"), profile: "default"
+            )
+            app.widgetSessionMutationRequestOverride = { path, method, body in
+                if path == "/api/health" { return ["version": "0.23.1"] }
+                if method == "GET" {
+                    XCTAssertEqual(path, "/api/sessions/old-stored/mutation-snapshot?profile=\(profile)")
+                    return ["runtime_revision": 7]
+                }
+                XCTAssertEqual(path, "/api/sessions/old-stored?profile=\(profile)")
+                XCTAssertEqual(method, "PATCH")
+                XCTAssertEqual(body?["archived"] as? Bool, true)
+                XCTAssertEqual(body?["profile"] as? String, profile)
+                XCTAssertEqual(body?["expected_revision"] as? Int, 7)
+                XCTAssertNil(body?["title"], "Hermes retires the title and preserves the transcript in the archive")
+                archiveWrites += 1
+                retired = true
+                return [:]
+            }
+
+            let opened = await app.openBotChat(for: bot)
+            XCTAssertTrue(opened)
+            let target = try XCTUnwrap(app.botChatOnScreenArchiveTarget)
+            XCTAssertEqual(target.storedID, "old-stored")
+            let archived = await app.archiveBotChatOnScreen(target)
+            XCTAssertTrue(archived)
+            XCTAssertNil(app.activeSessionId)
+            XCTAssertEqual(archiveWrites, 1)
+            XCTAssertEqual(createCount, 0, "Create only when the bot is opened again")
+
+            // Use the same roster row on each tap, as a kept roster can do.
+            let reopened = await app.openBotChat(for: bot)
+            XCTAssertTrue(reopened)
+            let repeated = await app.openBotChat(for: bot)
+            XCTAssertTrue(repeated)
+            XCTAssertEqual(resumed, ["old-stored", "new-stored", "new-stored"])
+            XCTAssertEqual(createCount, 1)
+        }
+    }
+
+    func testABotChatArchiveRefusesAnOlderHostBeforeWriting() async throws {
+        let app = makeBotHarness(lifecycleOperations: .live).appState
+        app.noteBotChatSessionForTesting("old", profile: "atlas")
+        app.adoptActiveSessionForWidgetTesting("old")
+        app.widgetSessionMutationRequestOverride = { path, method, _ in
+            XCTAssertEqual(path, "/api/health")
+            XCTAssertEqual(method, "GET")
+            return ["version": "0.23.0"]
+        }
+        let target = try XCTUnwrap(app.botChatOnScreenArchiveTarget)
+        let archived = await app.archiveBotChatOnScreen(target)
+        XCTAssertFalse(archived)
+        XCTAssertEqual(app.activeSessionId, "old")
+        XCTAssertNotNil(app.pinSyncNotice)
     }
 
     func testExistingCanonicalOpensResolvedTipThroughOrdinaryResume() async {

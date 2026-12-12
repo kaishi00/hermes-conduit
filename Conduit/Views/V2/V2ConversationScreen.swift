@@ -1369,7 +1369,9 @@ private struct V2ConversationMenu: View {
                     }
                     .disabled(!appState.chatIsConnected)
                 }
-                if let session = appState.chatOnScreenSessionSummary {
+                if let botChat = appState.botChatOnScreenArchiveTarget {
+                    Section { BotChatArchiveButton(target: botChat) }
+                } else if let session = appState.chatOnScreenSessionSummary {
                     Section {
                         SessionActionMenuItems(
                             session: session,

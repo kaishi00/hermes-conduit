@@ -3047,6 +3047,23 @@ final class HermesClient: ObservableObject {
         return rows
     }
 
+    /// An empty title lookup can contradict a stale roster. Ask for that
+    /// stored row without resuming it, as Hermes Desktop does.
+    func botChatRosterEntryIsRetired(_ sessionID: String, profile: String) async throws -> Bool {
+        do {
+            let result = try await rpc("session.info", params: ["session_id": sessionID, "profile": profile])
+            guard let row = result.objectValue else { throw HermesError.invalidResponse }
+            if row["archived"]?.boolValue == true { return true }
+            guard let title = row["title"] else { return false }
+            return title == .null || (title.stringValue.map {
+                $0.trimmingCharacters(in: .whitespacesAndNewlines) != BotMode.canonicalChatTitle
+            } ?? false)
+        } catch let error as RpcError where error.code == 4001
+            && (error.reason == "not_found" || (error.reason == nil && error.message.lowercased() == "session not found")) {
+            return true
+        }
+    }
+
     /// Creates the bot's ONE forever chat: born hidden, titled "Bot Chat",
     /// and always following the profile's CURRENT model/provider config.
     /// Older dashboards ignore the unknown `hidden`/`follow_profile_config`

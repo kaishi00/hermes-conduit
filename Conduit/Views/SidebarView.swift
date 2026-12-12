@@ -1652,6 +1652,20 @@ struct SessionActionMenuItems: View {
     }
 }
 
+struct BotChatArchiveButton: View {
+    @EnvironmentObject private var appState: AppState
+    let target: AppState.BotChatArchiveTarget
+
+    var body: some View {
+        Button {
+            Task { Haptics.mutationCompleted(await appState.archiveBotChatOnScreen(target)) }
+        } label: {
+            Label(AppLocalization.string("Archive"), systemImage: "archivebox")
+        }
+        .disabled(!appState.chatIsConnected || appState.isSessionMutationInFlight)
+    }
+}
+
 /// A chat's Category submenu (issue 3658): the categories its chats are
 /// in, New Category… and, for a filed chat, Remove from Category, as a
 /// bot's on Bots Home.
