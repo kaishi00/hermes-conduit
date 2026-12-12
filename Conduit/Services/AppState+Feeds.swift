@@ -95,7 +95,11 @@ extension AppState {
     /// the dashboard on screen).
     func feedsClient(for row: FeedReportRow) -> FeedsClient {
         let dashboard = row.dashboard ?? row.source.dashboardID
-        guard let dashboard, dashboard != activeDashboardID else { return feedsClient(for: row.source) }
+        guard let dashboard else { return feedsClient(for: row.source) }
+        // Its dashboard is the one on screen now: its own connection.
+        guard dashboard != activeDashboardID else {
+            return feedsClient(for: FeedSource(profile: row.source.profile, label: row.source.label))
+        }
         return feedsClient(for: FeedSource(profile: row.source.profile, label: row.source.label, dashboardID: dashboard))
     }
 

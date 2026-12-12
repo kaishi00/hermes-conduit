@@ -163,6 +163,10 @@ enum FeedsVoiceTool {
                     } else {
                         for feed in matching {
                             found += try await feeds.reports(feed: feed.id, unread: true, limit: perStoreLimit).reports
+                            if feed.criticalUnread > 0 {
+                                found += try await feeds.reports(feed: feed.id, unread: true, severity: .critical,
+                                                                 limit: perStoreLimit).reports
+                            }
                         }
                     }
                     // Counted only once its reports were read too.
