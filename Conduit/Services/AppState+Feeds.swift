@@ -194,7 +194,7 @@ extension AppState {
     /// connection when that's another combined dashboard, so nothing
     /// switches. nil once that connection was let go (the page has moved to
     /// the dashboard on screen's cards by then). The page presents it, so a
-    /// slow read that a later tap, a chip or leaving the page outdated shows
+    /// slow read that a later tap, another dashboard or leaving the page outdated shows
     /// nothing; opening it marks it read, and Pulse puts the card away.
     func readPulseFeedReport(_ target: FeedReportTarget, on dashboard: UUID?) async throws -> FeedReportRow? {
         let far = dashboard != activeDashboardID ? dashboard : nil

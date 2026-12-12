@@ -4668,13 +4668,16 @@ A report keeps the fields its sender wrote (title, a Markdown body,
 severity, up to five links, an id that makes a retry the same report), each
 report is read on its own, and each feed has its own push level. Once a
 feed exists the Inbox is a mailbox: All unread and the scheduled jobs' runs
-on top, then the feeds.
+on top, then the feeds: pinned ones, each folder, then the rest.
 
 **Siblings:** the Inbox page (`V2InboxPage`: the mailbox once a feed exists,
 its Scheduled jobs row pushing the jobs' list, the + that makes a feed, the
 empty page's line about feeds; see Hermes scheduled-job Inbox) · the Inbox's
 button, pill, tab and Duo strip dot, which count feed reports too (a muted
-feed's left out) · a feed's page (its reports newest first, a page at a
+feed's left out) · folders (a feed's group: the feeds sharing a name, any casing, on any
+store the Inbox reads, under one row that opens them, its count theirs;
+pinned feeds stay on top and muted ones in Muted; a search lists feeds
+flat) · a feed's page (its reports newest first, a page at a
 time, swipe read or unread, Unread Only, a severity filter, Mark All as Read
 up to the newest report shown) · All unread (every store's unread reports
 but a muted feed's, newest first, each store a page at a time: the host
@@ -4685,7 +4688,7 @@ the text written, code blocks as written; its links and its body's
 opening the web only, read on open, Mark as Unread (a refusal says so), Copy,
 every list showing it following its read state, Ask Hermes: a new
 chat in the report's profile on the dashboard it was read from, with the
-report in the composer; the report stays open until the chat has it) · a feed's settings (name, group, pinned, muted, push level, days
+report in the composer; the report stays open until the chat has it) · a feed's settings (name, folder (typed, or one in use picked), pinned, muted, push level, days
 kept; the address and token, a curl line to try it; the host's listener:
 on or off, reachable from, its state; a new token now or keeping the old
 one a day; delete) · New Feed (name, push level, the profile it lives in
@@ -4709,14 +4712,17 @@ critical reports from feeds that aren't muted, filed since the report's
 window opened, each with a key a pick names it by, under its usual bar; the
 card's subject is the report, so the Pulse screen shows Open Report, which
 opens it over the page from the Hermes whose Pulse it is, through its kept
-connection when that's another combined dashboard, and Pulse puts the card
-away once the report is read on any device; plugin 0.260.0, notifier
-pulse_feeds.py; the Pulse widget, the Watch and CarPlay show the card's words
-as for any card)
+connection when that's another combined dashboard (one whose kept connection
+was let go since reads nothing, the page having moved to the dashboard on
+screen's cards), and Pulse puts the card away once the report is read on any
+device; plugin 0.260.0, notifier pulse_feeds.py; the Pulse widget, the Watch
+and CarPlay show the card's words as for any card); the notifier needed no
+change for folders (it keeps each feed's group, notifier#1485)
 
 **Desktop app:** has it: the Inbox becomes a mailbox once any dashboard's
 plugin reports `feeds` (All unread, Scheduled jobs, each feed, pinned first and
-muted last, searched past eight), over the same stores as here, every combined
+muted last, searched past eight, folders that open and close in the list,
+desktop#1663), over the same stores as here, every combined
 dashboard's included; a report opens beside the list and is marked read then,
 with Mark All as Read up to what it showed, filters, Load More, Ask Hermes (a
 switch first for another dashboard's feed), New Feed and each feed's settings
@@ -4730,9 +4736,9 @@ sheet over the Pulse page from that Pulse's own dashboard, marked read then
 `desktop/src/renderer/src/components/Feeds.tsx` FeedReportSheet, desktop#1664). No notifications there: the desktop gets no `feed.report` push.
 
 **Code**
-- Models, client, list model, push target: `Conduit/Services/Feeds.swift` (FeedSeverity, FeedPush, FeedSummary, FeedReport and drawnBody, FeedListener, FeedsClient and its routes, address and curl; FeedSource (its identity the dashboard and profile, not the label), FeedRow, FeedReportRow; FeedsListModel's reload over every store, reset on another dashboard, replace, remove and setListener only on the dashboard asked on, ordered, matching, unread; FeedReportTarget.parse, and pulseSubject for a Pulse card's report)
+- Models, client, list model, push target: `Conduit/Services/Feeds.swift` (FeedSeverity, FeedPush, FeedSummary, FeedReport and drawnBody, FeedListener, FeedsClient and its routes, address and curl; FeedSource (its identity the dashboard and profile, not the label), FeedRow, FeedReportRow; FeedsListModel's reload over every store, reset on another dashboard, replace, remove and setListener only on the dashboard asked on, ordered, sections and folderNames (FeedFolder), matching, unread; FeedReportTarget.parse, and pulseSubject for a Pulse card's report)
 - The stores, unread count, a tapped report and Ask Hermes: `Conduit/Services/AppState+Feeds.swift` (supportsFeeds, feedSources, offersFeeds, inboxHasUnread, feedsClient(for:), refreshFeeds, openFeedReport, readPulseFeedReport, askHermes(about:), feedReportPrompt); a Pulse card's Open Report: `Conduit/Views/V2/V2PulsePage.swift` (sourceLink, reportLink, openReport: shown only while the page still shows that dashboard's Pulse and no later tap took over); `Conduit/Services/AppState.swift` (feedsList, feedsUnreadCount, presentedFeedReport, showsInboxScreen, inboxScreenAvailability); resetFeedsForDashboardLeave from `Conduit/Services/AppState+Dashboards.swift` and `Conduit/Services/AppState+Connection.swift`; `Conduit/Services/AppState+ChatOnScreen.swift` (a report's sheet covers the chat, so its notifications aren't cleared under it)
-- Views: `Conduit/Views/V2/V2FeedsViews.swift` (V2InboxFeedsGate, V2FeedsMailbox, V2FeedRowLabel, V2FeedReportsPage, V2FeedReportView, V2FeedReportSheet, V2FeedCreateSheet, V2FeedSettingsForm); `Conduit/Views/V2/V2InboxPage.swift` (jobsOnly, the + and the reader's feeds refresh); `Conduit/Views/V2/V2Shell.swift` (the tab's dot, and the tab on a host with feeds and no scheduled-job Inbox); `Conduit/Views/RootView.swift` (the report's sheet)
+- Views: `Conduit/Views/V2/V2FeedsViews.swift` (V2InboxFeedsGate, V2FeedsMailbox, V2FeedLink, V2FeedRowLabel, V2FeedFolderLabel, V2FeedFolderPage, V2FeedReportsPage, V2FeedReportView, V2FeedReportSheet, V2FeedCreateSheet, V2FeedSettingsForm); `Conduit/Views/V2/V2InboxPage.swift` (jobsOnly, the + and the reader's feeds refresh); `Conduit/Views/V2/V2Shell.swift` (the tab's dot, and the tab on a host with feeds and no scheduled-job Inbox); `Conduit/Views/RootView.swift` (the report's sheet)
 - Push: `Conduit/Services/PushNotificationService.swift` (feedReport preference, relayKeepsFeedReport, resendsFeedReport, pendingFeedReport, isFeedReportPush, parseFeedReportTarget); `Conduit/ConduitApp.swift` (the banner, feedReportRouteKey); `Shared/Notifications/NotificationCopy.swift` (generic, labelTitle); `Conduit/Views/AuxiliaryViews.swift` (Feed reports switch)
 - The notifier: `notifier/feed_store.py`, `notifier/feed_listener.py`, `notifier/feed_tool.py`, `notifier/dashboard/api/feeds.py`, `notifier/relay/src/server.mjs` (`feed.report`); Pulse: `notifier/pulse_feeds.py` (the section, report subjects and putting cards away), read by `notifier/pulse_report.py` (gather's `feeds`) and `notifier/pulse_candidates.py` (the `report` key), put away from `notifier/pulse.py`'s tick
 - Tests: `ConduitTests/FeedsTests.swift`; the notifier's `notifier/tests/test_feeds.py` and `notifier/tests/test_pulse_feeds.py`
@@ -4743,12 +4749,13 @@ sheet over the Pulse page from that Pulse's own dashboard, marked read then
 - A feed's push level: Off, Badge only (the default: the Inbox's count says it), Notify or Time-sensitive; a critical report notifies on Badge only too, a muted feed never. Mark All as Read takes only the reports filed up to the newest one shown.
 - A report's sender is outside Conduit: opening one fetches nothing and runs nothing (pictures as links, HTML and directives as text), on the phone and the desktop alike. A change to a feed that answers after a dashboard switch (a mute, a rename, a new token, a delete, the listener) shows on that dashboard's next read, never in another dashboard's list (2026-12-12, #4396).
 - Eric, 2026-12-11: stage 3 follows stage 2: Pulse cards for critical reports, feed folders, CarPlay and Watch read-aloud, an Inbox widget.
+- A folder is a feed's group name, so it needs nothing new on the host and one name groups feeds across hosts and profiles; pinned feeds stay on top and muted ones in Muted, outside their folders (2026-12-12, #4406).
 - Eric, 2026-12-11 (the design's decision 4): Pulse may raise unread critical reports only, under its usual "fewer, better cards" bar: the model decides, never a floor, one card for what went wrong however many reports say it, and info and warning reports stay in the Inbox. A card about a report goes once the report is read, wherever (2026-12-12, #4407).
 
 **Open gaps**
-- Stage 3: feed folders, CarPlay and Watch read-aloud, an Inbox widget.
+- Stage 3: CarPlay and Watch read-aloud, an Inbox widget.
 
-**Checked:** 2026-12-12, #4407 (Pulse cards for unread critical reports with Open Report, put away once read, with notifier #1495 (0.260.0) and desktop#1664; two new strings in every language); 2026-12-12, #4396 (#4388's review leftovers: changes publish only on the dashboard asked on; a call that starts during a tapped report's switch waits too; a renamed store keeps its feeds; an IPv6 dashboard's feed address; the reports page follows new reports and every read, a filter's read drops the old cursors, Try Again for a failed next page, Refresh on an empty page; settings send one change at a time and close with their dashboard; report bodies fetch nothing; desktop#1657 for the desktop's); 2026-12-11, #4388 (the feeds mailbox, a feed's and a report's pages, settings, New Feed, the push and its tap, Settings > Notifications > Feed reports).
+**Checked:** 2026-12-12, #4407 (Pulse cards for unread critical reports with Open Report, put away once read, with notifier #1495 (0.260.0) and desktop#1664; two new strings in every language); 2026-12-12, #4406 (feed folders: a feed's group lists it under its folder's row, across hosts and casings, pinned on top and muted in Muted; a feed's settings offer the folders in use; desktop#1663 does the same in the side list); 2026-12-12, #4396 (#4388's review leftovers: changes publish only on the dashboard asked on; a call that starts during a tapped report's switch waits too; a renamed store keeps its feeds; an IPv6 dashboard's feed address; the reports page follows new reports and every read, a filter's read drops the old cursors, Try Again for a failed next page, Refresh on an empty page; settings send one change at a time and close with their dashboard; report bodies fetch nothing; desktop#1657 for the desktop's); 2026-12-11, #4388 (the feeds mailbox, a feed's and a report's pages, settings, New Feed, the push and its tap, Settings > Notifications > Feed reports).
 
 ## A scheduled job's model
 
@@ -13979,11 +13986,11 @@ shows the production that bot works on. It is a mode, on unless turned off in Se
 section) · its switch in Settings, Browser & this computer, the tip on Studio's home
 that points there, and the lines that point there while it is off (the
 rail's menu, the Mac's File menu) · agents joining over MCP: Claude Code (told of changes at once
-through its inbox) and any MCP client (told on its next turn) · Hermes bots
+through its inbox) and any MCP client (told on its next turn) · on Windows the bridge starts under Node or `studio-mcp.cmd` with no env, so a Codex app Work chat, which drops a config's env, reaches Studio too (desktop#1659) · Hermes bots
 through the plugin's `conduit_studio` tool (notifier#1460: `notifier/studio_tool.py`,
 `notifier/studio_store.py`, `notifier/dashboard/api/studio.py`), relayed by the desktop
 (desktop#1597), told of changes in the chat they last called from; footage
-and the Board through the same tool (notifier#1464); plan edits, the Cut's rate, `frames` and source copies too (notifier#1484) · Codex, started by
+and the Board through the same tool (notifier#1464); plan edits, the Cut's rate, `frames` and source copies too (notifier#1484); a scene's operations, the sounds under the Cut, single values and plan versions too (notifier#1488); the music's rhythm too (notifier#1489) · render commands Studio runs for a scene, allowed once per production, the answer kept in Conduit's own data (desktop#1645) · Studio's own operations on a scene and the sounds under the Cut, single values changed with `set` and plan versions (desktop#1648) · the music's beats and hits: `studio_rhythm`, beat lines on the Cut's music lane and ranges that snap to them (desktop#1650) · Codex, started by
 Studio as `codex app-server` with Studio's MCP server (desktop#1608) · the
 Studio tab in a chat's side panel (desktop#1608) · footage productions: the
 Cut's Sources panel and Overview/Detail (desktop#1607) · the Board, its
@@ -14000,8 +14007,11 @@ Watch and CarPlay (Studio is a desktop window for now)
 **Code**
 - A production: `desktop/src/main/studio/production.ts` (scene versions, render queue, Working and Approved Cut, passes, changes and batches, notes, pins, shelf, agents; all kept in the production folder's `.conduit-studio`), shared types in `desktop/src/shared/studio.ts`
 - Renders and the Cut: `desktop/src/main/studio/render.ts` (an offscreen window per render), `desktop/src/main/studio/media.ts` (FFmpeg: frame-exact assembly at the Cut's rate, frames, contact sheets, music peaks); the Cut's rate, value-plus-rate times, plan edits, `studio_frames` and clearing Cuts nothing shows in `desktop/src/main/studio/production.ts`
-- Agents: `desktop/src/main/studio/server.ts` (the MCP tools, `studio_plan` included, and the window's files, on 127.0.0.1 behind a key), `desktop/resources/studio-mcp.js` (the stdio bridge an MCP client starts with Conduit's own executable), `desktop/src/main/studio/reach.ts` (whether a poke reaches a Claude Code session)
+- Agents: `desktop/src/main/studio/server.ts` (the MCP tools, `studio_plan` included, and the window's files, on 127.0.0.1 behind a key), `desktop/resources/studio-mcp.js` (the stdio bridge an MCP client starts with Conduit's own executable, on Windows with Node when installed, else `desktop/resources/studio-mcp.cmd`, since the Codex app's Work chats drop a config's env: `desktop/src/main/studio/bridgeLaunch.ts`), `desktop/src/main/studio/reach.ts` (whether a poke reaches a Claude Code session)
 - Hermes bots: `notifier/studio_tool.py`, `notifier/studio_store.py` (one queue per host, in a conduit-studio folder in the Hermes home itself, not a profile's, shared by every profile), `notifier/dashboard/api/studio.py` (`/studio/next`, `/studio/result`, `/studio/blob`, `/studio/computer`; capability `studio`), `desktop/src/main/studio/hermes.ts` (the relay, the bots' pokes), `desktop/src/main/connection.ts` (upload, studioFile)
+- Render commands: `desktop/src/main/studio/commands.ts` (a scene's command, its trust prompt, a render that goes quiet for 10 minutes stopped); the person's answers in Conduit's data folder, by production folder, never in the production folder, `desktop/test/studioCommands.test.ts`
+- Operations: `desktop/src/main/studio/compose.ts` (frame maps for speed, reverse, freeze and remap; flip, crop, transform, shake, dip and layers drawn per frame over the scene's base picture), `desktop/src/main/studio/edits.ts` (checks for ops, sounds and `set`, shared by agents and the window), the sounds' mix in `desktop/src/main/studio/media.ts`, `desktop/test/studioCompose.test.ts`
+- Rhythm: `desktop/src/main/studio/beats.ts` (onset curve, tempo, beats by dynamic programming, hits; kept in the beats folder of `.conduit-studio`), `studio_rhythm` and the lane's frames in `desktop/src/main/studio/production.ts`, `desktop/test/studioBeats.test.ts`
 - Footage: `desktop/src/main/studio/sources.ts` (sources, used and unused stretches, each video's rate, copies marked in sources.json and transcripts in the transcripts folder of `.conduit-studio`), `desktop/src/renderer/src/studio/Sources.tsx` (the Sources panel), the song's in point in `desktop/src/main/studio/media.ts`
 - Codex: `desktop/src/main/studio/codex.ts` (finds Codex, starts `codex app-server`, one thread per production, kept as codex.json in its `.conduit-studio`)
 - Beside a chat: `desktop/src/renderer/src/components/StudioPanel.tsx`, `desktop/src/renderer/src/state/botPanelTab.ts` (tab 'studio')
@@ -14009,7 +14019,7 @@ Watch and CarPlay (Studio is a desktop window for now)
 - The window: `desktop/src/main/studio/index.ts` (registry, IPC, FFmpeg discovery), `desktop/src/preload/studio.ts`, `desktop/src/renderer/src/studio/Studio.tsx`, `desktop/src/renderer/src/studio/Stage.tsx`, `desktop/src/renderer/src/studio/Cut.tsx`, `desktop/src/renderer/src/studio/Side.tsx`
 - The mode (on unless turned off): `desktop/src/main/settings.ts` (studioOn, chooseStudio), `desktop/src/renderer/src/components/StudioSetting.tsx` (the switch), `desktop/src/renderer/src/state/settingsIndex.ts` (browser.studio)
 - The rail's Studio button: `desktop/src/shared/ipc.ts` (RailSection 'studio', openStudio), `desktop/src/renderer/src/components/navGlyphs.tsx` (its clapperboard), `desktop/src/renderer/src/App.tsx` (selectRailSection opens the window)
-- Tests: `desktop/test/studioServer.test.ts`, `desktop/test/studioMedia.test.ts`, `desktop/test/studioCodex.test.ts`, `desktop/test/studioBeside.test.ts`, `notifier/tests/test_studio.py`
+- Tests: `desktop/test/studioServer.test.ts`, `desktop/test/studioMedia.test.ts`, `desktop/test/studioCodex.test.ts`, `desktop/test/studioBeside.test.ts`, `desktop/test/studioBridgeLaunch.test.ts`, `notifier/tests/test_studio.py`
 
 **Rulings**
 - A creative production experience, not an editor: the timeline, tracks, waveforms and source ranges are there to understand and communicate decisions; a drag or a selection composes an instruction for the agent and never edits the film itself. Test for any addition: does it help the person make or communicate a creative decision, or only perform technical labor (Eric, 2026-12-10).
@@ -14025,8 +14035,11 @@ Watch and CarPlay (Studio is a desktop window for now)
 - Studio shows the footage and the song as they are used (sources, used and unused stretches, transcripts, the song's in point) so the person can point at a different stretch; picking one composes a change for an agent, Studio never cuts it (Claude's design for stage 3 under the 2026-12-10 rulings, 2026-12-11).
 - Codex started by Studio may use Studio's own tools without asking; every other ask is declined and its shell and edits stay in the workspace sandbox. The Board is useful, never required (Claude's design for stage 4; the Board's place is Eric's ruling of 2026-12-09, 2026-12-11).
 - An agent's MCP config is added once and never changes: the same block for every production, naming none; the agent joins the production it names, else its folder's, else the one open in Studio, and stays there. The bridge also reads Studio's address from the home folder, so a packaged app's private AppData (Claude desktop on Windows) can't leave it on a stale one (Eric, 2026-12-11, desktop#1623).
-- Studio is the hub every tool plugs into, never a tool that does everything: it owns the plan, the Stage, notes, versions and assembly, and the editing every editor has (trims, speed, holds, transforms, shake, stills, layers, audio levels, fades); everything that makes pictures or sound plugs in through contracts, never by name: a file dropped in (with an optional sidecar saying what made it), a render command Studio runs, or a live scene it can seek. Build order: time and plan basics; render commands (with a trust prompt per production, never a command from a file Studio didn't write); the editing operations; live scenes v2 with adapters; OpenTimelineIO interchange and full-size masters; frame servers and plugin manifests (Eric, 2026-12-11, "Conduit Studio: tool compatibility recommendations").
+- Studio is the hub every tool plugs into, never a tool that does everything: it owns the plan, the Stage, notes, versions and assembly, and the editing every editor has (trims, speed, holds, transforms, shake, stills, layers, audio levels, fades); everything that makes pictures or sound plugs in through contracts, never by name: a file dropped in (with an optional sidecar saying what made it), a render command Studio runs, or a live scene it can seek. Build order: time and plan basics; render commands (with a trust prompt per production, never a command from a file Studio didn't write, and the person's answer kept in Conduit's own data, so a shared folder can't approve its own command); the editing operations; live scenes v2 with adapters; OpenTimelineIO interchange and full-size masters; frame servers and plugin manifests (Eric, 2026-12-11, "Conduit Studio: tool compatibility recommendations").
 - Times are kept as given, as value and rate like OpenTimelineIO's RationalTime: a clip's own frames, or seconds; a plain number is frames at the Cut's rate. The Cut's frame rate is a production setting (30 unless set), so footage at the Cut's rate is cut on its exact frames, and each Cut records the rate it was made at. Agents change one scene without resending the plan (`edit`, `remove`) and look at any Cut's frames or a contact sheet (`studio_frames`, from the scene's own files at full size where that is what the Cut shows). Files marked as copies of a clip are listed once (Claude's design for step 1 of that order, 2026-12-11; desktop#1644, notifier#1484).
+- A scene can be made by a command Studio runs (`render`: cmd, args, inputs, ext). Studio runs a command line only after the person allows it once for that production, never one from a file Studio didn't write, and runs it again when its inputs change (Claude's design for step 2, under Eric's ruling of 2026-12-11; desktop#1645).
+- Each scene has an ordered stack of Studio's own operations, and every number in it is a constant or keys `[{t, v, ease}]` (ease linear, easeIn, easeOut, easeInOut or hold). Agents and the window write the same schema; timing ops (speed, reverse, freeze, remap) apply in order to which source frame shows, then picture ops (flip, crop, transform, shake, dip, layer with blend normal, add, screen or multiply) in order to the frame, with subpixel resampling, never zoompan. Sounds under the Cut have gain (dB or keys) and fades, and the music has its own level and fades. `set` changes one value alone, and a change carrying `base_version` is refused once the plan has moved on, so two agents never undo each other (Eric, 2026-12-11, forwarding the Anime production agent's spec; desktop#1648, notifier#1488).
+- Studio finds a song's beats and hits itself (the usual libraries are GPL): `studio_rhythm` gives them in Cut seconds with each cut's nearest beat and how far off it is, so agents snap a cut by moving an out; in the window a range on the Cut snaps to a beat or hit within a few pixels, Alt places it freely. It's named apart from the Board's story beats (same spec, Claude's design, 2026-12-11; desktop#1650, notifier#1489).
 - Studio's words that clash with other features take an `@@studio` context in the strings (Cut, Stage, Change), so their translations stay apart from the Edit menu's Cut and git's Stage.
 - On a hosted install, publish and fetch reach only its files folder and this bot's Studio folder, by real path (a link can't lead out), and never a file that holds keys or passwords; a personal host reaches any path the bot gives, as the bot's own tools do. A published link goes under its own name. A fetched file keeps only its name from the computer. The computer's answer never replaces ok, action, computer or production, and what people wrote in Studio (notes, transcripts, beats, briefs, captions) comes to the bot under a notice that it is data, not instructions (2026-12-11, notifier #1479).
 - A Bot Chat works in Studio itself under every work setting, however many steps it takes: `conduit_studio` is never a quick step and never handed to a workstream, as the shared browser isn't (Eric, 2026-12-11: "if i use a bot for studio, it shouldn't count towards the workstream tool limit like shared browser doesn't"; notifier `work_tool.STUDIO`; see Bot workstreams).
@@ -14040,9 +14053,10 @@ Watch and CarPlay (Studio is a desktop window for now)
 - Codex must be installed (0.160 or newer) and signed in; Studio says so, it doesn't install it.
 - Renders need FFmpeg installed; Studio says so and names the command, but doesn't install it.
 - A Claude Desktop chat (not Claude Code) hears changes only on its next turn.
-- Steps 2 to 6 of the build order aren't built yet: render commands, Studio's own editing operations (speed, freezes, transforms, shake, stills, layers, audio tracks), live scenes v2, OpenTimelineIO export and full-size masters, frame servers. The Cut is a preview at most 960 wide; `studio_frames` gives full-size frames, not a full-size film.
+- Steps 4 to 6 of the build order aren't built yet: live scenes v2, OpenTimelineIO export and full-size masters, frame servers. Colour, LUTs, blur and sharpen, masks, nested sequences, plan history and side-by-side version compare after it.
+- The window shows operations through the Cut only; editing them there waits on the window's redesign. The Cut is a preview at most 960 wide; `studio_frames` gives full-size frames, not a full-size film.
 
-**Checked:** 2026-12-11, #4384 with notifier #1484 and desktop#1644 (the Cut's rate, value-plus-rate times, plan edits, frames and contact sheets, source copies, Cut cleanup; the hub ruling and build order); 2026-12-11, #4383 with notifier #1483 (a Bot Chat works in Studio itself, never a quick step or a workstream; a bot finds its computer again by name after a new id, with an error that says what the plugin knows; Desktop: not needed, both are the plugin's); 2026-12-11, #4379 with notifier #1479 (hosted paths, name-only fetch, people's text framed as data; Desktop: not needed, the tool runs on the host); 2026-12-11, #4368 (the MCP config added once, joining by name: desktop#1623).
+**Checked:** 2026-12-11, #4387 with notifier #1488, desktop#1645 and desktop#1648 (render commands and their trust prompt; a scene's operation stack with keyed values, sounds under the Cut, `set` and plan versions; the music's rhythm and snapping with desktop#1650 and notifier #1489; on Windows the bridge runs under Node or `studio-mcp.cmd`, so a Codex Work chat that drops the config's env still reaches Studio, desktop#1659); 2026-12-11, #4384 with notifier #1484 and desktop#1644 (the Cut's rate, value-plus-rate times, plan edits, frames and contact sheets, source copies, Cut cleanup; the hub ruling and build order); 2026-12-11, #4383 with notifier #1483 (a Bot Chat works in Studio itself, never a quick step or a workstream; a bot finds its computer again by name after a new id, with an error that says what the plugin knows; Desktop: not needed, both are the plugin's); 2026-12-11, #4379 with notifier #1479 (hosted paths, name-only fetch, people's text framed as data; Desktop: not needed, the tool runs on the host); 2026-12-11, #4368 (the MCP config added once, joining by name: desktop#1623).
 
 ## Feature map rules
 
