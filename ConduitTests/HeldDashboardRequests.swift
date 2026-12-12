@@ -14,6 +14,12 @@ import XCTest
 
 @MainActor
 final class HeldDashboardRequests {
+    /// Thrown after the failure is recorded when no request is waiting for
+    /// an answer, so the test stops there: an answer it never gave would
+    /// otherwise leave the code under test waiting, and the test with it,
+    /// before the teardown that releases held requests could run.
+    struct NoWaitingRequest: Error {}
+
     struct Sent {
         let method: String
         let path: String
@@ -100,7 +106,7 @@ final class HeldDashboardRequests {
         }
         guard waiting.count > place else {
             XCTFail("no request is waiting for an answer there", file: file, line: line)
-            return
+            throw NoWaitingRequest()
         }
         let (url, _, continuation) = waiting.remove(at: place)
         let data = try JSONSerialization.data(withJSONObject: json, options: [.fragmentsAllowed])
@@ -123,7 +129,7 @@ final class HeldDashboardRequests {
         }
         guard let place = waiting.firstIndex(where: { $0.method == method }) else {
             XCTFail("no \(method) request is waiting for an answer", file: file, line: line)
-            return
+            throw NoWaitingRequest()
         }
         try await answer(json, status: status, at: place, file: file, line: line)
     }
@@ -143,7 +149,7 @@ final class HeldDashboardRequests {
         }
         guard let place = waiting.firstIndex(where: { $0.url.path.hasSuffix(suffix) }) else {
             XCTFail("no request to \(suffix) is waiting for an answer", file: file, line: line)
-            return
+            throw NoWaitingRequest()
         }
         try await answer(json, status: status, at: place, file: file, line: line)
     }
@@ -164,7 +170,7 @@ final class HeldDashboardRequests {
         }
         guard let place = waiting.firstIndex(where: { matches($0.url) }) else {
             XCTFail("no request with \(fragment) is waiting for an answer", file: file, line: line)
-            return
+            throw NoWaitingRequest()
         }
         try await answer(json, status: status, at: place, file: file, line: line)
     }

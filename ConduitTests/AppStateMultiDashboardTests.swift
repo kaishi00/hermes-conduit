@@ -5493,7 +5493,7 @@ extension AppStateMultiDashboardTests {
         try await heldA.answer(["lines": ["stale-log"]], toPathEnding: "/api/logs")
         await refreshA.value
         XCTAssertTrue(appState.gatewayDiagnosticsLoading, "stale refresh A must not clear refresh B's loading indicator")
-        XCTAssertNotEqual(appState.gatewayDiagnostics?.version, "stale-A")
+        XCTAssertNil(appState.gatewayDiagnostics, "stale refresh A writes nothing")
 
         // Now B completes and populates diagnostics.
         try await heldB.answer(["gateway_running": true, "version": "fresh-B"], toPathEnding: "/api/status")
