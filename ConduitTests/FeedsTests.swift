@@ -302,6 +302,9 @@ final class FeedsTests: XCTestCase {
         XCTAssertEqual(drawn[4], ":\u{200B}:page{id=\"x\"} and mid-line :\u{200B}:richui{id=\"y\"}")
         XCTAssertEqual(drawn[5], "` <html><img src=\"https://example.com/t.png\"></html> `")
         XCTAssertEqual(drawn[7], "<kept as code>", "a code block stays as written")
+        // A line that only looks like a fence's end (```not-a-close) leaves the block open, as the parser reads it.
+        let tricky = "```\n```not-a-close\n```\n![pixel](https://example.com/pixel.png)\n```"
+        XCTAssertEqual(FeedReport.drawnBody(tricky).components(separatedBy: "\n")[3], "[pixel](https://example.com/pixel.png)")
         // Nothing left that draws a picture, a page or a card.
         XCTAssertFalse(MarkdownParser.parse(FeedReport.drawnBody(body)).contains {
             switch $0 {

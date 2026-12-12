@@ -375,16 +375,16 @@ struct V2FeedReportsPage: View {
         let dashboard: UUID?
         let severity: FeedSeverity?
         let unreadOnly: Bool
-        /// The newest report the counts know of where this page reads: one
-        /// filed while the page is open (its push refreshes the counts), or
-        /// the counts' first read after a switch, reads the page again.
-        /// Marking one read doesn't.
-        let newest: Date?
+        /// Each feed's newest report the counts know of where this page
+        /// reads: one filed while the page is open (its push refreshes the
+        /// counts), on any host whatever its clock, or the counts' first read
+        /// after a switch, reads the page again. Marking one read doesn't.
+        let latest: [String: Date]
     }
 
-    private var newest: Date? {
+    private var latest: [String: Date] {
         let rows = feedRow.map { row in model.rows.filter { $0.id == row.id } } ?? model.rows.filter { !$0.feed.muted }
-        return rows.compactMap(\.feed.latestAt).max()
+        return Dictionary(rows.compactMap { row in row.feed.latestAt.map { (row.id, $0) } }, uniquingKeysWith: { max($0, $1) })
     }
 
     var body: some View {
@@ -394,7 +394,7 @@ struct V2FeedReportsPage: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { menu }
             }
-            .task(id: Reading(dashboard: appState.activeDashboardID, severity: severity, unreadOnly: unreadOnly, newest: newest)) {
+            .task(id: Reading(dashboard: appState.activeDashboardID, severity: severity, unreadOnly: unreadOnly, latest: latest)) {
                 await load()
             }
             .onReceive(NotificationCenter.default.publisher(for: .conduitFeedReportRead)) { note in
@@ -743,6 +743,8 @@ struct V2FeedReportView: View {
                     // Only the web, as the report's links: a sender's
                     // Markdown link never opens another app's scheme.
                     MarkdownText(source: FeedReport.drawnBody(report.body))
+                        // Diagrams and formulas as their source: their pages load scripts.
+                        .environment(\.markupDrawsInPlace, false)
                         .environment(\.openURL, OpenURLAction { [openURL] url in
                             guard FeedReport.opensOnTap(url) else { return .discarded }
                             openURL(url)

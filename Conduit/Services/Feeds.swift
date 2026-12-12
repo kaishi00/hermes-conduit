@@ -141,17 +141,20 @@ struct FeedReport: Identifiable, Hashable {
     /// stays a link rather than a picture, a line of HTML (a page) shows as
     /// the text written, and a `::` directive (a card, a Live Page) is
     /// split by a zero-width space so it reads the same but draws nothing.
-    /// Code blocks are left as they are.
+    /// Code blocks are left as they are, read by the parser's own fence
+    /// rules so the two never disagree on where one ends. The page draws
+    /// it with diagrams and formulas as their source (no page that loads a
+    /// script), `markupDrawsInPlace` off.
     static func drawnBody(_ body: String) -> String {
-        var fence: String?
+        var fence: MarkdownFence?
         return body.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n").map { line in
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if let open = fence {
-                if trimmed.hasPrefix(open) { fence = nil }
+                if open.closes(trimmed) { fence = nil }
                 return line
             }
-            if let marker = ["```", "~~~"].first(where: { trimmed.hasPrefix($0) }) {
-                fence = marker
+            if let opened = MarkdownFence.opening(trimmed) {
+                fence = opened
                 return line
             }
             if trimmed.hasPrefix("<") {
@@ -396,18 +399,9 @@ struct FeedSource: Hashable {
     /// The host's or profile's name, shown on its feeds; nil for the profile in use.
     /// Not part of its identity: a store renamed (a profile that becomes the one in
     /// use) keeps its cached feeds, listener and edits.
-    var label: String?
+    @EqualityIgnored var label: String? = nil
     /// Another combined dashboard; nil for the one on screen.
-    var dashboardID: UUID?
-
-    static func == (lhs: FeedSource, rhs: FeedSource) -> Bool {
-        lhs.profile == rhs.profile && lhs.dashboardID == rhs.dashboardID
-    }
-
-    func hash(into hasher: inout Hasher) {
-        hasher.combine(profile)
-        hasher.combine(dashboardID)
-    }
+    var dashboardID: UUID? = nil
 }
 
 /// A feed in the Inbox, with the store that keeps it: two hosts may each
