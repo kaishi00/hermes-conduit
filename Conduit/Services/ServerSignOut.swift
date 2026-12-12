@@ -301,7 +301,7 @@ enum ServerSignOut {
 
     static func nativeRevokeOutcome(status: Int) -> NativeRevokeOutcome {
         switch status {
-        case 200, 204, 401:
+        case 200, 204:
             return .ended
         case 404, 405:
             return .fallbackToLogout
@@ -554,9 +554,10 @@ final class ServerSignOutQueue {
                         fellBackToLogout.insert(entry.id)
                     case .retryLater:
                         // Keep both prepared requests (`nativeRevoke` and `logout`)
-                        // intact across transient failures so subsequent drains
-                        // reuse the Cloudflare proxy headers captured before Remove
-                        // Dashboard deleted the Keychain token.
+                        // intact across transient failures and 4xx refusals (such
+                        // as a proxy 401) so subsequent drains reuse the Cloudflare
+                        // proxy headers captured before Remove Dashboard deleted
+                        // the Keychain token.
                         if answer.status < 500, answer.status != 429 {
                             refused.insert(entry.id)
                         }

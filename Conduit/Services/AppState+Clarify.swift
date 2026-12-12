@@ -1328,10 +1328,7 @@ extension AppState {
         "hermes has a question - open conduit to answer",
     ]
 
-    /// Whether `activity` is a redacted placeholder clarify card whose question
-    /// text (and, since notifier #1472, choices and `multi_select`) was stripped
-    /// by `hermes conduit-push redact on`.
-    static func isRedactedClarifyPlaceholder(_ activity: ClarifyActivity) -> Bool {
+    private static func hasRedactedClarifyPlaceholderText(_ activity: ClarifyActivity) -> Bool {
         guard !activity.questions.isEmpty else { return false }
         if activity.questions.count == 1 {
             let text = activity.questions[0].question
@@ -1348,6 +1345,17 @@ extension AppState {
         }
     }
 
+    /// Whether `activity` is a redacted placeholder clarify card whose question
+    /// text, choices, and `multi_select` were stripped by
+    /// `hermes conduit-push redact on` (notifier #1472). Requires empty choices
+    /// across every question so a real `/waiting` card asking `"Question 1"`
+    /// with choices is never misclassified as redacted.
+    static func isRedactedClarifyPlaceholder(_ activity: ClarifyActivity) -> Bool {
+        guard !activity.questions.isEmpty,
+              activity.questions.allSatisfy({ $0.choices.isEmpty }) else { return false }
+        return hasRedactedClarifyPlaceholderText(activity)
+    }
+
     /// Whether a still-pending cached/displayed clarify card should be upgraded
     /// in place with a richer unredacted card fetched from `/waiting`
     /// (notifier #1472: `redact on` strips question text, choices, and
@@ -1359,6 +1367,12 @@ extension AppState {
               !isRedactedClarifyPlaceholder(incoming) else { return false }
         if isRedactedClarifyPlaceholder(existing) {
             return true
+        }
+        // Never downgrade an already-unredacted card's real text to
+        // placeholder text (e.g. a legacy pre-#1472 redacted payload that
+        // kept choices while replacing question text with "Question 1").
+        if hasRedactedClarifyPlaceholderText(incoming), !hasRedactedClarifyPlaceholderText(existing) {
+            return false
         }
         let existingHasChoices = existing.questions.contains { !$0.choices.isEmpty }
         let incomingHasChoices = incoming.questions.contains { !$0.choices.isEmpty }

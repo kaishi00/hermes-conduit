@@ -2121,6 +2121,35 @@ final class ClarifyBatchStateTests: XCTestCase {
         var expired = redacted
         expired.isExpired = true
         XCTAssertFalse(AppState.shouldUpgradePendingClarify(expired, with: full))
+
+        // A real `/waiting` card whose question text happens to be "Question 1"
+        // (or "Question 1"/"Question 2" in a batch) WITH choices is NOT a
+        // redacted placeholder and must still upgrade a pending redacted card.
+        let redactedSingle = ClarifyActivity(
+            requestId: "conduit-push-q1",
+            questions: [ClarifyQuestion(id: "q0", question: "Question 1", choices: [])]
+        )
+        let realQuestionOneWithChoices = ClarifyActivity(
+            requestId: "conduit-push-q1",
+            questions: [ClarifyQuestion(
+                id: "q0",
+                question: "Question 1",
+                choices: [ClarifyChoice(label: "a", value: "a"), ClarifyChoice(label: "b", value: "b")]
+            )]
+        )
+        XCTAssertTrue(AppState.isRedactedClarifyPlaceholder(redactedSingle))
+        XCTAssertFalse(AppState.isRedactedClarifyPlaceholder(realQuestionOneWithChoices))
+        XCTAssertTrue(AppState.shouldUpgradePendingClarify(redactedSingle, with: realQuestionOneWithChoices))
+
+        let realBatchWithChoices = ClarifyActivity(
+            requestId: "conduit-push-r1",
+            questions: [
+                ClarifyQuestion(id: "env", question: "Question 1", choices: [ClarifyChoice(label: "a", value: "a"), ClarifyChoice(label: "b", value: "b")]),
+                ClarifyQuestion(id: "tests", question: "Question 2", choices: []),
+            ]
+        )
+        XCTAssertFalse(AppState.isRedactedClarifyPlaceholder(realBatchWithChoices))
+        XCTAssertTrue(AppState.shouldUpgradePendingClarify(redacted, with: realBatchWithChoices))
     }
 
 

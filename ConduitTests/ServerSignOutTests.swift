@@ -389,8 +389,8 @@ final class ServerSignOutTests: XCTestCase {
         XCTAssertFalse(decoded.skippedNativeRevoke)
     }
 
-    func testFarmGrantHandleCallsNativeRevokeFirstAndEndsOn200Or204Or401() async throws {
-        for status in [200, 204, 401] {
+    func testFarmGrantHandleCallsNativeRevokeFirstAndEndsOn200Or204() async throws {
+        for status in [200, 204] {
             let harness = Harness()
             harness.answer = (status, nil)
             let queue = makeQueue(harness)
@@ -417,6 +417,74 @@ final class ServerSignOutTests: XCTestCase {
             XCTAssertEqual(body, ["refresh_token": "hfr1.sealed.mac"])
             XCTAssertTrue(harness.stored.isEmpty, "status \(status) marks grant revoked")
         }
+    }
+
+    func testNativeRevoke401KeepsRecordPendingAndPreservesPreparedRequests() async throws {
+        // A 401 on POST /auth/native/revoke may come from a Cloudflare/auth proxy
+        // in front of Hermes rather than Farm itself. Treat it as a refusal retry
+        // (matching /auth/logout) while keeping both prepared authenticated
+        // nativeRevoke and logout requests intact.
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        defer { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+
+        let harness = Harness()
+        var responses: [(status: Int, location: String?)?] = [
+            (401, nil),      // Drain 1: proxy/auth 401 -> retryLater + refusal
+            (404, nil),      // Drain 2: retried /auth/native/revoke with CF headers -> fallback to logout
+            (302, "/login"), // Drain 2: prepared /auth/logout with CF headers -> ended
+        ]
+        let queue = ServerSignOutQueue(
+            send: { request in
+                harness.sent.append(request)
+                return responses.isEmpty ? nil : responses.removeFirst()
+            },
+            now: { harness.now },
+            load: { harness.stored },
+            save: { harness.stored = $0 }
+        )
+
+        queue.signOut(
+            dashboardID: UUID(),
+            baseURL: baseURL,
+            credentials: [ServerSignOut.Credential(
+                refreshToken: "hfr1.sealed.mac",
+                accessToken: "hna1.access",
+                isNativeGrant: true
+            )],
+            cloudflare: CloudflareAccessCredentials(clientID: "cf-id", clientSecret: "cf-secret")
+        )
+        await queue.retryPending().value
+
+        XCTAssertEqual(
+            harness.sent.map(\.url?.absoluteString),
+            ["\(baseURL)/auth/native/revoke"],
+            "401 on /auth/native/revoke must not abandon revocation or fall back to /auth/logout"
+        )
+        XCTAssertEqual(harness.stored.count, 1)
+        XCTAssertEqual(harness.stored.first?.refusals, 1)
+
+        await queue.retryPending().value
+        XCTAssertEqual(
+            harness.sent.map(\.url?.absoluteString),
+            [
+                "\(baseURL)/auth/native/revoke",
+                "\(baseURL)/auth/native/revoke",
+                "\(baseURL)/auth/logout",
+            ]
+        )
+        for (index, request) in harness.sent.enumerated() {
+            XCTAssertEqual(
+                request.value(forHTTPHeaderField: "CF-Access-Client-Id"),
+                "cf-id",
+                "Request \(index) must keep CF-Access-Client-Id after a 401 refusal"
+            )
+            XCTAssertEqual(
+                request.value(forHTTPHeaderField: "CF-Access-Client-Secret"),
+                "cf-secret",
+                "Request \(index) must keep CF-Access-Client-Secret after a 401 refusal"
+            )
+        }
+        XCTAssertTrue(harness.stored.isEmpty)
     }
 
     func testFarmGrantHandleFallsBackToLogoutOnlyOn404Or405() async throws {
@@ -582,12 +650,13 @@ final class ServerSignOutTests: XCTestCase {
             harness.sent.map(\.url?.absoluteString),
             ["\(baseURL)/auth/native/revoke", "\(baseURL)/auth/native/revoke"]
         )
+        let secondSent = try XCTUnwrap(harness.sent.dropFirst().first)
         XCTAssertEqual(
-            harness.sent[1].value(forHTTPHeaderField: "CF-Access-Client-Id"),
+            secondSent.value(forHTTPHeaderField: "CF-Access-Client-Id"),
             "cf-id",
             "Prepared native revoke request must keep its Cloudflare proxy headers across transient 503 retries"
         )
-        XCTAssertEqual(harness.sent[1].value(forHTTPHeaderField: "CF-Access-Client-Secret"), "cf-secret")
+        XCTAssertEqual(secondSent.value(forHTTPHeaderField: "CF-Access-Client-Secret"), "cf-secret")
         XCTAssertEqual(harness.stored.count, 1)
 
         await queue.retryPending().value

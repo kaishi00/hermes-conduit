@@ -953,7 +953,11 @@ extension AppState {
         // restore, preventing rollback from writing a spent refresh token.
         await NativeOAuthSession.settleInFlightRefreshes(dashboardID: dashboardID)
         if let expectedStored,
-           KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID) != expectedStored {
+           !NativeOAuthSession.isGrant(
+               KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID),
+               inLineageOf: expectedStored,
+               dashboardID: dashboardID
+           ) {
             return
         }
         cancelScheduledReconnect()
