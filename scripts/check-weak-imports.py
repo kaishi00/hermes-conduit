@@ -386,50 +386,78 @@ class MacLibraries:
             return [self.sdk + tbd]
         return [self.sdk + "/System/iOSSupport" + tbd, self.sdk + tbd]
 
-    def _library(self, install_name):
+    def _load(self, install_name):
+        """Read the library's own tbd once (registering every document in it
+        and the `$ld$previous$` names it lists) and return it, or None when
+        the SDK has no tbd for it."""
         if install_name in self.parsed:
             return self.parsed[install_name]
+        self.parsed[install_name] = None
         for path in self._candidates(install_name):
             text = self.read(path)
             if text is None:
                 continue
             documents = parse_tbd(text)
             for name, library in documents.items():
-                self.parsed.setdefault(name, library)
+                if self.parsed.get(name) is None and name != install_name:
+                    self.parsed[name] = library
                 for moved_from, symbols in moved_symbols(library[0]).items():
-                    self.moved.setdefault(moved_from, set()).update(symbols)
+                    known = self.moved.setdefault(moved_from, set())
+                    if not symbols <= known:
+                        known |= symbols
+                        self.exports.clear()  # a closure read before may now be short
             # A macOS framework's tbd names its Versions/A binary; the iOS
             # name is the same library.
             main = next(iter(documents.values()), None)
             if main is not None:
-                self.parsed.setdefault(install_name, main)
-                return self.parsed[install_name]
+                self.parsed[install_name] = main
+                return main
         # No tbd of its own: a library whose symbols moved into another one,
         # as Swift overlays moved into their frameworks (libswiftWebKit into
         # WebKit), is known by the `$ld$previous$` names that one lists.
         base = os.path.basename(install_name).split(".")[0]
         if base.startswith("libswift") and len(base) > len("libswift"):
             framework = base[len("libswift"):]
-            self._library(f"/System/Library/Frameworks/{framework}.framework/{framework}")
+            self._load(f"/System/Library/Frameworks/{framework}.framework/{framework}")
+        return None
+
+    def _library(self, install_name):
+        """(symbols, re-exports) for the library: its tbd, or else the
+        symbols other libraries read so far say moved from it; None if
+        neither. Not cached, so names read later count."""
+        library = self._load(install_name)
+        if library is not None:
+            return library
         found = set()
         for name in (install_name, "/System/iOSSupport" + install_name):
             found |= self.moved.get(name, set())
-        self.parsed[install_name] = (found, []) if found else None
-        return self.parsed[install_name]
+        return (found, []) if found else None
 
     def symbols(self, install_name):
-        """Every symbol the library exports, or None where macOS lacks it."""
+        """Every symbol the library exports, or None where macOS lacks it.
+        Every library the re-exports reach is read before any closure is
+        made, so neither the order of re-exports nor a cycle among them
+        leaves a library's moved names or another's symbols out."""
         if install_name in self.exports:
             return self.exports[install_name]
-        self.exports[install_name] = set()  # a re-export cycle ends here
-        library = self._library(install_name)
-        if library is None:
+        reached = []
+        pending = [install_name]
+        while pending:
+            name = pending.pop()
+            if name in reached:
+                continue
+            reached.append(name)
+            library = self._load(name)
+            if library is not None:
+                pending += library[1]
+        if self._library(install_name) is None:
             self.exports[install_name] = None
             return None
-        own, reexports = library
-        found = set(own)
-        for name in reexports:
-            found |= self.symbols(name) or set()
+        found = set()
+        for name in reached:
+            library = self._library(name)
+            if library is not None:
+                found |= library[0]
         self.exports[install_name] = found
         return found
 
