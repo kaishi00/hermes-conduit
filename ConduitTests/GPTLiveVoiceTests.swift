@@ -5976,13 +5976,18 @@ extension VoiceConversationControllerTests {
     }
 
     func testGPTLiveReconnectFailsFastOnTerminalHostRefusals() async {
-        // Verify terminal classification for 429 daily cap, 401/403, billing mismatch.
+        // Verify terminal classification for 429 quota/daily cap, 401/403, billing mismatch,
+        // while transient rate-limit 429s continue retrying with reconnect backoff.
         XCTAssertTrue(GPTLiveSession.isTerminalReconnectError(GPTLiveClientError.hostRefused(status: 429, detail: "Daily limit reached.")))
         XCTAssertTrue(GPTLiveSession.isTerminalReconnectError(GPTLiveClientError.hostRefused(status: 401, detail: "Unauthorized")))
         XCTAssertTrue(GPTLiveSession.isTerminalReconnectError(GPTLiveClientError.hostRefused(status: 403, detail: "Forbidden")))
         XCTAssertTrue(GPTLiveSession.isTerminalReconnectError(GPTLiveClientError.host("GPT-Live rejected (HTTP 429); daily cap exceeded.")))
+        XCTAssertTrue(GPTLiveSession.isTerminalReconnectError(DashboardTicketBridgeError.http(status: 429, detail: "Quota exceeded for today.")))
         XCTAssertTrue(GPTLiveSession.isTerminalReconnectError(GPTLiveClientError.notSubscription("api")))
         XCTAssertTrue(GPTLiveSession.isTerminalReconnectError(GPTLiveClientError.notAPIKey("subscription")))
+        XCTAssertFalse(GPTLiveSession.isTerminalReconnectError(GPTLiveClientError.hostRefused(status: 429, detail: "Rate limit exceeded; retry shortly.")))
+        XCTAssertFalse(GPTLiveSession.isTerminalReconnectError(GPTLiveClientError.host("GPT-Live rejected (HTTP 429): too many requests.")))
+        XCTAssertFalse(GPTLiveSession.isTerminalReconnectError(DashboardTicketBridgeError.http(status: 429, detail: "Too many concurrent sessions")))
         XCTAssertFalse(GPTLiveSession.isTerminalReconnectError(GPTLiveClientError.host("Temporary upstream timeout")))
         XCTAssertFalse(GPTLiveSession.isTerminalReconnectError(GPTLiveClientError.malformedResponse))
 

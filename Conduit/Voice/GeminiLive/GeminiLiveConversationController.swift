@@ -401,7 +401,11 @@ final class GeminiLiveConversationController: ObservableObject {
     private var lastModelTurnEndedAt: Date?
     /// An audio interruption took the microphone; the call waits for the
     /// system to give the audio back instead of failing (#376).
-    private var audioPaused = false
+    private var audioPaused = false {
+        didSet {
+            if audioPaused != oldValue { syncBackgroundInactivityWatchdog() }
+        }
+    }
     private var audioResumeTask: Task<Void, Never>?
     /// The system said the other sound let go during this pause. Sticky,
     /// so a later nudge (an unmute) can't replace that proof.
@@ -826,7 +830,7 @@ final class GeminiLiveConversationController: ObservableObject {
     }
 
     private func syncBackgroundInactivityWatchdog() {
-        let shouldWatch = isActive && phase != .ending
+        let shouldWatch = isActive && phase != .ending && !audioPaused
         backgroundInactivityWatchdog.update(guarded: isBackgroundInactivityGuarded, sessionActive: shouldWatch) { [weak self] in
             guard let self, self.isActive else { return }
             self.trace("Ended after background inactivity")

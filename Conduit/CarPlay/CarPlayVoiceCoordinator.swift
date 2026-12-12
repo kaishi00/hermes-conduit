@@ -822,9 +822,15 @@ final class CarPlayVoiceCoordinator {
         guard let home, let interfacing, !isBrowsing else { return }
         isBrowsing = true
         selectedTab = firstHomeTab
-        interfacing.setRootTemplate(home.tabBar, animated: false) { success, error in
-            guard !success || error != nil else { return }
-            carPlayLogger.error("home fallback install failed: \(LogRedaction.describing(error), privacy: .public)")
+        let generation = connectionGeneration
+        interfacing.setRootTemplate(home.tabBar, animated: false) { [weak self] success, error in
+            guard success, error == nil else {
+                carPlayLogger.error("home fallback install failed: \(LogRedaction.describing(error), privacy: .public)")
+                return
+            }
+            Task { @MainActor [weak self] in
+                self?.homeShown(generation: generation, success: true, error: nil)
+            }
         }
     }
 

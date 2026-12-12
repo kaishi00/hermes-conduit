@@ -4298,6 +4298,38 @@ extension VoiceConversationControllerTests {
         XCTAssertFalse(controller.isActive)
         XCTAssertEqual(ended, 1)
     }
+
+    func testGeminiLiveBackgroundInactivityWatchdogDisarmsWhileAudioIsPaused() async {
+        let session = FakeGeminiLiveSessionControl()
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        let input = FakeGeminiLiveInput()
+        var ended = 0
+        let controller = GeminiLiveConversationController(
+            makeSession: { session },
+            availability: { .available(model: "gemini-3.8-live") },
+            tools: GeminiLiveToolBridge(supervisor: supervisor),
+            input: input,
+            output: FakeGeminiLiveOutput(),
+            routePolicy: { .fullDuplex },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute())
+        )
+        controller.backgroundInactivityTimeout = .milliseconds(40)
+        controller.onEndConversation = { ended += 1 }
+
+        await controller.start()
+        session.onStateChange?(.ready)
+        controller.setBackgroundInactivityGuarded(true)
+        XCTAssertTrue(controller.isBackgroundInactivityWatchdogArmed)
+
+        // System audio interruption (e.g. cellular call / Siri) pauses audio and must disarm the watchdog.
+        input.onInterrupted?()
+        XCTAssertEqual(controller.phase, .paused)
+        XCTAssertFalse(controller.isBackgroundInactivityWatchdogArmed, "system-paused background call must not keep counting down")
+        try? await Task.sleep(for: .milliseconds(90))
+        XCTAssertTrue(controller.isActive, "system-paused background call must not auto-end during pause")
+        XCTAssertEqual(ended, 0)
+        controller.stop()
+    }
 }
 
 // MARK: - Microphone sends on a slow connection (#999)

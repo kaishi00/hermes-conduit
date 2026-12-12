@@ -277,6 +277,18 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(upsampled.format.sampleRate, 48_000)
         XCTAssertEqual(upsampled.format.channelCount, 1)
         XCTAssertGreaterThanOrEqual(upsampled.frameLength, 460)
+
+        // Cached continuous converter produces valid consecutive chunks and resets cleanly.
+        let audio = EchoCancellingLiveVoiceAudio(outputSampleRate: 24_000)
+        let chunk1 = try XCTUnwrap(audio.resamplePlayback(input, to: targetFormat, continuous: true))
+        let chunk2 = try XCTUnwrap(audio.resamplePlayback(input, to: targetFormat, continuous: true))
+        XCTAssertEqual(chunk1.format.sampleRate, 24_000)
+        XCTAssertEqual(chunk2.format.sampleRate, 24_000)
+        XCTAssertGreaterThan(chunk1.frameLength, 200)
+        XCTAssertGreaterThan(chunk2.frameLength, 200)
+        audio.discardRemainder()
+        let chunkAfterReset = try XCTUnwrap(audio.resamplePlayback(input, to: targetFormat, continuous: true))
+        XCTAssertGreaterThan(chunkAfterReset.frameLength, 200)
     }
 
     func testSelectorKeepsDefaultAudioWhenTalkOverIsOff() throws {

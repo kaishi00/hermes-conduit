@@ -125,14 +125,14 @@ enum GPTLiveClientError: LocalizedError, Equatable {
     }
 
     /// Whether retrying immediately on the same host/account will just hit the
-    /// same refusal again (HTTP 429 daily cap, 401/403 auth refusal, billing
-    /// mismatch, or mode unavailable).
+    /// same refusal again (HTTP 401/403 auth refusal, HTTP 429 quota/daily cap,
+    /// billing mismatch, or mode unavailable). Plain rate-limit 429s keep retrying.
     var isTerminalReconnectFailure: Bool {
         switch self {
         case .unavailable, .notSubscription, .notAPIKey:
             return true
         case .hostRefused(let status, let detail):
-            return status == 401 || status == 403 || status == 429 || Self.isTerminalHostDetail(detail)
+            return status == 401 || status == 403 || Self.isTerminalHostDetail(detail)
         case .host(let detail):
             return Self.isTerminalHostDetail(detail)
         case .malformedResponse:
@@ -144,7 +144,6 @@ enum GPTLiveClientError: LocalizedError, Equatable {
         let lower = detail.lowercased()
         return lower.contains("http 401")
             || lower.contains("http 403")
-            || lower.contains("http 429")
             || lower.contains("daily limit")
             || lower.contains("daily cap")
             || lower.contains("quota exceeded")
@@ -232,8 +231,9 @@ final class GPTLiveClient: GPTLiveSessionProviding {
             if let remedy = DashboardTicketBridgeError.pluginOffDetail(of: error) { throw GPTLiveClientError.unavailable(.unavailable(reason: remedy)) }
             if GeminiLiveTokenClient.isMissingRoute(error) { throw GPTLiveClientError.unavailable(.pluginMissing) }
             // The host's `detail` already names the problem and says no API
-            // fallback was used: shown as it is. Preserve terminal HTTP status
-            // codes (401/403/429) so reconnect can fail fast.
+            // fallback was used: shown as it is. Preserve HTTP refusal status
+            // codes (401/403, and 429 so quota/daily-cap details fail fast while
+            // transient rate-limit 429s keep retrying).
             if case .http(let status, let detail) = error, !detail.isEmpty {
                 if status == 401 || status == 403 || status == 429 {
                     throw GPTLiveClientError.hostRefused(status: status, detail: detail)

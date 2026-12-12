@@ -66,6 +66,10 @@ final class EchoCancellingLiveVoiceAudio: NSObject {
     private var remainder = Data()
     /// Sample rate of the streamed PCM16 currently accumulating in `remainder`.
     private var lastStreamSampleRate: Double?
+    /// Cached converter for `(source, target)` playback format pairs so streamed
+    /// chunks reuse one filter state instead of allocating an `AVAudioConverter`
+    /// on every chunk.
+    private var cachedPlaybackConverter: (source: AVAudioFormat, target: AVAudioFormat, converter: AVAudioConverter)?
     /// When everything scheduled should have played. Completions normally
     /// drain the queue; if rendering died without a notification, the
     /// watchdog clears it once this (plus a grace) has passed, so
@@ -193,7 +197,7 @@ final class EchoCancellingLiveVoiceAudio: NSObject {
         let playbackBuffer: AVAudioPCMBuffer
         if Self.formatsMatch(sourceFormat, targetFormat) {
             playbackBuffer = sourceBuffer
-        } else if let converted = Self.resample(sourceBuffer, to: targetFormat) {
+        } else if let converted = resamplePlayback(sourceBuffer, to: targetFormat, continuous: true) {
             // Keep the running voice-processing graph intact instead of
             // mutating connections on a live VPIO engine.
             playbackBuffer = converted
@@ -225,7 +229,7 @@ final class EchoCancellingLiveVoiceAudio: NSObject {
         let playbackBuffer: AVAudioPCMBuffer
         if Self.formatsMatch(buffer.format, targetFormat) {
             playbackBuffer = buffer
-        } else if let converted = Self.resample(buffer, to: targetFormat) {
+        } else if let converted = resamplePlayback(buffer, to: targetFormat, continuous: false) {
             playbackBuffer = converted
         } else {
             try rebuildOutputGraph(for: buffer.format)
@@ -257,12 +261,45 @@ final class EchoCancellingLiveVoiceAudio: NSObject {
             && lhs.isInterleaved == rhs.isInterleaved
     }
 
+    private func playbackConverter(from sourceFormat: AVAudioFormat, to targetFormat: AVAudioFormat) -> AVAudioConverter? {
+        if let cached = cachedPlaybackConverter,
+           Self.formatsMatch(cached.source, sourceFormat),
+           Self.formatsMatch(cached.target, targetFormat) {
+            return cached.converter
+        }
+        guard let converter = AVAudioConverter(from: sourceFormat, to: targetFormat) else { return nil }
+        cachedPlaybackConverter = (sourceFormat, targetFormat, converter)
+        return converter
+    }
+
+    /// Resamples/converts a playback buffer using the cached `(source, target)`
+    /// converter. Streaming chunks pass `continuous: true` to preserve filter state
+    /// across chunk boundaries; whole clips flush with `.endOfStream` and reset.
+    func resamplePlayback(_ buffer: AVAudioPCMBuffer, to targetFormat: AVAudioFormat, continuous: Bool) -> AVAudioPCMBuffer? {
+        guard buffer.frameLength > 0 else { return nil }
+        if Self.formatsMatch(buffer.format, targetFormat) { return buffer }
+        guard let converter = playbackConverter(from: buffer.format, to: targetFormat) else { return nil }
+        if !continuous { converter.reset() }
+        let result = Self.convert(buffer, to: targetFormat, using: converter, endOfStream: !continuous)
+        if !continuous { converter.reset() }
+        return result
+    }
+
     /// Resamples/converts a PCM buffer to `targetFormat` without touching the
     /// running `AVAudioEngine` graph. Internal for unit tests.
     static func resample(_ buffer: AVAudioPCMBuffer, to targetFormat: AVAudioFormat) -> AVAudioPCMBuffer? {
         guard buffer.frameLength > 0 else { return nil }
         if formatsMatch(buffer.format, targetFormat) { return buffer }
         guard let converter = AVAudioConverter(from: buffer.format, to: targetFormat) else { return nil }
+        return convert(buffer, to: targetFormat, using: converter, endOfStream: true)
+    }
+
+    private static func convert(
+        _ buffer: AVAudioPCMBuffer,
+        to targetFormat: AVAudioFormat,
+        using converter: AVAudioConverter,
+        endOfStream: Bool
+    ) -> AVAudioPCMBuffer? {
         let ratio = targetFormat.sampleRate / buffer.format.sampleRate
         let capacity = max(1, AVAudioFrameCount(ceil(Double(buffer.frameLength) * ratio)) + 64)
         guard let output = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity) else { return nil }
@@ -270,7 +307,7 @@ final class EchoCancellingLiveVoiceAudio: NSObject {
         var conversionError: NSError?
         let status = converter.convert(to: output, error: &conversionError) { _, outStatus in
             if consumed {
-                outStatus.pointee = .endOfStream
+                outStatus.pointee = endOfStream ? .endOfStream : .noDataNow
                 return nil
             }
             consumed = true
@@ -303,6 +340,7 @@ final class EchoCancellingLiveVoiceAudio: NSObject {
     func discardRemainder() {
         remainder.removeAll(keepingCapacity: true)
         lastStreamSampleRate = nil
+        cachedPlaybackConverter?.converter.reset()
     }
 
     /// Drops everything queued (the user started speaking) but keeps the
@@ -312,6 +350,7 @@ final class EchoCancellingLiveVoiceAudio: NSObject {
         pendingBuffers = 0
         queuedBuffers.removeAll()
         remainder.removeAll(keepingCapacity: true)
+        cachedPlaybackConverter?.converter.reset()
         clearDrainWatchdog()
         player?.stop()
     }
@@ -473,6 +512,7 @@ final class EchoCancellingLiveVoiceAudio: NSObject {
         pendingBuffers = 0
         queuedBuffers.removeAll()
         remainder.removeAll(keepingCapacity: true)
+        cachedPlaybackConverter = nil
         clearDrainWatchdog()
         guard let engine else { return }
         NotificationCenter.default.removeObserver(self, name: .AVAudioEngineConfigurationChange, object: engine)

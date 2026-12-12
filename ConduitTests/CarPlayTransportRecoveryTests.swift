@@ -37,6 +37,8 @@ final class CarPlayTransportRecoveryTests: XCTestCase {
                 recorder.onExecute?()
             }
         )
+        let dashboard = SavedDashboard(id: UUID(), label: "Hermes", normalizedURL: "https://example.com")
+        appState.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: dashboard.id, dashboards: [dashboard])
         appState.connection = HermesConnection(baseUrl: "https://example.com", ticket: "test-ticket")
         appState.showLogin = false
         appState.isConnected = false
@@ -808,6 +810,7 @@ final class CarPlayTransportRecoveryTests: XCTestCase {
     func testAwaitConnectionShortCircuitsWhenSignedOut() async {
         let recorder = ReconnectRecorder()
         let appState = makeAppState(recorder: recorder)
+        appState.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: nil, dashboards: [])
         appState.connection = nil
         appState.showLogin = true
 

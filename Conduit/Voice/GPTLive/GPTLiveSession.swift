@@ -318,7 +318,7 @@ final class GPTLiveSession {
             return clientError.isTerminalReconnectFailure
         }
         if case DashboardTicketBridgeError.http(let status, let detail) = error {
-            return status == 401 || status == 403 || status == 429 || GPTLiveClientError.isTerminalHostDetail(detail)
+            return status == 401 || status == 403 || GPTLiveClientError.isTerminalHostDetail(detail)
         }
         return false
     }

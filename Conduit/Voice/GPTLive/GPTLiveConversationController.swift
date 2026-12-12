@@ -382,7 +382,11 @@ final class GPTLiveConversationController: ObservableObject {
     var playDropCue: @MainActor () -> Void = { LiveCallDropCue.shared.play() }
 
     /// The call's audio is paused for another sound (#376).
-    private var audioPaused = false
+    private var audioPaused = false {
+        didSet {
+            if audioPaused != oldValue { syncBackgroundInactivityWatchdog() }
+        }
+    }
     /// Counts calls to `start()`, so a start's late answers can tell it
     /// still owns the call.
     private var startAttempt = 0
@@ -1007,7 +1011,7 @@ final class GPTLiveConversationController: ObservableObject {
     }
 
     private func syncBackgroundInactivityWatchdog() {
-        let shouldWatch = isActive && phase != .ending
+        let shouldWatch = isActive && phase != .ending && !audioPaused
         backgroundInactivityWatchdog.update(guarded: isBackgroundInactivityGuarded, sessionActive: shouldWatch) { [weak self] in
             guard let self, self.isActive else { return }
             self.trace("Ended after background inactivity")

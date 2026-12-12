@@ -18,19 +18,30 @@ final class BackgroundVoiceInactivityWatchdog {
     /// Default silence window before auto-ending an unattended background call.
     static let defaultTimeout: Duration = .seconds(300)
 
-    var timeout: Duration
+    var timeout: Duration {
+        didSet {
+            guard isGuarded && isSessionActive, timeout != oldValue else { return }
+            deadline = now().advanced(by: timeout)
+            // Restart sleep so a shortened timeout wakes promptly instead of waiting out the old one.
+            arm()
+        }
+    }
+    private let now: @MainActor () -> ContinuousClock.Instant
     private let sleep: @MainActor (Duration) async throws -> Void
     private var isGuarded = false
     private var isSessionActive = false
     private var generation: UInt64 = 0
+    private var deadline: ContinuousClock.Instant?
     private var task: Task<Void, Never>?
     private var onTimeout: (@MainActor () -> Void)?
 
     init(
         timeout: Duration = BackgroundVoiceInactivityWatchdog.defaultTimeout,
+        now: @escaping @MainActor () -> ContinuousClock.Instant = { ContinuousClock.now },
         sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.timeout = timeout
+        self.now = now
         self.sleep = sleep
     }
 
@@ -55,18 +66,22 @@ final class BackgroundVoiceInactivityWatchdog {
         if !shouldArm {
             cancel()
         } else if !wasArmedState {
+            deadline = now().advanced(by: timeout)
             arm()
         }
     }
 
-    /// Resets the countdown on speech, reply audio, or tool/delegation activity.
+    /// Extends the inactivity deadline on speech, reply audio, or tool/delegation
+    /// activity without cancelling and recreating the sleeping task per chunk.
     func recordActivity() {
         guard isGuarded && isSessionActive else { return }
-        arm()
+        deadline = now().advanced(by: timeout)
+        if task == nil { arm() }
     }
 
     func cancel() {
         generation &+= 1
+        deadline = nil
         task?.cancel()
         task = nil
     }
@@ -75,19 +90,25 @@ final class BackgroundVoiceInactivityWatchdog {
         generation &+= 1
         let current = generation
         task?.cancel()
-        let duration = timeout
         let sleep = self.sleep
         task = Task { @MainActor [weak self] in
-            do {
-                try await sleep(duration)
-            } catch {
+            while let self, !Task.isCancelled, self.generation == current,
+                  self.isGuarded, self.isSessionActive, let deadline = self.deadline {
+                let remaining = self.now().duration(to: deadline)
+                if remaining > .zero {
+                    do {
+                        try await sleep(remaining)
+                    } catch {
+                        return
+                    }
+                    continue
+                }
+                self.task = nil
+                self.deadline = nil
+                backgroundVoiceWatchdogLogger.notice("Auto-ending unattended background live voice call after inactivity timeout")
+                self.onTimeout?()
                 return
             }
-            guard let self, !Task.isCancelled, self.generation == current,
-                  self.isGuarded, self.isSessionActive else { return }
-            self.task = nil
-            backgroundVoiceWatchdogLogger.notice("Auto-ending unattended background live voice call after inactivity timeout")
-            self.onTimeout?()
         }
     }
 }
