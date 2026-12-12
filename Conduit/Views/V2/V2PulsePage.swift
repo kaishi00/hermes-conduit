@@ -255,6 +255,8 @@ struct V2PulsePage: View {
     @State private var farTask: FarPulseTaskSheet?
     /// Counts far task taps, so only the last one's lookup opens a sheet.
     @State private var farTaskRequest = 0
+    /// The last Open Report tap: an earlier, slower read shows nothing.
+    @State private var reportRequest = 0
 
     private var client: PulseClient { appState.shownPulseClient }
 
@@ -1696,11 +1698,34 @@ struct V2PulsePage: View {
         }
     }
 
+    /// A card's report over the page, only while the page still shows that
+    /// dashboard's Pulse and no later tap took over (as openFarTask).
+    private func openReport(_ report: FeedReportTarget) {
+        let visit = self.visit
+        let dashboard = appState.pulseDashboardID
+        reportRequest += 1
+        let request = reportRequest
+        Task {
+            func stillWanted() -> Bool {
+                request == reportRequest && isOnScreen(in: visit) && appState.pulseDashboardID == dashboard
+            }
+            do {
+                guard case .read(let row) = try await appState.readPulseFeedReport(report), stillWanted() else { return }
+                appState.presentedFeedReport = row
+            } catch is CancellationError {
+                return
+            } catch {
+                guard stillWanted() else { return }
+                showError(AppLocalization.string("Couldn't open the report: \(FeedsListModel.describe(error))"))
+            }
+        }
+    }
+
     /// The Inbox feed report it's about (plugin 0.260.0), opened over the
     /// page from the Hermes whose Pulse this is.
     private func reportLink(_ report: FeedReportTarget) -> some View {
         Button {
-            Task { await appState.openPulseFeedReport(report) }
+            openReport(report)
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "tray.full")
