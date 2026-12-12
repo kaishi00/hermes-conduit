@@ -1351,8 +1351,7 @@ extension AppState {
         // The list closed over it for another chat's open: until that chat
         // shows, or this one shows again (a plain close of the list, a tap
         // on it), a reply it got under the list hasn't shown (issue 4390).
-        guard isSceneActive, !showSidebar, !botChatCoversOpenChat,
-              chatListClosedForOpen == nil || chatListClosedForOpen != activeSessionId,
+        guard isSceneActive, !showSidebar, !botChatCoversOpenChat, !chatListHoldsChatOnScreen,
               let session = readStateSessions.first(where: sessionMatchesActiveSession) else { return }
         // It shows again: leaving it counts from here on (noteChatLeft).
         chatLeftForList = nil

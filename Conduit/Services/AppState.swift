@@ -3559,8 +3559,18 @@ final class AppState: ObservableObject {
     var chatLeftForList: String?
     /// The chat the list closed over for another chat's open
     /// (dismissSidebarDrawer(opening:)): it isn't read as seen until it
-    /// shows again (issue 4390).
+    /// shows again, or the open has had chatListHoldSeconds to land
+    /// (issue 4390).
     var chatListClosedForOpen: String?
+    var chatListClosedForOpenUntil: Date?
+    static let chatListHoldSeconds: TimeInterval = 20
+    /// Whether the chat on screen is still the one the list closed over for
+    /// an open on its way.
+    var chatListHoldsChatOnScreen: Bool {
+        guard let held = chatListClosedForOpen, held == activeSessionId,
+              let until = chatListClosedForOpenUntil else { return false }
+        return until > chatReadStateNow()
+    }
     var activeAutomaticChatResumeWork: ChatResumeAutomaticWorkToken?
     var chatViewportSnapshotProvider: (
         id: UUID,

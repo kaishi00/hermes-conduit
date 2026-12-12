@@ -1100,8 +1100,11 @@ extension AppState {
         onFailure: (@MainActor (_ sessionWasNotFound: Bool) -> Void)? = nil,
         onFailed: (@MainActor (_ refused: Bool) -> Void)? = nil
     ) -> Task<Bool, Never> {
-        // A tap on the chat the list closed over shows it (issue 4390).
-        if sessionId == activeSessionId { chatListClosedForOpen = nil }
+        // A tap on the chat the list closed over shows it, under any of its
+        // ids (issue 4390).
+        if sessionId == activeSessionId || activeChatScrollSessionIdentity.contains(sessionId) {
+            chatListClosedForOpen = nil
+        }
         // Tapping the chat already open and settled reads it, and nothing
         // else: it shows Hermes' rows as they stand, streamed in live, so a
         // second open would only read them again and drop rows Load earlier

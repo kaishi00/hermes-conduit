@@ -74,11 +74,13 @@ extension AppState {
     ///
     /// `opening`: the tap that closes it opens another chat (or starts a new
     /// one) next, so the chat under the list isn't read as seen until it
-    /// shows again: a reply it got while the list was up never showed, and
-    /// still hasn't if that open fails (issue 4390).
+    /// shows again: a reply it got while the list was up never showed. An
+    /// open that hasn't landed in chatListHoldSeconds (one that failed on a
+    /// path that doesn't say so) hands it back (issue 4390).
     func dismissSidebarDrawer(opening: Bool = false) {
         guard showSidebar else { return }
         chatListClosedForOpen = opening ? activeSessionId : nil
+        chatListClosedForOpenUntil = opening ? chatReadStateNow().addingTimeInterval(Self.chatListHoldSeconds) : nil
         showSidebar = false
     }
 
