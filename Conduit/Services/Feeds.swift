@@ -451,6 +451,35 @@ struct FeedsClient {
     }
 }
 
+/// When a feed's settings close under the Inbox list (#4413, #4423): a
+/// feed tapped on the list is listed as they open, so they close once it
+/// isn't; New Feed's wait for the list to read the new feed first. Either
+/// closes once the list's dashboard is no longer the one they opened on,
+/// so a new feed the list never read can't keep them over another
+/// dashboard's Inbox.
+struct FeedSettingsListing: Equatable {
+    /// What the settings see of the list.
+    struct Seen: Equatable {
+        var listed: Bool
+        var dashboard: UUID?
+    }
+
+    /// The list has held the feed since the settings opened.
+    private(set) var listedOnce: Bool
+    /// The list's dashboard as they opened; nil when it had none yet.
+    let openedOn: UUID?
+
+    /// Whether the settings close on what they see now.
+    mutating func closes(_ seen: Seen) -> Bool {
+        if let openedOn, seen.dashboard != openedOn { return true }
+        if seen.listed {
+            listedOnce = true
+            return false
+        }
+        return listedOnce
+    }
+}
+
 /// One profile's feeds the Inbox reads: the dashboard on screen's, or
 /// another combined dashboard's through its kept connection.
 struct FeedSource: Hashable {

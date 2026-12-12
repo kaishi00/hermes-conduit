@@ -292,6 +292,54 @@ final class FeedsTests: XCTestCase {
         XCTAssertFalse(model.lists(listed))
     }
 
+    /// A feed's settings close under the list (#4423): opened from the
+    /// list, on the first time the feed isn't listed; from New Feed, only
+    /// once the list read the feed and then lost it; either way once the
+    /// list's dashboard is another than the one they opened on.
+    func testFeedSettingsCloseWhenTheListLetsGo() {
+        let opened = UUID()
+        typealias Seen = FeedSettingsListing.Seen
+
+        var tapped = FeedSettingsListing(listedOnce: true, openedOn: opened)
+        XCTAssertFalse(tapped.closes(Seen(listed: true, dashboard: opened)))
+        XCTAssertTrue(tapped.closes(Seen(listed: false, dashboard: opened)))
+        // Gone before the form first showed.
+        var gone = FeedSettingsListing(listedOnce: true, openedOn: opened)
+        XCTAssertTrue(gone.closes(Seen(listed: false, dashboard: opened)))
+
+        var created = FeedSettingsListing(listedOnce: false, openedOn: opened)
+        XCTAssertFalse(created.closes(Seen(listed: false, dashboard: opened)))
+        XCTAssertFalse(created.closes(Seen(listed: true, dashboard: opened)))
+        XCTAssertTrue(created.listedOnce)
+        XCTAssertTrue(created.closes(Seen(listed: false, dashboard: opened)))
+
+        // A new feed the list never read: a switch (reset's nil, then the
+        // next dashboard) closes it.
+        var neverRead = FeedSettingsListing(listedOnce: false, openedOn: opened)
+        XCTAssertFalse(neverRead.closes(Seen(listed: false, dashboard: opened)))
+        XCTAssertTrue(neverRead.closes(Seen(listed: false, dashboard: nil)))
+        var switched = FeedSettingsListing(listedOnce: false, openedOn: opened)
+        XCTAssertTrue(switched.closes(Seen(listed: false, dashboard: UUID())))
+
+        // Opened before the list had a dashboard: only the listing counts.
+        var early = FeedSettingsListing(listedOnce: false, openedOn: nil)
+        XCTAssertFalse(early.closes(Seen(listed: false, dashboard: opened)))
+        XCTAssertFalse(early.closes(Seen(listed: true, dashboard: opened)))
+        XCTAssertTrue(early.closes(Seen(listed: false, dashboard: opened)))
+    }
+
+    /// The model's dashboard goes with a leave, so open settings see it.
+    func testResetClearsTheListsDashboard() async {
+        let stub = FeedsStub()
+        stub.answers["GET \(named(base))"] = .success(["feeds": [feed("f_0123456789ab", name: "Backups", unread: 2)]])
+        let model = FeedsListModel()
+        let opened = UUID()
+        await model.reload([FeedSource(profile: "default")], on: opened) { _ in stub.client() }
+        XCTAssertEqual(model.dashboard, opened)
+        model.reset()
+        XCTAssertNil(model.dashboard)
+    }
+
     /// A folder's page stays once its last feed moves out (its name,
     /// "Nothing in this folder yet."), and closes once neither the folder
     /// nor a feed it showed is listed (#4413).
