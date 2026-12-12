@@ -144,8 +144,25 @@ struct FeedReport: Identifiable, Hashable {
     /// Code blocks are left as they are, read by the parser's own fence
     /// rules so the two never disagree on where one ends. The page draws
     /// it with diagrams and formulas as their source (no page that loads a
-    /// script), `markupDrawsInPlace` off.
-    static func drawnBody(_ body: String) -> String {
+    /// script), `markupDrawsInPlace` off. Nil when the parser would still
+    /// draw something that fetches (a line read differently from it, as in
+    /// a math block holding a fence): the page shows the body as plain text.
+    static func drawnBody(_ body: String) -> String? {
+        let drawn = linkedBody(body)
+        return drawsNothingFetched(MarkdownParser.parse(drawn)) ? drawn : nil
+    }
+
+    private static func drawsNothingFetched(_ blocks: [MarkdownBlock]) -> Bool {
+        blocks.allSatisfy { block in
+            switch block {
+            case .image, .htmlPage, .htmlPreview, .livePage, .desktopCard: return false
+            case .fold(_, let body, _): return drawsNothingFetched(MarkdownParser.parse(body))
+            default: return true
+            }
+        }
+    }
+
+    private static func linkedBody(_ body: String) -> String {
         var fence: MarkdownFence?
         return body.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n").map { line in
             let trimmed = line.trimmingCharacters(in: .whitespaces)
@@ -160,7 +177,8 @@ struct FeedReport: Identifiable, Hashable {
             if trimmed.hasPrefix("<") {
                 // Inline code, its fence longer than any run of backticks in it.
                 let ticks = String(repeating: "`", count: (longestBacktickRun(trimmed) + 1))
-                return "\(ticks) \(trimmed) \(ticks)"
+                let indent = line.prefix { $0 == " " || $0 == "\t" }
+                return "\(indent)\(ticks) \(trimmed) \(ticks)"
             }
             let linked = line.replacingOccurrences(of: #"!\[([^\]]*)\]\(([^)]*)\)"#, with: "[$1]($2)", options: .regularExpression)
                 .replacingOccurrences(of: #"\[\]\("#, with: "[\(AppLocalization.string("Image"))](", options: .regularExpression)

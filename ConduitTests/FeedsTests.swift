@@ -283,7 +283,7 @@ final class FeedsTests: XCTestCase {
         XCTAssertTrue(FeedsClient.curl(address: "http://h:8650\(path)", token: "tok").contains("Bearer tok"))
     }
 
-    func testAReportsBodyFetchesNothingOnOpen() {
+    func testAReportsBodyFetchesNothingOnOpen() throws {
         let body = """
         Backup done.
 
@@ -295,7 +295,8 @@ final class FeedsTests: XCTestCase {
         <kept as code>
         ```
         """
-        let drawn = FeedReport.drawnBody(body).components(separatedBy: "\n")
+        let drawnBody = try XCTUnwrap(FeedReport.drawnBody(body))
+        let drawn = drawnBody.components(separatedBy: "\n")
         XCTAssertEqual(drawn[0], "Backup done.")
         XCTAssertEqual(drawn[2], "[Disk usage](https://example.com/pixel.png) and [Image](https://example.com/b.png)")
         XCTAssertEqual(drawn[3], "[https://example.com/chart.png](https://example.com/chart.png)")
@@ -304,14 +305,25 @@ final class FeedsTests: XCTestCase {
         XCTAssertEqual(drawn[7], "<kept as code>", "a code block stays as written")
         // A line that only looks like a fence's end (```not-a-close) leaves the block open, as the parser reads it.
         let tricky = "```\n```not-a-close\n```\n![pixel](https://example.com/pixel.png)\n```"
-        XCTAssertEqual(FeedReport.drawnBody(tricky).components(separatedBy: "\n")[3], "[pixel](https://example.com/pixel.png)")
+        XCTAssertEqual(try XCTUnwrap(FeedReport.drawnBody(tricky)).components(separatedBy: "\n")[3], "[pixel](https://example.com/pixel.png)")
+        // A fence line inside a math block: whatever the line tracker makes of it, nothing drawn fetches.
+        let math = "$$\n```\n$$\n![pixel](https://sender.example/pixel.png)"
+        if let drawnMath = FeedReport.drawnBody(math) {
+            XCTAssertFalse(Self.fetches(drawnMath))
+        }
+        // An indented HTML line keeps its indentation inside the code span.
+        XCTAssertTrue(try XCTUnwrap(FeedReport.drawnBody("Hi\n  <b>x</b>")).contains("  ` <b>x</b> `"))
         // Nothing left that draws a picture, a page or a card.
-        XCTAssertFalse(MarkdownParser.parse(FeedReport.drawnBody(body)).contains {
+        XCTAssertFalse(Self.fetches(drawnBody))
+    }
+
+    private static func fetches(_ source: String) -> Bool {
+        MarkdownParser.parse(source).contains {
             switch $0 {
             case .image, .htmlPage, .livePage, .desktopCard, .htmlPreview: return true
             default: return false
             }
-        })
+        }
     }
 
     func testAskHermesCarriesTheReport() throws {

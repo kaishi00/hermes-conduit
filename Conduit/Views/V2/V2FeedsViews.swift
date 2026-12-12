@@ -398,8 +398,8 @@ struct V2FeedReportsPage: View {
                 await load()
             }
             .onReceive(NotificationCenter.default.publisher(for: .conduitFeedReportRead)) { note in
-                guard let id = note.object as? String, let read = note.userInfo?["read"] as? Bool else { return }
-                shown(id, read: read)
+                guard let other = note.object as? FeedReportRow, let read = note.userInfo?["read"] as? Bool else { return }
+                for index in loaded.indices where loaded[index].isSameReport(as: other) { loaded[index].report.read = read }
             }
             .sheet(item: $settings) { row in
                 V2FeedSettingsSheet(appState: appState, model: model, row: row)
@@ -698,8 +698,19 @@ struct V2FeedReportLabel: View {
 extension Notification.Name {
     /// A report shown read or unread (opened, or Mark as Read/Unread), from
     /// a page or a tapped push's sheet: every list showing it follows.
-    /// `object` is the FeedReportRow's id; userInfo["read"] the Bool.
+    /// `object` is the FeedReportRow itself (a push's names its profile in
+    /// lowercase); userInfo["read"] the Bool.
     static let conduitFeedReportRead = Notification.Name("conduit.feedReportRead")
+}
+
+extension FeedReportRow {
+    /// The same report as `other`, however each was read: its id, its
+    /// profile (any casing) and the dashboard it was read on.
+    func isSameReport(as other: FeedReportRow) -> Bool {
+        report.id == other.report.id
+            && AppState.profilesMatch(source.profile, other.source.profile)
+            && (dashboard ?? source.dashboardID) == (other.dashboard ?? other.source.dashboardID)
+    }
 }
 
 /// One report as its sender wrote it. Opening it marks it read.
@@ -742,14 +753,20 @@ struct V2FeedReportView: View {
                 if !report.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     // Only the web, as the report's links: a sender's
                     // Markdown link never opens another app's scheme.
-                    MarkdownText(source: FeedReport.drawnBody(report.body))
-                        // Diagrams and formulas as their source: their pages load scripts.
-                        .environment(\.markupDrawsInPlace, false)
-                        .environment(\.openURL, OpenURLAction { [openURL] url in
-                            guard FeedReport.opensOnTap(url) else { return .discarded }
-                            openURL(url)
-                            return .handled
-                        })
+                    if let drawn = FeedReport.drawnBody(report.body) {
+                        MarkdownText(source: drawn)
+                            // Diagrams and formulas as their source: their pages load scripts.
+                            .environment(\.markupDrawsInPlace, false)
+                            .environment(\.openURL, OpenURLAction { [openURL] url in
+                                guard FeedReport.opensOnTap(url) else { return .discarded }
+                                openURL(url)
+                                return .handled
+                            })
+                    } else {
+                        // A body the parser would still draw fetching shows as written.
+                        Text(verbatim: report.body)
+                            .textSelection(.enabled)
+                    }
                 }
                 if !report.links.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
@@ -846,7 +863,7 @@ struct V2FeedReportView: View {
 
     private func show(_ read: Bool) {
         row.report.read = read
-        NotificationCenter.default.post(name: .conduitFeedReportRead, object: row.id, userInfo: ["read": read])
+        NotificationCenter.default.post(name: .conduitFeedReportRead, object: row, userInfo: ["read": read])
     }
 }
 
@@ -993,7 +1010,6 @@ struct V2FeedSettingsForm: View {
     @State private var rotating = false
     @State private var deleting = false
     @State private var failure: String?
-    @State private var listenerSaving = false
     @State private var saving = false
 
     init(appState: AppState, model: FeedsListModel, row: FeedRow, close: @escaping () -> Void) {
@@ -1169,7 +1185,7 @@ struct V2FeedSettingsForm: View {
         Section {
             Toggle(AppLocalization.string("Take reports"),
                    isOn: Binding(get: { listener.enabled }, set: { saveListener(enabled: $0) }))
-                .disabled(listenerSaving)
+                .disabled(saving)
             LabeledContent(AppLocalization.string("Status")) {
                 switch listener.state {
                 case .listening: Text(AppLocalization.string("Listening on port \(String(listener.port))"))
@@ -1182,7 +1198,7 @@ struct V2FeedSettingsForm: View {
                 Text(AppLocalization.string("This host only")).tag("local")
                 Text(AppLocalization.string("The network")).tag("network")
             }
-            .disabled(listenerSaving)
+            .disabled(saving)
         } header: {
             Text(AppLocalization.string("Listener"))
         } footer: {
@@ -1268,11 +1284,12 @@ struct V2FeedSettingsForm: View {
     }
 
     private func saveListener(enabled: Bool? = nil, bind: String? = nil) {
-        listenerSaving = true
+        guard !saving else { return }
+        saving = true
         failure = nil
         let dashboard = appState.activeDashboardID
         Task {
-            defer { listenerSaving = false }
+            defer { saving = false }
             do {
                 // What the host took shows at once, while the list is still
                 // that dashboard's; the read after it brings the feeds' new
