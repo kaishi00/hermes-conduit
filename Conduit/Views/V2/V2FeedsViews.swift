@@ -557,7 +557,7 @@ struct V2FeedReportsPage: View {
         for (other, shownRead) in shownDuringLoad {
             for index in read.indices where read[index].isSameReport(as: other) { read[index].report.read = shownRead }
         }
-        shownDuringLoad = []
+        // Kept for a next page: one shown for a report on it stands there too.
         loaded = read.sorted { $0.report.at > $1.report.at }
         cursors = nextCursors
         phase = failure.map { .failed(FeedsListModel.describe($0)) } ?? .loaded

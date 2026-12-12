@@ -318,6 +318,11 @@ final class FeedsTests: XCTestCase {
         let formulaPicture = "[![a $]x$](https://sender.example/favicon.png) Open](https://example.com/chart)"
         XCTAssertTrue(FeedReport.drawsInlinePicture(formulaPicture))
         XCTAssertNil(FeedReport.drawnBody(formulaPicture), "shown as plain text")
+        // A formula across a callout quote's lines, which the callout joins.
+        let calloutFormula = "> [!NOTE] [![a \\(]\n> x\\)](https://sender.example/favicon.png) Open](https://example.com/chart)\n\n---"
+        XCTAssertNil(FeedReport.drawnBody(calloutFormula), "shown as plain text")
+        // A directive inside a code span is written as it is.
+        XCTAssertEqual(FeedReport.drawnBody("Run `::page{id=\"x\"}` here"), "Run `::page{id=\"x\"}` here")
         // An address's `::` (IPv6) stays as written; only a directive is split.
         XCTAssertEqual(FeedReport.drawnBody("[host](http://[fd00::1]:8650/x)"), "[host](http://[fd00::1]:8650/x)")
         // An indented HTML line keeps its indentation inside the code span.

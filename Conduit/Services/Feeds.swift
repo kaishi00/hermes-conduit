@@ -176,13 +176,16 @@ struct FeedReport: Identifiable, Hashable {
         !texts.contains(where: drawsInlinePicture)
     }
 
-    /// Whether a line's text draws a web picture, read as
-    /// InlineMarkdownContent.attributed reads it: its formulas marked first,
-    /// then its pictures (a formula can hide the `]` that ends a picture's
-    /// words). The text as written is read too, to err on the safe side.
+    /// Whether a block's text may draw a web picture: any `![` left in it.
+    /// The body's own pictures are links by now, so one left is one the
+    /// rewrite didn't read as the text draws it (a formula marked first can
+    /// hide the `]` ending a picture's words, a callout joins its quote's
+    /// lines), and the report shows as plain text rather than track each
+    /// way InlineMarkdownContent.attributed marks a picture. Every picture
+    /// it marks has a `![` in the text, and marking a formula or joining
+    /// lines makes none.
     static func drawsInlinePicture(_ text: String) -> Bool {
-        let mathMarked = InlineMathMarks.marking(text)?.text ?? text
-        return InlinePictureMarks.marking(mathMarked) != nil || InlinePictureMarks.marking(text) != nil
+        text.contains("![")
     }
 
     private static func linkedBody(_ body: String) -> String {
@@ -205,13 +208,27 @@ struct FeedReport: Identifiable, Hashable {
             }
             let linked = line.replacingOccurrences(of: #"!\[([^\]]*)\]\(([^)]*)\)"#, with: "[$1]($2)", options: .regularExpression)
                 .replacingOccurrences(of: #"\[\]\("#, with: "[\(AppLocalization.string("Image"))](", options: .regularExpression)
-                // Only a directive (`::name{`): an address's `::` (IPv6) stays as written.
-                .replacingOccurrences(of: #"::(?=[A-Za-z][\w-]*\{)"#, with: ":\u{200B}:", options: .regularExpression)
+            let split = splittingDirectives(linked)
             if trimmed.range(of: #"^https?://\S+$"#, options: [.regularExpression, .caseInsensitive]) != nil {
                 return "[\(trimmed)](\(trimmed))"
             }
-            return linked
+            return split
         }.joined(separator: "\n")
+    }
+
+    private static let directive = try? NSRegularExpression(pattern: #"::(?=[A-Za-z][\w-]*\{)"#)
+
+    /// A directive (`::name{`) split by a zero-width space, outside code
+    /// spans (drawn as written there): an address's `::` (IPv6) stays too.
+    private static func splittingDirectives(_ line: String) -> String {
+        guard line.contains("::"), let directive else { return line }
+        let code = ReplyHTML.codeSpans(in: line)
+        let result = NSMutableString(string: line)
+        let matches = directive.matches(in: line, range: NSRange(location: 0, length: (line as NSString).length))
+        for match in matches.reversed() where !code.contains(where: { NSLocationInRange(match.range.location, $0) }) {
+            result.replaceCharacters(in: match.range, with: ":\u{200B}:")
+        }
+        return result as String
     }
 
     private static func longestBacktickRun(_ text: String) -> Int {
