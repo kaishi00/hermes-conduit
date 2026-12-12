@@ -260,6 +260,66 @@ final class FeedsTests: XCTestCase {
         XCTAssertEqual(Set(model.rows.map(\.feed.name)), ["Router", "Backups"])
     }
 
+    /// A feed's reports page, its folder's and its settings close once the
+    /// list no longer holds the feed (#4413): never a read of its id from a
+    /// store that never held it.
+    func testAFeedLeavesTheListWithItsDashboardProfileOrDelete() async throws {
+        let source = FeedSource(profile: "default")
+        let left = UUID()
+        let stub = FeedsStub()
+        stub.answers["GET \(named(base))"] = .success(["feeds": [feed("f_0123456789ab", name: "Backups", unread: 2)]])
+        let model = FeedsListModel()
+        await model.reload([source], on: left) { _ in stub.client() }
+        let row = try XCTUnwrap(model.rows.first)
+        XCTAssertTrue(model.lists(row))
+        // A store whose read fails keeps its feeds listed.
+        stub.answers["GET \(named(base))"] = .failure(DashboardTicketBridgeError.notReady)
+        await model.reload([source], on: left) { _ in stub.client() }
+        XCTAssertTrue(model.lists(row))
+        // Leaving the dashboard takes the list.
+        model.reset()
+        XCTAssertFalse(model.lists(row))
+        // A profile switch on one dashboard drops the old profile's feeds.
+        stub.answers["GET \(named(base))"] = .success(["feeds": [feed("f_0123456789ab", name: "Backups", unread: 2)]])
+        await model.reload([source], on: left) { _ in stub.client() }
+        let listed = try XCTUnwrap(model.rows.first)
+        XCTAssertTrue(model.lists(listed))
+        await model.reload([FeedSource(profile: "work")], on: left) { source in stub.client(profile: source.profile) }
+        XCTAssertFalse(model.lists(listed))
+        // The feed deleted.
+        await model.reload([source], on: left) { _ in stub.client() }
+        model.remove("f_0123456789ab", in: source, askedOn: left)
+        XCTAssertFalse(model.lists(listed))
+    }
+
+    /// A folder's page stays once its last feed moves out (its name,
+    /// "Nothing in this folder yet."), and closes once neither the folder
+    /// nor a feed it showed is listed (#4413).
+    func testAFolderPageStandsWhileItsFeedsAreListed() async throws {
+        let source = FeedSource(profile: "default")
+        let left = UUID()
+        let stub = FeedsStub()
+        stub.answers["GET \(named(base))"] = .success(["feeds": [feed("f_0123456789ab", name: "Backups", group: "Servers")]])
+        let model = FeedsListModel()
+        await model.reload([source], on: left) { _ in stub.client() }
+        let folder = try XCTUnwrap(FeedsListModel.sections(model.rows).folders.first)
+        let shown = folder.rows
+        XCTAssertTrue(model.listsFolder(folder.id, shown: shown))
+        // Its last feed moves out: the folder's gone, the page stays.
+        let moved = try XCTUnwrap(FeedSummary(feed("f_0123456789ab", name: "Backups")))
+        model.replace(moved, in: source, askedOn: left)
+        XCTAssertTrue(FeedsListModel.sections(model.rows).folders.isEmpty)
+        XCTAssertTrue(model.listsFolder(folder.id, shown: shown))
+        // That feed deleted: nothing it showed is listed.
+        model.remove("f_0123456789ab", in: source, askedOn: left)
+        XCTAssertFalse(model.listsFolder(folder.id, shown: shown))
+        // A switch taking the list closes it too.
+        await model.reload([source], on: left) { _ in stub.client() }
+        XCTAssertTrue(model.listsFolder(folder.id, shown: shown))
+        model.reset()
+        XCTAssertFalse(model.listsFolder(folder.id, shown: shown))
+    }
+
     func testARenamedStoreKeepsItsFeedsWhenItsReadFails() async {
         let stub = FeedsStub()
         stub.answers["GET \(named(base, profile: "work"))"] = .success(["feeds": [feed("f_0123456789ab", name: "Backups")]])
