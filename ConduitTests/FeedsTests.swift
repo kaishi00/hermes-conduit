@@ -321,11 +321,22 @@ final class FeedsTests: XCTestCase {
         var switched = FeedSettingsListing(listedOnce: false, openedOn: opened)
         XCTAssertTrue(switched.closes(Seen(listed: false, dashboard: UUID())))
 
-        // Opened before the list had a dashboard: only the listing counts.
-        var early = FeedSettingsListing(listedOnce: false, openedOn: nil)
+        // New Feed before the Inbox's first read: opened on the dashboard
+        // on screen, the list's nil waits for its first read...
+        var early = FeedSettingsListing(listedOnce: false, openedOn: opened)
+        XCTAssertFalse(early.closes(Seen(listed: false, dashboard: nil)))
         XCTAssertFalse(early.closes(Seen(listed: false, dashboard: opened)))
-        XCTAssertFalse(early.closes(Seen(listed: true, dashboard: opened)))
-        XCTAssertTrue(early.closes(Seen(listed: false, dashboard: opened)))
+        // ...and a reset after it, or another dashboard, closes it.
+        XCTAssertTrue(early.closes(Seen(listed: false, dashboard: nil)))
+        var earlySwitched = FeedSettingsListing(listedOnce: false, openedOn: opened)
+        XCTAssertFalse(earlySwitched.closes(Seen(listed: false, dashboard: nil)))
+        XCTAssertTrue(earlySwitched.closes(Seen(listed: false, dashboard: UUID())))
+
+        // No dashboard at all: only the listing counts.
+        var none = FeedSettingsListing(listedOnce: false, openedOn: nil)
+        XCTAssertFalse(none.closes(Seen(listed: false, dashboard: opened)))
+        XCTAssertFalse(none.closes(Seen(listed: true, dashboard: opened)))
+        XCTAssertTrue(none.closes(Seen(listed: false, dashboard: opened)))
     }
 
     /// The model's dashboard goes with a leave, so open settings see it.

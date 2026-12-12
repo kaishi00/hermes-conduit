@@ -1179,7 +1179,7 @@ struct V2FeedSettingsForm: View {
         _model = ObservedObject(wrappedValue: model)
         self.row = row
         self.close = close
-        _listing = State(initialValue: FeedSettingsListing(listedOnce: listedAtOpen, openedOn: model.dashboard))
+        _listing = State(initialValue: FeedSettingsListing(listedOnce: listedAtOpen, openedOn: model.dashboard ?? appState.activeDashboardID))
         _name = State(initialValue: row.feed.name)
         _group = State(initialValue: row.feed.group)
         _keepDays = State(initialValue: row.feed.keepDays)
