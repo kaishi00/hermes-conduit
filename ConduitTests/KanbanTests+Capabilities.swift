@@ -1620,6 +1620,95 @@ extension KanbanTests {
             XCTAssertEqual(error as? CapabilitiesStoreError, .declined("held back"))
         }
         XCTAssertEqual(store.plugins.map(\.name), ["Weather"])
+
+        // Only an update may answer that it needs consent: a removal that
+        // does is refused, and a refusal with no reason says so plainly.
+        requester.responses["plugins.manage remove"] = ["ok": false, "consent_required": true]
+        do {
+            try await store.removePlugin(try XCTUnwrap(store.plugins.first))
+            XCTFail("a removal asking for consent wasn't made")
+        } catch {
+            XCTAssertEqual(
+                error as? CapabilitiesStoreError,
+                .declined(AppLocalization.string("Hermes didn't make the change.", table: .bots))
+            )
+        }
+        XCTAssertEqual(store.plugins.map(\.name), ["Weather"])
+    }
+
+    /// The catalog shows as soon as it's read: the profile's own list marks
+    /// it again when it answers, rather than holding it.
+    func testThePluginCatalogDoesntWaitOnTheProfilesList() async {
+        let requester = CapabilityMockRequester(responses: [
+            "/api/dashboard/plugins/hub": ["plugins": [[String: Any]]()],
+            "/api/dashboard/plugins/catalog": ["entries": [["name": "maps"]]],
+            "plugins.manage list": ["plugins": [[
+                "name": "Maps", "key": "maps", "source": "git", "status": "enabled",
+                "install_dir": "/h/profiles/work/plugins/maps", "catalog_name": "maps",
+            ]]],
+        ])
+        let store = CapabilitiesStore()
+        store.configure(requester: requester, profile: "work", plugins: requester.manage)
+        var held: CheckedContinuation<Void, Never>?
+        requester.beforeAnswering = { path in
+            guard path == "plugins.manage list", held == nil else { return }
+            await withCheckedContinuation { held = $0 }
+        }
+        let load = Task { await store.loadPlugins() }
+        let deadline = Date().addingTimeInterval(5)
+        while held == nil || store.pluginCatalog.isEmpty {
+            guard Date() < deadline else {
+                held?.resume()
+                load.cancel()
+                return XCTFail("the catalog waited on the profile's own list")
+            }
+            await Task.yield()
+        }
+        XCTAssertEqual(store.pluginCatalog.map(\.name), ["maps"])
+        XCTAssertFalse(store.pluginCatalogLoading)
+        held?.resume()
+        await load.value
+        XCTAssertEqual(store.pluginCatalog.first?.installed, true, "the profile's own list marks it when it answers")
+    }
+
+    /// An install's own read of the profile's list can be overtaken by the
+    /// read once Hermes' dashboard lets go of its kept list: whichever wins
+    /// lists the plugin, even when Hermes' installed list fails to read.
+    func testAnInstallOvertakenByTheSettleReadIsStillListed() async throws {
+        let requester = CapabilityMockRequester(responses: [
+            "/api/dashboard/plugins/hub": ["plugins": [[String: Any]]()],
+            "/api/dashboard/plugins/catalog": ["entries": [["name": "notes"]]],
+            "plugins.manage list": ["plugins": [Any]()],
+            "plugins.manage install": ["ok": true, "plugin_name": "Notes"],
+        ])
+        let store = CapabilitiesStore()
+        store.hubSettleDelay = .milliseconds(1)
+        store.configure(requester: requester, profile: "work", plugins: requester.manage)
+        await store.loadPlugins()
+        let notes = try XCTUnwrap(store.pluginCatalog.first)
+        requester.responses["plugins.manage list"] = ["plugins": [[
+            "name": "Notes", "key": "notes", "source": "git", "status": "enabled",
+            "install_dir": "/h/profiles/work/plugins/notes", "catalog_name": "notes",
+        ]]]
+        requester.failures["/api/dashboard/plugins/hub"] = URLError(.timedOut)
+        var held: CheckedContinuation<Void, Never>?
+        requester.beforeAnswering = { path in
+            guard path == "plugins.manage list", held == nil else { return }
+            await withCheckedContinuation { held = $0 }
+        }
+        let install = Task { try await store.installPlugin(notes) }
+        let deadline = Date().addingTimeInterval(5)
+        while held == nil || store.plugins.isEmpty {
+            guard Date() < deadline else {
+                held?.resume()
+                install.cancel()
+                return XCTFail("the settle read's list didn't list the install")
+            }
+            await Task.yield()
+        }
+        held?.resume()
+        _ = try await install.value
+        XCTAssertEqual(store.plugins.map(\.name), ["Notes"])
     }
 
     /// Each tab opens on the lists it showed last time, kept on the phone,

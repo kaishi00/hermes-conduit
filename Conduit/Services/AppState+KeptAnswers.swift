@@ -299,4 +299,17 @@ extension AppState {
             }
         )
     }
+
+    /// Hermes' plugin actions (`plugins.manage`) on the gateway of the
+    /// dashboard open now, as plugin settings use it: a change still
+    /// waiting when another dashboard opens is never sent, even before the
+    /// Capabilities store is pointed at it.
+    func pluginManager() -> CapabilitiesStore.PluginManager {
+        let dashboardID = activeDashboardID
+        return { [weak self] action, profile, params in
+            guard let self, dashboardID != nil, self.activeDashboardID == dashboardID else { throw CancellationError() }
+            guard let client = self.client else { throw CapabilitiesStoreError.notConnected }
+            return try await client.managePlugins(action: action, profile: profile, params: params)
+        }
+    }
 }
