@@ -97,6 +97,34 @@ final class InboxWidgetTests: XCTestCase {
         XCTAssertNil(store.read())
     }
 
+    /// A pass refused as signed out after Conduit saved a renewed one: read
+    /// once more with the renewed pass; that one refused too, the last read
+    /// shows under Open Conduit.
+    func testASignedOutPassReadsOnceMoreWithTheRenewedOne() async {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = InboxWidgetStore(directory: directory)
+        let sources = [InboxWidgetSource(profile: "default", label: nil)]
+        let old = access(sources, token: "old")
+        let renewed = access(sources, token: "new")
+        var passes: [String] = []
+        let snapshot = await InboxWidgetFeed.read(access: old, store: store, language: "de",
+                                                  currentAccess: { renewed }) { pass, _ in
+            passes.append(pass.headers["Authorization"] ?? "")
+            if pass == old.pass { throw LocationHostError.signInRequired }
+            return ["reports": [self.row("r_0000000000000001", at: 10)]]
+        }
+        XCTAssertEqual(passes, ["Bearer old", "Bearer new"])
+        XCTAssertEqual(snapshot?.unread, 1)
+        XCTAssertEqual(snapshot?.needsConduit, false)
+        let refused = await InboxWidgetFeed.read(access: old, store: store, language: "de",
+                                                 currentAccess: { renewed }) { _, _ in
+            throw LocationHostError.signInRequired
+        }
+        XCTAssertEqual(refused?.needsConduit, true)
+        XCTAssertEqual(refused?.reports, snapshot?.reports)
+    }
+
     func testATappedReportsLinkNamesItsDashboardProfileFeedAndReport() throws {
         let report = InboxWidgetReport(id: "r_0123456789abcdef", feedID: "f_0123456789ab", feedName: "Backups",
                                        title: "Failed", critical: true, at: Date(), profile: "work", source: "Work")

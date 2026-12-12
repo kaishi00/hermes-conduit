@@ -384,6 +384,7 @@ final class AppState: ObservableObject {
             guard actingOnRuntimeOnScreen else { return }
             persistSiriProfileNames()
             stampMainBotConduitName()
+            syncInboxWidgetSources()
         }
     }
     /// Each profile's bot title (`ui_meta['hermes-bots'].title`), the name
@@ -396,6 +397,7 @@ final class AppState: ObservableObject {
             guard actingOnRuntimeOnScreen else { return }
             persistSiriProfileNames()
             stampMainBotConduitName()
+            syncInboxWidgetSources()
         }
     }
     @Published var profileAvatarURLs: [String: URL] {
@@ -1510,6 +1512,7 @@ final class AppState: ObservableObject {
             stampMainBotConduitName()
             invalidateBotOwnershipCache()
             publishWidgetSnapshot()
+            syncInboxWidgetSources()
         }
     }
     var isRefreshingBotRoster: Bool {

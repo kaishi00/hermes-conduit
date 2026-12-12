@@ -60,6 +60,23 @@ extension AppState {
         }
     }
 
+    /// Brings the widget's stores in step with the Inbox's the moment they
+    /// change (All turned on or off, a profile left out, a bot added or
+    /// gone, a store renamed), with the pass it holds for the same
+    /// dashboard, before any network: a store left out is read no more, and
+    /// a read of the old list in flight isn't shown (InboxWidgetFeed's
+    /// stillShows). The plugin no longer keeping feeds takes the pass away.
+    func syncInboxWidgetSources() {
+        guard let kept = InboxWidgetKeychain.load(), kept.dashboardID == activeDashboardID,
+              notifierPlugin.state != .unknown else { return }
+        guard supportsFeeds else {
+            removeInboxWidget()
+            return
+        }
+        let access = InboxWidgetAccess(dashboardID: kept.dashboardID, sources: inboxWidgetSources, pass: kept.pass)
+        if access.sources != kept.sources, InboxWidgetKeychain.save(access) { reloadInboxWidget() }
+    }
+
     /// No feeds on the dashboard in use (the plugin said so), no Inbox
     /// widget, or `dashboardID` removed or signed out of: the widget can't
     /// read it any more and shows nothing of it.

@@ -116,17 +116,10 @@ extension AppState {
     /// report's push while Conduit is open, a report marked).
     func refreshFeeds() async {
         let sources = feedSources
+        syncInboxWidgetSources()
         guard !sources.isEmpty else {
             feedsList.reset()
             return
-        }
-        // All turned on or off, a bot added: the Inbox widget reads the
-        // Inbox's stores, so it gets the new list before the stores answer,
-        // with the pass it has (same dashboard); a store left out is read no
-        // more, and a read of the old list in flight isn't shown.
-        if let kept = InboxWidgetKeychain.load(), kept.dashboardID == activeDashboardID {
-            let access = InboxWidgetAccess(dashboardID: kept.dashboardID, sources: inboxWidgetSources, pass: kept.pass)
-            if access.sources != kept.sources, InboxWidgetKeychain.save(access) { reloadInboxWidget() }
         }
         await feedsList.reload(sources, on: activeDashboardID, client: feedsClient(for:))
     }

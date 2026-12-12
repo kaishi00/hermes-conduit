@@ -304,7 +304,7 @@ struct InboxWidgetLink: Hashable {
               items.allSatisfy({ $0.value != nil }) else { return nil }
         let values = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") })
         guard let dashboard = values["dashboard"].flatMap(UUID.init(uuidString:)),
-              let profile = values["profile"], !profile.isEmpty, profile.count <= 64,
+              let profile = values["profile"], !profile.isEmpty, profile.count <= 512,
               let feed = values["feed"], InboxWidgetFeed.isFeedID(feed),
               let report = values["report"], InboxWidgetFeed.isReportID(report) else { return nil }
         dashboardID = dashboard

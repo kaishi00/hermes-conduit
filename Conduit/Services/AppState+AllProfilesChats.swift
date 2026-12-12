@@ -99,6 +99,8 @@ extension AppState {
         guard settings != allProfilesChatsSettings else { return }
         allProfilesChatsSettings = settings
         settings.save(to: defaults)
+        // All on or off, a profile left out: the Inbox widget reads All's stores.
+        syncInboxWidgetSources()
     }
 
     /// The Chats list's chats: in All, every included profile's, newest

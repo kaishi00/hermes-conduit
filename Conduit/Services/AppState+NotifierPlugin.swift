@@ -195,6 +195,8 @@ extension AppState {
         noteDashboardHermesName(activeDashboardID, NotifierPluginStatus.hermesName(from: json))
         linkedRoomInvitesReported(before: couldInviteLinkedPeople, approvals: couldAnswerRoomApprovals)
         clearSettledNotifierPluginUpdateOutcome()
+        // An update that stops (or starts) keeping feeds.
+        syncInboxWidgetSources()
     }
 
     /// Settings home lists a plugin page while this dashboard's plugin
