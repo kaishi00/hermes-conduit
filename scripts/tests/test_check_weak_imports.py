@@ -340,6 +340,18 @@ class MacLaunchTests(unittest.TestCase):
         self.assertEqual(len(missing), 1, missing)  # moved on iOS (platform 2) only
         self.assertIn("iOSOnly", missing[0])
 
+    def test_a_reexport_cycle_gives_each_library_its_whole_closure(self):
+        def tbd(name, symbol, reexport):
+            return ("--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-maccatalyst ]\n"
+                    f"install-name: '/usr/lib/{name}.dylib'\n"
+                    f"reexported-libraries:\n  - targets: [ arm64-maccatalyst ]\n    libraries: [ '/usr/lib/{reexport}.dylib' ]\n"
+                    f"exports:\n  - targets: [ arm64-maccatalyst ]\n    symbols: [ {symbol} ]\n...\n")
+        files = {SDK + "/usr/lib/libA.tbd": tbd("libA", "_a", "libB"),
+                 SDK + "/usr/lib/libB.tbd": tbd("libB", "_b", "libA")}
+        mac = check_weak_imports.MacLibraries(SDK, read=files.get)
+        self.assertEqual(mac.symbols("/usr/lib/libA.dylib"), {"_a", "_b"})
+        self.assertEqual(mac.symbols("/usr/lib/libB.dylib"), {"_a", "_b"})
+
     def test_watch_binaries_are_skipped(self):
         nm = nm_line("_$s7SwiftUI10IntelThingMn", "SwiftUI")
         for platform in ("4", "9", "WATCHOS"):

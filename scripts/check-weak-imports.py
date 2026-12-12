@@ -418,18 +418,28 @@ class MacLibraries:
         return self.parsed[install_name]
 
     def symbols(self, install_name):
-        """Every symbol the library exports, or None where macOS lacks it."""
+        """Every symbol the library exports, or None where macOS lacks it.
+        The re-export closure walks with its own visited set, so a cycle
+        never caches a library's partial closure for a later lookup."""
         if install_name in self.exports:
             return self.exports[install_name]
-        self.exports[install_name] = set()  # a re-export cycle ends here
-        library = self._library(install_name)
-        if library is None:
+        if self._library(install_name) is None:
             self.exports[install_name] = None
             return None
-        own, reexports = library
-        found = set(own)
-        for name in reexports:
-            found |= self.symbols(name) or set()
+        found = set()
+        visited = set()
+        pending = [install_name]
+        while pending:
+            name = pending.pop()
+            if name in visited:
+                continue
+            visited.add(name)
+            library = self._library(name)
+            if library is None:
+                continue
+            own, reexports = library
+            found |= own
+            pending += reexports
         self.exports[install_name] = found
         return found
 
