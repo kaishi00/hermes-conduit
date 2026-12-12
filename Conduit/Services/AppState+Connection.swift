@@ -993,12 +993,13 @@ extension AppState {
         } else {
             KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID)
         }
-        let activeBaseURL = connection?.baseUrl
-        let activeURLDashboardID = activeBaseURL.flatMap {
+        let activeURLDashboardID = (connection?.baseUrl).flatMap {
             resolveDashboardID(forURL: $0, registerIfMissing: false)
         }
-        let stillActiveDashboard = activeURLDashboardID == dashboardID
-            || (activeURLDashboardID == nil && (activeDashboardID == dashboardID || activeDashboardID == nil))
+        let noLiveConnectionForOtherDashboard = !isConnected
+            && connection == nil
+            && (activeDashboardID == dashboardID || activeDashboardID == nil)
+        let stillActiveDashboard = activeURLDashboardID == dashboardID || noLiveConnectionForOtherDashboard
         if stillActiveDashboard {
             dashboardTicketBridge?.invalidate()
             dashboardTicketBridge = nil

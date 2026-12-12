@@ -2113,6 +2113,14 @@ final class ClarifyBatchStateTests: XCTestCase {
             questions: [ClarifyQuestion(id: "env", question: "Question 1", choices: [ClarifyChoice(label: "prod", value: "prod")])]
         )
         XCTAssertFalse(AppState.shouldUpgradePendingClarify(unredactedFreeText, with: redactedWithChoices))
+        // Conversely, a legacy pre-#1472 redacted payload that kept choices
+        // while replacing question text with "Question 1" MUST upgrade once
+        // `/waiting` supplies real question text.
+        let fullSingle = ClarifyActivity(
+            requestId: "conduit-push-r1",
+            questions: [ClarifyQuestion(id: "env", question: "Which environment?", choices: [ClarifyChoice(label: "prod", value: "prod")])]
+        )
+        XCTAssertTrue(AppState.shouldUpgradePendingClarify(redactedWithChoices, with: fullSingle))
 
         // Already-answered or expired cards are never overwritten.
         var answered = redacted
