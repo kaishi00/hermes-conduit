@@ -569,15 +569,21 @@ extension AppState {
                 return
             }
         }
-        guard !isRefreshingBotRoster, botRosterRefreshFlight == nil else { return }
-        let flight = BotRosterRefreshFlight(task: Task<Void, Never> { [weak self] in
-            guard let self else { return }
-            await self.performBotRosterRefresh()
-        })
-        botRosterRefreshFlight = flight
-        await flight.task.value
-        if botRosterRefreshFlight === flight {
-            botRosterRefreshFlight = nil
+        let runtime = shownRuntime
+        while !isRefreshingBotRoster, botRosterRefreshFlight == nil {
+            let flight = BotRosterRefreshFlight(task: Task<Void, Never> { [weak self] in
+                guard let self else { return }
+                await self.performBotRosterRefresh()
+            })
+            botRosterRefreshFlight = flight
+            await flight.task.value
+            if botRosterRefreshFlight === flight {
+                botRosterRefreshFlight = nil
+                return
+            }
+            // An archive can invalidate the very first read, with no
+            // joiner to retry it. Never take over a newer refresh.
+            guard shownRuntime === runtime, botRoster.isEmpty, botModePhase == .loading else { return }
         }
     }
 

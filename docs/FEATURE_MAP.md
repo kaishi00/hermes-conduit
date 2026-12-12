@@ -9764,6 +9764,7 @@ Archive too (`desktop/src/renderer/src/components/HeaderMenu.tsx`, desktop#499);
 - Actions and Archived sheet: `Conduit/Views/SidebarView.swift` (SessionActionMenuItems, BotChatArchiveButton, ArchivedSessionsSheet), `Conduit/Views/RootView.swift` (ChatTitleControl), `Conduit/Views/V2/V2ConversationScreen.swift` (conversation menu)
 - V2 rows and Filter menu: `Conduit/Views/V2/V2ChatsView.swift` (V2SessionTrailingSwipes)
 - Archive, restore and deletion: `Conduit/Services/AppState+OneChatTwoDevices.swift` (archiveSession, archiveBotChatOnScreen, restoreArchivedSession, loadArchivedSessions)
+- First roster load after archive: `Conduit/Services/AppState+BotMode.swift` (refreshBotRoster)
 - Archived reads and voice exclusion: `Conduit/Services/AppState+SessionCatalog.swift` (dashboardArchivedSessions, isArchivedVoiceChat)
 - All profiles: `Conduit/Services/AppState+AllProfilesChats.swift` (archiveOtherProfileSession)
 
@@ -9779,6 +9780,7 @@ Archive too (`desktop/src/renderer/src/components/HeaderMenu.tsx`, desktop#499);
   (`isRemovedWith`, issue 3256, #3287, #3293); a restore puts its row back by
   the same rule.
 - Archive on an open default chat, including the main bot's, uses the bot's stored session and its own dashboard and profile. Hermes 0.23.1 or later retires the title and keeps the history under that profile's Archived filter. The next bot open makes a fresh canonical chat, and Restore returns the old history as an ordinary chat. The archive write clears matching roster and ownership entries on the owning dashboard even if the workspace changed while the write was in flight. Earlier Hermes versions are refused before the archive write.
+- A successful Bot Chat archive clears only that chat's saved YOLO overrides. A turn sent during the write stays on screen. If the archive invalidates the first roster read, Bots retries it while the list is still empty and loading.
 - The Archived sheet searches its server-backed list. Restore returns a chat
   to its list; Delete asks before permanently removing it.
 - Voice rows the plugin auto-archived are shown in Chats instead of Archived.

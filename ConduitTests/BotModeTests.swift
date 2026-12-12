@@ -555,8 +555,13 @@ final class BotModeTests: XCTestCase {
             XCTAssertTrue(opened)
             let target = try XCTUnwrap(app.botChatOnScreenArchiveTarget)
             XCTAssertEqual(target.storedID, "old-stored")
+            let oldIDs = ["old-runtime", "old-stored", "old-root"]
+            for id in oldIDs { app.sessionYoloStore.setOverride(true, for: profile, sessionID: id) }
+            app.sessionYoloStore.setOverride(true, for: "work", sessionID: "old-stored")
             let archived = await app.archiveBotChatOnScreen(target)
             XCTAssertTrue(archived)
+            XCTAssertNil(app.sessionYoloStore.storedOverride(for: profile, sessionIDs: oldIDs))
+            XCTAssertEqual(app.sessionYoloStore.storedOverride(for: "work", sessionID: "old-stored"), true)
             XCTAssertNil(app.activeSessionId)
             XCTAssertEqual(archiveWrites, 1)
             XCTAssertEqual(createCount, 0, "Create only when the bot is opened again")
@@ -611,6 +616,9 @@ final class BotModeTests: XCTestCase {
         app.noteBotChatSessionForTesting("old", profile: "atlas")
         app.adoptActiveSessionForWidgetTesting("old")
         XCTAssertEqual(harness.store.lastSession(for: "default")?.sessionID, "old")
+        for profile in ["atlas", "default", "work"] {
+            app.sessionYoloStore.setOverride(true, for: profile, sessionID: "old")
+        }
 
         let refreshing = Task { await app.refreshBotRoster() }
         var startedIterator = started.makeAsyncIterator()
@@ -633,10 +641,104 @@ final class BotModeTests: XCTestCase {
         await refreshing.value
         XCTAssertTrue(archived)
         XCTAssertEqual(app.activeSessionId, "new-workspace-chat")
+        XCTAssertNil(app.sessionYoloStore.storedOverride(for: "atlas", sessionID: "old"))
+        XCTAssertNil(app.sessionYoloStore.storedOverride(for: "default", sessionID: "old"))
+        XCTAssertEqual(app.sessionYoloStore.storedOverride(for: "work", sessionID: "old"), true)
         XCTAssertNil(app.botConversationProfileForTesting("old"))
         XCTAssertEqual(app.botConversationProfileForTesting("replacement"), "atlas")
         XCTAssertEqual(app.botRoster, [replacement, unrelated])
         XCTAssertNil(harness.store.lastSession(for: "default"))
+    }
+
+    func testBotArchiveClearsOnlyExclusiveYoloKeysAfterSuccess() async throws {
+        let app = makeBotHarness(lifecycleOperations: .live).appState
+        app.botRoster = [makeBot(name: "default", canonicalID: "shared", resolvedID: "old")]
+        var other = makeSessionSummary(id: "other", title: "Other")
+        other.alternateIds = ["shared"]
+        app.sessions = [other]
+        app.noteBotChatSessionForTesting("old", profile: "default")
+        app.adoptActiveSessionForWidgetTesting("old")
+        for id in ["old", "shared"] {
+            app.sessionYoloStore.setOverride(true, for: "default", sessionID: id)
+        }
+        var refuse = true
+        app.widgetSessionMutationRequestOverride = { path, method, _ in
+            if path == "/api/health" { return ["version": "0.23.1"] }
+            if method == "GET" { return ["runtime_revision": 1] }
+            if refuse { throw DashboardTicketBridgeError.http(status: 403, detail: "Forbidden") }
+            return [:]
+        }
+        let target = try XCTUnwrap(app.botChatOnScreenArchiveTarget)
+        let rejected = await app.archiveBotChatOnScreen(target)
+        XCTAssertFalse(rejected)
+        XCTAssertEqual(app.sessionYoloStore.storedOverride(for: "default", sessionID: "old"), true)
+        refuse = false
+        let archived = await app.archiveBotChatOnScreen(target)
+        XCTAssertTrue(archived)
+        XCTAssertNil(app.sessionYoloStore.storedOverride(for: "default", sessionID: "old"))
+        XCTAssertEqual(app.sessionYoloStore.storedOverride(for: "default", sessionID: "shared"), true)
+    }
+
+    func testAcceptedBotArchiveKeepsATurnSentDuringTheWrite() async throws {
+        for finished in [false, true] {
+            let app = makeBotHarness(lifecycleOperations: .live).appState
+            app.noteBotChatSessionForTesting("old", profile: "atlas")
+            app.adoptActiveSessionForWidgetTesting("old")
+            app.widgetSessionMutationRequestOverride = { [unowned app] path, method, _ in
+                if path == "/api/health" { return ["version": "0.23.1"] }
+                if method == "GET" { return ["runtime_revision": 1] }
+                app.messages.append(ChatMessage(id: "sent", role: .user, content: "Hello", timestamp: "1"))
+                app.turnState = .running
+                if finished { app.turnState = .idle }
+                return [:]
+            }
+            let target = try XCTUnwrap(app.botChatOnScreenArchiveTarget)
+            let archived = await app.archiveBotChatOnScreen(target)
+            XCTAssertTrue(archived)
+            XCTAssertNil(app.botConversationProfileForTesting("old"))
+            XCTAssertEqual(app.activeSessionId, "old")
+            XCTAssertEqual(app.messages.last?.id, "sent")
+            XCTAssertEqual(app.turnState, finished ? .idle : .running)
+        }
+    }
+
+    func testArchiveDuringFirstRosterReadRetriesWithoutAJoiningCaller() async throws {
+        let stale = makeBot(name: "atlas", canonicalID: "old")
+        let fresh = makeBot(name: "atlas")
+        let (started, start) = AsyncStream<Bool>.makeStream()
+        let (release, finish) = AsyncStream<Bool>.makeStream()
+        var reads = 0
+        let app = makeBotHarness(lifecycleOperations: ChatResumeLifecycleOperations(botRoster: { _ in
+            reads += 1
+            if reads == 1 {
+                start.yield(true)
+                for await _ in release { break }
+                return BotRosterSnapshot(bots: [stale], supportsBotProtocol: true)
+            }
+            return BotRosterSnapshot(bots: [fresh], supportsBotProtocol: true)
+        })).appState
+        app.client = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"))
+        app.noteBotChatSessionForTesting("old", profile: "atlas")
+        app.adoptActiveSessionForWidgetTesting("old")
+        app.widgetSessionMutationRequestOverride = { path, method, _ in
+            if path == "/api/health" { return ["version": "0.23.1"] }
+            if method == "GET" { return ["runtime_revision": 1] }
+            return [:]
+        }
+        let target = try XCTUnwrap(app.botChatOnScreenArchiveTarget)
+        let loading = Task { await app.refreshBotRoster() }
+        var iterator = started.makeAsyncIterator()
+        _ = await iterator.next()
+        XCTAssertEqual(app.botModePhase, .loading)
+        let archived = await app.archiveBotChatOnScreen(target)
+        finish.finish()
+        await loading.value
+        XCTAssertTrue(archived)
+        XCTAssertEqual(reads, 2)
+        XCTAssertEqual(app.botModePhase, .available)
+        XCTAssertEqual(app.botRoster.map(\.name), ["atlas"])
+        XCTAssertNil(app.botRoster.first?.canonicalSession)
+        XCTAssertFalse(app.isRefreshingBotRoster)
     }
 
     func testLegacyStoredRowProbeRequiresEvidenceBeforeCreatingABotChat() async {

@@ -997,6 +997,7 @@ extension AppState {
         let archiveRuntime = shownRuntime
         let rosterEpoch = botRosterEpoch
         let navigation = chatViewportTransitionGeneration
+        let transcript = chatTranscriptRevision
         let token = beginSessionMutation(target.storedID)
         defer { endSessionMutation(target.storedID, token: token) }
         do {
@@ -1005,7 +1006,8 @@ extension AppState {
             let health = try await request("/api/health", "GET", nil)
             guard sessionMutationResultIsCurrent(profile: workspace, owner: owner),
                   chatViewportTransitionIsCurrent(generation: navigation),
-                  botChatOnScreenArchiveTarget == target, canArchiveIdleBotChat() else { return false }
+                  botChatOnScreenArchiveTarget == target, canArchiveIdleBotChat(),
+                  chatTranscriptRevision == transcript else { return false }
             guard Self.hermesVersionAtLeast(health["version"] as? String, minimum: "0.23.1") else {
                 showSessionMutationNotice(AppLocalization.string("Your Hermes server doesn't support this yet. Update Hermes, then try again.", table: .connection))
                 return false
@@ -1029,7 +1031,7 @@ extension AppState {
             }
             let retiredIDs = owningRuntime.map { runtime in
                 act(onRuntime: runtime) {
-                    let ids = retireArchivedBotChat(target, knownIDs: knownIDs)
+                    let ids = retireArchivedBotChat(target, knownIDs: knownIDs, workspace: workspace)
                     if actingOnRuntimeOnScreen,
                        let saved = chatResumeCoordinator.lastSession(for: workspace), saved.kind == .bot,
                        saved.scopeProfile == target.profile, ids.contains(saved.sessionID) {
@@ -1043,9 +1045,12 @@ extension AppState {
                     roster.bots[index].retireCanonicalSession(profile: target.profile, matching: retiredIDs)
                 }
             }
+            // The archive succeeded, but a new turn can have started (and
+            // even finished) while the write was in flight. Keep its rows.
             if sessionMutationResultIsCurrent(profile: workspace, owner: owner),
                chatViewportTransitionIsCurrent(generation: navigation),
-               chatOnScreenIsInScope, activeSessionId == target.sessionID {
+               chatOnScreenIsInScope, activeSessionId == target.sessionID,
+               !turnState.mayBeRunning, chatTranscriptRevision == transcript {
                 clearActiveConversation(replacement: .archive)
                 showSidebar = true
             }
@@ -1073,8 +1078,23 @@ extension AppState {
 
     /// Ownership belongs to the dashboard. A profile switch can move the
     /// viewport during the PATCH while leaving this evidence in use.
-    private func retireArchivedBotChat(_ target: BotChatArchiveTarget, knownIDs: Set<String>) -> Set<String> {
+    private func retireArchivedBotChat(
+        _ target: BotChatArchiveTarget, knownIDs: Set<String>, workspace: String
+    ) -> Set<String> {
         let ids = knownIDs.union(botChatArchiveIDs(target))
+        // YOLO is saved under the workspace at the time of the
+        // toggle, which can differ from the bot's own profile.
+        for profile in Set([target.profile, workspace]) {
+            let ownsChat = profilesMatch(profile, target.profile)
+            let exclusive = idsNoOtherChatHereLists(
+                ids, profile: profile, sessionID: ownsChat ? target.sessionID : nil,
+                durableKey: ownsChat ? target.storedID : nil
+            )
+            sessionYoloStore.clearOverride(
+                for: profile, sessionIDs: Array(idsKeptOnlyForTheDeletedChat(exclusive, profile: profile))
+            )
+        }
+
         for id in ids where botChatSessionProfiles[id] == target.profile {
             botChatSessionProfiles[id] = nil
             botChatSessionLabels[id] = nil
@@ -1493,19 +1513,28 @@ extension AppState {
     /// its own dashboard's rows; the Cron rows and the Archived list are
     /// the dashboard on screen's. With no rows on hand they all go.
     func idsNoOtherChatHereLists(_ session: SessionSummary) -> Set<String> {
+        idsNoOtherChatHereLists(
+            Set(session.nestingIDs), profile: rowProfile(session), sessionID: session.id, durableKey: session.durableKey
+        )
+    }
+
+    // A default Bot Chat has no Chats row. In another workspace even its
+    // direct IDs can belong to a listed chat there, so protect all of them.
+    private func idsNoOtherChatHereLists(
+        _ ids: Set<String>, profile: String, sessionID: String?, durableKey: String?
+    ) -> Set<String> {
         var rows = sessions + allProfilesCatalog.sessions
         if actingOnRuntimeOnScreen { rows += cronSessions + archivedSessions }
         // The state is kept per profile: another profile's row that lists
         // the id keeps its own under other keys.
-        let profile = rowProfile(session)
         let others = rows.filter {
-            $0.id != session.id && $0.durableKey != session.durableKey
+            $0.id != sessionID && $0.durableKey != durableKey
                 && rowProfile($0).caseInsensitiveCompare(profile) == .orderedSame
         }
-        let shared = session.alternateIds.filter { id in
-            id != session.id && id != session.storedSessionId && others.contains { $0.nestingIDs.contains(id) }
+        let shared = ids.filter { id in
+            id != sessionID && id != durableKey && others.contains { $0.nestingIDs.contains(id) }
         }
-        return Set(session.nestingIDs).subtracting(shared)
+        return ids.subtracting(shared)
     }
 
     /// The ids a deleted chat alone answers to: its own and its stored id,
