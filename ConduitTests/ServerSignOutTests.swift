@@ -274,7 +274,7 @@ final class ServerSignOutTests: XCTestCase {
         let harness = Harness()
         let queue = makeQueue(harness)
 
-        queue.signOut(dashboardID: UUID(), baseURL: baseURL, refreshTokens: ["refresh-native"], cloudflare: nil)
+        queue.signOut(dashboardID: UUID(), baseURL: baseURL, credentials: [ServerSignOut.Credential(refreshToken: "refresh-native")], cloudflare: nil)
         await queue.retryPending().value
 
         XCTAssertEqual(harness.sent.count, 1)
@@ -290,7 +290,7 @@ final class ServerSignOutTests: XCTestCase {
         harness.answer = nil
         let queue = makeQueue(harness)
 
-        queue.signOut(dashboardID: UUID(), baseURL: baseURL, refreshTokens: ["refresh-native"], cloudflare: nil)
+        queue.signOut(dashboardID: UUID(), baseURL: baseURL, credentials: [ServerSignOut.Credential(refreshToken: "refresh-native")], cloudflare: nil)
         await queue.retryPending().value
         XCTAssertEqual(harness.stored.map(\.refreshToken), ["refresh-native"], "Kept, marked pending")
 
@@ -308,7 +308,7 @@ final class ServerSignOutTests: XCTestCase {
         queue.signOut(
             dashboardID: UUID(),
             baseURL: baseURL,
-            refreshTokens: ["refresh-native"],
+            credentials: [ServerSignOut.Credential(refreshToken: "refresh-native")],
             cloudflare: CloudflareAccessCredentials(clientID: "id", clientSecret: "secret")
         )
         await queue.retryPending().value
@@ -324,7 +324,7 @@ final class ServerSignOutTests: XCTestCase {
         harness.answer = (403, nil)
         let queue = makeQueue(harness)
 
-        queue.signOut(dashboardID: UUID(), baseURL: baseURL, refreshTokens: ["refresh-native"], cloudflare: nil)
+        queue.signOut(dashboardID: UUID(), baseURL: baseURL, credentials: [ServerSignOut.Credential(refreshToken: "refresh-native")], cloudflare: nil)
         await queue.retryPending().value
         XCTAssertEqual(harness.stored.first?.refusals, 1)
 
@@ -340,7 +340,7 @@ final class ServerSignOutTests: XCTestCase {
         harness.answer = (503, nil)
         let queue = makeQueue(harness)
 
-        queue.signOut(dashboardID: UUID(), baseURL: baseURL, refreshTokens: ["refresh-native"], cloudflare: nil)
+        queue.signOut(dashboardID: UUID(), baseURL: baseURL, credentials: [ServerSignOut.Credential(refreshToken: "refresh-native")], cloudflare: nil)
         await queue.retryPending().value
 
         XCTAssertEqual(harness.stored.first?.refusals, 0)
@@ -465,7 +465,7 @@ final class ServerSignOutTests: XCTestCase {
             queue.signOut(
                 dashboardID: UUID(),
                 baseURL: baseURL,
-                refreshTokens: ["hfr1.sealed.mac"],
+                credentials: [ServerSignOut.Credential(refreshToken: "hfr1.sealed.mac", isNativeGrant: true)],
                 cloudflare: nil
             )
             await queue.retryPending().value
@@ -533,6 +533,56 @@ final class ServerSignOutTests: XCTestCase {
             harness.sent.last?.value(forHTTPHeaderField: "CF-Access-Client-Id"),
             "cf-id",
             "Prepared authenticated logout request must survive an offline retry"
+        )
+        XCTAssertTrue(harness.stored.isEmpty)
+    }
+
+    func testNativeRevoke503PreservesPreparedLogoutForLater404Fallback() async throws {
+        // If /auth/native/revoke transiently returns 503 and Remove Dashboard
+        // deletes Cloudflare proxy credentials from Keychain before a later
+        // drain returns 404 and falls back to /auth/logout, the prepared
+        // authenticated /auth/logout request must still carry its proxy headers.
+        let harness = Harness()
+        var responses: [(status: Int, location: String?)?] = [
+            (503, nil),      // Drain 1: /auth/native/revoke transient 503 -> retryLater
+            (404, nil),      // Drain 2: /auth/native/revoke 404 -> fallback to logout
+            (302, "/login"), // Drain 2: prepared /auth/logout with CF headers -> ended
+        ]
+        let queue = ServerSignOutQueue(
+            send: { request in
+                harness.sent.append(request)
+                return responses.isEmpty ? nil : responses.removeFirst()
+            },
+            now: { harness.now },
+            load: { harness.stored },
+            save: { harness.stored = $0 }
+        )
+
+        queue.signOut(
+            dashboardID: UUID(),
+            baseURL: baseURL,
+            credentials: [ServerSignOut.Credential(
+                refreshToken: "hfr1.sealed.mac",
+                accessToken: "hna1.access",
+                isNativeGrant: true
+            )],
+            cloudflare: CloudflareAccessCredentials(clientID: "cf-id", clientSecret: "cf-secret")
+        )
+        await queue.retryPending().value
+
+        XCTAssertEqual(harness.sent.map(\.url?.absoluteString), ["\(baseURL)/auth/native/revoke"])
+        XCTAssertEqual(harness.stored.count, 1)
+
+        await queue.retryPending().value
+
+        XCTAssertEqual(
+            harness.sent.map(\.url?.absoluteString),
+            ["\(baseURL)/auth/native/revoke", "\(baseURL)/auth/native/revoke", "\(baseURL)/auth/logout"]
+        )
+        XCTAssertEqual(
+            harness.sent.last?.value(forHTTPHeaderField: "CF-Access-Client-Id"),
+            "cf-id",
+            "Prepared authenticated logout request must survive a transient native revoke 503"
         )
         XCTAssertTrue(harness.stored.isEmpty)
     }

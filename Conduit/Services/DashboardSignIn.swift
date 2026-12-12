@@ -160,20 +160,24 @@ struct DashboardSignInResolver {
                 // A Hermes set up with only its session token lists no
                 // provider. The token is entered on the native sign-in's
                 // sheet and used the way a native sign-in's tokens are.
-                // A server outage (5xx) or access refusal (401/403) on
-                // `/api/status` must surface as that failure rather than
-                // falsely telling the user to enable a session token that is
-                // already configured; other unreadable status answers leave
-                // the empty list as `.noSignInMethod` (discovery already
-                // reached the server, so it is not reported as unreachable).
+                // Transport failures (`URLError` / `NativeOAuthError`), server
+                // outages (5xx), or access refusals (401/403) on `/api/status`
+                // must surface as those failures rather than falsely telling
+                // the user to enable a session token that is already configured;
+                // genuinely unreadable status answers leave the empty list as
+                // `.noSignInMethod`.
                 do {
                     guard try await supportsSessionToken() else { throw DashboardSignInError.noSignInMethod }
                     return .interactive(.nativeOAuth(provider: NativeOAuthTokenSet.sessionTokenProvider))
                 } catch is CancellationError {
                     throw CancellationError()
+                } catch let urlError as URLError {
+                    throw urlError
+                } catch let oauthError as NativeOAuthError {
+                    throw oauthError
                 } catch let authError as AuthClientError {
                     switch ConnectionFailureClassifier.classify(authError) {
-                    case .dashboardUnavailable, .accessDenied, .cloudflareTokenRejected:
+                    case .dashboardUnavailable, .accessDenied, .cloudflareTokenRejected, .unreachable:
                         throw authError
                     default:
                         throw DashboardSignInError.noSignInMethod

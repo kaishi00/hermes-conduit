@@ -102,6 +102,26 @@ final class DashboardSignInDecisionTests: XCTestCase {
             }
         }
 
+        // Transport failures (`URLError`) and `NativeOAuthError` also propagate
+        // rather than reporting `.noSignInMethod`.
+        let transportErrors: [(Error, ConnectionFailure)] = [
+            (URLError(.networkConnectionLost), .unreachable),
+            (URLError(.timedOut), .timedOut),
+            (NativeOAuthError.requestFailed(status: 503), .dashboardUnavailable),
+        ]
+        for (probeError, expectedFailure) in transportErrors {
+            let resolver = DashboardSignInResolver(
+                supportsNativeOAuth: { false },
+                supportsSessionToken: { throw probeError }
+            )
+            do {
+                _ = try await resolver.mode(for: .providers([]))
+                XCTFail("Expected \(expectedFailure) for \(probeError)")
+            } catch {
+                XCTAssertEqual(ConnectionFailureClassifier.classify(error), expectedFailure, "\(probeError)")
+            }
+        }
+
         // A 404 on `/api/status` (older server without the route) still reports `.noSignInMethod`.
         let notFound = DashboardSignInResolver(
             supportsNativeOAuth: { false },

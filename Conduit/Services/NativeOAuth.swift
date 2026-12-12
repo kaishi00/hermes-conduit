@@ -716,6 +716,17 @@ final class NativeOAuthSession {
                     }
                     throw CancellationError()
                 }
+                // If an interactive sign-in (e.g. Settings › Sign In Again) or
+                // another session already replaced the stored Keychain grant
+                // while this refresh was in flight, preserve that newer grant
+                // rather than overwriting it with this outgoing session's
+                // rotated tokens.
+                let stored = KeychainHelper.loadNativeOAuthTokens(dashboardID: self.dashboardID)
+                if let stored, stored != current && stored != self.unsavedOver {
+                    self.tokens = stored
+                    self.unsavedOver = nil
+                    return stored
+                }
                 // The server rotated the grant: the new tokens are the only
                 // live ones whether or not they reach the Keychain.
                 self.tokens = refreshed
@@ -1020,16 +1031,6 @@ final class NativeOAuthLoginModel: ObservableObject {
     @Published private(set) var authorizeURL: URL?
     private var server: NativeOAuthLoopbackServer?
 
-    /// Whether `run(...)` may reuse an existing Keychain grant before opening
-    /// the interactive system browser. Explicit "Sign In Again" and private
-    /// sign-in mode both force a fresh interactive OAuth flow.
-    static func shouldReuseExistingGrant(
-        reuseExistingGrant: Bool,
-        privateSignIn: Bool = NativeOAuthBrowserPreference.privateSignIn
-    ) -> Bool {
-        reuseExistingGrant && !privateSignIn
-    }
-
     func run(
         baseURL: String,
         cloudflareAccess: CloudflareAccessCredentials?,
@@ -1040,9 +1041,9 @@ final class NativeOAuthLoginModel: ObservableObject {
         // A previous exchange may already have succeeded while its first
         // ticket mint failed transiently. Reuse that durable grant before
         // opening the browser and only reauthorize after confirmed rejection —
-        // unless the caller explicitly asked to sign in again or private
-        // sign-in is enabled.
-        if Self.shouldReuseExistingGrant(reuseExistingGrant: reuseExistingGrant),
+        // unless the caller explicitly asked to sign in again (`reuseExistingGrant: false`).
+        // Private sign-in page alone still reuses a saved grant per #1329.
+        if reuseExistingGrant,
            let existing = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID),
            let existingSession = NativeOAuthSession(
             baseURL: baseURL,
@@ -1239,9 +1240,7 @@ struct NativeOAuthSignInSheet: View {
                     cloudflareAccess: cloudflareAccess,
                     provider: provider,
                     dashboardID: dashboardID,
-                    reuseExistingGrant: NativeOAuthLoginModel.shouldReuseExistingGrant(
-                        reuseExistingGrant: reuseExistingGrant
-                    )
+                    reuseExistingGrant: reuseExistingGrant
                 )
             },
             onSuccess: { result in

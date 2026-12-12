@@ -443,6 +443,8 @@ private final class AgreementURLProtocol: URLProtocol {
             return (200, html, "<html>not hermes</html>")
         case ("agree-empty", "/api/auth/providers"):
             return (200, json, #"{"providers":[]}"#)
+        case ("agree-empty", "/api/status"):
+            return (200, json, legacyStatus)
         default:
             return nil
         }

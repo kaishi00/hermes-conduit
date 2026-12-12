@@ -450,23 +450,6 @@ final class ServerSignOutQueue {
 
     var pending: [PendingServerSignOut] { load() }
 
-    /// Records the tokens before the dashboard's sign-in is deleted, then
-    /// asks Hermes to revoke them.
-    func signOut(
-        dashboardID: UUID,
-        baseURL: String,
-        refreshTokens: [String],
-        cloudflare: CloudflareAccessCredentials?
-    ) {
-        let credentials = refreshTokens.map {
-            ServerSignOut.Credential(
-                refreshToken: $0,
-                isNativeGrant: ServerSignOut.isNativeGrantHandle($0)
-            )
-        }
-        signOut(dashboardID: dashboardID, baseURL: baseURL, credentials: credentials, cloudflare: cloudflare)
-    }
-
     /// Records the sign-out credentials (preserving exact cookie names, paired
     /// access tokens, and grant-mode handles) before the dashboard's sign-in
     /// is deleted, then asks Hermes to revoke them.
@@ -570,7 +553,11 @@ final class ServerSignOutQueue {
                         preparedRequests[entry.id]?.fellBackToLogout = true
                         fellBackToLogout.insert(entry.id)
                     case .retryLater:
-                        preparedRequests[entry.id] = nil
+                        // Clear only nativeRevoke so the prepared authenticated
+                        // `/auth/logout` request (carrying proxy headers captured
+                        // before Remove Dashboard cleared Keychain) stays intact
+                        // if a later drain gets 404/405 and falls back to logout.
+                        preparedRequests[entry.id]?.nativeRevoke = nil
                         if answer.status < 500, answer.status != 429 {
                             refused.insert(entry.id)
                         }
