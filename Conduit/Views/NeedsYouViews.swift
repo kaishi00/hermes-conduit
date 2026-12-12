@@ -142,13 +142,18 @@ struct NeedsYouDot: View {
 
 /// A profile chip's count of waiting chats.
 struct NeedsYouCountBadge: View {
+    @Environment(\.colorScheme) private var colorScheme
     let count: Int
+
+    static func foregroundColor(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? .black : .white
+    }
 
     var body: some View {
         // Fixed size: a badge on a fixed-size profile picture, as the unread dot.
         Text(verbatim: count > 9 ? "9+" : "\(count)")
             .font(.system(size: 10, weight: .bold).monospacedDigit())
-            .foregroundStyle(Color.black)
+            .foregroundStyle(Self.foregroundColor(for: colorScheme))
             .padding(.horizontal, 4)
             .frame(minWidth: 16, minHeight: 16)
             .background(Capsule().fill(Color.conduitAttention))

@@ -234,6 +234,22 @@ final class UXAccessibilityPolishTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(attentionDarkRatio, 8.0)
     }
 
+    func testNeedsYouCountBadgeForegroundContrastMeetsWCAGAAInBothColorSchemes() {
+        let lightTraits = UITraitCollection(userInterfaceStyle: .light)
+        let darkTraits = UITraitCollection(userInterfaceStyle: .dark)
+
+        let lightFill = UIColor(Color.conduitAttention).resolvedColor(with: lightTraits)
+        let darkFill = UIColor(Color.conduitAttention).resolvedColor(with: darkTraits)
+        let lightText = UIColor(NeedsYouCountBadge.foregroundColor(for: .light)).resolvedColor(with: lightTraits)
+        let darkText = UIColor(NeedsYouCountBadge.foregroundColor(for: .dark)).resolvedColor(with: darkTraits)
+
+        let lightRatio = Self.contrastRatio(lightText, against: lightFill)
+        let darkRatio = Self.contrastRatio(darkText, against: darkFill)
+
+        XCTAssertGreaterThanOrEqual(lightRatio, 4.5, "Light-mode NeedsYouCountBadge contrast must meet WCAG AA (4.5:1)")
+        XCTAssertGreaterThanOrEqual(darkRatio, 4.5, "Dark-mode NeedsYouCountBadge contrast must meet WCAG AA (4.5:1)")
+    }
+
     private static func relativeLuminance(_ color: UIColor) -> Double {
         var r: CGFloat = 0
         var g: CGFloat = 0
