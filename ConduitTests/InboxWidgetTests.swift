@@ -125,6 +125,58 @@ final class InboxWidgetTests: XCTestCase {
         XCTAssertEqual(refused?.reports, snapshot?.reports)
     }
 
+    /// A store renamed (or the stores reordered) is still the read's: a
+    /// failed read after it keeps the reports, under the new name.
+    func testARenamedStoreKeepsTheLastReadUnderItsNewName() async {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = InboxWidgetStore(directory: directory)
+        let before = access([InboxWidgetSource(profile: "default", label: nil),
+                             InboxWidgetSource(profile: "work", label: "Work")])
+        let good = await InboxWidgetFeed.read(access: before, store: store, language: "de",
+                                              currentAccess: { before }) { _, path in
+            ["reports": [self.row(path.contains("profile=work") ? "r_0000000000000002" : "r_0000000000000001", at: 10)]]
+        }
+        XCTAssertEqual(good?.unread, 2)
+        let renamed = access([InboxWidgetSource(profile: "work", label: "Office"),
+                              InboxWidgetSource(profile: "default", label: nil)])
+        let kept = await InboxWidgetFeed.read(access: renamed, store: store, language: "de",
+                                              currentAccess: { renamed }) { _, _ in
+            throw LocationHostError.http(status: 502, detail: "")
+        }
+        XCTAssertEqual(kept?.reports.map(\.id), good?.reports.map(\.id))
+        XCTAssertEqual(Set(kept?.reports.compactMap(\.source) ?? []), ["Office"])
+        XCTAssertEqual(kept?.sources, renamed.sources)
+    }
+
+    func testARenameDuringAReadSavesTheNewNameAndAnotherProfileInUseDropsIt() async {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = InboxWidgetStore(directory: directory)
+        let started = access([InboxWidgetSource(profile: "default", label: nil),
+                              InboxWidgetSource(profile: "work", label: "Work")])
+        let renamed = access([InboxWidgetSource(profile: "default", label: nil),
+                              InboxWidgetSource(profile: "work", label: "Office")])
+        let read = await InboxWidgetFeed.read(access: started, store: store, language: "de",
+                                              currentAccess: { renamed }) { _, path in
+            ["reports": [self.row(path.contains("profile=work") ? "r_0000000000000002" : "r_0000000000000001", at: 10)]]
+        }
+        XCTAssertEqual(read?.sources, renamed.sources)
+        XCTAssertTrue(read?.reports.contains { $0.source == "Office" } == true)
+        XCTAssertEqual(store.read()?.sources, renamed.sources, "saved under the new name")
+        // The profile in use changed meanwhile: a gone store was skipped
+        // for the old one's sake, so the read isn't the widget's.
+        let switched = access([InboxWidgetSource(profile: "work", label: nil),
+                               InboxWidgetSource(profile: "default", label: "Default")])
+        let dropped = await InboxWidgetFeed.read(access: started, store: store, language: "de",
+                                                 currentAccess: { switched }) { _, path in
+            guard !path.contains("profile=work") else { throw LocationHostError.http(status: 404, detail: "") }
+            return ["reports": [self.row("r_0000000000000001", at: 10)]]
+        }
+        XCTAssertNil(dropped)
+        XCTAssertEqual(store.read()?.unread, 2, "the last whole read stays")
+    }
+
     func testATappedReportsLinkNamesItsDashboardProfileFeedAndReport() throws {
         let report = InboxWidgetReport(id: "r_0123456789abcdef", feedID: "f_0123456789ab", feedName: "Backups",
                                        title: "Failed", critical: true, at: Date(), profile: "work", source: "Work")
