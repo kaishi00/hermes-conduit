@@ -1090,9 +1090,9 @@ final class NativeOAuthLoginModel: ObservableObject {
         // than leave the loopback page up through the token exchange.
         authorizeURL = nil
         let client = NativeOAuthAPIClient(baseURL: baseURL, cloudflareAccess: cloudflareAccess)
-        let previousTokens = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)
         let tokens = try await client.exchange(code: code, verifier: pkce.verifier)
         nativeOAuthLogger.notice("OAuth stage: token exchange succeeded")
+        let previousTokens = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)
         KeychainHelper.saveNativeOAuthTokens(tokens, dashboardID: dashboardID)
         guard KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID) == tokens else {
             if let previousTokens {

@@ -1441,6 +1441,171 @@ final class NativeOAuthTests: XCTestCase {
         XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID), initial)
         XCTAssertTrue(session.matchesStoredTokens(initial))
     }
+
+    /// An active (non-invalidated) session whose in-flight refresh returns after
+    /// an interactive sign-in or another session already wrote a newer grant to
+    /// Keychain keeps that newer grant in Keychain and adopts it instead of
+    /// overwriting it with the refresh's rotated tokens.
+    @MainActor
+    func testAnActiveSessionsRefreshPreservesANewerGrantSavedMeanwhile() async throws {
+        let dashboardID = UUID()
+        defer { KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID) }
+        let initial = tokens(access: "old-access")
+        KeychainHelper.saveNativeOAuthTokens(initial, dashboardID: dashboardID)
+        let newer = NativeOAuthTokenSet(
+            accessToken: "newer-access",
+            refreshToken: "newer-refresh",
+            expiresAt: 4_000_000_200,
+            provider: "google",
+            userID: "user"
+        )
+        final class Rotations: @unchecked Sendable { var ids: [UUID] = [] }
+        let rotated = Rotations()
+        let observer = NotificationCenter.default.addObserver(forName: .nativeOAuthTokensRotated, object: nil, queue: nil) { note in
+            if let id = note.userInfo?["dashboardID"] as? UUID, id == dashboardID { rotated.ids.append(id) }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        let refreshSent = expectation(description: "refresh in flight")
+        let release = DispatchSemaphore(value: 0)
+        var statusAuthHeaders: [String?] = []
+        NativeOAuthURLProtocolStub.handler = { request in
+            switch request.url?.path {
+            case "/auth/native/refresh":
+                refreshSent.fulfill()
+                _ = release.wait(timeout: .now() + 5)
+                return (200, [
+                    "access_token": "rotated-access", "refresh_token": "rotated-refresh",
+                    "expires_at": 4_000_000_100, "provider": "google", "user_id": "user",
+                ])
+            case "/api/status":
+                let header = request.value(forHTTPHeaderField: "Authorization")
+                statusAuthHeaders.append(header)
+                return header == "Bearer newer-access" ? (200, ["ok": true]) : (401, ["detail": "expired"])
+            default:
+                throw URLError(.badURL)
+            }
+        }
+        let session = NativeOAuthSession(tokens: initial, dashboardID: dashboardID, client: makeClient())
+        defer { session.invalidate() }
+
+        let requestTask = Task { @MainActor in
+            try await session.requestJSON(path: "/api/status")
+        }
+
+        await fulfillment(of: [refreshSent], timeout: 5)
+        // Session is NOT invalidated; a newer grant arrives in Keychain while refresh is in flight.
+        XCTAssertTrue(KeychainHelper.saveNativeOAuthTokens(newer, dashboardID: dashboardID))
+        release.signal()
+
+        let response = try await requestTask.value
+        XCTAssertEqual(response["ok"] as? Bool, true)
+        XCTAssertEqual(statusAuthHeaders, ["Bearer old-access", "Bearer newer-access"])
+        XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID), newer)
+        XCTAssertTrue(session.matchesStoredTokens(newer))
+        XCTAssertEqual(rotated.ids, [], "discarded rotated grant must not post rotation notification")
+    }
+
+    /// If an in-flight refresh rotates the Keychain grant from A to A1 while
+    /// `NativeOAuthLoginModel.run` is suspended inside `client.exchange(...)`,
+    /// `previousTokens` captures the live A1 grant rather than the stale A
+    /// that existed before the exchange started.
+    @MainActor
+    func testExchangeCapturesGrantRotatedByInFlightRefreshAsPreviousTokens() async throws {
+        let dashboardID = UUID()
+        defer { KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID) }
+        let grantA = NativeOAuthTokenSet(
+            accessToken: "access-a",
+            refreshToken: "refresh-a",
+            expiresAt: 4_000_000_000,
+            provider: "self-hosted",
+            userID: "user"
+        )
+        KeychainHelper.saveNativeOAuthTokens(grantA, dashboardID: dashboardID)
+
+        let exchangeInFlight = expectation(description: "exchange request in flight")
+        let releaseExchange = DispatchSemaphore(value: 0)
+        let server = try LoopbackHTTPServer.start { request in
+            switch (request.method, request.path) {
+            case ("POST", "/auth/native/token"):
+                exchangeInFlight.fulfill()
+                _ = releaseExchange.wait(timeout: .now() + 5)
+                return .json(
+                    status: 200,
+                    body: #"{"access_token":"access-b","refresh_token":"refresh-b","expires_at":4000000200,"provider":"self-hosted","user_id":"user"}"#
+                )
+            case ("POST", "/auth/native/refresh"):
+                return .json(
+                    status: 200,
+                    body: #"{"access_token":"access-a1","refresh_token":"refresh-a1","expires_at":4000000100,"provider":"self-hosted","user_id":"user"}"#
+                )
+            case ("GET", "/api/status"):
+                if request.headers["authorization"] == "Bearer access-a1" {
+                    return .json(status: 200, body: #"{"ok":true}"#)
+                }
+                return .json(status: 401, body: #"{"detail":"expired"}"#)
+            case ("POST", "/api/auth/ws-ticket"):
+                return .json(status: 200, body: #"{"ticket":"ticket-b"}"#)
+            default:
+                return .json(status: 404, body: #"{"detail":"Not Found"}"#)
+            }
+        }
+        defer {
+            releaseExchange.signal()
+            server.stop()
+        }
+        let baseURL = "http://127.0.0.1:\(server.port)"
+
+        let loginModel = NativeOAuthLoginModel()
+        let loginTask = Task { @MainActor in
+            try await loginModel.run(
+                baseURL: baseURL,
+                cloudflareAccess: nil,
+                provider: "self-hosted",
+                dashboardID: dashboardID,
+                reuseExistingGrant: false
+            )
+        }
+
+        for _ in 0..<200 where loginModel.authorizeURL == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let authorizeURL = try XCTUnwrap(loginModel.authorizeURL)
+        let components = try XCTUnwrap(URLComponents(url: authorizeURL, resolvingAgainstBaseURL: false))
+        let query = Dictionary(uniqueKeysWithValues: try XCTUnwrap(components.queryItems).compactMap { item in
+            item.value.map { (item.name, $0) }
+        })
+        let redirectURI = try XCTUnwrap(query["redirect_uri"])
+        let state = try XCTUnwrap(query["state"])
+        let callbackURL = try XCTUnwrap(URL(string: "\(redirectURI)?code=one-time-code&state=\(state)"))
+
+        let callbackSession = URLSession(configuration: .ephemeral)
+        defer { callbackSession.invalidateAndCancel() }
+        let (_, callbackResponse) = try await callbackSession.data(from: callbackURL)
+        XCTAssertEqual((callbackResponse as? HTTPURLResponse)?.statusCode, 200)
+
+        await fulfillment(of: [exchangeInFlight], timeout: 5)
+
+        // While exchange is suspended, an active session completes a refresh A -> A1.
+        let existingSession = NativeOAuthSession(
+            tokens: grantA,
+            dashboardID: dashboardID,
+            client: NativeOAuthAPIClient(baseURL: baseURL, cloudflareAccess: nil)
+        )
+        defer { existingSession.invalidate() }
+        let status = try await existingSession.requestJSON(path: "/api/status")
+        XCTAssertEqual(status["ok"] as? Bool, true)
+        XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)?.refreshToken, "refresh-a1")
+
+        releaseExchange.signal()
+        let result = try await loginTask.value
+        XCTAssertEqual(result.ticket, "ticket-b")
+        XCTAssertEqual(result.tokens.accessToken, "access-b")
+        XCTAssertEqual(result.tokens.refreshToken, "refresh-b")
+        XCTAssertEqual(result.previousTokens?.accessToken, "access-a1")
+        XCTAssertEqual(result.previousTokens?.refreshToken, "refresh-a1")
+        XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID), result.tokens)
+    }
 }
 
 @MainActor
