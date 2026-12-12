@@ -203,6 +203,10 @@ final class VoiceConversationController: ObservableObject {
     /// events can never alias onto the new turn's ownership.
     private var suspendedInFlightTurnOrphaned = false
     private var operationGeneration: UInt64 = 0
+    /// Monotonic revision bumped by `pauseMicrophone()`, teardown/stop, and
+    /// unmute requests so a queued headset-unmute `Task` cannot undo a newer
+    /// mute or run after teardown.
+    private var muteRequestRevision: UInt64 = 0
     private var initialWidgetCaptureAuthorization: WidgetInitialCaptureAuthorization?
     private var utteranceTask: Task<Void, Never>?
     /// Live speech-to-text for the open listening window: opened when speech
@@ -646,10 +650,13 @@ final class VoiceConversationController: ObservableObject {
                 if muted {
                     self.pauseMicrophone()
                 } else {
+                    self.muteRequestRevision &+= 1
+                    let revision = self.muteRequestRevision
                     Task { @MainActor [weak self] in
-                        await self?.resumeMicrophone()
-                        if self?.isMicrophonePaused == true {
-                            self?.syncHeadsetMute()
+                        guard let self, self.muteRequestRevision == revision else { return }
+                        await self.resumeMicrophone(expectedRevision: revision)
+                        if self.muteRequestRevision == revision, self.isMicrophonePaused {
+                            self.syncHeadsetMute()
                         }
                     }
                 }
@@ -660,6 +667,7 @@ final class VoiceConversationController: ObservableObject {
     }
 
     func pauseMicrophone() {
+        muteRequestRevision &+= 1
         // Explicit user intent never discards the speaker-safety fact: while
         // the suspension flag survives, any later listen request during
         // audible playback still routes through the interrupt path instead
@@ -674,6 +682,12 @@ final class VoiceConversationController: ObservableObject {
     }
 
     func resumeMicrophone() async {
+        muteRequestRevision &+= 1
+        await resumeMicrophone(expectedRevision: muteRequestRevision)
+    }
+
+    private func resumeMicrophone(expectedRevision: UInt64) async {
+        guard muteRequestRevision == expectedRevision else { return }
         guard isForegroundActive else { return }
         if isPlaybackCaptureSuspended {
             // On a speaker-safe route there is no "listen while Hermes
@@ -690,7 +704,7 @@ final class VoiceConversationController: ObservableObject {
             }
             return
         }
-        guard isVoiceSessionActive else { return }
+        guard isVoiceSessionActive, muteRequestRevision == expectedRevision else { return }
         do {
             try capture.resume()
             isMicrophonePaused = false
@@ -851,6 +865,7 @@ final class VoiceConversationController: ObservableObject {
     /// surface without this bump would let superseded work apply.
     private func releaseRuntimeResources() {
         operationGeneration &+= 1
+        muteRequestRevision &+= 1
         cachedRoutePolicy = nil
         utteranceTask?.cancel()
         utteranceTask = nil
@@ -1804,6 +1819,7 @@ final class VoiceConversationController: ObservableObject {
 
     private func failForAudioInterruption() {
         operationGeneration &+= 1
+        muteRequestRevision &+= 1
         cachedRoutePolicy = nil
         utteranceTask?.cancel()
         utteranceTask = nil

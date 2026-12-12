@@ -6112,4 +6112,54 @@ extension VoiceConversationControllerTests {
         XCTAssertFalse(controller.isActive)
         XCTAssertEqual(ended, 1)
     }
+
+    func testGPTLiveBackgroundInactivityWatchdogDisarmsWhileGapCaptureIsInterrupted() async {
+        let first = FakeGPTLiveSessionControl()
+        let second = FakeGPTLiveSessionControl()
+        var sessions = [first, second]
+        let client = FakeGPTLiveClient()
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        let center = NotificationCenter()
+        var inputs: [FakeGeminiLiveInput] = []
+        var ended = 0
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in sessions.removeFirst() },
+            availability: { try await client.availability() },
+            briefing: { "[rules]" },
+            supervisor: supervisor,
+            requestPermission: { true },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
+            reconnectDelay: { _ in }
+        )
+        controller.notificationCenter = center
+        controller.makeGapInput = { let input = FakeGeminiLiveInput(); inputs.append(input); return input }
+        controller.backgroundInactivityTimeout = .milliseconds(40)
+        controller.onEndConversation = { ended += 1 }
+
+        await controller.start()
+        first.becomeReady()
+        controller.setBackgroundInactivityGuarded(true)
+        XCTAssertTrue(controller.isBackgroundInactivityWatchdogArmed)
+
+        // Connection drops and enters gap capture while reconnecting.
+        first.onStateChange?(.dropped)
+        await settle(until: { second.started == 1 })
+        XCTAssertEqual(controller.phase, .reconnecting)
+        XCTAssertEqual(inputs.count, 1)
+        XCTAssertTrue(controller.isBackgroundInactivityWatchdogArmed)
+
+        // System audio interruption stops gap capture and must disarm the watchdog.
+        inputs[0].onInterrupted?()
+        XCTAssertFalse(controller.isBackgroundInactivityWatchdogArmed, "gap-capture interruption must disarm the watchdog")
+        try? await Task.sleep(for: .milliseconds(90))
+        XCTAssertTrue(controller.isActive, "interrupted reconnect must not auto-end during interruption")
+        XCTAssertEqual(ended, 0)
+
+        // When audio returns, gap capture restarts and re-arms the watchdog.
+        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        await settle(until: { inputs.count == 2 })
+        XCTAssertTrue(controller.isBackgroundInactivityWatchdogArmed, "returning gap audio must re-arm the watchdog")
+        controller.stop()
+        XCTAssertFalse(controller.isBackgroundInactivityWatchdogArmed)
+    }
 }

@@ -245,6 +245,29 @@ final class AVAudioCaptureServiceGenerationTests: XCTestCase {
         XCTAssertEqual(postStopGeneration, activeGeneration + 1)
     }
 
+    func testMediaServicesResetDuringPausedCapturePreservesPausedState() async throws {
+        let service = AVAudioCaptureService()
+        startEventCollector(service)
+
+        service.shouldKeepEngineRunning = true
+        service.activelyRecording = true
+        service.pause()
+        XCTAssertTrue(service.paused)
+        let pausedGeneration = service.captureGeneration
+
+        service.handleMediaServicesReset(Notification(name: AVAudioSession.mediaServicesWereResetNotification))
+        for _ in 0..<20 { await Task.yield() }
+        try? await Task.sleep(nanoseconds: 20_000_000)
+
+        XCTAssertTrue(service.paused, "media services reset while paused must preserve paused state")
+        XCTAssertEqual(service.captureGeneration, pausedGeneration, "paused capture must not be stopped/bumped")
+        let interrupted = collectedEvents.contains {
+            if case .interrupted = $0 { return true }
+            return false
+        }
+        XCTAssertFalse(interrupted, "paused capture must not emit interrupted on media services reset")
+    }
+
     // MARK: - Helpers
 
     /// A mono Float32 buffer at a realistic hardware rate filled with a

@@ -494,7 +494,7 @@ final class AVAudioCaptureService: NSObject, AudioCaptureService {
         let observedGeneration = generationForInterruptionObservers
         Task { @MainActor [weak self] in
             guard let self, observedGeneration == self.captureGeneration else { return }
-            let wasActive = self.captureLease != nil || self.shouldKeepEngineRunning || self.activelyRecording
+            let wasActive = !self.paused && (self.captureLease != nil || self.shouldKeepEngineRunning || self.activelyRecording)
             guard wasActive else {
                 self.teardownRendering()
                 return

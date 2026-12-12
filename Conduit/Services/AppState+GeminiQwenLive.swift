@@ -282,7 +282,7 @@ extension AppState {
                         webSearch: search == .hermes,
                         memoryRecall: memory?.canRecall == true,
                         thread: self?.voiceBackgroundJobSupervisor.liveThread != nil,
-                        callback: self?.supportsHermesCalls == true,
+                        callback: self?.onCallRuntime { self?.supportsHermesCalls } == true,
                         waitsOn: self?.liveHermesCall?.kind,
                         chats: true,
                         jobApprovals: true

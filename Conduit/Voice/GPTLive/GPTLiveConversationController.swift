@@ -387,6 +387,12 @@ final class GPTLiveConversationController: ObservableObject {
             if audioPaused != oldValue { syncBackgroundInactivityWatchdog() }
         }
     }
+    /// Gap capture while reconnecting is paused by an audio interruption.
+    private var isGapCaptureInterrupted = false {
+        didSet {
+            if isGapCaptureInterrupted != oldValue { syncBackgroundInactivityWatchdog() }
+        }
+    }
     /// Counts calls to `start()`, so a start's late answers can tell it
     /// still owns the call.
     private var startAttempt = 0
@@ -786,6 +792,7 @@ final class GPTLiveConversationController: ObservableObject {
         do {
             try input.start()
             gapInput = input
+            isGapCaptureInterrupted = false
         } catch {
             // The call still reconnects; what's said meanwhile is lost.
             input.onChunk = nil
@@ -794,6 +801,7 @@ final class GPTLiveConversationController: ObservableObject {
     }
 
     private func stopGapCapture() {
+        isGapCaptureInterrupted = false
         stopWatchingForGapAudioReturn()
         gapInput?.onChunk = nil
         gapInput?.onInterrupted = nil
@@ -813,6 +821,7 @@ final class GPTLiveConversationController: ObservableObject {
         input.onInterrupted = nil
         input.stop()
         gapInput = nil
+        isGapCaptureInterrupted = true
         trace("Recording while reconnecting paused by an audio interruption")
         guard gapReturnObservers.isEmpty else { return }
         gapReturnObservers = [
@@ -829,6 +838,7 @@ final class GPTLiveConversationController: ObservableObject {
     private func gapAudioReturned() {
         // Still reconnecting, with the gap recording and nothing capturing.
         guard phase == .reconnecting, endRequestedAt == nil, gap.isRecording, gapInput == nil else {
+            isGapCaptureInterrupted = false
             stopWatchingForGapAudioReturn()
             return
         }
@@ -836,7 +846,10 @@ final class GPTLiveConversationController: ObservableObject {
         startGapCapture()
         // A start that failed (the audio session not settled yet) keeps
         // watching, so the next cue tries again.
-        if gapInput != nil { stopWatchingForGapAudioReturn() }
+        if gapInput != nil {
+            isGapCaptureInterrupted = false
+            stopWatchingForGapAudioReturn()
+        }
     }
 
     private func stopWatchingForGapAudioReturn() {
@@ -1011,7 +1024,7 @@ final class GPTLiveConversationController: ObservableObject {
     }
 
     private func syncBackgroundInactivityWatchdog() {
-        let shouldWatch = isActive && phase != .ending && !audioPaused
+        let shouldWatch = isActive && phase != .ending && !audioPaused && !isGapCaptureInterrupted
         backgroundInactivityWatchdog.update(guarded: isBackgroundInactivityGuarded, sessionActive: shouldWatch) { [weak self] in
             guard let self, self.isActive else { return }
             self.trace("Ended after background inactivity")

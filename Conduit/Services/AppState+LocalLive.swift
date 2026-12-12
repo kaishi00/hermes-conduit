@@ -40,6 +40,54 @@ extension AppState {
         return localLivePersonaLookup
     }
 
+    /// Resolves Local Live availability and persona once per call start.
+    /// Claims `localLivePersonaLookup` ONCE before `availabilityAsCallSpeaker`
+    /// so a teardown (`dropLocalLivePersonality()`) invalidates both the
+    /// initial check and any workspace-fallback retry.
+    func resolveLocalLiveAvailability(
+        status: @MainActor () async throws -> SpeechServerVoiceStatus,
+        personality: @MainActor () async -> String?,
+        webSearchAvailable: @MainActor () async -> Bool,
+        prepareHostTools: @MainActor () async -> Void
+    ) async throws -> GeminiLiveAvailability {
+        // The call's claim on the persona, taken once before any wait or
+        // fallback retry: a newer call's start or any teardown bumps the count,
+        // and a stale claim then stores and clears nothing. A lookup that
+        // outlives a profile switch is dropped too, so another profile's
+        // SOUL.md never reaches this call.
+        let lookup = claimLocalLivePersonaLookup()
+        return try await availabilityAsCallSpeaker({ _ in true }) { [weak self] in
+            guard let self else { throw LocalLiveClientError.socketUnavailable }
+            let profile = self.voiceCallProfile
+            let currentStatus = try await status()
+            if let reason = LocalLiveClient.unavailableReason(currentStatus) {
+                throw LocalLiveClientError.unavailable(reason)
+            }
+            if self.callRunsLocalLiveAgent {
+                // The phone's own tools (calendar, reminders, alarms,
+                // maps, health, location) the user lets Local Live use.
+                async let hostTools: Void = prepareHostTools()
+                async let fetchedPersonality = self.callVoicePreferences.localLivePersonality == true ? personality() : nil
+                // Off only when the user turned web lookups off.
+                let webLookUps: Bool
+                if (self.callVoicePreferences.geminiLiveSearch ?? .automatic) != .off {
+                    webLookUps = await webSearchAvailable()
+                } else {
+                    webLookUps = false
+                }
+                let persona = await fetchedPersonality
+                if self.localLivePersonaLookup == lookup {
+                    self.localLiveWebLookUps = webLookUps
+                    self.localLivePersonality = self.voiceCallProfile == profile ? persona : nil
+                }
+                await hostTools
+            } else if self.localLivePersonaLookup == lookup {
+                self.localLivePersonality = nil
+            }
+            return .available(model: currentStatus.modelName)
+        }
+    }
+
     /// Personal text goes, and any lookup still running is dropped.
     private func dropLocalLivePersonality() {
         localLivePersonality = nil
@@ -91,7 +139,7 @@ extension AppState {
         let functions = GeminiLiveToolBridge.declarations(
             webSearch: localLiveWebLookUps,
             thread: supervisor.liveThread != nil,
-            callback: supportsHermesCalls,
+            callback: onCallRuntime { supportsHermesCalls },
             waitsOn: liveHermesCall?.kind,
             chats: true,
             jobApprovals: true

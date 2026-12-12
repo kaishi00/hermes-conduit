@@ -3939,4 +3939,38 @@ extension ContinuousConversationPreferenceTests {
         XCTAssertNil(systemMute.handler)
         XCTAssertEqual(systemMute.muted, false)
     }
+
+    func testClassicVoiceHeadsetUnmuteFollowedImmediatelyByMuteOrStopStaysStale() async {
+        let capture = MockCapture(permissionGranted: true)
+        let systemMute = FakeSystemInputMute()
+        let headsetMute = HeadsetMicrophoneMute(system: systemMute)
+        let controller = VoiceConversationController(
+            capture: capture,
+            playback: MockPlayback(),
+            gateway: MockGateway(),
+            submit: { _ in true },
+            interrupt: { true },
+            headsetMute: headsetMute
+        )
+
+        await controller.startListening()
+        controller.pauseMicrophone()
+        XCTAssertTrue(controller.isMicrophonePaused)
+
+        // Rapid unmute followed synchronously by mute before the unmute Task runs:
+        // the stale unmute Task must not undo the newer mute.
+        systemMute.press(muted: false)
+        systemMute.press(muted: true)
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertTrue(controller.isMicrophonePaused, "stale headset unmute task must not undo a newer mute")
+        XCTAssertEqual(systemMute.muted, true)
+
+        // Rapid unmute followed synchronously by stop: stale Task must not reopen or reclaim headset mute.
+        systemMute.press(muted: false)
+        controller.stop()
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertFalse(controller.hasLiveVoiceSession)
+        XCTAssertEqual(controller.state, .idle)
+        XCTAssertNil(systemMute.handler)
+    }
 }

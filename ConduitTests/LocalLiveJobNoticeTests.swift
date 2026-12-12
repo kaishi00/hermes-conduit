@@ -478,6 +478,69 @@ final class LocalLiveJobNoticeTests: XCTestCase {
         appState.liveCallSpeaker = nil
     }
 
+    func testLocalLiveAvailabilityTeardownInvalidatesBothInitialAndFallbackPersonaWrite() async throws {
+        let suite = "LocalLiveJobNoticeTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.connection = HermesConnection(baseUrl: "https://example.com", ticket: "test-ticket")
+        appState.setLocalLiveAgent(true)
+        appState.setLocalLivePersonalityEnabled(true)
+
+        // Normal Bot Chat workspace fallback keeps the single claim valid and writes the persona.
+        appState.liveCallBot = "atlas"
+        appState.liveCallSpeaker = "atlas"
+        var checkedSpeakers: [String] = []
+        let fallbackResult = try await appState.resolveLocalLiveAvailability(
+            status: {
+                let speaker = appState.voiceCallSpeakerProfile
+                checkedSpeakers.append(speaker)
+                if speaker == "atlas" {
+                    return SpeechServerVoiceStatus(unavailable: "No bot server")
+                }
+                return SpeechServerVoiceStatus(
+                    response: ["available": true, "model_name": LocalLiveJobNoticeTests.model],
+                    dashboardBaseURL: nil
+                )
+            },
+            personality: { "Workspace SOUL" },
+            webSearchAvailable: { false },
+            prepareHostTools: {}
+        )
+        XCTAssertEqual(checkedSpeakers, ["atlas", appState.voiceCallProfile])
+        if case .available(let model) = fallbackResult {
+            XCTAssertEqual(model, LocalLiveJobNoticeTests.model)
+        } else {
+            XCTFail("expected available fallback result, got \(fallbackResult)")
+        }
+        XCTAssertEqual(appState.localLivePersonality, "Workspace SOUL")
+
+        // Teardown during the initial check must invalidate BOTH the initial attempt and the retry.
+        appState.localLivePersonality = nil
+        appState.liveCallBot = "atlas"
+        appState.liveCallSpeaker = "atlas"
+        var attempts = 0
+        _ = try await appState.resolveLocalLiveAvailability(
+            status: {
+                attempts += 1
+                if attempts == 1 {
+                    appState.closeLocalLiveConversation()
+                    return SpeechServerVoiceStatus(unavailable: "Cancelled by teardown")
+                }
+                return SpeechServerVoiceStatus(
+                    response: ["available": true, "model_name": LocalLiveJobNoticeTests.model],
+                    dashboardBaseURL: nil
+                )
+            },
+            personality: { "Stale SOUL after teardown" },
+            webSearchAvailable: { true },
+            prepareHostTools: {}
+        )
+        XCTAssertEqual(attempts, 2, "availabilityAsCallSpeaker retries once after teardown")
+        XCTAssertNil(appState.localLivePersonality, "teardown must invalidate the retry's persona write too")
+    }
+
     func testBackgroundVoiceInactivityGuardExcludesForegroundCarPlayAndNativeCalls() {
         let suite = "LocalLiveJobNoticeTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

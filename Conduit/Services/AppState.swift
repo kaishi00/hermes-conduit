@@ -2631,7 +2631,7 @@ final class AppState: ObservableObject {
                         webSearch: false,
                         memoryRecall: memory?.canRecall == true,
                         thread: self?.voiceBackgroundJobSupervisor.liveThread != nil,
-                        callback: self?.supportsHermesCalls == true,
+                        callback: self?.onCallRuntime { self?.supportsHermesCalls } == true,
                         waitsOn: self?.liveHermesCall?.kind,
                         chats: true,
                         jobApprovals: true
@@ -2907,40 +2907,12 @@ final class AppState: ObservableObject {
                 // A Bot Chat's call speaks as its bot; one the bot can't start
                 // runs as the workspace, matching Gemini, GPT-Live and Grok.
                 guard let self else { throw LocalLiveClientError.socketUnavailable }
-                return try await self.availabilityAsCallSpeaker({ _ in true }) { [weak self] in
-                    guard let self else { throw LocalLiveClientError.socketUnavailable }
-                    // The call's claim on the persona, taken before any wait:
-                    // a newer call's start or any teardown bumps the count, and
-                    // a stale claim then stores and clears nothing. A lookup
-                    // that outlives a profile switch is dropped too, so another
-                    // profile's SOUL.md never reaches this call.
-                    let lookup = self.claimLocalLivePersonaLookup()
-                    let profile = self.voiceCallProfile
-                    let status = try await client.status()
-                    if let reason = LocalLiveClient.unavailableReason(status) {
-                        throw LocalLiveClientError.unavailable(reason)
-                    }
-                    if self.callRunsLocalLiveAgent {
-                        // The phone's own tools (calendar, reminders, alarms,
-                        // maps, health, location) the user lets Local Live use.
-                        async let hostTools: Void = self.prepareVoiceHostTools(for: .localLive)
-                        async let personality = self.callVoicePreferences.localLivePersonality == true ? hostContext.personality() : nil
-                        // Off only when the user turned web lookups off.
-                        if (self.callVoicePreferences.geminiLiveSearch ?? .automatic) != .off {
-                            self.localLiveWebLookUps = await hostContext.webSearchAvailable()
-                        } else {
-                            self.localLiveWebLookUps = false
-                        }
-                        let persona = await personality
-                        if self.localLivePersonaLookup == lookup {
-                            self.localLivePersonality = self.voiceCallProfile == profile ? persona : nil
-                        }
-                        await hostTools
-                    } else if self.localLivePersonaLookup == lookup {
-                        self.localLivePersonality = nil
-                    }
-                    return .available(model: status.modelName)
-                }
+                return try await self.resolveLocalLiveAvailability(
+                    status: { try await client.status() },
+                    personality: { await hostContext.personality() },
+                    webSearchAvailable: { await hostContext.webSearchAvailable() },
+                    prepareHostTools: { await self.prepareVoiceHostTools(for: .localLive) }
+                )
             },
             // Tools run only in agent mode, where the host's fast model calls
             // them; otherwise Hermes does the work in the call's chat. Like
