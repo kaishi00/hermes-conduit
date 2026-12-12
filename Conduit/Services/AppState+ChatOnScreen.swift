@@ -52,6 +52,7 @@ extension AppState {
     /// hasn't been read yet.
     var shownChatIsCovered: Bool {
         isModalSheetPresented || chatCoveredBySheet || botScreenSheetsOpen > 0 || sessionUsageSheetsOpen > 0
+            || presentedFeedReport != nil
     }
 
     /// A chat or a group room on screen has been read: its notifications
@@ -88,7 +89,7 @@ extension AppState {
             return
         }
         #endif
-        let sessionIDs = sessionID.map { chatOwnSessionIDs(for: $0) } ?? []
+        let sessionIDs = sessionID.map { chatOwnSessionIDs(for: $0).union(botChatBadgeSessionIDs(for: $0) ?? []) } ?? []
         let activeDashboardID = activeDashboardID
         let savedDashboardIDs = savedDashboardRegistry.dashboards.map(\.id)
         let gatewayIDs = activeDashboardRelayGatewayIDs

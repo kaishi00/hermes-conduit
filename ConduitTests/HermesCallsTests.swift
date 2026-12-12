@@ -739,6 +739,41 @@ extension VoiceConversationControllerTests {
 
     // MARK: Steps 2 to 4
 
+    func testACallFromAScheduledRunSaysSoThroughEveryRoute() {
+        // Issue 4376: the plugin marks a call a scheduled job's run placed.
+        let pushed = HermesCallRequest.parse(
+            ["id": "000000000000000000000001", "kind": "done", "session_ids": ["local-1"], "scheduled": true],
+            type: HermesCallRequest.type
+        )
+        XCTAssertEqual(pushed?.scheduled, true)
+        let chat = HermesCallRequest.parse(["id": "000000000000000000000002", "kind": "done", "session_ids": ["st-1"]],
+                                           type: HermesCallRequest.type)
+        XCTAssertEqual(chat?.scheduled, false)
+        // A missed call's Call Back keeps it.
+        let target = ConduitNotificationTarget(profile: "default", sessionId: "local-1", type: HermesCallRequest.type, call: pushed)
+        let request = HermesCallNotifications.callRequest(for: target, missed: true)
+        let back = request.flatMap { HermesCallNotifications.localTarget(from: $0.content.userInfo) }
+        XCTAssertEqual(back?.call?.scheduled, true)
+    }
+
+    func testATurnHermesRefusedIsTheJobsFailureWithItsReason() async {
+        // A scheduled run's chat refuses a request (cron_session_read_only): the
+        // call hears it failed and why, rather than waiting on it (issue 4376).
+        let (supervisor, _, _) = hermesCallSupervisor()
+        beginHermesCall(supervisor)
+        _ = await supervisor.performVoiceCommand(.start(instructions: "check the traffic again"))
+        let refusal = "This chat belongs to a scheduled task and runs only that, so your message was not run. Start a new chat to send it."
+        let failure = TurnFailure(kind: .generic, layer: "gateway", code: "cron_session_read_only", retryable: false,
+                                  provider: nil, model: nil, detail: refusal, ref: nil, resetAt: nil, textIsForPeople: false)
+        supervisor.observe(.messageComplete(sessionId: "rt-1", messageId: nil, content: "", reasoning: nil), turnFailure: failure)
+        guard case .failed(let reason)? = supervisor.jobs.first?.status else {
+            return XCTFail("the refused turn is a failure, not a finish")
+        }
+        XCTAssertEqual(reason, refusal, "Hermes' own words, from its error when the turn wrote none")
+        guard case .speak(let notice)? = supervisor.takePendingNotice() else { return XCTFail("the call is told") }
+        XCTAssertTrue(notice.contains("failed"))
+    }
+
     func testACallsReasonAndWhatItWaitsOnBriefTheModel() {
         let request = HermesCallRequest.parse(
             ["id": "000000000000000000000001", "kind": "approval", "title": "Deploy", "session_ids": ["st-1"], "reason": "  Run \"rm -rf build\"\nnow  "],

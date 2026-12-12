@@ -607,7 +607,7 @@ extension AppState {
             retainNeedsYouRelayGateway(for: item, on: dashboardID)
             errorMessage = nil
             pendingNeedsYouReveal = reveal
-            dismissSidebarDrawer()
+            dismissSidebarDrawer(opening: true)
             let viewport = chatViewportTransitionGeneration, roomEpoch = groupRoomEpoch
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -654,7 +654,7 @@ extension AppState {
             ensureKeptPluginReport(for: dashboardID)
             errorMessage = nil
             pendingNeedsYouReveal = reveal
-            dismissSidebarDrawer()
+            dismissSidebarDrawer(opening: true)
             awaitFarNeedsYouChatOpen(open, reveal: reveal)
             return true
 
@@ -664,7 +664,7 @@ extension AppState {
             widgetLaunchCoordinator.supersede()
             errorMessage = nil
             pendingNeedsYouReveal = reveal
-            dismissSidebarDrawer()
+            dismissSidebarDrawer(opening: true)
             let open = act(onRuntime: runtime) {
                 retainNeedsYouRelayGateway(for: item, on: dashboardID)
                 return requestOpenSession(primaryID, onFailure: { [weak self] sessionWasNotFound in
@@ -785,7 +785,7 @@ extension AppState {
         }
         // The Chats list, or a group room, may cover even the open chat:
         // it comes forward.
-        dismissSidebarDrawer()
+        dismissSidebarDrawer(opening: !isOpen)
         if isOpen, activeRoomSurface != nil { closeGroupRoom() }
         guard !isOpen else { clearChatOpenFailure(); return }
         openAppLink(.session(id: sessionID, profile: item.profile))

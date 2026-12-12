@@ -296,7 +296,7 @@ final class EchoCancellingVoicePlayback: SpeechPlaybackService {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("conduit-speech-\(UUID().uuidString)")
             .appendingPathExtension(fileExtension(for: data))
-        try data.write(to: url, options: .atomic)
+        try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         defer { try? FileManager.default.removeItem(at: url) }
         do {
             let file = try AVAudioFile(forReading: url)

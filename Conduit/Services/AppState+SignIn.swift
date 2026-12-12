@@ -291,6 +291,14 @@ extension AppState {
         return faceIDUnlockedThisLaunch && !faceIDRelockedDashboards.contains(dashboardID)
     }
 
+    /// Whether the active dashboard is protected with Face ID / biometric lock,
+    /// so Conduit shields chat content in iOS app-switcher snapshots.
+    var activeDashboardRequiresBiometricLock: Bool {
+        guard let dashboardID = activeDashboardID else { return false }
+        if faceIDUnlockedDashboards[dashboardID] != nil { return true }
+        return KeychainHelper.loadCredentials(dashboardID: dashboardID)?.requiresFaceID == true
+    }
+
     private static func faceIDUnlockFingerprint(_ credentials: DashboardCredentials) -> SHA256.Digest {
         SHA256.hash(data: Data([credentials.baseURL, credentials.username, credentials.password].joined(separator: "\u{1f}").utf8))
     }

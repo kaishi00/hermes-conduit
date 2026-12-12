@@ -21,6 +21,11 @@ final class NotificationService: UNNotificationServiceExtension {
     private let lock = NSLock()
     private var contentHandler: ((UNNotificationContent) -> Void)?
     private var fallback: UNMutableNotificationContent?
+    private static let senderPictureTimeout: TimeInterval = 4
+
+    private var isPending: Bool {
+        lock.withLock { contentHandler != nil }
+    }
 
     override func didReceive(_ request: UNNotificationRequest, withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void) {
         lock.withLock { self.contentHandler = contentHandler }
@@ -159,7 +164,8 @@ final class NotificationService: UNNotificationServiceExtension {
             NotificationSenderPicture.apply(
                 to: content,
                 sender: sender,
-                picture: NotificationAvatars.picture(profile: profile, dashboardID: verified.record.dashboardID)
+                picture: NotificationAvatars.picture(profile: profile, dashboardID: verified.record.dashboardID),
+                timeout: Self.senderPictureTimeout
             ) { [weak self] content in
                 guard let self else { return }
                 if let thread {
@@ -181,7 +187,8 @@ final class NotificationService: UNNotificationServiceExtension {
         let (pending, now) = RoomHandoffs.record(request.identifier, thread: thread, defaults: NotificationSharedSettings.defaults)
         Self.replaceEarlier(
             in: note, thread: thread, own: request.identifier, recordedAt: now, pending: Set(pending),
-            until: now.addingTimeInterval(RoomHandoffs.wait)
+            until: now.addingTimeInterval(RoomHandoffs.wait),
+            isActive: { [weak self] in self?.isPending == true }
         ) { [weak self] in self?.deliver(content) }
     }
 
@@ -189,13 +196,16 @@ final class NotificationService: UNNotificationServiceExtension {
     /// once they show (two bots finishing together), until `deadline`, as
     /// `RoomHandoffs.replacing` picks them. A newer one's showing time keeps
     /// it once its handoff has aged out of the list, on a lookup stalled
-    /// past the window.
+    /// past the window. Aborts once `isActive()` is false (the extension
+    /// already delivered or expired).
     private static func replaceEarlier(
         in note: [String: String], thread: String, own: String, recordedAt: Date, pending: Set<String>,
-        until deadline: Date, then: @escaping () -> Void
+        until deadline: Date, isActive: @escaping () -> Bool, then: @escaping () -> Void
     ) {
+        guard isActive() else { return }
         let center = UNUserNotificationCenter.current()
         center.getDeliveredNotifications { delivered in
+            guard isActive() else { return }
             let newer = RoomHandoffs.handedOver(
                 in: thread, after: recordedAt, except: own, defaults: NotificationSharedSettings.defaults
             )
@@ -211,8 +221,10 @@ final class NotificationService: UNNotificationServiceExtension {
             if !gone.isEmpty { center.removeDeliveredNotifications(withIdentifiers: Array(gone)) }
             guard !waiting.isEmpty, Date() < deadline else { return then() }
             DispatchQueue.global().asyncAfter(deadline: .now() + 0.15) {
+                guard isActive() else { return }
                 Self.replaceEarlier(
-                    in: note, thread: thread, own: own, recordedAt: recordedAt, pending: waiting, until: deadline, then: then
+                    in: note, thread: thread, own: own, recordedAt: recordedAt, pending: waiting,
+                    until: deadline, isActive: isActive, then: then
                 )
             }
         }
@@ -231,11 +243,8 @@ final class NotificationService: UNNotificationServiceExtension {
         guard counting, let counted = content as? UNMutableNotificationContent,
               let arriving = AppIconBadge.chat(userInfo: counted.userInfo, mode: mode) else { return hand(content) }
         UNUserNotificationCenter.current().getDeliveredNotifications { [weak self] delivered in
-            let stored = AppIconBadge.ledger
-            let ledger = AppIconBadge.arrived(arriving, in: stored)
-            // Only a change is written: a locked iPhone that can't read the
-            // App Group reads an empty ledger, which mustn't replace it.
-            if ledger != stored { AppIconBadge.ledger = ledger }
+            guard let self, self.isPending else { return }
+            let ledger = AppIconBadge.updateLedger { AppIconBadge.arrived(arriving, in: $0) }
             counted.badge = NSNumber(value: AppIconBadge.count(
                 known: ledger.known,
                 delivered: delivered.compactMap { AppIconBadge.chat(userInfo: $0.request.content.userInfo, mode: mode) },
@@ -243,7 +252,7 @@ final class NotificationService: UNNotificationServiceExtension {
                 arriving: arriving,
                 mode: mode
             ))
-            self?.hand(counted)
+            self.hand(counted)
         }
     }
 

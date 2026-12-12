@@ -82,8 +82,19 @@ extension AppState {
     /// the attach that follows. A chat with a picture waiting (a screenshot
     /// question's, a photo) keeps the call, so the picture goes with its
     /// first request: a side chat's first request can't carry the chat's.
+    ///
+    /// A call a scheduled job's run placed never joins the run, whose chat
+    /// Hermes keeps read-only (`cron_session_read_only`): the run is its home
+    /// (its seed and the first request's context), and the chat that first
+    /// request makes is the call's own (issue 4376). Any host: nothing is
+    /// recapped to the run.
     func liveCallAttachment(from thread: VoiceThreadTarget?, source: PendingVoiceIntent.Source) async -> VoiceThreadTarget? {
         voiceBackgroundJobSupervisor.pendingSideChat = nil
+        if let thread, source == .hermesCall, pendingHermesCall?.scheduled == true {
+            voiceBackgroundJobSupervisor.pendingSideChat = thread
+            voiceBackgroundJobSupervisor.pendingSideChatTakesNoTurns = true
+            return nil
+        }
         guard let thread, CallSideChat.applies(to: source), pendingScreenshot(forThread: thread) == nil,
               await callWantsSideChat(thread),
               // Again after the usage read: a picture staged during it keeps the call too.

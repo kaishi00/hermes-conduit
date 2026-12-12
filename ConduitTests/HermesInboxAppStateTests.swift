@@ -42,4 +42,29 @@ final class HermesInboxAppStateTests: XCTestCase {
         appState.isConnected = false
         XCTAssertFalse(appState.hermesInboxAutoRefreshAllowed)
     }
+
+    /// Tapping a row (or Open in its menu) brings the run's chat forward:
+    /// the shell pushes it once the list stops covering it (issue 4361).
+    func testOpeningAnItemUncoversTheChat() {
+        let suite = "HermesInboxAppStateTests.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else {
+            XCTFail("Failed to create test UserDefaults suite")
+            return
+        }
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.showSidebar = true
+
+        appState.openHermesInboxItem(HermesInboxItem(
+            sessionID: "cron_run_1",
+            jobID: "job1",
+            jobName: "Morning check",
+            deliveredAt: Date(),
+            preview: "All clear",
+            unread: false,
+            running: false
+        ))
+
+        XCTAssertFalse(appState.showSidebar)
+    }
 }

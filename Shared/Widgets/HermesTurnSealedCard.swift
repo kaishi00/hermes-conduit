@@ -120,7 +120,28 @@ enum HermesTurnGlows {
             glows[key(dashboardID: dashboardID, profile: profile)] = hex
         }
         guard glows != before, let data = try? JSONEncoder().encode(glows) else { return }
-        try? data.write(to: url, options: .atomic)
+        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    /// Removes every glow color kept for `dashboardID` (Sign Out, Remove
+    /// Dashboard). Other dashboards' entries stay intact.
+    static func remove(dashboardID: String?, url: URL? = HermesTurnGlows.url) {
+        guard let url else { return }
+        let prefix = "\(dashboardID ?? "")|"
+        lock.lock()
+        defer { lock.unlock() }
+        guard var glows = (try? Data(contentsOf: url)).flatMap({ try? JSONDecoder().decode([String: String].self, from: $0) }) else {
+            return
+        }
+        let before = glows.count
+        glows = glows.filter { !$0.key.hasPrefix(prefix) }
+        guard glows.count != before else { return }
+        if glows.isEmpty {
+            try? FileManager.default.removeItem(at: url)
+        } else if let data = try? JSONEncoder().encode(glows) {
+            try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+        if last?.url == url { last = nil }
     }
 
     static var url: URL? {
