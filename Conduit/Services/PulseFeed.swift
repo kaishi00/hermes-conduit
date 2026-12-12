@@ -233,7 +233,7 @@ struct PulseCard: Equatable, Identifiable {
     /// "In progress · Do it 5 min. ago", for an in-progress card.
     func inProgressText(now: Date = Date()) -> String? {
         guard isInProgress, let actedAt else { return nil }
-        let when = PulseLook.relativeFormatter().localizedString(for: actedAt, relativeTo: now)
+        let when = PulseLook.relativeString(for: actedAt, relativeTo: now)
         return AppLocalization.string("In progress · Do it \(when)", table: .pulse)
     }
 
@@ -303,7 +303,7 @@ struct PulseCard: Equatable, Identifiable {
     /// nil for one that never came back, or a reason this build doesn't know.
     func backText(now: Date = Date()) -> String? {
         guard let backActedAt else { return nil }
-        let when = PulseLook.relativeFormatter().localizedString(for: backActedAt, relativeTo: now)
+        let when = PulseLook.relativeString(for: backActedAt, relativeTo: now)
         switch back {
         case "unsent": return AppLocalization.string("You tapped Do it \(when) but didn't send it.", table: .pulse)
         case "not_done": return AppLocalization.string("You tapped Do it \(when), and it isn't done yet.", table: .pulse)

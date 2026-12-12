@@ -408,6 +408,7 @@ final class DashboardRuntime: ObservableObject {
     @Published var runtime: RuntimeState = RuntimeState()
     @Published var gatewayDiagnostics: GatewayDiagnostics?
     @Published var gatewayDiagnosticsLoading: Bool = false
+    var gatewayDiagnosticsGeneration: UInt64 = 0
     /// Restart Gateway's progress and outcome, and the dashboard it belongs
     /// to (AppState+GatewayRestart.swift).
     @Published var gatewayRestart: GatewayRestartSlot = GatewayRestartSlot()

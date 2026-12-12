@@ -784,7 +784,21 @@ final class PushNotificationService: ObservableObject {
     /// holding same-id decisions can never be cross-answered. Session-only:
     /// a card restored after relaunch answers through the relay's legacy
     /// resolution (unambiguous → answered; ambiguous → fail closed).
+    static let relayGatewayIDsLimit = 256
     private var relayGatewayIDsByRequestID: [String: String] = [:]
+    private var relayGatewayIDOrder: [String] = []
+
+    var cachedRelayGatewayIDCount: Int { relayGatewayIDsByRequestID.count }
+
+    private func recordRelayGatewayID(_ gatewayID: String, forRequestID requestID: String) {
+        relayGatewayIDsByRequestID[requestID] = gatewayID
+        relayGatewayIDOrder.removeAll { $0 == requestID }
+        relayGatewayIDOrder.append(requestID)
+        while relayGatewayIDOrder.count > Self.relayGatewayIDsLimit {
+            let evicted = relayGatewayIDOrder.removeFirst()
+            relayGatewayIDsByRequestID.removeValue(forKey: evicted)
+        }
+    }
 
     /// The discriminator to echo for this request id, if one was retained.
     func relayGatewayID(forRequestID requestID: String) -> String? {
@@ -832,7 +846,21 @@ final class PushNotificationService: ObservableObject {
         let dashboardID: UUID?
         let profile: String
     }
+    static let rowCardSealContextsLimit = 64
     private var rowCardSealContexts: [String: RowCardSealContext] = [:]
+    private var rowCardSealContextOrder: [String] = []
+
+    var cachedRowCardSealContextCount: Int { rowCardSealContexts.count }
+
+    private func recordRowCardSealContext(_ context: RowCardSealContext, forRequestID requestID: String) {
+        rowCardSealContexts[requestID] = context
+        rowCardSealContextOrder.removeAll { $0 == requestID }
+        rowCardSealContextOrder.append(requestID)
+        while rowCardSealContextOrder.count > Self.rowCardSealContextsLimit {
+            let evicted = rowCardSealContextOrder.removeFirst()
+            rowCardSealContexts.removeValue(forKey: evicted)
+        }
+    }
 
     /// Kept across relaunches, so a card restored with its chat is
     /// refused the same before its wait is read again; newest last, capped.
@@ -858,11 +886,11 @@ final class PushNotificationService: ObservableObject {
 
     func retainRelayGatewayID(_ gatewayID: String, forRequestID requestID: String, sealContext: RowCardSealContext? = nil) {
         if let sealContext, rowCardSealContexts[requestID] != sealContext {
-            rowCardSealContexts[requestID] = sealContext
+            recordRowCardSealContext(sealContext, forRequestID: requestID)
             Self.persistRowCardSealContext(sealContext, requestID: requestID)
         }
         guard relayGatewayID(forRequestID: requestID) == nil else { return }
-        relayGatewayIDsByRequestID[requestID] = gatewayID
+        recordRelayGatewayID(gatewayID, forRequestID: requestID)
         if Self.keepsGatewayAcrossRelaunch(gatewayID, installationID: installationID, records: Self.e2eKeyStore.records()) {
             Self.persistEncryptedGatewayID(gatewayID, requestID: requestID)
         }
@@ -1814,6 +1842,7 @@ final class PushNotificationService: ObservableObject {
         removeEncryptionKeys(installationID: previous.installationID)
         forgottenInstallationID = previous.installationID
         relayGatewayIDsByRequestID.removeAll()
+        relayGatewayIDOrder.removeAll()
         pairingCode = nil
         pairingExpiry = nil
         relayForgotRegistration = false
@@ -2266,6 +2295,7 @@ final class PushNotificationService: ObservableObject {
         // Gateway discriminators belong to the old relay; echoing one to
         // the new relay could only fail or mis-route.
         relayGatewayIDsByRequestID.removeAll()
+        relayGatewayIDOrder.removeAll()
         relayNotice = AppLocalization.string("Moved to the new relay. Pair each Hermes profile again to keep receiving notifications.", table: .notifications)
         await refreshMeta()
     }
@@ -3123,9 +3153,9 @@ final class PushNotificationService: ObservableObject {
         guard let gatewayID = target.relayGatewayID else { return }
         switch target.decision {
         case .clarify(let requestID, _, _):
-            relayGatewayIDsByRequestID[requestID] = gatewayID
+            recordRelayGatewayID(gatewayID, forRequestID: requestID)
         case .clarifyBatch(let requestID, _):
-            relayGatewayIDsByRequestID[requestID] = gatewayID
+            recordRelayGatewayID(gatewayID, forRequestID: requestID)
         case .approval:
             // Approvals answer through the gateway's approval.respond
             // directly; the relay discriminator is never involved.
@@ -3134,6 +3164,12 @@ final class PushNotificationService: ObservableObject {
             // A plain routing push carries no decision at all.
             break
         }
+    }
+
+    /// The Inbox widget's tapped report: it opens as a tapped push's does,
+    /// once Hermes is connected and the plugin has said what it keeps.
+    func openFeedReportFromWidget(_ report: FeedReportTarget) {
+        pendingFeedReport = report
     }
 
     /// The tapped report has opened, or can't: a newer tap stays.

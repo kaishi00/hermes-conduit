@@ -195,15 +195,18 @@ struct PulseLook: Equatable {
     static func relativeDay(_ day: Date, now: Date = Date(), calendar: Calendar = PulseLook.wireCalendar) -> String {
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now),
                                            to: calendar.startOfDay(for: day)).day ?? 0
-        return relativeFormatter().localizedString(from: DateComponents(day: days))
+        return relativeString(from: DateComponents(day: days))
     }
 
-    /// A named relative formatter ("tomorrow", "2 hours ago") in the
-    /// formatting locale, made once per locale: a card's date line asks for
-    /// one each time the Pulse page draws, which every app-wide publish
-    /// redraws (issue 2156). Formatting with a shared one is thread-safe.
-    static func relativeFormatter() -> RelativeDateTimeFormatter {
-        relativeFormatters.formatter(for: AppLocalization.formattingLocale)
+    /// Formats a named relative date ("tomorrow", "2 hours ago") in the
+    /// formatting locale under the cache lock so the underlying
+    /// `RelativeDateTimeFormatter` is never accessed concurrently outside it.
+    static func relativeString(for date: Date, relativeTo referenceDate: Date) -> String {
+        relativeFormatters.localizedString(for: date, relativeTo: referenceDate, locale: AppLocalization.formattingLocale)
+    }
+
+    static func relativeString(from dateComponents: DateComponents) -> String {
+        relativeFormatters.localizedString(from: dateComponents, locale: AppLocalization.formattingLocale)
     }
 
     private static let relativeFormatters = RelativeFormatterCache()
@@ -264,14 +267,26 @@ extension PulseCard {
     }
 }
 
-/// The last relative formatter made, kept while the locale stays.
+/// The last relative formatter made, kept while the locale stays. Formatting
+/// happens inside `lock` so the mutable `RelativeDateTimeFormatter` never
+/// escapes across threads.
 private final class RelativeFormatterCache: @unchecked Sendable {
     private let lock = NSLock()
     private var kept: RelativeDateTimeFormatter?
 
-    func formatter(for locale: Locale) -> RelativeDateTimeFormatter {
+    func localizedString(for date: Date, relativeTo referenceDate: Date, locale: Locale) -> String {
         lock.lock()
         defer { lock.unlock() }
+        return formatterLocked(for: locale).localizedString(for: date, relativeTo: referenceDate)
+    }
+
+    func localizedString(from dateComponents: DateComponents, locale: Locale) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        return formatterLocked(for: locale).localizedString(from: dateComponents)
+    }
+
+    private func formatterLocked(for locale: Locale) -> RelativeDateTimeFormatter {
         if let kept, kept.locale == locale { return kept }
         let made = RelativeDateTimeFormatter()
         made.dateTimeStyle = .named

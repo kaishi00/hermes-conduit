@@ -195,23 +195,36 @@ extension AppState {
 
     /// Reloads what the Gateway sheet shows without presenting it.
     func refreshGatewayDiagnostics() async {
-        gatewayDiagnosticsLoading = true
-        defer { gatewayDiagnosticsLoading = false }
-        guard let dashboardTicketBridge else {
+        let runtime = shownRuntime
+        let dashboardID = activeDashboardID
+        let bridge = dashboardTicketBridge
+        runtime.gatewayDiagnosticsGeneration &+= 1
+        let generation = runtime.gatewayDiagnosticsGeneration
+        runtime.gatewayDiagnosticsLoading = true
+        defer {
+            if runtime.gatewayDiagnosticsGeneration == generation {
+                runtime.gatewayDiagnosticsLoading = false
+            }
+        }
+        guard let bridge else {
             // Signed out or never connected, there's no dashboard to ask; what
             // the page keeps on this device still shows under this.
             let error = connection == nil && !isConnecting
                 ? AppLocalization.string("Not connected. The gateway's status, connectors and logs show once Conduit reconnects.")
                 : AppLocalization.string("Dashboard diagnostics are still loading.")
-            gatewayDiagnostics = GatewayDiagnostics(gatewayRunning: isConnected, gatewayState: nil, version: nil, pid: nil, connectors: [], logs: [], error: error)
+            runtime.gatewayDiagnostics = GatewayDiagnostics(gatewayRunning: isConnected, gatewayState: nil, version: nil, pid: nil, connectors: [], logs: [], error: error)
             return
         }
-        async let statusResult = dashboardTicketBridge.requestJSON(path: "/api/status")
-        async let platformsResult = dashboardTicketBridge.requestJSON(path: "/api/messaging/platforms")
-        async let logsResult = dashboardTicketBridge.requestJSON(path: "/api/logs?lines=80&component=gateway")
+        async let statusResult = bridge.requestJSON(path: "/api/status")
+        async let platformsResult = bridge.requestJSON(path: "/api/messaging/platforms")
+        async let logsResult = bridge.requestJSON(path: "/api/logs?lines=80&component=gateway")
         let status = try? await statusResult
         let platforms = try? await platformsResult
         let logs = try? await logsResult
+        guard shownRuntime === runtime,
+              activeDashboardID == dashboardID,
+              dashboardTicketBridge === bridge,
+              runtime.gatewayDiagnosticsGeneration == generation else { return }
         let connectors = ((platforms?["platforms"] as? [[String: Any]]) ?? []).enumerated().map { index, item in
             GatewayConnector(
                 id: item["id"] as? String ?? item["name"] as? String ?? "connector-\(index)",
@@ -222,7 +235,7 @@ extension AppState {
                 enabled: item["enabled"] as? Bool
             )
         }
-        gatewayDiagnostics = GatewayDiagnostics(
+        runtime.gatewayDiagnostics = GatewayDiagnostics(
             gatewayRunning: status?["gateway_running"] as? Bool ?? isConnected,
             gatewayState: status?["gateway_state"] as? String,
             version: status?["version"] as? String,

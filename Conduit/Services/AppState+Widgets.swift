@@ -285,9 +285,10 @@ extension AppState {
             do { try publisher.updateLanguage(AppLanguageStore.shared.selection.rawValue) }
             catch { /* Retain the last valid snapshot if the cache cannot be written. */ }
         }
-        // The Pulse and Plan limits widgets word what they show in the app's language.
+        // The Pulse, Plan limits and Inbox widgets word what they show in the app's language.
         reloadPulseWidget()
         reloadUsageWidget()
+        reloadInboxWidget()
     }
 
     func publishWidgetCurrentWorkspace(dashboardID: UUID?, profile: String) {
@@ -313,6 +314,7 @@ extension AppState {
         catch { /* Keep the previous valid cache if atomic replacement fails. */ }
         removePulseWidget(dashboardID: dashboardID)
         removeUsageWidget(dashboardID: dashboardID)
+        removeInboxWidget(dashboardID: dashboardID)
     }
 
     func retainWidgetProfiles(_ profiles: Set<String>, dashboardID: UUID) {

@@ -91,6 +91,7 @@ struct BotRosterView: View {
     /// Bots Home's one tip on its gestures (BotsHomeGesturesTip).
     private let gesturesTip = BotsHomeGesturesTip()
     @Environment(\.v2Shell) private var shell
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// V2's Bots tab: its title bar's "+" asks for a new bot here, and the
     /// in-list create card steps aside.
@@ -1607,9 +1608,15 @@ struct BotRosterView: View {
         newRoomError = nil
         creatingNewRoom = true
         roomsBeforeCreate = Set(appState.shownGroupRooms.map(\.roomID))
+        let requestDashboardID = appState.activeDashboardID
+        let requestClient = appState.client
         Task {
             let created = await appState.createGroupRoom(name: name, bots: bots, roomID: roomID)
             creatingNewRoom = false
+            guard appState.activeDashboardID == requestDashboardID, appState.client === requestClient else {
+                roomsBeforeCreate = nil
+                return
+            }
             if created {
                 newRoomCreated(roomID)
             } else {
@@ -2017,10 +2024,10 @@ struct BotRosterView: View {
         }
     }
 
-    /// Bots Home is on screen: its tab shows, nothing is pushed over it and
-    /// no sheet covers it.
+    /// Bots Home is on screen: its tab shows, nothing is pushed over it,
+    /// no sheet covers it, and the app is active in the foreground.
     private var botsHomeShowsLiveStatus: Bool {
-        shell.isTabActive && !shell.isRootCovered && !coveredBySheet
+        shell.isTabActive && !shell.isRootCovered && !coveredBySheet && scenePhase == .active
     }
 
     /// This Hermes has no Bot Mode: said by the empty page, and over the
