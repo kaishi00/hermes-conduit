@@ -60,17 +60,17 @@ final class InboxWidgetTests: XCTestCase {
                            InboxWidgetSource(profile: "work", label: "Work")])
         func read(work: Error?, current: InboxWidgetAccess?) async -> InboxWidgetSnapshot? {
             await InboxWidgetFeed.read(access: kept, store: store, language: "de", currentAccess: { current }) { _, path in
-                if path.contains("profile=work"), let work { throw work }
+                if path.contains("profile=work") {
+                    if let work { throw work }
+                    return ["reports": [self.row("r_0000000000000002", at: 20)]]
+                }
                 return ["reports": [self.row("r_0000000000000001", at: 10)]]
             }
         }
         let good = await read(work: nil, current: kept)
-        XCTAssertEqual(good?.unread, 1)
+        XCTAssertEqual(good?.unread, 2)
         let partial = await read(work: LocationHostError.http(status: 502, detail: ""), current: kept)
         XCTAssertEqual(partial, good)
-        // A profile gone since Conduit saved the list has nothing to read.
-        let gone = await read(work: LocationHostError.http(status: 404, detail: ""), current: kept)
-        XCTAssertEqual(gone?.unread, 1)
         let expired = await read(work: LocationHostError.signInRequired, current: kept)
         XCTAssertEqual(expired?.needsConduit, true)
         XCTAssertEqual(expired?.reports, good?.reports)
@@ -78,6 +78,9 @@ final class InboxWidgetTests: XCTestCase {
         let malformed = await InboxWidgetFeed.read(access: kept, store: store, language: "de",
                                                    currentAccess: { kept }) { _, _ in ["detail": "Not Found"] }
         XCTAssertEqual(malformed?.reports, good?.reports)
+        // A profile gone since Conduit saved the list has nothing to read.
+        let gone = await read(work: LocationHostError.http(status: 404, detail: ""), current: kept)
+        XCTAssertEqual(gone?.reports.map(\.id), ["r_0000000000000001"])
         // Another dashboard's pass meanwhile: the answer isn't this widget's.
         let elsewhere = await read(work: nil, current: InboxWidgetAccess(dashboardID: UUID(), sources: [], pass: kept.pass))
         XCTAssertNil(elsewhere)

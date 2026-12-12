@@ -82,6 +82,9 @@ extension AppState {
     /// dashboard), marked read then, and the widget reads again;
     /// one tapped before Hermes connects waits for it, as a push's tap does.
     func openInboxFromWidget(_ link: InboxWidgetLink) {
+        // Ask Which Dashboard at Launch: the tap names the dashboard, as the
+        // Pulse widget's does.
+        releaseLaunchDashboardChoice(for: "the Inbox widget")
         let target = FeedReportTarget(feedID: link.feedID, reportID: link.reportID, profile: link.profile,
                                       dashboardID: link.dashboardID)
         PushNotificationService.shared.openFeedReportFromWidget(target)
