@@ -159,6 +159,26 @@ final class CallSideChatTests: XCTestCase {
         XCTAssertEqual(supervisor.sideChatContext, "Assistant: the bridge is closed", "back for the next request")
     }
 
+    func testARequestCancelledWhileItGoesPutsTheTurnsBack() async {
+        // Hermes took it, but the call stopped it before submit returned: the
+        // call adopts no chat, so its next request carries the home's turns.
+        let (supervisor, fake) = makeSupervisor()
+        let home = VoiceThreadTarget(runtimeSessionID: "rt-run", storedSessionID: nil, title: "Traffic check")
+        supervisor.pendingSideChat = home
+        supervisor.pendingSideChatTakesNoTurns = true
+        supervisor.attachLiveThread(nil)
+        supervisor.beginLiveCall()
+        supervisor.noteSideChatContext("Assistant: the bridge is closed")
+        fake.duringSubmit = { [weak supervisor] in
+            guard let supervisor, let id = supervisor.jobs.first?.id else { return }
+            _ = await supervisor.cancel(jobID: id)
+        }
+        _ = await supervisor.startJob(instructions: "check the traffic again", joinsCall: true)
+
+        XCTAssertEqual(supervisor.sideChatHome, home, "no chat adopted")
+        XCTAssertEqual(supervisor.sideChatContext, "Assistant: the bridge is closed", "back for the next request")
+    }
+
     func testTurnsPutBackReachOnlyTheHomeTheyCameFrom() {
         let (supervisor, _) = makeSupervisor()
         let home = VoiceThreadTarget(runtimeSessionID: "rt-home", storedSessionID: nil, title: "Trip")
