@@ -601,6 +601,23 @@ final class FeedsTests: XCTestCase {
         XCTAssertTrue(FeedsVoiceTool.listed.isEmpty, "the dashboard left's reports can't be read")
     }
 
+    func testAStoreWhoseReportsFailAfterItsCountsIsLeftOutOfTheTotal() async throws {
+        let stub = FeedsStub()
+        stub.answers["GET \(named(base))"] = .success(["feeds": [feed("f_0123456789ab", name: "Backups", unread: 2)]])
+        stub.answers["GET \(named("\(base)/reports?limit=20&unread=true&unmuted=true"))"] = .success(["reports": [
+            voiceReport("r_000000000000000a", name: "Backups", at: 3_000),
+        ]])
+        // The other store answers its counts, then fails its page.
+        stub.answers["GET \(named(base, profile: "ops"))"] = .success(["feeds": [feed("f_0123456789ab", name: "Backups", unread: 7)]])
+        let sources = [FeedSource(profile: "default"), FeedSource(profile: "ops", label: "Home · ops", dashboardID: UUID())]
+        FeedsVoiceTool.listed = [:]
+        let listed = await FeedsVoiceTool.run(["action": "list"], sources: sources, dashboard: nil,
+                                              client: { stub.client(profile: $0.profile) }) { _ in true }
+        let text = try XCTUnwrap(listed["result"])
+        XCTAssertTrue(text.hasPrefix("Unread: 2."), text)
+        XCTAssertTrue(text.contains("Not read: Home · ops"), text)
+    }
+
     func testTheOldestListedIdsGoFirst() async throws {
         let stub = FeedsStub()
         let count = FeedsVoiceTool.listedLimit + FeedsVoiceTool.listLimit
