@@ -594,11 +594,25 @@ final class FeedsTests: XCTestCase {
         let newest = try XCTUnwrap(text.range(of: "r_000000000000000a"))
         XCTAssertLessThan(critical.lowerBound, newest.lowerBound, "the older critical one first")
 
+        // Every page answers, so only the switch keeps the late reports out.
+        let all = "\(base)/reports?limit=20&unread=true&unmuted=true"
+        stub.answers["GET \(named(all))"] = .success(["reports": [voiceReport("r_000000000000000a", name: "Backups", at: 3_000)]])
+        stub.answers["GET \(named("\(all)&severity=critical"))"] = .success(["reports": [
+            voiceReport("r_000000000000000b", name: "Backups", at: 1_000, severity: "critical"),
+        ]])
         FeedsVoiceTool.listed = [:]
-        let switched = await FeedsVoiceTool.run(["action": "list"], sources: sources, dashboard: nil, stillCurrent: { false },
-                                                client: { stub.client(profile: $0.profile) }) { _ in true }
+        var current = true
+        let switched = await FeedsVoiceTool.run(["action": "list"], sources: sources, dashboard: nil, stillCurrent: { current },
+                                                client: { source in
+                                                    current = false  // the user switches while the pages load
+                                                    return stub.client(profile: source.profile)
+                                                }) { _ in true }
         XCTAssertNotNil(switched["error"])
         XCTAssertTrue(FeedsVoiceTool.listed.isEmpty, "the dashboard left's reports can't be read")
+        let stayed = await FeedsVoiceTool.run(["action": "list"], sources: sources, dashboard: nil,
+                                              client: { stub.client(profile: $0.profile) }) { _ in true }
+        XCTAssertNotNil(stayed["result"], "\(stayed)")
+        XCTAssertEqual(FeedsVoiceTool.listed.count, 2, "the same pages fill the list when nothing switched")
     }
 
     func testAStoreWhoseReportsFailAfterItsCountsIsLeftOutOfTheTotal() async throws {
@@ -636,6 +650,21 @@ final class FeedsTests: XCTestCase {
         XCTAssertEqual(FeedsVoiceTool.listed.count, FeedsVoiceTool.listedLimit)
         XCTAssertNil(FeedsVoiceTool.listed[String(format: "r_%016lx", 0)], "the first list's go")
         XCTAssertNotNil(FeedsVoiceTool.listed[String(format: "r_%016lx", count - 1)], "the latest list's stay")
+
+        // An old id named again moves to the back: the next oldest go before it.
+        let oldest = FeedsVoiceTool.listLimit
+        func list(_ numbers: [Int]) async {
+            let reports = numbers.map { self.voiceReport(String(format: "r_%016lx", $0), name: "Backups", at: Double(1_000 + $0)) }
+            stub.answers["GET \(named("\(base)/reports?limit=20&unread=true&unmuted=true"))"] = .success(["reports": reports])
+            _ = await FeedsVoiceTool.run(["action": "list"], sources: [FeedSource(profile: "default")], dashboard: nil,
+                                         client: { stub.client(profile: $0.profile) }) { _ in true }
+        }
+        await list([oldest])
+        await list(Array(count..<(count + FeedsVoiceTool.listLimit)))
+        XCTAssertEqual(FeedsVoiceTool.listed.count, FeedsVoiceTool.listedLimit)
+        XCTAssertNotNil(FeedsVoiceTool.listed[String(format: "r_%016lx", oldest)], "the id named again stays")
+        XCTAssertNil(FeedsVoiceTool.listed[String(format: "r_%016lx", oldest + 1)], "the next oldest goes")
+        XCTAssertNotNil(FeedsVoiceTool.listed[String(format: "r_%016lx", oldest + FeedsVoiceTool.listLimit + 1)])
         FeedsVoiceTool.listed = [:]
         XCTAssertTrue(FeedsVoiceTool.listedOrder.isEmpty)
     }
