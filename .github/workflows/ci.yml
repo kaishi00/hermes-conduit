@@ -642,8 +642,10 @@ jobs:
         # The smoke build's app, its .debug.dylib and its extensions: none may
         # weak-import Foundation's Date <= or >=, which early iOS 27.2 betas
         # lack (TestFlight 251, 2026-11-05; Shared/DateOrder/DateOrder.swift),
-        # or load ActivityKit or ImagePlayground strongly, which macOS 14 and
-        # iOS 17 lack (issue 1877).
+        # or load ActivityKit, ImagePlayground or ContactsUI strongly, which
+        # macOS 14, iOS 18.0 or a Mac lack (issue 1877), or import a symbol
+        # strongly that the runner's macOS SDK doesn't export to iPhone and
+        # iPad apps (builds 297-300 didn't launch on a Mac).
         run: python3 scripts/check-weak-imports.py binaries --products "${DERIVED_DATA_PATH:-$PWD/ci-derived-data}/Build/Products/Debug-iphonesimulator"
 
       - name: Save the build cache
