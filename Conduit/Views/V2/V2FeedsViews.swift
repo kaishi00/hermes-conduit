@@ -585,8 +585,12 @@ struct V2FeedReportsPage: View {
                 let page = try await readPage(source, before: cursor)
                 guard reading == generation else { return }
                 let have = Set(loaded.map(\.id))
-                let more = page.reports.map { FeedReportRow(source: source, report: $0, dashboard: dashboard) }
+                var more = page.reports.map { FeedReportRow(source: source, report: $0, dashboard: dashboard) }
                     .filter { !have.contains($0.id) }
+                // A read shown while the page was on its way stands over its copy.
+                for (other, shownRead) in shownDuringLoad {
+                    for index in more.indices where more[index].isSameReport(as: other) { more[index].report.read = shownRead }
+                }
                 loaded = (loaded + more).sorted { $0.report.at > $1.report.at }
                 cursors[source] = page.next
             } catch {

@@ -308,15 +308,16 @@ final class FeedsTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(FeedReport.drawnBody(tricky)).components(separatedBy: "\n")[3], "[pixel](https://example.com/pixel.png)")
         // A fence line inside a math block: whatever the line tracker makes of it, nothing drawn fetches.
         let math = "$$\n```\n$$\n![pixel](https://sender.example/pixel.png)"
-        if let drawnMath = FeedReport.drawnBody(math) {
-            XCTAssertFalse(Self.fetches(drawnMath))
-        }
+        XCTAssertNil(FeedReport.drawnBody(math), "shown as plain text")
         // The same, with the picture inside a link's words: it draws in the
         // line's text, so it counts too.
         let mathLink = "$$\n```\n$$\n[![Pixel](https://sender.example/favicon.png) Open](https://example.com/chart)"
-        if let drawnMathLink = FeedReport.drawnBody(mathLink) {
-            XCTAssertFalse(Self.fetches(drawnMathLink))
-        }
+        XCTAssertNil(FeedReport.drawnBody(mathLink), "shown as plain text")
+        // A formula hiding the `]` that ends a picture's words: the line's
+        // text marks its formulas first, so the picture draws; it counts.
+        let formulaPicture = "[![a $]x$](https://sender.example/favicon.png) Open](https://example.com/chart)"
+        XCTAssertTrue(FeedReport.drawsInlinePicture(formulaPicture))
+        XCTAssertNil(FeedReport.drawnBody(formulaPicture), "shown as plain text")
         // An address's `::` (IPv6) stays as written; only a directive is split.
         XCTAssertEqual(FeedReport.drawnBody("[host](http://[fd00::1]:8650/x)"), "[host](http://[fd00::1]:8650/x)")
         // An indented HTML line keeps its indentation inside the code span.
@@ -331,12 +332,12 @@ final class FeedsTests: XCTestCase {
         MarkdownParser.parse(source).contains {
             switch $0 {
             case .image, .htmlPage, .livePage, .desktopCard, .htmlPreview: return true
-            case .fold(let summary, let body, _): return InlinePictureMarks.marking(summary) != nil || fetches(body)
-            case .heading(_, let text), .paragraph(let text), .callout(_, let text): return InlinePictureMarks.marking(text) != nil
-            case .quote(let lines): return lines.contains { InlinePictureMarks.marking($0.text) != nil }
-            case .unorderedList(let items, _), .orderedList(let items, _, _): return items.contains { InlinePictureMarks.marking($0) != nil }
-            case .columns(let columns): return columns.contains { InlinePictureMarks.marking($0) != nil || fetches($0) }
-            case .table(let headers, _, let rows): return (headers + rows.flatMap { $0 }).contains { InlinePictureMarks.marking($0) != nil }
+            case .fold(let summary, let body, _): return FeedReport.drawsInlinePicture(summary) || fetches(body)
+            case .heading(_, let text), .paragraph(let text), .callout(_, let text): return FeedReport.drawsInlinePicture(text)
+            case .quote(let lines): return lines.contains { FeedReport.drawsInlinePicture($0.text) }
+            case .unorderedList(let items, _), .orderedList(let items, _, _): return items.contains { FeedReport.drawsInlinePicture($0) }
+            case .columns(let columns): return columns.contains { FeedReport.drawsInlinePicture($0) || fetches($0) }
+            case .table(let headers, _, let rows): return (headers + rows.flatMap { $0 }).contains { FeedReport.drawsInlinePicture($0) }
             case .math, .code, .divider: return false
             }
         }

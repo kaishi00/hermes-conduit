@@ -173,7 +173,16 @@ struct FeedReport: Identifiable, Hashable {
     /// No picture inside a line's text (`[![…](…) Open](…)`), as the
     /// line's text draws them.
     private static func marksNoPicture(_ texts: [String]) -> Bool {
-        texts.allSatisfy { InlinePictureMarks.marking($0) == nil }
+        !texts.contains(where: drawsInlinePicture)
+    }
+
+    /// Whether a line's text draws a web picture, read as
+    /// InlineMarkdownContent.attributed reads it: its formulas marked first,
+    /// then its pictures (a formula can hide the `]` that ends a picture's
+    /// words). The text as written is read too, to err on the safe side.
+    static func drawsInlinePicture(_ text: String) -> Bool {
+        let mathMarked = InlineMathMarks.marking(text)?.text ?? text
+        return InlinePictureMarks.marking(mathMarked) != nil || InlinePictureMarks.marking(text) != nil
     }
 
     private static func linkedBody(_ body: String) -> String {
