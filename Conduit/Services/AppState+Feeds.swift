@@ -1,0 +1,253 @@
+//
+//  AppState+Feeds.swift
+//  Conduit
+//
+//  Inbox feeds (FeedsClient, plugin 0.258+): the streams the user's own
+//  scripts and services post reports to, read from every store the app
+//  reads (the profile in use, All's other profiles, each bot's and every
+//  other combined dashboard's), so the Inbox lists them with their own
+//  unread counts and its button wears a dot for them too.
+//
+
+import Foundation
+
+extension AppState {
+    /// Whether the host's notifier plugin keeps Inbox feeds.
+    var supportsFeeds: Bool {
+        notifierPlugin.reports(FeedsClient.capability)
+    }
+
+    /// The stores the Inbox reads, as Live Pages' list does: the profile in
+    /// use, All's other profiles when All is on, each bot's profile, then
+    /// every other combined dashboard whose plugin keeps feeds, profile by
+    /// profile through its kept connection. Two hosts' feeds of the same
+    /// name stay two rows, each labeled with its host.
+    var feedSources: [FeedSource] {
+        var sources: [FeedSource] = []
+        if supportsFeeds {
+            var listed = [activeProfile]
+            if isAllProfilesChatsOn {
+                listed += allProfilesIncluded.filter { !Self.profilesMatch($0, activeProfile) }
+            }
+            sources += listed.map { profile in
+                FeedSource(profile: profile,
+                           label: Self.profilesMatch(profile, activeProfile) ? nil : profileDisplayName(profile))
+            }
+            for bot in botRoster where !listed.contains(where: { Self.profilesMatch($0, bot.name) }) {
+                sources.append(FeedSource(profile: bot.name, label: bot.displayLabel))
+            }
+        }
+        for dashboard in otherCombinedArtifactDashboards
+        where runtime(for: dashboard.id)?.notifierPlugin.reports(FeedsClient.capability) == true {
+            for profile in dashboard.profiles {
+                let label = profile == "default" ? dashboard.name : "\(dashboard.name) · \(profile)"
+                sources.append(FeedSource(profile: profile, label: label, dashboardID: dashboard.id))
+            }
+        }
+        return sources
+    }
+
+    /// Whether any store the Inbox reads keeps feeds.
+    var offersFeeds: Bool {
+        supportsFeeds || !feedSources.isEmpty
+    }
+
+    /// The Inbox's button and tab wear a dot for unread scheduled-job runs
+    /// and unread feed reports alike.
+    var inboxHasUnread: Bool {
+        inboxUnreadCount > 0 || feedsUnreadCount > 0
+    }
+
+    /// What the button's label counts.
+    var inboxUnreadTotal: Int {
+        inboxUnreadCount + feedsUnreadCount
+    }
+
+    /// A store's feeds: the dashboard on screen's, or another combined
+    /// dashboard's through its kept connection, while it has one.
+    func feedsClient(for source: FeedSource) -> FeedsClient {
+        let visit = dashboardSwitchGeneration
+        return FeedsClient(profile: source.profile) { [weak self] path, method, body in
+            // A request a switch outdated would read or change another
+            // dashboard's feed of the same id.
+            guard let self, visit == self.dashboardSwitchGeneration else { throw DashboardTicketBridgeError.notReady }
+            let bridge: DashboardTicketBridge?
+            if let id = source.dashboardID {
+                bridge = id != self.activeDashboardID ? self.keptDashboardRuntimes[id]?.bridge : nil
+            } else {
+                bridge = self.dashboardTicketBridge
+            }
+            guard let bridge else { throw DashboardTicketBridgeError.notReady }
+            return try await bridge.requestJSON(path: path, method: method, body: body,
+                                                timeoutMilliseconds: method == "GET" ? 30_000 : 20_000)
+        }
+    }
+
+    /// A report's store on the dashboard it was read from: the one on
+    /// screen's own connection while it's still that one, else that
+    /// dashboard's kept connection (none: its requests fail, never reaching
+    /// the dashboard on screen).
+    func feedsClient(for row: FeedReportRow) -> FeedsClient {
+        let dashboard = row.dashboard ?? row.source.dashboardID
+        guard let dashboard, dashboard != activeDashboardID else { return feedsClient(for: row.source) }
+        return feedsClient(for: FeedSource(profile: row.source.profile, label: row.source.label, dashboardID: dashboard))
+    }
+
+    /// Leaving a dashboard (a switch, a sign-out): its feeds, their count
+    /// and a report open from it go with it.
+    func resetFeedsForDashboardLeave() {
+        presentedFeedReport = nil
+        feedsList.reset()
+    }
+
+    /// The dashboard's own address, for the address a feed's senders post to.
+    func feedDashboardURL(for source: FeedSource) -> String? {
+        let id = source.dashboardID ?? activeDashboardID
+        return savedDashboardRegistry.dashboards.first { $0.id == id }?.normalizedURL
+    }
+
+    /// Reads every store's feeds again (the Inbox, its reader's poll, a
+    /// report's push while Conduit is open, a report marked).
+    func refreshFeeds() async {
+        let sources = feedSources
+        guard !sources.isEmpty else {
+            feedsList.reset()
+            return
+        }
+        await feedsList.reload(sources, on: activeDashboardID, client: feedsClient(for:))
+    }
+
+    /// A tapped `feed.report` push: its report opens over the screen, from
+    /// its dashboard's store (switching to it first, as a chat's tap does).
+    func openFeedReport(_ target: FeedReportTarget) async -> FeedReportOpening {
+        let ownership = NotificationDashboardOwnership.resolve(
+            targetDashboardID: target.dashboardID,
+            hasMalformedDashboardID: target.hasMalformedDashboardID,
+            activeDashboardID: activeDashboardID,
+            savedDashboardIDs: savedDashboardRegistry.dashboards.map(\.id),
+            targetGatewayID: target.relayGatewayID,
+            activeDashboardGatewayIDs: activeDashboardRelayGatewayIDs
+        )
+        if case .failClosed(let failure) = ownership {
+            switch failure {
+            case .unrecognizedDashboard:
+                errorMessage = AppLocalization.string("This notification belongs to a dashboard this device doesn't recognize. Add that dashboard again to continue.")
+            case .unscopedPush:
+                errorMessage = AppLocalization.string("This notification predates multi-dashboard pairing. Update the notifier on the sending gateway and pair it again to continue.")
+            }
+            return .failed
+        }
+        // A call's screen comes first, and a switch could end the call: it
+        // opens when the call ends, as a room invite does.
+        guard !isVoiceCallInProgress else {
+            showCallRefusal(AppLocalization.string("This report opens when the call ends."))
+            return .afterCall
+        }
+        if case .switchFirst(let dashboardID) = ownership {
+            // Asked again as the switch's own job starts: a call that came up
+            // in between switches nothing and waits too.
+            // A call that ends before this goes on still kept the switch
+            // from running: the tap waits (and tries again), not "Could not connect".
+            var refusedForCall = false
+            await switchDashboard(to: dashboardID, stillWanted: { [weak self] in
+                guard self?.isVoiceCallInProgress != true else {
+                    refusedForCall = true
+                    return false
+                }
+                return true
+            })
+            if activeDashboardID != dashboardID, refusedForCall || isVoiceCallInProgress {
+                showCallRefusal(AppLocalization.string("This report opens when the call ends."))
+                return .afterCall
+            }
+            guard activeDashboardID == dashboardID, !showLogin else {
+                errorMessage = AppLocalization.string("Could not connect to that dashboard to open this notification.")
+                return .failed
+            }
+        }
+        guard isConnected, notifierPlugin.state != .unknown else { return .waiting }
+        let dashboard = activeDashboardID
+        let source = FeedSource(profile: target.profile,
+                                label: Self.profilesMatch(target.profile, activeProfile) ? nil : profileDisplayName(target.profile))
+        do {
+            let report = try await feedsClient(for: source).report(target.reportID)
+            // A newer tap took over meanwhile: it opens instead.
+            guard !Task.isCancelled else { return .waiting }
+            guard activeDashboardID == dashboard else { return .retry }
+            // A call that started while it was read comes first too.
+            guard !isVoiceCallInProgress else {
+                showCallRefusal(AppLocalization.string("This report opens when the call ends."))
+                return .afterCall
+            }
+            presentedFeedReport = FeedReportRow(source: source, report: report, dashboard: dashboard)
+            return .opened
+        } catch {
+            guard !Task.isCancelled else { return .waiting }
+            guard activeDashboardID == dashboard else { return .retry }
+            errorMessage = AppLocalization.string("Couldn't open the report: \(FeedsListModel.describe(error))")
+            return .failed
+        }
+    }
+
+    /// Ask Hermes about a report: a new chat in the report's profile (on
+    /// its dashboard), the report's words in the composer for the user to
+    /// add to and send. Hermes can read the feed itself (conduit_feeds).
+    /// The report stays open until the chat has its words; false when no
+    /// chat started (a call refused the switch, or the chat couldn't start,
+    /// each saying so).
+    @discardableResult
+    func askHermes(about row: FeedReportRow) async -> Bool {
+        if let id = row.dashboard ?? row.source.dashboardID, id != activeDashboardID {
+            guard !refusesCombinedSwitchDuringCall(to: id) else { return false }
+            await switchDashboard(to: id)
+            guard activeDashboardID == id else { return false }
+        }
+        if !Self.profilesMatch(row.source.profile, activeProfile) {
+            let refusal = AppLocalization.string("End the call to open a chat in another profile.")
+            guard !isCallEndingProfileSwitch else {
+                showSessionMutationNotice(refusal)
+                return false
+            }
+            guard await switchProfile(to: row.source.profile, reusing: nil, refusingCallsWith: refusal),
+                  Self.profilesMatch(row.source.profile, activeProfile) else { return false }
+        }
+        guard canStartNewChatNow, !isStartingNewChat, !showsPendingNewChat,
+              let created = await createNewSessionMarkingStart(), activeSessionId == created else {
+            showSessionMutationNotice(AppLocalization.string("Couldn't start a new chat. Check your connection and try again."))
+            return false
+        }
+        presentedFeedReport = nil
+        dismissSidebarDrawer()
+        prefillComposer(Self.feedReportPrompt(row.report))
+        return true
+    }
+
+    /// The words Ask Hermes puts in the composer: which feed, the report as
+    /// its sender wrote it (title, severity, body, links), and an ask.
+    static func feedReportPrompt(_ report: FeedReport) -> String {
+        var lines = [AppLocalization.string("About this report from my \(report.feedName) feed:"), ""]
+        lines.append("\(report.title) (\(report.severity.title))")
+        let body = report.body.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !body.isEmpty {
+            lines.append("")
+            lines.append(String(body.prefix(4000)))
+        }
+        for link in report.links {
+            lines.append(link.title == link.url.absoluteString ? link.url.absoluteString : "\(link.title): \(link.url.absoluteString)")
+        }
+        lines.append("")
+        return lines.joined(separator: "\n")
+    }
+}
+
+/// How a tapped report's open went, for its retry loop in ConduitApp.
+enum FeedReportOpening: Equatable {
+    case opened
+    /// Hermes isn't connected yet: the connection tries again.
+    case waiting
+    /// A call is up: it opens when the call ends.
+    case afterCall
+    /// The dashboard changed while the report was read.
+    case retry
+    case failed
+}

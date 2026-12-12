@@ -385,6 +385,82 @@ extension HermesVoiceGatewayTimeoutTests {
         state.noteKey(true, for: scope.storageID)
         XCTAssertEqual(state.hasLocalData(scope), true)
     }
+
+    func testLogShortcutEventFailsImmediatelyWhenSignedOutAndClampsFarFutureDates() async {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let slightlyFuture = ShortcutEvent(kind: .other, at: now.addingTimeInterval(60), text: "Soon")
+        XCTAssertEqual(slightlyFuture.clampedToPresent(now: now).at, slightlyFuture.at, "small clock skew stays")
+        let farFuture = ShortcutEvent(kind: .other, at: now.addingTimeInterval(3600), text: "Next hour")
+        XCTAssertEqual(farFuture.clampedToPresent(now: now).at, now, "far-future date (>5 min) clamps to now")
+
+        let suite = "ShortcutInboxSignedOutTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: nil, dashboards: []),
+            clearSessionPresentationCache: {},
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults)
+        )
+        let started = Date()
+        do {
+            _ = try await appState.logShortcutEvent(
+                ShortcutEvent(kind: .other, at: started, text: "Delivered package"),
+                deadline: started.addingTimeInterval(25)
+            )
+            XCTFail("expected signInRequired when signed out")
+        } catch {
+            XCTAssertEqual(error as? ShortcutLogError, .signInRequired)
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1, "signed-out logShortcutEvent fails immediately")
+    }
+
+    func testShortcutInboxGateHonorsDeadlineAndCancellationWithoutStrandingWaiters() async throws {
+        let gate = ShortcutInboxGate()
+        var holderEntered = false
+        var releaseHolder: CheckedContinuation<Void, Never>?
+        let holder = Task { @MainActor in
+            await gate.run {
+                holderEntered = true
+                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                    releaseHolder = continuation
+                }
+            }
+        }
+        while !holderEntered { await Task.yield() }
+
+        // Waiter with a short deadline fails cleanly with .outOfTime.
+        let started = Date()
+        do {
+            _ = try await gate.run(until: started.addingTimeInterval(0.08)) { 1 }
+            XCTFail("expected .outOfTime when gate stays held past deadline")
+        } catch {
+            XCTAssertEqual(error as? ShortcutInboxUnavailable, .outOfTime)
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1)
+
+        // Cancelled waiter exits with CancellationError while a subsequent waiter still runs once released.
+        let cancelledWaiter = Task { @MainActor in
+            try await gate.run(until: Date().addingTimeInterval(5)) { 2 }
+        }
+        let nextWaiter = Task { @MainActor in
+            try await gate.run(until: Date().addingTimeInterval(5)) { 3 }
+        }
+        await Task.yield()
+        cancelledWaiter.cancel()
+        do {
+            _ = try await cancelledWaiter.value
+            XCTFail("expected CancellationError")
+        } catch is CancellationError {
+            // Expected.
+        }
+
+        releaseHolder?.resume()
+        await holder.value
+        let nextResult = try await nextWaiter.value
+        XCTAssertEqual(nextResult, 3, "subsequent waiter still acquires gate cleanly")
+    }
 }
 
 private actor PromptBox {

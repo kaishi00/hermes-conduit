@@ -327,6 +327,50 @@ final class NotificationDashboardOwnershipTests: XCTestCase {
         XCTAssertNil(appState.errorMessage, "nothing stale for the composer to show later")
     }
 
+    /// A feed report's push from another saved dashboard, tapped during a
+    /// call, switches nothing: it opens once the call ends, as a room
+    /// invite does, and says so (#4396).
+    func testFeedReportFromAnotherDashboardDuringACallOpensWhenItEnds() async {
+        let savedA = SavedDashboard(id: dashboardA, label: "Mac", normalizedURL: "https://mac.tailnet.ts.net")
+        let savedB = SavedDashboard(id: dashboardB, label: "VPS", normalizedURL: "https://hermes.example.com")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: dashboardA, dashboards: [savedA, savedB]))
+        appState.isNativeHermesCallActive = true
+
+        let outcome = await appState.openFeedReport(FeedReportTarget(
+            feedID: "f_0123456789abcdef", reportID: "r_0123456789abcdef", dashboardID: dashboardB))
+
+        XCTAssertEqual(outcome, .afterCall)
+        XCTAssertEqual(appState.activeDashboardID, dashboardA, "the call keeps Conduit where it is")
+        let refusal = AppLocalization.string("This report opens when the call ends.")
+        XCTAssertEqual(appState.pinSyncNotice?.message, refusal)
+        XCTAssertNil(appState.errorMessage, "nothing stale for the composer to show later")
+    }
+
+    /// A call that starts as the report's switch is about to run keeps the
+    /// switch from running, and the tap still waits for the call even when
+    /// it ended before the route went on: no "Could not connect" (#4396).
+    func testFeedReportWhoseSwitchACallRefusedWaitsEvenOnceTheCallEnded() async {
+        let savedA = SavedDashboard(id: dashboardA, label: "Mac", normalizedURL: "https://mac.tailnet.ts.net")
+        let savedB = SavedDashboard(id: dashboardB, label: "VPS", normalizedURL: "https://hermes.example.com")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: dashboardA, dashboards: [savedA, savedB]))
+        // Main-actor jobs run in order: this one runs as the route waits for
+        // its switch's job (queued after it), raising a call the switch then
+        // sees, and queues the call's end ahead of the route's going on.
+        Task { @MainActor in
+            appState.isNativeHermesCallActive = true
+            Task { @MainActor in appState.isNativeHermesCallActive = false }
+        }
+
+        let outcome = await appState.openFeedReport(FeedReportTarget(
+            feedID: "f_0123456789abcdef", reportID: "r_0123456789abcdef", dashboardID: dashboardB))
+
+        XCTAssertFalse(appState.isVoiceCallInProgress, "the call ended before the route went on")
+        XCTAssertEqual(outcome, .afterCall)
+        XCTAssertEqual(appState.activeDashboardID, dashboardA)
+        XCTAssertEqual(appState.pinSyncNotice?.message, AppLocalization.string("This report opens when the call ends."))
+        XCTAssertNil(appState.errorMessage)
+    }
+
     /// A tap waiting for a call opens once there's no call and Conduit is on
     /// screen: not during a launch that never reached the screen (a waiting
     /// tap is restored at every launch, a background one too), and not

@@ -2137,6 +2137,9 @@ struct HermesRingRecords: Codable, Equatable {
         var title: String?
         var sessionIDs: [String]
         var reason: String?
+        /// A scheduled job's run placed it (HermesCallRequest.scheduled);
+        /// nil in a record an older build kept.
+        var scheduled: Bool? = nil
         /// Taken here, or its missed call posted: a later stop for the ring
         /// (sent again, or after the call here ended) leaves no second one.
         var handled: Bool? = nil
@@ -2161,6 +2164,7 @@ struct HermesRingRecords: Codable, Equatable {
             title = call.title
             sessionIDs = call.sessionIDs
             reason = call.reason
+            scheduled = call.scheduled ? true : nil
         }
 
         var ring: HermesRing { HermesRing(id: ringID, token: token, url: url) }
@@ -2180,7 +2184,8 @@ struct HermesRingRecords: Codable, Equatable {
                     kind: kind.flatMap(HermesCallRequest.Kind.init(rawValue:)),
                     title: title,
                     sessionIDs: sessionIDs,
-                    reason: reason
+                    reason: reason,
+                    scheduled: scheduled == true
                 )
             )
         }

@@ -1155,7 +1155,7 @@ struct V2Shell: View {
                 // dashboard stopped serving it: its page has nothing to
                 // show, so the reader lands on the first tab left.
                 if !appState.showsPulseScreen { leavePulseTabIfEmpty() }
-                if appState.inboxAvailability == .unsupported { leaveInboxTabIfEmpty() }
+                if appState.inboxScreenAvailability == .unsupported { leaveInboxTabIfEmpty() }
             }
             .onChange(of: appState.isModalSheetPresented) { _, presented in
                 // A sheet's dismissal shows the chat again: what came in under
@@ -1291,7 +1291,7 @@ struct V2Shell: View {
                 visitedTabs.insert(next)
                 selectTab(next)
             }
-            .onChange(of: appState.inboxAvailability, initial: true) { _, availability in
+            .onChange(of: appState.inboxScreenAvailability, initial: true) { _, availability in
                 let shows = availability != .unsupported
                 tabLayout.setAvailable(.inbox, shows)
                 guard !shows else { return }
@@ -1393,7 +1393,7 @@ struct V2Shell: View {
         // Pulse's and Inbox's tabs wear the dot their buttons do.
         var dotted: Set<V2Tab> = []
         if appState.pulseUnseen > 0 { dotted.insert(.pulse) }
-        if appState.inboxUnreadCount > 0 { dotted.insert(.inbox) }
+        if appState.inboxHasUnread { dotted.insert(.inbox) }
         // Every tab, hidden ones included: one that's been opened stays
         // made behind the others, as a shown one does.
         return ZStack {
@@ -1514,7 +1514,7 @@ struct V2Shell: View {
                                   dotted: {
                                       var tabs: Set<V2Tab> = []
                                       if appState.pulseUnseen > 0 { tabs.insert(.pulse) }
-                                      if appState.inboxUnreadCount > 0 { tabs.insert(.inbox) }
+                                      if appState.inboxHasUnread { tabs.insert(.inbox) }
                                       return tabs
                                   }(),
                                   width: strip.columnWidth)

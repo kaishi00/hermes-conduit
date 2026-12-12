@@ -114,6 +114,59 @@ enum NotificationSenderPicture {
         }
     }
 
+    /// Applies the sender's picture within `timeout`, falling back to
+    /// `content` unchanged if Intents donation stalls so the Notification
+    /// Service Extension still delivers the decrypted notification in time.
+    static func apply(
+        to content: UNMutableNotificationContent,
+        sender: NotificationAvatars.Sender?,
+        picture: Data?,
+        timeout: TimeInterval,
+        completion: @escaping (UNMutableNotificationContent) -> Void
+    ) {
+        guard let sender, let picture else { return completion(content) }
+        apply(to: content, timeout: timeout, update: { content, done in
+            apply(to: content, sender: sender, picture: picture, completion: done)
+        }, completion: completion)
+    }
+
+    /// Callback-based race matching `applied(to:timeout:update:)`: invokes
+    /// `completion` once with either `update`'s answer or `content` unchanged
+    /// when `timeout` elapses.
+    static func apply(
+        to content: UNMutableNotificationContent,
+        timeout: TimeInterval,
+        update: (UNMutableNotificationContent, @escaping (UNMutableNotificationContent) -> Void) -> Void,
+        completion: @escaping (UNMutableNotificationContent) -> Void
+    ) {
+        let once = CallbackOnce(completion)
+        let fallback = DispatchWorkItem { once.deliver(content) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + max(0, timeout), execute: fallback)
+        update(content) { updated in
+            fallback.cancel()
+            once.deliver(updated)
+        }
+    }
+
+    /// Calls its completion at most once, whichever of the update or timeout
+    /// finishes first.
+    private final class CallbackOnce: @unchecked Sendable {
+        private let lock = NSLock()
+        private var completion: ((UNMutableNotificationContent) -> Void)?
+
+        init(_ completion: @escaping (UNMutableNotificationContent) -> Void) {
+            self.completion = completion
+        }
+
+        func deliver(_ content: UNMutableNotificationContent) {
+            let pending: ((UNMutableNotificationContent) -> Void)? = lock.withLock {
+                defer { completion = nil }
+                return completion
+            }
+            pending?(content)
+        }
+    }
+
     /// Resumes its continuation with the first answer only.
     private final class ResumeOnce: @unchecked Sendable {
         private let lock = NSLock()

@@ -22,6 +22,27 @@ extension View {
     ) -> some View {
         modifier(SheetAboveAll(item: item, preferredColorScheme: preferredColorScheme, sheet: content))
     }
+
+    /// Attaches a long-press context menu only when `shown` is true, so a long
+    /// press never pops an empty menu.
+    @ViewBuilder
+    func conduitContextMenu<Items: View>(when shown: Bool, @ViewBuilder menuItems: () -> Items) -> some View {
+        if shown {
+            contextMenu(menuItems: menuItems)
+        } else {
+            self
+        }
+    }
+
+    /// Attaches a long-press context menu only when `value` is non-nil.
+    @ViewBuilder
+    func conduitContextMenu<Value, Items: View>(for value: Value?, @ViewBuilder menuItems: (Value) -> Items) -> some View {
+        if let value {
+            contextMenu { menuItems(value) }
+        } else {
+            self
+        }
+    }
 }
 
 /// Root SwiftUI environment values propagated into an `.overTop`

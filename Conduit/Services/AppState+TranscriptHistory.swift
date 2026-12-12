@@ -653,8 +653,8 @@ extension AppState {
                 resolved=\(window.resolvedSessionID ?? "none", privacy: .private(mask: .hash)) \
                 runtime=\(window.runtimeSessionID ?? "none", privacy: .private(mask: .hash)) \
                 active=\(self.activeSessionId ?? "none", privacy: .private(mask: .hash)) \
-                windowProfile=\(window.profile, privacy: .public) \
-                activeProfile=\(self.activeProfile, privacy: .public)
+                windowProfile=\(window.profile, privacy: .private(mask: .hash)) \
+                activeProfile=\(self.activeProfile, privacy: .private(mask: .hash))
                 """)
             return false
         }

@@ -575,6 +575,27 @@ struct V2ConversationScreen: View {
             BotEditorSheet(mode: mode) { _, warning, _ in pendingEditBotWarning = warning }
                 .environmentObject(appState)
         }
+        .onChange(of: appState.activeDashboardID) { _, _ in
+            workPanelOpen = false
+            editAfterOverview = nil
+            screenTarget = nil
+            artifactSessionIDs = nil
+            editedBot = nil
+            pendingEditBotWarning = nil
+            editBotWarning = nil
+            showsRoomSettings = false
+            showsRoomInfo = false
+            chatTitlePendingRename = nil
+            chatTitlePendingDeletion = nil
+            confirmsRoomDisband = false
+            roomCopyPendingDelete = nil
+            choosesRoomPicture = nil
+            showsNeedsYou = false
+            changesFolder = false
+            folderMoveFailure = nil
+            pendingFolderMoveFailure = nil
+            folderPickerChat = nil
+        }
     }
 
     private var roomSettingsKey: String {

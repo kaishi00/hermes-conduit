@@ -1056,6 +1056,7 @@ extension AppState {
         // The Inbox and any list read still out belong to the signed-out
         // session.
         resetHermesInboxForSignOut()
+        resetFeedsForDashboardLeave()
         cancelOwnedAutomaticOperations()
         activeAutomaticChatResumeWork = nil
         cancelScheduledReconnect()
@@ -1113,7 +1114,10 @@ extension AppState {
         // cleared even when there is no live connection.
         let signingOutDashboardID = activeDashboardID
         widgetSettledCatalogOwner = nil
-        if let signingOutDashboardID { removeWidgetSnapshot(dashboardID: signingOutDashboardID) }
+        if let signingOutDashboardID {
+            removeWidgetSnapshot(dashboardID: signingOutDashboardID)
+            HermesTurnGlows.remove(dashboardID: signingOutDashboardID.uuidString)
+        }
         wipeOfflineChatCache(dashboardID: signingOutDashboardID)
         if let dashboardID = signingOutDashboardID {
             endServerSignIn(

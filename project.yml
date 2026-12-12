@@ -354,7 +354,7 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           python3 "$SRCROOT/scripts/strip-draft-localizations.py" \
-            --info-plist "$SRCROOT/$INFOPLIST_FILE" \
+            --info-plist "$SRCROOT/Conduit/Info.plist" \
             --bundle "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH" \
             --development-language "$DEVELOPMENT_LANGUAGE"
   ConduitShareExtension:
