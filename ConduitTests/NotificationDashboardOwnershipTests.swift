@@ -342,7 +342,8 @@ final class NotificationDashboardOwnershipTests: XCTestCase {
         XCTAssertEqual(outcome, .afterCall)
         XCTAssertEqual(appState.activeDashboardID, dashboardA, "the call keeps Conduit where it is")
         let refusal = AppLocalization.string("This report opens when the call ends.")
-        XCTAssertEqual(appState.pinSyncNotice?.message ?? appState.errorMessage, refusal)
+        XCTAssertEqual(appState.pinSyncNotice?.message, refusal)
+        XCTAssertNil(appState.errorMessage, "nothing stale for the composer to show later")
     }
 
     /// A tap waiting for a call opens once there's no call and Conduit is on

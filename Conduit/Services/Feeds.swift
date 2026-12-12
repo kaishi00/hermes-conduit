@@ -156,10 +156,24 @@ struct FeedReport: Identifiable, Hashable {
         blocks.allSatisfy { block in
             switch block {
             case .image, .htmlPage, .htmlPreview, .livePage, .desktopCard: return false
-            case .fold(_, let body, _): return drawsNothingFetched(MarkdownParser.parse(body))
-            default: return true
+            case .fold(let summary, let body, _):
+                return marksNoPicture([summary]) && drawsNothingFetched(MarkdownParser.parse(body))
+            case .columns(let columns):
+                return marksNoPicture(columns) && columns.allSatisfy { drawsNothingFetched(MarkdownParser.parse($0)) }
+            case .heading(_, let text), .paragraph(let text), .callout(_, let text):
+                return marksNoPicture([text])
+            case .quote(let lines): return marksNoPicture(lines.map(\.text))
+            case .unorderedList(let items, _), .orderedList(let items, _, _): return marksNoPicture(items)
+            case .table(let headers, _, let rows): return marksNoPicture(headers + rows.flatMap { $0 })
+            case .math, .code, .divider: return true
             }
         }
+    }
+
+    /// No picture inside a line's text (`[![…](…) Open](…)`), as the
+    /// line's text draws them.
+    private static func marksNoPicture(_ texts: [String]) -> Bool {
+        texts.allSatisfy { InlinePictureMarks.marking($0) == nil }
     }
 
     private static func linkedBody(_ body: String) -> String {
@@ -182,7 +196,8 @@ struct FeedReport: Identifiable, Hashable {
             }
             let linked = line.replacingOccurrences(of: #"!\[([^\]]*)\]\(([^)]*)\)"#, with: "[$1]($2)", options: .regularExpression)
                 .replacingOccurrences(of: #"\[\]\("#, with: "[\(AppLocalization.string("Image"))](", options: .regularExpression)
-                .replacingOccurrences(of: "::", with: ":\u{200B}:")
+                // Only a directive (`::name{`): an address's `::` (IPv6) stays as written.
+                .replacingOccurrences(of: #"::(?=[A-Za-z][\w-]*\{)"#, with: ":\u{200B}:", options: .regularExpression)
             if trimmed.range(of: #"^https?://\S+$"#, options: [.regularExpression, .caseInsensitive]) != nil {
                 return "[\(trimmed)](\(trimmed))"
             }

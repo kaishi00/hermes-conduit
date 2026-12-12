@@ -311,17 +311,33 @@ final class FeedsTests: XCTestCase {
         if let drawnMath = FeedReport.drawnBody(math) {
             XCTAssertFalse(Self.fetches(drawnMath))
         }
+        // The same, with the picture inside a link's words: it draws in the
+        // line's text, so it counts too.
+        let mathLink = "$$\n```\n$$\n[![Pixel](https://sender.example/favicon.png) Open](https://example.com/chart)"
+        if let drawnMathLink = FeedReport.drawnBody(mathLink) {
+            XCTAssertFalse(Self.fetches(drawnMathLink))
+        }
+        // An address's `::` (IPv6) stays as written; only a directive is split.
+        XCTAssertEqual(FeedReport.drawnBody("[host](http://[fd00::1]:8650/x)"), "[host](http://[fd00::1]:8650/x)")
         // An indented HTML line keeps its indentation inside the code span.
         XCTAssertTrue(try XCTUnwrap(FeedReport.drawnBody("Hi\n  <b>x</b>")).contains("  ` <b>x</b> `"))
         // Nothing left that draws a picture, a page or a card.
         XCTAssertFalse(Self.fetches(drawnBody))
     }
 
+    /// Whether drawing `source` fetches anything: a picture, a page or a
+    /// card, or a picture inside a line's text.
     private static func fetches(_ source: String) -> Bool {
         MarkdownParser.parse(source).contains {
             switch $0 {
             case .image, .htmlPage, .livePage, .desktopCard, .htmlPreview: return true
-            default: return false
+            case .fold(let summary, let body, _): return InlinePictureMarks.marking(summary) != nil || fetches(body)
+            case .heading(_, let text), .paragraph(let text), .callout(_, let text): return InlinePictureMarks.marking(text) != nil
+            case .quote(let lines): return lines.contains { InlinePictureMarks.marking($0.text) != nil }
+            case .unorderedList(let items, _), .orderedList(let items, _, _): return items.contains { InlinePictureMarks.marking($0) != nil }
+            case .columns(let columns): return columns.contains { InlinePictureMarks.marking($0) != nil || fetches($0) }
+            case .table(let headers, _, let rows): return (headers + rows.flatMap { $0 }).contains { InlinePictureMarks.marking($0) != nil }
+            case .math, .code, .divider: return false
             }
         }
     }

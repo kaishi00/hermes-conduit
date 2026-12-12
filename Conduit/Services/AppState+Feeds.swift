@@ -146,8 +146,17 @@ extension AppState {
         if case .switchFirst(let dashboardID) = ownership {
             // Asked again as the switch's own job starts: a call that came up
             // in between switches nothing and waits too.
-            await switchDashboard(to: dashboardID, stillWanted: { [weak self] in self?.isVoiceCallInProgress != true })
-            if activeDashboardID != dashboardID, isVoiceCallInProgress {
+            // A call that ends before this goes on still kept the switch
+            // from running: the tap waits (and tries again), not "Could not connect".
+            var refusedForCall = false
+            await switchDashboard(to: dashboardID, stillWanted: { [weak self] in
+                guard self?.isVoiceCallInProgress != true else {
+                    refusedForCall = true
+                    return false
+                }
+                return true
+            })
+            if activeDashboardID != dashboardID, refusedForCall || isVoiceCallInProgress {
                 showCallRefusal(AppLocalization.string("This report opens when the call ends."))
                 return .afterCall
             }

@@ -349,6 +349,9 @@ struct V2FeedReportsPage: View {
     @State private var moreFailed = false
     @State private var settings: FeedRow?
     @State private var generation = 0
+    /// Read states shown while a read was on its way (a report opened from a
+    /// push, a swipe and its rollback): the read's copies take them.
+    @State private var shownDuringLoad: [(row: FeedReportRow, read: Bool)] = []
 
     /// The feed as the list has it now (a rename shows at once).
     private var feedRow: FeedRow? {
@@ -400,6 +403,7 @@ struct V2FeedReportsPage: View {
             .onReceive(NotificationCenter.default.publisher(for: .conduitFeedReportRead)) { note in
                 guard let other = note.object as? FeedReportRow, let read = note.userInfo?["read"] as? Bool else { return }
                 for index in loaded.indices where loaded[index].isSameReport(as: other) { loaded[index].report.read = read }
+                shownDuringLoad.append((other, read))
             }
             .sheet(item: $settings) { row in
                 V2FeedSettingsSheet(appState: appState, model: model, row: row)
@@ -531,6 +535,7 @@ struct V2FeedReportsPage: View {
         // page until this read brings its own.
         cursors = [:]
         moreFailed = false
+        shownDuringLoad = []
         if loaded.isEmpty { phase = .loading }
         var read: [FeedReportRow] = []
         var nextCursors: [FeedSource: String] = [:]
@@ -549,6 +554,10 @@ struct V2FeedReportsPage: View {
             }
         }
         guard reading == generation else { return }
+        for (other, shownRead) in shownDuringLoad {
+            for index in read.indices where read[index].isSameReport(as: other) { read[index].report.read = shownRead }
+        }
+        shownDuringLoad = []
         loaded = read.sorted { $0.report.at > $1.report.at }
         cursors = nextCursors
         phase = failure.map { .failed(FeedsListModel.describe($0)) } ?? .loaded
@@ -593,13 +602,13 @@ struct V2FeedReportsPage: View {
     /// reads the counts again. An unread-only list keeps a report read here
     /// until it's read again, as Mail does.
     private func setRead(_ row: FeedReportRow, _ read: Bool) {
-        shown(row.id, read: read)
+        Self.show(row, read: read)
         Haptics.selection()
         Task {
             do {
                 try await appState.feedsClient(for: row).mark([row.report.id], read: read)
             } catch {
-                shown(row.id, read: !read)
+                Self.show(row, read: !read)
                 appState.showNotice(AppLocalization.string("Couldn't update the read state."),
                                     systemImage: "exclamationmark.triangle.fill")
             }
@@ -607,10 +616,9 @@ struct V2FeedReportsPage: View {
         }
     }
 
-    /// A report's read state as shown here (a swipe, or the report opened
-    /// from this page or from a tapped push).
-    private func shown(_ id: String, read: Bool) {
-        if let index = loaded.firstIndex(where: { $0.id == id }) { loaded[index].report.read = read }
+    /// A swipe's read state, shown here and on every list showing it.
+    private static func show(_ row: FeedReportRow, read: Bool) {
+        NotificationCenter.default.post(name: .conduitFeedReportRead, object: row, userInfo: ["read": read])
     }
 
     /// Marks read what this page shows, up to its newest report per store
@@ -696,8 +704,9 @@ struct V2FeedReportLabel: View {
 }
 
 extension Notification.Name {
-    /// A report shown read or unread (opened, or Mark as Read/Unread), from
-    /// a page or a tapped push's sheet: every list showing it follows.
+    /// A report shown read or unread (opened, Mark as Read/Unread, a swipe
+    /// or its rollback), from a page or a tapped push's sheet: every list
+    /// showing it follows, and a read on its way keeps it.
     /// `object` is the FeedReportRow itself (a push's names its profile in
     /// lowercase); userInfo["read"] the Bool.
     static let conduitFeedReportRead = Notification.Name("conduit.feedReportRead")
