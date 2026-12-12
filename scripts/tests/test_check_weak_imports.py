@@ -352,6 +352,34 @@ class MacLaunchTests(unittest.TestCase):
         self.assertEqual(mac.symbols("/usr/lib/libA.dylib"), {"_a", "_b"})
         self.assertEqual(mac.symbols("/usr/lib/libB.dylib"), {"_a", "_b"})
 
+    def test_moved_names_count_whatever_the_reexport_order(self):
+        # A re-exports a library with no tbd (B, whose symbols moved into C)
+        # and C, in both orders.
+        def files(order):
+            libraries = ", ".join(f"'/usr/lib/{n}.dylib'" for n in order)
+            return {
+                SDK + "/usr/lib/libA.tbd": (
+                    "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-maccatalyst ]\n"
+                    "install-name: '/usr/lib/libA.dylib'\n"
+                    f"reexported-libraries:\n  - targets: [ arm64-maccatalyst ]\n    libraries: [ {libraries} ]\n"
+                    "exports:\n  - targets: [ arm64-maccatalyst ]\n    symbols: [ _a ]\n...\n"),
+                SDK + "/usr/lib/libC.tbd": (
+                    "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-maccatalyst ]\n"
+                    "install-name: '/usr/lib/libC.dylib'\n"
+                    "exports:\n  - targets: [ arm64-maccatalyst ]\n"
+                    "    symbols: [ '$ld$previous$/usr/lib/libB.dylib$$6$14.0$18.4$_moved$', _c ]\n...\n"),
+            }
+        for order in (["libB", "libC"], ["libC", "libB"]):
+            mac = check_weak_imports.MacLibraries(SDK, read=files(order).get)
+            self.assertIn("_moved", mac.symbols("/usr/lib/libA.dylib"), order)
+            self.assertEqual(mac.symbols("/usr/lib/libB.dylib"), {"_moved"}, order)
+
+    def test_a_library_looked_up_before_its_moved_names_are_read_is_found_after(self):
+        mac = self.mac()
+        swift_webkit = "/System/iOSSupport/usr/lib/swift/libswiftWebKit.dylib"
+        self.assertIsNotNone(mac.symbols(swift_webkit))  # through the libswift heuristic
+        self.assertIn("_$s6WebKit9evaluateyyF", mac.symbols("/usr/lib/swift/libswiftWebKit.dylib"))
+
     def test_watch_binaries_are_skipped(self):
         nm = nm_line("_$s7SwiftUI10IntelThingMn", "SwiftUI")
         for platform in ("4", "9", "WATCHOS"):
