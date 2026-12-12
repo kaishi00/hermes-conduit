@@ -565,8 +565,9 @@ final class ServerSignOutQueue {
                 }
             }
 
-            // The prepared request stays until Hermes or an edge answers: an
-            // offline try must not lose the headers Remove Dashboard deleted.
+            // The prepared request stays until an answer ends the entry or
+            // refuses it: offline tries and transient 5xx/429 responses must
+            // not lose the headers Remove Dashboard deleted.
             let request = preparedRequests[entry.id]?.logout ?? ServerSignOut.request(
                 baseURL: entry.baseURL,
                 refreshToken: entry.refreshToken,
@@ -577,14 +578,16 @@ final class ServerSignOutQueue {
             )
             guard let request, let url = request.url else {
                 // Not an address Conduit can reach: nothing to send, ever.
+                preparedRequests[entry.id] = nil
                 ended.insert(entry.id)
                 continue
             }
             guard let answer = await send(request) else { continue }
-            preparedRequests[entry.id] = nil
             if ServerSignOut.outcome(status: answer.status, location: answer.location, requestURL: url) == .ended {
+                preparedRequests[entry.id] = nil
                 ended.insert(entry.id)
             } else if answer.status < 500, answer.status != 429 {
+                preparedRequests[entry.id] = nil
                 refused.insert(entry.id)
             }
         }

@@ -861,10 +861,16 @@ extension AppState {
             ))
             if outcome != .activated {
                 // The candidate did not become the active connection. Restore
-                // the exact prior bearer state and force bridge reconstruction
-                // so a same-mode previous session is not left shadowed by the
-                // failed candidate's in-memory tokens.
-                restoreNativeOAuthTokens(previousTokens, dashboardID: dashboardID, baseURL: baseURL)
+                // the exact prior bearer state only if this candidate is still
+                // the stored grant (never overwriting a newer grant) and force
+                // bridge reconstruction so a same-mode previous session is not
+                // left shadowed by the failed candidate's in-memory tokens.
+                restoreNativeOAuthTokens(
+                    previousTokens,
+                    onlyIfStoredEquals: result.tokens,
+                    dashboardID: dashboardID,
+                    baseURL: baseURL
+                )
             }
         }
         guard outcome == .activated else { return outcome }
@@ -923,7 +929,12 @@ extension AppState {
         rememberDashboardURL(baseURL)
         await connect(with: HermesConnection(baseUrl: baseURL, ticket: result.ticket))
         guard isConnected else {
-            restoreNativeOAuthTokens(previousTokens, dashboardID: dashboardID, baseURL: baseURL)
+            restoreNativeOAuthTokens(
+                previousTokens,
+                onlyIfStoredEquals: result.tokens,
+                dashboardID: dashboardID,
+                baseURL: baseURL
+            )
             return false
         }
         clearSavedPassword(dashboardID: dashboardID)
@@ -933,9 +944,14 @@ extension AppState {
 
     private func restoreNativeOAuthTokens(
         _ tokens: NativeOAuthTokenSet?,
+        onlyIfStoredEquals expectedStored: NativeOAuthTokenSet? = nil,
         dashboardID: UUID,
         baseURL: String
     ) {
+        if let expectedStored,
+           KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID) != expectedStored {
+            return
+        }
         cancelScheduledReconnect()
         if let tokens {
             KeychainHelper.saveNativeOAuthTokens(tokens, dashboardID: dashboardID)

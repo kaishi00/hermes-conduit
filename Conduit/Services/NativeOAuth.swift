@@ -470,6 +470,7 @@ final class NativeOAuthAPIClient {
 final class NativeOAuthSession {
     private let dashboardID: UUID
     private let client: NativeOAuthAPIClient
+    private let persistsToKeychain: Bool
     private var tokens: NativeOAuthTokenSet
     private var refreshTask: Task<NativeOAuthTokenSet, Error>?
     private var isInvalidated = false
@@ -482,13 +483,24 @@ final class NativeOAuthSession {
         self.dashboardID = dashboardID
         self.tokens = tokens
         self.client = NativeOAuthAPIClient(baseURL: baseURL, cloudflareAccess: cloudflareAccess)
+        self.persistsToKeychain = true
     }
 
-    init(tokens: NativeOAuthTokenSet, dashboardID: UUID, client: NativeOAuthAPIClient) {
+    init(
+        tokens: NativeOAuthTokenSet,
+        dashboardID: UUID,
+        client: NativeOAuthAPIClient,
+        persistsToKeychain: Bool = true
+    ) {
         self.dashboardID = dashboardID
         self.tokens = tokens
         self.client = client
+        self.persistsToKeychain = persistsToKeychain
     }
+
+    /// The session's live grant, including any in-memory rotation performed
+    /// when `persistsToKeychain` is false (pre-commit candidate verification).
+    var currentTokens: NativeOAuthTokenSet { tokens }
 
     /// Compares the live grant without exposing it to callers or diagnostics.
     /// A Keychain copy left behind by a refresh whose save failed still
@@ -635,6 +647,7 @@ final class NativeOAuthSession {
     /// left behind (`unsavedOver`) is the retired grant, never taken.
     /// True when it took one.
     private func adoptNewerStoredGrant() -> Bool {
+        guard persistsToKeychain else { return false }
         guard let stored = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID),
               stored != tokens, stored != unsavedOver else { return false }
         tokens = stored
@@ -647,6 +660,7 @@ final class NativeOAuthSession {
     /// renewed it, or a new sign-in replaced it): that one is still good.
     /// A session token is kept through a refusal (issue 2481).
     private func forgetStoredGrant(_ rejected: NativeOAuthTokenSet) {
+        guard persistsToKeychain else { return }
         guard !rejected.isSessionToken else { return }
         if let stored = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID),
            stored != rejected, stored != unsavedOver {
@@ -701,6 +715,7 @@ final class NativeOAuthSession {
             do {
                 let refreshed = try await self.client.refresh(current)
                 guard !self.isInvalidated else {
+                    guard self.persistsToKeychain else { throw CancellationError() }
                     // The server retired the grant this refresh spent, so
                     // the Keychain keeps the new one, unless it moved on
                     // meanwhile (a sign-out, a new sign-in, another
@@ -715,6 +730,10 @@ final class NativeOAuthSession {
                         )
                     }
                     throw CancellationError()
+                }
+                guard self.persistsToKeychain else {
+                    self.tokens = refreshed
+                    return refreshed
                 }
                 // If an interactive sign-in (e.g. Settings › Sign In Again) or
                 // another session already replaced the stored Keychain grant
@@ -1090,11 +1109,28 @@ final class NativeOAuthLoginModel: ObservableObject {
         // than leave the loopback page up through the token exchange.
         authorizeURL = nil
         let client = NativeOAuthAPIClient(baseURL: baseURL, cloudflareAccess: cloudflareAccess)
-        let tokens = try await client.exchange(code: code, verifier: pkce.verifier)
+        let exchangedTokens = try await client.exchange(code: code, verifier: pkce.verifier)
         nativeOAuthLogger.notice("OAuth stage: token exchange succeeded")
+        // Keep any existing Keychain grant authoritative until ticket minting
+        // succeeds: the candidate session is isolated from Keychain so a
+        // transient mint failure (e.g. 503 during Sign In Again) leaves the
+        // existing grant untouched, and any in-flight refresh on the active
+        // session is captured in `previousTokens` right before committing with
+        // no suspension in between.
+        let session = NativeOAuthSession(
+            tokens: exchangedTokens,
+            dashboardID: dashboardID,
+            client: client,
+            persistsToKeychain: false
+        )
+        defer { session.invalidate() }
+        let ticket = try await session.mintTicket()
+        nativeOAuthLogger.notice("OAuth stage: ticket minted")
+        try Task.checkCancellation()
+        let finalTokens = session.currentTokens
         let previousTokens = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)
-        KeychainHelper.saveNativeOAuthTokens(tokens, dashboardID: dashboardID)
-        guard KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID) == tokens else {
+        KeychainHelper.saveNativeOAuthTokens(finalTokens, dashboardID: dashboardID)
+        guard KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID) == finalTokens else {
             if let previousTokens {
                 KeychainHelper.saveNativeOAuthTokens(previousTokens, dashboardID: dashboardID)
             } else {
@@ -1102,11 +1138,7 @@ final class NativeOAuthLoginModel: ObservableObject {
             }
             throw NativeOAuthError.tokenStorageFailed
         }
-        let session = NativeOAuthSession(tokens: tokens, dashboardID: dashboardID, client: client)
-        let ticket = try await session.mintTicket()
-        nativeOAuthLogger.notice("OAuth stage: ticket minted")
-        let current = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID) ?? tokens
-        return NativeOAuthLoginResult(tokens: current, ticket: ticket, previousTokens: previousTokens)
+        return NativeOAuthLoginResult(tokens: finalTokens, ticket: ticket, previousTokens: previousTokens)
     }
 
     func cancel() {
@@ -1294,6 +1326,9 @@ struct SessionTokenSignInForm: View {
     @discardableResult
     static func keep(_ result: NativeOAuthLoginResult, cancelled: Bool, dashboardID: UUID) -> NativeOAuthLoginResult? {
         guard cancelled else { return result }
+        guard KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID) == result.tokens else {
+            return nil
+        }
         if let previous = result.previousTokens {
             if !KeychainHelper.saveNativeOAuthTokens(previous, dashboardID: dashboardID) {
                 // The new token stays in the slot; the next connect signs in

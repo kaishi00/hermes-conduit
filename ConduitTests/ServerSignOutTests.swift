@@ -694,6 +694,71 @@ final class ServerSignOutTests: XCTestCase {
         }
     }
 
+    func testLogout503And429AfterRemoveDashboardPreservePreparedCloudflareHeadersAcrossRetries() async {
+        await withAppState { appState, mac, _, harness in
+            var responses: [(status: Int, location: String?)?] = [
+                (503, nil),      // Drain 1: transient 503 -> retryLater, keep prepared logout
+                (429, nil),      // Drain 2: transient 429 -> retryLater, keep prepared logout
+                (302, "/login"), // Drain 3: /auth/logout succeeds -> ended
+            ]
+            appState.serverSignOutQueue = ServerSignOutQueue(
+                send: { request in
+                    harness.sent.append(request)
+                    return responses.isEmpty ? nil : responses.removeFirst()
+                },
+                now: { harness.now },
+                load: { harness.stored },
+                save: { harness.stored = $0 }
+            )
+
+            KeychainHelper.saveNativeOAuthTokens(grant(refresh: "refresh-mac"), dashboardID: mac.id)
+            KeychainHelper.saveCloudflareAccess(
+                CloudflareAccessCredentials(clientID: "cf-id", clientSecret: "cf-secret"),
+                origin: mac.normalizedURL,
+                dashboardID: mac.id
+            )
+
+            appState.removeDashboard(mac.id)
+            XCTAssertNil(
+                KeychainHelper.loadCloudflareAccess(dashboardID: mac.id, for: mac.normalizedURL),
+                "Remove Dashboard deletes Cloudflare credentials from Keychain"
+            )
+
+            await appState.serverSignOutQueue.retryPending().value
+            XCTAssertEqual(harness.sent.count, 1)
+            XCTAssertEqual(harness.stored.count, 1)
+            XCTAssertEqual(harness.stored.first?.refusals, 0)
+
+            await appState.serverSignOutQueue.retryPending().value
+            XCTAssertEqual(harness.sent.count, 2)
+            XCTAssertEqual(harness.stored.count, 1)
+            XCTAssertEqual(harness.stored.first?.refusals, 0)
+
+            await appState.serverSignOutQueue.retryPending().value
+            XCTAssertEqual(
+                harness.sent.map(\.url?.absoluteString),
+                [
+                    "https://mac.example.test/auth/logout",
+                    "https://mac.example.test/auth/logout",
+                    "https://mac.example.test/auth/logout",
+                ]
+            )
+            for (index, request) in harness.sent.enumerated() {
+                XCTAssertEqual(
+                    request.value(forHTTPHeaderField: "CF-Access-Client-Id"),
+                    "cf-id",
+                    "Retried /auth/logout #\(index) must keep CF-Access-Client-Id"
+                )
+                XCTAssertEqual(
+                    request.value(forHTTPHeaderField: "CF-Access-Client-Secret"),
+                    "cf-secret",
+                    "Retried /auth/logout #\(index) must keep CF-Access-Client-Secret"
+                )
+            }
+            XCTAssertTrue(harness.stored.isEmpty)
+        }
+    }
+
     func testSigningOutWithoutAServerSignInSendsNothing() async {
         await withAppState { appState, _, vps, harness in
             appState.signOutDashboard(vps.id)

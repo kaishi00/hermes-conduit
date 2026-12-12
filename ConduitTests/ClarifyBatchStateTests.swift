@@ -1895,6 +1895,157 @@ final class ClarifyBatchStateTests: XCTestCase {
         }
     }
 
+    func testShowWaitingQuestionCardsUpgradesOrRetiresRedactedPushCardsAfterRestore() throws {
+        // 1. Upgrade in place: a redacted push card already in memory + cache
+        // is upgraded with real question text, choices, and multi_select when
+        // `/waiting` arrives without a matching Hermes live card.
+        do {
+            let (appState, cache) = makeAppState()
+            let requestId = "conduit-push-redacted-upgrade"
+            let redactedQuestions = [
+                ClarifyQuestion(id: "q0", question: "Question 1", choices: []),
+                ClarifyQuestion(id: "q1", question: "Question 2", choices: []),
+            ]
+            let redactedPayload = PendingDecisionPayload.clarifyBatch(
+                requestId: requestId,
+                questions: redactedQuestions
+            )
+            appState.recordNotificationDecision(
+                redactedPayload,
+                sessionIDs: ["stored-a"],
+                cacheSessionIDs: ["stored-a"],
+                profile: appState.activeProfile
+            )
+            appState.messages = cache.merge(
+                [],
+                profile: appState.activeProfile,
+                sessionIDs: ["stored-a"],
+                includePendingClarifications: true
+            )
+            let originalMessage = try XCTUnwrap(appState.messages.first(where: { $0.clarify?.requestId == requestId }))
+            XCTAssertEqual(originalMessage.clarify?.questions.map(\.question), ["Question 1", "Question 2"])
+            XCTAssertEqual(originalMessage.clarify?.questions.map(\.choices.count), [0, 0])
+
+            let unredactedQuestions = [
+                ClarifyQuestion(
+                    id: "q0",
+                    question: "Which environment?",
+                    choices: [ClarifyChoice(label: "staging", value: "staging"), ClarifyChoice(label: "prod", value: "prod")]
+                ),
+                ClarifyQuestion(
+                    id: "q1",
+                    question: "Which tests?",
+                    choices: [ClarifyChoice(label: "unit", value: "unit"), ClarifyChoice(label: "ui", value: "ui")],
+                    multiSelect: true
+                ),
+            ]
+            let waitingItem = NeedsYouItem(
+                waitID: "w-upgrade",
+                profile: appState.activeProfile,
+                kind: .question,
+                sessionIDs: ["stored-a"],
+                card: .clarifyBatch(requestId: requestId, questions: unredactedQuestions)
+            )
+            appState.needsYou.apply([waitingItem], profile: appState.activeProfile, dashboardID: appState.activeDashboardID) { _ in false }
+            appState.showWaitingQuestionCards()
+
+            let upgradedMessage = try XCTUnwrap(appState.messages.first(where: { $0.clarify?.requestId == requestId }))
+            XCTAssertEqual(upgradedMessage.id, originalMessage.id, "upgrade must preserve message identity in place")
+            XCTAssertEqual(upgradedMessage.timestamp, originalMessage.timestamp)
+            XCTAssertEqual(upgradedMessage.content, "Which environment?\nWhich tests?")
+            XCTAssertEqual(upgradedMessage.clarify?.questions.map(\.question), ["Which environment?", "Which tests?"])
+            XCTAssertEqual(upgradedMessage.clarify?.questions[0].choices.map(\.value), ["staging", "prod"])
+            XCTAssertEqual(upgradedMessage.clarify?.questions[1].multiSelect, true)
+
+            let cachedMerged = cache.merge(
+                [],
+                profile: appState.activeProfile,
+                sessionIDs: ["stored-a"],
+                includePendingClarifications: true
+            )
+            let cachedCard = try XCTUnwrap(cachedMerged.first(where: { $0.clarify?.requestId == requestId })?.clarify)
+            XCTAssertEqual(cachedCard.questions.map(\.question), ["Which environment?", "Which tests?"])
+            XCTAssertEqual(cachedCard.questions[1].multiSelect, true)
+        }
+
+        // 2. Retire when Hermes' own live card already holds the question:
+        // during BotMode notification restore, the redacted placeholder
+        // deliberately stays unsuperseded until `/waiting` supplies real text,
+        // at which point `showWaitingQuestionCards()` retires the copy from
+        // both memory and cache while preserving Hermes' live card.
+        do {
+            let (appState, cache) = makeAppState()
+            let requestId = "conduit-push-redacted-retire"
+            let redactedQuestions = [
+                ClarifyQuestion(id: "q0", question: "Question 1", choices: []),
+                ClarifyQuestion(id: "q1", question: "Question 2", choices: []),
+            ]
+            let unredactedQuestions = [
+                ClarifyQuestion(
+                    id: "q0",
+                    question: "Which environment?",
+                    choices: [ClarifyChoice(label: "staging", value: "staging")]
+                ),
+                ClarifyQuestion(
+                    id: "q1",
+                    question: "Which tests?",
+                    choices: [ClarifyChoice(label: "unit", value: "unit")],
+                    multiSelect: true
+                ),
+            ]
+            let liveActivity = ClarifyActivity(requestId: "gw-live-batch", questions: unredactedQuestions)
+            let liveMessage = ChatMessage(
+                id: "clarify-gw-live-batch",
+                role: .clarify,
+                content: "Which environment?",
+                timestamp: "1",
+                clarify: liveActivity
+            )
+            appState.recordNotificationDecision(
+                .clarifyBatch(requestId: requestId, questions: redactedQuestions),
+                sessionIDs: ["stored-a"],
+                cacheSessionIDs: ["stored-a"],
+                profile: appState.activeProfile
+            )
+            appState.messages = cache.merge(
+                [liveMessage],
+                profile: appState.activeProfile,
+                sessionIDs: ["stored-a"],
+                includePendingClarifications: true
+            )
+            // Bounded transient window before `/waiting`: redacted copy is not
+            // prematurely dropped by q0/q1 matching alone.
+            XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["gw-live-batch", requestId])
+
+            let waitingItem = NeedsYouItem(
+                waitID: "w-retire",
+                profile: appState.activeProfile,
+                kind: .question,
+                sessionIDs: ["stored-a"],
+                card: .clarifyBatch(requestId: requestId, questions: unredactedQuestions)
+            )
+            appState.needsYou.apply([waitingItem], profile: appState.activeProfile, dashboardID: appState.activeDashboardID) { _ in false }
+            appState.showWaitingQuestionCards()
+
+            XCTAssertEqual(
+                appState.messages.compactMap(\.clarify?.requestId),
+                ["gw-live-batch"],
+                "showWaitingQuestionCards must retire the redacted push copy once /waiting confirms Hermes' card holds the question"
+            )
+            XCTAssertTrue(appState.needsYou.cardsHermesDrew.contains(requestId))
+            let cachedAfterRetire = cache.merge(
+                [],
+                profile: appState.activeProfile,
+                sessionIDs: ["stored-a"],
+                includePendingClarifications: true
+            )
+            XCTAssertTrue(
+                cachedAfterRetire.compactMap(\.clarify?.requestId).isEmpty,
+                "retired redacted push copy must also be removed from SessionPresentationCache"
+            )
+        }
+    }
+
     func testClarifyCardUpgradePreservesNonEmptyTypedDraftsWithoutOverridingLeaveBlank() {
         let upgradedQuestions = [
             ClarifyQuestion(id: "env", question: "Which environment?", choices: [ClarifyChoice(label: "prod", value: "prod")]),
