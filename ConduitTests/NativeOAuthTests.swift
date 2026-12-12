@@ -1863,6 +1863,385 @@ final class NativeOAuthTests: XCTestCase {
             "Rollback must restore previousTokens only if Keychain still holds candidate grant B"
         )
     }
+
+    /// When a refresh on grant `A` is still in flight as `NativeOAuthLoginModel.run`
+    /// finishes `session.mintTicket()`, commit must wait for the in-flight refresh
+    /// to finish so `previousTokens` captures `A1` (not spent `A`), and a subsequent
+    /// activation failure restores `A1`.
+    @MainActor
+    func testSignInAgainWaitsForInFlightRefreshBeforeCapturingPreviousTokens() async throws {
+        let suite = "NativeOAuthTests.inFlightBeforeCommit.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: scratch)
+        }
+        let dashboardID = UUID()
+        defer { KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID) }
+        let grantA = NativeOAuthTokenSet(
+            accessToken: "access-a",
+            refreshToken: "refresh-a",
+            expiresAt: 4_000_000_000,
+            provider: "self-hosted",
+            userID: "user"
+        )
+        let grantA1 = NativeOAuthTokenSet(
+            accessToken: "access-a1",
+            refreshToken: "refresh-a1",
+            expiresAt: 4_000_000_100,
+            provider: "self-hosted",
+            userID: "user"
+        )
+        let grantB = NativeOAuthTokenSet(
+            accessToken: "access-b",
+            refreshToken: "refresh-b",
+            expiresAt: 4_000_000_200,
+            provider: "self-hosted",
+            userID: "user"
+        )
+        KeychainHelper.saveNativeOAuthTokens(grantA, dashboardID: dashboardID)
+
+        let refreshInFlight = expectation(description: "existing refresh in flight")
+        let mintCompleted = expectation(description: "candidate ws-ticket minted")
+        let releaseRefresh = DispatchSemaphore(value: 0)
+        let server = try LoopbackHTTPServer.start { request in
+            switch (request.method, request.path) {
+            case ("POST", "/auth/native/token"):
+                return .json(
+                    status: 200,
+                    body: #"{"access_token":"access-b","refresh_token":"refresh-b","expires_at":4000000200,"provider":"self-hosted","user_id":"user"}"#
+                )
+            case ("POST", "/auth/native/refresh"):
+                refreshInFlight.fulfill()
+                _ = releaseRefresh.wait(timeout: .now() + 5)
+                return .json(
+                    status: 200,
+                    body: #"{"access_token":"access-a1","refresh_token":"refresh-a1","expires_at":4000000100,"provider":"self-hosted","user_id":"user"}"#
+                )
+            case ("GET", "/api/status"):
+                if request.headers["authorization"] == "Bearer access-a1" {
+                    return .json(status: 200, body: #"{"ok":true}"#)
+                }
+                return .json(status: 401, body: #"{"detail":"expired"}"#)
+            case ("POST", "/api/auth/ws-ticket"):
+                XCTAssertEqual(request.headers["authorization"], "Bearer access-b")
+                mintCompleted.fulfill()
+                return .json(status: 200, body: #"{"ticket":"ticket-b"}"#)
+            default:
+                return .json(status: 404, body: #"{"detail":"Not Found"}"#)
+            }
+        }
+        defer {
+            releaseRefresh.signal()
+            server.stop()
+        }
+        let baseURL = "http://127.0.0.1:\(server.port)"
+
+        // Start a refresh on grant A and hold it in flight across the entire Sign In Again flow.
+        let existingSession = NativeOAuthSession(
+            tokens: grantA,
+            dashboardID: dashboardID,
+            client: NativeOAuthAPIClient(baseURL: baseURL, cloudflareAccess: nil)
+        )
+        defer { existingSession.invalidate() }
+        let existingRequestTask = Task { @MainActor in
+            try await existingSession.requestJSON(path: "/api/status")
+        }
+        await fulfillment(of: [refreshInFlight], timeout: 5)
+
+        let loginModel = NativeOAuthLoginModel()
+        let loginTask = Task { @MainActor in
+            try await loginModel.run(
+                baseURL: baseURL,
+                cloudflareAccess: nil,
+                provider: "self-hosted",
+                dashboardID: dashboardID,
+                reuseExistingGrant: false
+            )
+        }
+
+        for _ in 0..<200 where loginModel.authorizeURL == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let authorizeURL = try XCTUnwrap(loginModel.authorizeURL)
+        let components = try XCTUnwrap(URLComponents(url: authorizeURL, resolvingAgainstBaseURL: false))
+        let query = Dictionary(uniqueKeysWithValues: try XCTUnwrap(components.queryItems).compactMap { item in
+            item.value.map { (item.name, $0) }
+        })
+        let redirectURI = try XCTUnwrap(query["redirect_uri"])
+        let state = try XCTUnwrap(query["state"])
+        let callbackURL = try XCTUnwrap(URL(string: "\(redirectURI)?code=one-time-code&state=\(state)"))
+
+        let callbackSession = URLSession(configuration: .ephemeral)
+        defer { callbackSession.invalidateAndCancel() }
+        let (_, callbackResponse) = try await callbackSession.data(from: callbackURL)
+        XCTAssertEqual((callbackResponse as? HTTPURLResponse)?.statusCode, 200)
+
+        await fulfillment(of: [mintCompleted], timeout: 5)
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(
+            KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID),
+            grantA,
+            "Commit must wait for the in-flight refresh before snapshotting previousTokens"
+        )
+
+        releaseRefresh.signal()
+        let status = try await existingRequestTask.value
+        XCTAssertEqual(status["ok"] as? Bool, true)
+        let result = try await loginTask.value
+        XCTAssertEqual(result.tokens, grantB)
+        XCTAssertEqual(result.previousTokens, grantA1)
+        XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID), grantB)
+
+        // Now fail socket activation and verify rollback restores A1, never spent A.
+        let dashboard = SavedDashboard(id: dashboardID, label: "VPS", normalizedURL: baseURL)
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: dashboard.id, dashboards: [dashboard]),
+            clearSessionPresentationCache: {},
+            chatResumeLifecycleOperations: ChatResumeLifecycleOperations(
+                connectClient: { _ in throw URLError(.cannotConnectToHost) }
+            ),
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults),
+            profileAppearanceStore: ProfileAppearanceStore(
+                defaults: defaults,
+                avatarsRoot: scratch.appendingPathComponent("profile-avatars", isDirectory: true),
+                legacyAvatarDirectories: []
+            )
+        )
+        let outcome = await appState.performConnectionRepair(.nativeOAuth(
+            result: result,
+            baseURL: baseURL,
+            configuration: ConnectionSetupResult(serverURL: baseURL, username: "", password: "")
+        ))
+        guard case .failed = outcome else {
+            return XCTFail("Expected failed activation, got \(outcome)")
+        }
+        XCTAssertEqual(
+            KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID),
+            grantA1,
+            "Rollback must restore rotated grant A1 rather than spent grant A"
+        )
+    }
+
+    /// Even if a refresh on grant `A` started before grant `B` was committed and
+    /// lands AFTER `B` is already in Keychain (so the refresh preserves `B` and
+    /// discards `A1`), a subsequent activation failure must substitute `A1` for
+    /// spent `A` instead of restoring the spent grant over `B`.
+    @MainActor
+    func testPostCommitRefreshCompletionSubstitutesRotatedGrantOnActivationRollback() async throws {
+        let suite = "NativeOAuthTests.postCommitRefresh.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: scratch)
+        }
+        let dashboardID = UUID()
+        defer { KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID) }
+        let grantA = NativeOAuthTokenSet(
+            accessToken: "access-a",
+            refreshToken: "refresh-a",
+            expiresAt: 4_000_000_000,
+            provider: "self-hosted",
+            userID: "user"
+        )
+        let grantA1 = NativeOAuthTokenSet(
+            accessToken: "access-a1",
+            refreshToken: "refresh-a1",
+            expiresAt: 4_000_000_100,
+            provider: "self-hosted",
+            userID: "user"
+        )
+        let grantB = NativeOAuthTokenSet(
+            accessToken: "access-b",
+            refreshToken: "refresh-b",
+            expiresAt: 4_000_000_200,
+            provider: "self-hosted",
+            userID: "user"
+        )
+        KeychainHelper.saveNativeOAuthTokens(grantA, dashboardID: dashboardID)
+
+        let refreshInFlight = expectation(description: "refresh in flight before commit")
+        let releaseRefresh = DispatchSemaphore(value: 0)
+        NativeOAuthURLProtocolStub.handler = { request in
+            switch request.url?.path {
+            case "/auth/native/refresh":
+                refreshInFlight.fulfill()
+                _ = releaseRefresh.wait(timeout: .now() + 5)
+                return (200, [
+                    "access_token": "access-a1", "refresh_token": "refresh-a1",
+                    "expires_at": 4_000_000_100, "provider": "self-hosted", "user_id": "user",
+                ])
+            case "/api/status":
+                let header = request.value(forHTTPHeaderField: "Authorization")
+                if header == "Bearer access-b" || header == "Bearer access-a1" {
+                    return (200, ["ok": true])
+                }
+                return (401, ["detail": "expired"])
+            default:
+                throw URLError(.badURL)
+            }
+        }
+        defer { releaseRefresh.signal() }
+
+        let existingSession = NativeOAuthSession(tokens: grantA, dashboardID: dashboardID, client: makeClient())
+        defer { existingSession.invalidate() }
+        let existingRequestTask = Task { @MainActor in
+            try await existingSession.requestJSON(path: "/api/status")
+        }
+        await fulfillment(of: [refreshInFlight], timeout: 5)
+
+        let baseURL = "https://hermes.example.test"
+        let dashboard = SavedDashboard(id: dashboardID, label: "VPS", normalizedURL: baseURL)
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: dashboard.id, dashboards: [dashboard]),
+            clearSessionPresentationCache: {},
+            chatResumeLifecycleOperations: ChatResumeLifecycleOperations(
+                connectClient: { _ in
+                    // Grant B is now committed while the pre-commit refresh for A is still in flight.
+                    XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID), grantB)
+                    // Let the refresh complete AFTER commit B: it sees stored (B) != current (A),
+                    // preserves B in Keychain, and records A -> A1 for rollback.
+                    releaseRefresh.signal()
+                    let status = try await existingRequestTask.value
+                    XCTAssertEqual(status["ok"] as? Bool, true)
+                    XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID), grantB)
+                    throw URLError(.cannotConnectToHost)
+                }
+            ),
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults),
+            profileAppearanceStore: ProfileAppearanceStore(
+                defaults: defaults,
+                avatarsRoot: scratch.appendingPathComponent("profile-avatars", isDirectory: true),
+                legacyAvatarDirectories: []
+            )
+        )
+
+        let outcome = await appState.performConnectionRepair(.nativeOAuth(
+            result: NativeOAuthLoginResult(tokens: grantB, ticket: "ticket-b", previousTokens: grantA),
+            baseURL: baseURL,
+            configuration: ConnectionSetupResult(serverURL: baseURL, username: "", password: "")
+        ))
+        guard case .failed = outcome else {
+            return XCTFail("Expected failed activation, got \(outcome)")
+        }
+        let finalGrant = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)
+        XCTAssertNotEqual(finalGrant, grantA, "Rollback must never restore spent grant A")
+        XCTAssertEqual(finalGrant, grantA1, "Rollback must substitute rotated grant A1")
+    }
+
+    /// If activation fails while a pre-commit refresh for `A` is STILL in flight,
+    /// rollback waits for that refresh to settle and restores rotated `A1`
+    /// rather than writing spent `A`.
+    @MainActor
+    func testRollbackWaitsForStillInFlightRefreshAndRestoresRotatedGrant() async throws {
+        let suite = "NativeOAuthTests.rollbackWaitsRefresh.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: scratch)
+        }
+        let dashboardID = UUID()
+        defer { KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID) }
+        let grantA = NativeOAuthTokenSet(
+            accessToken: "access-a",
+            refreshToken: "refresh-a",
+            expiresAt: 4_000_000_000,
+            provider: "self-hosted",
+            userID: "user"
+        )
+        let grantA1 = NativeOAuthTokenSet(
+            accessToken: "access-a1",
+            refreshToken: "refresh-a1",
+            expiresAt: 4_000_000_100,
+            provider: "self-hosted",
+            userID: "user"
+        )
+        let grantB = NativeOAuthTokenSet(
+            accessToken: "access-b",
+            refreshToken: "refresh-b",
+            expiresAt: 4_000_000_200,
+            provider: "self-hosted",
+            userID: "user"
+        )
+        KeychainHelper.saveNativeOAuthTokens(grantA, dashboardID: dashboardID)
+
+        let refreshInFlight = expectation(description: "refresh in flight across rollback")
+        let releaseRefresh = DispatchSemaphore(value: 0)
+        NativeOAuthURLProtocolStub.handler = { request in
+            switch request.url?.path {
+            case "/auth/native/refresh":
+                refreshInFlight.fulfill()
+                _ = releaseRefresh.wait(timeout: .now() + 5)
+                return (200, [
+                    "access_token": "access-a1", "refresh_token": "refresh-a1",
+                    "expires_at": 4_000_000_100, "provider": "self-hosted", "user_id": "user",
+                ])
+            case "/api/status":
+                let header = request.value(forHTTPHeaderField: "Authorization")
+                if header == "Bearer access-b" || header == "Bearer access-a1" {
+                    return (200, ["ok": true])
+                }
+                return (401, ["detail": "expired"])
+            default:
+                throw URLError(.badURL)
+            }
+        }
+        defer { releaseRefresh.signal() }
+
+        let existingSession = NativeOAuthSession(tokens: grantA, dashboardID: dashboardID, client: makeClient())
+        defer { existingSession.invalidate() }
+        let existingRequestTask = Task { @MainActor in
+            try await existingSession.requestJSON(path: "/api/status")
+        }
+        await fulfillment(of: [refreshInFlight], timeout: 5)
+
+        let baseURL = "https://hermes.example.test"
+        let dashboard = SavedDashboard(id: dashboardID, label: "VPS", normalizedURL: baseURL)
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: dashboard.id, dashboards: [dashboard]),
+            clearSessionPresentationCache: {},
+            chatResumeLifecycleOperations: ChatResumeLifecycleOperations(
+                connectClient: { _ in
+                    // Release the in-flight refresh slightly after activation fails so
+                    // rollback enters while refresh(A) is still running.
+                    Task.detached {
+                        try? await Task.sleep(for: .milliseconds(40))
+                        releaseRefresh.signal()
+                    }
+                    throw URLError(.cannotConnectToHost)
+                }
+            ),
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults),
+            profileAppearanceStore: ProfileAppearanceStore(
+                defaults: defaults,
+                avatarsRoot: scratch.appendingPathComponent("profile-avatars", isDirectory: true),
+                legacyAvatarDirectories: []
+            )
+        )
+
+        let outcome = await appState.performConnectionRepair(.nativeOAuth(
+            result: NativeOAuthLoginResult(tokens: grantB, ticket: "ticket-b", previousTokens: grantA),
+            baseURL: baseURL,
+            configuration: ConnectionSetupResult(serverURL: baseURL, username: "", password: "")
+        ))
+        guard case .failed = outcome else {
+            return XCTFail("Expected failed activation, got \(outcome)")
+        }
+        let status = try await existingRequestTask.value
+        XCTAssertEqual(status["ok"] as? Bool, true)
+        let finalGrant = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)
+        XCTAssertNotEqual(finalGrant, grantA, "Rollback must never restore spent grant A")
+        XCTAssertEqual(finalGrant, grantA1, "Rollback must wait for the in-flight refresh and restore rotated grant A1")
+    }
 }
 
 @MainActor

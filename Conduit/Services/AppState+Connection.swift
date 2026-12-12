@@ -852,7 +852,7 @@ extension AppState {
             let previousTokens = storedTokens == result.tokens ? result.previousTokens : storedTokens
             KeychainHelper.saveNativeOAuthTokens(result.tokens, dashboardID: dashboardID)
             guard KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID) == result.tokens else {
-                restoreNativeOAuthTokens(previousTokens, dashboardID: dashboardID, baseURL: baseURL)
+                await restoreNativeOAuthTokens(previousTokens, dashboardID: dashboardID, baseURL: baseURL)
                 return .failed(.unexpectedServerResponse)
             }
             outcome = await activateRepairedConnection(with: HermesConnection(
@@ -865,7 +865,7 @@ extension AppState {
                 // the stored grant (never overwriting a newer grant) and force
                 // bridge reconstruction so a same-mode previous session is not
                 // left shadowed by the failed candidate's in-memory tokens.
-                restoreNativeOAuthTokens(
+                await restoreNativeOAuthTokens(
                     previousTokens,
                     onlyIfStoredEquals: result.tokens,
                     dashboardID: dashboardID,
@@ -923,13 +923,13 @@ extension AppState {
         let previousTokens = storedTokens == result.tokens ? result.previousTokens : storedTokens
         KeychainHelper.saveNativeOAuthTokens(result.tokens, dashboardID: dashboardID)
         guard KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID) == result.tokens else {
-            restoreNativeOAuthTokens(previousTokens, dashboardID: dashboardID, baseURL: baseURL)
+            await restoreNativeOAuthTokens(previousTokens, dashboardID: dashboardID, baseURL: baseURL)
             return false
         }
         rememberDashboardURL(baseURL)
         await connect(with: HermesConnection(baseUrl: baseURL, ticket: result.ticket))
         guard isConnected else {
-            restoreNativeOAuthTokens(
+            await restoreNativeOAuthTokens(
                 previousTokens,
                 onlyIfStoredEquals: result.tokens,
                 dashboardID: dashboardID,
@@ -947,14 +947,19 @@ extension AppState {
         onlyIfStoredEquals expectedStored: NativeOAuthTokenSet? = nil,
         dashboardID: UUID,
         baseURL: String
-    ) {
+    ) async {
+        // Wait for any in-flight refresh on this dashboard to settle so a
+        // post-commit rotation `A -> A1` is recorded before deciding what to
+        // restore, preventing rollback from writing a spent refresh token.
+        await NativeOAuthSession.settleInFlightRefreshes(dashboardID: dashboardID)
         if let expectedStored,
            KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID) != expectedStored {
             return
         }
         cancelScheduledReconnect()
         if let tokens {
-            KeychainHelper.saveNativeOAuthTokens(tokens, dashboardID: dashboardID)
+            let restored = NativeOAuthSession.latestGrantSuperseding(tokens, dashboardID: dashboardID)
+            KeychainHelper.saveNativeOAuthTokens(restored, dashboardID: dashboardID)
         } else {
             KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID)
         }
