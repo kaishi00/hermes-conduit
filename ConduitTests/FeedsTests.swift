@@ -172,6 +172,28 @@ final class FeedsTests: XCTestCase {
         XCTAssertEqual(FeedsListModel.unread(rows), 1)
     }
 
+    func testFeedsShareAFolderAcrossHostsAndCasingsPinnedAndMutedOutside() throws {
+        let here = FeedSource(profile: "default")
+        let there = FeedSource(profile: "default", label: "Lab", dashboardID: UUID())
+        let rows = try [
+            (here, feed("f_00000000000a", name: "Backups", unread: 2, group: "Servers")),
+            (there, feed("f_00000000000b", name: "Backups", critical: 1, group: " servers ")),
+            (here, feed("f_00000000000c", name: "Weather")),
+            (here, feed("f_00000000000d", name: "Deploys", pinned: true, group: "Servers")),
+            (here, feed("f_00000000000e", name: "Noisy", unread: 5, muted: true, group: "Servers")),
+            (there, feed("f_00000000000f", name: "CI", group: "Builds")),
+        ].map { FeedRow(source: $0.0, feed: try XCTUnwrap(FeedSummary($0.1))) }
+        let parts = FeedsListModel.sections(rows)
+        XCTAssertEqual(parts.pinned.map(\.feed.name), ["Deploys"], "a pinned feed stays on top, outside its folder")
+        XCTAssertEqual(parts.folders.map(\.name), ["Builds", "Servers"])
+        let servers = try XCTUnwrap(parts.folders.last)
+        XCTAssertEqual(servers.rows.map(\.source), [here, there], "two hosts' folders of one name, any casing, are one")
+        XCTAssertEqual(servers.unread, 2, "a muted feed stays in Muted, out of its folder")
+        XCTAssertTrue(servers.hasCriticalUnread)
+        XCTAssertEqual(parts.loose.map(\.feed.name), ["Weather"])
+        XCTAssertEqual(FeedsListModel.folderNames(rows), ["Builds", "Servers"])
+    }
+
     func testTwoHostsFeedsOfOneNameStayApart() async {
         let here = FeedSource(profile: "default")
         let there = FeedSource(profile: "default", label: "Lab", dashboardID: UUID())

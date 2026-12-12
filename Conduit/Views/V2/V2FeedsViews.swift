@@ -3,11 +3,12 @@
 //  Conduit
 //
 //  Inbox feeds (FeedsClient): once a feed exists, the Inbox is a mailbox.
-//  All unread and the scheduled jobs' runs on top, then the feeds, pinned
-//  first and muted last, searched once there are more than a few. A feed
+//  All unread and the scheduled jobs' runs on top, then the feeds: pinned
+//  ones, each folder (a feed's group) opening its feeds, the rest, and the
+//  muted last, searched once there are more than a few. A feed
 //  opens its reports, newest first, each read on its own; a report opens
 //  with its body, links, Mark as Unread and Ask Hermes. A feed's settings
-//  sheet has its name, group, push level, how long it keeps reports, the
+//  sheet has its name, folder, push level, how long it keeps reports, the
 //  address and token its senders use, and rotate and delete.
 //
 
@@ -91,7 +92,25 @@ struct V2FeedsMailbox: View {
                 }
                 .listRowBackground(Color.primary.opacity(0.04))
             }
-            if !active.isEmpty {
+            if query.isEmpty {
+                // Pinned feeds on top, then each folder, then the feeds in none.
+                let parts = FeedsListModel.sections(model.rows)
+                if !parts.pinned.isEmpty || !parts.folders.isEmpty || !parts.loose.isEmpty {
+                    Section(AppLocalization.string("Feeds")) {
+                        ForEach(parts.pinned) { feedLink($0) }
+                        ForEach(parts.folders) { folder in
+                            NavigationLink {
+                                V2FeedFolderPage(appState: appState, model: model, folderID: folder.id)
+                            } label: {
+                                V2FeedFolderLabel(folder: folder)
+                            }
+                            .accessibilityIdentifier("inbox.folder.\(folder.id)")
+                        }
+                        ForEach(parts.loose) { feedLink($0) }
+                    }
+                    .listRowBackground(Color.primary.opacity(0.04))
+                }
+            } else if !active.isEmpty {
                 Section(AppLocalization.string("Feeds")) {
                     ForEach(active) { feedLink($0) }
                 }
@@ -137,6 +156,19 @@ struct V2FeedsMailbox: View {
     }
 
     private func feedLink(_ row: FeedRow) -> some View {
+        V2FeedLink(appState: appState, model: model, row: row, settings: $settings)
+    }
+}
+
+/// A feed's row in a list: it opens the feed's reports, with Mark All as
+/// Read, Pin, Mute and Settings on a swipe or a hold.
+struct V2FeedLink: View {
+    let appState: AppState
+    @ObservedObject var model: FeedsListModel
+    let row: FeedRow
+    @Binding var settings: FeedRow?
+
+    var body: some View {
         NavigationLink {
             V2FeedReportsPage(appState: appState, model: model, scope: .feed(row))
         } label: {
@@ -322,6 +354,74 @@ struct V2FeedRowLabel: View {
     static func detail(_ row: FeedRow) -> String? {
         let parts = [row.source.label, row.feed.group.isEmpty ? nil : row.feed.group].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+
+/// A folder's row: its name, its feeds' names and their unread count.
+struct V2FeedFolderLabel: View {
+    let folder: FeedFolder
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "folder")
+                .foregroundStyle(folder.hasCriticalUnread ? Color.red : Color.conduitAccent)
+                .frame(width: 24)
+                .padding(.top, 2)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: folder.name)
+                    .scaledFont(.body.weight(folder.unread > 0 ? .semibold : .regular))
+                    .lineLimit(1)
+                Text(verbatim: folder.rows.map(\.feed.name).joined(separator: ", "))
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            V2FeedCount(count: folder.unread, critical: folder.hasCriticalUnread)
+                .padding(.top, 2)
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A folder's feeds, as the list has them now: a feed moved out or into
+/// it, or renamed, shows at once.
+struct V2FeedFolderPage: View {
+    @ObservedObject var appLanguage = AppLanguageStore.shared
+    let appState: AppState
+    @ObservedObject var model: FeedsListModel
+    let folderID: String
+    @State private var settings: FeedRow?
+    @State private var name = ""
+
+    var body: some View {
+        let folder = FeedsListModel.sections(model.rows).folders.first { $0.id == folderID }
+        List {
+            if let folder {
+                ForEach(folder.rows) { row in
+                    V2FeedLink(appState: appState, model: model, row: row, settings: $settings)
+                }
+                .listRowBackground(Color.primary.opacity(0.04))
+            } else {
+                Text("Nothing in this folder yet.")
+                    .scaledFont(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .listRowBackground(Color.clear)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .refreshable { await appState.refreshFeeds() }
+        // The name the folder had last, once its last feed has left it.
+        .navigationTitle(Text(verbatim: folder?.name ?? name))
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { if let folder { name = folder.name } }
+        .onChange(of: folder?.name) { _, new in if let new { name = new } }
+        .sheet(item: $settings) { row in
+            V2FeedSettingsSheet(appState: appState, model: model, row: row)
+        }
     }
 }
 
@@ -1060,9 +1160,25 @@ struct V2FeedSettingsForm: View {
                 TextField(AppLocalization.string("Name"), text: $name)
                     .onSubmit { saveText() }
                     .disabled(saving)
-                TextField(AppLocalization.string("Group"), text: $group, prompt: Text(AppLocalization.string("None")))
-                    .onSubmit { saveText() }
-                    .disabled(saving)
+                // Feeds that share a folder are listed together; a name in
+                // use on any store the Inbox reads is a tap away.
+                HStack {
+                    TextField(AppLocalization.string("Folder"), text: $group, prompt: Text(AppLocalization.string("None")))
+                        .onSubmit { saveText() }
+                    let folders = FeedsListModel.folderNames(model.rows)
+                    if !folders.isEmpty {
+                        Menu {
+                            Button(AppLocalization.string("None")) { pickFolder("") }
+                            ForEach(folders, id: \.self) { folder in
+                                Button(folder) { pickFolder(folder) }
+                            }
+                        } label: {
+                            Image(systemName: "folder")
+                        }
+                        .accessibilityLabel(AppLocalization.string("Choose Folder"))
+                    }
+                }
+                .disabled(saving)
                 Toggle(AppLocalization.string("Pinned"), isOn: Binding(get: { feed.pinned }, set: { save(["pinned": $0]) }))
                     .disabled(saving)
                 Toggle(AppLocalization.string("Muted"), isOn: Binding(get: { feed.muted }, set: { save(["muted": $0]) }))
@@ -1234,6 +1350,12 @@ struct V2FeedSettingsForm: View {
 
     private func saveText() {
         Task { await commitText() }
+    }
+
+    /// A folder picked from the ones in use (or none): sent at once, as a typed one is on Return.
+    private func pickFolder(_ folder: String) {
+        group = folder
+        saveText()
     }
 
     private func save(_ changes: [String: Any]) {
