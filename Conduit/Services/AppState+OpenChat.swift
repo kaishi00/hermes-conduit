@@ -1102,7 +1102,8 @@ extension AppState {
     ) -> Task<Bool, Never> {
         // A tap on the chat the list closed over shows it, under any of its
         // ids (issue 4390).
-        if sessionId == activeSessionId || activeChatScrollSessionIdentity.contains(sessionId) {
+        // An id another listed chat owns isn't this one's (leftChatIsChatOnScreen).
+        if sessionId == activeSessionId || leftChatIsChatOnScreen(sessionId) {
             chatListClosedForOpen = nil
         }
         // Tapping the chat already open and settled reads it, and nothing
@@ -1143,7 +1144,7 @@ extension AppState {
             // The open the list closed for didn't happen: the chat under it
             // is the one on screen again, read from its next listing on
             // (issue 4390).
-            if !opened, self.chatListClosedForOpen == self.activeSessionId { self.chatListClosedForOpen = nil }
+            if !opened { self.releaseChatListHold() }
             return opened
         }
         explicitSessionOpenTask = task

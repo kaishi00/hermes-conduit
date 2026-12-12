@@ -282,6 +282,29 @@ final class ChatListReturnTests: XCTestCase {
         XCTAssertNil(appState.chatListClosedForOpen)
     }
 
+    /// An id another listed chat carries too isn't the chat under the list:
+    /// a tap on it keeps the hold (issue 4390, leftChatIsChatOnScreen).
+    func testATapOnAnIdAnotherChatSharesKeepsTheHold() {
+        let now = Date().timeIntervalSince1970
+        let appState = makeAppState(catalog: { [] })
+        appState.installDashboardTicketBridgeForTesting(offlineBridge())
+        let profile = appState.activeProfile
+        appState.sessions = [
+            row("open", profile: profile, count: 4, lastActivityAt: now - 600, unread: false, watermark: now - 120, alternateIds: ["shared"]),
+            row("other", profile: profile, count: 2, lastActivityAt: now - 900, unread: false, watermark: now - 900, alternateIds: ["shared"]),
+        ]
+        appState.activeSessionId = "open"
+        appState.showSidebar = true
+        appState.dismissSidebarDrawer(opening: true)
+
+        _ = appState.requestOpenSession("shared")
+
+        XCTAssertEqual(appState.chatListClosedForOpen, "open")
+        XCTAssertNotNil(appState.chatListClosedForOpenUntil)
+        appState.releaseChatListHold()
+        XCTAssertNil(appState.chatListClosedForOpenUntil, "The bound goes with the hold")
+    }
+
     /// A resume giving the chat under the list a new id while the tap's
     /// open is on its way keeps it unread: the same conversation, still not
     /// shown (issue 4390).

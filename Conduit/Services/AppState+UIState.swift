@@ -115,7 +115,7 @@ extension AppState {
         // What the chat shows from now on is seen, once nothing covers it:
         // a Bot Chat that didn't open leaves the chat the list closed over
         // on screen again (issue 4390).
-        if chatListClosedForOpen == activeSessionId { chatListClosedForOpen = nil }
+        releaseChatListHold()
         noteActiveChatSeen(respectingMarks: true)
         updateChatOnScreen()
     }

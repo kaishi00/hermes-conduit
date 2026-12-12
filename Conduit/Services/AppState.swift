@@ -3567,7 +3567,9 @@ final class AppState: ObservableObject {
     /// (dismissSidebarDrawer(opening:)): it isn't read as seen until it
     /// shows again, or the open has had chatListHoldSeconds to land
     /// (issue 4390).
-    var chatListClosedForOpen: String?
+    var chatListClosedForOpen: String? {
+        didSet { if chatListClosedForOpen == nil { chatListClosedForOpenUntil = nil } }
+    }
     var chatListClosedForOpenUntil: Date?
     static let chatListHoldSeconds: TimeInterval = 20
     /// Whether the chat on screen is still the one the list closed over for
@@ -3576,6 +3578,11 @@ final class AppState: ObservableObject {
         guard let held = chatListClosedForOpen, held == activeSessionId,
               let until = chatListClosedForOpenUntil else { return false }
         return until > chatReadStateNow()
+    }
+    /// The open the list closed for won't land (it failed, or nothing was
+    /// started): the chat it closed over shows again.
+    func releaseChatListHold() {
+        if chatListClosedForOpen == activeSessionId { chatListClosedForOpen = nil }
     }
     var activeAutomaticChatResumeWork: ChatResumeAutomaticWorkToken?
     var chatViewportSnapshotProvider: (
