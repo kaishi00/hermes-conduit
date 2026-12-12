@@ -244,7 +244,7 @@ struct ConnectionSetupFlow: Equatable {
         // must never route toward another login.
         case .invalidAddress, .insecureTransport, .hostNotFound, .unreachable,
              .connectionRefused, .timedOut, .offline, .localNetworkDenied, .rateLimited, .accessDenied,
-             .dashboardUnavailable, .unexpectedServerResponse:
+             .dashboardUnavailable, .unexpectedServerResponse, .noSignInMethod:
             return details
         // No strong diagnosis (or none retained): the seeded staged test is
         // the diagnostic.

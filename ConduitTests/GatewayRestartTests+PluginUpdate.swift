@@ -1680,6 +1680,97 @@ extension GatewayRestartTests {
         XCTAssertFalse(host.calls.contains("POST \(NotifierPluginUpdater.updatePath)"))
     }
 
+    func testSelfRestartManagedHost409FailsImmediatelyWithoutPolling() async {
+        // Notifier #1474: a 409 from POST /self/restart that is not about
+        // running chat turns (such as a managed host refusing restarts) must
+        // fail immediately rather than polling for 10 minutes as waitingForChats.
+        let detail = "The host manages the Conduit plugin, so it updates with the host, not from Conduit"
+        let host = PluginHost()
+        host.capabilities = [
+            Self.capabilities(loaded: "0.62.0", disk: "0.63.0", boot: "old"),
+            Self.capabilities(loaded: "0.62.0", disk: "0.63.0", boot: "old"),
+        ]
+        host.selfRestartErrors = [DashboardTicketBridgeError.http(status: 409, detail: detail)]
+        var updater = host.updater()
+        updater.restartOnly = true
+        let start = host.clock
+        var steps: [NotifierPluginUpdateState] = []
+
+        let outcome = await updater.run { steps.append($0) }
+
+        XCTAssertEqual(outcome, .failed(detail: detail))
+        XCTAssertEqual(host.calls.filter { $0 == "POST \(NotifierPluginUpdater.selfRestartPath)" }.count, 1)
+        XCTAssertFalse(steps.contains {
+            if case .updating(.waitingForChats) = $0 { return true }
+            return false
+        }, "managed-host 409 must not enter waitingForChats")
+        XCTAssertLessThan(host.clock.timeIntervalSince(start), 10, "must fail immediately without polling for 10 minutes")
+    }
+
+    func testRunningChatsCountDistinguishesRunningChatsFromManagedHostRefusals() {
+        XCTAssertEqual(NotifierPluginUpdater.runningChatsCount(in: "2 chat turns still running on this dashboard"), 2)
+        XCTAssertEqual(NotifierPluginUpdater.runningChatsCount(in: "1 chat turn still running on this dashboard"), 1)
+        XCTAssertEqual(NotifierPluginUpdater.runningChatsCount(in: "3 active chats"), 3)
+        XCTAssertEqual(NotifierPluginUpdater.runningChatsCount(in: "A chat turn is still running"), 1)
+        XCTAssertNil(NotifierPluginUpdater.runningChatsCount(in: "409 Conflict"))
+        XCTAssertNil(NotifierPluginUpdater.runningChatsCount(in: "Self-restart is turned off by host"))
+        XCTAssertNil(NotifierPluginUpdater.runningChatsCount(in: "2 restarts turned away by host"))
+        XCTAssertNil(NotifierPluginUpdater.runningChatsCount(in: "The host manages the Conduit plugin, so it updates with the host, not from Conduit"))
+        XCTAssertNil(NotifierPluginUpdater.runningChatsCount(in: ""))
+        XCTAssertNil(NotifierPluginUpdater.runningChatsCount(in: nil))
+    }
+
+    func testRunOnHostRefusalStatusesFailImmediatelyWithoutLegacyFallback() async {
+        // Notifier 0.255.0 (#1479): 403 (_owner_only), 429, 400, 423 from
+        // POST /self/update must fail immediately and never fall back to the
+        // legacy client-side update or restart flow.
+        let cases: [(Int, String)] = [
+            (403, "Only the host owner may update the Conduit plugin."),
+            (429, "Too many update requests; wait a moment."),
+            (400, "Invalid update request."),
+            (423, "Updates are locked on this host."),
+        ]
+        for (status, detail) in cases {
+            for restartOnly in [false, true] {
+                let host = PluginHost()
+                host.capabilities = [Self.capabilities(loaded: "0.62.0", disk: "0.63.0", boot: "old")]
+                host.selfUpdateStartError = DashboardTicketBridgeError.http(status: status, detail: detail)
+                var updater = host.updater()
+                updater.onHost = true
+                updater.restartOnly = restartOnly
+
+                let outcome = await updater.run { _ in }
+
+                XCTAssertEqual(
+                    outcome,
+                    .failed(detail: UserFacingError.message(for: DashboardTicketBridgeError.http(status: status, detail: detail))),
+                    "status \(status) restartOnly=\(restartOnly)"
+                )
+                XCTAssertFalse(host.calls.contains("POST \(NotifierPluginUpdater.updatePath)"), "status \(status) must not fall back to legacy update")
+                XCTAssertFalse(host.calls.contains("POST \(NotifierPluginUpdater.installPath)"), "status \(status) must not fall back to legacy install")
+                XCTAssertFalse(host.calls.contains("POST \(NotifierPluginUpdater.selfRestartPath)"), "status \(status) must not fall back to legacy restart")
+            }
+        }
+
+        // Unmanaged host returning 404 or 405 still falls back to legacy flow.
+        for fallbackStatus in [404, 405] {
+            let host = PluginHost()
+            host.capabilities = [
+                Self.capabilities(loaded: "0.62.0", disk: "0.62.0", boot: "old"),
+                Self.capabilities(loaded: "0.62.0", disk: "0.63.0", boot: "old"),
+                Self.capabilities(loaded: "0.63.0", disk: "0.63.0", boot: "new"),
+            ]
+            host.selfUpdateStartError = DashboardTicketBridgeError.http(status: fallbackStatus, detail: "Not Found")
+            var updater = host.updater()
+            updater.onHost = true
+
+            let outcome = await updater.run { _ in }
+
+            XCTAssertEqual(outcome, .updated(version: "0.63.0"), "status \(fallbackStatus) should fall back on unmanaged host")
+            XCTAssertTrue(host.calls.contains("POST \(NotifierPluginUpdater.updatePath)"), "status \(fallbackStatus)")
+        }
+    }
+
     func testAManagedHostsWaitingRestartRunsOnlyTheRestarts() async {
         let host = PluginHost()
         host.capabilities = [

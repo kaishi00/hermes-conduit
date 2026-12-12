@@ -290,7 +290,56 @@ extension AppState {
             // with no key here while the profile has one under another
             // gateway is refused (Eric, 2026-11-18, issue 2692).
             retainNeedsYouRelayGateway(for: item, on: targetDashboard)
-            guard !messages.contains(where: { SessionPresentationCache.decisionKey(for: $0) == key }) else { continue }
+            if let existingIndex = messages.firstIndex(where: { SessionPresentationCache.decisionKey(for: $0) == key }) {
+                // Notifier #1472 (`redact on`): a push-delivered clarify card
+                // may hold redacted placeholder text and omit choices/multi_select.
+                // When `/waiting` arrives with the full unredacted card for the
+                // same decision key, replace both the cached copy and the
+                // in-memory message (or retire it if Hermes' own live card
+                // already holds the question).
+                guard let existing = messages[existingIndex].clarify,
+                      Self.shouldUpgradePendingClarify(existing, with: pushed) else { continue }
+                if Self.hermesCardHoldsQuestion(pushed, in: messages) {
+                    needsYou.noteHermesDrewCard(for: pushed.requestId)
+                    onChatRuntimeNow {
+                        let openIDs = presentationCacheSessionIDs(for: openID)
+                        let profile = presentationProfile(for: openID)
+                        sessionPresentationCache.removePendingDecision(
+                            key: key,
+                            profile: profile,
+                            sessionIDs: item.sessionIDs + openIDs
+                        )
+                        messages.removeAll { SessionPresentationCache.decisionKey(for: $0) == key }
+                    }
+                    continue
+                }
+                onChatRuntimeNow {
+                    let openIDs = presentationCacheSessionIDs(for: openID)
+                    let profile = presentationProfile(for: openID)
+                    recordNotificationDecision(
+                        card,
+                        sessionIDs: item.sessionIDs + openIDs,
+                        cacheSessionIDs: openIDs,
+                        profile: profile
+                    )
+                    needsYou.noteDrewCard(.init(requestID: pushed.requestId, profile: item.profile, decisionKey: key,
+                                                presentationProfile: profile, cacheSessionIDs: openIDs,
+                                                dashboardID: targetDashboard))
+                    if let idx = messages.firstIndex(where: { SessionPresentationCache.decisionKey(for: $0) == key }),
+                       let current = messages[idx].clarify,
+                       Self.shouldUpgradePendingClarify(current, with: pushed) {
+                        let existingMessage = messages[idx]
+                        messages[idx] = ChatMessage(
+                            id: existingMessage.id,
+                            role: .clarify,
+                            content: pushed.displayQuestion,
+                            timestamp: existingMessage.timestamp,
+                            clarify: pushed
+                        )
+                    }
+                }
+                continue
+            }
             if Self.hermesCardHoldsQuestion(pushed, in: messages) {
                 // Its answer leaves the wait listed until the next read.
                 needsYou.noteHermesDrewCard(for: pushed.requestId)

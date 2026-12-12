@@ -1020,16 +1020,30 @@ final class NativeOAuthLoginModel: ObservableObject {
     @Published private(set) var authorizeURL: URL?
     private var server: NativeOAuthLoopbackServer?
 
+    /// Whether `run(...)` may reuse an existing Keychain grant before opening
+    /// the interactive system browser. Explicit "Sign In Again" and private
+    /// sign-in mode both force a fresh interactive OAuth flow.
+    static func shouldReuseExistingGrant(
+        reuseExistingGrant: Bool,
+        privateSignIn: Bool = NativeOAuthBrowserPreference.privateSignIn
+    ) -> Bool {
+        reuseExistingGrant && !privateSignIn
+    }
+
     func run(
         baseURL: String,
         cloudflareAccess: CloudflareAccessCredentials?,
         provider: String?,
-        dashboardID: UUID
+        dashboardID: UUID,
+        reuseExistingGrant: Bool = true
     ) async throws -> NativeOAuthLoginResult {
         // A previous exchange may already have succeeded while its first
         // ticket mint failed transiently. Reuse that durable grant before
-        // opening the browser and only reauthorize after confirmed rejection.
-        if let existing = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID),
+        // opening the browser and only reauthorize after confirmed rejection —
+        // unless the caller explicitly asked to sign in again or private
+        // sign-in is enabled.
+        if Self.shouldReuseExistingGrant(reuseExistingGrant: reuseExistingGrant),
+           let existing = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID),
            let existingSession = NativeOAuthSession(
             baseURL: baseURL,
             dashboardID: dashboardID,
@@ -1148,6 +1162,10 @@ struct NativeOAuthSignInSheet: View {
     let onError: (Error) -> Void
     /// Hermes' session token a computer sent, for the session token's form.
     var sessionToken: String? = nil
+    /// Whether to reuse an already-valid Keychain grant before opening the
+    /// interactive system browser. False for explicit Settings › Connection
+    /// Setup › "Sign In Again" so the user always gets a fresh browser sign-in.
+    var reuseExistingGrant: Bool = true
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model = NativeOAuthLoginModel()
     /// Whether Hermes takes its session token, asked only for a server with
@@ -1220,7 +1238,10 @@ struct NativeOAuthSignInSheet: View {
                     baseURL: baseURL,
                     cloudflareAccess: cloudflareAccess,
                     provider: provider,
-                    dashboardID: dashboardID
+                    dashboardID: dashboardID,
+                    reuseExistingGrant: NativeOAuthLoginModel.shouldReuseExistingGrant(
+                        reuseExistingGrant: reuseExistingGrant
+                    )
                 )
             },
             onSuccess: { result in

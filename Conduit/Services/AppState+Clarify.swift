@@ -1320,12 +1320,82 @@ extension AppState {
     /// plus that one line (it names "skip" in every language) still matches;
     /// any other line below it is another question (issue: duplicated question cards,
     /// 2026-11-20).
+    /// Redacted clarify placeholder strings emitted by `hermes-conduit-notifier`
+    /// (`events.py`: `REDACTED_QUESTION_TEXT` and per-question `"Question N"`).
+    private static let redactedClarifyPlaceholders: Set<String> = [
+        "hermes needs your answer. open conduit for details.",
+        "hermes has a question — open conduit to answer",
+        "hermes has a question - open conduit to answer",
+    ]
+
+    /// Whether `activity` is a redacted placeholder clarify card whose question
+    /// text (and, since notifier #1472, choices and `multi_select`) was stripped
+    /// by `hermes conduit-push redact on`.
+    static func isRedactedClarifyPlaceholder(_ activity: ClarifyActivity) -> Bool {
+        guard !activity.questions.isEmpty else { return false }
+        if activity.questions.count == 1 {
+            let text = activity.questions[0].question
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+            if redactedClarifyPlaceholders.contains(text) || text == "question 1" {
+                return true
+            }
+        }
+        return activity.questions.enumerated().allSatisfy { index, question in
+            question.question
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased() == "question \(index + 1)"
+        }
+    }
+
+    /// Whether a still-pending cached/displayed clarify card should be upgraded
+    /// in place with a richer unredacted card fetched from `/waiting`
+    /// (notifier #1472: `redact on` strips question text, choices, and
+    /// `multi_select` from the push payload, while `/waiting` has the full card).
+    static func shouldUpgradePendingClarify(_ existing: ClarifyActivity, with incoming: ClarifyActivity) -> Bool {
+        guard !existing.isExpired,
+              existing.questions.allSatisfy({ $0.status == .pending }),
+              !incoming.questions.isEmpty,
+              !isRedactedClarifyPlaceholder(incoming) else { return false }
+        if isRedactedClarifyPlaceholder(existing) {
+            return true
+        }
+        let existingHasChoices = existing.questions.contains { !$0.choices.isEmpty }
+        let incomingHasChoices = incoming.questions.contains { !$0.choices.isEmpty }
+        if !existingHasChoices, incomingHasChoices {
+            return true
+        }
+        let existingHasMultiSelect = existing.questions.contains(where: \.multiSelect)
+        let incomingHasMultiSelect = incoming.questions.contains(where: \.multiSelect)
+        if !existingHasMultiSelect, incomingHasMultiSelect {
+            return true
+        }
+        return false
+    }
+
     static func pushCardSupersededBy(_ pushed: ClarifyActivity, live: ClarifyActivity) -> Bool {
         func normalized(_ text: String) -> String {
             text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         }
         let liveTexts = live.questions.map { normalized($0.question) }.filter { !$0.isEmpty }
         guard !liveTexts.isEmpty else { return false }
+        if isRedactedClarifyPlaceholder(pushed) {
+            if pushed.questions.contains(where: \.isSyntheticID) {
+                return true
+            }
+            if live.questions.count == 1, live.questions[0].isSyntheticID {
+                return true
+            }
+            if !live.questions.contains(where: \.isSyntheticID),
+               pushed.questions.count == live.questions.count {
+                let pushedQids = Set(pushed.questions.map(\.id))
+                let liveQids = Set(live.questions.map(\.id))
+                if !pushedQids.isEmpty, pushedQids == liveQids {
+                    return true
+                }
+            }
+            return false
+        }
         func sameQuestion(_ live: String, _ pushedText: String) -> Bool {
             guard live != pushedText else { return true }
             // Only Hermes' skip hint below it: one more line naming the

@@ -585,7 +585,7 @@ enum DashboardTicketBridgeError: LocalizedError {
             if trimmed == signInRefreshedDetail { return trimmed }
             return AppLocalization.string("Hermes turned this down because the dashboard sign-in expired or doesn't allow it. Sign in again, then try once more.", table: .connection)
         case 404, 405, 501:
-            if isMeaningful, status == 404 { return trimmed }
+            if isMeaningful, status == 404 || status == 501 { return trimmed }
             return AppLocalization.string("Your Hermes server doesn't support this yet. Update Hermes, then try again.", table: .connection)
         case 408, 504, 524:
             return HermesError.timeoutMessage
@@ -596,6 +596,7 @@ enum DashboardTicketBridgeError: LocalizedError {
             if isMeaningful { return trimmed }
             return AppLocalization.string("Hermes is busy right now. Wait a moment, then try again.")
         case 502, 503, 520...523:
+            if isMeaningful, status == 502 || status == 503 { return trimmed }
             return AppLocalization.string("Your dashboard couldn't reach Hermes. Hermes may be restarting, so try again in a moment.", table: .connection)
         case 500...599:
             if isMeaningful {
@@ -609,14 +610,28 @@ enum DashboardTicketBridgeError: LocalizedError {
     }
 
     /// The server's own explanation, trimmed, when it says something: nil
-    /// for a bare status phrase, a browser fetch error, or the "request
-    /// failed" text a response with no words of its own gets.
+    /// for a bare status phrase, an HTML proxy error page, a browser fetch
+    /// error, or the "request failed" text a response with no words of its own
+    /// gets.
     static func meaningfulDetail(_ detail: String, status: Int) -> String? {
         let trimmed = detail.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
+              !looksLikeHTML(trimmed),
               !genericDetails.contains(trimmed.lowercased()),
               trimmed != AppLocalization.string("Dashboard request failed (\(String(status))).", table: .connection) else { return nil }
         return trimmed
+    }
+
+    private static func looksLikeHTML(_ trimmed: String) -> Bool {
+        guard trimmed.hasPrefix("<") else { return false }
+        let lowered = trimmed.lowercased()
+        return lowered.hasPrefix("<!doctype")
+            || lowered.hasPrefix("<html")
+            || lowered.hasPrefix("<head")
+            || lowered.hasPrefix("<body")
+            || lowered.hasPrefix("<title")
+            || lowered.contains("</html>")
+            || lowered.contains("</body>")
     }
 
     /// Whether a dashboard request's failure means its sign-in is gone.
@@ -635,6 +650,7 @@ enum DashboardTicketBridgeError: LocalizedError {
         "not found", "method not allowed", "bad request", "internal server error",
         "internal error", "service unavailable", "bad gateway", "gateway timeout",
         "request timeout", "too many requests", "forbidden", "unauthorized",
+        "not implemented",
         "failed to fetch", "load failed", "typeerror: load failed",
         "typeerror: failed to fetch", "networkerror when attempting to fetch resource.",
     ]

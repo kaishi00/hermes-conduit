@@ -1509,4 +1509,99 @@ final class NativeOAuthPresentationTaskTests: XCTestCase {
         await Task.yield()
         XCTAssertFalse(delivered)
     }
+
+    func testNativeOAuthLoginModelSkipsExistingGrantWhenReuseDisabledOrPrivateSignInEnabled() async throws {
+        XCTAssertTrue(NativeOAuthLoginModel.shouldReuseExistingGrant(reuseExistingGrant: true, privateSignIn: false))
+        XCTAssertFalse(NativeOAuthLoginModel.shouldReuseExistingGrant(reuseExistingGrant: false, privateSignIn: false))
+        XCTAssertFalse(NativeOAuthLoginModel.shouldReuseExistingGrant(reuseExistingGrant: true, privateSignIn: true))
+        XCTAssertFalse(NativeOAuthLoginModel.shouldReuseExistingGrant(reuseExistingGrant: false, privateSignIn: true))
+
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        defer { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+        let previousPrivateSignIn = UserDefaults.standard.object(forKey: NativeOAuthBrowserPreference.privateSignInKey)
+        UserDefaults.standard.set(false, forKey: NativeOAuthBrowserPreference.privateSignInKey)
+        defer {
+            if let previousPrivateSignIn {
+                UserDefaults.standard.set(previousPrivateSignIn, forKey: NativeOAuthBrowserPreference.privateSignInKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: NativeOAuthBrowserPreference.privateSignInKey)
+            }
+        }
+
+        let dashboardID = UUID()
+        let saved = NativeOAuthTokenSet(
+            accessToken: "valid-access",
+            refreshToken: "valid-refresh",
+            expiresAt: Date().timeIntervalSince1970 + 3600,
+            provider: "self-hosted",
+            userID: "user"
+        )
+        KeychainHelper.saveNativeOAuthTokens(saved, dashboardID: dashboardID)
+
+        let server = try LoopbackHTTPServer.start { request in
+            if request.method == "POST", request.path == "/api/auth/ws-ticket" {
+                return .json(status: 200, body: #"{"ticket":"reused-ticket"}"#)
+            }
+            return .json(status: 404, body: #"{"detail":"Not Found"}"#)
+        }
+        defer { server.stop() }
+        let baseURL = "http://127.0.0.1:\(server.port)"
+
+        // 1. Default reuseExistingGrant: true reuses the valid grant without opening the browser.
+        let reusingModel = NativeOAuthLoginModel()
+        let reused = try await reusingModel.run(
+            baseURL: baseURL,
+            cloudflareAccess: nil,
+            provider: "self-hosted",
+            dashboardID: dashboardID,
+            reuseExistingGrant: true
+        )
+        XCTAssertEqual(reused.ticket, "reused-ticket")
+        XCTAssertNil(reusingModel.authorizeURL)
+        XCTAssertEqual(server.receivedRequests.filter { $0.path == "/api/auth/ws-ticket" }.count, 1)
+
+        // 2. reuseExistingGrant: false (Settings › Connection Setup › Sign In Again)
+        // skips the existing grant and starts interactive browser OAuth.
+        let forcedModel = NativeOAuthLoginModel()
+        let forcedTask = Task {
+            try await forcedModel.run(
+                baseURL: baseURL,
+                cloudflareAccess: nil,
+                provider: "self-hosted",
+                dashboardID: dashboardID,
+                reuseExistingGrant: false
+            )
+        }
+        for _ in 0..<200 where forcedModel.authorizeURL == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let forcedURL = try XCTUnwrap(forcedModel.authorizeURL, "reuseExistingGrant: false must publish authorizeURL")
+        XCTAssertTrue(forcedURL.absoluteString.hasPrefix("\(baseURL)/auth/native/authorize?"))
+        forcedModel.cancel()
+        forcedTask.cancel()
+        _ = try? await forcedTask.value
+        XCTAssertEqual(server.receivedRequests.filter { $0.path == "/api/auth/ws-ticket" }.count, 1, "must not mint a ticket from the existing grant")
+
+        // 3. privateSignIn == true also forces interactive OAuth even with reuseExistingGrant: true.
+        UserDefaults.standard.set(true, forKey: NativeOAuthBrowserPreference.privateSignInKey)
+        let privateModel = NativeOAuthLoginModel()
+        let privateTask = Task {
+            try await privateModel.run(
+                baseURL: baseURL,
+                cloudflareAccess: nil,
+                provider: "self-hosted",
+                dashboardID: dashboardID,
+                reuseExistingGrant: true
+            )
+        }
+        for _ in 0..<200 where privateModel.authorizeURL == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let privateURL = try XCTUnwrap(privateModel.authorizeURL, "privateSignIn must publish authorizeURL")
+        XCTAssertTrue(privateURL.absoluteString.hasPrefix("\(baseURL)/auth/native/authorize?"))
+        privateModel.cancel()
+        privateTask.cancel()
+        _ = try? await privateTask.value
+        XCTAssertEqual(server.receivedRequests.filter { $0.path == "/api/auth/ws-ticket" }.count, 1, "private sign-in must not reuse existing grant")
+    }
 }

@@ -222,17 +222,17 @@ final class DashboardSignInDecisionTests: XCTestCase {
     }
 
     func testUnrecognizedAndEmptyAnswersAreErrorsNotSignInModes() async {
-        for (discovery, expected) in [
-            (AuthProviderDiscoveryResult.unrecognized, DashboardSignInError.unrecognizedServer),
-            (.providers([]), .noSignInMethod),
-            (.providers([["name": "drain", "supports_password": false, "supports_session": false]]), .noSignInMethod)
+        for (discovery, expected, expectedFailure) in [
+            (AuthProviderDiscoveryResult.unrecognized, DashboardSignInError.unrecognizedServer, ConnectionFailure.unexpectedServerResponse),
+            (.providers([]), .noSignInMethod, .noSignInMethod),
+            (.providers([["name": "drain", "supports_password": false, "supports_session": false]]), .noSignInMethod, .noSignInMethod)
         ] {
             do {
                 let (mode, _) = try await mode(discovery)
                 XCTFail("\(discovery) must not become a sign-in mode, got \(mode)")
             } catch {
                 XCTAssertEqual(error as? DashboardSignInError, expected)
-                XCTAssertEqual(ConnectionFailureClassifier.classify(error), .unexpectedServerResponse)
+                XCTAssertEqual(ConnectionFailureClassifier.classify(error), expectedFailure)
             }
         }
     }

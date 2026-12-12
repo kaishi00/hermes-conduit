@@ -245,6 +245,13 @@ struct ConnectionSetupView: View {
         )
     }
 
+    /// Explicit Settings › Connection Setup › "Sign In Again" must always
+    /// open a fresh interactive OAuth flow instead of silently reusing an
+    /// existing Keychain grant.
+    static func reusesExistingNativeGrant(for flow: ConnectionSetupFlow) -> Bool {
+        !flow.enteredFromCurrentConnection
+    }
+
     /// Interactive repair sign-in, pointed at the tested address with the
     /// wizard's same-origin Cloudflare state. Native-capable OAuth providers
     /// use the external-browser PKCE flow; other interactive deployments keep
@@ -272,7 +279,8 @@ struct ConnectionSetupView: View {
                     onError: { error in
                         showRepairSignIn = false
                         activationFailure = ConnectionFailureClassifier.classify(error)
-                    }
+                    },
+                    reuseExistingGrant: Self.reusesExistingNativeGrant(for: flow)
                 )
             case .browser:
                 AuthWebView(

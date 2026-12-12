@@ -1166,7 +1166,7 @@ extension AppState {
         serverSignOutQueue.signOut(
             dashboardID: dashboardID,
             baseURL: baseURL,
-            refreshTokens: ServerSignOut.refreshTokens(
+            credentials: ServerSignOut.credentials(
                 native: KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID),
                 cookies: cookies,
                 baseURL: baseURL

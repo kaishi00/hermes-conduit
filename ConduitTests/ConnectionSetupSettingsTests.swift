@@ -512,4 +512,25 @@ final class ConnectionSetupSettingsTests: XCTestCase {
         XCTAssertFalse(String(describing: plan).contains("super-secret"))
         XCTAssertFalse(String(reflecting: plan).contains("super-secret"))
     }
+
+    @MainActor
+    func testSettingsSignInAgainDisablesExistingGrantReuseWhileRepairKeepsIt() {
+        let settingsFlow = ConnectionSetupFlow(
+            entry: .currentConnection,
+            draft: ConnectionSetupDraft(existingServerURL: currentURL)
+        )
+        XCTAssertFalse(
+            ConnectionSetupView.reusesExistingNativeGrant(for: settingsFlow),
+            "Settings › Connection Setup › Sign In Again must force interactive OAuth"
+        )
+
+        let repairFlow = ConnectionSetupFlow(
+            entry: .repairConnection,
+            draft: ConnectionSetupDraft(existingServerURL: currentURL)
+        )
+        XCTAssertTrue(
+            ConnectionSetupView.reusesExistingNativeGrant(for: repairFlow),
+            "Repair › Sign In to Reconnect keeps grant reuse unless private sign-in is on"
+        )
+    }
 }

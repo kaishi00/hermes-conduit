@@ -79,8 +79,10 @@ enum DashboardSignInMode: Equatable {
     case passwordOrBrowser(DashboardBrowserSignInOffer)
 }
 
-/// Discovery answers that name no usable sign-in. Both present as an
-/// unexpected server response: Conduit cannot sign in to what it found.
+/// Discovery answers that name no usable sign-in.
+/// `unrecognizedServer` presents as an unexpected server response;
+/// `noSignInMethod` presents as no sign-in method available (for example,
+/// upstream 1.0.x's default loopback `private_launch` Webapp).
 enum DashboardSignInError: Error, Equatable {
     /// A 2xx answer without Hermes provider structure (another web app, a
     /// proxy's own page, malformed JSON). Never read as interactive sign-in.

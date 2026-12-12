@@ -1,7 +1,9 @@
 """Regression coverage for scripts/check-hermes-slash-parity.py."""
 
 import os
+import tempfile
 import unittest
+from pathlib import Path
 
 from _util import SCRIPTS_DIR, load_module
 
@@ -129,6 +131,31 @@ class CheckHermesSlashParityTests(unittest.TestCase):
         self.assertEqual(check.find_drift({}, {}, hidden & native, native, {}, retired=hidden & native), [])
         self.assertEqual(check.parse_swift_enum_raw_values(picker, "ModelSpeed"), {"normal", "fast", "ultrafast"})
         self.assertIn("none", check.parse_swift_enum_raw_values(picker, "ReasoningEffortLevel"))
+
+    def test_resolve_parity_doc_prefers_apps_docs_and_falls_back_to_legacy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with self.assertRaises(FileNotFoundError):
+                check.resolve_parity_doc(root)
+
+            legacy = root / check.LEGACY_PARITY_DOC
+            legacy.parent.mkdir(parents=True, exist_ok=True)
+            legacy.write_text(PARITY, encoding="utf-8")
+            path, rel = check.resolve_parity_doc(root)
+            self.assertEqual(path, legacy)
+            self.assertEqual(rel, check.LEGACY_PARITY_DOC)
+
+            current = root / check.PARITY_DOC
+            current.parent.mkdir(parents=True, exist_ok=True)
+            current.write_text(PARITY, encoding="utf-8")
+            path, rel = check.resolve_parity_doc(root)
+            self.assertEqual(path, current)
+            self.assertEqual(rel, check.PARITY_DOC)
+
+    def test_parity_workflow_checks_out_current_and_legacy_parity_doc(self):
+        workflow = (Path(ROOT) / ".github/workflows/hermes-parity.yml").read_text(encoding="utf-8")
+        self.assertIn(check.PARITY_DOC, workflow)
+        self.assertIn(check.LEGACY_PARITY_DOC, workflow)
 
 
 if __name__ == "__main__":

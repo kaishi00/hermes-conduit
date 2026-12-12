@@ -1787,6 +1787,114 @@ final class ClarifyBatchStateTests: XCTestCase {
         XCTAssertTrue(AppState.pushCardSupersededBy(pushed, live: korean))
     }
 
+    func testRedactedPlaceholderSingleAndBatchPushCardsAreSupersededByMatchingLiveCards() {
+        // Notifier #1472 (`redact on`): pushed clarify cards carry placeholder
+        // question text ("Question 1", "Question 2", …) and omit choices /
+        // multi_select, while preserving real gateway qids.
+        let redactedSingle = ClarifyActivity(
+            requestId: "conduit-push-redacted-1",
+            questions: [ClarifyQuestion(id: "env", question: "Question 1", choices: [])]
+        )
+        let liveSingleMatchingQid = ClarifyActivity(
+            requestId: "gw-1",
+            questions: [ClarifyQuestion(id: "env", question: "Which environment?", choices: [ClarifyChoice(label: "prod", value: "prod")])]
+        )
+        let liveSingleDifferentQid = ClarifyActivity(
+            requestId: "gw-2",
+            questions: [ClarifyQuestion(id: "branch", question: "Which branch?", choices: [])]
+        )
+        let liveSingleSynthetic = ClarifyActivity(
+            requestId: "gw-3",
+            question: "Which environment?",
+            choices: []
+        )
+        XCTAssertTrue(AppState.isRedactedClarifyPlaceholder(redactedSingle))
+        XCTAssertTrue(AppState.pushCardSupersededBy(redactedSingle, live: liveSingleMatchingQid))
+        XCTAssertFalse(AppState.pushCardSupersededBy(redactedSingle, live: liveSingleDifferentQid))
+        XCTAssertTrue(AppState.pushCardSupersededBy(redactedSingle, live: liveSingleSynthetic))
+        XCTAssertFalse(AppState.pushCardSupersededBy(redactedSingle, live: makeBatchActivity()))
+
+        let redactedBatch = ClarifyActivity(
+            requestId: "conduit-push-redacted-batch",
+            questions: [
+                ClarifyQuestion(id: "environment", question: "Question 1", choices: []),
+                ClarifyQuestion(id: "tests", question: "Question 2", choices: []),
+            ]
+        )
+        let liveBatchMatching = ClarifyActivity(
+            requestId: "gw-batch-1",
+            questions: [
+                ClarifyQuestion(id: "tests", question: "Which tests?", choices: [ClarifyChoice(label: "unit", value: "unit")], multiSelect: true),
+                ClarifyQuestion(id: "environment", question: "Which environment?", choices: [ClarifyChoice(label: "staging", value: "staging")]),
+            ]
+        )
+        let liveBatchDifferentQids = ClarifyActivity(
+            requestId: "gw-batch-2",
+            questions: [
+                ClarifyQuestion(id: "environment", question: "Which environment?", choices: []),
+                ClarifyQuestion(id: "region", question: "Which region?", choices: []),
+            ]
+        )
+        XCTAssertTrue(AppState.isRedactedClarifyPlaceholder(redactedBatch))
+        XCTAssertTrue(AppState.pushCardSupersededBy(redactedBatch, live: liveBatchMatching))
+        XCTAssertFalse(AppState.pushCardSupersededBy(redactedBatch, live: liveBatchDifferentQids))
+        XCTAssertFalse(AppState.pushCardSupersededBy(redactedBatch, live: makeBatchActivity()))
+        XCTAssertTrue(AppState.hermesCardHoldsQuestion(redactedBatch, in: [
+            ChatMessage(id: "clarify-gw-batch-1", role: .clarify, content: "Which tests?", timestamp: "1", clarify: liveBatchMatching)
+        ]))
+
+        // Legacy scalar redacted placeholders (synthetic qid).
+        for placeholder in [
+            "Hermes needs your answer. Open Conduit for details.",
+            "Hermes has a question — open Conduit to answer",
+        ] {
+            let scalarRedacted = ClarifyActivity(requestId: "conduit-push-scalar", question: placeholder, choices: [])
+            XCTAssertTrue(AppState.isRedactedClarifyPlaceholder(scalarRedacted), placeholder)
+            XCTAssertTrue(AppState.pushCardSupersededBy(scalarRedacted, live: liveBatchMatching), placeholder)
+            XCTAssertTrue(AppState.pushCardSupersededBy(scalarRedacted, live: liveSingleSynthetic), placeholder)
+        }
+    }
+
+    func testShouldUpgradePendingClarifyUpgradesOnlyPendingRedactedOrChoiceLessCards() {
+        let redacted = ClarifyActivity(
+            requestId: "conduit-push-r1",
+            questions: [
+                ClarifyQuestion(id: "env", question: "Question 1", choices: []),
+                ClarifyQuestion(id: "tests", question: "Question 2", choices: []),
+            ]
+        )
+        let full = ClarifyActivity(
+            requestId: "conduit-push-r1",
+            questions: [
+                ClarifyQuestion(id: "env", question: "Which environment?", choices: [ClarifyChoice(label: "staging", value: "staging")]),
+                ClarifyQuestion(id: "tests", question: "Which tests?", choices: [ClarifyChoice(label: "unit", value: "unit")], multiSelect: true),
+            ]
+        )
+        XCTAssertTrue(AppState.shouldUpgradePendingClarify(redacted, with: full))
+        XCTAssertFalse(AppState.shouldUpgradePendingClarify(full, with: redacted))
+        XCTAssertFalse(AppState.shouldUpgradePendingClarify(full, with: full))
+
+        // An unredacted free-text card is NEVER downgraded by an incoming
+        // redacted placeholder even when the redacted card carries choices.
+        let unredactedFreeText = ClarifyActivity(
+            requestId: "conduit-push-r1",
+            questions: [ClarifyQuestion(id: "env", question: "Which environment?", choices: [])]
+        )
+        let redactedWithChoices = ClarifyActivity(
+            requestId: "conduit-push-r1",
+            questions: [ClarifyQuestion(id: "env", question: "Question 1", choices: [ClarifyChoice(label: "prod", value: "prod")])]
+        )
+        XCTAssertFalse(AppState.shouldUpgradePendingClarify(unredactedFreeText, with: redactedWithChoices))
+
+        // Already-answered or expired cards are never overwritten.
+        var answered = redacted
+        answered.questions[0].status = .answered
+        XCTAssertFalse(AppState.shouldUpgradePendingClarify(answered, with: full))
+        var expired = redacted
+        expired.isExpired = true
+        XCTAssertFalse(AppState.shouldUpgradePendingClarify(expired, with: full))
+    }
+
 
     // MARK: - Relay per-question outcomes (push transport)
 

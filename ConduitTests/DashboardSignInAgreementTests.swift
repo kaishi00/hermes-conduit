@@ -103,7 +103,7 @@ final class DashboardSignInAgreementTests: XCTestCase {
         Fixture(host: "agree-status-malformed.example.test", kind: .failure(.unexpectedServerResponse)),
         Fixture(host: "agree-status-5xx.example.test", kind: .failure(.dashboardUnavailable)),
         Fixture(host: "agree-unrecognized.example.test", kind: .failure(.unexpectedServerResponse)),
-        Fixture(host: "agree-empty.example.test", kind: .failure(.unexpectedServerResponse)),
+        Fixture(host: "agree-empty.example.test", kind: .failure(.noSignInMethod)),
         Fixture(host: "agree-discovery-5xx.example.test", kind: .failure(.dashboardUnavailable))
     ]
 
