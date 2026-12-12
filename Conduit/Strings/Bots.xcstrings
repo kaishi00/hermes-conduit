@@ -10987,84 +10987,84 @@
         }
       }
     },
-    "Hermes' security scan held the update back." : {
+    "Hermes didn't make the change." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes' Sicherheitsprüfung hat das Update zurückgehalten."
+            "value" : "Hermes hat die Änderung nicht vorgenommen."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El análisis de seguridad de Hermes retuvo la actualización."
+            "value" : "Hermes no hizo el cambio."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'analyse de sécurité de Hermes a bloqué la mise à jour."
+            "value" : "Hermes n'a pas effectué la modification."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pemindaian keamanan Hermes menahan pembaruan ini."
+            "value" : "Hermes tidak membuat perubahan itu."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La scansione di sicurezza di Hermes ha bloccato l'aggiornamento."
+            "value" : "Hermes non ha applicato la modifica."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes のセキュリティスキャンがアップデートを保留しました。"
+            "value" : "Hermes は変更を行いませんでした。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes 보안 검사가 업데이트를 보류했습니다."
+            "value" : "Hermes가 변경하지 않았습니다."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Skan bezpieczeństwa Hermesa wstrzymał aktualizację."
+            "value" : "Hermes nie wprowadził zmiany."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A verificação de segurança do Hermes bloqueou a atualização."
+            "value" : "O Hermes não fez a alteração."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Проверка безопасности Hermes задержала обновление."
+            "value" : "Hermes не внёс изменение."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes'in güvenlik taraması güncellemeyi durdurdu."
+            "value" : "Hermes değişikliği yapmadı."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes 的安全扫描暂缓了此更新。"
+            "value" : "Hermes 没有进行此更改。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes 的安全掃描暫緩了此更新。"
+            "value" : "Hermes 沒有進行此變更。"
           }
         }
       }
