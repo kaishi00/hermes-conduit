@@ -1705,9 +1705,11 @@ struct V2PulsePage: View {
         let dashboard = appState.pulseDashboardID
         reportRequest += 1
         let request = reportRequest
-        Task {
-            func stillWanted() -> Bool {
-                request == reportRequest && isOnScreen(in: visit) && appState.pulseDashboardID == dashboard
+        Task { @MainActor in
+            // No && here: its autoclosures aren't main-actor isolated.
+            let stillWanted = { @MainActor () -> Bool in
+                guard request == reportRequest, isOnScreen(in: visit) else { return false }
+                return appState.pulseDashboardID == dashboard
             }
             do {
                 guard case .read(let row) = try await appState.readPulseFeedReport(report), stillWanted() else { return }
