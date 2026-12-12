@@ -1365,14 +1365,19 @@ extension AppState {
               existing.questions.allSatisfy({ $0.status == .pending }),
               !incoming.questions.isEmpty,
               !isRedactedClarifyPlaceholder(incoming) else { return false }
-        if isRedactedClarifyPlaceholder(existing) {
-            return true
-        }
         // Never downgrade an already-unredacted card's real text to
         // placeholder text (e.g. a legacy pre-#1472 redacted payload that
         // kept choices while replacing question text with "Question 1").
         if hasRedactedClarifyPlaceholderText(incoming), !hasRedactedClarifyPlaceholderText(existing) {
             return false
+        }
+        if isRedactedClarifyPlaceholder(existing) {
+            return true
+        }
+        // Upgrade a legacy pre-#1472 redacted card (placeholder text with
+        // choices kept) once `/waiting` supplies real question text.
+        if hasRedactedClarifyPlaceholderText(existing), !hasRedactedClarifyPlaceholderText(incoming) {
+            return true
         }
         let existingHasChoices = existing.questions.contains { !$0.choices.isEmpty }
         let incomingHasChoices = incoming.questions.contains { !$0.choices.isEmpty }

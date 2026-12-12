@@ -2918,6 +2918,264 @@ final class NativeOAuthTests: XCTestCase {
         XCTAssertTrue(NativeOAuthSession.restoreSupersededGrant(grantA, dashboardID: dashboardID))
         XCTAssertEqual(notifiedDashboardIDs, [dashboardID])
     }
+
+    /// Cancelling a session-token sign-in (`SessionTokenSignInForm.keep`) uses
+    /// `restoreSupersededGrant` so restoring a superseded rotation notifies
+    /// `.nativeOAuthTokensRotated` for downstream consumers like the location
+    /// host pass.
+    @MainActor
+    func testSessionTokenCancelKeepPostsRotationNotificationWhenRestoringSupersededGrant() async throws {
+        let dashboardID = UUID()
+        defer { KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID) }
+        let grantA = NativeOAuthTokenSet(
+            accessToken: "access-a",
+            refreshToken: "refresh-a",
+            expiresAt: 4_000_000_000,
+            provider: "self-hosted",
+            userID: "user"
+        )
+        let grantA1 = NativeOAuthTokenSet(
+            accessToken: "access-a1",
+            refreshToken: "refresh-a1",
+            expiresAt: 4_000_000_100,
+            provider: "self-hosted",
+            userID: "user"
+        )
+        let sessionTokens = NativeOAuthTokenSet.sessionToken("st-cancel")
+        NativeOAuthSession.recordSupersededGrant(
+            dashboardID: dashboardID,
+            previousRefreshToken: grantA.refreshToken,
+            replacement: grantA1
+        )
+        KeychainHelper.saveNativeOAuthTokens(sessionTokens, dashboardID: dashboardID)
+
+        var notifiedDashboardIDs: [UUID] = []
+        let observer = NotificationCenter.default.addObserver(
+            forName: .nativeOAuthTokensRotated,
+            object: nil,
+            queue: nil
+        ) { note in
+            if let id = note.userInfo?["dashboardID"] as? UUID {
+                notifiedDashboardIDs.append(id)
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        let cancelledResult = NativeOAuthLoginResult(
+            tokens: sessionTokens,
+            ticket: "ticket-st",
+            previousTokens: grantA
+        )
+        XCTAssertNil(SessionTokenSignInForm.keep(cancelledResult, cancelled: true, dashboardID: dashboardID))
+        XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID), grantA1)
+        XCTAssertEqual(notifiedDashboardIDs, [dashboardID])
+    }
+
+    /// The superseded-grant recovery cache is scoped per dashboard and pins
+    /// each dashboard's still-stored Keychain predecessor (compressing its
+    /// chain to the latest replacement), so rotations on other dashboards or
+    /// long chains while Keychain writes fail never evict the recovery record.
+    @MainActor
+    func testSupersededGrantCachePreservesKeychainPredecessorAcrossOtherDashboardsAndManyRotations() async throws {
+        let dashboardA = UUID()
+        let dashboardB = UUID()
+        defer {
+            KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardA)
+            KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardB)
+        }
+
+        let grantA0 = NativeOAuthTokenSet(
+            accessToken: "a-0",
+            refreshToken: "r-a-0",
+            expiresAt: 4_000_000_000,
+            provider: "self-hosted",
+            userID: "alice"
+        )
+        let grantA1 = NativeOAuthTokenSet(
+            accessToken: "a-1",
+            refreshToken: "r-a-1",
+            expiresAt: 4_000_000_001,
+            provider: "self-hosted",
+            userID: "alice"
+        )
+        // Simulate Keychain stuck on A0 while A0 -> A1 rotated.
+        KeychainHelper.saveNativeOAuthTokens(grantA0, dashboardID: dashboardA)
+        NativeOAuthSession.recordSupersededGrant(
+            dashboardID: dashboardA,
+            previousRefreshToken: grantA0.refreshToken,
+            replacement: grantA1
+        )
+
+        // 80 rotations on another dashboard must not evict dashboardA's record.
+        for idx in 0..<80 {
+            let nextB = NativeOAuthTokenSet(
+                accessToken: "b-\(idx + 1)",
+                refreshToken: "r-b-\(idx + 1)",
+                expiresAt: Double(4_000_000_000 + idx),
+                provider: "self-hosted",
+                userID: "bob"
+            )
+            NativeOAuthSession.recordSupersededGrant(
+                dashboardID: dashboardB,
+                previousRefreshToken: "r-b-\(idx)",
+                replacement: nextB
+            )
+        }
+        XCTAssertEqual(
+            NativeOAuthSession.latestGrantSuperseding(grantA0, dashboardID: dashboardA),
+            grantA1,
+            "Rotations on other dashboards must not evict dashboardA's recovery record"
+        )
+
+        // 45 further chained rotations on dashboardA while Keychain stays stuck on A0
+        // exceed the per-dashboard cap (32) yet keep A0 resolving directly to A46.
+        var previous = grantA1
+        for idx in 2...46 {
+            let next = NativeOAuthTokenSet(
+                accessToken: "a-\(idx)",
+                refreshToken: "r-a-\(idx)",
+                expiresAt: Double(4_000_000_000 + idx),
+                provider: "self-hosted",
+                userID: "alice"
+            )
+            NativeOAuthSession.recordSupersededGrant(
+                dashboardID: dashboardA,
+                previousRefreshToken: previous.refreshToken,
+                replacement: next
+            )
+            previous = next
+        }
+        XCTAssertEqual(
+            NativeOAuthSession.latestGrantSuperseding(grantA0, dashboardID: dashboardA),
+            previous,
+            "Keychain predecessor A0 must stay pinned and compressed to the latest grant across long chains"
+        )
+    }
+
+    /// Rolling back a background dashboard must not invalidate/replace
+    /// `dashboardTicketBridge` when a live connection to another (even
+    /// unregistered) URL is active with `activeDashboardID == nil`.
+    @MainActor
+    func testRollbackDoesNotTearDownUnregisteredLiveConnectionBridge() async throws {
+        let suite = "NativeOAuthTests.rollbackPreserveOtherBridge.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: scratch)
+        }
+        let dashboardID = UUID()
+        defer { KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID) }
+        let grantA = NativeOAuthTokenSet(
+            accessToken: "access-a",
+            refreshToken: "refresh-a",
+            expiresAt: 4_000_000_000,
+            provider: "self-hosted",
+            userID: "user"
+        )
+        let grantA1 = NativeOAuthTokenSet(
+            accessToken: "access-a1",
+            refreshToken: "refresh-a1",
+            expiresAt: 4_000_000_100,
+            provider: "self-hosted",
+            userID: "user"
+        )
+        let grantB = NativeOAuthTokenSet(
+            accessToken: "access-b",
+            refreshToken: "refresh-b",
+            expiresAt: 4_000_000_200,
+            provider: "self-hosted",
+            userID: "user"
+        )
+        KeychainHelper.saveNativeOAuthTokens(grantA, dashboardID: dashboardID)
+
+        let refreshInFlight = expectation(description: "pre-commit refresh in flight")
+        let releaseRefresh = DispatchSemaphore(value: 0)
+        NativeOAuthURLProtocolStub.handler = { request in
+            switch request.url?.path {
+            case "/auth/native/refresh":
+                refreshInFlight.fulfill()
+                _ = releaseRefresh.wait(timeout: .now() + 5)
+                return (200, [
+                    "access_token": "access-a1", "refresh_token": "refresh-a1",
+                    "expires_at": 4_000_000_100, "provider": "self-hosted", "user_id": "user",
+                ])
+            case "/api/status":
+                let header = request.value(forHTTPHeaderField: "Authorization")
+                if header == "Bearer access-b" || header == "Bearer access-a1" {
+                    return (200, ["ok": true])
+                }
+                return (401, ["detail": "expired"])
+            default:
+                throw URLError(.badURL)
+            }
+        }
+        defer { releaseRefresh.signal() }
+
+        let existingSession = NativeOAuthSession(tokens: grantA, dashboardID: dashboardID, client: makeClient())
+        defer { existingSession.invalidate() }
+        let existingRequestTask = Task { @MainActor in
+            try await existingSession.requestJSON(path: "/api/status")
+        }
+        await fulfillment(of: [refreshInFlight], timeout: 5)
+
+        let rollbackEntered = expectation(description: "rollback entered settle wait")
+        var cancelledOnce = false
+        let baseURL = "https://hermes.example.test"
+        let dashboard = SavedDashboard(id: dashboardID, label: "VPS", normalizedURL: baseURL)
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: nil, dashboards: [dashboard]),
+            clearSessionPresentationCache: {},
+            reconnectScheduler: { _, _ in
+                return {
+                    if !cancelledOnce {
+                        cancelledOnce = true
+                        rollbackEntered.fulfill()
+                    }
+                }
+            },
+            chatResumeLifecycleOperations: ChatResumeLifecycleOperations(
+                connectClient: { _ in
+                    throw URLError(.cannotConnectToHost)
+                }
+            ),
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults),
+            profileAppearanceStore: ProfileAppearanceStore(
+                defaults: defaults,
+                avatarsRoot: scratch.appendingPathComponent("profile-avatars", isDirectory: true),
+                legacyAvatarDirectories: []
+            )
+        )
+
+        let connectTask = Task { @MainActor in
+            await appState.connectWithNativeOAuth(
+                NativeOAuthLoginResult(tokens: grantB, ticket: "ticket-b", previousTokens: grantA),
+                baseURL: baseURL
+            )
+        }
+
+        await fulfillment(of: [rollbackEntered], timeout: 5)
+        // Simulate another live connection on an unregistered URL while
+        // `activeDashboardID` is nil during the settle wait.
+        let otherURL = "https://other-unregistered.example.test"
+        appState.connection = HermesConnection(baseUrl: otherURL, ticket: "other-ticket")
+        appState.isConnected = true
+        appState.prepareDashboardBridge(for: otherURL)
+        let otherBridge = try XCTUnwrap(appState.dashboardTicketBridge)
+
+        releaseRefresh.signal()
+        let connected = await connectTask.value
+        let status = try await existingRequestTask.value
+        XCTAssertEqual(status["ok"] as? Bool, true)
+        XCTAssertFalse(connected)
+        XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID), grantA1)
+        XCTAssertTrue(
+            appState.dashboardTicketBridge === otherBridge,
+            "Rolling back another dashboard must not invalidate a live unregistered connection's bridge"
+        )
+    }
 }
 
 @MainActor
