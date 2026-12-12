@@ -144,7 +144,13 @@ extension AppState {
             return .afterCall
         }
         if case .switchFirst(let dashboardID) = ownership {
-            await switchDashboard(to: dashboardID)
+            // Asked again as the switch's own job starts: a call that came up
+            // in between switches nothing and waits too.
+            await switchDashboard(to: dashboardID, stillWanted: { [weak self] in self?.isVoiceCallInProgress != true })
+            if activeDashboardID != dashboardID, isVoiceCallInProgress {
+                showCallRefusal(AppLocalization.string("This report opens when the call ends."))
+                return .afterCall
+            }
             guard activeDashboardID == dashboardID, !showLogin else {
                 errorMessage = AppLocalization.string("Could not connect to that dashboard to open this notification.")
                 return .failed

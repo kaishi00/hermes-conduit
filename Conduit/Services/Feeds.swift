@@ -134,6 +134,49 @@ struct FeedReport: Identifiable, Hashable {
     static func opensOnTap(_ url: URL) -> Bool {
         ["http", "https"].contains(url.scheme?.lowercased() ?? "")
     }
+
+    /// The body as Conduit draws it. Its sender is outside Conduit, so
+    /// opening a report fetches nothing and runs nothing: a picture is a
+    /// link to it (named by its alt text), a line that is only a link
+    /// stays a link rather than a picture, a line of HTML (a page) shows as
+    /// the text written, and a `::` directive (a card, a Live Page) is
+    /// split by a zero-width space so it reads the same but draws nothing.
+    /// Code blocks are left as they are.
+    static func drawnBody(_ body: String) -> String {
+        var fence: String?
+        return body.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n").map { line in
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if let open = fence {
+                if trimmed.hasPrefix(open) { fence = nil }
+                return line
+            }
+            if let marker = ["```", "~~~"].first(where: { trimmed.hasPrefix($0) }) {
+                fence = marker
+                return line
+            }
+            if trimmed.hasPrefix("<") {
+                // Inline code, its fence longer than any run of backticks in it.
+                let ticks = String(repeating: "`", count: (longestBacktickRun(trimmed) + 1))
+                return "\(ticks) \(trimmed) \(ticks)"
+            }
+            let linked = line.replacingOccurrences(of: #"!\[([^\]]*)\]\(([^)]*)\)"#, with: "[$1]($2)", options: .regularExpression)
+                .replacingOccurrences(of: #"\[\]\("#, with: "[\(AppLocalization.string("Image"))](", options: .regularExpression)
+                .replacingOccurrences(of: "::", with: ":\u{200B}:")
+            if trimmed.range(of: #"^https?://\S+$"#, options: [.regularExpression, .caseInsensitive]) != nil {
+                return "[\(trimmed)](\(trimmed))"
+            }
+            return linked
+        }.joined(separator: "\n")
+    }
+
+    private static func longestBacktickRun(_ text: String) -> Int {
+        var longest = 0, run = 0
+        for character in text {
+            run = character == "`" ? run + 1 : 0
+            longest = max(longest, run)
+        }
+        return longest
+    }
 }
 
 /// The host's feed listener: where it listens and whether it answers.
@@ -333,7 +376,9 @@ struct FeedsClient {
         let dashboardHost = dashboardURL.flatMap { URLComponents(string: $0)?.host }
         let host = listener.hostOnly ? "127.0.0.1"
             : (listener.host == "0.0.0.0" ? (dashboardHost ?? "127.0.0.1") : listener.host)
-        let shown = host.contains(":") ? "[\(host)]" : host
+        // An IPv6 host keeps one pair of brackets, whether or not the dashboard's address gave it one.
+        let bare = host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host
+        let shown = bare.contains(":") ? "[\(bare)]" : bare
         return "http://\(shown):\(listener.port)\(path)"
     }
 
@@ -349,9 +394,20 @@ struct FeedsClient {
 struct FeedSource: Hashable {
     let profile: String
     /// The host's or profile's name, shown on its feeds; nil for the profile in use.
+    /// Not part of its identity: a store renamed (a profile that becomes the one in
+    /// use) keeps its cached feeds, listener and edits.
     var label: String?
     /// Another combined dashboard; nil for the one on screen.
     var dashboardID: UUID?
+
+    static func == (lhs: FeedSource, rhs: FeedSource) -> Bool {
+        lhs.profile == rhs.profile && lhs.dashboardID == rhs.dashboardID
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(profile)
+        hasher.combine(dashboardID)
+    }
 }
 
 /// A feed in the Inbox, with the store that keeps it: two hosts may each
@@ -463,21 +519,37 @@ final class FeedsListModel: ObservableObject {
             } catch {
                 guard reading == generation, !(error is CancellationError) else { return }
                 failure = failure ?? error
-                read += rows.filter { $0.source == source }
+                // Kept under the store's name now (a store's label isn't its identity).
+                read += rows.filter { $0.source == source }.map { FeedRow(source: source, feed: $0.feed) }
                 heard[source] = listeners[source]
             }
         }
         guard reading == generation else { return }
         let changed = Set(stamps.filter { edits[$0.key, default: 0] != $0.value }.keys)
-        read = read.filter { !changed.contains($0.source) } + rows.filter { changed.contains($0.source) }
+        let named = Dictionary(sources.map { ($0, $0) }, uniquingKeysWith: { first, _ in first })
+        read = read.filter { !changed.contains($0.source) }
+            + rows.filter { changed.contains($0.source) }.map { FeedRow(source: named[$0.source] ?? $0.source, feed: $0.feed) }
         for source in changed { heard[source] = listeners[source] }
         rows = Self.ordered(read)
         listeners = heard
-        phase = (failure != nil && answered == 0 && !sources.isEmpty) ? .failed(Self.describe(failure!)) : .loaded
+        if let failure, answered == 0, !sources.isEmpty {
+            phase = .failed(Self.describe(failure))
+        } else {
+            phase = .loaded
+        }
     }
 
-    /// A feed the host changed (a rename, a rotate, a setting): shown at once.
-    func replace(_ feed: FeedSummary, in source: FeedSource) {
+    /// Whether a change asked for on `dashboard` still belongs here: one
+    /// that answers after a switch is the dashboard left's, and shows on
+    /// the next read there rather than in this list.
+    private func owns(_ dashboard: UUID?) -> Bool {
+        dashboard == self.dashboard
+    }
+
+    /// A feed the host changed (a rename, a rotate, a setting): shown at
+    /// once, on the dashboard it was asked on.
+    func replace(_ feed: FeedSummary, in source: FeedSource, askedOn dashboard: UUID?) {
+        guard owns(dashboard) else { return }
         edits[source, default: 0] += 1
         guard let index = rows.firstIndex(where: { $0.source == source && $0.feed.id == feed.id }) else {
             rows = Self.ordered(rows + [FeedRow(source: source, feed: feed)])
@@ -487,13 +559,15 @@ final class FeedsListModel: ObservableObject {
         rows = Self.ordered(rows)
     }
 
-    func remove(_ feedID: String, in source: FeedSource) {
+    func remove(_ feedID: String, in source: FeedSource, askedOn dashboard: UUID?) {
+        guard owns(dashboard) else { return }
         edits[source, default: 0] += 1
         rows.removeAll { $0.source == source && $0.feed.id == feedID }
     }
 
     /// The listener as the host took it (turned on, a new port).
-    func setListener(_ listener: FeedListener, for source: FeedSource) {
+    func setListener(_ listener: FeedListener, for source: FeedSource, askedOn dashboard: UUID?) {
+        guard owns(dashboard) else { return }
         edits[source, default: 0] += 1
         listeners[source] = listener
     }

@@ -214,10 +214,11 @@ struct V2FeedsMailbox: View {
 
     private func change(_ row: FeedRow, _ changes: [String: Any]) {
         Haptics.selection()
+        let dashboard = appState.activeDashboardID
         Task {
             do {
                 let feed = try await appState.feedsClient(for: row.source).update(row.feed.id, changes)
-                model.replace(feed, in: row.source)
+                model.replace(feed, in: row.source, askedOn: dashboard)
             } catch {
                 appState.showNotice(FeedsListModel.describe(error), systemImage: "exclamationmark.triangle.fill")
             }
@@ -344,6 +345,8 @@ struct V2FeedReportsPage: View {
     @State private var severity: FeedSeverity?
     @State private var unreadOnly = false
     @State private var loadingMore = false
+    /// The last next page failed; a Try Again row asks for it again.
+    @State private var moreFailed = false
     @State private var settings: FeedRow?
     @State private var generation = 0
 
@@ -372,6 +375,16 @@ struct V2FeedReportsPage: View {
         let dashboard: UUID?
         let severity: FeedSeverity?
         let unreadOnly: Bool
+        /// The newest report the counts know of where this page reads: one
+        /// filed while the page is open (its push refreshes the counts), or
+        /// the counts' first read after a switch, reads the page again.
+        /// Marking one read doesn't.
+        let newest: Date?
+    }
+
+    private var newest: Date? {
+        let rows = feedRow.map { row in model.rows.filter { $0.id == row.id } } ?? model.rows.filter { !$0.feed.muted }
+        return rows.compactMap(\.feed.latestAt).max()
     }
 
     var body: some View {
@@ -381,8 +394,12 @@ struct V2FeedReportsPage: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { menu }
             }
-            .task(id: Reading(dashboard: appState.activeDashboardID, severity: severity, unreadOnly: unreadOnly)) {
+            .task(id: Reading(dashboard: appState.activeDashboardID, severity: severity, unreadOnly: unreadOnly, newest: newest)) {
                 await load()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .conduitFeedReportRead)) { note in
+                guard let id = note.object as? String, let read = note.userInfo?["read"] as? Bool else { return }
+                shown(id, read: read)
             }
             .sheet(item: $settings) { row in
                 V2FeedSettingsSheet(appState: appState, model: model, row: row)
@@ -411,20 +428,20 @@ struct V2FeedReportsPage: View {
                 if case .feed = scope, !unreadOnly, severity == nil {
                     Text(AppLocalization.string("Reports your scripts and services post to this feed show here. Its address and token are in Settings."))
                 }
+            } actions: {
+                Button(AppLocalization.string("Refresh")) { Task { await refresh() } }
             }
         } else {
             List {
                 ForEach(reports) { row in
                     NavigationLink {
-                        V2FeedReportView(appState: appState, row: row) { read in
-                            setRead(row, read, sent: true)
-                        }
+                        V2FeedReportView(appState: appState, row: row)
                     } label: {
                         V2FeedReportLabel(row: row, showsFeed: scope == .allUnread)
                     }
                     .swipeActions(edge: .leading, allowsFullSwipe: true) {
                         Button {
-                            setRead(row, !row.report.read, sent: false)
+                            setRead(row, !row.report.read)
                         } label: {
                             Label(row.report.read ? AppLocalization.string("Mark as Unread") : AppLocalization.string("Mark as Read"),
                                   systemImage: row.report.read ? "envelope.badge" : "envelope.open")
@@ -439,17 +456,25 @@ struct V2FeedReportsPage: View {
                     ProgressView()
                         .frame(maxWidth: .infinity)
                         .listRowBackground(Color.clear)
+                } else if moreFailed, !cursors.isEmpty {
+                    // A next page that failed: its cursor waits for this.
+                    Button(AppLocalization.string("Try Again")) { Task { await loadMore() } }
+                        .frame(maxWidth: .infinity)
+                        .listRowBackground(Color.clear)
                 }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .refreshable {
-                // All unread reads the stores the counts name: a store
-                // whose feeds were all read may have new ones.
-                if feedRow == nil { await appState.refreshFeeds() }
-                await load()
-            }
+            .refreshable { await refresh() }
         }
+    }
+
+    /// Pull to refresh, or the empty page's Refresh. All unread reads the
+    /// stores the counts name: a store whose feeds were all read may have
+    /// new ones.
+    private func refresh() async {
+        if feedRow == nil { await appState.refreshFeeds() }
+        await load()
     }
 
     private var menu: some View {
@@ -502,6 +527,10 @@ struct V2FeedReportsPage: View {
     private func load() async {
         generation += 1
         let reading = generation
+        // The cursors were the last read's (another filter's, maybe): no next
+        // page until this read brings its own.
+        cursors = [:]
+        moreFailed = false
         if loaded.isEmpty { phase = .loading }
         var read: [FeedReportRow] = []
         var nextCursors: [FeedSource: String] = [:]
@@ -538,6 +567,7 @@ struct V2FeedReportsPage: View {
         }
         guard let floor = floors.map({ $0.1 }).max() else { return }
         loadingMore = true
+        moreFailed = false
         defer { loadingMore = false }
         for (source, oldest) in floors where oldest == floor {
             guard let cursor = cursors[source] else { continue }
@@ -552,30 +582,35 @@ struct V2FeedReportsPage: View {
                 cursors[source] = page.next
             } catch {
                 guard reading == generation, !(error is CancellationError) else { return }
+                moreFailed = true
                 appState.showNotice(FeedsListModel.describe(error), systemImage: "exclamationmark.triangle.fill")
                 return
             }
         }
     }
 
-    /// Shows a report read or unread at once, sends it unless the report's
-    /// own view already did, and reads the counts again. An unread-only
-    /// list keeps a report read here until it's read again, as Mail does.
-    private func setRead(_ row: FeedReportRow, _ read: Bool, sent: Bool) {
-        if let index = loaded.firstIndex(where: { $0.id == row.id }) { loaded[index].report.read = read }
-        if !sent { Haptics.selection() }
+    /// A swipe: shows the report read or unread at once, sends it, and
+    /// reads the counts again. An unread-only list keeps a report read here
+    /// until it's read again, as Mail does.
+    private func setRead(_ row: FeedReportRow, _ read: Bool) {
+        shown(row.id, read: read)
+        Haptics.selection()
         Task {
-            if !sent {
-                do {
-                    try await appState.feedsClient(for: row).mark([row.report.id], read: read)
-                } catch {
-                    if let index = loaded.firstIndex(where: { $0.id == row.id }) { loaded[index].report.read = !read }
-                    appState.showNotice(AppLocalization.string("Couldn't update the read state."),
-                                        systemImage: "exclamationmark.triangle.fill")
-                }
+            do {
+                try await appState.feedsClient(for: row).mark([row.report.id], read: read)
+            } catch {
+                shown(row.id, read: !read)
+                appState.showNotice(AppLocalization.string("Couldn't update the read state."),
+                                    systemImage: "exclamationmark.triangle.fill")
             }
             await appState.refreshFeeds()
         }
+    }
+
+    /// A report's read state as shown here (a swipe, or the report opened
+    /// from this page or from a tapped push).
+    private func shown(_ id: String, read: Bool) {
+        if let index = loaded.firstIndex(where: { $0.id == id }) { loaded[index].report.read = read }
     }
 
     /// Marks read what this page shows, up to its newest report per store
@@ -660,16 +695,27 @@ struct V2FeedReportLabel: View {
     }
 }
 
+extension Notification.Name {
+    /// A report shown read or unread (opened, or Mark as Read/Unread), from
+    /// a page or a tapped push's sheet: every list showing it follows.
+    /// `object` is the FeedReportRow's id; userInfo["read"] the Bool.
+    static let conduitFeedReportRead = Notification.Name("conduit.feedReportRead")
+}
+
 /// One report as its sender wrote it. Opening it marks it read.
 struct V2FeedReportView: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     let appState: AppState
-    @State var row: FeedReportRow
-    /// The list's copy follows: read on open, or Mark as Unread.
-    var onRead: (Bool) -> Void = { _ in }
+    @State private var row: FeedReportRow
     /// In a sheet over the app (a tapped push): a Done button.
-    var inSheet = false
+    let inSheet: Bool
     @State private var asking = false
+
+    init(appState: AppState, row: FeedReportRow, inSheet: Bool = false) {
+        self.appState = appState
+        _row = State(initialValue: row)
+        self.inSheet = inSheet
+    }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
@@ -696,7 +742,7 @@ struct V2FeedReportView: View {
                 if !report.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     // Only the web, as the report's links: a sender's
                     // Markdown link never opens another app's scheme.
-                    MarkdownText(source: report.body)
+                    MarkdownText(source: FeedReport.drawnBody(report.body))
                         .environment(\.openURL, OpenURLAction { [openURL] url in
                             guard FeedReport.opensOnTap(url) else { return .discarded }
                             openURL(url)
@@ -749,7 +795,7 @@ struct V2FeedReportView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button {
-                        mark(read: !row.report.read)
+                        mark(read: !row.report.read, asked: true)
                     } label: {
                         Label(row.report.read ? AppLocalization.string("Mark as Unread") : AppLocalization.string("Mark as Read"),
                               systemImage: row.report.read ? "envelope.badge" : "envelope.open")
@@ -772,23 +818,33 @@ struct V2FeedReportView: View {
             }
         }
         .task {
-            if !row.report.read { mark(read: true) }
+            if !row.report.read { mark(read: true, asked: false) }
         }
     }
 
-    private func mark(read: Bool) {
+    /// Shows it at once wherever it's listed, then sends it; a refusal puts
+    /// it back, and says so when the user asked (not for the read on open).
+    private func mark(read: Bool, asked: Bool) {
         let was = row.report.read
-        row.report.read = read
-        onRead(read)
+        if asked { Haptics.selection() }
+        show(read)
         Task {
             do {
                 try await appState.feedsClient(for: row).mark([row.report.id], read: read)
             } catch {
-                row.report.read = was
-                onRead(was)
+                show(was)
+                if asked {
+                    appState.showNotice(AppLocalization.string("Couldn't update the read state."),
+                                        systemImage: "exclamationmark.triangle.fill")
+                }
             }
             await appState.refreshFeeds()
         }
+    }
+
+    private func show(_ read: Bool) {
+        row.report.read = read
+        NotificationCenter.default.post(name: .conduitFeedReportRead, object: row.id, userInfo: ["read": read])
     }
 }
 
@@ -890,10 +946,13 @@ struct V2FeedCreateSheet: View {
         // The store picked, while the Inbox still reads it; else its first.
         let sources = appState.feedSources
         if !sources.contains(source), let first = sources.first { source = first }
+        let dashboard = appState.activeDashboardID
         do {
             let feed = try await appState.feedsClient(for: source).create(
                 name: name.trimmingCharacters(in: .whitespacesAndNewlines), push: push)
-            model.replace(feed, in: source)
+            // Made on a dashboard since left: it's there, not in this list.
+            guard appState.activeDashboardID == dashboard else { return }
+            model.replace(feed, in: source, askedOn: dashboard)
             created = FeedRow(source: source, feed: feed)
             Task { await appState.refreshFeeds() }
         } catch {
@@ -954,6 +1013,10 @@ struct V2FeedSettingsForm: View {
         model.listeners[row.source]
     }
 
+    private var isListed: Bool {
+        model.rows.contains { $0.id == row.id }
+    }
+
     private var address: String? {
         guard let path = feed.path, let listener else { return nil }
         return FeedsClient.address(path: path, listener: listener, dashboardURL: appState.feedDashboardURL(for: row.source))
@@ -970,7 +1033,9 @@ struct V2FeedSettingsForm: View {
                     .onSubmit { saveText() }
                     .disabled(saving)
                 Toggle(AppLocalization.string("Pinned"), isOn: Binding(get: { feed.pinned }, set: { save(["pinned": $0]) }))
+                    .disabled(saving)
                 Toggle(AppLocalization.string("Muted"), isOn: Binding(get: { feed.muted }, set: { save(["muted": $0]) }))
+                    .disabled(saving)
             } footer: {
                 Text(AppLocalization.string("A muted feed sends no notifications and stays out of All unread."))
             }
@@ -978,11 +1043,13 @@ struct V2FeedSettingsForm: View {
                 Picker(AppLocalization.string("Notifications"), selection: Binding(get: { feed.push }, set: { save(["push": $0.rawValue]) })) {
                     ForEach(FeedPush.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
+                .disabled(saving)
                 Stepper(value: $keepDays, in: 1...365) {
                     LabeledContent(AppLocalization.string("Keep reports"), value: Self.days(keepDays))
                 } onEditingChanged: { editing in
                     if !editing, keepDays != feed.keepDays { save(["keep_days": keepDays]) }
                 }
+                .disabled(saving)
             } footer: {
                 Text(AppLocalization.string("A critical report notifies on Badge only too."))
             }
@@ -1025,6 +1092,7 @@ struct V2FeedSettingsForm: View {
                     Label(AppLocalization.string("Delete Feed…"), systemImage: "trash")
                 }
             }
+            .disabled(saving)
             if let failure {
                 Section {
                     Text(verbatim: failure)
@@ -1034,6 +1102,11 @@ struct V2FeedSettingsForm: View {
         }
         .navigationTitle(Text(verbatim: feed.name))
         .navigationBarTitleDisplayMode(.inline)
+        // A dashboard or profile switch (its list goes), or the feed deleted
+        // elsewhere: these settings are no longer the list's.
+        .onChange(of: isListed) { _, listed in
+            if !listed { close() }
+        }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 // It closes once the host took the name and group; a
@@ -1136,14 +1209,18 @@ struct V2FeedSettingsForm: View {
         Task { await send(changes) }
     }
 
+    /// One change at a time: every control that sends one is held until
+    /// it settles, so Done never closes over a change still on its way.
     @discardableResult
     private func send(_ changes: [String: Any]) async -> Bool {
+        guard !saving else { return false }
         failure = nil
         saving = true
         defer { saving = false }
+        let dashboard = appState.activeDashboardID
         do {
             let updated = try await appState.feedsClient(for: row.source).update(row.feed.id, changes)
-            model.replace(updated, in: row.source)
+            model.replace(updated, in: row.source, askedOn: dashboard)
             return true
         } catch {
             failure = FeedsListModel.describe(error)
@@ -1152,11 +1229,15 @@ struct V2FeedSettingsForm: View {
     }
 
     private func rotate(keepOld: Bool) {
+        guard !saving else { return }
         failure = nil
+        saving = true
+        let dashboard = appState.activeDashboardID
         Task {
+            defer { saving = false }
             do {
                 let updated = try await appState.feedsClient(for: row.source).rotate(row.feed.id, keepOld: keepOld)
-                model.replace(updated, in: row.source)
+                model.replace(updated, in: row.source, askedOn: dashboard)
             } catch {
                 failure = FeedsListModel.describe(error)
             }
@@ -1164,15 +1245,19 @@ struct V2FeedSettingsForm: View {
     }
 
     private func delete() {
+        guard !saving else { return }
         failure = nil
+        saving = true
+        let dashboard = appState.activeDashboardID
         Task {
+            defer { saving = false }
             do {
                 try await appState.feedsClient(for: row.source).delete(row.feed.id)
-                model.remove(row.feed.id, in: row.source)
+                model.remove(row.feed.id, in: row.source, askedOn: dashboard)
                 close()
                 await appState.refreshFeeds()
             } catch FeedsClient.Failure.gone {
-                model.remove(row.feed.id, in: row.source)
+                model.remove(row.feed.id, in: row.source, askedOn: dashboard)
                 close()
             } catch {
                 failure = FeedsListModel.describe(error)
@@ -1192,7 +1277,7 @@ struct V2FeedSettingsForm: View {
                 // addresses.
                 let taken = try await appState.feedsClient(for: row.source).saveListener(enabled: enabled, bind: bind)
                 guard appState.activeDashboardID == dashboard else { return }
-                model.setListener(taken, for: row.source)
+                model.setListener(taken, for: row.source, askedOn: dashboard)
                 await appState.refreshFeeds()
             } catch {
                 failure = FeedsListModel.describe(error)

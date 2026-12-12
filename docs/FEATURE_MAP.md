@@ -4679,8 +4679,11 @@ time, swipe read or unread, Unread Only, a severity filter, Mark All as Read
 up to the newest report shown) · All unread (every store's unread reports
 but a muted feed's, newest first, each store a page at a time: the host
 leaves muted feeds out with `unmuted`, and its Mark All as Read leaves them
-unread) · a report (its body drawn as Markdown, its links and its body's
-opening the web only, read on open, Mark as Unread, Copy, Ask Hermes: a new
+unread) · a report (its body drawn as Markdown with nothing fetched or run
+on open: a picture is a link to it, a line of HTML or a `::` directive stays
+the text written, code blocks as written; its links and its body's
+opening the web only, read on open, Mark as Unread (a refusal says so), Copy,
+every list showing it following its read state, Ask Hermes: a new
 chat in the report's profile on the dashboard it was read from, with the
 report in the composer; the report stays open until the chat has it) · a feed's settings (name, group, pinned, muted, push level, days
 kept; the address and token, a curl line to try it; the host's listener:
@@ -4691,9 +4694,10 @@ use, All's other profiles, each bot's profile and every other combined
 dashboard's profiles, each row naming whose it is (see Combined dashboards)
 · the `feed.report` push: the relay sends it only to a Conduit that turns
 `feed_report` on (relay 0.31+, `feed-reports`), its tap opens the report
-over the screen after switching to its dashboard (one tapped during a call
-opens when the call ends, as a room invite does; leaving a dashboard closes
-its report and clears its feeds' count), its banner shows while
+over the screen after switching to its dashboard (one tapped during a call,
+or with a call that starts while it switches or reads, opens when the call
+ends, as a room invite does; leaving a dashboard closes its report and its
+feed settings and clears its feeds' count), its banner shows while
 Conduit is open, its copy (NotificationCopy: titled by the feed's name,
 generic "New report"), Settings > Notifications > Feed reports · the
 notifier (feed_store.py, feed_listener.py, feed_tool.py's `conduit_feeds`
@@ -4710,12 +4714,13 @@ with Mark All as Read up to what it showed, filters, Load More, Ask Hermes (a
 switch first for another dashboard's feed), New Feed and each feed's settings
 and the host's listener; the rail's badge counts feeds' unread with the Inbox's
 (`desktop/src/renderer/src/components/Feeds.tsx`,
-`desktop/src/renderer/src/state/feeds.ts`, desktop#1651). No notifications
-there: the desktop gets no `feed.report` push.
+`desktop/src/renderer/src/state/feeds.ts`, desktop#1651); a report's body
+fetches no picture and draws no directive there either (`Markdown`'s `sent`,
+desktop#1657). No notifications there: the desktop gets no `feed.report` push.
 
 **Code**
-- Models, client, list model, push target: `Conduit/Services/Feeds.swift` (FeedSeverity, FeedPush, FeedSummary, FeedReport, FeedListener, FeedsClient and its routes, address and curl; FeedSource, FeedRow, FeedReportRow; FeedsListModel's reload over every store, reset on another dashboard, ordered, matching, unread; FeedReportTarget.parse)
-- The stores, unread count, a tapped report and Ask Hermes: `Conduit/Services/AppState+Feeds.swift` (supportsFeeds, feedSources, offersFeeds, inboxHasUnread, feedsClient(for:), refreshFeeds, openFeedReport, askHermes(about:), feedReportPrompt); `Conduit/Services/AppState.swift` (feedsList, feedsUnreadCount, presentedFeedReport, showsInboxScreen, inboxScreenAvailability); resetFeedsForDashboardLeave from `Conduit/Services/AppState+Dashboards.swift` and `Conduit/Services/AppState+Connection.swift`
+- Models, client, list model, push target: `Conduit/Services/Feeds.swift` (FeedSeverity, FeedPush, FeedSummary, FeedReport and drawnBody, FeedListener, FeedsClient and its routes, address and curl; FeedSource (its identity the dashboard and profile, not the label), FeedRow, FeedReportRow; FeedsListModel's reload over every store, reset on another dashboard, replace, remove and setListener only on the dashboard asked on, ordered, matching, unread; FeedReportTarget.parse)
+- The stores, unread count, a tapped report and Ask Hermes: `Conduit/Services/AppState+Feeds.swift` (supportsFeeds, feedSources, offersFeeds, inboxHasUnread, feedsClient(for:), refreshFeeds, openFeedReport, askHermes(about:), feedReportPrompt); `Conduit/Services/AppState.swift` (feedsList, feedsUnreadCount, presentedFeedReport, showsInboxScreen, inboxScreenAvailability); resetFeedsForDashboardLeave from `Conduit/Services/AppState+Dashboards.swift` and `Conduit/Services/AppState+Connection.swift`; `Conduit/Services/AppState+ChatOnScreen.swift` (a report's sheet covers the chat, so its notifications aren't cleared under it)
 - Views: `Conduit/Views/V2/V2FeedsViews.swift` (V2InboxFeedsGate, V2FeedsMailbox, V2FeedRowLabel, V2FeedReportsPage, V2FeedReportView, V2FeedReportSheet, V2FeedCreateSheet, V2FeedSettingsForm); `Conduit/Views/V2/V2InboxPage.swift` (jobsOnly, the + and the reader's feeds refresh); `Conduit/Views/V2/V2Shell.swift` (the tab's dot, and the tab on a host with feeds and no scheduled-job Inbox); `Conduit/Views/RootView.swift` (the report's sheet)
 - Push: `Conduit/Services/PushNotificationService.swift` (feedReport preference, relayKeepsFeedReport, resendsFeedReport, pendingFeedReport, isFeedReportPush, parseFeedReportTarget); `Conduit/ConduitApp.swift` (the banner, feedReportRouteKey); `Shared/Notifications/NotificationCopy.swift` (generic, labelTitle); `Conduit/Views/AuxiliaryViews.swift` (Feed reports switch)
 - The notifier: `notifier/feed_store.py`, `notifier/feed_listener.py`, `notifier/feed_tool.py`, `notifier/dashboard/api/feeds.py`, `notifier/relay/src/server.mjs` (`feed.report`)
@@ -4725,12 +4730,13 @@ there: the desktop gets no `feed.report` push.
 - Eric, 2026-12-11 (design doc "Inbox feeds: design"): feeds work across every dashboard and profile the app reads, and two hosts' feeds of the same name stay two rows, each naming its host; making, renaming, rotating and deleting a feed never touch Hermes' webhook config or restart the gateway; reports keep their fields as sent, never read out of rendered text; opening a feed marks nothing read, each report is read on its own; twenty feeds still fit (pinned first, muted last, search past eight, groups named on the rows).
 - Hermes' webhook delivery only passes rendered text and its dashboard routes all sit behind sign-in, so the plugin listens itself (port 8650, in the dashboard's process, never a profile's plugin host); the URL always names the profile. A first feed turns the listener on; one the dashboard's owner turned off stays off (notifier#1485's review).
 - A feed's push level: Off, Badge only (the default: the Inbox's count says it), Notify or Time-sensitive; a critical report notifies on Badge only too, a muted feed never. Mark All as Read takes only the reports filed up to the newest one shown.
+- A report's sender is outside Conduit: opening one fetches nothing and runs nothing (pictures as links, HTML and directives as text), on the phone and the desktop alike. A change to a feed that answers after a dashboard switch (a mute, a rename, a new token, a delete, the listener) shows on that dashboard's next read, never in another dashboard's list (2026-12-12, #PRNUM).
 - Eric, 2026-12-11: stage 3 follows stage 2: Pulse cards for critical reports, feed folders, CarPlay and Watch read-aloud, an Inbox widget.
 
 **Open gaps**
 - Stage 3: Pulse cards for critical reports, feed folders, CarPlay and Watch read-aloud, an Inbox widget.
 
-**Checked:** 2026-12-11, #4388 (the feeds mailbox, a feed's and a report's pages, settings, New Feed, the push and its tap, Settings > Notifications > Feed reports).
+**Checked:** 2026-12-12, #PRNUM (#4388's review leftovers: changes publish only on the dashboard asked on; a call that starts during a tapped report's switch waits too; a renamed store keeps its feeds; an IPv6 dashboard's feed address; the reports page follows new reports and every read, a filter's read drops the old cursors, Try Again for a failed next page, Refresh on an empty page; settings send one change at a time and close with their dashboard; report bodies fetch nothing; desktop#1657 for the desktop's); 2026-12-11, #4388 (the feeds mailbox, a feed's and a report's pages, settings, New Feed, the push and its tap, Settings > Notifications > Feed reports).
 
 ## A scheduled job's model
 

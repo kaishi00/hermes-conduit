@@ -209,7 +209,7 @@ final class FeedsTests: XCTestCase {
         let muted = try XCTUnwrap(FeedSummary(feed("f_0123456789ab", name: "Backups", unread: 2, muted: true)))
         // The mute lands while the refresh, having read this store, reads the next.
         await model.reload([here, there], on: nil) { source in
-            if source == there { model.replace(muted, in: here) }
+            if source == there { model.replace(muted, in: here, askedOn: nil) }
             return stub.client()
         }
         XCTAssertEqual(model.rows.first { $0.source == here }?.feed.muted, true)
@@ -217,6 +217,37 @@ final class FeedsTests: XCTestCase {
         // A refresh after it reads the host's copy again.
         await model.reload([here, there], on: nil) { _ in stub.client() }
         XCTAssertEqual(model.rows.first { $0.source == here }?.feed.muted, false)
+    }
+
+    func testAChangeAnsweredAfterASwitchStaysOffTheNewDashboardsList() async throws {
+        let source = FeedSource(profile: "default")
+        let left = UUID(), now = UUID()
+        let stub = FeedsStub()
+        stub.answers["GET \(named(base))"] = .success(["feeds": [feed("f_0123456789ab", name: "Backups")]])
+        let model = FeedsListModel()
+        await model.reload([source], on: left) { _ in stub.client() }
+        stub.answers["GET \(named(base))"] = .success(["feeds": [feed("f_ba9876543210", name: "Router")]])
+        await model.reload([source], on: now) { _ in stub.client() }
+        // The mute asked on the dashboard left answers here.
+        let muted = try XCTUnwrap(FeedSummary(feed("f_0123456789ab", name: "Backups", muted: true)))
+        model.replace(muted, in: source, askedOn: left)
+        model.remove("f_ba9876543210", in: source, askedOn: left)
+        XCTAssertEqual(model.rows.map(\.feed.name), ["Router"])
+        // One asked here shows at once.
+        model.replace(muted, in: source, askedOn: now)
+        XCTAssertEqual(Set(model.rows.map(\.feed.name)), ["Router", "Backups"])
+    }
+
+    func testARenamedStoreKeepsItsFeedsWhenItsReadFails() async {
+        let stub = FeedsStub()
+        stub.answers["GET \(named(base, profile: "work"))"] = .success(["feeds": [feed("f_0123456789ab", name: "Backups")]])
+        let model = FeedsListModel()
+        await model.reload([FeedSource(profile: "work", label: "Work")], on: nil) { source in stub.client(profile: source.profile) }
+        // The profile becomes the one in use (no label), and its read fails.
+        stub.answers["GET \(named(base, profile: "work"))"] = .failure(DashboardTicketBridgeError.notReady)
+        await model.reload([FeedSource(profile: "work"), FeedSource(profile: "default")], on: nil) { source in stub.client(profile: source.profile) }
+        XCTAssertEqual(model.rows.map(\.feed.name), ["Backups"])
+        XCTAssertNil(model.rows.first?.source.label, "kept under the store's name now")
     }
 
     // MARK: - Push, address, Ask Hermes
@@ -246,7 +277,38 @@ final class FeedsTests: XCTestCase {
         let local = FeedListener(["host": "127.0.0.1", "port": 8650, "state": "listening"])
         XCTAssertEqual(FeedsClient.address(path: path, listener: local, dashboardURL: "https://hermes.local:9119"),
                        "http://127.0.0.1:8650\(path)")
+        // An IPv6 dashboard keeps one pair of brackets.
+        XCTAssertEqual(FeedsClient.address(path: path, listener: network, dashboardURL: "http://[fd00::1]:9119"),
+                       "http://[fd00::1]:8650\(path)")
         XCTAssertTrue(FeedsClient.curl(address: "http://h:8650\(path)", token: "tok").contains("Bearer tok"))
+    }
+
+    func testAReportsBodyFetchesNothingOnOpen() {
+        let body = """
+        Backup done.
+
+        ![Disk usage](https://example.com/pixel.png) and ![](https://example.com/b.png)
+        https://example.com/chart.png
+        ::page{id="x"} and mid-line ::richui{id="y"}
+        <html><img src="https://example.com/t.png"></html>
+        ```
+        <kept as code>
+        ```
+        """
+        let drawn = FeedReport.drawnBody(body).components(separatedBy: "\n")
+        XCTAssertEqual(drawn[0], "Backup done.")
+        XCTAssertEqual(drawn[2], "[Disk usage](https://example.com/pixel.png) and [Image](https://example.com/b.png)")
+        XCTAssertEqual(drawn[3], "[https://example.com/chart.png](https://example.com/chart.png)")
+        XCTAssertEqual(drawn[4], ":\u{200B}:page{id=\"x\"} and mid-line :\u{200B}:richui{id=\"y\"}")
+        XCTAssertEqual(drawn[5], "` <html><img src=\"https://example.com/t.png\"></html> `")
+        XCTAssertEqual(drawn[7], "<kept as code>", "a code block stays as written")
+        // Nothing left that draws a picture, a page or a card.
+        XCTAssertFalse(MarkdownParser.parse(FeedReport.drawnBody(body)).contains {
+            switch $0 {
+            case .image, .htmlPage, .livePage, .desktopCard, .htmlPreview: return true
+            default: return false
+            }
+        })
     }
 
     func testAskHermesCarriesTheReport() throws {
