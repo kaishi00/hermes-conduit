@@ -259,7 +259,10 @@ final class ChatListReturnTests: XCTestCase {
         appState.observeChatReadState()
         XCTAssertTrue(appState.isSessionUnread(replied), "The open is still on its way")
 
+        XCTAssertFalse(appState.chatListHoldExpired(for: "open"))
+
         now = now.addingTimeInterval(AppState.chatListHoldSeconds + 1)
+        XCTAssertTrue(appState.chatListHoldExpired(for: "open"), "Leaving it counts again")
         appState.observeChatReadState()
         XCTAssertFalse(appState.isSessionUnread(replied), "On screen again, it reads")
     }
@@ -303,6 +306,7 @@ final class ChatListReturnTests: XCTestCase {
         XCTAssertNotNil(appState.chatListClosedForOpenUntil)
         appState.releaseChatListHold()
         XCTAssertNil(appState.chatListClosedForOpenUntil, "The bound goes with the hold")
+        XCTAssertNil(appState.chatLeftForList, "Showing again, leaving it counts again")
     }
 
     /// A resume giving the chat under the list a new id while the tap's

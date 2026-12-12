@@ -1395,8 +1395,10 @@ extension AppState {
     /// left the app): what the next listing reports for it, up to this moment,
     /// was seen.
     func noteChatLeft(_ sessionID: String?) {
-        // The list covering it noted it already; what came after never showed.
-        guard isSceneActive, let sessionID, sessionID != chatLeftForList else { return }
+        // The list covering it noted it already; what came after never
+        // showed, until the hold on it ran out (chatListHoldExpired).
+        guard isSceneActive, let sessionID,
+              sessionID != chatLeftForList || chatListHoldExpired(for: sessionID) else { return }
         if let session = readStateSessions.first(where: { ([$0.id] + $0.alternateIds).contains(sessionID) }) {
             guard !chatReadState.isExplicitlyUnread(session, profile: activeProfile) else { return }
             let profile = activeProfile

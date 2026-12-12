@@ -1823,8 +1823,10 @@ final class AppState: ObservableObject {
             // 4390). The list it returns to reads the catalog again
             // (refreshCatalogAfterLeavingChat, from RootView, whenever the
             // chat is covered).
-            if !oldValue, showSidebar, !botChatCoversOpenChat {
-                noteChatLeft(activeSessionId)
+            // Under a Bot Chat's cover it already wasn't showing: nothing to
+            // note, but it isn't left again either.
+            if !oldValue, showSidebar {
+                if !botChatCoversOpenChat { noteChatLeft(activeSessionId) }
                 chatLeftForList = activeSessionId
                 chatListClosedForOpen = nil
             }
@@ -3582,7 +3584,16 @@ final class AppState: ObservableObject {
     /// The open the list closed for won't land (it failed, or nothing was
     /// started): the chat it closed over shows again.
     func releaseChatListHold() {
-        if chatListClosedForOpen == activeSessionId { chatListClosedForOpen = nil }
+        guard chatListClosedForOpen == activeSessionId else { return }
+        chatListClosedForOpen = nil
+        // It shows from here on, so leaving it counts again (noteChatLeft).
+        if chatLeftForList == activeSessionId { chatLeftForList = nil }
+    }
+    /// The open the list closed over this chat for has had its
+    /// chatListHoldSeconds: the chat counts as showing again.
+    func chatListHoldExpired(for sessionID: String) -> Bool {
+        guard chatListClosedForOpen == sessionID, let until = chatListClosedForOpenUntil else { return false }
+        return until <= chatReadStateNow()
     }
     var activeAutomaticChatResumeWork: ChatResumeAutomaticWorkToken?
     var chatViewportSnapshotProvider: (
