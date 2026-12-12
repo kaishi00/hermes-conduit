@@ -3,7 +3,8 @@
 //  Conduit
 //
 //  Settings > Skills & tools > Plugins, the agent half of Hermes Desktop's
-//  Plugins tab: the plugins installed for the profile with their switches,
+//  Plugins tab: the plugins installed for the profile with their switches
+//  (each bot keeps its own, and changes them from its own tab),
 //  each with a page to update or uninstall it, then Hermes' plugin catalog
 //  to install from (its featured shelf and Browse All, PluginCatalogViews). A change Hermes applies on the gateway's next start
 //  offers Restart Gateway.
@@ -19,13 +20,10 @@ struct CapabilityPluginsTab: View {
     @State private var pendingInstall: PluginCatalogEntry?
     @State private var rowsMemo = CapabilityListMemo<RowsInput, Rows>()
 
-    /// Hermes applies plugin changes to the dashboard's own profile, so they
-    /// are made from the default profile only.
-    private var canManage: Bool { store.canManagePlugins }
-
     private struct RowsInput: Equatable {
         let plugins: [AgentPluginRow]
         let catalog: [PluginCatalogEntry]
+        let records: PluginProfileRecords?
         let query: String
     }
 
@@ -37,11 +35,11 @@ struct CapabilityPluginsTab: View {
     }
 
     private var currentRows: Rows {
-        rowsMemo.value(for: RowsInput(plugins: store.plugins, catalog: store.pluginCatalog, query: query)) { input in
+        rowsMemo.value(for: RowsInput(plugins: store.plugins, catalog: store.pluginCatalog, records: store.pluginRecords, query: query)) { input in
             let installed = CapabilityPluginFilter.installed(input.plugins, query: input.query)
             var entries: [AgentPluginRow.ID: PluginCatalogEntry] = [:]
             for plugin in installed {
-                entries[plugin.id] = PluginCatalogEntry.entry(for: plugin, in: input.catalog)
+                entries[plugin.id] = PluginCatalogEntry.entry(for: plugin, in: input.catalog, records: input.records)
             }
             return Rows(
                 installed: installed,
@@ -89,12 +87,6 @@ struct CapabilityPluginsTab: View {
                 if let error = store.pluginsError {
                     CapabilityRefreshBanner(message: error)
                 }
-                if !canManage {
-                    Text("Hermes installs plugins for the host's default profile. Switch to it to change them.")
-                        .scaledFont(.footnote)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 16)
-                }
                 if store.pluginsNeedRestart {
                     // The card watches the restart, so this tab doesn't
                     // observe AppState.
@@ -131,7 +123,6 @@ struct CapabilityPluginsTab: View {
                                 AgentPluginListRow(
                                     plugin: plugin,
                                     catalogEntry: rows.entries[plugin.id],
-                                    canManage: canManage,
                                     store: store
                                 ) { error in
                                     message = error
@@ -167,15 +158,13 @@ struct CapabilityPluginsTab: View {
                                         )
                                     }
                                     .buttonStyle(.plain)
-                                    if canManage {
-                                        CapabilityRowButton(
-                                            title: AppLocalization.string("Install"),
-                                            busy: store.pluginBusy.contains(entry.name)
-                                        ) {
-                                            pendingInstall = entry
-                                        }
-                                        .accessibilityLabel(Text("Install \(entry.displayName)"))
+                                    CapabilityRowButton(
+                                        title: AppLocalization.string("Install"),
+                                        busy: store.pluginBusy.contains(entry.name)
+                                    ) {
+                                        pendingInstall = entry
                                     }
+                                    .accessibilityLabel(Text("Install \(entry.displayName)"))
                                 }
                             }
                         }
@@ -249,7 +238,6 @@ enum PluginStyle {
 private struct AgentPluginListRow: View {
     let plugin: AgentPluginRow
     let catalogEntry: PluginCatalogEntry?
-    let canManage: Bool
     let store: CapabilitiesStore
     let onError: (String?) -> Void
 
@@ -300,7 +288,6 @@ private struct AgentPluginListRow: View {
                 }
                 .labelsHidden()
                 .tint(.conduitAccent)
-                .disabled(!canManage)
             }
         }
     }
@@ -355,10 +342,6 @@ struct AgentPluginDetailPage: View {
     let store: CapabilitiesStore
     @State private var message: String?
     @State private var confirmingRemove = false
-
-    /// Read live: a page pushed on another profile opens up once the store
-    /// switches to the default one, as its settings section does.
-    private var canManage: Bool { store.canManagePlugins }
     @State private var consent: PluginConsent?
 
     private var plugin: AgentPluginRow? { store.plugins.first { $0.name == name } }
@@ -366,7 +349,7 @@ struct AgentPluginDetailPage: View {
     var body: some View {
         SettingsDetailContainer {
             if let plugin {
-                let catalogEntry = PluginCatalogEntry.entry(for: plugin, in: store.pluginCatalog)
+                let catalogEntry = store.catalogEntry(for: plugin)
                 let busy = store.pluginBusy.contains(plugin.name)
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 8) {
@@ -410,7 +393,7 @@ struct AgentPluginDetailPage: View {
                             .scaledFont(.subheadline.weight(.semibold))
                     }
                     .tint(.conduitAccent)
-                    .disabled(!canManage || busy)
+                    .disabled(busy)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
@@ -427,7 +410,7 @@ struct AgentPluginDetailPage: View {
                         .padding(.horizontal, 16)
                 }
                 PluginSettingsSection(pluginName: plugin.name, store: store)
-                if canManage, plugin.canUpdate {
+                if plugin.canUpdate {
                     Button {
                         update(plugin, accept: false)
                     } label: {
@@ -443,7 +426,7 @@ struct AgentPluginDetailPage: View {
                     .disabled(busy)
                     .conduitGlassControl(cornerRadius: 16, tint: .conduitAccent.opacity(0.14))
                 }
-                if canManage, plugin.canRemove {
+                if plugin.canRemove {
                     Button(role: .destructive) {
                         confirmingRemove = true
                     } label: {
@@ -454,12 +437,6 @@ struct AgentPluginDetailPage: View {
                     }
                     .disabled(busy)
                     .conduitGlassControl(cornerRadius: 16, tint: .red.opacity(0.12))
-                }
-                if !canManage {
-                    Text("Hermes installs plugins for the host's default profile. Switch to it to change them.")
-                        .scaledFont(.footnote)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 16)
                 }
             } else {
                 Text("This plugin isn't installed anymore.")

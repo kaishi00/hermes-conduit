@@ -147,12 +147,37 @@ struct PluginCatalogBrowsePage: View {
     @State private var query = ""
     @State private var tier: String?
     @State private var category: String?
+    /// The list, its tiers and categories, worked out again only when the
+    /// catalog, the search or a filter changes: the store publishes often
+    /// (a busy flag, a read), and sorting three thousand entries each time
+    /// made the page stutter.
+    @State private var memo = CapabilityListMemo<BrowseInput, BrowseRows>()
+
+    private struct BrowseInput: Equatable {
+        let catalog: [PluginCatalogEntry]
+        let query: String
+        let tier: String?
+        let category: String?
+    }
+
+    private struct BrowseRows {
+        let entries: [PluginCatalogEntry]
+        let tiers: [String]
+        let categories: [String]
+    }
 
     var body: some View {
-        let catalog = store.pluginCatalog
-        let entries = CapabilityPluginFilter.browse(catalog, query: query, tier: tier, category: category)
+        let rows = memo.value(for: BrowseInput(catalog: store.pluginCatalog, query: query, tier: tier, category: category)) { input in
+            BrowseRows(
+                entries: CapabilityPluginFilter.browse(input.catalog, query: input.query, tier: input.tier, category: input.category),
+                // A choice a refresh took away stays listed, so it can be cleared.
+                tiers: CapabilityPluginFilter.tiers(in: input.catalog, keeping: input.tier),
+                categories: CapabilityPluginFilter.categories(in: input.catalog, keeping: input.category)
+            )
+        }
+        let entries = rows.entries
         CapabilityTabScroll(refresh: { await store.loadPlugins() }) {
-            filters(catalog)
+            filters(tiers: rows.tiers, categories: rows.categories)
             if entries.isEmpty {
                 CapabilityEmptyState(
                     title: AppLocalization.string("No matching plugins", table: .bots),
@@ -184,10 +209,7 @@ struct PluginCatalogBrowsePage: View {
     }
 
     @ViewBuilder
-    private func filters(_ catalog: [PluginCatalogEntry]) -> some View {
-        // A choice a refresh took away stays listed, so it can be cleared.
-        let tiers = CapabilityPluginFilter.tiers(in: catalog, keeping: tier)
-        let categories = CapabilityPluginFilter.categories(in: catalog, keeping: category)
+    private func filters(tiers: [String], categories: [String]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if tiers.count > 1 || tier != nil {
                 Picker(selection: $tier) {
@@ -287,10 +309,6 @@ struct PluginCatalogDetailPage: View {
     let store: CapabilitiesStore
     @EnvironmentObject private var appState: AppState
     @State private var confirmsInstall = false
-
-    /// Read live: a page pushed on another profile offers Install once the
-    /// store switches to the default one.
-    private var canManage: Bool { store.canManagePlugins }
     @State private var message: String?
     /// The dashboard the page opened on: an install goes only there, never
     /// to one switched to under it (issue 2016).
@@ -410,7 +428,7 @@ struct PluginCatalogDetailPage: View {
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
             }
-        } else if canManage {
+        } else {
             let busy = store.pluginBusy.contains(entry.name)
             Button {
                 confirmsInstall = true
@@ -427,10 +445,6 @@ struct PluginCatalogDetailPage: View {
             // waits for its own dashboard, as install() does.
             .disabled(busy || (openedOn != nil && !onItsHermes(openedOn)))
             .conduitGlassControl(cornerRadius: 16, tint: .conduitAccent.opacity(0.14))
-        } else {
-            Text("Hermes installs plugins for the host's default profile. Switch to it to change them.")
-                .scaledFont(.caption)
-                .foregroundStyle(.secondary)
         }
         if store.pluginsNeedRestart {
             PluginRestartCard {
@@ -517,7 +531,7 @@ struct PluginCatalogDetailPage: View {
 
     private func install() {
         let owner = appState.currentCapabilitiesOwner
-        guard let entry, canManage, onItsHermes(openedOn) else { return }
+        guard let entry, onItsHermes(openedOn) else { return }
         Haptics.selection()
         message = nil
         Task {

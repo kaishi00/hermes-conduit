@@ -91,11 +91,17 @@ struct CapabilitiesView: View {
     private func configure() {
         let scope = self.scope
         guard configuredScope != scope else { return }
+        let appState = self.appState
         store.configure(
             requester: appState.dashboardTicketBridge,
             profile: scope.profile,
             answers: appState.screenAnswers(profile: scope.profile),
-            dashboardAnswers: appState.screenAnswers(profile: AppState.KeptRoute.everyProfile)
+            dashboardAnswers: appState.screenAnswers(profile: AppState.KeptRoute.everyProfile),
+            // The gateway of the dashboard open, as plugin settings use it.
+            plugins: { [weak appState] action, profile, params in
+                guard let client = appState?.client else { throw CapabilitiesStoreError.notConnected }
+                return try await client.managePlugins(action: action, profile: profile, params: params)
+            }
         )
         appState.showKeptCapabilities()
         configuredScope = scope

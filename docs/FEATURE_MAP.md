@@ -7358,13 +7358,15 @@ it, what it adds (tools, hooks, middleware), the keys it needs, its known
 issues, its documentation and source, and Install. All from the Conduit
 plugin's copy of Hermes' catalog (`/api/plugins/conduit_push/plugin-catalog`,
 notifier#1166), or Hermes' `/api/dashboard/plugins/catalog` on a host
-without it; the install is the tab's
-(`/api/dashboard/agent-plugins/install` by catalog name).
+without it; the install is the tab's, through the gateway's
+`plugins.manage` `install` by catalog name, for the bot on screen.
 
 **Siblings:** the Plugins tab's installed list (done: its tier pills read
 verified too) · an installed plugin's page (Update stays there,
 and the catalog page points to it; done in #2018: its switch, Update and
-Uninstall read the store's profile live, as Install does) · the gateway restart card after an
+Uninstall read the store's profile live, as Install does) · profiles (done in #PRNUM: every bot
+installs, switches, updates and removes its own plugins, and the catalog marks what that bot has,
+from its own plugin list) · the gateway restart card after an
 install (done: the same install sets it, and the plugin's page shows it) · Screens that open on their last
 answer (done: the phone keeps what the cards draw, under its 2 MB
 cap) · Hermes Desktop's
@@ -7377,13 +7379,14 @@ search field (done: under the title, see Search on a page under the tabs) · Wat
 needed: no settings) · the notifier (done: its kept copy of the catalog, notifier#1166) · Text:
 the pages' captions and README.md's Skills & tools line (done)
 
-**Desktop app:** has it: the plugin catalog (`desktop/src/renderer/src/components/PluginsTab.tsx`, desktop#41), read from the plugin's copy with Hermes' route as the fallback and kept whole in IndexedDB (desktop#833, desktop#836).
+**Desktop app:** has it: the plugin catalog (`desktop/src/renderer/src/components/PluginsTab.tsx`, desktop#41), read from the plugin's copy with Hermes' route as the fallback and kept whole in IndexedDB (desktop#833, desktop#836); every bot manages its own plugins through `plugins.manage`, and the catalog opens on a featured shelf with Browse All drawn 40 at a time (`desktop/src/renderer/src/state/plugins.ts` profileCatalog and managePlugins, desktop#1685).
 
 **Code**
-- Models: `Conduit/Models/CapabilityCatalogModels.swift` (PluginCatalogEntry's fields, imageURL, webURL, normalizedTier; CapabilityPluginFilter's tierRank, tiers and categories (keeping a selection a refresh took away, in its place), browse, curatedFeatured, featured)
-- Views: `Conduit/Views/Capabilities/PluginCatalogViews.swift` (PluginCatalogShelf, PluginCatalogBrowsePage, PluginCatalogDetailPage and its openedOn fence, PluginCatalogArtwork, PluginCatalogStyle), `Conduit/Views/RootView.swift` (the Settings sheet closing on a dashboard switch), `Conduit/Views/Capabilities/CapabilityPluginsTab.swift` (the shelf in place of the full list, a search's rows opening the page, PluginStyle.tierPill)
-- The read: `Conduit/Services/CapabilitiesStore.swift` (readPluginCatalog, readsHermesCatalog, catalogToKeep, pluginCatalogEpoch)
-- Tests: `ConduitTests/PluginCatalogBrowseTests.swift`, `ConduitTests/KanbanTests+Capabilities.swift` (testThePluginCatalogReadsThePluginsCopyAndKeepsWhatTheCardsDraw, testThePluginCatalogFallsBackToHermesRoute, testSwitchingAPluginKeepsTheCatalogReadOnItsWay)
+- Models: `Conduit/Models/CapabilityCatalogModels.swift` (PluginCatalogEntry's fields, imageURL, webURL, normalizedTier, entry(for:in:records:); PluginProfileRecords: what a bot has from the catalog, from its `plugins.manage` `list`; CapabilityPluginFilter's tierRank, tiers and categories (keeping a selection a refresh took away, in its place), browse, curatedFeatured, featured)
+- Views: `Conduit/Views/Capabilities/PluginCatalogViews.swift` (PluginCatalogShelf, PluginCatalogBrowsePage and its memo, PluginCatalogDetailPage and its openedOn fence, PluginCatalogArtwork, PluginCatalogStyle), `Conduit/Views/RootView.swift` (the Settings sheet closing on a dashboard switch), `Conduit/Views/Capabilities/CapabilityPluginsTab.swift` (the shelf in place of the full list, a search's rows opening the page, PluginStyle.tierPill)
+- The read: `Conduit/Services/CapabilitiesStore.swift` (readPluginCatalog, readsHermesCatalog, catalogToKeep, pluginCatalogEpoch; loadPluginRecords and showCatalog: the catalog with the bot's own marks)
+- The changes: `Conduit/Services/CapabilitiesStore.swift` (setPluginEnabled, updatePlugin, removePlugin, installPlugin through the PluginManager configure takes; settlePlugins, hubSettleDelay), `Conduit/Services/HermesClient.swift` (managePlugins), `Conduit/Views/CapabilitiesView.swift` (the manager: the open dashboard's gateway)
+- Tests: `ConduitTests/PluginCatalogBrowseTests.swift`, `ConduitTests/KanbanTests+Capabilities.swift` (testThePluginCatalogReadsThePluginsCopyAndKeepsWhatTheCardsDraw, testThePluginCatalogFallsBackToHermesRoute, testSwitchingAPluginKeepsTheCatalogReadOnItsWay, testEachProfileChangesItsOwnPlugins)
 
 **Rulings**
 - Pictures load only from GitHub's hosts over https, as Hermes' catalog check and Desktop's browser allow; any other address shows the plugin's glyph (#2009).
@@ -7391,7 +7394,11 @@ the pages' captions and README.md's Skills & tools line (done)
 - Install asks first with what the plugin adds, as the tab does; the keys it needs are listed, never asked for or kept (#2009).
 - The shelf leads the Plugins tab, above the installed plugins, as Apps leads Connectors; a search lists the catalog's matches after the installed ones (Eric, 2026-11-08, #2024).
 - While the catalog is read and none is shown yet, its section says Loading… rather than appearing late, and a read that fails says so with Try Again; the pictures fill a frame the page sizes, so a wide banner never widens the page (Eric, 2026-11-08, #2024).
-- A plugin's pages read the store's profile live: Install, and an installed plugin's switch, Update and Uninstall, open up once the store serves the default profile, without reopening a page pushed on another one (#2018).
+- A plugin's pages read the store's profile live: Install, and an installed plugin's switch, Update and Uninstall, act on the profile the store serves now, without reopening a page pushed on another one (#2018).
+- Every bot manages its own plugins: install, switch, update and remove go to the gateway's `plugins.manage` for the profile on screen (its own plugins folder and switches; profile-scoped back to Hermes 0.22.5), never to Hermes' `/api/dashboard/agent-plugins/*` routes, which act on the dashboard's own (default) profile whatever profile asks. A switch names the plugin's key from the bot's own list, update and remove its folder (Eric, 2026-12-12: installed from Furina's tab, missing on Nahida, and Nahida couldn't turn hers off; #PRNUM, desktop#1685).
+- What a bot has from the catalog, and which of its plugins have an update, comes from its own `plugins.manage` `list` (each row's `catalog_name` and `update_available`): Hermes' catalog marks only what the default profile has. Before that list answers, the default profile shows the catalog's marks and another profile counts its installed plugins by name and folder. The kept catalog (one per dashboard) takes a change's marks only from the default profile (#PRNUM).
+- Hermes' dashboard keeps its plugin list for 5 s and only its own routes clear it, so after a change the installed list is read again 5.5 s later, not at once (a read sooner brought back a removed plugin); the change shows at once from the answer, and a plugin just installed shows from the bot's own list until then (#PRNUM).
+- A change re-reads the bot's own list, never the catalog (about 10 MB); Browse All works out its list, tiers and categories again only when the catalog, the search or a filter changes, not on each of the store's updates (Eric, 2026-12-12: the plugin page was laggy; #PRNUM).
 - A plugin's page installs only on the dashboard it opened on, on the profile the store reads then: Install is disabled once the dashboard isn't the current one (a reconnect to the same Hermes keeps it), and an install's outcome is said only on the dashboard and profile it went to, so one finishing after a switch says nothing there (the keys it needs stay listed on its page). The drawer shell's Settings sheet closes when the dashboard changes under it, as the V2 tab starts over (issue 2016, #2019).
 - The installed list shows as soon as Hermes lists it; the catalog (about 10 MB, ten seconds or more on a large host) follows and never holds it, and its loading row says Loading from Hermes…, then that it's taking longer than usual after 10 s (Eric, 2026-11-29, #3545).
 - The catalog is read from the Conduit plugin's copy, built once on the host and kept until an install, a switch, an update or Hermes' downloaded catalog changes (about 2 s and 10 MB a read from Hermes' own, measured on .52); a 404, 405, 500 or 501 reads Hermes' route instead (#3545, notifier#1166).
@@ -7402,7 +7409,7 @@ the pages' captions and README.md's Skills & tools line (done)
 - A plugin's README (Desktop's docs page) isn't shown.
 - An install that finishes after a switch away doesn't offer Restart Gateway when the user comes back, if Hermes needs one to load it (#2019).
 
-**Checked:** 2026-12-02, #3732 (the Settings page is named Skills & tools now, stage 2b of the Settings map); 2026-11-29, #3545 (installed list no longer waits on the catalog; the loading row's orb and words; read from the plugin's copy with Hermes' route as the fallback; kept on the phone; a switch no longer drops the catalog read); 2026-11-11, #2180 (Browse All's search sits under the title, not behind the tab bar); 2026-11-08, #2024 (the shelf leads the Plugins tab, says it's loading; the banner no longer widens the page); 2026-11-08, #2019 (Install fenced to the page's dashboard, the profile read live as #2018 has it, its outcome said only where it went; the Settings sheet closes on a switch, issue 2016; Rulings, gaps); 2026-11-08, #2018 (the pages read the store's profile live, not the one they were pushed on); 2026-11-08, #2011 (README's Capabilities line also names each plugin's own settings, see Plugin settings); 2026-11-08, #2010 (kept filters keep their place, the rule in CapabilityPluginFilter; the Category menu reads its selection to VoiceOver); 2026-11-08, #2009 (the shelf, Browse All, the plugin page)
+**Checked:** 2026-12-12, #PRNUM (every bot installs, switches, updates and removes its own plugins through `plugins.manage`, the catalog marks what that bot has, the installed list read again once Hermes' dashboard lets go of its kept one, no catalog read after a change, Browse All memoized; the default-only captions gone; desktop#1685); 2026-12-02, #3732 (the Settings page is named Skills & tools now, stage 2b of the Settings map); 2026-11-29, #3545 (installed list no longer waits on the catalog; the loading row's orb and words; read from the plugin's copy with Hermes' route as the fallback; kept on the phone; a switch no longer drops the catalog read); 2026-11-11, #2180 (Browse All's search sits under the title, not behind the tab bar); 2026-11-08, #2024 (the shelf leads the Plugins tab, says it's loading; the banner no longer widens the page); 2026-11-08, #2019 (Install fenced to the page's dashboard, the profile read live as #2018 has it, its outcome said only where it went; the Settings sheet closes on a switch, issue 2016; Rulings, gaps); 2026-11-08, #2018 (the pages read the store's profile live, not the one they were pushed on); 2026-11-08, #2011 (README's Capabilities line also names each plugin's own settings, see Plugin settings); 2026-11-08, #2010 (kept filters keep their place, the rule in CapabilityPluginFilter; the Category menu reads its selection to VoiceOver); 2026-11-08, #2009 (the shelf, Browse All, the plugin page)
 
 ## Plugin settings
 
@@ -7418,8 +7425,9 @@ read back.
 settings appear once it's installed, on the installed plugin's page) ·
 Providers and keys (not needed: the same write-only `.env` rule, its keys
 listed there) · Hermes Desktop's plugin settings form (upstream, the
-reference) · profiles (done: Hermes keeps plugin settings for the default
-profile, so another profile's page shows them read-only with a caption) ·
+reference) · profiles (done in #PRNUM: each bot keeps its own plugin settings, read and saved
+for its profile, secrets to that profile's `.env`; until then another profile's page showed them
+read-only) ·
 Screens that open on their last answer (not needed: the form is read from
 `plugins.manage` each time the page opens and keeps nothing, so offline it
 shows no section; drafts live only while the page is open) · Profile config saves (done: the values wait their turn in the one queue, the
@@ -7427,16 +7435,17 @@ secrets go to `.env` outside it) · Watch, CarPlay and group rooms (not
 needed: no settings) · the notifier (not needed: Hermes' own gateway call) · Text: the form's captions and README.md's
 Skills & tools line (done)
 
-**Desktop app:** has it: a plugin's settings form (`desktop/src/renderer/src/components/PluginSettingsForm.tsx`, desktop#45).
+**Desktop app:** has it: a plugin's settings form (`desktop/src/renderer/src/components/PluginSettingsForm.tsx`, desktop#45), saved on every bot for its own profile (desktop#1685).
 
 **Code**
 - Model: `Conduit/Models/PluginSettings.swift` (PluginSettingField, PluginSettings.save: only changed values, secrets apart, text that doesn't fit refused)
-- Client: `Conduit/Services/HermesClient.swift` (pluginSettingFields, savePluginSettings), `Conduit/Services/CapabilitiesStore.swift` (savePluginSettings: default profile only, secrets to `.env`, then the values through the write it's given in ProfileConfigWriteQueue, fenced by the store's generation; PluginSettings.PartialSave names the keys that landed)
+- Client: `Conduit/Services/HermesClient.swift` (pluginSettingFields, savePluginSettings), `Conduit/Services/CapabilitiesStore.swift` (savePluginSettings: the store's profile, secrets to its `.env`, then the values through the write it's given in ProfileConfigWriteQueue, fenced by the store's generation; PluginSettings.PartialSave names the keys that landed)
 - Views: `Conduit/Views/Capabilities/PluginSettingsViews.swift` (PluginSettingsSection, PluginSettingFieldRow), `Conduit/Views/Capabilities/CapabilityPluginsTab.swift` (the section on AgentPluginDetailPage)
-- Tests: `ConduitTests/PluginSettingsTests.swift` (an extension of PluginCatalogBrowseTests, written while the unit suite had a 224-class cap, retired in #3296), `ConduitTests/KanbanTests+Capabilities.swift` (the store's save: order, the default profile, a switch before or during a save)
+- Tests: `ConduitTests/PluginSettingsTests.swift` (an extension of PluginCatalogBrowseTests, written while the unit suite had a 224-class cap, retired in #3296), `ConduitTests/KanbanTests+Capabilities.swift` (the store's save: order, another profile's own, a switch before or during a save)
 
 **Rulings**
 - A secret is write-only: the form never shows its value, even if Hermes sent one, and a secret left blank stays as it is (#2011).
+- Every bot edits its own plugin settings: `plugins.manage` `settings` for its profile, and a secret to that profile's `.env`; no profile is read-only (Eric, 2026-12-12, #PRNUM, desktop#1685).
 - A save sends only what changed; a Hermes without `plugins.manage` shows no section (#2011).
 - An emptied number or JSON field is refused, not cleared: Hermes takes no null for either (#2011).
 - A number takes either decimal mark (the app language's, or a lone comma from a keyboard set to another region), and a secret field that names no `.env` variable isn't shown, since it couldn't be saved (#2011).
@@ -7445,7 +7454,7 @@ Skills & tools line (done)
 **Open gaps**
 - None.
 
-**Checked:** 2026-12-02, #3732 (the Settings page is named Skills & tools now, stage 2b of the Settings map); 2026-11-25, #3297 (the Tests line no longer says the unit suite is at a 224-class cap, retired in #3296; no behavior change); 2026-11-08, #2018 (the page around the form reads the store's profile live too, see Plugin catalog); 2026-11-08, #2011 (the form, saving, secrets to `.env`)
+**Checked:** 2026-12-12, #PRNUM (each bot edits its own plugin settings, the default-only caption gone; desktop#1685); 2026-12-02, #3732 (the Settings page is named Skills & tools now, stage 2b of the Settings map); 2026-11-25, #3297 (the Tests line no longer says the unit suite is at a 224-class cap, retired in #3296; no behavior change); 2026-11-08, #2018 (the page around the form reads the store's profile live too, see Plugin catalog); 2026-11-08, #2011 (the form, saving, secrets to `.env`)
 
 ## Reply progress signals
 
