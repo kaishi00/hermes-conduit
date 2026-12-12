@@ -139,7 +139,7 @@ extension NotificationCopyTests {
         // takes the same lock, so the hops to the ledger queue and back to the
         // main actor (slow on a busy simulator) stay out of the measurement.
         let fd = open(lockURL.path, O_CREAT | O_RDWR, 0o600)
-        XCTAssertGreaterThanOrEqual(fd, 0)
+        guard fd >= 0 else { return XCTFail("couldn't open the lock file to hold it") }
         defer {
             flock(fd, LOCK_UN)
             close(fd)
