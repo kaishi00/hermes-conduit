@@ -4663,7 +4663,7 @@ these runs open from its Scheduled jobs row; the dot counts feed reports too)
 
 Read-only streams the user's own scripts and services post reports to (a
 backup job, Home Assistant, a server check, a CI run), through the notifier
-plugin's own listener (plugin 0.256+, capability `feeds`, notifier#1485).
+plugin's own listener (plugin 0.258+, capability `feeds`, notifier#1485).
 A report keeps the fields its sender wrote (title, a Markdown body,
 severity, up to five links, an id that makes a retry the same report), each
 report is read on its own, and each feed has its own push level. Once a

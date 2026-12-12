@@ -576,7 +576,7 @@ struct ConduitNotificationPreferences: Codable, Equatable {
     /// relay keeps them off until a Conduit that shows them turns them on:
     /// an older one would show an invite as a reply.
     var roomInvite = true
-    /// New reports in Inbox feeds (plugin 0.256+, relay 0.31+), each feed
+    /// New reports in Inbox feeds (plugin 0.258+, relay 0.31+), each feed
     /// with its own push level. Off on the relay until a Conduit that opens
     /// them turns it on, as room invites are.
     var feedReport = true

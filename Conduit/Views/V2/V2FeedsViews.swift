@@ -507,10 +507,11 @@ struct V2FeedReportsPage: View {
         var nextCursors: [FeedSource: String] = [:]
         var failure: Error?
         for source in sources {
+            // The dashboard it's read from, as the read starts.
+            let dashboard = source.dashboardID ?? appState.activeDashboardID
             do {
                 let page = try await readPage(source, before: nil)
                 guard reading == generation else { return }
-                let dashboard = source.dashboardID ?? appState.activeDashboardID
                 read += page.reports.map { FeedReportRow(source: source, report: $0, dashboard: dashboard) }
                 nextCursors[source] = page.next
             } catch {
@@ -540,11 +541,11 @@ struct V2FeedReportsPage: View {
         defer { loadingMore = false }
         for (source, oldest) in floors where oldest == floor {
             guard let cursor = cursors[source] else { continue }
+            let dashboard = source.dashboardID ?? appState.activeDashboardID
             do {
                 let page = try await readPage(source, before: cursor)
                 guard reading == generation else { return }
                 let have = Set(loaded.map(\.id))
-                let dashboard = source.dashboardID ?? appState.activeDashboardID
                 let more = page.reports.map { FeedReportRow(source: source, report: $0, dashboard: dashboard) }
                     .filter { !have.contains($0.id) }
                 loaded = (loaded + more).sorted { $0.report.at > $1.report.at }
@@ -961,10 +962,13 @@ struct V2FeedSettingsForm: View {
     var body: some View {
         Form {
             Section {
+                // Held while a change is sent, so Done never closes over an edit made meanwhile.
                 TextField(AppLocalization.string("Name"), text: $name)
                     .onSubmit { saveText() }
+                    .disabled(saving)
                 TextField(AppLocalization.string("Group"), text: $group, prompt: Text(AppLocalization.string("None")))
                     .onSubmit { saveText() }
+                    .disabled(saving)
                 Toggle(AppLocalization.string("Pinned"), isOn: Binding(get: { feed.pinned }, set: { save(["pinned": $0]) }))
                 Toggle(AppLocalization.string("Muted"), isOn: Binding(get: { feed.muted }, set: { save(["muted": $0]) }))
             } footer: {
@@ -1179,12 +1183,15 @@ struct V2FeedSettingsForm: View {
     private func saveListener(enabled: Bool? = nil, bind: String? = nil) {
         listenerSaving = true
         failure = nil
+        let dashboard = appState.activeDashboardID
         Task {
             defer { listenerSaving = false }
             do {
-                // What the host took shows at once; the read after it
-                // brings the feeds' new addresses.
+                // What the host took shows at once, while the list is still
+                // that dashboard's; the read after it brings the feeds' new
+                // addresses.
                 let taken = try await appState.feedsClient(for: row.source).saveListener(enabled: enabled, bind: bind)
+                guard appState.activeDashboardID == dashboard else { return }
                 model.setListener(taken, for: row.source)
                 await appState.refreshFeeds()
             } catch {

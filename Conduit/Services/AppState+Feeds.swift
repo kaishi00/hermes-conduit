@@ -2,7 +2,7 @@
 //  AppState+Feeds.swift
 //  Conduit
 //
-//  Inbox feeds (FeedsClient, plugin 0.256+): the streams the user's own
+//  Inbox feeds (FeedsClient, plugin 0.258+): the streams the user's own
 //  scripts and services post reports to, read from every store the app
 //  reads (the profile in use, All's other profiles, each bot's and every
 //  other combined dashboard's), so the Inbox lists them with their own
@@ -159,6 +159,11 @@ extension AppState {
             // A newer tap took over meanwhile: it opens instead.
             guard !Task.isCancelled else { return .waiting }
             guard activeDashboardID == dashboard else { return .retry }
+            // A call that started while it was read comes first too.
+            guard !isVoiceCallInProgress else {
+                showCallRefusal(AppLocalization.string("This report opens when the call ends."))
+                return .afterCall
+            }
             presentedFeedReport = FeedReportRow(source: source, report: report, dashboard: dashboard)
             return .opened
         } catch {

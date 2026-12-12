@@ -2,7 +2,7 @@ import Foundation
 
 /// Inbox feeds: read-only streams the user's own scripts and services post
 /// reports to (a backup job, Home Assistant, a server check), through the
-/// notifier plugin's feed listener (capability `feeds`, plugin 0.256+). A
+/// notifier plugin's feed listener (capability `feeds`, plugin 0.258+). A
 /// feed has its own unread count and push setting; a report keeps the
 /// fields its sender wrote (title, Markdown body, severity, links) and
 /// stays unread until it's opened or marked. Feeds live in each profile's
