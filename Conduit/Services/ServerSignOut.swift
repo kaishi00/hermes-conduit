@@ -144,11 +144,11 @@ enum ServerSignOut {
     }
 
     enum NativeRevokeOutcome: Equatable {
-        /// Revoked (`200`/`204`) or already rejected/expired (`401`).
+        /// Revoked (`200`/`204`).
         case ended
         /// Route not mounted (`404`/`405`): fall back to `/auth/logout`.
         case fallbackToLogout
-        /// Transient error or edge refusal: try again later.
+        /// Transient error or edge/auth refusal (including `401`): try again later.
         case retryLater
     }
 

@@ -2600,6 +2600,281 @@ final class NativeOAuthTests: XCTestCase {
         XCTAssertEqual(exchangeAttempts, 1)
         XCTAssertEqual(mintAttempts, 2)
     }
+
+    /// Rolling back a failed `connectWithNativeOAuth` must cancel any reconnect
+    /// timer armed by the failed `connect` BEFORE awaiting in-flight refresh
+    /// settlement, so a scheduled retry cannot fire mid-rollback against the
+    /// candidate grant still sitting in Keychain.
+    @MainActor
+    func testConnectWithNativeOAuthRollbackCancelsScheduledReconnectBeforeSettlingRefreshes() async throws {
+        let suite = "NativeOAuthTests.rollbackCancelsReconnect.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: scratch)
+        }
+        let dashboardID = UUID()
+        defer { KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID) }
+        let grantA = NativeOAuthTokenSet(
+            accessToken: "access-a",
+            refreshToken: "refresh-a",
+            expiresAt: 4_000_000_000,
+            provider: "self-hosted",
+            userID: "user"
+        )
+        let grantA1 = NativeOAuthTokenSet(
+            accessToken: "access-a1",
+            refreshToken: "refresh-a1",
+            expiresAt: 4_000_000_100,
+            provider: "self-hosted",
+            userID: "user"
+        )
+        let grantB = NativeOAuthTokenSet(
+            accessToken: "access-b",
+            refreshToken: "refresh-b",
+            expiresAt: 4_000_000_200,
+            provider: "self-hosted",
+            userID: "user"
+        )
+        KeychainHelper.saveNativeOAuthTokens(grantA, dashboardID: dashboardID)
+
+        let refreshInFlight = expectation(description: "pre-commit refresh in flight")
+        let releaseRefresh = DispatchSemaphore(value: 0)
+        NativeOAuthURLProtocolStub.handler = { request in
+            switch request.url?.path {
+            case "/auth/native/refresh":
+                refreshInFlight.fulfill()
+                _ = releaseRefresh.wait(timeout: .now() + 5)
+                return (200, [
+                    "access_token": "access-a1", "refresh_token": "refresh-a1",
+                    "expires_at": 4_000_000_100, "provider": "self-hosted", "user_id": "user",
+                ])
+            case "/api/status":
+                let header = request.value(forHTTPHeaderField: "Authorization")
+                if header == "Bearer access-b" || header == "Bearer access-a1" {
+                    return (200, ["ok": true])
+                }
+                return (401, ["detail": "expired"])
+            default:
+                throw URLError(.badURL)
+            }
+        }
+        defer { releaseRefresh.signal() }
+
+        let existingSession = NativeOAuthSession(tokens: grantA, dashboardID: dashboardID, client: makeClient())
+        defer { existingSession.invalidate() }
+        let existingRequestTask = Task { @MainActor in
+            try await existingSession.requestJSON(path: "/api/status")
+        }
+        await fulfillment(of: [refreshInFlight], timeout: 5)
+
+        let reconnectCancelled = expectation(description: "scheduled reconnect cancelled before settle completes")
+        var scheduledCount = 0
+        var cancelledCount = 0
+        var reconnectExecutions = 0
+
+        let baseURL = "https://hermes.example.test"
+        let dashboard = SavedDashboard(id: dashboardID, label: "VPS", normalizedURL: baseURL)
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: dashboard.id, dashboards: [dashboard]),
+            clearSessionPresentationCache: {},
+            reconnectScheduler: { _, _ in
+                scheduledCount += 1
+                var isCancelled = false
+                return {
+                    if !isCancelled {
+                        isCancelled = true
+                        cancelledCount += 1
+                        if cancelledCount == 1 {
+                            reconnectCancelled.fulfill()
+                        }
+                    }
+                }
+            },
+            reconnectExecutor: { _ in
+                reconnectExecutions += 1
+            },
+            chatResumeLifecycleOperations: ChatResumeLifecycleOperations(
+                connectClient: { _ in
+                    throw URLError(.cannotConnectToHost)
+                }
+            ),
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults),
+            profileAppearanceStore: ProfileAppearanceStore(
+                defaults: defaults,
+                avatarsRoot: scratch.appendingPathComponent("profile-avatars", isDirectory: true),
+                legacyAvatarDirectories: []
+            )
+        )
+
+        let connectTask = Task { @MainActor in
+            await appState.connectWithNativeOAuth(
+                NativeOAuthLoginResult(tokens: grantB, ticket: "ticket-b", previousTokens: grantA),
+                baseURL: baseURL
+            )
+        }
+
+        // The reconnect timer armed by the failed connect() must be cancelled
+        // while the pre-commit refresh is still held in flight.
+        await fulfillment(of: [reconnectCancelled], timeout: 5)
+        XCTAssertEqual(scheduledCount, 1)
+        XCTAssertEqual(cancelledCount, 1)
+        XCTAssertEqual(reconnectExecutions, 0)
+
+        releaseRefresh.signal()
+        let connected = await connectTask.value
+        let status = try await existingRequestTask.value
+        XCTAssertEqual(status["ok"] as? Bool, true)
+        XCTAssertFalse(connected, "Failed activation must report false")
+        XCTAssertFalse(appState.isConnected, "No live connection should exist after rollback")
+        XCTAssertEqual(reconnectExecutions, 0)
+        XCTAssertEqual(
+            KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID),
+            grantA1,
+            "Rollback must restore rotated previous grant A1"
+        )
+    }
+
+    /// If an external reconnect (for example, foreground recovery or a manual
+    /// retry) succeeds on the candidate grant while `restoreNativeOAuthTokens`
+    /// is awaiting in-flight refresh settlement, rollback must skip overwriting
+    /// Keychain and `connectWithNativeOAuth` must return `true` so sign-in
+    /// result, live connection, and Keychain all agree.
+    @MainActor
+    func testConnectWithNativeOAuthRollbackKeepsCandidateWhenReconnectSucceedsDuringSettleWait() async throws {
+        let suite = "NativeOAuthTests.rollbackLiveCandidate.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: scratch)
+        }
+        let dashboardID = UUID()
+        defer { KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID) }
+        let grantA = NativeOAuthTokenSet(
+            accessToken: "access-a",
+            refreshToken: "refresh-a",
+            expiresAt: 4_000_000_000,
+            provider: "self-hosted",
+            userID: "user"
+        )
+        let grantA1 = NativeOAuthTokenSet(
+            accessToken: "access-a1",
+            refreshToken: "refresh-a1",
+            expiresAt: 4_000_000_100,
+            provider: "self-hosted",
+            userID: "user"
+        )
+        let grantB = NativeOAuthTokenSet(
+            accessToken: "access-b",
+            refreshToken: "refresh-b",
+            expiresAt: 4_000_000_200,
+            provider: "self-hosted",
+            userID: "user"
+        )
+        KeychainHelper.saveNativeOAuthTokens(grantA, dashboardID: dashboardID)
+
+        let refreshInFlight = expectation(description: "pre-commit refresh in flight")
+        let releaseRefresh = DispatchSemaphore(value: 0)
+        NativeOAuthURLProtocolStub.handler = { request in
+            switch request.url?.path {
+            case "/auth/native/refresh":
+                refreshInFlight.fulfill()
+                _ = releaseRefresh.wait(timeout: .now() + 5)
+                return (200, [
+                    "access_token": "access-a1", "refresh_token": "refresh-a1",
+                    "expires_at": 4_000_000_100, "provider": "self-hosted", "user_id": "user",
+                ])
+            case "/api/status":
+                let header = request.value(forHTTPHeaderField: "Authorization")
+                if header == "Bearer access-b" || header == "Bearer access-a1" {
+                    return (200, ["ok": true])
+                }
+                return (401, ["detail": "expired"])
+            default:
+                throw URLError(.badURL)
+            }
+        }
+        defer { releaseRefresh.signal() }
+
+        let existingSession = NativeOAuthSession(tokens: grantA, dashboardID: dashboardID, client: makeClient())
+        defer { existingSession.invalidate() }
+        let existingRequestTask = Task { @MainActor in
+            try await existingSession.requestJSON(path: "/api/status")
+        }
+        await fulfillment(of: [refreshInFlight], timeout: 5)
+
+        let rollbackEntered = expectation(description: "rollback cancelled scheduled reconnect and entered settle wait")
+        var cancelledOnce = false
+        var connectAttempts = 0
+
+        let baseURL = "https://hermes.example.test"
+        let dashboard = SavedDashboard(id: dashboardID, label: "VPS", normalizedURL: baseURL)
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: dashboard.id, dashboards: [dashboard]),
+            clearSessionPresentationCache: {},
+            profileDiscoveryLoader: { ["profiles": [["name": "default"]]] },
+            reconnectScheduler: { _, _ in
+                return {
+                    if !cancelledOnce {
+                        cancelledOnce = true
+                        rollbackEntered.fulfill()
+                    }
+                }
+            },
+            chatResumeLifecycleOperations: ChatResumeLifecycleOperations(
+                connectClient: { _ in
+                    connectAttempts += 1
+                    if connectAttempts == 1 {
+                        throw URLError(.cannotConnectToHost)
+                    }
+                },
+                loadCatalog: { _, _ in [] },
+                mintTicket: { _ in "ticket-b-reconnected" }
+            ),
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults),
+            profileAppearanceStore: ProfileAppearanceStore(
+                defaults: defaults,
+                avatarsRoot: scratch.appendingPathComponent("profile-avatars", isDirectory: true),
+                legacyAvatarDirectories: []
+            )
+        )
+
+        let connectTask = Task { @MainActor in
+            await appState.connectWithNativeOAuth(
+                NativeOAuthLoginResult(tokens: grantB, ticket: "ticket-b", previousTokens: grantA),
+                baseURL: baseURL
+            )
+        }
+
+        // Wait until rollback has entered its settle wait while refresh(A) is still held.
+        await fulfillment(of: [rollbackEntered], timeout: 5)
+        XCTAssertFalse(appState.isConnected)
+
+        // Fire an explicit reconnect during the settle wait; it succeeds using
+        // the candidate grant B currently in Keychain.
+        await appState.reconnect()
+        XCTAssertTrue(appState.isConnected)
+        XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID), grantB)
+
+        // Release the held refresh and let rollback resume.
+        releaseRefresh.signal()
+        let connected = await connectTask.value
+        let status = try await existingRequestTask.value
+        XCTAssertEqual(status["ok"] as? Bool, true)
+        XCTAssertTrue(connected, "Sign-in result must return true when the candidate grant became live during rollback settle")
+        XCTAssertTrue(appState.isConnected, "Live connection on candidate grant must stay connected")
+        XCTAssertEqual(
+            KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID),
+            grantB,
+            "Rollback must keep live candidate grant B in Keychain rather than overwriting with A1"
+        )
+    }
 }
 
 @MainActor

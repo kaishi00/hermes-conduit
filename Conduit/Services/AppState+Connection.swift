@@ -823,7 +823,7 @@ extension AppState {
             return .addressBelongsToDashboard(id: owner.id, label: owner.label)
         }
         cancelChatResumeTransportRecovery()
-        let outcome: ConnectionRepairActivationOutcome
+        var outcome: ConnectionRepairActivationOutcome
         switch handoff {
         case .native(let candidate):
             // The one-shot candidate is consumed here, whether activation
@@ -866,13 +866,19 @@ extension AppState {
                 // the exact prior bearer state only if this candidate is still
                 // the stored grant (never overwriting a newer grant) and force
                 // bridge reconstruction so a same-mode previous session is not
-                // left shadowed by the failed candidate's in-memory tokens.
-                await restoreNativeOAuthTokens(
+                // left shadowed by the failed candidate's in-memory tokens. If
+                // an external reconnect succeeded on this dashboard under the
+                // candidate grant while waiting for refreshes to settle, keep
+                // the live grant and treat activation as succeeded so UI,
+                // Keychain, and transport stay in agreement.
+                if await restoreNativeOAuthTokens(
                     previousTokens,
                     onlyIfStoredEquals: result.tokens,
                     dashboardID: dashboardID,
                     baseURL: baseURL
-                )
+                ) {
+                    outcome = .activated
+                }
             }
         }
         guard outcome == .activated else { return outcome }
@@ -931,36 +937,55 @@ extension AppState {
         rememberDashboardURL(baseURL)
         await connect(with: HermesConnection(baseUrl: baseURL, ticket: result.ticket))
         guard isConnected else {
-            await restoreNativeOAuthTokens(
+            let candidateConnected = await restoreNativeOAuthTokens(
                 previousTokens,
                 onlyIfStoredEquals: result.tokens,
                 dashboardID: dashboardID,
                 baseURL: baseURL
             )
-            return false
+            guard candidateConnected else { return false }
+            clearSavedPassword(dashboardID: dashboardID)
+            KeychainHelper.clearDashboardCookies(dashboardID: dashboardID)
+            return true
         }
         clearSavedPassword(dashboardID: dashboardID)
         KeychainHelper.clearDashboardCookies(dashboardID: dashboardID)
         return true
     }
 
+    /// Rolls back a failed native OAuth activation unless a live connection for
+    /// this dashboard already succeeded under the candidate grant (or its
+    /// rotation lineage) while in-flight refreshes were settling. Returns
+    /// `true` when the candidate grant became live and rollback was skipped.
+    @discardableResult
     private func restoreNativeOAuthTokens(
         _ tokens: NativeOAuthTokenSet?,
         onlyIfStoredEquals expectedStored: NativeOAuthTokenSet? = nil,
         dashboardID: UUID,
         baseURL: String
-    ) async {
+    ) async -> Bool {
+        // Cancel any reconnect timer armed by the failed connect() BEFORE
+        // suspending on in-flight refreshes, so a scheduled retry cannot fire
+        // mid-rollback against the candidate grant still sitting in Keychain.
+        cancelScheduledReconnect()
         // Wait for any in-flight refresh on this dashboard to settle so a
         // post-commit rotation `A -> A1` is recorded before deciding what to
         // restore, preventing rollback from writing a spent refresh token.
         await NativeOAuthSession.settleInFlightRefreshes(dashboardID: dashboardID)
-        if let expectedStored,
-           !NativeOAuthSession.isGrant(
-               KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID),
-               inLineageOf: expectedStored,
-               dashboardID: dashboardID
-           ) {
-            return
+        if let expectedStored {
+            let currentStored = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)
+            guard NativeOAuthSession.isGrant(
+                currentStored,
+                inLineageOf: expectedStored,
+                dashboardID: dashboardID
+            ) else {
+                return false
+            }
+            if isConnected,
+               let liveBaseURL = connection?.baseUrl,
+               resolveDashboardID(forURL: liveBaseURL, registerIfMissing: false) == dashboardID {
+                return true
+            }
         }
         cancelScheduledReconnect()
         if let tokens {
@@ -969,12 +994,21 @@ extension AppState {
         } else {
             KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID)
         }
-        dashboardTicketBridge?.invalidate()
-        dashboardTicketBridge = nil
-        notifierPlugin = freshNotifierPluginStatus
-        // A status read from the outgoing visit never answers this one (#2620's review).
-        notifierPluginStatusSharedRefresh = nil
-        prepareDashboardBridge(for: baseURL)
+        let activeBaseURL = connection?.baseUrl
+        let activeURLDashboardID = activeBaseURL.flatMap {
+            resolveDashboardID(forURL: $0, registerIfMissing: false)
+        }
+        let stillActiveDashboard = activeURLDashboardID == dashboardID
+            || (activeURLDashboardID == nil && (activeDashboardID == dashboardID || activeDashboardID == nil))
+        if stillActiveDashboard {
+            dashboardTicketBridge?.invalidate()
+            dashboardTicketBridge = nil
+            notifierPlugin = freshNotifierPluginStatus
+            // A status read from the outgoing visit never answers this one (#2620's review).
+            notifierPluginStatusSharedRefresh = nil
+            prepareDashboardBridge(for: baseURL)
+        }
+        return false
     }
 
     /// The profile a repaired connection opens. A repair that moves to an
