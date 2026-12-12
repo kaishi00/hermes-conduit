@@ -4702,9 +4702,13 @@ Conduit is open, its copy (NotificationCopy: titled by the feed's name,
 generic "New report"), Settings > Notifications > Feed reports · the
 notifier (feed_store.py, feed_listener.py, feed_tool.py's `conduit_feeds`
 and its description, dashboard/api/feeds.py's routes, events.py and e2e.py's
-`feed`, the relay's `feed.report`, its README section and changelog) · not
-needed yet: the Watch, CarPlay and widgets (stage 3 adds read-aloud and an
-Inbox widget), Pulse (stage 3 adds cards for critical reports)
+`feed`, the relay's `feed.report`, its README section and changelog) · the
+Inbox widget (the unread reports of feeds that aren't muted, newest first, as
+All unread lists them, from the Inbox's stores on the dashboard in use, read
+by the widget itself with a pass of its own; a report's push and Conduit's
+marks reload it; a tap opens the report as its push's does; docs/WIDGETS.md,
+README.md) · not needed yet: the Watch and CarPlay (stage 3 adds
+read-aloud), Pulse (stage 3 adds cards for critical reports)
 
 **Desktop app:** has it: the Inbox becomes a mailbox once any dashboard's
 plugin reports `feeds` (All unread, Scheduled jobs, each feed, pinned first and
@@ -4724,7 +4728,8 @@ desktop#1657). No notifications there: the desktop gets no `feed.report` push.
 - Views: `Conduit/Views/V2/V2FeedsViews.swift` (V2InboxFeedsGate, V2FeedsMailbox, V2FeedRowLabel, V2FeedReportsPage, V2FeedReportView, V2FeedReportSheet, V2FeedCreateSheet, V2FeedSettingsForm); `Conduit/Views/V2/V2InboxPage.swift` (jobsOnly, the + and the reader's feeds refresh); `Conduit/Views/V2/V2Shell.swift` (the tab's dot, and the tab on a host with feeds and no scheduled-job Inbox); `Conduit/Views/RootView.swift` (the report's sheet)
 - Push: `Conduit/Services/PushNotificationService.swift` (feedReport preference, relayKeepsFeedReport, resendsFeedReport, pendingFeedReport, isFeedReportPush, parseFeedReportTarget); `Conduit/ConduitApp.swift` (the banner, feedReportRouteKey); `Shared/Notifications/NotificationCopy.swift` (generic, labelTitle); `Conduit/Views/AuxiliaryViews.swift` (Feed reports switch)
 - The notifier: `notifier/feed_store.py`, `notifier/feed_listener.py`, `notifier/feed_tool.py`, `notifier/dashboard/api/feeds.py`, `notifier/relay/src/server.mjs` (`feed.report`)
-- Tests: `ConduitTests/FeedsTests.swift`; the notifier's `notifier/tests/test_feeds.py`
+- Widget: `ConduitWidgets/InboxWidget.swift` (the sizes, the reads every 30 minutes and on each reload); `Shared/Widgets/InboxWidgetFeed.swift` (InboxWidgetAccess and its Keychain item, the reports read and merged, the last good read, InboxWidgetLink); `Conduit/Services/AppState+InboxWidget.swift` (saveInboxWidgetAccess, removeInboxWidget, openInboxFromWidget); `Conduit/Services/AppState+WidgetLaunch.swift` (the tap's route); `ConduitNotificationService/NotificationService.swift` (a report's push reloads it)
+- Tests: `ConduitTests/FeedsTests.swift`, `ConduitTests/InboxWidgetTests.swift`; the notifier's `notifier/tests/test_feeds.py`
 
 **Rulings**
 - Eric, 2026-12-11 (design doc "Inbox feeds: design"): feeds work across every dashboard and profile the app reads, and two hosts' feeds of the same name stay two rows, each naming its host; making, renaming, rotating and deleting a feed never touch Hermes' webhook config or restart the gateway; reports keep their fields as sent, never read out of rendered text; opening a feed marks nothing read, each report is read on its own; twenty feeds still fit (pinned first, muted last, search past eight, groups named on the rows).
@@ -4732,11 +4737,13 @@ desktop#1657). No notifications there: the desktop gets no `feed.report` push.
 - A feed's push level: Off, Badge only (the default: the Inbox's count says it), Notify or Time-sensitive; a critical report notifies on Badge only too, a muted feed never. Mark All as Read takes only the reports filed up to the newest one shown.
 - A report's sender is outside Conduit: opening one fetches nothing and runs nothing (pictures as links, HTML and directives as text), on the phone and the desktop alike. A change to a feed that answers after a dashboard switch (a mute, a rename, a new token, a delete, the listener) shows on that dashboard's next read, never in another dashboard's list (2026-12-12, #4396).
 - Eric, 2026-12-11: stage 3 follows stage 2: Pulse cards for critical reports, feed folders, CarPlay and Watch read-aloud, an Inbox widget.
+- The Inbox widget reads only the dashboard in use's stores (at most eight), with one host pass, as the Pulse widget does; another combined dashboard's feeds stay in the Inbox. A store that can't be read keeps the widget's last whole read rather than a smaller count that would read as reports taken care of (#XXXX).
 
 **Open gaps**
-- Stage 3: Pulse cards for critical reports, feed folders, CarPlay and Watch read-aloud, an Inbox widget.
+- Stage 3: Pulse cards for critical reports, feed folders, CarPlay and Watch read-aloud.
+- The Inbox widget leaves out another combined dashboard's feeds (one pass per widget).
 
-**Checked:** 2026-12-12, #4396 (#4388's review leftovers: changes publish only on the dashboard asked on; a call that starts during a tapped report's switch waits too; a renamed store keeps its feeds; an IPv6 dashboard's feed address; the reports page follows new reports and every read, a filter's read drops the old cursors, Try Again for a failed next page, Refresh on an empty page; settings send one change at a time and close with their dashboard; report bodies fetch nothing; desktop#1657 for the desktop's); 2026-12-11, #4388 (the feeds mailbox, a feed's and a report's pages, settings, New Feed, the push and its tap, Settings > Notifications > Feed reports).
+**Checked:** 2026-12-12, #XXXX (the Inbox widget: small, medium and large, read by the widget itself, a report's tap opening it; docs/WIDGETS.md and README.md; four new strings in every language); 2026-12-12, #4396 (#4388's review leftovers: changes publish only on the dashboard asked on; a call that starts during a tapped report's switch waits too; a renamed store keeps its feeds; an IPv6 dashboard's feed address; the reports page follows new reports and every read, a filter's read drops the old cursors, Try Again for a failed next page, Refresh on an empty page; settings send one change at a time and close with their dashboard; report bodies fetch nothing; desktop#1657 for the desktop's); 2026-12-11, #4388 (the feeds mailbox, a feed's and a report's pages, settings, New Feed, the push and its tap, Settings > Notifications > Feed reports).
 
 ## A scheduled job's model
 

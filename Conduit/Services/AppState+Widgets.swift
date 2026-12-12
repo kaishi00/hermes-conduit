@@ -313,6 +313,7 @@ extension AppState {
         catch { /* Keep the previous valid cache if atomic replacement fails. */ }
         removePulseWidget(dashboardID: dashboardID)
         removeUsageWidget(dashboardID: dashboardID)
+        removeInboxWidget(dashboardID: dashboardID)
     }
 
     func retainWidgetProfiles(_ profiles: Set<String>, dashboardID: UUID) {

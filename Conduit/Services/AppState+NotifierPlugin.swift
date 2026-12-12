@@ -157,6 +157,8 @@ extension AppState {
         Task { await locationHostConnected() }
         // The Pulse widget reads Pulse with its own pass (issue 2190).
         Task { await savePulseWidgetAccess() }
+        // The Inbox widget reads the feeds with its own pass too.
+        Task { await saveInboxWidgetAccess() }
         Task { await runPhoneSync(reason: .connected) }
         // Log to Hermes events that waited for this host.
         Task { await drainShortcutInbox() }

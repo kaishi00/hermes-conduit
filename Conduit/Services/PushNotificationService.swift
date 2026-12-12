@@ -3136,6 +3136,12 @@ final class PushNotificationService: ObservableObject {
         }
     }
 
+    /// The Inbox widget's tapped report: it opens as a tapped push's does,
+    /// once Hermes is connected and the plugin has said what it keeps.
+    func openFeedReportFromWidget(_ report: FeedReportTarget) {
+        pendingFeedReport = report
+    }
+
     /// The tapped report has opened, or can't: a newer tap stays.
     func clearPendingFeedReport(_ report: FeedReportTarget) {
         guard pendingFeedReport == report else { return }

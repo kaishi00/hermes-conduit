@@ -840,6 +840,8 @@ extension AppState {
         publishWidgetCurrentWorkspace(dashboardID: activeDashboardID, profile: newValue)
         // The Plan limits widget shows the profile in use's providers.
         Task { await saveUsageWidgetAccess() }
+        // The Inbox widget's stores start from the profile in use.
+        Task { await saveInboxWidgetAccess() }
         presentationCacheProfileEpoch &+= 1
         // The saved copy and list belong to the outgoing profile's scope.
         dismissOfflineChatPresentation()
