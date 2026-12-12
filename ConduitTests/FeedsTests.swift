@@ -587,9 +587,9 @@ final class FeedsTests: XCTestCase {
         ]])
         let sources = [FeedSource(profile: "default")]
         FeedsVoiceTool.listed = [:]
-        let named = await FeedsVoiceTool.run(["action": "list", "feed": "Backups"], sources: sources, dashboard: nil,
-                                             client: { stub.client(profile: $0.profile) }) { _ in true }
-        let text = try XCTUnwrap(named["result"])
+        let byName = await FeedsVoiceTool.run(["action": "list", "feed": "Backups"], sources: sources, dashboard: nil,
+                                              client: { stub.client(profile: $0.profile) }) { _ in true }
+        let text = try XCTUnwrap(byName["result"])
         let critical = try XCTUnwrap(text.range(of: "r_000000000000000b"))
         let newest = try XCTUnwrap(text.range(of: "r_000000000000000a"))
         XCTAssertLessThan(critical.lowerBound, newest.lowerBound, "the older critical one first")
@@ -630,6 +630,25 @@ final class FeedsTests: XCTestCase {
         let text = try XCTUnwrap(listed["result"])
         XCTAssertTrue(text.hasPrefix("Unread: 2."), text)
         XCTAssertTrue(text.contains("Not read: Home · ops"), text)
+    }
+
+    func testAListWithNothingUnreadSaysNoneAndNamesAStoreItCouldntRead() async throws {
+        let stub = FeedsStub()
+        stub.answers["GET \(named(base))"] = .success(["feeds": [feed("f_0123456789ab", name: "Backups", unread: 0)]])
+        let sources = [FeedSource(profile: "default"), FeedSource(profile: "ops", label: "Home · ops", dashboardID: UUID())]
+        FeedsVoiceTool.listed = [:]
+        let none = await FeedsVoiceTool.run(["action": "list"], sources: sources, dashboard: nil,
+                                            client: { stub.client(profile: $0.profile) }) { _ in true }
+        let text = try XCTUnwrap(none["result"], "\(none)")
+        XCTAssertTrue(text.hasPrefix("Unread: 0."), text)
+        XCTAssertTrue(text.contains("Not read: Home · ops"), text)
+
+        // Counted unread, but read elsewhere before the page came: none now, not the stale count.
+        stub.answers["GET \(named(base))"] = .success(["feeds": [feed("f_0123456789ab", name: "Backups", unread: 3)]])
+        stub.answers["GET \(named("\(base)/reports?limit=20&unread=true&unmuted=true"))"] = .success(["reports": []])
+        let raced = await FeedsVoiceTool.run(["action": "list"], sources: [FeedSource(profile: "default")], dashboard: nil,
+                                             client: { stub.client(profile: $0.profile) }) { _ in true }
+        XCTAssertTrue(raced["result"]?.hasPrefix("Unread: 0.") == true, "\(raced)")
     }
 
     func testTheOldestListedIdsGoFirst() async throws {

@@ -200,7 +200,8 @@ enum FeedsVoiceTool {
                         + VoiceChatFinder.escapingClosingTag("feeds", in: names) + "\n</feeds>"]
             }
             if rows.isEmpty {
-                // Counted unread, then read elsewhere before their page came.
+                // None unread now: the ones counted were read elsewhere
+                // before their page came, so the count goes too.
                 return listing([], total: 0, unreadable: unreadable)
             }
             let byPriority = ordered(rows, feed: nil)
