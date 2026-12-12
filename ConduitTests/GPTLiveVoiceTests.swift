@@ -6133,7 +6133,10 @@ extension VoiceConversationControllerTests {
         )
         controller.notificationCenter = center
         controller.makeGapInput = { let input = FakeGeminiLiveInput(); inputs.append(input); return input }
-        controller.backgroundInactivityTimeout = .milliseconds(40)
+        // Long while the call drops and reconnects: on a busy runner the
+        // reconnect can take longer than a short window, and the watchdog
+        // would end the call before the test reaches the interruption.
+        controller.backgroundInactivityTimeout = .seconds(30)
         controller.onEndConversation = { ended += 1 }
 
         await controller.start()
@@ -6151,11 +6154,15 @@ extension VoiceConversationControllerTests {
         // System audio interruption stops gap capture and must disarm the watchdog.
         inputs[0].onInterrupted?()
         XCTAssertFalse(controller.isBackgroundInactivityWatchdogArmed, "gap-capture interruption must disarm the watchdog")
+        // A window the interruption outlasts: an armed watchdog would end the call.
+        controller.backgroundInactivityTimeout = .milliseconds(40)
         try? await Task.sleep(for: .milliseconds(90))
         XCTAssertTrue(controller.isActive, "interrupted reconnect must not auto-end during interruption")
         XCTAssertEqual(ended, 0)
 
-        // When audio returns, gap capture restarts and re-arms the watchdog.
+        // When audio returns, gap capture restarts and re-arms the watchdog
+        // (long again, so it can't fire before the check).
+        controller.backgroundInactivityTimeout = .seconds(30)
         center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
         await settle(until: { inputs.count == 2 })
         XCTAssertTrue(controller.isBackgroundInactivityWatchdogArmed, "returning gap audio must re-arm the watchdog")
