@@ -117,9 +117,26 @@ struct InboxWidgetSnapshot: Codable, Equatable {
     }
 
     /// Read from the stores the access names, on its dashboard: after a
-    /// profile change, or All turned off, an older read isn't shown.
+    /// profile change, or All turned off, an older read isn't shown. A store
+    /// is its profile: one renamed, or the stores reordered, is still this
+    /// read's (relabeled).
     func showing(_ access: InboxWidgetAccess) -> Bool {
-        dashboardID == access.dashboardID && sources == access.sources
+        dashboardID == access.dashboardID && InboxWidgetFeed.sameStores(sources, access.sources)
+    }
+
+    /// This read under the access's store names: a renamed store's reports
+    /// show its new name.
+    func relabeled(_ access: InboxWidgetAccess) -> InboxWidgetSnapshot {
+        guard sources != access.sources else { return self }
+        let labels = Dictionary(access.sources.map { ($0.profile, $0.label) }, uniquingKeysWith: { first, _ in first })
+        let reports = reports.map {
+            InboxWidgetReport(id: $0.id, feedID: $0.feedID, feedName: $0.feedName, title: $0.title,
+                              critical: $0.critical, at: $0.at, profile: $0.profile,
+                              source: labels[$0.profile] ?? $0.source)
+        }
+        return InboxWidgetSnapshot(dashboardID: dashboardID, sources: access.sources, appLanguage: appLanguage,
+                                   reports: reports, unread: unread, more: more, readAt: readAt,
+                                   needsConduit: needsConduit)
     }
 
     func with(needsConduit: Bool) -> InboxWidgetSnapshot {
@@ -189,7 +206,7 @@ enum InboxWidgetFeed {
             store?.remove()
             return nil
         }
-        let previous = store?.read().flatMap { $0.showing(access) ? $0 : nil }
+        let previous = store?.read().flatMap { $0.showing(access) ? $0.relabeled(access) : nil }
         var pages: [(reports: [InboxWidgetReport], more: Bool)] = []
         do {
             for source in access.sources {
@@ -230,7 +247,13 @@ enum InboxWidgetFeed {
     /// made for: one saved again for them (a renewed sign-in) leaves the
     /// read the widget's; another dashboard, other stores or none doesn't.
     static func stillShows(_ access: InboxWidgetAccess, _ current: InboxWidgetAccess?) -> Bool {
-        current?.dashboardID == access.dashboardID && current?.sources == access.sources
+        guard let current else { return false }
+        return current.dashboardID == access.dashboardID && sameStores(current.sources, access.sources)
+    }
+
+    /// The same stores, whatever their names or order: a store is its profile.
+    static func sameStores(_ one: [InboxWidgetSource], _ two: [InboxWidgetSource]) -> Bool {
+        Set(one.map(\.profile)) == Set(two.map(\.profile))
     }
 }
 

@@ -125,6 +125,30 @@ final class InboxWidgetTests: XCTestCase {
         XCTAssertEqual(refused?.reports, snapshot?.reports)
     }
 
+    /// A store renamed (or the stores reordered) is still the read's: a
+    /// failed read after it keeps the reports, under the new name.
+    func testARenamedStoreKeepsTheLastReadUnderItsNewName() async {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = InboxWidgetStore(directory: directory)
+        let before = access([InboxWidgetSource(profile: "default", label: nil),
+                             InboxWidgetSource(profile: "work", label: "Work")])
+        let good = await InboxWidgetFeed.read(access: before, store: store, language: "de",
+                                              currentAccess: { before }) { _, path in
+            ["reports": [self.row(path.contains("profile=work") ? "r_0000000000000002" : "r_0000000000000001", at: 10)]]
+        }
+        XCTAssertEqual(good?.unread, 2)
+        let renamed = access([InboxWidgetSource(profile: "work", label: "Office"),
+                              InboxWidgetSource(profile: "default", label: nil)])
+        let kept = await InboxWidgetFeed.read(access: renamed, store: store, language: "de",
+                                              currentAccess: { renamed }) { _, _ in
+            throw LocationHostError.http(status: 502, detail: "")
+        }
+        XCTAssertEqual(kept?.reports.map(\.id), good?.reports.map(\.id))
+        XCTAssertEqual(Set(kept?.reports.compactMap(\.source) ?? []), ["Office"])
+        XCTAssertEqual(kept?.sources, renamed.sources)
+    }
+
     func testATappedReportsLinkNamesItsDashboardProfileFeedAndReport() throws {
         let report = InboxWidgetReport(id: "r_0123456789abcdef", feedID: "f_0123456789ab", feedName: "Backups",
                                        title: "Failed", critical: true, at: Date(), profile: "work", source: "Work")
