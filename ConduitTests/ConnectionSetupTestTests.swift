@@ -1123,16 +1123,17 @@ final class ConnectionSetupTestTests: XCTestCase {
         XCTAssertTrue(jarCookies.isEmpty, "The probe commits nothing, interactive outcome included")
     }
 
-    func testProbeProviderLess200IsUnexpectedServerResponseNotInteractive() async {
-        // A 200 with a valid but empty providers array is recognizable
-        // Hermes structure with no password capability: an unexpected server
-        // response for the probe, never the interactive-auth outcome.
+    func testProbeProviderLess200IsNoSignInMethodNotInteractive() async {
+        // A 200 with a valid but empty providers array, and a status that
+        // names no session token, is recognizable Hermes structure with no
+        // sign-in Conduit can use: no sign-in method for the probe (#4395),
+        // never the interactive-auth outcome.
         let events = await runProbe("https://probe-empty-providers.example")
         XCTAssertEqual(events, [
             .started(.server),
             .succeeded(.server),
             .started(.dashboard),
-            .failed(.dashboard, .unexpectedServerResponse)
+            .failed(.dashboard, .noSignInMethod)
         ])
     }
 
@@ -1672,12 +1673,23 @@ private final class SetupProbeURLProtocol: URLProtocol {
             )
         case "probe-empty-providers.example":
             // Valid Hermes provider JSON with zero providers: recognizable
-            // structure, never the interactive-auth signal.
-            return Fixture(
-                statusCode: 200,
-                headers: ["Content-Type": "application/json"],
-                body: Data(#"{"providers":[]}"#.utf8)
-            )
+            // structure, never the interactive-auth signal. Its status names
+            // no session token, so nothing is left to sign in with.
+            switch request.url?.path {
+            case "/api/auth/providers":
+                return Fixture(
+                    statusCode: 200,
+                    headers: ["Content-Type": "application/json"],
+                    body: Data(#"{"providers":[]}"#.utf8)
+                )
+            case "/api/status":
+                return Fixture(
+                    statusCode: 200,
+                    headers: ["Content-Type": "application/json"],
+                    body: Data(#"{"status":"ok"}"#.utf8)
+                )
+            default: return nil
+            }
         case "probe-malformed.example":
             // Arbitrary website content answered 200.
             return Fixture(

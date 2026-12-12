@@ -134,7 +134,10 @@ extension NotificationCopyTests {
         let readBack = AppIconBadge.updateLedger(defaults: defaults, lockURL: lockURL) { $0 }
         XCTAssertEqual(readBack, written)
 
-        // Even while another descriptor holds LOCK_EX, retry budget stays bounded (~100 ms, never 1 s).
+        // Even while another descriptor holds LOCK_EX, the retry budget stays
+        // bounded (~100 ms, never 1 s). Timed on the synchronous path, which
+        // takes the same lock, so the hops to the ledger queue and back to the
+        // main actor (slow on a busy simulator) stay out of the measurement.
         let fd = open(lockURL.path, O_CREAT | O_RDWR, 0o600)
         XCTAssertGreaterThanOrEqual(fd, 0)
         defer {
@@ -142,10 +145,16 @@ extension NotificationCopyTests {
             close(fd)
         }
         XCTAssertEqual(flock(fd, LOCK_EX | LOCK_NB), 0)
-        let started = Date()
         let updated = AppIconBadge.Ledger(known: [AppIconBadge.Chat(ids: ["s3"], waits: false)], cleared: [])
-        await AppIconBadge.persistLedger(updated, defaults: defaults, lockURL: lockURL)
-        XCTAssertLessThan(Date().timeIntervalSince(started), 0.5, "bounded retry budget avoids 1s stall under contention")
+        let waited = ContinuousClock().measure {
+            AppIconBadge.updateLedger(defaults: defaults, lockURL: lockURL) { _ in updated }
+        }
+        XCTAssertLessThan(waited, .milliseconds(500), "bounded retry budget avoids 1s stall under contention")
         XCTAssertEqual(AppIconBadge.updateLedger(defaults: defaults, lockURL: nil) { $0 }, updated)
+
+        // persistLedger still writes while the lock stays held.
+        let persisted = AppIconBadge.Ledger(known: [AppIconBadge.Chat(ids: ["s4"], waits: true)], cleared: [])
+        await AppIconBadge.persistLedger(persisted, defaults: defaults, lockURL: lockURL)
+        XCTAssertEqual(AppIconBadge.updateLedger(defaults: defaults, lockURL: nil) { $0 }, persisted)
     }
 }

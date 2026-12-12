@@ -212,9 +212,11 @@ enum AppIconBadge {
     }
 
     /// Coordinates both in-process threads (via `NSLock`) and cross-process
-    /// writers (via bounded `flock`, capped at 10 attempts × 10 ms and breaking
-    /// immediately on non-contention errors so a suspended process never stalls
-    /// the extension).
+    /// writers (via bounded `flock`, retried every 10 ms until a 100 ms
+    /// deadline and breaking immediately on non-contention errors so a
+    /// suspended process never stalls the extension). The deadline, not an
+    /// attempt count, bounds the wait: on a loaded device each sleep can run
+    /// long, and ten of them added up to most of a second.
     private static func withLedgerLock<T>(lockURL: URL?, _ body: () -> T) -> T {
         ledgerLock.withLock {
             guard let lockURL else { return body() }
@@ -222,14 +224,15 @@ enum AppIconBadge {
             guard descriptor >= 0 else { return body() }
             defer { close(descriptor) }
             var locked = false
-            for attempt in 0..<10 {
+            let deadline = DispatchTime.now() + .milliseconds(100)
+            while true {
                 if flock(descriptor, LOCK_EX | LOCK_NB) == 0 {
                     locked = true
                     break
                 }
                 let err = errno
-                guard err == EWOULDBLOCK || err == EAGAIN else { break }
-                if attempt < 9 { usleep(10_000) }
+                guard err == EWOULDBLOCK || err == EAGAIN, DispatchTime.now() < deadline else { break }
+                usleep(10_000)
             }
             defer { if locked { flock(descriptor, LOCK_UN) } }
             return body()
