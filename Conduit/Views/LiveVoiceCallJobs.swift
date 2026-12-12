@@ -58,7 +58,7 @@ struct LiveVoiceJobCard: View {
                 .controlSize(.small)
         case .needsInput:
             Image(systemName: "questionmark.bubble.fill")
-                .foregroundStyle(.orange)
+                .foregroundStyle(Color.conduitAttention)
         case .finished:
             Image(systemName: "checkmark.circle.fill")
                 .foregroundStyle(Color.conduitAccent)
@@ -459,15 +459,25 @@ struct LiveVoiceWaitingPanel: View {
         }
     }
 
+    /// Fallback ceiling before the first geometry pass measures the waiting
+    /// card, so the `ScrollView` never expands greedily on frame 1 at AX sizes.
+    static let initialScrollMaxHeight: CGFloat = 240
+
     @ViewBuilder
     private func wrap<Content: View>(_ card: Content) -> some View {
         if scrollsWhenTall {
             ScrollView {
                 card
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                        var transaction = Transaction()
+                        transaction.disablesAnimations = true
+                        withTransaction(transaction) {
+                            contentHeight = height
+                        }
+                    }
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: contentHeight > 0 ? contentHeight : nil)
+            .frame(maxHeight: contentHeight > 0 ? contentHeight : Self.initialScrollMaxHeight)
         } else {
             card
         }
@@ -497,7 +507,7 @@ struct LiveVoiceJobWaitingCard: View {
             if let approval = job.waitingApproval {
                 Text("APPROVAL NEEDED")
                     .scaledFont(.caption2.weight(.semibold))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Color.conduitAttention)
                 let asked = HermesApprovalText.description(approval.description).trimmingCharacters(in: .whitespacesAndNewlines)
                 if !asked.isEmpty {
                     Text(verbatim: asked)

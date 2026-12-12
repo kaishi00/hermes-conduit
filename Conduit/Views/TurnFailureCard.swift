@@ -226,9 +226,10 @@ struct TurnFailureCard: View {
     }
 
     /// Formats `resetAt` as time-only when it falls on the same calendar day
-    /// as `now`, and puts time first followed by weekday + date on other days
-    /// so localized `"Resets at %@"` phrasing never repeats `"at"` (e.g.
-    /// `"Resets at 3:30 PM, Sat, Dec 12"`).
+    /// as `now`, and puts time first followed by weekday + date separated by
+    /// the locale-neutral interpunct `" · "` on other days so localized
+    /// `"Resets at %@"` phrasing never repeats `"at"` (e.g.
+    /// `"Resets at 3:30 PM · Sat, Dec 12"`).
     static func formattedResetTime(
         _ resetAt: Date,
         now: Date = Date(),
@@ -253,7 +254,7 @@ struct TurnFailureCard: View {
                 .month(.abbreviated)
                 .day()
         )
-        return "\(time), \(day)"
+        return "\(time) · \(day)"
     }
 
     /// As typing /retry: the reply goes and your last message is sent again.

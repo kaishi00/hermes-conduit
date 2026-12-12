@@ -243,9 +243,14 @@ final class SheetAboveAllHost {
     func registerLiveSheet(
         token: UUID,
         controller: UIViewController,
-        environmentBox: SheetAboveAllEnvironmentBox
+        environmentBox: SheetAboveAllEnvironmentBox,
+        asCurrentFor id: AnyHashable? = nil
     ) {
         liveSheets[token] = LiveSheet(controller: controller, environmentBox: environmentBox)
+        if let id {
+            self.controller = controller
+            self.shownID = id
+        }
     }
 
     func unregisterLiveSheet(token: UUID) {

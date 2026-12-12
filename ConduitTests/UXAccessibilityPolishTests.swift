@@ -91,7 +91,7 @@ final class UXAccessibilityPolishTests: XCTestCase {
     }
 
     @MainActor
-    func testSheetAboveAllHostKeepsRetainedSheetsConnectedToEnvironmentUpdatesUntilDismissed() {
+    func testSheetAboveAllHostKeepsRetainedSheetsConnectedToEnvironmentUpdatesUntilDismissed() async {
         let host = SheetAboveAllHost()
         let initial = SheetAboveAllEnvironment(
             locale: Locale(identifier: "en_US"),
@@ -106,23 +106,59 @@ final class UXAccessibilityPolishTests: XCTestCase {
             conduitBackgroundOwner: ConduitBackgroundOwner(dashboard: UUID(), profile: "hermes")
         )
         let box = SheetAboveAllEnvironmentBox(initial)
-        let controller = SheetAboveAllHostingController(rootView: Text(verbatim: "Retained")) {}
         let token = UUID()
 
-        host.registerLiveSheet(token: token, controller: controller, environmentBox: box)
-        XCTAssertEqual(host.trackedSheetCount, 1)
+        let window: UIWindow
+        if let scene = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first {
+            window = UIWindow(windowScene: scene)
+        } else {
+            window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        }
+        let root = UIViewController()
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        defer {
+            root.dismiss(animated: false)
+            window.isHidden = true
+        }
 
-        // Closing the host's route must not disconnect a retained controller
-        // that remains presented beneath another modal.
+        let retained = SheetAboveAllHostingController(rootView: Text(verbatim: "Retained")) {
+            host.unregisterLiveSheet(token: token)
+        }
+        let upperModal = UIViewController()
+        await withCheckedContinuation { continuation in
+            root.present(retained, animated: false) { continuation.resume() }
+        }
+        await withCheckedContinuation { continuation in
+            retained.present(upperModal, animated: false) { continuation.resume() }
+        }
+
+        host.registerLiveSheet(
+            token: token,
+            controller: retained,
+            environmentBox: box,
+            asCurrentFor: AnyHashable("retained-invite")
+        )
+        XCTAssertEqual(host.trackedSheetCount, 1)
+        XCTAssertNotNil(retained.presentingViewController)
+        XCTAssertTrue(retained.presentedViewController === upperModal)
+
+        // Closing the host's route must leave the lower controller presented
+        // while a second modal sits above it, and keep it connected to
+        // environment updates until it actually dismisses.
         host.close()
+        XCTAssertNil(host.shownID)
+        XCTAssertNotNil(retained.presentingViewController, "Controller beneath another modal must stay presented on close()")
         XCTAssertEqual(host.trackedSheetCount, 1)
 
         host.updateEnvironment(updated)
         XCTAssertEqual(box.environment, updated)
-        XCTAssertEqual(controller.overrideUserInterfaceStyle, .dark)
+        XCTAssertEqual(retained.overrideUserInterfaceStyle, .dark)
 
-        // Unregistering on actual dismissal stops further tracking.
-        host.unregisterLiveSheet(token: token)
+        // Actual dismissal removes the live sheet from tracking.
+        retained.handleDismissalIfGone(isBeingDismissed: true, hasPresenter: false)
         XCTAssertEqual(host.trackedSheetCount, 0)
     }
 

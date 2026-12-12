@@ -601,13 +601,13 @@ struct LiveVoiceCallSheet: View {
     }
 }
 
-/// Who pays for a GPT-Live call. The API key stands out in orange: it is
+/// Who pays for a GPT-Live call. The API key stands out in attention amber: it is
 /// billed per minute, unlike the ChatGPT plan.
 struct LiveVoiceBillingBadge: View {
     let billing: GPTLiveBilling
 
     var body: some View {
-        let tint: Color = billing == .api ? .orange : .secondary
+        let tint: Color = billing == .api ? .conduitAttention : .secondary
         Label {
             Text(verbatim: billing.badge)
         } icon: {

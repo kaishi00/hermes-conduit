@@ -2438,7 +2438,8 @@ struct KanbanView: View {
                     .foregroundStyle(filtersActive ? Color.conduitAccent : Color.secondary)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
-                    .padding(-6)
+                    .padding(.vertical, -6)
+                    .padding(.trailing, -6)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(filtersActive ? AppLocalization.string("Filters active — open filters", table: .tasks) : AppLocalization.string("Open filters", table: .tasks))
@@ -2643,7 +2644,9 @@ private struct KanbanCardView: View {
                         .foregroundStyle(.secondary)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
-                        .padding(-10)
+                        .padding(.top, -10)
+                        .padding(.trailing, -10)
+                        .padding(.bottom, -4)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Task actions")
