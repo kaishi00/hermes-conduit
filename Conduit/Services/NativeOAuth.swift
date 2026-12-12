@@ -525,10 +525,16 @@ final class NativeOAuthSession {
     /// Maps `(dashboardID, spentRefreshToken)` to the newer grant Hermes
     /// returned when that refresh token rotated, so a rollback that captured
     /// `previousTokens` before a concurrent refresh completed never restores
-    /// a spent refresh token over a live grant.
+    /// a spent refresh token over a live grant. Eviction is scoped per
+    /// dashboard and pins the dashboard's currently stored Keychain
+    /// predecessor (compressing its chain to the latest replacement) so
+    /// rotations on other dashboards — or many rotations while Keychain
+    /// writes fail — never evict a needed recovery record.
     private static var supersededGrants: [SupersededGrantKey: NativeOAuthTokenSet] = [:]
-    private static var supersededGrantOrder: [SupersededGrantKey] = []
-    private static let maxSupersededGrantEntries = 64
+    private static var supersededGrantOrderByDashboard: [UUID: [String]] = [:]
+    private static var supersededDashboardOrder: [UUID] = []
+    private static let maxSupersededGrantEntriesPerDashboard = 32
+    private static let maxSupersededDashboards = 64
 
     private let dashboardID: UUID
     private let client: NativeOAuthAPIClient
@@ -579,20 +585,69 @@ final class NativeOAuthSession {
         }
     }
 
-    private static func recordSupersededGrant(
+    static func recordSupersededGrant(
         dashboardID: UUID,
         previousRefreshToken: String,
         replacement: NativeOAuthTokenSet
     ) {
         guard !previousRefreshToken.isEmpty else { return }
+        if let existingDashIndex = supersededDashboardOrder.firstIndex(of: dashboardID) {
+            supersededDashboardOrder.remove(at: existingDashIndex)
+        }
+        supersededDashboardOrder.append(dashboardID)
+
         let key = SupersededGrantKey(dashboardID: dashboardID, refreshToken: previousRefreshToken)
+        var order = supersededGrantOrderByDashboard[dashboardID] ?? []
         if supersededGrants[key] == nil {
-            supersededGrantOrder.append(key)
+            order.append(previousRefreshToken)
         }
         supersededGrants[key] = replacement
-        while supersededGrantOrder.count > maxSupersededGrantEntries {
-            let evicted = supersededGrantOrder.removeFirst()
-            supersededGrants.removeValue(forKey: evicted)
+
+        let stored = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)
+        let storedRefresh = stored?.refreshToken
+        if let stored, let storedRefresh, !storedRefresh.isEmpty {
+            let storedKey = SupersededGrantKey(dashboardID: dashboardID, refreshToken: storedRefresh)
+            if supersededGrants[storedKey] != nil {
+                // Keep a direct edge from the still-stored Keychain predecessor
+                // to the latest replacement so evicting intermediate hops never
+                // breaks recovery when Keychain writes fail repeatedly.
+                supersededGrants[storedKey] = latestGrantSuperseding(stored, dashboardID: dashboardID)
+            }
+        }
+
+        while order.count > maxSupersededGrantEntriesPerDashboard {
+            guard let evictIndex = order.firstIndex(where: { $0 != storedRefresh }) else { break }
+            let evictedToken = order.remove(at: evictIndex)
+            supersededGrants.removeValue(
+                forKey: SupersededGrantKey(dashboardID: dashboardID, refreshToken: evictedToken)
+            )
+        }
+        supersededGrantOrderByDashboard[dashboardID] = order
+
+        while supersededDashboardOrder.count > maxSupersededDashboards {
+            guard let evictDashIndex = supersededDashboardOrder.firstIndex(where: { candidateID in
+                guard candidateID != dashboardID,
+                      activeRefreshes[candidateID]?.isEmpty != false else { return false }
+                guard let candidateStored = KeychainHelper.loadNativeOAuthTokens(dashboardID: candidateID),
+                      !candidateStored.refreshToken.isEmpty else {
+                    return true
+                }
+                let pinnedKey = SupersededGrantKey(
+                    dashboardID: candidateID,
+                    refreshToken: candidateStored.refreshToken
+                )
+                return supersededGrants[pinnedKey] == nil
+            }) else {
+                break
+            }
+            let evictedDash = supersededDashboardOrder.remove(at: evictDashIndex)
+            if let evictedTokens = supersededGrantOrderByDashboard.removeValue(forKey: evictedDash) {
+                for token in evictedTokens {
+                    supersededGrants.removeValue(
+                        forKey: SupersededGrantKey(dashboardID: evictedDash, refreshToken: token)
+                    )
+                }
+            }
         }
     }
 
@@ -1587,8 +1642,7 @@ struct SessionTokenSignInForm: View {
             return nil
         }
         if let previous = result.previousTokens {
-            let restored = NativeOAuthSession.latestGrantSuperseding(previous, dashboardID: dashboardID)
-            if !KeychainHelper.saveNativeOAuthTokens(restored, dashboardID: dashboardID) {
+            if !NativeOAuthSession.restoreSupersededGrant(previous, dashboardID: dashboardID) {
                 // The new token stays in the slot; the next connect signs in
                 // with it rather than the one it replaced (#2628's review).
                 nativeOAuthLogger.error("Session token sign-in cancelled: the previous grant couldn't be put back")
