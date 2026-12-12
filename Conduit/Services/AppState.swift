@@ -1801,10 +1801,11 @@ final class AppState: ObservableObject {
     }
     @Published var showSidebar = false {
         didSet {
-            // Closing the drawer uncovers the open chat (#454).
+            // Closing the drawer uncovers the open chat (#454), unless it
+            // closed to open another (noteChatUncovered).
             // A list of bots closing for another bot's chat uncovers nothing:
             // that chat's cover shows (botChatCoversOpenChat).
-            if oldValue, !showSidebar { noteActiveChatSeen(respectingMarks: true) }
+            if oldValue, !showSidebar { noteChatUncovered() }
             // Covering it (Back to the list, the drawer opening) leaves it:
             // what it showed until now was seen. The list it returns to
             // reads the catalog again (refreshCatalogAfterLeavingChat, from

@@ -222,4 +222,54 @@ final class ChatListReturnTests: XCTestCase {
         XCTAssertTrue(appState.isSessionUnread(remote[0]))
         XCTAssertTrue(appState.chatReadState.lastWriteAttempts.isEmpty)
     }
+
+    /// A list tap on another chat closes the list over the chat open
+    /// before, then starts its open: the close doesn't read a reply that
+    /// chat got while the list was up, since it never showed (issue 4390).
+    func testATapOnAnotherChatLeavesAReplyThatLandedUnderTheListUnread() async {
+        let now = Date().timeIntervalSince1970
+        let appState = makeAppState(catalog: { [] })
+        appState.installDashboardTicketBridgeForTesting(offlineBridge())
+        let profile = appState.activeProfile
+        let watermark = now - 120
+        let other = row("other", profile: profile, count: 2, lastActivityAt: now - 900, unread: false, watermark: now - 900)
+        appState.sessions = [row("open", profile: profile, count: 4, lastActivityAt: now - 600, unread: false, watermark: watermark), other]
+        appState.activeSessionId = "open"
+        appState.showSidebar = true
+
+        // A reply lands on the chat under the list, then the user taps another.
+        // Later than the moment the list covered it (noteChatLeft), so not seen there.
+        let replied = row("open", profile: profile, count: 6, lastActivityAt: now + 60, unread: true, watermark: watermark)
+        appState.sessions = [replied, other]
+        XCTAssertTrue(appState.isSessionUnread(replied))
+        appState.dismissSidebarDrawer()
+        let open = appState.requestOpenSession("other")
+        _ = await open.value
+        for _ in 0..<5 { await Task.yield() }
+
+        XCTAssertTrue(appState.isSessionUnread(replied), "The reply it never showed stays unread")
+        XCTAssertTrue(appState.chatReadState.lastWriteAttempts.isEmpty)
+    }
+
+    /// The list closing with no other chat to open uncovers the chat under
+    /// it, which reads as seen once the close is done (#454).
+    func testClosingTheListOverTheOpenChatStillReadsIt() async {
+        let now = Date().timeIntervalSince1970
+        let appState = makeAppState(catalog: { [] })
+        appState.installDashboardTicketBridgeForTesting(offlineBridge())
+        let profile = appState.activeProfile
+        let watermark = now - 120
+        appState.sessions = [row("open", profile: profile, count: 4, lastActivityAt: now - 600, unread: false, watermark: watermark)]
+        appState.activeSessionId = "open"
+        appState.showSidebar = true
+
+        // Later than the moment the list covered it (noteChatLeft), so not seen there.
+        let replied = row("open", profile: profile, count: 6, lastActivityAt: now + 60, unread: true, watermark: watermark)
+        appState.sessions = [replied]
+        XCTAssertTrue(appState.isSessionUnread(replied))
+        appState.dismissSidebarDrawer()
+        for _ in 0..<5 { await Task.yield() }
+
+        XCTAssertFalse(appState.isSessionUnread(replied), "Uncovered, it shows the reply")
+    }
 }
