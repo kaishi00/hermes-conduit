@@ -2734,7 +2734,7 @@ final class NativeOAuthTests: XCTestCase {
         XCTAssertEqual(
             KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID),
             grantA1,
-            "Rollback must restore rotated previous grant A1"
+            "Keychain must end on the rotated previous grant A1"
         )
     }
 
@@ -2874,6 +2874,49 @@ final class NativeOAuthTests: XCTestCase {
             grantB,
             "Rollback must keep live candidate grant B in Keychain rather than overwriting with A1"
         )
+    }
+
+    /// `restoreSupersededGrant` notifies `.nativeOAuthTokensRotated` only when
+    /// the Keychain write succeeds and actually changes the stored grant.
+    @MainActor
+    func testRestoreSupersededGrantNotifiesOnlyWhenSavedGrantChanges() async throws {
+        let dashboardID = UUID()
+        defer { KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID) }
+        let grantA = NativeOAuthTokenSet(
+            accessToken: "access-a",
+            refreshToken: "refresh-a",
+            expiresAt: 4_000_000_000,
+            provider: "self-hosted",
+            userID: "user"
+        )
+        let grantB = NativeOAuthTokenSet(
+            accessToken: "access-b",
+            refreshToken: "refresh-b",
+            expiresAt: 4_000_000_200,
+            provider: "self-hosted",
+            userID: "user"
+        )
+
+        var notifiedDashboardIDs: [UUID] = []
+        let token = NotificationCenter.default.addObserver(
+            forName: .nativeOAuthTokensRotated,
+            object: nil,
+            queue: nil
+        ) { note in
+            if let id = note.userInfo?["dashboardID"] as? UUID {
+                notifiedDashboardIDs.append(id)
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+
+        KeychainHelper.saveNativeOAuthTokens(grantB, dashboardID: dashboardID)
+        // Restoring grantA over grantB changes the stored value -> notifies once.
+        XCTAssertTrue(NativeOAuthSession.restoreSupersededGrant(grantA, dashboardID: dashboardID))
+        XCTAssertEqual(notifiedDashboardIDs, [dashboardID])
+
+        // Restoring grantA again when grantA is already stored -> no duplicate notification.
+        XCTAssertTrue(NativeOAuthSession.restoreSupersededGrant(grantA, dashboardID: dashboardID))
+        XCTAssertEqual(notifiedDashboardIDs, [dashboardID])
     }
 }
 

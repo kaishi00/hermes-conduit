@@ -989,8 +989,7 @@ extension AppState {
         }
         cancelScheduledReconnect()
         if let tokens {
-            let restored = NativeOAuthSession.latestGrantSuperseding(tokens, dashboardID: dashboardID)
-            KeychainHelper.saveNativeOAuthTokens(restored, dashboardID: dashboardID)
+            NativeOAuthSession.restoreSupersededGrant(tokens, dashboardID: dashboardID)
         } else {
             KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID)
         }

@@ -640,6 +640,30 @@ final class NativeOAuthSession {
         return current
     }
 
+    /// Saves the latest grant superseding `tokens` into Keychain for
+    /// `dashboardID`, posting `.nativeOAuthTokensRotated` only when the write
+    /// succeeds and changes the stored grant (so consumers such as location's
+    /// host pass pick up a rotation that had not previously reached Keychain).
+    @discardableResult
+    static func restoreSupersededGrant(
+        _ tokens: NativeOAuthTokenSet,
+        dashboardID: UUID
+    ) -> Bool {
+        let existing = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)
+        let restored = latestGrantSuperseding(tokens, dashboardID: dashboardID)
+        guard KeychainHelper.saveNativeOAuthTokens(restored, dashboardID: dashboardID) else {
+            return false
+        }
+        if restored != existing {
+            NotificationCenter.default.post(
+                name: .nativeOAuthTokensRotated,
+                object: nil,
+                userInfo: ["dashboardID": dashboardID]
+            )
+        }
+        return true
+    }
+
     /// Whether `candidate` equals `origin` or any rotation recorded in
     /// `origin`'s supersession chain (`origin -> B1 -> B2 ...`) for
     /// `dashboardID`. Used by activation rollback so a failed activation's own
@@ -1364,8 +1388,7 @@ final class NativeOAuthLoginModel: ObservableObject {
         KeychainHelper.saveNativeOAuthTokens(finalTokens, dashboardID: dashboardID)
         guard KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID) == finalTokens else {
             if let previousTokens {
-                let restored = NativeOAuthSession.latestGrantSuperseding(previousTokens, dashboardID: dashboardID)
-                KeychainHelper.saveNativeOAuthTokens(restored, dashboardID: dashboardID)
+                NativeOAuthSession.restoreSupersededGrant(previousTokens, dashboardID: dashboardID)
             } else {
                 KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID)
             }
@@ -1398,8 +1421,7 @@ final class NativeOAuthLoginModel: ObservableObject {
         KeychainHelper.saveNativeOAuthTokens(tokens, dashboardID: dashboardID)
         guard KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID) == tokens else {
             if let previousTokens {
-                let restored = NativeOAuthSession.latestGrantSuperseding(previousTokens, dashboardID: dashboardID)
-                KeychainHelper.saveNativeOAuthTokens(restored, dashboardID: dashboardID)
+                NativeOAuthSession.restoreSupersededGrant(previousTokens, dashboardID: dashboardID)
             } else {
                 KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID)
             }
