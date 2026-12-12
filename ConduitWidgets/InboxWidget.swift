@@ -37,7 +37,9 @@ struct InboxWidgetTimelineProvider: TimelineProvider {
         // Only while Conduit keeps the widget a pass for that dashboard.
         let access = InboxWidgetKeychain.load()
         let kept = InboxWidgetStore.production?.read()
-        completion(InboxWidgetEntry(date: Date(), snapshot: access.flatMap { kept?.showing($0) == true ? kept : nil }))
+        // A store renamed since shows its new name.
+        let shown = access.flatMap { access in kept.flatMap { $0.showing(access) ? $0.relabeled(access) : nil } }
+        completion(InboxWidgetEntry(date: Date(), snapshot: shown))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<InboxWidgetEntry>) -> Void) {
