@@ -1535,7 +1535,6 @@ extension KanbanTests {
             "/api/analytics/usage": ["tools": [["tool": "terminal", "count": 4]]],
         ])
         let store = CapabilitiesStore()
-        store.hubSettleDelay = .zero
         store.configure(requester: requester, profile: "work", plugins: requester.manage)
         await store.loadPlugins()
         let weather = try XCTUnwrap(store.plugins.first)
@@ -1569,9 +1568,10 @@ extension KanbanTests {
             requester.calls.contains { $0.path == "/api/dashboard/plugins/catalog" },
             "a change leaves the catalog as it is"
         )
-        await store.pluginsSettled()
+        let beforeSettle = requester.calls.count
+        await store.settlePluginsNow()
         XCTAssertTrue(
-            requester.calls.contains { $0.path == "/api/dashboard/plugins/hub" && $0.method == "GET" },
+            requester.calls.dropFirst(beforeSettle).contains { $0.path == "/api/dashboard/plugins/hub?profile=work" && $0.method == "GET" },
             "the installed list is read again once Hermes' dashboard lets go of its kept one"
         )
 
@@ -1725,6 +1725,7 @@ extension KanbanTests {
 
         // A removal Hermes took is kept, so a read after it that fails
         // doesn't bring the plugin back.
+        await third.settlePluginsNow()
         await third.loadPlugins()
         XCTAssertEqual((kept.saved[CapabilitiesStore.KeptRoute.plugins]?["plugins"] as? [Any])?.count, 1)
         hermes.responses["/api/dashboard/plugins/hub"] = nil
@@ -1861,8 +1862,8 @@ extension KanbanTests {
         hermes.responses["plugins.manage install"] = ["plugin_name": "Notes"]
         _ = try await store.installPlugin(notes)
         XCTAssertEqual(
-            store.pluginCatalog.first { $0.name == "Notes" }?.installed, false,
-            "Without the profile's own list, the catalog shown keeps an installed entry until Hermes' answer brings its row"
+            store.pluginCatalog.first { $0.name == "Notes" }?.installed, true,
+            "The catalog shown takes the install at once, the default profile's marks standing without its own list"
         )
         XCTAssertEqual(dashboardKept.written.filter { $0 == CapabilitiesStore.KeptRoute.pluginCatalog }.count, 3)
 
