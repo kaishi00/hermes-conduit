@@ -902,10 +902,6 @@ final class InterfacingSpy: CarPlayInterfacing {
     private(set) var voiceRoots: [CPTemplate] = []
     /// Current navigation stack (root first, top last), mirroring `CPInterfaceController.templates`.
     private(set) var templates: [CPTemplate] = []
-    /// Templates pushed over the root (used on iOS < 26.4 for `CPVoiceControlTemplate`).
-    private(set) var pushedTemplates: [CPTemplate] = []
-    /// Times `popToRootTemplate` was called (iOS < 26.4).
-    private(set) var popToRootCount = 0
     /// Times the home's tab bar was made the root (the voice screen put away).
     private(set) var homeRootCount = 0
     /// When false, voice templates' `setRootTemplate` completions are PARKED
@@ -937,36 +933,9 @@ final class InterfacingSpy: CarPlayInterfacing {
         }
     }
 
-    func pushTemplate(
-        _ templateToPush: CPTemplate,
-        animated: Bool,
-        completion: ((Bool, (any Error)?) -> Void)?
-    ) {
-        pushedTemplates.append(templateToPush)
-        templates.append(templateToPush)
-        if completesImmediately {
-            completion?(true, nil)
-        } else {
-            parkedCompletions.append(completion)
-        }
-    }
-
-    func popToRootTemplate(
-        animated: Bool,
-        completion: ((Bool, (any Error)?) -> Void)?
-    ) {
-        popToRootCount += 1
-        if let root = templates.first {
-            templates = [root]
-        }
-        completion?(homeRootSucceeds, nil)
-    }
-
-    /// Simulates CarPlay popping the top template when the driver taps Back.
-    @discardableResult
-    func simulateBackPop() -> CPTemplate? {
-        guard templates.count > 1 else { return nil }
-        return templates.removeLast()
+    /// Simulates CarPlay removing a template from the interface stack.
+    func simulateTemplateRemovedFromStack(_ template: CPTemplate) {
+        templates.removeAll { $0 === template }
     }
 
     var parkedInstallCount: Int { parkedCompletions.count }
@@ -4415,58 +4384,43 @@ extension CarPlayVoiceTemplateFactoryTests {
 
 @MainActor
 extension CarPlayVoiceCoordinatorTests {
-    func testPreIOS264KeepsTabBarAsRootAndPushesVoiceTemplateWithBackEndingCall() async throws {
+    func testTemplateDidDisappearKeepsCallAliveOnAppSwitchAndEndsCallWhenRemovedFromStack() async throws {
         let harness = makeHarness()
         harness.appState.activeSessionId = "existing-session"
-        harness.coordinator.supportsVoiceControlActionButtons = false
         harness.coordinator.handleConnect(harness.spy)
-        for _ in 0..<20 { await Task.yield() }
-
-        XCTAssertEqual(harness.spy.voiceRootCount, 0, "iOS < 26.4 must never set a buttonless CPVoiceControlTemplate as root")
-        XCTAssertEqual(harness.spy.homeRootCount, 1)
-        XCTAssertTrue(harness.spy.rootTemplates.first is CPTabBarTemplate)
-        XCTAssertTrue(harness.coordinator.isBrowsing)
-
-        // Starting a voice conversation pushes the voice template over the tab bar.
-        let generation = harness.coordinator.connectionGeneration
-        await harness.coordinator.establishVoice(generation: generation)
         await harness.coordinator.waitForPresentation()
 
-        XCTAssertEqual(harness.spy.voiceRootCount, 0, "still never root")
-        XCTAssertEqual(harness.spy.pushedTemplates.count, 1)
-        let pushed = try XCTUnwrap(harness.spy.pushedTemplates.first as? CPVoiceControlTemplate)
+        XCTAssertEqual(harness.spy.voiceRootCount, 1)
         XCTAssertFalse(harness.coordinator.isBrowsing)
+        let activeTemplate = try XCTUnwrap(harness.coordinator.template)
+
+        let generation = harness.coordinator.connectionGeneration
+        await harness.coordinator.establishVoice(generation: generation)
         XCTAssertTrue(harness.controller.hasLiveVoiceSession)
 
         // Switching to Apple Maps or CarPlay Home/Dashboard fires
         // templateDidDisappear while the voice template stays on `templates`.
-        // The active call and template stack must survive untouched.
-        harness.coordinator.handleTemplateDidDisappear(pushed)
+        // The active call and template state must survive untouched.
+        harness.coordinator.handleTemplateDidDisappear(activeTemplate)
 
         XCTAssertFalse(harness.coordinator.isBrowsing, "app switch must not return to browsing")
+        XCTAssertTrue(harness.coordinator.isTemplatePresented)
         XCTAssertTrue(harness.controller.hasLiveVoiceSession, "switching to Maps/Dashboard must not kill an active call")
-        XCTAssertTrue(harness.coordinator.template === pushed, "voice template stays tracked on the stack")
 
-        // Tapping CarPlay's built-in Back button pops the template off `templates` and ends the call.
-        harness.spy.simulateBackPop()
-        harness.coordinator.handleTemplateDidDisappear(pushed)
+        // If CarPlay removes the voice template from `templates`, the active call ends.
+        harness.spy.simulateTemplateRemovedFromStack(activeTemplate)
+        harness.coordinator.handleTemplateDidDisappear(activeTemplate)
 
         XCTAssertTrue(harness.coordinator.isBrowsing)
-        XCTAssertNil(harness.coordinator.template)
-        XCTAssertFalse(harness.controller.hasLiveVoiceSession, "Back ends the active voice conversation")
+        XCTAssertFalse(harness.coordinator.isTemplatePresented)
+        XCTAssertFalse(harness.controller.hasLiveVoiceSession, "removing the voice template from the stack ends the active call")
 
-        // Starting again and ending via endTapped pops to root instead of calling setRootTemplate.
+        // Starting a new voice chat afterward cleanly installs a fresh root voice template.
+        let voiceRootsBefore = harness.spy.voiceRootCount
         harness.coordinator.startNewVoiceChat()
         await harness.coordinator.waitForPresentation()
-        XCTAssertEqual(harness.spy.pushedTemplates.count, 2)
-        let homeRootsBefore = harness.spy.homeRootCount
-
-        harness.coordinator.endTapped()
-        for _ in 0..<20 { await Task.yield() }
-
-        XCTAssertEqual(harness.spy.popToRootCount, 1)
-        XCTAssertEqual(harness.spy.homeRootCount, homeRootsBefore, "tab bar stays root")
-        XCTAssertTrue(harness.coordinator.isBrowsing)
+        XCTAssertEqual(harness.spy.voiceRootCount, voiceRootsBefore + 1)
+        XCTAssertFalse(harness.coordinator.isBrowsing)
     }
 
     func testJobRowsCapToTwelvePrioritizingNeedsInputAndActiveJobs() {

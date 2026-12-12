@@ -41,15 +41,6 @@ protocol CarPlayInterfacing: AnyObject {
         animated: Bool,
         completion: ((Bool, (any Error)?) -> Void)?
     )
-    func pushTemplate(
-        _ templateToPush: CPTemplate,
-        animated: Bool,
-        completion: ((Bool, (any Error)?) -> Void)?
-    )
-    func popToRootTemplate(
-        animated: Bool,
-        completion: ((Bool, (any Error)?) -> Void)?
-    )
     /// Current navigation stack (root first, top last).
     var templates: [CPTemplate] { get }
     /// The car screen's scale, which the voice screen's icons are drawn at.
@@ -173,16 +164,6 @@ final class CarPlayVoiceCoordinator {
     private(set) var lastBoundAppState: AppState?
 
     var isConnected: Bool { interfacing != nil }
-
-    /// Test seam: whether `CPVoiceControlState.actionButtons` is available on
-    /// this OS. On iOS < 26.4 a voice control template has no buttons at all,
-    /// so making it root traps the driver with no Browse, End, or Back button;
-    /// keeping the home `CPTabBarTemplate` as root and pushing the voice
-    /// template gives CarPlay's built-in Back button to return/end.
-    var supportsVoiceControlActionButtons: Bool = {
-        if #available(iOS 26.4, *) { return true }
-        return false
-    }()
 
     /// Test seam; production resolves the process-wide registry.
     var appStateProvider: @MainActor () -> AppState = { AppStateRuntimeRegistry.shared.appState }
@@ -426,16 +407,10 @@ final class CarPlayVoiceCoordinator {
         // needs no AppState. Registry resolution (which may construct the
         // AppState and run its cold-launch bootstrap) happens right after.
         // The home's tabs are built, their lists empty until the AppState
-        // is bound. On iOS 26.4+ the voice screen goes in as the root (its
-        // action buttons let the driver Browse/Mute/End); on iOS < 26.4 the
-        // voice template has no buttons at all, so the home tab bar stays root
-        // and the voice template is pushed over it to keep CarPlay's Back button.
+        // is bound, and the voice screen goes in as the root: CarPlay opens
+        // on voice, as Apple asks voice apps to.
         installHome()
-        if supportsVoiceControlActionButtons {
-            installVoiceTemplate()
-        } else {
-            installHomeAsRoot()
-        }
+        installVoiceTemplate()
 
         let appState = appStateProvider()
         lastBoundAppState = appState
@@ -667,27 +642,10 @@ final class CarPlayVoiceCoordinator {
         selectedTab = tab
     }
 
-    /// On iOS < 26.4, keeps the home tab bar as the root template so drivers
-    /// are never trapped on a buttonless `CPVoiceControlTemplate` root.
-    private func installHomeAsRoot() {
-        guard let home, let interfacing else { return }
-        isBrowsing = true
-        selectedTab = firstHomeTab
-        isTemplatePresented = false
-        template = nil
-        let generation = connectionGeneration
-        interfacing.setRootTemplate(home.tabBar, animated: false) { [weak self] success, error in
-            Task { @MainActor [weak self] in
-                self?.homeShown(generation: generation, success: success, error: error)
-            }
-        }
-    }
-
     /// Makes a voice template built for the current controls, opening on
-    /// `initialState`, the root template (iOS 26.4+) or pushed over the home
-    /// tab bar (iOS < 26.4). Used on connect, when the voice screen comes back
-    /// from the home, and whenever the controls change (a template's buttons
-    /// are never replaced on the car).
+    /// `initialState`, the root template. Used on connect, when the voice
+    /// screen comes back from the home, and whenever the controls change
+    /// (a template's buttons are never replaced on the car).
     private func installVoiceTemplate(
         presenting initialState: CarPlayVoiceState = .ready,
         replacing previous: PresentedTemplate? = nil
@@ -705,7 +663,7 @@ final class CarPlayVoiceCoordinator {
         templateControls = builtControls
         isTemplatePresented = false
         didTemplateInstallFail = false
-        let onPresented: (Bool, (any Error)?) -> Void = { [weak self] success, error in
+        interfacing.setRootTemplate(template, animated: false) { [weak self] success, error in
             // MainActor Task hop (never a trapping assumeIsolated): the
             // completion is expected on the main queue, but a wrong-queue
             // delivery must degrade to a hop, not crash the process in a car.
@@ -716,23 +674,6 @@ final class CarPlayVoiceCoordinator {
                     initialState: initialState, previous: previous
                 )
             }
-        }
-        if supportsVoiceControlActionButtons {
-            interfacing.setRootTemplate(template, animated: false, completion: onPresented)
-        } else if previous != nil {
-            // Replacing a pushed voice template: pop back to the home root
-            // first (self.template is already the replacement, so the old
-            // template's disappearance won't trigger a user Back-tap end),
-            // then push the replacement.
-            interfacing.popToRootTemplate(animated: false) { [weak self] _, _ in
-                Task { @MainActor [weak self] in
-                    guard let self, self.isCurrent(generation), self.interfacing === interfacing,
-                          self.template === template, !self.isBrowsing else { return }
-                    interfacing.pushTemplate(template, animated: false, completion: onPresented)
-                }
-            }
-        } else {
-            interfacing.pushTemplate(template, animated: false, completion: onPresented)
         }
     }
 
@@ -859,17 +800,6 @@ final class CarPlayVoiceCoordinator {
     private func restore(_ previous: PresentedTemplate) {
         // A list still waiting is not opened from a failed replacement.
         isChatPickerPending = false
-        if !supportsVoiceControlActionButtons {
-            // On iOS < 26.4 the home tab bar is already the root; never
-            // promote a buttonless voice template to root.
-            template = nil
-            isTemplatePresented = false
-            isBrowsing = true
-            lastActivatedState = nil
-            pendingPresentationState = nil
-            soundedPendingState = nil
-            return
-        }
         template = previous.template
         templateControls = previous.controls
         isTemplatePresented = true
@@ -1039,7 +969,7 @@ final class CarPlayVoiceCoordinator {
     /// in the setup explains it, the car says "See your iPhone", so the
     /// phone shows it.
     private func forward(_ target: CarPlayVoiceState, playsEarcon: Bool = true, failure: String? = nil) {
-        guard isConnected, (template != nil || !supportsVoiceControlActionButtons) else { return }
+        guard isConnected, template != nil else { return }
         var replacedFrom: CarPlayVoiceState?
         if target == .error {
             // The Error title names what to fix. A different one than the
@@ -1059,7 +989,8 @@ final class CarPlayVoiceCoordinator {
         } else {
             clearFailureOnPhone()
         }
-        guard isTemplatePresented, let template else {
+        guard let template else { return }
+        guard isTemplatePresented else {
             // Pre-presentation: activateVoiceControlState has no effect, so
             // only RETAIN the latest desired state. Recording it as
             // activated would suppress the real post-presentation activation
@@ -1278,18 +1209,9 @@ final class CarPlayVoiceCoordinator {
         lastActivatedState = nil
         isTemplatePresented = false
         let generation = connectionGeneration
-        if supportsVoiceControlActionButtons {
-            interfacing.setRootTemplate(home.tabBar, animated: false) { [weak self] success, error in
-                Task { @MainActor [weak self] in
-                    self?.homeShown(generation: generation, success: success, error: error)
-                }
-            }
-        } else {
-            template = nil
-            interfacing.popToRootTemplate(animated: false) { [weak self] success, error in
-                Task { @MainActor [weak self] in
-                    self?.homeShown(generation: generation, success: success, error: error)
-                }
+        interfacing.setRootTemplate(home.tabBar, animated: false) { [weak self] success, error in
+            Task { @MainActor [weak self] in
+                self?.homeShown(generation: generation, success: success, error: error)
             }
         }
     }
@@ -1325,7 +1247,7 @@ final class CarPlayVoiceCoordinator {
         guard isBrowsing else { return }
         isBrowsing = false
         pendingTabReselect = nil
-        guard isConnected, (template != nil || !supportsVoiceControlActionButtons) else { return }
+        guard isConnected, template != nil else { return }
         // The agent picked on the tabs may be another one: its picture goes
         // in now, since a turn that starts first would keep the last one's.
         controls.picture = Self.agentPicture(in: lastBoundAppState ?? appStateProvider(), farAgent: farAgent)
@@ -1339,17 +1261,17 @@ final class CarPlayVoiceCoordinator {
         scheduleChatTitleRefresh()
     }
 
-    /// On iOS < 26.4 the voice template is pushed over the home tab bar.
-    /// When the driver taps CarPlay's Back button to pop it, end any running
-    /// conversation or in-flight connection wait and stay on the home tabs.
+    /// When CarPlay removes the active voice template from the stack (as
+    /// distinct from switching to Apple Maps or CarPlay Home/Dashboard, where
+    /// the template stays on `templates`), end any running conversation or
+    /// in-flight connection wait.
     func handleTemplateDidDisappear(_ disappeared: CPTemplate) {
-        guard !supportsVoiceControlActionButtons, isConnected, !isBrowsing,
+        guard isConnected, !isBrowsing,
               let template, disappeared === template else { return }
         // Switching to Apple Maps or CarPlay Home/Dashboard fires
         // templateDidDisappear while keeping the voice template on the stack;
-        // only a real Back pop (removed from `templates`) ends the call.
+        // only removal from `templates` ends the call.
         guard !(interfacing?.templates.contains { $0 === template } ?? false) else { return }
-        self.template = nil
         isTemplatePresented = false
         isBrowsing = true
         lastActivatedState = nil
@@ -1806,10 +1728,6 @@ final class CarPlayVoiceCoordinator {
     /// Shows the Chats tab once the voice screen is on the car.
     func showChatPicker() {
         guard isConnected else { return }
-        if !supportsVoiceControlActionButtons, isBrowsing {
-            showChats()
-            return
-        }
         guard !didTemplateInstallFail else {
             let generation = connectionGeneration
             Task { @MainActor [weak self] in
@@ -2590,10 +2508,8 @@ final class CarPlayVoiceCoordinator {
             guard !gemini.isActive else {
                 // Unmuted for the driver as with GPT-Live.
                 gemini.setMicrophoneMuted(false)
-                if !supportsVoiceControlActionButtons, isBrowsing { returnToVoiceScreen() }
                 return
             }
-            if !supportsVoiceControlActionButtons, isBrowsing { returnToVoiceScreen() }
             await establishLiveVoice(.geminiLive, appState: appState, generation: generation)
             return
         case .qwenLive:
@@ -2603,10 +2519,8 @@ final class CarPlayVoiceCoordinator {
             guard !qwen.isActive else {
                 // Unmuted for the driver as with GPT-Live.
                 qwen.setMicrophoneMuted(false)
-                if !supportsVoiceControlActionButtons, isBrowsing { returnToVoiceScreen() }
                 return
             }
-            if !supportsVoiceControlActionButtons, isBrowsing { returnToVoiceScreen() }
             await establishLiveVoice(.qwenLive, appState: appState, generation: generation)
             return
         case .gptLive:
@@ -2616,10 +2530,8 @@ final class CarPlayVoiceCoordinator {
                 // call muted on the phone is opened up for the driver, who
                 // just got in and expects to be heard.
                 gpt.setMicrophoneMuted(false)
-                if !supportsVoiceControlActionButtons, isBrowsing { returnToVoiceScreen() }
                 return
             }
-            if !supportsVoiceControlActionButtons, isBrowsing { returnToVoiceScreen() }
             await establishLiveVoice(.gptLive, appState: appState, generation: generation)
             return
         case .grokLive:
@@ -2627,10 +2539,8 @@ final class CarPlayVoiceCoordinator {
             guard !grok.isActive else {
                 // Shown, not restarted, and unmuted for the driver as with GPT-Live.
                 grok.setMicrophoneMuted(false)
-                if !supportsVoiceControlActionButtons, isBrowsing { returnToVoiceScreen() }
                 return
             }
-            if !supportsVoiceControlActionButtons, isBrowsing { returnToVoiceScreen() }
             await establishLiveVoice(.grokLive, appState: appState, generation: generation)
             return
         case .localLive:
@@ -2638,23 +2548,19 @@ final class CarPlayVoiceCoordinator {
             guard !local.isActive else {
                 // Shown, not restarted, and unmuted for the driver as with GPT-Live.
                 local.setMicrophoneMuted(false)
-                if !supportsVoiceControlActionButtons, isBrowsing { returnToVoiceScreen() }
                 return
             }
-            if !supportsVoiceControlActionButtons, isBrowsing { returnToVoiceScreen() }
             await establishLiveVoice(.localLive, appState: appState, generation: generation)
             return
         }
         let controller = appState.voiceConversationController
         if controller.hasLiveVoiceSession {
-            if !supportsVoiceControlActionButtons, isBrowsing { returnToVoiceScreen() }
             guard appState.attachToLiveVoiceConversation() else {
                 handleControllerState(.failed(""))
                 return
             }
             return
         }
-        if !supportsVoiceControlActionButtons, isBrowsing { returnToVoiceScreen() }
         let startRequest = voiceStartRequest
         guard let outcome = await prepareWaitingForConnection(appState: appState, generation: generation) else { return }
         guard voiceStartRequest == startRequest else {

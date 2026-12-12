@@ -43,8 +43,8 @@ final class CarPlayVoiceSceneDelegate: NSObject, CPTemplateApplicationSceneDeleg
         }
     }
 
-    /// On iOS < 26.4 the voice template is pushed over the home tab bar;
-    /// tapping CarPlay's Back button pops it and ends the voice session.
+    /// Forwards template disappearance so the coordinator can end a running
+    /// voice session if CarPlay removes the voice template from the stack.
     func templateDidDisappear(_ aTemplate: CPTemplate, animated: Bool) {
         MainActor.assumeIsolated {
             CarPlayVoiceCoordinator.shared.handleTemplateDidDisappear(aTemplate)
