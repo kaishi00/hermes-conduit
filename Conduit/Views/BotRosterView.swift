@@ -1846,7 +1846,7 @@ struct BotRosterView: View {
                 Task { managementNotice = await appState.duplicateBot(bot) }
             },
             newChat: {
-                appState.dismissSidebarDrawer()
+                appState.dismissSidebarDrawer(opening: true)
                 appState.startNewChat(inProfile: bot.name)
             },
             openRoom: { room in

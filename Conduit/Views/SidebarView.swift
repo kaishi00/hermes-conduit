@@ -937,7 +937,7 @@ struct SessionList: View {
     private func sessionRowButton(_ session: SessionSummary, nest: SessionNestPresentation?, nestParentTitle: String? = nil) -> some View {
         Button {
             Haptics.light()
-            appState.dismissSidebarDrawer()
+            appState.dismissSidebarDrawer(opening: true)
             appState.openListedSession(session)
         } label: {
             SessionRow(
@@ -2021,7 +2021,7 @@ private struct ProjectSessionsSheet: View {
                             Section(lane.title) {
                                 ForEach(lane.sessions) { session in
                                     Button {
-                                        appState.dismissSidebarDrawer()
+                                        appState.dismissSidebarDrawer(opening: true)
                                         dismiss()
                                         appState.requestOpenSession(session.id)
                                     } label: {
@@ -2180,7 +2180,7 @@ private struct ProjectSessionsSheet: View {
 
     private func startNewConversation() {
         guard let path = newConversationPath else { return }
-        appState.dismissSidebarDrawer()
+        appState.dismissSidebarDrawer(opening: true)
         dismiss()
         Task { await appState.createNewSession(cwd: path) }
     }
@@ -2691,7 +2691,7 @@ struct CronList: View {
                     ForEach(appState.activeProfileCronSessions.prefix(20)) { session in
                         let isPinned = appState.isSessionPinned(session)
                         Button {
-                            appState.dismissSidebarDrawer()
+                            appState.dismissSidebarDrawer(opening: true)
                             appState.requestOpenSession(session.id)
                         } label: {
                             SessionRow(session: session, isSelected: appState.isOpenChatRow(session), isPinned: isPinned).contentShape(Rectangle())
@@ -2998,7 +2998,7 @@ struct CronJobDetailSheet: View {
                             }
                             ForEach(appState.cronRunsJobID == job.id ? appState.cronRuns : []) { run in
                                 if run.opensChat {
-                                    Button { appState.dismissSidebarDrawer(); dismiss(); appState.requestOpenSession(run.id) } label: {
+                                    Button { appState.dismissSidebarDrawer(opening: true); dismiss(); appState.requestOpenSession(run.id) } label: {
                                         HStack { VStack(alignment: .leading) { Text(run.displayName).lineLimit(1); Text(run.model ?? "Hermes").scaledFont(.caption).foregroundStyle(.secondary) }; Spacer(); Text(run.timeLabel()).scaledFont(.caption2).foregroundStyle(.conduitTertiary) }
                                     }
                                     .buttonStyle(.plain)

@@ -184,7 +184,7 @@ extension AppState {
     /// pushes it when the list stops covering it (`showSidebar`), and an
     /// open alone leaves the Inbox page standing over it (issue 4361).
     func openHermesInboxItem(_ item: HermesInboxItem) {
-        dismissSidebarDrawer()
+        dismissSidebarDrawer(opening: true)
         requestOpenSession(item.sessionID)
         if item.unread {
             Task { @MainActor [weak self] in

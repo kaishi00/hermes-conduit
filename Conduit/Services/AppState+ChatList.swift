@@ -1353,7 +1353,12 @@ extension AppState {
     /// Not while a Bot Chat on its way covers it (`botChatCoversOpenChat`),
     /// whoever asks: a catalog refresh meanwhile reads nothing into it.
     func noteActiveChatSeen(respectingMarks: Bool = false) {
-        guard isSceneActive, !showSidebar, !botChatCoversOpenChat else { return }
+        // The list closed over it for another chat's open: until that chat
+        // shows, or this one shows again (a plain close of the list, a tap
+        // on it), a reply it got under the list hasn't shown (issue 4390).
+        guard isSceneActive, !showSidebar, !botChatCoversOpenChat, !chatListHoldsChatOnScreen else { return }
+        // It shows again: leaving it counts from here on (noteChatLeft).
+        chatLeftForList = nil
         if let session = readStateSessions.first(where: sessionMatchesActiveSession) {
             let profile = activeProfile
             if respectingMarks {
@@ -1379,11 +1384,21 @@ extension AppState {
         }
     }
 
+    /// The list closed over the open chat: it is seen again (#454), unless
+    /// the list closed for another chat's open
+    /// (dismissSidebarDrawer(opening:), chatListClosedForOpen).
+    func noteChatUncovered() {
+        noteActiveChatSeen(respectingMarks: true)
+    }
+
     /// The user was looking at this chat until now (switched to another, or
     /// left the app): what the next listing reports for it, up to this moment,
     /// was seen.
     func noteChatLeft(_ sessionID: String?) {
-        guard isSceneActive, let sessionID else { return }
+        // The list covering it noted it already; what came after never
+        // showed, until the hold on it ran out (chatListHoldExpired).
+        guard isSceneActive, let sessionID,
+              sessionID != chatLeftForList || chatListHoldExpired(for: sessionID) else { return }
         if let session = readStateSessions.first(where: { ([$0.id] + $0.alternateIds).contains(sessionID) }) {
             guard !chatReadState.isExplicitlyUnread(session, profile: activeProfile) else { return }
             let profile = activeProfile
