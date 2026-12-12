@@ -1944,7 +1944,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 try await backend.submit(runtimeID, prompt)
             } catch {
                 dropTurnSurface(error)
-                putBackSideChatContext(homeContext, from: contextHome)
+                if generation == self.generation { putBackSideChatContext(homeContext, from: contextHome) }
                 throw error
             }
             if generation == self.generation { update(job.id) { $0.requestTaken = true } }
@@ -1954,8 +1954,9 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             // existed, so it is repeated now that there is one to stop.
             guard generation == self.generation, self.job(job.id)?.status != .cancelled else {
                 // Never adopted either: the home's turns go with the next
-                // request (the fence skips them after a reset or a new home).
-                putBackSideChatContext(homeContext, from: contextHome)
+                // request. Not after a reset: a later call on the same home
+                // never gets a retired call's turns.
+                if generation == self.generation { putBackSideChatContext(homeContext, from: contextHome) }
                 return await abandonStart(job, sessionID: runtimeID, generation: generation)
             }
             if case .failed = self.job(job.id)?.status {
