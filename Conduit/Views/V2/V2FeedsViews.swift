@@ -100,7 +100,7 @@ struct V2FeedsMailbox: View {
                         ForEach(parts.pinned) { feedLink($0) }
                         ForEach(parts.folders) { folder in
                             NavigationLink {
-                                V2FeedFolderPage(appState: appState, model: model, folderID: folder.id)
+                                V2FeedFolderPage(appState: appState, model: model, folder: folder)
                             } label: {
                                 V2FeedFolderLabel(folder: folder)
                             }
@@ -395,9 +395,19 @@ struct V2FeedFolderPage: View {
     let folderID: String
     @Environment(\.dismiss) private var dismiss
     @State private var settings: FeedRow?
-    @State private var name = ""
-    /// The feeds it showed last.
-    @State private var shown: [FeedRow] = []
+    @State private var name: String
+    /// The feeds it showed last, from the folder tapped on: a feed moved
+    /// out in the tick before the page first shows keeps it, as the ruling
+    /// says, and the title is there from the first frame.
+    @State private var shown: [FeedRow]
+
+    init(appState: AppState, model: FeedsListModel, folder: FeedFolder) {
+        self.appState = appState
+        _model = ObservedObject(wrappedValue: model)
+        folderID = folder.id
+        _name = State(initialValue: folder.name)
+        _shown = State(initialValue: folder.rows)
+    }
 
     private var folder: FeedFolder? {
         FeedsListModel.sections(model.rows).folders.first { $0.id == folderID }
@@ -431,14 +441,10 @@ struct V2FeedFolderPage: View {
         // The name the folder had last, once its last feed has left it.
         .navigationTitle(Text(verbatim: folder?.name ?? name))
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            if let folder {
-                name = folder.name
-                shown = folder.rows
-            }
-        }
-        .onChange(of: folder?.name) { _, new in if let new { name = new } }
-        .onChange(of: folder?.rows) { _, rows in if let rows { shown = rows } }
+        // Initial too: a reload between the tap and the first showing
+        // moves the seed on to the folder as the list has it now.
+        .onChange(of: folder?.name, initial: true) { _, new in if let new { name = new } }
+        .onChange(of: folder?.rows, initial: true) { _, rows in if let rows { shown = rows } }
         // Initial too: a feed or folder gone in the tick before the page
         // first showed closes it, rather than leaving it over the new list.
         .onChange(of: isListed, initial: true) { _, listed in
@@ -1105,7 +1111,7 @@ struct V2FeedCreateSheet: View {
                 }
             }
             .navigationDestination(item: $created) { row in
-                V2FeedSettingsForm(appState: appState, model: model, row: row) { dismiss() }
+                V2FeedSettingsForm(appState: appState, model: model, row: row, listedAtOpen: false) { dismiss() }
                     .navigationBarBackButtonHidden()
             }
         }
@@ -1157,6 +1163,9 @@ struct V2FeedSettingsForm: View {
     let row: FeedRow
     let close: () -> Void
 
+    /// The list has held the feed since these settings opened: a feed
+    /// tapped on the list starts so, a new feed once the list reads it.
+    @State private var listedOnce: Bool
     @State private var name: String
     @State private var group: String
     @State private var keepDays: Int
@@ -1165,11 +1174,12 @@ struct V2FeedSettingsForm: View {
     @State private var failure: String?
     @State private var saving = false
 
-    init(appState: AppState, model: FeedsListModel, row: FeedRow, close: @escaping () -> Void) {
+    init(appState: AppState, model: FeedsListModel, row: FeedRow, listedAtOpen: Bool = true, close: @escaping () -> Void) {
         self.appState = appState
         _model = ObservedObject(wrappedValue: model)
         self.row = row
         self.close = close
+        _listedOnce = State(initialValue: listedAtOpen)
         _name = State(initialValue: row.feed.name)
         _group = State(initialValue: row.feed.group)
         _keepDays = State(initialValue: row.feed.keepDays)
@@ -1290,11 +1300,15 @@ struct V2FeedSettingsForm: View {
         .navigationTitle(Text(verbatim: feed.name))
         .navigationBarTitleDisplayMode(.inline)
         // A dashboard or profile switch (its list goes), or the feed deleted
-        // elsewhere: these settings are no longer the list's.
-        // Not on the first value: New Feed opens these settings for a feed
-        // the list may not have read yet.
-        .onChange(of: isListed) { _, listed in
-            if !listed { close() }
+        // elsewhere: these settings are no longer the list's. Initial too,
+        // for a feed tapped on the list that went before the form first
+        // showed; New Feed's settings wait for the list to read the feed.
+        .onChange(of: isListed, initial: true) { _, listed in
+            if listed {
+                listedOnce = true
+            } else if listedOnce {
+                close()
+            }
         }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
