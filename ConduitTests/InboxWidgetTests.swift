@@ -74,9 +74,18 @@ final class InboxWidgetTests: XCTestCase {
         let expired = await read(work: LocationHostError.signInRequired, current: kept)
         XCTAssertEqual(expired?.needsConduit, true)
         XCTAssertEqual(expired?.reports, good?.reports)
+        // An answer that isn't a page keeps the last read, not a zero.
+        let malformed = await InboxWidgetFeed.read(access: kept, store: store, language: "de",
+                                                   currentAccess: { kept }) { _, _ in ["detail": "Not Found"] }
+        XCTAssertEqual(malformed?.reports, good?.reports)
         // Another dashboard's pass meanwhile: the answer isn't this widget's.
         let elsewhere = await read(work: nil, current: InboxWidgetAccess(dashboardID: UUID(), sources: [], pass: kept.pass))
         XCTAssertNil(elsewhere)
+        // Nor is it after a profile change or All turned off: other stores.
+        let fewer = access([InboxWidgetSource(profile: "default", label: nil)])
+        let narrowed = await read(work: nil, current: fewer)
+        XCTAssertNil(narrowed)
+        XCTAssertNil(store.read().flatMap { $0.showing(fewer) ? $0 : nil }, "the kept read was of other stores")
         let none = await InboxWidgetFeed.read(access: nil, store: store, language: "de", currentAccess: { nil }) { _, _ in
             XCTFail("no pass, no read")
             return [:]

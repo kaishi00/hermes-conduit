@@ -91,6 +91,8 @@ struct InboxWidgetSnapshot: Codable, Equatable {
 
     let schemaVersion: Int
     let dashboardID: UUID
+    /// The stores it was read from: a read of others isn't this one's.
+    let sources: [InboxWidgetSource]
     let appLanguage: String
     let reports: [InboxWidgetReport]
     /// How many unread reports the stores said, at most `countLimit` each.
@@ -101,10 +103,11 @@ struct InboxWidgetSnapshot: Codable, Equatable {
     /// The pass stopped working: Conduit must be opened to sign in again.
     let needsConduit: Bool
 
-    init(dashboardID: UUID, appLanguage: String, reports: [InboxWidgetReport], unread: Int, more: Bool,
-         readAt: Date, needsConduit: Bool = false) {
+    init(dashboardID: UUID, sources: [InboxWidgetSource], appLanguage: String, reports: [InboxWidgetReport],
+         unread: Int, more: Bool, readAt: Date, needsConduit: Bool = false) {
         schemaVersion = Self.currentSchemaVersion
         self.dashboardID = dashboardID
+        self.sources = sources
         self.appLanguage = appLanguage
         self.reports = Array(reports.prefix(Self.maximumReports))
         self.unread = unread
@@ -113,11 +116,15 @@ struct InboxWidgetSnapshot: Codable, Equatable {
         self.needsConduit = needsConduit
     }
 
-    func showing(_ access: InboxWidgetAccess) -> Bool { dashboardID == access.dashboardID }
+    /// Read from the stores the access names, on its dashboard: after a
+    /// profile change, or All turned off, an older read isn't shown.
+    func showing(_ access: InboxWidgetAccess) -> Bool {
+        dashboardID == access.dashboardID && sources == access.sources
+    }
 
     func with(needsConduit: Bool) -> InboxWidgetSnapshot {
-        InboxWidgetSnapshot(dashboardID: dashboardID, appLanguage: appLanguage, reports: reports, unread: unread,
-                            more: more, readAt: readAt, needsConduit: needsConduit)
+        InboxWidgetSnapshot(dashboardID: dashboardID, sources: sources, appLanguage: appLanguage, reports: reports,
+                            unread: unread, more: more, readAt: readAt, needsConduit: needsConduit)
     }
 }
 
@@ -146,9 +153,13 @@ enum InboxWidgetFeed {
         return words.count <= limit ? words : String(words.prefix(limit - 1)) + "…"
     }
 
+    /// An answer with no list of reports: not a page, so the read fails
+    /// and the last one stays, rather than reading as nothing unread.
+    struct MalformedPage: Error {}
+
     /// One store's answer: its reports and whether it had more than it sent.
-    static func page(from answer: [String: Any], source: InboxWidgetSource) -> (reports: [InboxWidgetReport], more: Bool) {
-        let rows = (answer["reports"] as? [[String: Any]]) ?? []
+    static func page(from answer: [String: Any], source: InboxWidgetSource) throws -> (reports: [InboxWidgetReport], more: Bool) {
+        guard let rows = answer["reports"] as? [[String: Any]] else { throw MalformedPage() }
         let more = answer["next"] is String
         return (rows.compactMap { InboxWidgetReport($0, source: source) }, more)
     }
@@ -183,7 +194,7 @@ enum InboxWidgetFeed {
         do {
             for source in access.sources {
                 do {
-                    pages.append(page(from: try await request(access.pass, path(profile: source.profile)), source: source))
+                    pages.append(try page(from: try await request(access.pass, path(profile: source.profile)), source: source))
                 } catch LocationHostError.http(status: 404, detail: _) where source != access.sources.first {
                     // A profile gone since Conduit saved the list has no reports.
                     continue
@@ -198,25 +209,28 @@ enum InboxWidgetFeed {
                                   currentAccess: currentAccess, retried: true, request: request)
             }
             return previous?.with(needsConduit: true)
-                ?? InboxWidgetSnapshot(dashboardID: access.dashboardID, appLanguage: language, reports: [], unread: 0,
-                                       more: false, readAt: Date(), needsConduit: true)
+                ?? InboxWidgetSnapshot(dashboardID: access.dashboardID, sources: access.sources, appLanguage: language,
+                                       reports: [], unread: 0, more: false, readAt: Date(), needsConduit: true)
         } catch {
             guard stillShows(access, currentAccess()) else { return nil }
             return previous
         }
-        // Conduit took the pass away or moved to another dashboard
-        // meanwhile: this answer is no longer the widget's to show.
+        // Conduit took the pass away, moved to another dashboard or changed
+        // the stores meanwhile: this answer is no longer the widget's to show.
         guard stillShows(access, currentAccess()) else { return nil }
         let all = merged(pages)
-        let snapshot = InboxWidgetSnapshot(dashboardID: access.dashboardID, appLanguage: language, reports: all.reports,
-                                           unread: all.unread, more: all.more, readAt: Date())
+        let snapshot = InboxWidgetSnapshot(dashboardID: access.dashboardID, sources: access.sources,
+                                           appLanguage: language, reports: all.reports, unread: all.unread,
+                                           more: all.more, readAt: Date())
         try? store?.write(snapshot)
         return snapshot
     }
 
-    /// Conduit still keeps a pass for the dashboard a read was made for.
+    /// Conduit still keeps a pass for the dashboard and stores a read was
+    /// made for: one saved again for them (a renewed sign-in) leaves the
+    /// read the widget's; another dashboard, other stores or none doesn't.
     static func stillShows(_ access: InboxWidgetAccess, _ current: InboxWidgetAccess?) -> Bool {
-        current?.dashboardID == access.dashboardID
+        current?.dashboardID == access.dashboardID && current?.sources == access.sources
     }
 }
 
