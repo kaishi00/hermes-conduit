@@ -16,8 +16,9 @@ Two checks:
             and no `excludes:` of that source leaves it out.
   binaries  (macOS) no Mach-O under a products folder (the app, its .debug.dylib
             in a Debug build, every .appex and framework; not test bundles or
-            UI test runners) weak-imports a symbol in BANNED. Reads `nm -m`: an undefined weak external whose name
-            starts with a banned symbol (its thunks included) fails; a
+            UI test runners) weak-imports a symbol in BANNED. Reads
+            `nm -m`: an undefined weak external whose name starts with a
+            banned symbol (its thunks included) fails; a
             Debug build's own thunks for them (`...FZTwb`, defined in
             __TEXT) are the app's code, not imports, and pass.
             Also reads `otool -l`: a Mach-O that loads a framework in
@@ -26,9 +27,12 @@ Two checks:
             And every iPhone or iPad Mach-O must launch on a Mac (Apple
             silicon runs it as "Designed for iPad"): each symbol it imports
             strongly from a system library must be one the macOS SDK's
-            library exports for iPhone and iPad apps (its maccatalyst
-            targets, in System/iOSSupport or the zippered library, re-exports
-            followed), and a system library macOS lacks must load weak.
+            library exports on Apple silicon (its arm64 or arm64e maccatalyst
+            or macos targets: a zippered library is one binary, whatever its
+            tbd lists for each; System/iOSSupport first, re-exports
+            followed, and a library with no tbd of its own known by the
+            `$ld$previous$` names of the one its symbols moved to), and a
+            system library macOS lacks must load weak.
             Otherwise dyld stops it at launch with "Symbol not found" (builds
             297-300: ContactsUI's contactAccessPicker, strong once iOS 18
             became the floor). Reads the newest macOS SDK only, so it can't
@@ -220,37 +224,42 @@ def _scalar(value):
 
 def _yaml_entries(document):
     """(indent, starts an item, key, value) for each `key: value` line of a tbd
-    v4 document, a flow list `[ ... ]` joined across the lines it wraps."""
+    v4 document, a flow list `[ ... ]` joined across the lines it wraps (a
+    framework's symbols run to tens of thousands of lines, so its depth is
+    counted line by line, never over the whole list again)."""
     pending = None
+    depth = 0
     for raw in document.splitlines():
         if pending is not None:
-            pending[3] += " " + raw.strip()
-            if pending[3].count("[") <= pending[3].count("]"):
-                yield tuple(pending)
+            pending[3].append(raw.strip())
+            depth += raw.count("[") - raw.count("]")
+            if depth <= 0:
+                yield (pending[0], pending[1], pending[2], " ".join(pending[3]))
                 pending = None
             continue
         match = re.match(r"^(\s*)(- )?([A-Za-z][\w-]*):\s*(.*)$", raw)
         if not match:
             continue
         indent = len(match.group(1)) + (2 if match.group(2) else 0)
-        entry = [indent, bool(match.group(2)), match.group(3), match.group(4).strip()]
-        if entry[3].startswith("[") and entry[3].count("[") > entry[3].count("]"):
-            pending = entry
+        value = match.group(4).strip()
+        depth = value.count("[") - value.count("]")
+        if value.startswith("[") and depth > 0:
+            pending = [indent, bool(match.group(2)), match.group(3), [value]]
             continue
-        yield tuple(entry)
+        yield (indent, bool(match.group(2)), match.group(3), value)
 
 
 def _flow_list(value):
     return [_unquote(item) for item in LIST_ITEM.findall(value.strip().strip("[]"))]
 
 
-def _targets_allowed(targets, library_targets):
-    """Whether names listed for `targets` reach an iPhone or iPad app on a Mac:
-    a maccatalyst target, or a macOS one where the library has no maccatalyst
-    side at all (not zippered, so the same code serves both)."""
-    if any(t.endswith("-maccatalyst") for t in library_targets):
-        return any(t.endswith("-maccatalyst") for t in targets)
-    return any(t.endswith("-macos") for t in targets)
+def _targets_allowed(targets):
+    """Whether names listed for `targets` are in the library an iPhone or iPad
+    app loads on an Apple silicon Mac: an arm64 or arm64e maccatalyst target,
+    or a macos one, since a zippered library is one binary for both and dyld
+    finds what either lists (only linking honors the split)."""
+    return any(t.split("-", 1)[0] in ("arm64", "arm64e") and t.endswith(("-maccatalyst", "-macos"))
+               for t in targets)
 
 
 def parse_tbd_v4(text):
@@ -259,7 +268,6 @@ def parse_tbd_v4(text):
     libraries = {}
     for document in re.split(r"^---.*$", text, flags=re.M):
         install_name = None
-        library_targets = []
         section = None
         item_targets = None
         symbols = set()
@@ -270,15 +278,13 @@ def parse_tbd_v4(text):
                 item_targets = None
                 if key == "install-name":
                     install_name = _scalar(value)
-                elif key == "targets":
-                    library_targets = _flow_list(value)
                 continue
             if section not in ("exports", "reexports", "reexported-libraries"):
                 continue
             if key == "targets":
                 item_targets = _flow_list(value)
                 continue
-            if item_targets is None or not _targets_allowed(item_targets, library_targets):
+            if item_targets is None or not _targets_allowed(item_targets):
                 continue
             if section == "reexported-libraries":
                 if key == "libraries":
@@ -304,7 +310,7 @@ def parse_tbd_v5(text):
         reexports = []
 
         def allowed(entry):
-            return _targets_allowed(entry.get("targets", library_targets), library_targets)
+            return _targets_allowed(entry.get("targets", library_targets))
 
         for section in ("exported_symbols", "reexported_symbols"):
             for entry in library.get(section, []):
@@ -327,6 +333,30 @@ def parse_tbd(text):
     return parse_tbd_v5(text) if text.lstrip().startswith("{") else parse_tbd_v4(text)
 
 
+# `$ld$previous$<install name>$<compat>$<platform>$<from>$<to>$<symbol>$`: a
+# symbol that moved into this library and, for a binary built for an older
+# OS, still lives in the library it names (libswiftWebKit's moved into
+# WebKit, and the SDK has no tbd of its own for it). Platforms 1 (macOS) and
+# 6 (Mac Catalyst) are a Mac's.
+PREVIOUS = "$ld$previous$"
+MAC_PLATFORMS = {"1", "6"}
+
+
+def moved_symbols(symbols):
+    """{install name: symbols} from a library's `$ld$previous$` names."""
+    moved = {}
+    for name in symbols:
+        if not name.startswith(PREVIOUS):
+            continue
+        parts = name[len(PREVIOUS):].split("$", 5)
+        if len(parts) < 6 or parts[2] not in MAC_PLATFORMS:
+            continue
+        symbol = parts[5][:-1] if parts[5].endswith("$") else parts[5]
+        if symbol:
+            moved.setdefault(parts[0], set()).add(symbol)
+    return moved
+
+
 class MacLibraries:
     """What macOS's system libraries export to iPhone and iPad apps, read from
     the macOS SDK's .tbd files the way dyld finds the libraries: an iOS
@@ -336,6 +366,7 @@ class MacLibraries:
         self.sdk = sdk
         self.read = read or self._read_file
         self.parsed = {}      # install name -> (symbols, reexports)
+        self.moved = {}       # install name -> symbols other libraries say moved from it
         self.exports = {}     # install name -> every symbol, re-exports followed
 
     @staticmethod
@@ -365,14 +396,26 @@ class MacLibraries:
             documents = parse_tbd(text)
             for name, library in documents.items():
                 self.parsed.setdefault(name, library)
+                for moved_from, symbols in moved_symbols(library[0]).items():
+                    self.moved.setdefault(moved_from, set()).update(symbols)
             # A macOS framework's tbd names its Versions/A binary; the iOS
             # name is the same library.
             main = next(iter(documents.values()), None)
             if main is not None:
                 self.parsed.setdefault(install_name, main)
                 return self.parsed[install_name]
-        self.parsed[install_name] = None
-        return None
+        # No tbd of its own: a library whose symbols moved into another one,
+        # as Swift overlays moved into their frameworks (libswiftWebKit into
+        # WebKit), is known by the `$ld$previous$` names that one lists.
+        base = os.path.basename(install_name).split(".")[0]
+        if base.startswith("libswift") and len(base) > len("libswift"):
+            framework = base[len("libswift"):]
+            self._library(f"/System/Library/Frameworks/{framework}.framework/{framework}")
+        found = set()
+        for name in (install_name, "/System/iOSSupport" + install_name):
+            found |= self.moved.get(name, set())
+        self.parsed[install_name] = (found, []) if found else None
+        return self.parsed[install_name]
 
     def symbols(self, install_name):
         """Every symbol the library exports, or None where macOS lacks it."""

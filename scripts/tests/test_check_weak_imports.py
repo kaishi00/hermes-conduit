@@ -182,6 +182,8 @@ exports:
   - targets:         [ x86_64-macos, arm64-macos, arm64e-macos ]
     symbols:         [ _MacOnly ]
     objc-classes:    [ CNContactPicker ]
+  - targets:         [ x86_64-maccatalyst, x86_64-macos ]
+    symbols:         [ _IntelOnly ]
   - targets:         [ x86_64-maccatalyst, arm64-maccatalyst, arm64e-maccatalyst ]
     symbols:         [ '_$s10ContactsUI18ContactAccessButtonVMn', _CNContactPickerVersion,
                        _Wrapped ]
@@ -205,7 +207,8 @@ SWIFTUI_TBD_V5 = """{
     "reexported_libraries": [{"names": ["/System/Library/Frameworks/SwiftUICore.framework/Versions/A/SwiftUICore"]}],
     "exported_symbols": [
       {"targets": ["arm64-maccatalyst"], "data": {"global": ["_$s7SwiftUI4ViewMp"], "objc_class": ["SwiftUIHost"]}},
-      {"targets": ["arm64-macos"], "data": {"global": ["_$s7SwiftUI8MacThingMn"]}}
+      {"targets": ["arm64-macos"], "data": {"global": ["_$s7SwiftUI8MacThingMn"]}},
+      {"targets": ["x86_64-maccatalyst"], "data": {"global": ["_$s7SwiftUI10IntelThingMn"]}}
     ]
   }
 }"""
@@ -219,8 +222,21 @@ SWIFTUICORE_TBD_V5 = """{
   }
 }"""
 
+WEBKIT_TBD = """--- !tapi-tbd
+tbd-version:     4
+targets:         [ arm64-macos, arm64-maccatalyst ]
+install-name:    '/System/Library/Frameworks/WebKit.framework/Versions/A/WebKit'
+exports:
+  - targets:         [ arm64-maccatalyst ]
+    symbols:         [ '$ld$previous$/System/iOSSupport/usr/lib/swift/libswiftWebKit.dylib$$6$14.0$18.4$_$s6WebKit9evaluateyyF$',
+                       '$ld$previous$/System/iOSSupport/usr/lib/swift/libswiftWebKit.dylib$$2$14.0$18.4$_$s6WebKit7iOSOnlyyyF$',
+                       '_$s6WebKit9evaluateyyF' ]
+...
+"""
+
 SDK = "/SDK"
 SDK_FILES = {
+    SDK + "/System/Library/Frameworks/WebKit.framework/WebKit.tbd": WEBKIT_TBD,
     SDK + "/System/Library/Frameworks/ContactsUI.framework/ContactsUI.tbd": CONTACTSUI_TBD,
     SDK + "/System/Library/Frameworks/SwiftUI.framework/SwiftUI.tbd": SWIFTUI_TBD_V5,
     SDK + "/System/Library/Frameworks/SwiftUICore.framework/Versions/A/SwiftUICore.tbd": SWIFTUICORE_TBD_V5,
@@ -267,8 +283,9 @@ class MacLaunchTests(unittest.TestCase):
         self.assertIn("_Wrapped", symbols)  # the list wraps a line
         self.assertIn("_OBJC_CLASS_$_CNContactPickerViewController", symbols)
         self.assertIn("_OBJC_METACLASS_$_CNContactPickerViewController", symbols)
-        self.assertNotIn("_MacOnly", symbols)
-        self.assertNotIn("_OBJC_CLASS_$_CNContactPicker", symbols)
+        self.assertIn("_MacOnly", symbols)  # zippered: one binary for both
+        self.assertIn("_OBJC_CLASS_$_CNContactPicker", symbols)
+        self.assertNotIn("_IntelOnly", symbols)  # not on Apple silicon
         self.assertEqual(reexports, ["/System/Library/PrivateFrameworks/ContactsUICore.framework/Versions/A/ContactsUICore"])
 
     def test_every_import_macos_has_passes(self):
@@ -289,7 +306,8 @@ class MacLaunchTests(unittest.TestCase):
     def test_a_strong_import_macos_lacks_is_reported(self):
         nm = "\n".join([
             nm_line("_$s7SwiftUI4ViewP10ContactsUIE19contactAccessPicker", "ContactsUI"),
-            nm_line("_$s7SwiftUI8MacThingMn", "SwiftUI"),            # exported for macOS apps only
+            nm_line("_$s7SwiftUI10IntelThingMn", "SwiftUI"),         # exported on Intel only
+            nm_line("_$s7SwiftUI8MacThingMn", "SwiftUI"),            # macOS side of a zippered library
             nm_line("_$s7SwiftUI4ViewMp", "SwiftUI"),
         ])
         problems = check_weak_imports.mac_launch_problems(
@@ -298,7 +316,8 @@ class MacLaunchTests(unittest.TestCase):
         self.assertIn("from ContactsUI strongly", problems[0])
         self.assertIn("contactAccessPicker", problems[0])
         self.assertIn("from SwiftUI strongly", problems[1])
-        self.assertIn("MacThingMn", problems[1])
+        self.assertIn("IntelThingMn", problems[1])
+        self.assertNotIn("MacThingMn", problems[1])
 
     def test_a_library_macos_lacks_must_load_weak(self):
         missing = "/System/Library/Frameworks/ActivityKit.framework/ActivityKit"
@@ -310,8 +329,19 @@ class MacLaunchTests(unittest.TestCase):
             "x", nm_line("_x", "ActivityKit", weak=True), otool_loads(("LC_LOAD_WEAK_DYLIB", missing)), self.mac())
         self.assertEqual(weak, [])
 
+    def test_a_library_known_only_by_moved_symbols_is_read(self):
+        swift_webkit = "/usr/lib/swift/libswiftWebKit.dylib"
+        loads = otool_loads(("LC_LOAD_DYLIB", swift_webkit))
+        ok = check_weak_imports.mac_launch_problems(
+            "x", nm_line("_$s6WebKit9evaluateyyF", "libswiftWebKit"), loads, self.mac())
+        self.assertEqual(ok, [])
+        missing = check_weak_imports.mac_launch_problems(
+            "x", nm_line("_$s6WebKit7iOSOnlyyyF", "libswiftWebKit"), loads, self.mac())
+        self.assertEqual(len(missing), 1, missing)  # moved on iOS (platform 2) only
+        self.assertIn("iOSOnly", missing[0])
+
     def test_watch_binaries_are_skipped(self):
-        nm = nm_line("_$s7SwiftUI8MacThingMn", "SwiftUI")
+        nm = nm_line("_$s7SwiftUI10IntelThingMn", "SwiftUI")
         for platform in ("4", "9", "WATCHOS"):
             self.assertEqual(check_weak_imports.mac_launch_problems(
                 "x", nm, otool_loads(*LOADS, platform=platform), self.mac()), [])
