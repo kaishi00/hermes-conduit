@@ -13879,7 +13879,7 @@ shows the production that bot works on. It is a mode, on unless turned off in Se
 section) · its switch in Settings, Browser & this computer, the tip on Studio's home
 that points there, and the lines that point there while it is off (the
 rail's menu, the Mac's File menu) · agents joining over MCP: Claude Code (told of changes at once
-through its inbox) and any MCP client (told on its next turn) · Hermes bots
+through its inbox) and any MCP client (told on its next turn) · on Windows the bridge starts under Node or `studio-mcp.cmd` with no env, so a Codex app Work chat, which drops a config's env, reaches Studio too (desktop#1659) · Hermes bots
 through the plugin's `conduit_studio` tool (notifier#1460: `notifier/studio_tool.py`,
 `notifier/studio_store.py`, `notifier/dashboard/api/studio.py`), relayed by the desktop
 (desktop#1597), told of changes in the chat they last called from; footage
