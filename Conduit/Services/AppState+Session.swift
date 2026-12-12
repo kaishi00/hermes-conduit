@@ -1164,7 +1164,7 @@ extension AppState {
         }
         // The same chat read again, often with no tap (a turn that ended,
         // a far chat's sync): no tap's route stands down for it.
-        let transitionGeneration = beginExplicitChatViewportTransition(navigates: false)
+        let transitionGeneration = beginViewportRefreshKeepingDelegateTail()
         markChatViewportReplacement()
         isChatRefreshing = true
         defer {

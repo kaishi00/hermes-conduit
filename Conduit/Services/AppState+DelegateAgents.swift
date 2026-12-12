@@ -22,7 +22,7 @@ final class DelegateAgentTailTarget: Identifiable {
     let endpoint: String?
     let profile: String
     let conversationProfile: String
-    let viewport: UInt64
+    fileprivate var viewport: UInt64
     let dashboardSwitch: UInt64
     let childID: String
     fileprivate var sessionID: String
@@ -62,9 +62,9 @@ struct DelegateRosterAdoption {
     let id = UUID()
     let sessionID: String
     let client: ObjectIdentifier
+    let profile: String
     let viewport: UInt64
     let dashboardSwitch: UInt64
-    let reconciliation: UUID
 }
 
 extension AppState {
@@ -118,9 +118,8 @@ extension AppState {
     func scheduleDelegateRosterAdoption(for sessionID: String) -> Task<Void, Never>? {
         guard let client else { return nil }
         let runtime = shownRuntime
-        let adoption = DelegateRosterAdoption(sessionID: sessionID, client: ObjectIdentifier(client),
-                                              viewport: chatViewportTransitionGeneration, dashboardSwitch: dashboardSwitchGeneration,
-                                              reconciliation: shownChat.reconciliationToken)
+        let adoption = DelegateRosterAdoption(sessionID: sessionID, client: ObjectIdentifier(client), profile: activeProfile,
+                                              viewport: chatViewportTransitionGeneration, dashboardSwitch: dashboardSwitchGeneration)
         runtime.delegateRosterAdoption = adoption
         let tail = runtime.delegateAgentTailTarget
         let tailRevision = tail?.revision
@@ -146,8 +145,7 @@ extension AppState {
         !Task.isCancelled && self.client === client && chatOnScreenIsInScope && chatOnScreenRuntime === shownRuntime
             && shownRuntime.delegateRosterAdoption?.id == adoption.id && activeSessionId == adoption.sessionID
             && adoption.client == ObjectIdentifier(client) && adoption.viewport == chatViewportTransitionGeneration
-            && adoption.dashboardSwitch == dashboardSwitchGeneration
-            && adoption.reconciliation == shownChat.reconciliationToken
+            && adoption.dashboardSwitch == dashboardSwitchGeneration && adoption.profile == activeProfile
     }
 
     /// Reads the delegate agents Hermes still has for the chat just opened
@@ -166,6 +164,7 @@ extension AppState {
         let runtime = shownRuntime
         let viewport = chatViewportTransitionGeneration
         let dashboard = dashboardSwitchGeneration
+        let profile = activeProfile
         let reconcile = shownChat.reconciliationToken
         // Alias membership is discovery, not ownership of an asynchronous
         // roster. An older runtime must not insert or update a reused child.
@@ -173,8 +172,11 @@ extension AppState {
             guard !Task.isCancelled, self.client === client, shownRuntime === runtime,
                   chatOnScreenRuntime === runtime, chatOnScreenIsInScope, activeSessionId == sessionID,
                   viewport == chatViewportTransitionGeneration, dashboard == dashboardSwitchGeneration,
-                  reconcile == shownChat.reconciliationToken else { return false }
-            return adoption.map { ownsDelegateRosterAdoption($0, client: client) } ?? true
+                  profile == activeProfile else { return false }
+            // A registered adoption is superseded by a newer roster, not
+            // by an observation-only foreground check that never resumes.
+            return adoption.map { ownsDelegateRosterAdoption($0, client: client) }
+                ?? (reconcile == shownChat.reconciliationToken)
         }
         guard stillOpen() else { return nil }
         let roster: [DelegateAgentActivity]
@@ -298,6 +300,20 @@ extension AppState {
         activeAgents = delegateAgents.filter { $0.status.isActive }.count
     }
 
+    /// refreshActiveSession knows it is re-reading the current route, not
+    /// navigating. Keep the held target only across that synchronous layout
+    /// boundary; other transitions (including an automatic replacement) do
+    /// not use this helper. The next resume still has to adopt the route.
+    func beginViewportRefreshKeepingDelegateTail() -> UInt64 {
+        let held = shownRuntime.delegateAgentTailTarget.flatMap { target in
+            ownsDelegateAgentTail(target) && activeSessionId == target.sessionID
+                && target.client === client ? target : nil
+        }
+        let generation = beginExplicitChatViewportTransition(navigates: false)
+        if let held { held.viewport = generation }
+        return generation
+    }
+
     /// Capture the actual viewport's runtime before publishing any refreshed
     /// catalog. A list-first resume can select a row that already names its
     /// replacement; the row cannot say which runtime the sheet left.
@@ -331,6 +347,7 @@ extension AppState {
         target.durableID = heldDurable ?? durableID
         target.parentIDs = Set([previouslyAuthorized, oldRuntime, runtimeID, target.durableID].compactMap { $0 })
         target.needsRoster = target.needsRoster || target.client !== client || oldRuntime != runtimeID
+            || heldDurable != target.durableID
         target.sessionID = runtimeID
         target.client = client
         target.revision = UUID()
