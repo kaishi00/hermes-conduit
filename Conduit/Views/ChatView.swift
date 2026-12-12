@@ -356,7 +356,7 @@ struct ChatView: View {
             // to this one (V2ListCallBar), so it's the only one there.
             if Self.showsMinimisedCallBar(composerTyping: composerTyping, besideList: shell.hasChatBeside) {
                 MinimisedLiveVoiceBar()
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.conduitSlide(edge: .bottom, reduceMotion: composerReduceMotion))
             }
             planDock
             // Predictive guesses (off unless turned on in Settings > Chat).
@@ -1133,7 +1133,7 @@ struct ChatView: View {
             .padding(.horizontal, 12)
             .padding(.top, 6)
             .padding(.bottom, 4)
-            .transition(.move(edge: .top).combined(with: .opacity))
+            .transition(.conduitSlide(edge: .top, reduceMotion: composerReduceMotion))
         }
     }
 
@@ -4584,7 +4584,8 @@ struct ClarifyCard: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
                         Image(systemName: "questionmark.bubble")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Color.conduitAttention)
+                            .accessibilityHidden(true)
                         CardHeaderCaption(timestamp: message.timestamp) {
                             Text(statusTitle(for: displayStatus))
                                 .scaledFont(.caption2.weight(.bold))
@@ -4643,6 +4644,7 @@ struct ClarifyCard: View {
                                 .scaledFont(.subheadline.weight(.semibold))
                             Spacer()
                             Image(systemName: "arrow.up")
+                                .accessibilityHidden(true)
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
@@ -4816,7 +4818,7 @@ struct ClarifyCard: View {
 
     private func statusColor(for status: ClarifyActivity.Status) -> Color {
         switch status {
-        case .pending, .submitting: return .orange
+        case .pending, .submitting: return .conduitAttention
         case .answered: return .green
         case .error: return .red
         case .expired: return .secondary
@@ -5400,6 +5402,7 @@ struct ApprovalCard: View {
                         } else if approval.status == .approved || approval.status == .rejected {
                             Image(systemName: approval.status == .approved ? "checkmark.circle.fill" : "xmark.circle.fill")
                                 .foregroundStyle(statusColor(for: approval.status))
+                                .accessibilityHidden(true)
                         } else if approval.status == .expired {
                             Image(systemName: "clock.badge.xmark")
                                 .foregroundStyle(.secondary)
@@ -5633,7 +5636,7 @@ struct ApprovalCard: View {
 
     private func statusColor(for status: ApprovalActivity.Status) -> Color {
         switch status {
-        case .pending, .submitting: return .orange
+        case .pending, .submitting: return .conduitAttention
         case .approved: return .green
         case .rejected, .expired, .error: return .red
         }
@@ -5930,7 +5933,7 @@ struct InputPromptCard: View {
 
     private func statusColor(for status: InputPromptActivity.Status) -> Color {
         switch status {
-        case .pending, .submitting: return .orange
+        case .pending, .submitting: return .conduitAttention
         case .submitted: return .green
         case .skipped: return .secondary
         case .expired, .error: return .red

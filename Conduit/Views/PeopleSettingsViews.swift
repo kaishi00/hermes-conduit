@@ -365,12 +365,12 @@ struct PeopleSettingsPage: View {
                 if let status = PeopleSettingsText.status(of: link) {
                     Text(verbatim: status)
                         .scaledFont(.footnote)
-                        .foregroundStyle(link.status == "unanswered" ? Color.orange : Color.secondary)
+                        .foregroundStyle(link.status == "unanswered" ? Color.conduitAttention : Color.secondary)
                 }
                 if let update = PeopleSettingsText.update(for: link) {
                     Text(verbatim: update)
                         .scaledFont(.footnote)
-                        .foregroundStyle(Color.orange)
+                        .foregroundStyle(Color.conduitAttention)
                 }
                 Text(verbatim: AppLocalization.string("Words: \(words)", table: .rooms))
                     .scaledFont(.caption)

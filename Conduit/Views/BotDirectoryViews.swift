@@ -31,7 +31,7 @@ struct BotHoldsList: View {
             if let failure {
                 Text(failure)
                     .scaledFont(.footnote)
-                    .foregroundStyle(Color.orange)
+                    .foregroundStyle(Color.conduitAttention)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                 if holds == nil {

@@ -12551,4 +12551,29 @@ extension AppStateChatResumeTests {
         XCTAssertNotEqual(defaults.string(forKey: "conduit.activeProfile"), "work")
         XCTAssertGreaterThanOrEqual(mints(), 2, "the previous profile reconnects")
     }
+
+    func testRefreshLiveSessionStatusesSkipsBackgroundWorkWhenSceneIsNotInView() async throws {
+        var probed = 0
+        var operations = ChatResumeLifecycleOperations()
+        operations.probeActiveSessions = { _ in
+            probed += 1
+            return []
+        }
+        let harness = makeHarness(lifecycleOperations: operations)
+        let appState = harness.appState
+        appState.client = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"), profile: "default")
+        appState.isConnected = true
+        appState.isSceneActive = false
+
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+        addTeardownBlock { @MainActor in held.shutdown() }
+        appState.dashboardTicketBridge = held.bridge
+
+        let refreshed = await appState.refreshLiveSessionStatuses()
+        try await Task.sleep(for: .milliseconds(30))
+
+        XCTAssertFalse(refreshed)
+        XCTAssertEqual(probed, 0)
+        XCTAssertTrue(held.sent.isEmpty, "off-screen refreshLiveSessionStatuses must not spawn plugin/background reads")
+    }
 }

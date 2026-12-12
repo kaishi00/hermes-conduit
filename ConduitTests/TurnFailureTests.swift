@@ -497,4 +497,40 @@ final class TurnFailureTests: XCTestCase {
         XCTAssertEqual(rowA?.turnFailure, failA)
         XCTAssertEqual(rowB?.turnFailure, failB)
     }
+
+    func testFormattedResetTimeOmitsDateWhenToday() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let locale = Locale(identifier: "en_US_POSIX")
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 10, minute: 0)))
+        let resetAt = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 15, minute: 30)))
+
+        let formatted = TurnFailureCard.formattedResetTime(resetAt, now: now, calendar: calendar, locale: locale)
+        let expected = resetAt.formatted(
+            Date.FormatStyle(
+                date: .omitted,
+                time: .shortened,
+                locale: locale,
+                calendar: calendar,
+                timeZone: calendar.timeZone
+            )
+        )
+        XCTAssertEqual(formatted, expected)
+        XCTAssertFalse(formatted.contains("Dec"))
+        XCTAssertFalse(formatted.contains("Fri"))
+    }
+
+    func testFormattedResetTimeIncludesWeekdayAndDateWhenNotToday() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let locale = Locale(identifier: "en_US_POSIX")
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 10, minute: 0)))
+        let resetAt = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 12, hour: 15, minute: 30)))
+
+        let formatted = TurnFailureCard.formattedResetTime(resetAt, now: now, calendar: calendar, locale: locale)
+        XCTAssertTrue(formatted.contains("Sat"), "Expected weekday in '\(formatted)'")
+        XCTAssertTrue(formatted.contains("Dec"), "Expected month in '\(formatted)'")
+        XCTAssertTrue(formatted.contains("12"), "Expected day in '\(formatted)'")
+        XCTAssertFalse(formatted.contains(" at "), "Must not repeat 'at' inside 'Resets at %@': '\(formatted)'")
+    }
 }

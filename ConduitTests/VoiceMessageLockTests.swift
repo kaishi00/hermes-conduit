@@ -736,6 +736,74 @@ final class VoiceMessageLockTests: XCTestCase {
         rig.recorder.cancel()
     }
 
+    func testSendVoiceMessageWhenStoppedExitsPromptlyOnCancellationWhileStarting() async throws {
+        let gate = Gate()
+        let rig = Rig(makeRecognizerGate: gate)
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        let startTask = Task { await harness.appState.startVoiceMessage(recorder: rig.recorder) }
+        try await waitUntil { rig.recorder.phase == .starting }
+        let take = rig.recorder.take
+
+        let sendTask = Task {
+            await harness.appState.sendVoiceMessageWhenStopped(
+                take: take,
+                recorder: rig.recorder,
+                startWait: .seconds(10)
+            )
+        }
+        try await Task.sleep(for: .milliseconds(30))
+        let start = ContinuousClock.now
+        sendTask.cancel()
+        let sent = await sendTask.value
+        let elapsed = ContinuousClock.now - start
+
+        XCTAssertFalse(sent)
+        XCTAssertLessThan(elapsed, .seconds(2), "cancellation must unwind promptly instead of spinning until startWait")
+        gate.open()
+        await startTask.value
+        rig.recorder.cancel()
+    }
+
+    func testSendVoiceMessageWhenStoppedRespectsFinishWaitDeadlineAndCancellation() async throws {
+        let rig = Rig(hangsOnStop: true)
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        await harness.appState.startVoiceMessage(recorder: rig.recorder)
+        rig.feed(seconds: 1)
+        let take = rig.recorder.take
+        let stopTask = Task { _ = await rig.recorder.stop() }
+        try await waitUntil { rig.recorder.phase == .finishing }
+
+        let deadlineStart = ContinuousClock.now
+        let timedOut = await harness.appState.sendVoiceMessageWhenStopped(
+            take: take,
+            recorder: rig.recorder,
+            finishWait: .milliseconds(120)
+        )
+        let deadlineElapsed = ContinuousClock.now - deadlineStart
+        XCTAssertFalse(timedOut)
+        XCTAssertLessThan(deadlineElapsed, .seconds(2), "finishing loop must respect finite finishWait deadline")
+
+        let cancelTask = Task {
+            await harness.appState.sendVoiceMessageWhenStopped(
+                take: take,
+                recorder: rig.recorder,
+                finishWait: .seconds(10)
+            )
+        }
+        try await Task.sleep(for: .milliseconds(30))
+        let cancelStart = ContinuousClock.now
+        cancelTask.cancel()
+        let cancelled = await cancelTask.value
+        let cancelElapsed = ContinuousClock.now - cancelStart
+        XCTAssertFalse(cancelled)
+        XCTAssertLessThan(cancelElapsed, .seconds(2), "cancellation in finishing loop must exit immediately")
+
+        rig.recorder.cancel()
+        await stopTask.value
+    }
+
     // MARK: - Harness
 
     @MainActor
@@ -748,7 +816,7 @@ final class VoiceMessageLockTests: XCTestCase {
             directory: FileManager.default.temporaryDirectory.appendingPathComponent("VoiceMessages-\(UUID().uuidString)", isDirectory: true)
         )
 
-        init(makeRecognizerGate: Gate? = nil) {
+        init(makeRecognizerGate: Gate? = nil, hangsOnStop: Bool = false) {
             let source = source
             let clock = clock
             var recognizerGate = makeRecognizerGate
@@ -760,7 +828,7 @@ final class VoiceMessageLockTests: XCTestCase {
                     let gate = recognizerGate
                     recognizerGate = nil
                     await gate?.wait()
-                    return FrameCountingRecognizer()
+                    return hangsOnStop ? HangingStopRecognizer() : FrameCountingRecognizer()
                 },
                 now: { clock.now },
                 keptStore: store
@@ -969,6 +1037,21 @@ private final class FrameCountingRecognizer: DictationRecognizer {
         onUpdate = nil
         input = nil
     }
+}
+
+/// Never finishes settling on `endAudio()`, holding `phase == .finishing`
+/// so tests can verify the finite deadline and cancellation exit.
+@MainActor
+private final class HangingStopRecognizer: DictationRecognizer {
+    let settleTimeout: Duration = .seconds(30)
+    let holdsWordsWhileSettling = false
+
+    func begin(format: AVAudioFormat, onUpdate: @escaping @MainActor (DictationUpdate) -> Void) throws -> any DictationAudioInput {
+        CountingInput()
+    }
+
+    func endAudio() {}
+    func cancel() {}
 }
 
 private final class CountingInput: DictationAudioInput, @unchecked Sendable {

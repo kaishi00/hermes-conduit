@@ -479,6 +479,7 @@ private struct RichWeatherPrecip: View {
 
 private struct RichWeatherHours: View {
     let hours: [RichWeather.Hour]
+    @ScaledMetric(relativeTo: .title3) private var symbolHeight: CGFloat = 24
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -490,7 +491,7 @@ private struct RichWeatherHours: View {
                             .foregroundStyle(.secondary)
                         RichWeatherSymbol(condition: hour.condition)
                             .scaledFont(.title3)
-                            .frame(height: 24)
+                            .frame(height: symbolHeight)
                         Text(verbatim: richDegrees(hour.temp))
                             .scaledFont(.subheadline.weight(.semibold))
                             .monospacedDigit()

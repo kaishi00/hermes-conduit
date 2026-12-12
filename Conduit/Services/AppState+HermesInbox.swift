@@ -172,9 +172,8 @@ extension AppState {
             return .changed
         } catch {
             hermesInboxLogger.warning("inbox.read failed for \(sessionID, privacy: .private(mask: .hash)): \(LogRedaction.message(error), privacy: .public)")
-            if shownRuntime === runtime, hermesInboxScopeKey == scope {
-                runtime.hermesInbox.rollbackOptimisticRead(sessionID: sessionID, read: read, token: token, inScope: scope)
-            }
+            guard shownRuntime === runtime, hermesInboxScopeKey == scope else { return .unchanged }
+            runtime.hermesInbox.rollbackOptimisticRead(sessionID: sessionID, read: read, token: token, inScope: scope)
             return .failed
         }
     }

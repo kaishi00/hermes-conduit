@@ -80,8 +80,33 @@ struct HermesTurnSealedCard: Equatable {
 /// not defaults: the widget extension declares no defaults use.
 enum HermesTurnGlows {
     static let fileName = "live-activity-glows.json"
-    /// Past this many entries the file starts over.
+    /// Past this many entries the oldest entries are trimmed.
     static let limit = 256
+
+    private struct Entry: Codable, Equatable {
+        let key: String
+        let hex: String
+    }
+
+    private struct Store: Codable, Equatable {
+        var entries: [Entry]
+
+        var dictionary: [String: String] {
+            var map: [String: String] = [:]
+            for entry in entries { map[entry.key] = entry.hex }
+            return map
+        }
+
+        static func decode(from data: Data) -> Store? {
+            if let store = try? JSONDecoder().decode(Store.self, from: data) {
+                return store
+            }
+            if let legacy = try? JSONDecoder().decode([String: String].self, from: data) {
+                return Store(entries: legacy.keys.sorted().map { Entry(key: $0, hex: legacy[$0]!) })
+            }
+            return nil
+        }
+    }
 
     static func key(dashboardID: String?, profile: String) -> String {
         "\(dashboardID ?? "")|\(profile)"
@@ -100,10 +125,20 @@ enum HermesTurnGlows {
         // Looked at under the lock, so the date kept is the read bytes' own.
         let modified = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
         if let last, last.url == url, last.modified == modified { return last.glows }
-        guard let modified, let data = try? Data(contentsOf: url),
-              let glows = try? JSONDecoder().decode([String: String].self, from: data) else { return nil }
-        last = (url, modified, glows)
-        return glows
+        guard modified != nil else { return nil }
+        var loaded: (modified: Date?, glows: [String: String])?
+        var coordinationError: NSError?
+        NSFileCoordinator(filePresenter: nil).coordinate(
+            readingItemAt: url, options: [], error: &coordinationError
+        ) { coordinatedURL in
+            let currentModified = (try? FileManager.default.attributesOfItem(atPath: coordinatedURL.path))?[.modificationDate] as? Date
+            guard let data = try? Data(contentsOf: coordinatedURL),
+                  let store = Store.decode(from: data) else { return }
+            loaded = (currentModified, store.dictionary)
+        }
+        guard let loaded else { return nil }
+        last = (url, loaded.modified, loaded.glows)
+        return loaded.glows
     }
 
     private static let lock = NSLock()
@@ -113,14 +148,35 @@ enum HermesTurnGlows {
     /// other dashboards' entries; writes nothing when they're already there.
     static func save(_ colors: [String: String], dashboardID: String?, url: URL? = HermesTurnGlows.url) {
         guard let url, !colors.isEmpty else { return }
-        var glows = (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
-        let before = glows
-        if glows.count + colors.count > limit { glows = [:] }
-        for (profile, hex) in colors {
-            glows[key(dashboardID: dashboardID, profile: profile)] = hex
+        lock.lock()
+        defer { lock.unlock() }
+        var coordinationError: NSError?
+        NSFileCoordinator(filePresenter: nil).coordinate(
+            writingItemAt: url, options: .forMerging, error: &coordinationError
+        ) { coordinatedURL in
+            var store = (try? Data(contentsOf: coordinatedURL)).flatMap(Store.decode(from:)) ?? Store(entries: [])
+            let existing = store.dictionary
+            let changed = colors.contains { profile, hex in
+                existing[key(dashboardID: dashboardID, profile: profile)] != hex
+            }
+            guard changed else { return }
+            for (profile, hex) in colors.sorted(by: { $0.key < $1.key }) {
+                let entryKey = key(dashboardID: dashboardID, profile: profile)
+                store.entries.removeAll { $0.key == entryKey }
+                store.entries.append(Entry(key: entryKey, hex: hex))
+            }
+            if store.entries.count > limit {
+                store.entries.removeFirst(store.entries.count - limit)
+            }
+            guard let data = try? JSONEncoder().encode(store) else { return }
+            do {
+                try data.write(to: coordinatedURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                let modified = (try? FileManager.default.attributesOfItem(atPath: coordinatedURL.path))?[.modificationDate] as? Date
+                last = (url, modified, store.dictionary)
+            } catch {
+                last = nil
+            }
         }
-        guard glows != before, let data = try? JSONEncoder().encode(glows) else { return }
-        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     /// Removes every glow color kept for `dashboardID` (Sign Out, Remove
@@ -130,18 +186,29 @@ enum HermesTurnGlows {
         let prefix = "\(dashboardID ?? "")|"
         lock.lock()
         defer { lock.unlock() }
-        guard var glows = (try? Data(contentsOf: url)).flatMap({ try? JSONDecoder().decode([String: String].self, from: $0) }) else {
-            return
+        var coordinationError: NSError?
+        NSFileCoordinator(filePresenter: nil).coordinate(
+            writingItemAt: url, options: .forMerging, error: &coordinationError
+        ) { coordinatedURL in
+            guard var store = (try? Data(contentsOf: coordinatedURL)).flatMap(Store.decode(from:)) else {
+                return
+            }
+            let before = store.entries.count
+            store.entries.removeAll { $0.key.hasPrefix(prefix) }
+            guard store.entries.count != before else { return }
+            if store.entries.isEmpty {
+                try? FileManager.default.removeItem(at: coordinatedURL)
+                if last?.url == url { last = nil }
+            } else if let data = try? JSONEncoder().encode(store) {
+                do {
+                    try data.write(to: coordinatedURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                    let modified = (try? FileManager.default.attributesOfItem(atPath: coordinatedURL.path))?[.modificationDate] as? Date
+                    last = (url, modified, store.dictionary)
+                } catch {
+                    if last?.url == url { last = nil }
+                }
+            }
         }
-        let before = glows.count
-        glows = glows.filter { !$0.key.hasPrefix(prefix) }
-        guard glows.count != before else { return }
-        if glows.isEmpty {
-            try? FileManager.default.removeItem(at: url)
-        } else if let data = try? JSONEncoder().encode(glows) {
-            try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        }
-        if last?.url == url { last = nil }
     }
 
     static var url: URL? {

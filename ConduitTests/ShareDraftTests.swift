@@ -680,6 +680,25 @@ final class ShareDraftTests: XCTestCase {
         XCTAssertEqual(ShareDraftCollector.kind(of: NSItemProvider()), .unsupported)
     }
 
+    func testShareDraftInboxCoordinatedCommitTrimAndRemoveDoNotDeadlock() throws {
+        let inbox = ShareDraftInbox(directory: root)
+        let now = Date()
+        var ids: [UUID] = []
+        for index in 0..<(ShareDraftLimits.maximumPendingDrafts + 2) {
+            let staging = try inbox.beginStaging()
+            let env = envelope(createdAt: now.addingTimeInterval(Double(index)), text: "Draft \(index)")
+            try inbox.commit(env, from: staging, now: now.addingTimeInterval(Double(index)))
+            ids.append(env.id)
+        }
+        let listed = inbox.pending(now: now.addingTimeInterval(10))
+        XCTAssertEqual(listed.count, ShareDraftLimits.maximumPendingDrafts, "coordinated commit trims oldest drafts without deadlocking")
+        XCTAssertEqual(inbox.pending(id: ids.last!, now: now.addingTimeInterval(10))?.envelope.id, ids.last)
+        inbox.remove(id: ids.last!)
+        XCTAssertNil(inbox.pending(id: ids.last!, now: now.addingTimeInterval(10)))
+        inbox.removeAll(now: now.addingTimeInterval(10))
+        XCTAssertTrue(inbox.pending(now: now.addingTimeInterval(10)).isEmpty)
+    }
+
     func testProviderPictureLoweredCeilingDownsamplesAndWritesDirectlyToURL() throws {
         XCTAssertLessThanOrEqual(ProviderPicture.maximumRedrawPixels, 16_000_000, "redraw ceiling fits inside Share Extension Jetsam cap")
         let bounded = try XCTUnwrap(ProviderPicture.boundedPixelSize(width: 8000, height: 6000, maxPixels: ProviderPicture.maximumRedrawPixels))
