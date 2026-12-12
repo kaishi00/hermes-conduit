@@ -3053,11 +3053,7 @@ final class HermesClient: ObservableObject {
         do {
             let result = try await rpc("session.info", params: ["session_id": sessionID, "profile": profile])
             guard let row = result.objectValue else { throw HermesError.invalidResponse }
-            if row["archived"]?.boolValue == true { return true }
-            guard let title = row["title"] else { return false }
-            return title == .null || (title.stringValue.map {
-                $0.trimmingCharacters(in: .whitespacesAndNewlines) != BotMode.canonicalChatTitle
-            } ?? false)
+            return BotChatResolver.isRetiredStoredRow(row)
         } catch let error as RpcError where error.code == 4001
             && (error.reason == "not_found" || (error.reason == nil && error.message.lowercased() == "session not found")) {
             return true

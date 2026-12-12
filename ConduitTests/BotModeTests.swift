@@ -477,7 +477,8 @@ final class BotModeTests: XCTestCase {
 
     func testArchivingTheMainOrNamedBotChatReopensOneReplacement() async throws {
         for profile in ["default", "atlas"] {
-            let bot = makeBot(name: profile, canonicalID: "old-stored")
+            let bot = makeBot(name: profile, canonicalID: "old-root", resolvedID: "old-stored")
+            let unrelatedBot = makeBot(name: "work", canonicalID: "other-stored")
             var retired = false
             var titled = false
             var createCount = 0
@@ -501,11 +502,6 @@ final class BotModeTests: XCTestCase {
                     if titled { return [BotChatLookupRow(id: "new-stored", title: "Bot Chat")] }
                     return retired ? [] : [BotChatLookupRow(id: "old-stored", title: "Bot Chat")]
                 },
-                botChatRosterEntryIsRetired: { _, id, requestedProfile in
-                    XCTAssertEqual(id, "old-stored")
-                    XCTAssertEqual(requestedProfile, profile)
-                    return retired
-                },
                 createBotChat: { _, requestedProfile in
                     XCTAssertTrue(retired)
                     XCTAssertEqual(requestedProfile, profile)
@@ -520,20 +516,35 @@ final class BotModeTests: XCTestCase {
                 }
             ))
             let app = harness.appState
+            app.botRoster = [bot, unrelatedBot]
+            app.setActiveProfileForTesting(profile)
             app.client = HermesClient(
-                connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"), profile: "default"
+                connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"), profile: profile
             )
+            var detailReads = 0
+            var restoredOnHost = false
             app.widgetSessionMutationRequestOverride = { path, method, body in
                 if path == "/api/health" { return ["version": "0.23.1"] }
+                if method == "GET", path == "/api/sessions/old-root?profile=\(profile)" {
+                    detailReads += 1
+                    XCTAssertTrue(retired)
+                    return ["archived": restoredOnHost ? 0 : 1, "title": NSNull()]
+                }
                 if method == "GET" {
-                    XCTAssertEqual(path, "/api/sessions/old-stored/mutation-snapshot?profile=\(profile)")
+                    let suffix = profile == "default" && retired ? "" : "?profile=\(profile)"
+                    XCTAssertEqual(path, "/api/sessions/old-stored/mutation-snapshot\(suffix)")
                     return ["runtime_revision": 7]
                 }
-                XCTAssertEqual(path, "/api/sessions/old-stored?profile=\(profile)")
                 XCTAssertEqual(method, "PATCH")
+                XCTAssertEqual(body?["expected_revision"] as? Int, 7)
+                if retired {
+                    XCTAssertEqual(body?["archived"] as? Bool, false)
+                    restoredOnHost = true
+                    return [:]
+                }
+                XCTAssertEqual(path, "/api/sessions/old-stored?profile=\(profile)")
                 XCTAssertEqual(body?["archived"] as? Bool, true)
                 XCTAssertEqual(body?["profile"] as? String, profile)
-                XCTAssertEqual(body?["expected_revision"] as? Int, 7)
                 XCTAssertNil(body?["title"], "Hermes retires the title and preserves the transcript in the archive")
                 archiveWrites += 1
                 retired = true
@@ -549,6 +560,20 @@ final class BotModeTests: XCTestCase {
             XCTAssertNil(app.activeSessionId)
             XCTAssertEqual(archiveWrites, 1)
             XCTAssertEqual(createCount, 0, "Create only when the bot is opened again")
+            XCTAssertNil(app.botRoster.first?.canonicalSession)
+            XCTAssertEqual(app.botRoster.last, unrelatedBot)
+            XCTAssertTrue(app.botOwnedSessionIDs.isDisjoint(with: ["old-root", "old-stored", "old-runtime"]))
+
+            var archivedRow = makeSessionSummary(id: "old-stored", title: "Earlier conversation", profile: profile)
+            archivedRow.isArchived = true
+            app.archivedSessions = [archivedRow]
+            // Restore before reopening the main bot, and after reopening the
+            // named bot. Neither path requires a roster refresh.
+            if profile == "default" {
+                let restored = await app.restoreArchivedSession(archivedRow)
+                XCTAssertTrue(restored)
+                XCTAssertEqual(app.activeProfileSessions.map(\.id), ["old-stored"])
+            }
 
             // Use the same roster row on each tap, as a kept roster can do.
             let reopened = await app.openBotChat(for: bot)
@@ -557,6 +582,90 @@ final class BotModeTests: XCTestCase {
             XCTAssertTrue(repeated)
             XCTAssertEqual(resumed, ["old-stored", "new-stored", "new-stored"])
             XCTAssertEqual(createCount, 1)
+            XCTAssertEqual(detailReads, 1, "the legacy connection reads the stored row via dashboard")
+            if profile == "atlas" {
+                let restored = await app.restoreArchivedSession(archivedRow)
+                XCTAssertTrue(restored)
+                XCTAssertEqual(app.activeProfileSessions.map(\.id), ["old-stored"])
+            }
+            XCTAssertTrue(app.archivedSessions.isEmpty)
+            XCTAssertEqual(app.botConversationProfileForTesting("new-runtime"), profile)
+            XCTAssertNil(app.botConversationProfileForTesting("old-runtime"))
+        }
+    }
+
+    func testArchiveCompletesBotOwnershipCleanupAfterAWorkspaceSwitch() async throws {
+        let old = makeBot(name: "atlas", canonicalID: "old")
+        let replacement = makeBot(name: "atlas", canonicalID: "replacement")
+        let unrelated = makeBot(name: "work", canonicalID: "other")
+        let (started, start) = AsyncStream<Bool>.makeStream()
+        let (answers, answer) = AsyncStream<BotRosterSnapshot>.makeStream()
+        let harness = makeBotHarness(lifecycleOperations: ChatResumeLifecycleOperations(botRoster: { _ in
+            start.yield(true)
+            for await snapshot in answers { return snapshot }
+            throw CancellationError()
+        }))
+        let app = harness.appState
+        app.client = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"))
+        app.botRoster = [old, unrelated]
+        app.noteBotChatSessionForTesting("old", profile: "atlas")
+        app.adoptActiveSessionForWidgetTesting("old")
+        XCTAssertEqual(harness.store.lastSession(for: "default")?.sessionID, "old")
+
+        let refreshing = Task { await app.refreshBotRoster() }
+        var startedIterator = started.makeAsyncIterator()
+        _ = await startedIterator.next()
+        defer { answer.finish() }
+
+        app.widgetSessionMutationRequestOverride = { path, method, _ in
+            if path == "/api/health" { return ["version": "0.23.1"] }
+            if method == "GET" { return ["runtime_revision": 1] }
+            app.setActiveProfileForTesting("work")
+            app.botRoster = [replacement, unrelated]
+            app.noteBotChatSessionForTesting("replacement", profile: "atlas")
+            app.adoptActiveSessionForWidgetTesting("new-workspace-chat")
+            return [:]
+        }
+
+        let target = try XCTUnwrap(app.botChatOnScreenArchiveTarget)
+        let archived = await app.archiveBotChatOnScreen(target)
+        answer.yield(BotRosterSnapshot(bots: [old, unrelated], supportsBotProtocol: true))
+        await refreshing.value
+        XCTAssertTrue(archived)
+        XCTAssertEqual(app.activeSessionId, "new-workspace-chat")
+        XCTAssertNil(app.botConversationProfileForTesting("old"))
+        XCTAssertEqual(app.botConversationProfileForTesting("replacement"), "atlas")
+        XCTAssertEqual(app.botRoster, [replacement, unrelated])
+        XCTAssertNil(harness.store.lastSession(for: "default"))
+    }
+
+    func testLegacyStoredRowProbeRequiresEvidenceBeforeCreatingABotChat() async {
+        let bot = makeBot(name: "atlas", canonicalID: "old-stored")
+        let unconfirmed: [Result<[String: Any], DashboardTicketBridgeError>] = [
+            .success(["archived": 0, "title": "Bot Chat"]),
+            .success([:]),
+            .failure(.http(status: 404, detail: "Not Found")),
+            .failure(.http(status: 503, detail: "Unavailable"))
+        ]
+        for response in unconfirmed {
+            var creates = 0
+            let app = makeBotHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+                findBotChat: { _, _ in [] },
+                createBotChat: { _, _ in
+                    creates += 1
+                    return ("unexpected", nil)
+                }
+            )).appState
+            app.client = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"))
+            app.widgetSessionMutationRequestOverride = { path, method, _ in
+                XCTAssertEqual(path, "/api/sessions/old-stored?profile=atlas")
+                XCTAssertEqual(method, "GET")
+                return try response.get()
+            }
+
+            let opened = await app.openBotChat(for: bot)
+            XCTAssertFalse(opened)
+            XCTAssertEqual(creates, 0)
         }
     }
 

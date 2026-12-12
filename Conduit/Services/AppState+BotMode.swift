@@ -629,7 +629,8 @@ extension AppState {
                 snapshot = read
                 return KeptBotRoster(bots: BotProfile.displayOrder(read.bots), desktopGroups: read.desktopGroups).cappingPictures()
             }
-            guard let snapshot, botModeStateIsCurrent(epoch: epoch, dashboardID: dashboardID) else { return }
+            guard let snapshot, botRosterRefreshToken == refreshToken,
+                  botModeStateIsCurrent(epoch: epoch, dashboardID: dashboardID) else { return }
             // The FULL roster is kept: sessions-list hygiene must know every
             // bot's canonical registry (including meta-hidden bots), while
             // the roster VIEW hides meta-hidden rows for display only.
@@ -651,7 +652,7 @@ extension AppState {
             botRosterRetry.succeeded()
             syncProfileAvatarsWithHermes(rosterWriteSerial: avatarWriteSerial)
         } catch {
-            guard botModeStateIsCurrent(epoch: epoch, dashboardID: dashboardID),
+            guard botRosterRefreshToken == refreshToken, botModeStateIsCurrent(epoch: epoch, dashboardID: dashboardID),
                   !Task.isCancelled else { return }
             if HermesClient.isMissingRPCMethod(error) {
                 botModePhase = .gatewayUnsupported

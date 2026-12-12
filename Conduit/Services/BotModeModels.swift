@@ -63,7 +63,7 @@ struct BotProfile: Identifiable, Equatable, Codable {
     /// respects it by excluding the row.
     let isHiddenByMeta: Bool
     let appearanceColor: String?
-    let canonicalSession: BotCanonicalSession?
+    var canonicalSession: BotCanonicalSession?
     /// `last_session.last_active` — the freshest human conversation.
     let lastActive: Double?
     /// `profiles.list` `previous_names` — profile names this bot answered to
@@ -138,6 +138,14 @@ struct BotProfile: Identifiable, Equatable, Codable {
     var canonicalSessionID: String? {
         let id = canonicalSession?.id.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return id.isEmpty ? nil : id
+    }
+
+    /// Clear only the pointer to the conversation Hermes just archived.
+    mutating func retireCanonicalSession(profile: String, matching ids: Set<String>) {
+        guard name == profile, let canonicalSession,
+              [canonicalSession.id, canonicalSession.resolvedID].compactMap(ChatScrollIdentityNormalization.sessionID)
+                .contains(where: ids.contains) else { return }
+        self.canonicalSession = nil
     }
 
     /// Roster ordering: pinned rows first, then most-recent canonical (or
@@ -331,6 +339,17 @@ enum BotChatResolution: Equatable {
 }
 
 enum BotChatResolver {
+    /// Retirement needs a stored-row answer. Dashboard detail uses SQLite's
+    /// integer archive flag, while the authority returns a JSON boolean.
+    static func isRetiredStoredRow(_ row: [String: AnyCodable]) -> Bool {
+        if row["archived"]?.boolValue == true || row["archived"]?.doubleValue == 1 { return true }
+        guard let title = row["title"] else { return false }
+        if title == .null { return true }
+        return title.stringValue.map {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines) != BotMode.canonicalChatTitle
+        } ?? false
+    }
+
     /// Mirrors upstream `findExistingCanonicalChat`'s decision table. The
     /// roster's `canonical_session` is the last positive confirmation the
     /// profile HAD a canonical chat: an empty lookup while that exists is

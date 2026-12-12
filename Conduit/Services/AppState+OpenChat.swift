@@ -407,12 +407,7 @@ extension AppState {
             // A deliberate archive releases the title. A stale roster still
             // naming that row must not block the next open, but an unavailable
             // backend or live row still cannot authorize creating another chat.
-            let retired: Bool?
-            if let probe = chatResumeLifecycleOperations.botChatRosterEntryIsRetired {
-                retired = try? await probe(client, staleID, bot.name)
-            } else {
-                retired = try? await client.botChatRosterEntryIsRetired(staleID, profile: bot.name)
-            }
+            let retired = try? await confirmBotChatRosterEntryIsRetired(staleID, profile: bot.name, client: client)
             guard botOpenFenceIsCurrent(epoch: epoch, client: client),
                   chatViewportTransitionIsCurrent(viewportTransitionGeneration) else { return false }
             if retired == true { resolution = .success(.create) }
@@ -440,6 +435,31 @@ extension AppState {
                 viewportTransitionGeneration: viewportTransitionGeneration
             )
         }
+    }
+
+    private func confirmBotChatRosterEntryIsRetired(_ sessionID: String, profile: String, client: HermesClient) async throws -> Bool {
+        if let probe = chatResumeLifecycleOperations.botChatRosterEntryIsRetired {
+            return try await probe(client, sessionID, profile)
+        }
+        if !client.speaksSessionAuthority {
+            // The legacy gateway's session.title requires a live runtime id.
+            // The dashboard reads the stored row in its owning profile's DB.
+            let path = DashboardPath.withExplicitProfile("/api/sessions/\(encodedSessionID(sessionID))", profile: profile)
+            do {
+                let row: [String: Any]?
+                if let request = widgetSessionMutationRequestOverride {
+                    row = try await request(path, "GET", nil)
+                } else {
+                    row = try await dashboardTicketBridge?.requestJSON(path: path)
+                }
+                if let row {
+                    return BotChatResolver.isRetiredStoredRow(row.mapValues(AnyCodable.init(jsonObject:)))
+                }
+            } catch DashboardTicketBridgeError.http(status: 404, detail: "Session not found") {
+                return true
+            }
+        }
+        return try await client.botChatRosterEntryIsRetired(sessionID, profile: profile)
     }
 
     /// Opens an existing canonical chat through the ordinary session

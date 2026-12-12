@@ -994,6 +994,8 @@ extension AppState {
         guard sessionMutationCanStart(hasTransport: true), canArchiveIdleBotChat() else { return false }
 
         let workspace = activeProfile
+        let archiveRuntime = shownRuntime
+        let rosterEpoch = botRosterEpoch
         let navigation = chatViewportTransitionGeneration
         let token = beginSessionMutation(target.storedID)
         defer { endSessionMutation(target.storedID, token: token) }
@@ -1008,21 +1010,41 @@ extension AppState {
                 showSessionMutationNotice(AppLocalization.string("Your Hermes server doesn't support this yet. Update Hermes, then try again.", table: .connection))
                 return false
             }
-            try await sendSessionMutation(target.storedID, body: ["archived": true], profile: target.profile,
-                                          host: owner?.bridge.baseURL, explicitProfile: true, using: request)
-            guard sessionMutationResultIsCurrent(profile: workspace, owner: owner) else { return true }
-            // Keep the archived transcript on Hermes. Retire the in-memory
-            // canonical scope so a restored row can open as an ordinary chat.
-            let retired = botChatSessionProfiles.keys.filter { id in
-                botChatSessionProfiles[id] == target.profile && (id == target.sessionID || id == target.storedID
-                    || conversationIdentityIndex.durableID(forRuntime: id, profile: target.profile) == target.storedID)
+            let knownIDs = botChatArchiveIDs(target)
+            do {
+                try await sendSessionMutation(target.storedID, body: ["archived": true], profile: target.profile,
+                                              host: owner?.bridge.baseURL, explicitProfile: true, using: request)
+            } catch DashboardTicketBridgeError.answeredAfterSwitch {
+                // The captured dashboard accepted the write.
             }
-            for id in retired {
-                botChatSessionProfiles[id] = nil
-                botChatSessionLabels[id] = nil
+            let owningRuntime: DashboardRuntime?
+            if let owner, let connectedRuntime = runtime(for: target.dashboardID),
+               connectedRuntime.dashboardTicketBridge === owner.bridge {
+                owningRuntime = connectedRuntime
+            } else if shownRuntime === archiveRuntime, botRosterEpoch == rosterEpoch,
+                      activeDashboardID == target.dashboardID {
+                owningRuntime = archiveRuntime
+            } else {
+                owningRuntime = nil
             }
-            if !retired.isEmpty { invalidateBotOwnershipCache() }
-            if chatViewportTransitionIsCurrent(generation: navigation),
+            let retiredIDs = owningRuntime.map { runtime in
+                act(onRuntime: runtime) {
+                    let ids = retireArchivedBotChat(target, knownIDs: knownIDs)
+                    if actingOnRuntimeOnScreen,
+                       let saved = chatResumeCoordinator.lastSession(for: workspace), saved.kind == .bot,
+                       saved.scopeProfile == target.profile, ids.contains(saved.sessionID) {
+                        chatResumeCoordinator.rememberSession(nil, for: workspace)
+                    }
+                    return ids
+                }
+            } ?? knownIDs
+            keepWrittenChange(KeptBotRoster.self, KeptRoute.botRoster, profile: KeptRoute.everyProfile, on: owner) { roster in
+                for index in roster.bots.indices {
+                    roster.bots[index].retireCanonicalSession(profile: target.profile, matching: retiredIDs)
+                }
+            }
+            if sessionMutationResultIsCurrent(profile: workspace, owner: owner),
+               chatViewportTransitionIsCurrent(generation: navigation),
                chatOnScreenIsInScope, activeSessionId == target.sessionID {
                 clearActiveConversation(replacement: .archive)
                 showSidebar = true
@@ -1033,6 +1055,45 @@ extension AppState {
             showSessionMutationNotice(AppLocalization.string("Could not archive this conversation: \(UserFacingError.message(for: error))"))
             return false
         }
+    }
+
+    private func botChatArchiveIDs(_ target: BotChatArchiveTarget) -> Set<String> {
+        var ids: Set<String> = [target.sessionID, target.storedID]
+        for (id, profile) in botChatSessionProfiles where profile == target.profile {
+            if conversationIdentityIndex.durableID(forRuntime: id, profile: profile) == target.storedID {
+                ids.insert(id)
+            }
+        }
+        if let canonical = botRoster.first(where: { $0.name == target.profile })?.canonicalSession {
+            let rosterIDs = [canonical.id, canonical.resolvedID].compactMap(ChatScrollIdentityNormalization.sessionID)
+            if !ids.isDisjoint(with: rosterIDs) { ids.formUnion(rosterIDs) }
+        }
+        return ids
+    }
+
+    /// Ownership belongs to the dashboard. A profile switch can move the
+    /// viewport during the PATCH while leaving this evidence in use.
+    private func retireArchivedBotChat(_ target: BotChatArchiveTarget, knownIDs: Set<String>) -> Set<String> {
+        let ids = knownIDs.union(botChatArchiveIDs(target))
+        for id in ids where botChatSessionProfiles[id] == target.profile {
+            botChatSessionProfiles[id] = nil
+            botChatSessionLabels[id] = nil
+        }
+        var roster = botRoster
+        for index in roster.indices {
+            roster[index].retireCanonicalSession(profile: target.profile, matching: ids)
+        }
+        if roster != botRoster { botRoster = roster }
+        invalidateBotOwnershipCache()
+
+        // A roster read sent before the write may still return the old
+        // pointer. The next refresh can read the updated registry.
+        if botRosterRefreshToken != nil {
+            botRosterRefreshToken = nil
+            botRosterRefreshFlight = nil
+            isRefreshingBotRoster = false
+        }
+        return ids
     }
 
     private func canArchiveIdleBotChat() -> Bool {
@@ -1469,7 +1530,7 @@ extension AppState {
         })
     }
 
-    private func encodedSessionID(_ sessionID: String) -> String {
+    func encodedSessionID(_ sessionID: String) -> String {
         sessionID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sessionID
     }
 
