@@ -359,7 +359,9 @@ final class BotScreenModel: ObservableObject {
             }
         }
         do {
+            guard !Task.isCancelled else { return }
             let answer = try await client.display("display.status", profile: profile)
+            guard !Task.isCancelled else { return }
             guard let next = BotScreenStatus(answer) else {
                 availability = .unsupported
                 return
@@ -369,6 +371,8 @@ final class BotScreenModel: ObservableObject {
             // Read fine again: an earlier action's error is over, unless one is still going.
             if !isBusy, !isInstalling { errorText = nil }
             if next.isRunning, stream == .idle { await attach() }
+        } catch is CancellationError {
+            return
         } catch let error as RpcError where error.code == HermesClient.methodNotFoundCode {
             availability = .unsupported
         } catch {
@@ -638,6 +642,7 @@ final class BotScreenModel: ObservableObject {
                 if next.isRunning, stream == .idle {
                     followUpTask?.cancel()
                     followUpTask = Task { @MainActor [weak self] in
+                        guard !Task.isCancelled else { return }
                         await self?.attach()
                     }
                 }
@@ -685,7 +690,7 @@ final class BotScreenModel: ObservableObject {
     /// Watches the screen: a ticket from `display.observe`, then the RFB
     /// stream on the app's own connection, handed to the page.
     func attach() async {
-        guard let client, !isAway, status?.isRunning == true, page != nil else { return }
+        guard !Task.isCancelled, let client, !isAway, status?.isRunning == true, page != nil else { return }
         detach(cancellingFollowUp: false)
         attachGeneration += 1
         let generation = attachGeneration
@@ -854,6 +859,7 @@ final class BotScreenModel: ObservableObject {
                 stream = .idle
                 followUpTask?.cancel()
                 followUpTask = Task { @MainActor [weak self] in
+                    guard !Task.isCancelled else { return }
                     await self?.attach()
                 }
                 return
@@ -865,6 +871,7 @@ final class BotScreenModel: ObservableObject {
             ? .idle : .lost(AppLocalization.string("The screen's stream was lost.", table: .bots))
         followUpTask?.cancel()
         followUpTask = Task { @MainActor [weak self] in
+            guard !Task.isCancelled else { return }
             await self?.load()
         }
     }

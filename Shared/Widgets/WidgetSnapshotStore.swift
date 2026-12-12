@@ -49,7 +49,7 @@ struct WidgetSnapshotStore {
         var writeError: Error?
         var coordinationError: NSError?
         NSFileCoordinator(filePresenter: nil).coordinate(
-            writingItemAt: url, options: .forMerging, error: &coordinationError
+            writingItemAt: url, options: .forReplacing, error: &coordinationError
         ) { coordinatedURL in
             if let previous = try? Data(contentsOf: coordinatedURL), previous == data {
                 return

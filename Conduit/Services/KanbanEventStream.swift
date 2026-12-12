@@ -336,8 +336,8 @@ final class KanbanEventStreamCoordinator {
     /// Diagnostics/assertion surface for tests (capped - URLs embed tickets).
     private(set) var issuedURLs: [URL] = []
     private(set) var mintedTickets: [String] = []
-    #endif
     private(set) var recordedBackoffs: [UInt64] = []
+    #endif
     private(set) var cancelledSockets = 0
     private(set) var pingFailures = 0
     private(set) var cursor: Int
@@ -479,10 +479,12 @@ final class KanbanEventStreamCoordinator {
         !Task.isCancelled && myRun == runID
     }
 
+    #if DEBUG
     private func recordBackoff(_ delay: UInt64) {
         recordedBackoffs.append(delay)
         if recordedBackoffs.count > 50 { recordedBackoffs.removeFirst(recordedBackoffs.count - 50) }
     }
+    #endif
 
     private func retireConnection(_ socket: KanbanEventSocket) {
         if currentSocket?.socket === socket {
@@ -649,7 +651,9 @@ final class KanbanEventStreamCoordinator {
 
     private func backoff(_ myRun: Int) async {
         let delay = KanbanLiveUpdatePolicy.reconnectDelayNanoseconds(consecutiveFailures: consecutiveFailures)
+        #if DEBUG
         recordBackoff(delay)
+        #endif
         consecutiveFailures += 1
         do {
             try await sleeper(delay)

@@ -3425,9 +3425,13 @@ extension BotModeTests {
         support?.reset()
         XCTAssertFalse(support?.isSupported("default") ?? true)
 
-        // Deinit cancels any remaining probe/retry tasks cleanly.
+        // Deinit cancels any remaining probe/retry tasks cleanly while a probe is in flight.
         weak var weakSupport = support
         support?.check("default", client: client)
+        for _ in 0..<50 where transport.sentCount < 2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(transport.sentCount, 2, "replacement probe must be in flight before releasing support")
         support = nil
         try await Task.sleep(for: .milliseconds(20))
         XCTAssertNil(weakSupport, "BotScreenSupport must not leak via strong Task self captures")

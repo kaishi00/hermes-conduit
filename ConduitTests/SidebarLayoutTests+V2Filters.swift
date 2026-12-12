@@ -1581,8 +1581,6 @@ extension SidebarLayoutTests {
             version: NotifierPluginStatus.recommendedVersion,
             capabilities: [ChatDoneMarks.capability, ChatMutes.capability]
         ))
-        let farHeld = HeldDashboardRequests(baseURL: dashA.normalizedURL, dashboardID: dashA.id)
-        defer { farHeld.shutdown() }
 
         let chat = SessionSummary(
             id: "mute-switch-1",
@@ -1597,22 +1595,26 @@ extension SidebarLayoutTests {
             isArchived: false,
             lineageRootId: nil
         )
+        let muteKey = appState.chatDoneMarksKey("default", dashboardID: dashA.id)
         appState.setSessionMute(chat, duration: .oneHour)
-        try await held.waitForRequests(1)
+        let firstWrite = try XCTUnwrap(appState.chatMutesWriteTail[muteKey])
+        try await held.waitForRequests(1, method: "PUT")
 
-        // Switch active dashboard while dashA remains kept in combined runtimes.
+        // Switch active dashboard while dashA remains kept in combined runtimes
+        // using the SAME bridge (`held.bridge`), so the bridge-identity check passes
+        // and only the active-dashboard guard suppresses the stale error.
         let connection = HermesConnection(baseUrl: dashA.normalizedURL, ticket: "t")
         appState.keptDashboardRuntimes[dashA.id] = KeptDashboardRuntime(
             client: HermesClient(connection: connection, profile: "default"),
-            bridge: farHeld.bridge,
+            bridge: held.bridge,
             connection: connection,
             keptAt: Date()
         )
         appState.savedDashboardRegistry.activeDashboardID = dashB.id
         appState.errorMessage = nil
 
-        try await held.answer(["error": "failed"], status: 500)
-        try await Task.sleep(for: .milliseconds(50))
+        try await held.answer(["error": "failed"], status: 500, toMethod: "PUT")
+        await firstWrite.value
 
         XCTAssertNil(appState.errorMessage, "mute failure for a non-active dashboard must not clobber active errorMessage")
 
@@ -1627,9 +1629,10 @@ extension SidebarLayoutTests {
         appState.errorMessage = nil
 
         appState.setSessionMute(farChat, duration: .oneHour)
-        try await farHeld.waitForRequests(1, method: "PUT")
-        try await farHeld.answer(["error": "far failed"], status: 500, toMethod: "PUT")
-        try await Task.sleep(for: .milliseconds(50))
+        let secondWrite = try XCTUnwrap(appState.chatMutesWriteTail[muteKey])
+        try await held.waitForRequests(2, method: "PUT")
+        try await held.answer(["error": "far failed"], status: 500, toMethod: "PUT")
+        await secondWrite.value
 
         XCTAssertNotNil(appState.errorMessage, "mute failure on an active combined/far dashboard chat must surface errorMessage")
     }

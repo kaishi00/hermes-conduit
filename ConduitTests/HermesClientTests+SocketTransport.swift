@@ -227,15 +227,30 @@ extension HermesClientTests {
         XCTAssertFalse(client.isConnected)
     }
 
-    func testURLSessionWebSocketTransportInvalidatesPriorSessionOnMakeSocketAndDeinit() throws {
+    func testURLSessionWebSocketTransportInvalidatesPriorSessionOnMakeSocketAndDeinit() async throws {
         var transport: URLSessionWebSocketTransport? = URLSessionWebSocketTransport()
         let url = try XCTUnwrap(URL(string: "wss://127.0.0.1:1/api/ws"))
-        let first = transport?.makeSocket(request: URLRequest(url: url), onOpen: { _ in }, onCloseBeforeOpen: { _ in })
-        XCTAssertNotNil(first)
-        // Making a second socket must invalidate the first session cleanly without leaking.
-        let second = transport?.makeSocket(request: URLRequest(url: url), onOpen: { _ in }, onCloseBeforeOpen: { _ in })
-        XCTAssertNotNil(second)
+        let first = try XCTUnwrap(
+            transport?.makeSocket(request: URLRequest(url: url), onOpen: { _ in }, onCloseBeforeOpen: { _ in }) as? URLSessionWebSocketTask
+        )
+        XCTAssertEqual(first.state, .suspended)
+
+        // Making a second socket must invalidate the first session and cancel the first socket.
+        let second = try XCTUnwrap(
+            transport?.makeSocket(request: URLRequest(url: url), onOpen: { _ in }, onCloseBeforeOpen: { _ in }) as? URLSessionWebSocketTask
+        )
+        for _ in 0..<50 where first.state == .suspended || first.state == .running {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(first.state == .canceling || first.state == .completed, "replacing socket must cancel prior socket")
+        XCTAssertEqual(second.state, .suspended)
+
+        // Releasing the transport must invalidate its session and cancel the second socket.
         transport = nil
+        for _ in 0..<50 where second.state == .suspended || second.state == .running {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(second.state == .canceling || second.state == .completed, "deinit must cancel active socket")
     }
 }
 

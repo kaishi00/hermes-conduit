@@ -2094,11 +2094,29 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         listCalls = 0
         let bots = [Self.makeBot("alpha"), Self.makeBot("beta")]
 
+        defer {
+            continuation?.resume(throwing: CancellationError())
+            continuation = nil
+        }
+
+        func waitForCreateContinuation() async -> Bool {
+            let deadline = ContinuousClock.now + .seconds(2)
+            while continuation == nil && ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+            return continuation != nil
+        }
+
         // 1. Success landing after dashboard switch must not refresh/open room on the new dashboard.
         let createSuccess = Task {
             await appState.createGroupRoom(name: "Planning", bots: bots, roomID: "room-switch-ok")
         }
-        while continuation == nil { await Task.yield() }
+        guard await waitForCreateContinuation() else {
+            XCTFail("createGroupRoom did not reach groupsCreate within timeout")
+            createSuccess.cancel()
+            _ = await createSuccess.value
+            return
+        }
         appState.savedDashboardRegistry.activeDashboardID = dashB.id
         continuation?.resume(returning: room)
         continuation = nil
@@ -2113,7 +2131,12 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         let createFail = Task {
             await appState.createGroupRoom(name: "Planning", bots: bots, roomID: "room-switch-err")
         }
-        while continuation == nil { await Task.yield() }
+        guard await waitForCreateContinuation() else {
+            XCTFail("second createGroupRoom did not reach groupsCreate within timeout")
+            createFail.cancel()
+            _ = await createFail.value
+            return
+        }
         appState.savedDashboardRegistry.activeDashboardID = dashB.id
         appState.errorMessage = nil
         if shouldFail {

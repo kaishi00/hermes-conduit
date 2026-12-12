@@ -1608,9 +1608,15 @@ struct BotRosterView: View {
         newRoomError = nil
         creatingNewRoom = true
         roomsBeforeCreate = Set(appState.shownGroupRooms.map(\.roomID))
+        let requestDashboardID = appState.activeDashboardID
+        let requestClient = appState.client
         Task {
             let created = await appState.createGroupRoom(name: name, bots: bots, roomID: roomID)
             creatingNewRoom = false
+            guard appState.activeDashboardID == requestDashboardID, appState.client === requestClient else {
+                roomsBeforeCreate = nil
+                return
+            }
             if created {
                 newRoomCreated(roomID)
             } else {
