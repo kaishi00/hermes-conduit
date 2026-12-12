@@ -174,6 +174,9 @@ final class CapabilitiesStore {
     /// The installed list's read once Hermes' dashboard lets go of the one
     /// it kept from before a change.
     @ObservationIgnored private var pluginsSettle: Task<Void, Never>?
+    /// A change waits for that read: until it runs, a refresh leaves the
+    /// installed list alone, since Hermes would answer with its kept one.
+    @ObservationIgnored private var pluginsSettling = false
     /// Hermes' dashboard keeps its plugin list this long
     /// (`_PLUGINS_HUB_CACHE_TTL_SECONDS`, 5 s), and only its own routes
     /// clear it, so after a `plugins.manage` change the list is read again
@@ -259,6 +262,7 @@ final class CapabilitiesStore {
         pluginRecordsEpoch &+= 1
         pluginsSettle?.cancel()
         pluginsSettle = nil
+        pluginsSettling = false
         pluginCatalogLoading = false
         pluginCatalogFailed = false
         pluginsLoaded = false
@@ -1310,6 +1314,10 @@ final class CapabilitiesStore {
         let epoch = pluginsEpoch
         async let recordsRead: Void = loadPluginRecords()
         guard readsCatalog else {
+            guard !pluginsSettling else {
+                await recordsRead
+                return
+            }
             let hub: Result<[String: Any], Error>
             do { hub = .success(try await read(scoped(KeptRoute.plugins), keptAs: KeptRoute.plugins, in: answers)) } catch { hub = .failure(error) }
             showInstalledPlugins(hub, token: token, epoch: epoch)
@@ -1322,15 +1330,20 @@ final class CapabilitiesStore {
         let catalogRead = pluginCatalogRead
         pluginCatalogLoading = true
         defer { if token == generation, catalogRead == pluginCatalogRead { pluginCatalogLoading = false } }
-        async let hubResponse = read(scoped(KeptRoute.plugins), keptAs: KeptRoute.plugins, in: answers)
+        // Right after a change Hermes' dashboard answers with the list it
+        // kept from before it: the read once it lets go brings the list.
+        let readsHub = !pluginsSettling
+        async let hubResponse: [String: Any] = readsHub ? read(scoped(KeptRoute.plugins), keptAs: KeptRoute.plugins, in: answers) : [:]
         // The same for every profile: kept once per dashboard.
         async let catalogResponse = try? readPluginCatalog()
         // The installed list shows as soon as Hermes lists it: the catalog
         // (about 10 MB, ten seconds or more on a large host) follows on its
         // own rather than holding it (Eric, 2026-11-29).
-        let hub: Result<[String: Any], Error>
-        do { hub = .success(try await hubResponse) } catch { hub = .failure(error) }
-        showInstalledPlugins(hub, token: token, epoch: epoch)
+        if readsHub {
+            let hub: Result<[String: Any], Error>
+            do { hub = .success(try await hubResponse) } catch { hub = .failure(error) }
+            showInstalledPlugins(hub, token: token, epoch: epoch)
+        }
         let catalog = await catalogResponse
         await recordsRead
         if token == generation, catalogRead == pluginCatalogRead, !Task.isCancelled {
@@ -1402,11 +1415,13 @@ final class CapabilitiesStore {
     /// the one it kept from before a change (`hubSettleDelay`).
     private func settlePlugins() {
         pluginsSettle?.cancel()
+        pluginsSettling = true
         let token = generation
         let delay = hubSettleDelay
         pluginsSettle = Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let self, token == self.generation else { return }
+            self.pluginsSettling = false
             await self.loadPlugins(catalog: false)
         }
     }
@@ -1484,9 +1499,15 @@ final class CapabilitiesStore {
     /// folder) through `plugins.manage`, since Hermes' dashboard routes act
     /// on the dashboard's own (default) profile whatever profile asks (Eric,
     /// 2026-12-12: installed on Furina, missing on Nahida).
+    /// A change makes Hermes rewrite the profile's config (its plugin
+    /// switches), so it waits its turn with every other config save, as the
+    /// dashboard routes did: a save that read the config before it would
+    /// otherwise write the old switches back.
     private func managePlugins() throws -> PluginManager {
         guard let pluginManager else { throw CapabilitiesStoreError.notConnected }
-        return pluginManager
+        return { action, profile, params in
+            try await ProfileConfigWriteQueue.runThrowing { try await pluginManager(action, profile, params) }
+        }
     }
 
     /// The key Hermes switches a plugin by: its row's in the profile's own
