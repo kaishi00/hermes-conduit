@@ -21,6 +21,7 @@ import UserNotifications
 
 final class ShareViewController: UIViewController {
     private var model: ShareDraftModel?
+    private var collectTask: Task<Void, Never>?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -44,14 +45,28 @@ final class ShareViewController: UIViewController {
         host.didMove(toParent: self)
 
         let items = extensionContext?.inputItems.compactMap { $0 as? NSExtensionItem } ?? []
-        Task { await model.collect(items) }
+        collectTask = Task { [weak model] in
+            await model?.collect(items)
+        }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if isBeingDismissed || isMovingFromParent {
+            collectTask?.cancel()
+            collectTask = nil
+            model?.discardStaging()
+        }
     }
 
     private func finish(_ outcome: ShareDraftModel.Outcome) {
+        collectTask?.cancel()
+        collectTask = nil
         switch outcome {
         case .saved:
             extensionContext?.completeRequest(returningItems: nil)
         case .cancelled:
+            model?.discardStaging()
             extensionContext?.cancelRequest(withError: NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError))
         }
     }

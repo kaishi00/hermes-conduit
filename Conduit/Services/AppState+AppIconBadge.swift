@@ -66,7 +66,7 @@ extension AppState {
         let mode = AppIconBadge.mode
         let center = UNUserNotificationCenter.current()
         guard mode != .off else {
-            AppIconBadge.ledger = AppIconBadge.Ledger()
+            await AppIconBadge.persistLedger(AppIconBadge.Ledger())
             await setAppIconBadge(0, center: center)
             return
         }
@@ -96,7 +96,7 @@ extension AppState {
                 cleared.append(chat.ids)
             }
         }
-        AppIconBadge.ledger = AppIconBadge.Ledger(known: known, cleared: cleared)
+        await AppIconBadge.persistLedger(AppIconBadge.Ledger(known: known, cleared: cleared))
         await setAppIconBadge(
             AppIconBadge.count(known: known, delivered: counted, cleared: cleared, mode: mode),
             center: center

@@ -11,17 +11,28 @@
 import Foundation
 
 enum AppLocalization {
+    private static let lock = NSLock()
+    private static var _languageIdentifier: String?
+
     /// The pinned localization, or nil to follow the system.
-    static var languageIdentifier: String?
+    static var languageIdentifier: String? {
+        get { lock.withLock { _languageIdentifier } }
+        set { lock.withLock { _languageIdentifier = newValue } }
+    }
 
     static var bundle: Bundle? {
-        guard let identifier = languageIdentifier,
+        bundle(for: languageIdentifier)
+    }
+
+    private static func bundle(for identifier: String?) -> Bundle? {
+        guard let identifier,
               let path = Bundle.main.path(forResource: identifier, ofType: "lproj") else { return nil }
         return Bundle(path: path)
     }
 
     static func string(_ keyAndValue: String.LocalizationValue) -> String {
-        guard let identifier = languageIdentifier, let bundle else {
+        let identifier = languageIdentifier
+        guard let identifier, let bundle = bundle(for: identifier) else {
             return String(localized: keyAndValue, locale: .current)
         }
         return String(localized: keyAndValue, bundle: bundle, locale: Locale(identifier: identifier))

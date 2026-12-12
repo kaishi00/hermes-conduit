@@ -229,6 +229,7 @@ final class WatchDirectCallModel: ObservableObject {
     private var callUUID = UUID()
     private var callStartedDate = Date()
     private var timers: [Timer] = []
+    private var flushTimer: Timer?
     private var scenePhase: ScenePhase = .active
 
     // Start
@@ -598,9 +599,6 @@ final class WatchDirectCallModel: ObservableObject {
             "engine": "\(engine)",
         ])
         timers = [
-            WatchVoiceMain.timer(every: Self.flushInterval, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.flushUplink() }
-            },
             WatchVoiceMain.timer(every: 1, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.tick() }
             },
@@ -672,6 +670,7 @@ final class WatchDirectCallModel: ObservableObject {
         guard isActive else { return }
         isMuted.toggle()
         pendingSamples = []
+        cancelFlushTimer()
         activity.reset()
         // The server ends the user's turn now instead of waiting for audio.
         if isMuted { session?.send(.audioStreamEnd, onSent: nil, onFailure: nil) }
@@ -1155,6 +1154,7 @@ final class WatchDirectCallModel: ObservableObject {
             samplesDroppedWhileDown = 0
             sendOpeningIfNeeded()
             flushQuietQueue()
+            scheduleFlushIfNeeded()
         case .reconnecting:
             if phase == .listening || phase == .speaking || phase == .connecting { phase = .reconnecting }
             let alive = connectionReadyAt.map { now - $0 }
@@ -1250,6 +1250,7 @@ final class WatchDirectCallModel: ObservableObject {
         rejoinCause = cause
         samplesDroppedWhileDown += pendingSamples.count
         pendingSamples = []
+        cancelFlushTimer()
         phase = .lost
         let relayToken = !wristDownRejoinFailed && canMintThroughRelay
         WatchCallLog.shared.note("directRejoinWaiting", [
@@ -1349,11 +1350,13 @@ final class WatchDirectCallModel: ObservableObject {
         // connection carries on in: a recap would be a turn of its own.
         guard let session, engine != .localLive else {
             pendingSamples = []
+            cancelFlushTimer()
             return
         }
         // Whatever the microphone kept while the call was down would
         // talk over that.
         pendingSamples = []
+        cancelFlushTimer()
         let text = WatchRejoin.prompt(transcript, after: rejoinCause)
         let waitedSince = awaitingAnswerSince
         awaitingAnswerSince = now
@@ -3086,7 +3089,24 @@ final class WatchDirectCallModel: ObservableObject {
         if session?.isReady != true, pendingSamples.count > limit {
             if firstReadyAt != nil { samplesDroppedWhileDown += pendingSamples.count - limit }
             pendingSamples.removeFirst(pendingSamples.count - limit)
+        } else if session?.isReady == true {
+            scheduleFlushIfNeeded()
         }
+    }
+
+    private func scheduleFlushIfNeeded() {
+        guard flushTimer == nil, !pendingSamples.isEmpty else { return }
+        flushTimer = WatchVoiceMain.timer(every: Self.flushInterval, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.flushTimer = nil
+                self?.flushUplink()
+            }
+        }
+    }
+
+    private func cancelFlushTimer() {
+        flushTimer?.invalidate()
+        flushTimer = nil
     }
 
     /// Half duplex: Gemini's voice from the speaker must not read as the
@@ -3150,6 +3170,7 @@ final class WatchDirectCallModel: ObservableObject {
                 return
             }
             pendingSamples = []
+            cancelFlushTimer()
             activity.reset()
             microphoneStopped = true
             phase = .needsTap
@@ -3436,6 +3457,7 @@ final class WatchDirectCallModel: ObservableObject {
         guard endRequestedAt == nil, isActive else { return }
         endRequestedAt = now
         pendingSamples = []
+        cancelFlushTimer()
         phase = .ending
     }
 
@@ -3629,6 +3651,7 @@ final class WatchDirectCallModel: ObservableObject {
         approvalsByVoice = 0
         approvalFailures = 0
         pendingSamples = []
+        cancelFlushTimer()
         sendsInFlight = 0
         lastPlaybackEndedAt = nil
         activity = WatchVoiceActivity()
@@ -3656,6 +3679,7 @@ final class WatchDirectCallModel: ObservableObject {
         guard isActive else { return }
         timers.forEach { $0.invalidate() }
         timers = []
+        cancelFlushTimer()
         handoff?.cancel()
         handoff = nil
         session?.stop()

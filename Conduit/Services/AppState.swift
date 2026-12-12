@@ -610,6 +610,7 @@ final class AppState: ObservableObject {
     var widgetSnapshotPublicationSuppressionDepth = 0
     var widgetSnapshotStoreOverride: WidgetSnapshotStore?
     var widgetSnapshotReloadOverride: (() -> Void)?
+    var widgetReloadDebouncer: WidgetReloadDebouncer?
     /// The Pulse widget's file and reload, for tests (AppState+PulseWidget).
     var pulseWidgetStoreOverride: PulseWidgetStore?
     var pulseWidgetReloadOverride: (() -> Void)?

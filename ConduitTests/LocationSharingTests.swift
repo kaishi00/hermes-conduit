@@ -1784,4 +1784,60 @@ extension NotificationE2ETests {
             XCTAssertTrue(MapDatum.isShifted(CLLocationCoordinate2D(latitude: latitude, longitude: longitude)), "\(latitude), \(longitude)")
         }
     }
+
+    @MainActor
+    func testLocationFixWaitCancelsCleanlyAndRunsTeardownBeforeReturning() async {
+        // Task cancellation resolves nil immediately and tears down on MainActor.
+        let cancelWait = LocationFixWait<Int>()
+        var started = false
+        var tornDown = false
+        let startedAt = Date()
+        let task = Task { @MainActor in
+            await cancelWait.wait(
+                timeout: 10,
+                start: { started = true },
+                teardown: {
+                    XCTAssertTrue(Thread.isMainThread)
+                    tornDown = true
+                }
+            )
+        }
+        while !started { await Task.yield() }
+        task.cancel()
+        let cancelledValue = await task.value
+        XCTAssertNil(cancelledValue)
+        XCTAssertTrue(tornDown, "teardown runs on the main actor before returning")
+        XCTAssertLessThan(Date().timeIntervalSince(startedAt), 2, "cancellation does not wait out the 10s timeout")
+
+        // Pre-cancelled task never starts location hardware and still runs teardown.
+        let preCancelledWait = LocationFixWait<Int>()
+        var preStarted = false
+        var preTornDown = false
+        let preTask = Task { @MainActor in
+            await preCancelledWait.wait(
+                timeout: 10,
+                start: { preStarted = true },
+                teardown: { preTornDown = true }
+            )
+        }
+        preTask.cancel()
+        let preValue = await preTask.value
+        XCTAssertNil(preValue)
+        XCTAssertFalse(preStarted)
+        XCTAssertTrue(preTornDown)
+
+        // Normal resolution returns the first fix and ignores subsequent resolves.
+        let normalWait = LocationFixWait<Int>()
+        var normalTornDown = false
+        let resolved = await normalWait.wait(
+            timeout: 5,
+            start: {
+                normalWait.resolve(42)
+                normalWait.resolve(99)
+            },
+            teardown: { normalTornDown = true }
+        )
+        XCTAssertEqual(resolved, 42)
+        XCTAssertTrue(normalTornDown)
+    }
 }
