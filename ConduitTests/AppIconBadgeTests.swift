@@ -79,4 +79,73 @@ extension NotificationCopyTests {
         XCTAssertFalse(AppIconBadge.isRead(chat, rows: [(ids: ["s9"], unread: false)]), "a chat no row lists stays counted")
         XCTAssertFalse(AppIconBadge.isRead(chat, rows: []))
     }
+
+    func testBadgeUpdateLedgerCoordinatesWritesAndSkipsUnchanged() throws {
+        let suite = "AppIconBadgeTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let lockURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AppIconBadgeTests-\(UUID().uuidString).lock")
+        defer { try? FileManager.default.removeItem(at: lockURL) }
+
+        let initial = AppIconBadge.Ledger(known: [AppIconBadge.Chat(ids: ["s1"], waits: false)], cleared: [["s2"], ["s3"]])
+        let seeded = AppIconBadge.updateLedger(defaults: defaults, lockURL: lockURL) { _ in initial }
+        XCTAssertEqual(seeded, initial)
+
+        // Two concurrent arrivals clearing distinct chats must both stick.
+        let group = DispatchGroup()
+        for id in ["s2", "s3"] {
+            group.enter()
+            DispatchQueue.global().async {
+                AppIconBadge.updateLedger(defaults: defaults, lockURL: lockURL) { ledger in
+                    AppIconBadge.arrived(AppIconBadge.Chat(ids: [id], waits: false), in: ledger)
+                }
+                group.leave()
+            }
+        }
+        XCTAssertEqual(group.wait(timeout: .now() + 5), .success)
+
+        let finalLedger = AppIconBadge.updateLedger(defaults: defaults, lockURL: lockURL) { $0 }
+        XCTAssertEqual(finalLedger.known, initial.known)
+        XCTAssertEqual(finalLedger.cleared, [], "coordinated concurrent updates preserve both removals")
+    }
+
+    @MainActor
+    func testBadgePersistLedgerRunsOffMainThreadAndCapsLockContention() async throws {
+        let suite = "AppIconBadgePersistTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let lockURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AppIconBadgePersistTests-\(UUID().uuidString).lock")
+        defer { try? FileManager.default.removeItem(at: lockURL) }
+
+        final class ThreadFlag: @unchecked Sendable {
+            private let lock = NSLock()
+            private var offMain = false
+            func record(isMain: Bool) { lock.withLock { offMain = !isMain } }
+            var wasOffMain: Bool { lock.withLock { offMain } }
+        }
+        let flag = ThreadFlag()
+        let written = AppIconBadge.Ledger(known: [AppIconBadge.Chat(ids: ["s1"], waits: true)], cleared: [["s2"]])
+        await AppIconBadge.persistLedger(written, defaults: defaults, lockURL: lockURL) {
+            flag.record(isMain: Thread.isMainThread)
+        }
+        XCTAssertTrue(flag.wasOffMain, "persistLedger performs flock/UserDefaults I/O off the main thread")
+        let readBack = AppIconBadge.updateLedger(defaults: defaults, lockURL: lockURL) { $0 }
+        XCTAssertEqual(readBack, written)
+
+        // Even while another descriptor holds LOCK_EX, retry budget stays bounded (~100 ms, never 1 s).
+        let fd = open(lockURL.path, O_CREAT | O_RDWR, 0o600)
+        XCTAssertGreaterThanOrEqual(fd, 0)
+        defer {
+            flock(fd, LOCK_UN)
+            close(fd)
+        }
+        XCTAssertEqual(flock(fd, LOCK_EX | LOCK_NB), 0)
+        let started = Date()
+        let updated = AppIconBadge.Ledger(known: [AppIconBadge.Chat(ids: ["s3"], waits: false)], cleared: [])
+        await AppIconBadge.persistLedger(updated, defaults: defaults, lockURL: lockURL)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 0.5, "bounded retry budget avoids 1s stall under contention")
+        XCTAssertEqual(AppIconBadge.updateLedger(defaults: defaults, lockURL: nil) { $0 }, updated)
+    }
 }

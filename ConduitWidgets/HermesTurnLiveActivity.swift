@@ -15,26 +15,32 @@ struct HermesTurnLiveActivity: Widget {
         } dynamicIsland: { context in
             let attributes = context.attributes
             let state = context.state
+            let isStale = context.isStale
+            let staleOpacity: Double = isStale && !state.turnPhase.isFinished ? 0.6 : 1
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     HermesTurnPhaseDisc(state: state, size: 40)
+                        .opacity(staleOpacity)
                         .padding(.leading, 2)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    HermesTurnElapsed(attributes: attributes, state: state)
+                    HermesTurnElapsed(attributes: attributes, state: state, isStale: isStale)
                         .font(.title3.monospacedDigit().weight(.semibold))
                         .foregroundStyle(HermesTurnStyle.timerTint(for: state.turnPhase))
+                        .opacity(staleOpacity)
                         .frame(maxWidth: 76, alignment: .trailing)
                         .padding(.trailing, 2)
                 }
                 DynamicIslandExpandedRegion(.center) {
                     HermesTurnHeadline(attributes: attributes, state: state)
+                        .opacity(staleOpacity)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .environment(\.colorScheme, .dark)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     if HermesTurnFooter.hasContent(state) {
                         HermesTurnFooter(attributes: attributes, state: state)
+                            .opacity(staleOpacity)
                             .padding(.horizontal, 2)
                             .padding(.top, 4)
                             .environment(\.colorScheme, .dark)
@@ -43,16 +49,19 @@ struct HermesTurnLiveActivity: Widget {
             } compactLeading: {
                 HermesTurnPhaseIcon(state: state)
                     .font(.footnote.weight(.semibold))
+                    .opacity(staleOpacity)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text(verbatim: HermesTurnCopy.status(state, language: attributes.language)))
             } compactTrailing: {
-                HermesTurnElapsed(attributes: attributes, state: state)
+                HermesTurnElapsed(attributes: attributes, state: state, isStale: isStale)
                     .font(.caption2.monospacedDigit().weight(.semibold))
                     .foregroundStyle(HermesTurnStyle.timerTint(for: state.turnPhase))
+                    .opacity(staleOpacity)
                     .frame(maxWidth: 48)
             } minimal: {
                 HermesTurnPhaseIcon(state: state)
                     .font(.footnote.weight(.semibold))
+                    .opacity(staleOpacity)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text(verbatim: HermesTurnCopy.status(state, language: attributes.language)))
             }
@@ -110,7 +119,7 @@ private struct HermesTurnLockScreenView: View {
                 HermesTurnPhaseDisc(state: state, size: 40)
                 HermesTurnHeadline(attributes: attributes, state: state)
                 Spacer(minLength: 0)
-                HermesTurnElapsed(attributes: attributes, state: state)
+                HermesTurnElapsed(attributes: attributes, state: state, isStale: isStale)
                     .font(.title3.monospacedDigit().weight(.semibold))
                     .foregroundStyle(HermesTurnStyle.timerTint(for: state.turnPhase))
                     .frame(maxWidth: 88, alignment: .trailing)
@@ -243,7 +252,7 @@ private struct HermesTurnContextMeter: View {
                 }
             }
         }
-        .frame(height: 4)
+        .frame(minWidth: 28, minHeight: 4, maxHeight: 4)
         .accessibilityHidden(true)
     }
 }
@@ -263,21 +272,25 @@ private struct HermesTurnPhaseDisc: View {
 }
 
 /// The turn's running time: a live timer while it runs, the final time once
-/// it ended.
+/// it ended, and hidden once stale so abandoned activities stop ticking.
 private struct HermesTurnElapsed: View {
     let attributes: HermesTurnAttributes
     let state: HermesTurnAttributes.ContentState
+    let isStale: Bool
 
     var body: some View {
-        if let ended = state.endDate, ended > attributes.startedAt {
-            Text(timerInterval: attributes.startedAt...ended, pauseTime: ended, countsDown: false)
-                .multilineTextAlignment(.trailing)
-        } else if state.turnPhase.isFinished {
-            EmptyView()
-        } else {
-            Text(timerInterval: attributes.startedAt...Date.distantFuture, countsDown: false)
-                .multilineTextAlignment(.trailing)
+        Group {
+            if let ended = state.endDate, ended > attributes.startedAt {
+                Text(timerInterval: attributes.startedAt...ended, pauseTime: ended, countsDown: false)
+            } else if state.turnPhase.isFinished || isStale {
+                EmptyView()
+            } else {
+                Text(timerInterval: attributes.startedAt...Date.distantFuture, countsDown: false)
+            }
         }
+        .multilineTextAlignment(.trailing)
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
     }
 }
 

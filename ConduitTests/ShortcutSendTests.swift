@@ -906,6 +906,82 @@ extension ScreenQuestionTests {
         XCTAssertEqual(outcome, .sent)
         XCTAssertNil(appState.errorMessage, "the repeated failed try doesn't stay on screen")
     }
+
+    @MainActor
+    func testSignedOutShortcutSendAndBackgroundConnectFailImmediately() async {
+        let defaults = makeScratchDefaults("ShortcutSendSignedOutTests")
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: nil, dashboards: []),
+            clearSessionPresentationCache: {},
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults)
+        )
+        XCTAssertTrue(appState.isSignedOutForBackgroundRun)
+
+        let started = Date()
+        do {
+            _ = try await appState.sendFromShortcut(
+                ShortcutSendRequest(text: "Hello", chatName: nil, profile: nil, waitsForAnswer: false),
+                deadline: started.addingTimeInterval(25)
+            )
+            XCTFail("expected signInRequired when signed out")
+        } catch {
+            XCTAssertEqual(error as? ShortcutSendError, .signInRequired)
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1, "signed-out shortcut send fails immediately without 10–12s wait")
+
+        let connectStarted = Date()
+        let connected = await appState.connectForBackgroundRun(deadline: connectStarted.addingTimeInterval(25))
+        XCTAssertFalse(connected)
+        XCTAssertLessThan(Date().timeIntervalSince(connectStarted), 1)
+    }
+
+    @MainActor
+    func testProfileOnScreenReleasesLaunchDashboardChoiceBeforeCheckingActiveDashboard() throws {
+        let defaults = makeScratchDefaults("ShortcutProfileOnScreenTests")
+        let dashboardID = UUID(uuidString: "00000000-0000-0000-0000-00000000a111")!
+        let dashboard = SavedDashboard(id: dashboardID, label: "Home", normalizedURL: "https://home.example")
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: dashboardID, dashboards: [dashboard]),
+            clearSessionPresentationCache: {},
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults)
+        )
+        appState.launchAwaitsDashboardChoice = true
+
+        let scopedID = ConduitProfileEntity.farID(profile: "work", dashboardID: dashboardID)
+        let resolved = try SendToHermesIntent.profileOnScreen(scopedID, appState: appState)
+        XCTAssertFalse(appState.launchAwaitsDashboardChoice, "launch dashboard choice is released before evaluating profileOnScreen")
+        XCTAssertEqual(resolved.profile, "work")
+        XCTAssertEqual(resolved.dashboardID, dashboardID)
+    }
+
+    @MainActor
+    func testFocusFilterBoundedShareReturnsPromptlyOnTimeoutAndCancelsWork() async {
+        final class FlagBox: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value = false
+            func set() { lock.withLock { value = true } }
+            var isSet: Bool { lock.withLock { value } }
+        }
+        let started = Date()
+        let cancelled = FlagBox()
+        await HermesFocusFilter.bounded(timeout: 0.08) {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 5) {
+                        continuation.resume()
+                    }
+                }
+            } onCancel: {
+                cancelled.set()
+            }
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1, "bounded share never hangs past timeout even when sync ignores cancellation")
+        XCTAssertTrue(cancelled.isSet, "stalled sync task is cancelled when timeout elapses")
+    }
 }
 
 /// What the open-chat tests' Hermes was asked.

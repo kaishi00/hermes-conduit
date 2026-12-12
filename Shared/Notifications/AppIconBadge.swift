@@ -129,6 +129,18 @@ enum AppIconBadge {
 
     private static let modeKey = "conduit.notifications.badgeMode"
     private static let ledgerKey = "conduit.notifications.badgeLedger"
+    private static let ledgerLock = NSLock()
+    private static let ledgerQueue = DispatchQueue(label: "com.milim.relay.badge-ledger", qos: .utility)
+
+    private struct UncheckedBox<T>: @unchecked Sendable {
+        let value: T
+    }
+
+    static var defaultLedgerLockURL: URL? {
+        FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: NotificationE2E.appGroup)?
+            .appendingPathComponent("conduit-badge-ledger.lock")
+    }
 
     static var mode: Mode {
         get { NotificationSharedSettings.defaults?.string(forKey: modeKey).flatMap(Mode.init(rawValue:)) ?? .chats }
@@ -137,12 +149,90 @@ enum AppIconBadge {
 
     static var ledger: Ledger {
         get {
-            guard let data = NotificationSharedSettings.defaults?.data(forKey: ledgerKey) else { return Ledger() }
-            return (try? JSONDecoder().decode(Ledger.self, from: data)) ?? Ledger()
+            withLedgerLock(lockURL: defaultLedgerLockURL) {
+                readLedgerUnlocked(from: NotificationSharedSettings.defaults)
+            }
         }
         set {
-            guard let data = try? JSONEncoder().encode(newValue) else { return }
-            NotificationSharedSettings.defaults?.set(data, forKey: ledgerKey)
+            withLedgerLock(lockURL: defaultLedgerLockURL) {
+                writeLedgerUnlocked(newValue, to: NotificationSharedSettings.defaults)
+            }
+        }
+    }
+
+    /// Writes `ledger` on a dedicated serial background queue so `@MainActor`
+    /// callers (`AppState.refreshAppIconBadge`) never perform `open`/`flock`
+    /// I/O on the main thread while preserving strict write order.
+    static func persistLedger(
+        _ ledger: Ledger,
+        defaults: UserDefaults? = NotificationSharedSettings.defaults,
+        lockURL: URL? = defaultLedgerLockURL,
+        onQueue: (@Sendable () -> Void)? = nil
+    ) async {
+        let box = UncheckedBox(value: defaults)
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            ledgerQueue.async {
+                onQueue?()
+                withLedgerLock(lockURL: lockURL) {
+                    writeLedgerUnlocked(ledger, to: box.value)
+                }
+                continuation.resume()
+            }
+        }
+    }
+
+    /// Reads, transforms, and writes `ledger` atomically across threads and
+    /// processes (app and Notification Service Extension). Only writes when
+    /// `transform` produces a changed value, so an unreadable/empty group
+    /// read never overwrites a real ledger.
+    @discardableResult
+    static func updateLedger(
+        defaults: UserDefaults? = NotificationSharedSettings.defaults,
+        lockURL: URL? = defaultLedgerLockURL,
+        _ transform: (Ledger) -> Ledger
+    ) -> Ledger {
+        withLedgerLock(lockURL: lockURL) {
+            let stored = readLedgerUnlocked(from: defaults)
+            let updated = transform(stored)
+            if updated != stored {
+                writeLedgerUnlocked(updated, to: defaults)
+            }
+            return updated
+        }
+    }
+
+    private static func readLedgerUnlocked(from defaults: UserDefaults?) -> Ledger {
+        guard let data = defaults?.data(forKey: ledgerKey) else { return Ledger() }
+        return (try? JSONDecoder().decode(Ledger.self, from: data)) ?? Ledger()
+    }
+
+    private static func writeLedgerUnlocked(_ ledger: Ledger, to defaults: UserDefaults?) {
+        guard let data = try? JSONEncoder().encode(ledger) else { return }
+        defaults?.set(data, forKey: ledgerKey)
+    }
+
+    /// Coordinates both in-process threads (via `NSLock`) and cross-process
+    /// writers (via bounded `flock`, capped at 10 attempts × 10 ms and breaking
+    /// immediately on non-contention errors so a suspended process never stalls
+    /// the extension).
+    private static func withLedgerLock<T>(lockURL: URL?, _ body: () -> T) -> T {
+        ledgerLock.withLock {
+            guard let lockURL else { return body() }
+            let descriptor = open(lockURL.path, O_CREAT | O_RDWR, 0o600)
+            guard descriptor >= 0 else { return body() }
+            defer { close(descriptor) }
+            var locked = false
+            for attempt in 0..<10 {
+                if flock(descriptor, LOCK_EX | LOCK_NB) == 0 {
+                    locked = true
+                    break
+                }
+                let err = errno
+                guard err == EWOULDBLOCK || err == EAGAIN else { break }
+                if attempt < 9 { usleep(10_000) }
+            }
+            defer { if locked { flock(descriptor, LOCK_UN) } }
+            return body()
         }
     }
 }
