@@ -43,7 +43,7 @@ struct PresentedConfirmOverlay: View {
                     onSayInstead: prompt.isAsk ? onSayInstead.map { say in { text in say(prompt, text) } } : nil
                 )
                 .id(prompt.id)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(.conduitSlide(edge: .bottom, reduceMotion: reduceMotion))
             }
         }
         .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: sync.current?.id)

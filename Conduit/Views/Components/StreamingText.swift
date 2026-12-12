@@ -21,7 +21,6 @@
 //  and each tick draws once.
 //
 
-import Combine
 import SwiftUI
 
 struct StreamingText: View {
@@ -82,8 +81,17 @@ struct StreamingText: View {
     @State private var largeBoundaries: [Int] = []
     private static let maximumRetainedBoundaries = 4_096
 
-    private let timer = Timer.publish(every: 1.0 / 30.0, on: .main, in: .common).autoconnect()
     private let fadeDuration = 0.18
+
+    /// Whether the 30 Hz reveal loop should run: off under Reduce Motion and
+    /// whenever the reveal/fade queue is idle.
+    static func shouldTickTimer(reduceMotion: Bool, isAnimating: Bool) -> Bool {
+        !reduceMotion && isAnimating
+    }
+
+    private var shouldTick: Bool {
+        Self.shouldTickTimer(reduceMotion: reduceMotion, isAnimating: isAnimating)
+    }
 
     /// Tail window: the live region kept out of the stable chunks so it can
     /// keep re-parsing per tick. Same order as the chunk target, so a tick's
@@ -91,13 +99,27 @@ struct StreamingText: View {
     private static let largeTailWindowBytes = MarkdownLargeDocumentPolicy.chunkTargetBytes
 
     var body: some View {
-        if isLargeStream {
-            largeBody
-                .onAppear { updateTarget(text) }
-                .onChange(of: text) { _, newText in updateTarget(newText) }
-                .onReceive(timer) { date in largeReveal(at: date) }
-        } else {
-            smallBody
+        Group {
+            if isLargeStream {
+                largeBody
+                    .onAppear { updateTarget(text) }
+                    .onChange(of: text) { _, newText in updateTarget(newText) }
+            } else {
+                smallBody
+            }
+        }
+        .task(id: shouldTick) {
+            guard shouldTick else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(33))
+                guard !Task.isCancelled else { break }
+                let now = Date()
+                if isLargeStream {
+                    largeReveal(at: now)
+                } else {
+                    revealCharacters(at: now)
+                }
+            }
         }
     }
 
@@ -133,9 +155,6 @@ struct StreamingText: View {
             } else {
                 updateTarget(text)
             }
-        }
-        .onReceive(timer) { date in
-            revealCharacters(at: date)
         }
     }
 
@@ -278,15 +297,19 @@ struct StreamingText: View {
         .onChange(of: reduceMotion) { _, shouldReduceMotion in
             if shouldReduceMotion {
                 revealAllLargeImmediately()
+            } else {
+                updateLargeTarget(text)
             }
         }
-        // Under Reduce Motion no reveal tick runs to drain the scanner when
-        // the stream ends, so the end itself does it: a reply whose last line
-        // closes a fence still promotes instead of staying one live tail.
+        // When the stream ends while no reveal tick is running (under Reduce
+        // Motion, or when the reveal cursor is already caught up), drain the
+        // scanner directly so a closing fence still promotes cleanly.
         .onChange(of: active) { _, isActive in
-            guard !isActive, reduceMotion, largeScanner.hasPendingLine else { return }
-            largeScanner.finish()
-            promoteLargeChunks()
+            guard !isActive, largeScanner.hasPendingLine else { return }
+            if reduceMotion || largeRevealedChars >= largeAccumulatedChars {
+                largeScanner.finish()
+                promoteLargeChunks()
+            }
         }
     }
 
@@ -320,10 +343,14 @@ struct StreamingText: View {
         targetCharacters = []
         visibleCharacters = []
         revealDates = []
+        isAnimating = false
 
         if reduceMotion {
             revealAllLargeImmediately()
         } else {
+            if !active, largeScanner.hasPendingLine {
+                largeScanner.finish()
+            }
             promoteLargeChunks()
         }
     }
@@ -367,6 +394,8 @@ struct StreamingText: View {
             largeRevealedChars = largeAccumulatedChars
             largeRevealedBytes = newText.utf8.count
             revealAllLargeImmediately()
+        } else if largeRevealedChars < largeAccumulatedChars {
+            isAnimating = true
         }
     }
 
@@ -520,6 +549,9 @@ struct StreamingText: View {
         largeRevealedEnd = largeAccumulated.endIndex
         revealDates = []
         isAnimating = false
+        if !active, largeScanner.hasPendingLine {
+            largeScanner.finish()
+        }
         promoteLargeChunks()
     }
 }

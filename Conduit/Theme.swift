@@ -366,6 +366,14 @@ enum ConduitMotion {
     }
 }
 
+extension AnyTransition {
+    /// Slides from `edge` with an opacity fade, collapsing to `.opacity` when
+    /// Reduce Motion is enabled.
+    static func conduitSlide(edge: Edge, reduceMotion: Bool) -> AnyTransition {
+        reduceMotion ? .opacity : .move(edge: edge).combined(with: .opacity)
+    }
+}
+
 extension View {
     /// Rows that glide to their new place when a list's order changes,
     /// instead of jumping, and fade as they arrive or leave

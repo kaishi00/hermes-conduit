@@ -2436,7 +2436,9 @@ struct KanbanView: View {
                     ? "line.3.horizontal.decrease.circle.fill"
                     : "line.3.horizontal.decrease.circle")
                     .foregroundStyle(filtersActive ? Color.conduitAccent : Color.secondary)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .padding(-6)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(filtersActive ? AppLocalization.string("Filters active — open filters", table: .tasks) : AppLocalization.string("Open filters", table: .tasks))
@@ -2639,7 +2641,9 @@ private struct KanbanCardView: View {
                     Image(systemName: "ellipsis")
                         .scaledFont(.caption.weight(.bold))
                         .foregroundStyle(.secondary)
-                        .frame(width: 24, height: 24)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                        .padding(-10)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Task actions")
@@ -2670,13 +2674,31 @@ private struct KanbanCardView: View {
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .onTapGesture(perform: onOpen)
         // VoiceOver: expose the whole card as one tappable "Open task" button
-        // while keeping the ellipsis menu and context actions intact.
+        // while keeping every menu action (Move, Copy, Archive, Delete)
+        // reachable through custom actions since `.combine` merges the menu.
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityHint("Opens task details")
-        .accessibilityAction(named: AppLocalization.string("Open task", table: .tasks), onOpen)
-        .accessibilityAction(named: AppLocalization.string("Copy task ID", table: .tasks)) { copy(text: task.id, notice: AppLocalization.string("Task ID copied", table: .tasks)) }
-        .accessibilityAction(named: AppLocalization.string("Copy task title", table: .tasks)) { copy(text: task.title, notice: AppLocalization.string("Title copied", table: .tasks)) }
+        .accessibilityActions {
+            Button(AppLocalization.string("Open task", table: .tasks), action: onOpen)
+            if !isMenusDisabled {
+                ForEach(statusOptions) { status in
+                    Button("Move to \(status.displayName)") { onMove(status.rawValue) }
+                }
+            }
+            Button(AppLocalization.string("Copy task ID", table: .tasks)) {
+                copy(text: task.id, notice: AppLocalization.string("Task ID copied", table: .tasks))
+            }
+            Button(AppLocalization.string("Copy task title", table: .tasks)) {
+                copy(text: task.title, notice: AppLocalization.string("Title copied", table: .tasks))
+            }
+            if !isMenusDisabled {
+                if task.status != "archived" {
+                    Button("Archive", action: onArchive)
+                }
+                Button("Delete…", role: .destructive, action: onDelete)
+            }
+        }
         .contextMenu {
             Button { onOpen() } label: { Label("Open", systemImage: "arrow.up.right.square") }
             ForEach(statusOptions) { status in

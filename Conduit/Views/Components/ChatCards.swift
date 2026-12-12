@@ -115,8 +115,9 @@ private struct CardIconButton: View {
             Image(systemName: systemImage)
                 .scaledFont(.caption.weight(.semibold))
                 .foregroundStyle(isOn ? Color.conduitAccent : .secondary)
-                .frame(width: 28, height: 28)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
+                .padding(-8)
         }
         .buttonStyle(PressableButtonStyle())
         .accessibilityLabel(Text(label))

@@ -1,0 +1,168 @@
+import CoreLocation
+import SwiftUI
+import UIKit
+import XCTest
+@testable import Conduit
+
+/// Unit tests covering PR B UX & accessibility polish:
+/// `SheetAboveAll` environment propagation and UIKit dismissal gating,
+/// `StreamingText` timer gating, `AnyTransition.conduitSlide`, and
+/// `Color.conduitAttention` contrast.
+final class UXAccessibilityPolishTests: XCTestCase {
+
+    // MARK: - SheetAboveAll
+
+    @MainActor
+    func testSheetAboveAllHostingControllerIgnoresDisappearWhileStillPresented() {
+        var dismissCount = 0
+        let controller = SheetAboveAllHostingController(rootView: Text(verbatim: "Test")) {
+            dismissCount += 1
+        }
+        // Simulates a child NavigationLink push or nested modal covering the
+        // sheet: not being dismissed and still has a presenter.
+        controller.handleDismissalIfGone(isBeingDismissed: false, hasPresenter: true)
+        XCTAssertEqual(dismissCount, 0)
+    }
+
+    @MainActor
+    func testSheetAboveAllHostingControllerFiresDismissOnceWhenBeingDismissed() {
+        var dismissCount = 0
+        let controller = SheetAboveAllHostingController(rootView: Text(verbatim: "Test")) {
+            dismissCount += 1
+        }
+        controller.handleDismissalIfGone(isBeingDismissed: true, hasPresenter: true)
+        // A second lifecycle callback (e.g. viewDidDisappear after
+        // presentationControllerDidDismiss) must not double-notify.
+        controller.handleDismissalIfGone(isBeingDismissed: false, hasPresenter: false)
+        XCTAssertEqual(dismissCount, 1)
+    }
+
+    @MainActor
+    func testSheetAboveAllHostingControllerFiresDismissWhenPresenterCleared() {
+        var dismissCount = 0
+        let controller = SheetAboveAllHostingController(rootView: Text(verbatim: "Test")) {
+            dismissCount += 1
+        }
+        controller.handleDismissalIfGone(isBeingDismissed: false, hasPresenter: false)
+        XCTAssertEqual(dismissCount, 1)
+    }
+
+    @MainActor
+    func testSheetAboveAllEnvironmentPropagatesToBoxAndUpdates() {
+        let initialOwner = ConduitBackgroundOwner(dashboard: UUID(), profile: "hermes")
+        let systemEnv = SheetAboveAllEnvironment(
+            locale: Locale(identifier: "fr_FR"),
+            preferredColorScheme: nil,
+            conduitAccent: .preset(.blue),
+            conduitBackgroundOwner: initialOwner
+        )
+        XCTAssertEqual(systemEnv.userInterfaceStyle, .unspecified)
+        let box = SheetAboveAllEnvironmentBox(systemEnv)
+        XCTAssertEqual(box.environment, systemEnv)
+
+        let darkEnv = SheetAboveAllEnvironment(
+            locale: Locale(identifier: "en_US"),
+            preferredColorScheme: .dark,
+            conduitAccent: .preset(.teal),
+            conduitBackgroundOwner: nil
+        )
+        XCTAssertEqual(darkEnv.userInterfaceStyle, .dark)
+        box.environment = darkEnv
+        XCTAssertEqual(box.environment, darkEnv)
+        XCTAssertNotEqual(systemEnv, darkEnv)
+
+        let lightEnv = SheetAboveAllEnvironment(
+            locale: Locale(identifier: "en_US"),
+            preferredColorScheme: .light,
+            conduitAccent: .preset(.amber),
+            conduitBackgroundOwner: nil
+        )
+        XCTAssertEqual(lightEnv.userInterfaceStyle, .light)
+    }
+
+    @MainActor
+    func testSheetAboveAllHostCloseClearsRouteDecision() {
+        let host = SheetAboveAllHost()
+        _ = host.route(for: AnyHashable("invite-1"))
+        XCTAssertNotNil(host.decided)
+        host.close()
+        XCTAssertNil(host.decided)
+        XCTAssertNil(host.shownID)
+    }
+
+    // MARK: - StreamingText
+
+    func testStreamingTextTimerDoesNotTickUnderReduceMotionOrIdle() {
+        XCTAssertFalse(StreamingText.shouldTickTimer(reduceMotion: true, isAnimating: true))
+        XCTAssertFalse(StreamingText.shouldTickTimer(reduceMotion: true, isAnimating: false))
+        XCTAssertFalse(StreamingText.shouldTickTimer(reduceMotion: false, isAnimating: false))
+        XCTAssertTrue(StreamingText.shouldTickTimer(reduceMotion: false, isAnimating: true))
+    }
+
+    // MARK: - Reduce Motion Transition
+
+    func testConduitSlideBuildsTransitionsForBothMotionModes() {
+        _ = AnyTransition.conduitSlide(edge: .bottom, reduceMotion: false)
+        _ = AnyTransition.conduitSlide(edge: .bottom, reduceMotion: true)
+        _ = AnyTransition.conduitSlide(edge: .top, reduceMotion: true)
+        _ = AnyTransition.conduitSlide(edge: .trailing, reduceMotion: false)
+    }
+
+    // MARK: - RichMapSnapshot Cache Key
+
+    @MainActor
+    func testRichMapSnapshotCacheKeySeparatesAccents() {
+        let coords = [CLLocationCoordinate2D(latitude: 45.5017, longitude: -73.5673)]
+        let size = CGSize(width: 320, height: 180)
+        let amberKey = RichMapSnapshot.cacheKey(
+            coordinates: coords, route: nil, size: size, dark: false, accentKey: ConduitAccent.preset(.amber).rawValue
+        )
+        let blueKey = RichMapSnapshot.cacheKey(
+            coordinates: coords, route: nil, size: size, dark: false, accentKey: ConduitAccent.preset(.blue).rawValue
+        )
+        XCTAssertNotEqual(amberKey, blueKey)
+        XCTAssertTrue(amberKey.hasSuffix("|amber"))
+        XCTAssertTrue(blueKey.hasSuffix("|blue"))
+    }
+
+    // MARK: - Light Mode Contrast
+
+    func testConduitAttentionContrastExceedsRawOrangeInLightModeAndStaysHighInDarkMode() {
+        let lightTraits = UITraitCollection(userInterfaceStyle: .light)
+        let darkTraits = UITraitCollection(userInterfaceStyle: .dark)
+
+        let attentionLight = UIColor(Color.conduitAttention).resolvedColor(with: lightTraits)
+        let attentionDark = UIColor(Color.conduitAttention).resolvedColor(with: darkTraits)
+        let rawOrangeLight = UIColor.systemOrange.resolvedColor(with: lightTraits)
+
+        let white = UIColor.white
+        let darkBg = UIColor(red: 0.08, green: 0.09, blue: 0.11, alpha: 1)
+
+        let attentionLightRatio = Self.contrastRatio(attentionLight, against: white)
+        let rawOrangeLightRatio = Self.contrastRatio(rawOrangeLight, against: white)
+        let attentionDarkRatio = Self.contrastRatio(attentionDark, against: darkBg)
+
+        XCTAssertGreaterThan(attentionLightRatio, rawOrangeLightRatio)
+        XCTAssertGreaterThanOrEqual(attentionLightRatio, 3.9)
+        XCTAssertGreaterThanOrEqual(attentionDarkRatio, 8.0)
+    }
+
+    private static func relativeLuminance(_ color: UIColor) -> Double {
+        var r: CGFloat = 0
+        var g: CGFloat = 0
+        var b: CGFloat = 0
+        var a: CGFloat = 0
+        color.getRed(&r, green: &g, blue: &b, alpha: &a)
+        func linearize(_ c: CGFloat) -> Double {
+            let v = Double(c)
+            return v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b)
+    }
+
+    private static func contrastRatio(_ fg: UIColor, against bg: UIColor) -> Double {
+        let l1 = relativeLuminance(fg)
+        let l2 = relativeLuminance(bg)
+        return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+    }
+}

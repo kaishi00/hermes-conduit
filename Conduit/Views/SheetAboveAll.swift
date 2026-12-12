@@ -17,20 +17,125 @@ extension View {
     /// it goes over the topmost one, which stays underneath.
     func sheetAboveAll<Item: Identifiable, Sheet: View>(
         item: Binding<Item?>,
+        preferredColorScheme: ColorScheme? = nil,
         @ViewBuilder content: @escaping (Item) -> Sheet
     ) -> some View {
-        modifier(SheetAboveAll(item: item, sheet: content))
+        modifier(SheetAboveAll(item: item, preferredColorScheme: preferredColorScheme, sheet: content))
+    }
+}
+
+/// Root SwiftUI environment values propagated into an `.overTop`
+/// `UIHostingController`, which otherwise starts with a fresh SwiftUI root
+/// environment disconnected from `ConduitApp`.
+struct SheetAboveAllEnvironment: Equatable {
+    var locale: Locale
+    /// `nil` when following System appearance (leaves UIKit's
+    /// `overrideUserInterfaceStyle` at `.unspecified` so live system Light/Dark
+    /// switches still propagate).
+    var preferredColorScheme: ColorScheme?
+    var conduitAccent: ConduitAccent
+    var conduitBackgroundOwner: ConduitBackgroundOwner?
+
+    var userInterfaceStyle: UIUserInterfaceStyle {
+        switch preferredColorScheme {
+        case .dark: return .dark
+        case .light: return .light
+        case nil: return .unspecified
+        @unknown default: return .unspecified
+        }
+    }
+}
+
+@MainActor
+final class SheetAboveAllEnvironmentBox: ObservableObject {
+    @Published var environment: SheetAboveAllEnvironment
+
+    init(_ environment: SheetAboveAllEnvironment) {
+        self.environment = environment
+    }
+}
+
+private struct SheetAboveAllRoot<Content: View>: View {
+    @ObservedObject var box: SheetAboveAllEnvironmentBox
+    let content: Content
+
+    var body: some View {
+        content
+            .environment(\.locale, box.environment.locale)
+            .preferredColorScheme(box.environment.preferredColorScheme)
+            .environment(\.conduitAccent, box.environment.conduitAccent)
+            .environment(\.conduitBackgroundOwner, box.environment.conduitBackgroundOwner)
+            .tint(.conduitAccent)
+    }
+}
+
+/// Hosting controller for `.overTop` presentations: tracks dismissal through
+/// UIKit lifecycle (`viewDidDisappear` gated on actual dismissal) and
+/// `UIAdaptivePresentationControllerDelegate` instead of SwiftUI `onDisappear`
+/// (which can fire on child navigation or nested presentation).
+@MainActor
+final class SheetAboveAllHostingController<Content: View>: UIHostingController<Content>, UIAdaptivePresentationControllerDelegate {
+    private var onDismiss: (() -> Void)?
+    private var hasNotifiedDismiss = false
+
+    init(rootView: Content, onDismiss: @escaping () -> Void) {
+        self.onDismiss = onDismiss
+        super.init(rootView: rootView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        handleDismissalIfGone(
+            isBeingDismissed: isBeingDismissed,
+            hasPresenter: presentingViewController != nil
+        )
+    }
+
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        notifyDismissedIfNeeded()
+    }
+
+    func handleDismissalIfGone(isBeingDismissed: Bool, hasPresenter: Bool) {
+        if isBeingDismissed || !hasPresenter {
+            notifyDismissedIfNeeded()
+        }
+    }
+
+    private func notifyDismissedIfNeeded() {
+        guard !hasNotifiedDismiss else { return }
+        hasNotifiedDismiss = true
+        let callback = onDismiss
+        onDismiss = nil
+        callback?()
     }
 }
 
 private struct SheetAboveAll<Item: Identifiable, Sheet: View>: ViewModifier {
     @Binding var item: Item?
+    let preferredColorScheme: ColorScheme?
     let sheet: (Item) -> Sheet
+    @Environment(\.locale) private var locale
+    @Environment(\.conduitAccent) private var conduitAccent
+    @Environment(\.conduitBackgroundOwner) private var conduitBackgroundOwner
     @State private var host = SheetAboveAllHost()
     /// What the root sheet shows. It keeps showing it when a newer item goes
     /// over the top: swapping or dropping it there would take down whatever
     /// is stacked above it (UIKit dismisses a sheet with all above it).
     @State private var rootItem: Item?
+
+    private var currentEnvironment: SheetAboveAllEnvironment {
+        SheetAboveAllEnvironment(
+            locale: locale,
+            preferredColorScheme: preferredColorScheme,
+            conduitAccent: conduitAccent,
+            conduitBackgroundOwner: conduitBackgroundOwner
+        )
+    }
 
     func body(content: Content) -> some View {
         content
@@ -45,6 +150,9 @@ private struct SheetAboveAll<Item: Identifiable, Sheet: View>: ViewModifier {
                 }
             )) { shown in
                 sheet(shown)
+            }
+            .onChange(of: currentEnvironment, initial: true) { _, env in
+                host.updateEnvironment(env)
             }
             .onChange(of: item.map { AnyHashable($0.id) }, initial: true) { _, id in
                 follow(id)
@@ -66,7 +174,12 @@ private struct SheetAboveAll<Item: Identifiable, Sheet: View>: ViewModifier {
             guard host.shownID != id else { return }
             let binding = $item
             let root = $rootItem
-            host.show(id: id, kind: String(describing: Item.self), view: sheet(item)) { tookDown in
+            host.show(
+                id: id,
+                kind: String(describing: Item.self),
+                environment: currentEnvironment,
+                view: sheet(item)
+            ) { tookDown in
                 guard binding.wrappedValue.map({ AnyHashable($0.id) }) == id else { return }
                 // The sheet under it closed (its own Done, say) and UIKit took
                 // this one down with it: nothing answered it, so it's still the
@@ -88,9 +201,17 @@ private struct SheetAboveAll<Item: Identifiable, Sheet: View>: ViewModifier {
 final class SheetAboveAllHost {
     enum Route { case root, overTop }
 
-    private var decided: (id: AnyHashable, route: Route)?
+    private(set) var decided: (id: AnyHashable, route: Route)?
     private weak var controller: UIViewController?
+    private var environmentBox: SheetAboveAllEnvironmentBox?
     private(set) var shownID: AnyHashable?
+
+    /// Updates the environment propagated into any currently presented
+    /// `.overTop` sheet (e.g. live theme, language, or accent changes).
+    func updateEnvironment(_ environment: SheetAboveAllEnvironment) {
+        environmentBox?.environment = environment
+        controller?.overrideUserInterfaceStyle = environment.userInterfaceStyle
+    }
 
     /// The route for `id`: over the top when any sheet was up as it
     /// arrived. Kept while it shows, so the root sheet it becomes doesn't
@@ -112,6 +233,7 @@ final class SheetAboveAllHost {
     func show<Sheet: View>(
         id: AnyHashable,
         kind: String,
+        environment: SheetAboveAllEnvironment,
         view: Sheet,
         closed: @escaping @MainActor (_ tookDown: Bool) -> Void
     ) {
@@ -122,9 +244,12 @@ final class SheetAboveAllHost {
         // The sheet it goes over, once presented: gone or going when this
         // one disappears means it was taken down with it.
         weak var below: UIViewController?
-        let hosting = UIHostingController(rootView: view.onDisappear { [weak self] in
-            // Runs however it closed: by a swipe, its own dismiss, close(),
-            // or the sheet under it closing.
+        let box = SheetAboveAllEnvironmentBox(environment)
+        environmentBox = box
+        let wrapped = SheetAboveAllRoot(box: box, content: view)
+        let hosting = SheetAboveAllHostingController(rootView: wrapped) { [weak self] in
+            // Runs once however it closed: swipe-down, its own dismiss,
+            // close(), or the sheet under it closing.
             let under = below
             Task { @MainActor in
                 let tookDown = under.map { $0.presentingViewController == nil || $0.isBeingDismissed } ?? false
@@ -136,6 +261,7 @@ final class SheetAboveAllHost {
                     self.shownID = nil
                     self.decided = nil
                     self.controller = nil
+                    self.environmentBox = nil
                 }
                 // Shown again only once the sheet under it has finished going.
                 if tookDown, let coordinator = under?.transitionCoordinator {
@@ -144,7 +270,9 @@ final class SheetAboveAllHost {
                     closed(tookDown)
                 }
             }
-        })
+        }
+        hosting.overrideUserInterfaceStyle = environment.userInterfaceStyle
+        hosting.presentationController?.delegate = hosting
         Self.showing.insert(key)
         controller = hosting
         shownID = id
@@ -160,14 +288,16 @@ final class SheetAboveAllHost {
                 self.controller = nil
                 self.shownID = nil
                 self.decided = nil
+                self.environmentBox = nil
                 closed(false)
                 return
             }
             // Only a sheet can take it down by closing; the window's root can't.
             below = top.presentingViewController != nil ? top : nil
             top.present(hosting, animated: true)
+            hosting.presentationController?.delegate = hosting
             // UIKit refuses a presentation it can't make now (no callback,
-            // no onDisappear): try once more from the top, then forget it.
+            // no dismissal): try once more from the top, then forget it.
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 guard hosting.presentingViewController == nil, !hosting.isBeingPresented else { return }
@@ -179,6 +309,8 @@ final class SheetAboveAllHost {
                 Self.showing.remove(key)
                 self.controller = nil
                 self.shownID = nil
+                self.decided = nil
+                self.environmentBox = nil
                 closed(false)
             }
         }
@@ -197,6 +329,7 @@ final class SheetAboveAllHost {
     func close() {
         decided = nil
         shownID = nil
+        environmentBox = nil
         // Dismissing it would take down whatever came up over it too (a room
         // approval over an invite), so with something above it stays: the
         // person closes it themselves, and its item is no longer the binding's.

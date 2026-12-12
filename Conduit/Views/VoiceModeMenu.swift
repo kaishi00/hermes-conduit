@@ -50,8 +50,10 @@ struct VoiceModeCapsule: View {
             HStack(spacing: 4) {
                 Text(verbatim: modeSwitch.current.title)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 Image(systemName: "chevron.down")
                     .scaledFont(.caption2.weight(.bold))
+                    .conduitFixedGlyph()
                     .accessibilityHidden(true)
             }
             .scaledFont(.footnote.weight(.semibold))

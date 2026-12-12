@@ -16,6 +16,7 @@ import SwiftUI
 struct NeedsYouBanner: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @EnvironmentObject private var appState: AppState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var store: NeedsYouStore
     @State private var showsList = false
 
@@ -27,7 +28,7 @@ struct NeedsYouBanner: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 6)
                     .frame(maxWidth: 560)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .transition(.conduitSlide(edge: .top, reduceMotion: reduceMotion))
                     .task(id: item.id) {
                         UIAccessibility.post(notification: .announcement, argument: announcement(item))
                         // Cancelled (the banner moved over a call's screen, or
@@ -37,7 +38,7 @@ struct NeedsYouBanner: View {
                     }
             }
         }
-        .animation(.snappy, value: store.banner)
+        .animation(reduceMotion ? ConduitMotion.settle : .snappy, value: store.banner)
         .sheet(isPresented: $showsList) {
             NeedsYouSheet(store: store)
                 .foldAwareDetents([.medium, .large])
@@ -365,7 +366,7 @@ struct ChatAskedQuestionBar: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(question.headline)
                         .scaledFont(.caption.weight(.semibold))
-                        .foregroundStyle(Color.orange)
+                        .foregroundStyle(Color.conduitAttention)
                     Spacer(minLength: 4)
                     if waiting.count > 1 {
                         Text(AppLocalization.string("\(waiting.count - 1) more waiting"))

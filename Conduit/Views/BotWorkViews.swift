@@ -488,7 +488,7 @@ struct BotWorkPanel: View {
             if let refusal = work.refusal(profile) {
                 Text(refusal)
                     .scaledFont(.footnote)
-                    .foregroundStyle(Color.orange)
+                    .foregroundStyle(Color.conduitAttention)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 20)
                     .padding(.vertical, 6)
@@ -914,7 +914,7 @@ private struct BotWorkQuestionCard: View {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(question.headline)
                             .scaledFont(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.orange)
+                            .foregroundStyle(Color.conduitAttention)
                         Spacer(minLength: 4)
                         Text(question.at, format: .relative(presentation: .numeric, unitsStyle: .narrow))
                             .scaledFont(.caption)
@@ -1809,7 +1809,7 @@ struct WorkstreamBar: View {
                             .font(.system(size: 10, weight: .bold))
                         Text(item.needsYou ? AppLocalization.string("Needs you") : item.statusText)
                             .scaledFont(.footnote.weight(.semibold))
-                            .foregroundStyle(item.needsYou ? Color.orange : Color.secondary)
+                            .foregroundStyle(item.needsYou ? Color.conduitAttention : Color.secondary)
                             .lineLimit(1)
                     }
                     HStack(spacing: 6) {
@@ -1830,7 +1830,7 @@ struct WorkstreamBar: View {
             if let refusal {
                     Text(refusal)
                         .scaledFont(.footnote)
-                        .foregroundStyle(Color.orange)
+                        .foregroundStyle(Color.conduitAttention)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
             }

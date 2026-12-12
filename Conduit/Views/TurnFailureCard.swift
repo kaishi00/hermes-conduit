@@ -21,6 +21,8 @@ struct TurnFailureCard: View {
     private var appState: AppState { rowActions.required }
     @State private var showsDetails = false
     @State private var confirmsRetry = false
+    @State private var copied = false
+    @State private var copyResetTask: Task<Void, Never>?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -50,7 +52,7 @@ struct TurnFailureCard: View {
                 TimelineView(.explicit([now, resetAt])) { context in
                     if resetAt > context.date {
                         Label {
-                            Text(AppLocalization.string("Resets at \(resetAt.formatted(date: .omitted, time: .shortened))", table: .chat))
+                            Text(AppLocalization.string("Resets at \(Self.formattedResetTime(resetAt, now: context.date))", table: .chat))
                             + Text(verbatim: " · ")
                             + Text(resetAt, style: .relative)
                         } icon: {
@@ -77,6 +79,11 @@ struct TurnFailureCard: View {
                 .strokeBorder(tint.opacity(0.25), lineWidth: 1)
         )
         .accessibilityIdentifier("chat.turnFailureCard")
+        .onDisappear {
+            copyResetTask?.cancel()
+            copyResetTask = nil
+            copied = false
+        }
         .confirmationDialog(
             AppLocalization.string("Retry this reply?", table: .chat),
             isPresented: $confirmsRetry,
@@ -90,27 +97,26 @@ struct TurnFailureCard: View {
 
     /// Retry, Switch model and Details on one line when they fit; a longer
     /// language or a larger text size puts Details, then each button, on a
-    /// line of its own, so no label wraps inside its button ("Changer de
-    /// modèle").
+    /// line of its own. The vertical fallback lets long labels wrap cleanly.
     private var actions: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
-                retryButton
-                switchModelButton
+                retryButton(singleLine: true)
+                switchModelButton(singleLine: true)
                 Spacer(minLength: 0)
-                detailsButton
+                detailsButton(singleLine: true)
             }
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    retryButton
-                    switchModelButton
+                    retryButton(singleLine: true)
+                    switchModelButton(singleLine: true)
                 }
-                detailsButton
+                detailsButton(singleLine: true)
             }
             VStack(alignment: .leading, spacing: 8) {
-                retryButton
-                switchModelButton
-                detailsButton
+                retryButton(singleLine: false)
+                switchModelButton(singleLine: false)
+                detailsButton(singleLine: false)
             }
         }
         .scaledFont(.footnote.weight(.medium))
@@ -121,7 +127,7 @@ struct TurnFailureCard: View {
     /// Only the newest reply, while it answers the last message sent:
     /// /retry sends that message again, as the reply's ⋯ does.
     @ViewBuilder
-    private var retryButton: some View {
+    private func retryButton(singleLine: Bool) -> some View {
         if failure.offersRetry, message.id == rowState.retryableReplyID {
             Button {
                 if AppState.latestTurnRanTools(in: appState.messages) {
@@ -131,7 +137,8 @@ struct TurnFailureCard: View {
                 }
             } label: {
                 Label(AppLocalization.string("Retry"), systemImage: "arrow.clockwise")
-                    .lineLimit(1)
+                    .lineLimit(singleLine ? 1 : nil)
+                    .fixedSize(horizontal: false, vertical: !singleLine)
             }
             .buttonStyle(.bordered)
             .disabled(rowState.isBusy || rowState.isOffline || !rowState.canQuoteIntoComposer)
@@ -139,21 +146,22 @@ struct TurnFailureCard: View {
     }
 
     @ViewBuilder
-    private var switchModelButton: some View {
+    private func switchModelButton(singleLine: Bool) -> some View {
         if failure.offersSwitchModel {
             Button {
                 Haptics.selection()
                 appState.showModelPicker = true
             } label: {
                 Label(AppLocalization.string("Switch model", table: .chat), systemImage: "cpu")
-                    .lineLimit(1)
+                    .lineLimit(singleLine ? 1 : nil)
+                    .fixedSize(horizontal: false, vertical: !singleLine)
             }
             .buttonStyle(.bordered)
             .disabled(rowState.isOffline)
         }
     }
 
-    private var detailsButton: some View {
+    private func detailsButton(singleLine: Bool) -> some View {
         Button {
             Haptics.selection()
             let opens = !showsDetails
@@ -167,7 +175,10 @@ struct TurnFailureCard: View {
                 systemImage: showsDetails ? "chevron.up" : "chevron.down"
             )
             .labelStyle(.titleAndIcon)
-            .lineLimit(1)
+            .lineLimit(singleLine ? 1 : nil)
+            .fixedSize(horizontal: false, vertical: !singleLine)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
         .scaledFont(.footnote)
@@ -183,10 +194,14 @@ struct TurnFailureCard: View {
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
             Button {
-                Haptics.light()
-                UIPasteboard.general.string = text
+                copyDiagnostics(text)
             } label: {
-                Label(AppLocalization.string("Copy"), systemImage: "doc.on.doc")
+                Label(
+                    copied ? AppLocalization.string("Copied") : AppLocalization.string("Copy"),
+                    systemImage: copied ? "checkmark" : "doc.on.doc"
+                )
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
             .scaledFont(.footnote)
@@ -194,6 +209,51 @@ struct TurnFailureCard: View {
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private func copyDiagnostics(_ text: String) {
+        let copiedTitle = AppLocalization.string("Copied")
+        Haptics.light()
+        UIPasteboard.general.string = text
+        copied = true
+        UIAccessibility.post(notification: .announcement, argument: copiedTitle)
+        copyResetTask?.cancel()
+        copyResetTask = Task {
+            try? await Task.sleep(for: .seconds(1.4))
+            guard !Task.isCancelled else { return }
+            copied = false
+        }
+    }
+
+    /// Formats `resetAt` as time-only when it falls on the same calendar day
+    /// as `now`, and puts time first followed by weekday + date on other days
+    /// so localized `"Resets at %@"` phrasing never repeats `"at"` (e.g.
+    /// `"Resets at 3:30 PM, Sat, Dec 12"`).
+    static func formattedResetTime(
+        _ resetAt: Date,
+        now: Date = Date(),
+        calendar: Calendar = .current,
+        locale: Locale = AppLocalization.formattingLocale
+    ) -> String {
+        let time = resetAt.formatted(
+            Date.FormatStyle(
+                date: .omitted,
+                time: .shortened,
+                locale: locale,
+                calendar: calendar,
+                timeZone: calendar.timeZone
+            )
+        )
+        if calendar.isDate(resetAt, inSameDayAs: now) {
+            return time
+        }
+        let day = resetAt.formatted(
+            Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+                .weekday(.abbreviated)
+                .month(.abbreviated)
+                .day()
+        )
+        return "\(time), \(day)"
     }
 
     /// As typing /retry: the reply goes and your last message is sent again.
@@ -245,10 +305,10 @@ struct TurnFailureCard: View {
         }
     }
 
-    /// Orange for a wait that ends on its own, red for the rest.
+    /// Attention amber for a wait that ends on its own, red for the rest.
     private var tint: Color {
         switch failure.kind {
-        case .limit, .busy, .budget: return .orange
+        case .limit, .busy, .budget: return .conduitAttention
         default: return .red
         }
     }
