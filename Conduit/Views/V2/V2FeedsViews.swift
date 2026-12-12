@@ -1291,7 +1291,7 @@ struct V2FeedSettingsForm: View {
         .navigationBarTitleDisplayMode(.inline)
         // A dashboard or profile switch (its list goes), or the feed deleted
         // elsewhere: these settings are no longer the list's.
-        .onChange(of: isListed) { _, listed in
+        .onChange(of: isListed, initial: true) { _, listed in
             if !listed { close() }
         }
         .toolbar {
