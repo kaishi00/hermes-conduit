@@ -236,7 +236,8 @@ final class ChatListReturnTests: XCTestCase {
         appState.observeChatReadState()
         XCTAssertTrue(appState.isSessionUnread(replied))
         let open = appState.requestOpenSession("other")
-        XCTAssertFalse(await open.value)
+        let opened = await open.value
+        XCTAssertFalse(opened)
 
         XCTAssertTrue(appState.isSessionUnread(replied), "The reply it never showed stays unread")
         XCTAssertTrue(appState.chatReadState.lastWriteAttempts.isEmpty)
