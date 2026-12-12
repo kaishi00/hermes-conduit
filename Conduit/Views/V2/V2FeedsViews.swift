@@ -441,8 +441,10 @@ struct V2FeedFolderPage: View {
         // The name the folder had last, once its last feed has left it.
         .navigationTitle(Text(verbatim: folder?.name ?? name))
         .navigationBarTitleDisplayMode(.inline)
-        .onChange(of: folder?.name) { _, new in if let new { name = new } }
-        .onChange(of: folder?.rows) { _, rows in if let rows { shown = rows } }
+        // Initial too: a reload between the tap and the first showing
+        // moves the seed on to the folder as the list has it now.
+        .onChange(of: folder?.name, initial: true) { _, new in if let new { name = new } }
+        .onChange(of: folder?.rows, initial: true) { _, rows in if let rows { shown = rows } }
         // Initial too: a feed or folder gone in the tick before the page
         // first showed closes it, rather than leaving it over the new list.
         .onChange(of: isListed, initial: true) { _, listed in
