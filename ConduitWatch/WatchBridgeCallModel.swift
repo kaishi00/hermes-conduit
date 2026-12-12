@@ -116,6 +116,7 @@ final class WatchBridgeCallModel: ObservableObject {
     private var callStartedDate = Date()
     private var callStartedAt: TimeInterval = 0
     private var timers: [Timer] = []
+    private var flushTimer: Timer?
     private var scenePhase: ScenePhase = .active
 
     // The call from the iPhone
@@ -370,9 +371,6 @@ final class WatchBridgeCallModel: ObservableObject {
             "reachable": link.isReachable,
         ])
         timers = [
-            WatchVoiceMain.timer(every: Self.flushInterval, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.flushUplink() }
-            },
             WatchVoiceMain.timer(every: 1, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.tick() }
             },
@@ -418,6 +416,7 @@ final class WatchBridgeCallModel: ObservableObject {
         guard isActive else { return }
         isMuted.toggle()
         pendingSamples = []
+        cancelFlushTimer()
         activity.reset()
     }
 
@@ -734,6 +733,8 @@ final class WatchBridgeCallModel: ObservableObject {
     private func connectionLost(code: Int?, opened: Bool) {
         let wasLive = live
         live = false
+        pendingSamples = []
+        cancelFlushTimer()
         closeSocket()
         if endRequestedAt != nil {
             finish(WatchCallEnd.byUser)
@@ -1059,6 +1060,22 @@ final class WatchBridgeCallModel: ObservableObject {
         guard isActive, live, endRequestedAt == nil, goodbyeHeardAt == nil, !isMuted, phase != .needsTap, !isMicrophoneHeld else { return }
         activity.process(samples, sampleRate: Self.captureRate, endingAt: time)
         pendingSamples.append(contentsOf: samples)
+        scheduleFlushIfNeeded()
+    }
+
+    private func scheduleFlushIfNeeded() {
+        guard flushTimer == nil, !pendingSamples.isEmpty else { return }
+        flushTimer = WatchVoiceMain.timer(every: Self.flushInterval, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.flushTimer = nil
+                self?.flushUplink()
+            }
+        }
+    }
+
+    private func cancelFlushTimer() {
+        flushTimer?.invalidate()
+        flushTimer = nil
     }
 
     /// Half duplex: GPT-Live's voice from the speaker must not read as the
@@ -1123,6 +1140,7 @@ final class WatchBridgeCallModel: ObservableObject {
         note("bridgeAudioInterruption", ["began": began, "screen": "\(scenePhase)"])
         if began {
             pendingSamples = []
+            cancelFlushTimer()
             activity.reset()
             audio.stopPlayback()
             modelSpeaking = false
@@ -2057,6 +2075,7 @@ final class WatchBridgeCallModel: ObservableObject {
         restartingAudio = false
         microphoneStopped = false
         pendingSamples = []
+        cancelFlushTimer()
         sendsInFlight = 0
         eventsInFlight = 0
         eventsBackloggedTrips = 0
@@ -2127,6 +2146,7 @@ final class WatchBridgeCallModel: ObservableObject {
         guard isActive else { return }
         timers.forEach { $0.invalidate() }
         timers = []
+        cancelFlushTimer()
         handoff?.cancel()
         handoff = nil
         closeSocket()

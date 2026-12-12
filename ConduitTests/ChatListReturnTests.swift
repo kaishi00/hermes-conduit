@@ -36,11 +36,12 @@ final class ChatListReturnTests: XCTestCase {
         count: Int,
         lastActivityAt: TimeInterval,
         unread: Bool? = nil,
-        watermark: Double? = nil
+        watermark: Double? = nil,
+        alternateIds: [String] = []
     ) -> SessionSummary {
         SessionSummary(
             id: id,
-            alternateIds: [],
+            alternateIds: alternateIds,
             title: id,
             model: "Hermes",
             updatedLabel: "",
@@ -221,5 +222,170 @@ final class ChatListReturnTests: XCTestCase {
 
         XCTAssertTrue(appState.isSessionUnread(remote[0]))
         XCTAssertTrue(appState.chatReadState.lastWriteAttempts.isEmpty)
+    }
+
+    /// A list tap on another chat closes the list over the chat open
+    /// before, then starts its open: the close doesn't read a reply that
+    /// chat got while the list was up, since it never showed, nor does a
+    /// listing while the open is on its way or the open failing; from the
+    /// failure on, it's the chat on screen again (issue 4390).
+    func testATapOnAnotherChatLeavesAReplyThatLandedUnderTheListUnread() async {
+        let (appState, replied) = chatWithAReplyUnderTheList()
+        appState.dismissSidebarDrawer(opening: true)
+        // A listing landing while the open is on its way reads nothing either.
+        appState.observeChatReadState()
+        XCTAssertTrue(appState.isSessionUnread(replied))
+        let open = appState.requestOpenSession("other")
+        let opened = await open.value
+        XCTAssertFalse(opened)
+
+        XCTAssertTrue(appState.isSessionUnread(replied), "The reply it never showed stays unread")
+        XCTAssertTrue(appState.chatReadState.lastWriteAttempts.isEmpty)
+        XCTAssertNil(appState.chatListClosedForOpen, "The open didn't happen: the chat under the list is on screen again")
+
+        // From its next listing on, what it shows is read.
+        appState.observeChatReadState()
+        XCTAssertFalse(appState.isSessionUnread(replied))
+    }
+
+    /// An open that never says it failed hands the chat under the list back
+    /// once it has had its time to land: from then on, what it shows is read
+    /// (issue 4390).
+    func testAnOpenThatNeverLandsHandsTheChatUnderTheListBack() {
+        let (appState, replied) = chatWithAReplyUnderTheList()
+        var now = Date()
+        appState.chatReadStateNow = { now }
+        appState.dismissSidebarDrawer(opening: true)
+        appState.observeChatReadState()
+        XCTAssertTrue(appState.isSessionUnread(replied), "The open is still on its way")
+
+        XCTAssertFalse(appState.chatListHoldExpired(for: "open"))
+
+        now = now.addingTimeInterval(AppState.chatListHoldSeconds + 1)
+        XCTAssertTrue(appState.chatListHoldExpired(for: "open"), "Leaving it counts again")
+        appState.observeChatReadState()
+        XCTAssertFalse(appState.isSessionUnread(replied), "On screen again, it reads")
+    }
+
+    /// A tap on the chat under the list by another of its ids shows it: the
+    /// list's hold goes before its open starts (issue 4390).
+    func testATapOnTheChatUnderTheListByAnotherIdReleasesTheHold() {
+        let now = Date().timeIntervalSince1970
+        let appState = makeAppState(catalog: { [] })
+        appState.installDashboardTicketBridgeForTesting(offlineBridge())
+        let profile = appState.activeProfile
+        appState.sessions = [row("open", profile: profile, count: 4, lastActivityAt: now - 600, unread: false, watermark: now - 120, alternateIds: ["open-2"])]
+        appState.activeSessionId = "open"
+        appState.showSidebar = true
+        appState.dismissSidebarDrawer(opening: true)
+        XCTAssertEqual(appState.chatListClosedForOpen, "open")
+
+        _ = appState.requestOpenSession("open-2")
+
+        XCTAssertNil(appState.chatListClosedForOpen)
+    }
+
+    /// An id another listed chat carries too isn't the chat under the list:
+    /// a tap on it keeps the hold (issue 4390, leftChatIsChatOnScreen).
+    func testATapOnAnIdAnotherChatSharesKeepsTheHold() {
+        let now = Date().timeIntervalSince1970
+        let appState = makeAppState(catalog: { [] })
+        appState.installDashboardTicketBridgeForTesting(offlineBridge())
+        let profile = appState.activeProfile
+        appState.sessions = [
+            row("open", profile: profile, count: 4, lastActivityAt: now - 600, unread: false, watermark: now - 120, alternateIds: ["shared"]),
+            row("other", profile: profile, count: 2, lastActivityAt: now - 900, unread: false, watermark: now - 900, alternateIds: ["shared"]),
+        ]
+        appState.activeSessionId = "open"
+        appState.showSidebar = true
+        appState.dismissSidebarDrawer(opening: true)
+
+        _ = appState.requestOpenSession("shared")
+
+        XCTAssertEqual(appState.chatListClosedForOpen, "open")
+        XCTAssertNotNil(appState.chatListClosedForOpenUntil)
+        appState.releaseChatListHold()
+        XCTAssertNil(appState.chatListClosedForOpenUntil, "The bound goes with the hold")
+        XCTAssertNil(appState.chatLeftForList, "Showing again, leaving it counts again")
+    }
+
+    /// A resume giving the chat under the list a new id while the tap's
+    /// open is on its way keeps it unread: the same conversation, still not
+    /// shown (issue 4390).
+    func testANewIdForTheChatUnderTheListKeepsItUnread() {
+        let now = Date().timeIntervalSince1970
+        let appState = makeAppState(catalog: { [] })
+        appState.installDashboardTicketBridgeForTesting(offlineBridge())
+        let profile = appState.activeProfile
+        let watermark = now - 120
+        let other = row("other", profile: profile, count: 2, lastActivityAt: now - 900, unread: false, watermark: now - 900)
+        appState.sessions = [row("open", profile: profile, count: 4, lastActivityAt: now - 600, unread: false, watermark: watermark, alternateIds: ["open-2"]), other]
+        appState.activeSessionId = "open"
+        appState.showSidebar = true
+        let replied = row("open", profile: profile, count: 6, lastActivityAt: now + 60, unread: true, watermark: watermark, alternateIds: ["open-2"])
+        appState.sessions = [replied, other]
+        appState.dismissSidebarDrawer(opening: true)
+
+        appState.activeSessionId = "open-2"
+
+        XCTAssertTrue(appState.isSessionUnread(replied), "A new id for it isn't it showing")
+        XCTAssertEqual(appState.chatListClosedForOpen, "open-2")
+        XCTAssertEqual(appState.chatLeftForList, "open-2")
+        appState.activeSessionId = "other"
+        XCTAssertTrue(appState.isSessionUnread(replied), "Nor does leaving it for the tapped chat read it")
+    }
+
+    /// The other chat's open landing leaves the chat under the list once
+    /// more (activeSessionId): the list already noted it as left, so the
+    /// reply it got under the list stays unread (issue 4390).
+    func testTheOpenLandingDoesNotLeaveTheChatUnderTheListAgain() {
+        let (appState, replied) = chatWithAReplyUnderTheList()
+        appState.dismissSidebarDrawer(opening: true)
+        appState.activeSessionId = "other"
+
+        XCTAssertTrue(appState.isSessionUnread(replied), "Leaving it again doesn't read what it never showed")
+        XCTAssertNil(appState.chatLeftForList)
+        XCTAssertNil(appState.chatListClosedForOpen)
+    }
+
+    /// Conduit leaving the screen with the list up doesn't read the chat
+    /// under it either; closing the list later, for nothing else, does.
+    func testLeavingTheAppWithTheListUpLeavesTheReplyUnderItUnread() {
+        let (appState, replied) = chatWithAReplyUnderTheList()
+        appState.noteChatLeft(appState.activeSessionId)
+        XCTAssertTrue(appState.isSessionUnread(replied))
+
+        appState.dismissSidebarDrawer()
+        XCTAssertFalse(appState.isSessionUnread(replied), "Uncovered, it shows the reply")
+        XCTAssertNil(appState.chatLeftForList)
+    }
+
+    /// The list closing with no other chat to open uncovers the chat under
+    /// it, which reads as seen (#454).
+    func testClosingTheListOverTheOpenChatStillReadsIt() {
+        let (appState, replied) = chatWithAReplyUnderTheList()
+        appState.dismissSidebarDrawer()
+
+        XCTAssertFalse(appState.isSessionUnread(replied), "Uncovered, it shows the reply")
+    }
+
+    /// "open" is open, the list covers it, then a reply lands on it, one
+    /// Hermes counts after the moment the list covered it.
+    private func chatWithAReplyUnderTheList() -> (AppState, SessionSummary) {
+        let now = Date().timeIntervalSince1970
+        let appState = makeAppState(catalog: { [] })
+        appState.installDashboardTicketBridgeForTesting(offlineBridge())
+        let profile = appState.activeProfile
+        let watermark = now - 120
+        let other = row("other", profile: profile, count: 2, lastActivityAt: now - 900, unread: false, watermark: now - 900)
+        appState.sessions = [row("open", profile: profile, count: 4, lastActivityAt: now - 600, unread: false, watermark: watermark), other]
+        appState.activeSessionId = "open"
+        appState.showSidebar = true
+        XCTAssertEqual(appState.chatLeftForList, "open")
+
+        let replied = row("open", profile: profile, count: 6, lastActivityAt: now + 60, unread: true, watermark: watermark)
+        appState.sessions = [replied, other]
+        XCTAssertTrue(appState.isSessionUnread(replied))
+        return (appState, replied)
     }
 }

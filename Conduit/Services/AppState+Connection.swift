@@ -1117,7 +1117,10 @@ extension AppState {
         // cleared even when there is no live connection.
         let signingOutDashboardID = activeDashboardID
         widgetSettledCatalogOwner = nil
-        if let signingOutDashboardID { removeWidgetSnapshot(dashboardID: signingOutDashboardID) }
+        if let signingOutDashboardID {
+            removeWidgetSnapshot(dashboardID: signingOutDashboardID)
+            HermesTurnGlows.remove(dashboardID: signingOutDashboardID.uuidString)
+        }
         wipeOfflineChatCache(dashboardID: signingOutDashboardID)
         if let dashboardID = signingOutDashboardID {
             endServerSignIn(

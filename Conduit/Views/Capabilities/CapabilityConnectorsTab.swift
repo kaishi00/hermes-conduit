@@ -130,6 +130,10 @@ struct CapabilityConnectorsTab: View {
         .sheet(item: $addTarget) { target in
             addSheet(target)
         }
+        .onChange(of: appState.activeDashboardID) { _, _ in
+            installing = nil
+            addTarget = nil
+        }
         .navigationDestination(item: $opened) { name in
             ConnectorDetailPage(name: name, store: store)
                 .v2TabBarClearance()
@@ -572,6 +576,11 @@ struct ConnectorDetailPage: View {
         .onDisappear {
             // Safari covering the page isn't leaving it.
             if browser == nil { cancelSignIn() }
+        }
+        .onChange(of: appState.activeDashboardID) { _, _ in
+            editing = false
+            confirmingRemove = false
+            cancelSignIn()
         }
         .onChange(of: appState.currentCapabilitiesOwner) { _, _ in cancelSignIn() }
         .onChange(of: appState.client.map { ObjectIdentifier($0) }) { _, _ in cancelSignIn() }

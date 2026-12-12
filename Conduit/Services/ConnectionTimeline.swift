@@ -371,8 +371,16 @@ final class ConnectionTimelineHistoryStore: @unchecked Sendable {
         guard let url else { return }
         queue.async {
             guard let data = try? JSONEncoder().encode(history) else { return }
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? data.write(to: url, options: .atomic)
+            try? FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(),
+                withIntermediateDirectories: true,
+                attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
+            )
+            try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            var fileURL = url
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try? fileURL.setResourceValues(values)
         }
     }
 

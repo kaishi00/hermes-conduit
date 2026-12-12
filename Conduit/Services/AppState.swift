@@ -610,6 +610,7 @@ final class AppState: ObservableObject {
     var widgetSnapshotPublicationSuppressionDepth = 0
     var widgetSnapshotStoreOverride: WidgetSnapshotStore?
     var widgetSnapshotReloadOverride: (() -> Void)?
+    var widgetReloadDebouncer: WidgetReloadDebouncer?
     /// The Pulse widget's file and reload, for tests (AppState+PulseWidget).
     var pulseWidgetStoreOverride: PulseWidgetStore?
     var pulseWidgetReloadOverride: (() -> Void)?
@@ -1049,7 +1050,18 @@ final class AppState: ObservableObject {
             if oldValue != activeSessionId {
                 // Read replies aloud follows only the open chat's turn.
                 messageReadAloudController.stopFollowing { self.eventBelongsToActiveSession($0) }
+                // A new id for the same conversation (a resume rotating it)
+                // keeps what the list noted about it: still not shown
+                // (issue 4390).
+                let rebound = leftChatIsChatOnScreen(oldValue)
                 noteChatLeft(oldValue)
+                if rebound {
+                    if chatLeftForList == oldValue { chatLeftForList = activeSessionId }
+                    if chatListClosedForOpen == oldValue { chatListClosedForOpen = activeSessionId }
+                } else {
+                    chatLeftForList = nil
+                    chatListClosedForOpen = nil
+                }
                 noteActiveChatSeen()
                 // A file lookup's "isn't on the server" was about the chat
                 // left, and an answer still coming is too.
@@ -1804,15 +1816,23 @@ final class AppState: ObservableObject {
     }
     @Published var showSidebar = false {
         didSet {
-            // Closing the drawer uncovers the open chat (#454).
+            // Closing the drawer uncovers the open chat (#454), unless it
+            // closed to open something else (noteChatUncovered).
             // A list of bots closing for another bot's chat uncovers nothing:
             // that chat's cover shows (botChatCoversOpenChat).
-            if oldValue, !showSidebar { noteActiveChatSeen(respectingMarks: true) }
+            if oldValue, !showSidebar { noteChatUncovered() }
             // Covering it (Back to the list, the drawer opening) leaves it:
-            // what it showed until now was seen. The list it returns to
-            // reads the catalog again (refreshCatalogAfterLeavingChat, from
-            // RootView, whenever the chat is covered).
-            if !oldValue, showSidebar, !botChatCoversOpenChat { noteChatLeft(activeSessionId) }
+            // what it showed until now was seen, and nothing after (issue
+            // 4390). The list it returns to reads the catalog again
+            // (refreshCatalogAfterLeavingChat, from RootView, whenever the
+            // chat is covered).
+            // Under a Bot Chat's cover it already wasn't showing: nothing to
+            // note, but it isn't left again either.
+            if !oldValue, showSidebar {
+                if !botChatCoversOpenChat { noteChatLeft(activeSessionId) }
+                chatLeftForList = activeSessionId
+                chatListClosedForOpen = nil
+            }
             if oldValue != showSidebar { updateChatOnScreen() }
             // The drawer covers the chat, so its live rows need not redraw at
             // streaming cadence while it is up or animating (liveRowsHidden).
@@ -3545,6 +3565,39 @@ final class AppState: ObservableObject {
     var deferredReturnSurfaceRequest: UInt64?
     var explicitSessionOpenTask: Task<Bool, Never>?
     var explicitSessionOpenRequestID: UUID?
+    /// The chat the list covered, already noted as left when it did
+    /// (noteChatLeft): it isn't left again until it shows (issue 4390).
+    var chatLeftForList: String?
+    /// The chat the list closed over for another chat's open
+    /// (dismissSidebarDrawer(opening:)): it isn't read as seen until it
+    /// shows again, or the open has had chatListHoldSeconds to land
+    /// (issue 4390).
+    var chatListClosedForOpen: String? {
+        didSet { if chatListClosedForOpen == nil { chatListClosedForOpenUntil = nil } }
+    }
+    var chatListClosedForOpenUntil: Date?
+    static let chatListHoldSeconds: TimeInterval = 20
+    /// Whether the chat on screen is still the one the list closed over for
+    /// an open on its way.
+    var chatListHoldsChatOnScreen: Bool {
+        guard let held = chatListClosedForOpen, held == activeSessionId,
+              let until = chatListClosedForOpenUntil else { return false }
+        return until > chatReadStateNow()
+    }
+    /// The open the list closed for won't land (it failed, or nothing was
+    /// started): the chat it closed over shows again.
+    func releaseChatListHold() {
+        guard chatListClosedForOpen == activeSessionId else { return }
+        chatListClosedForOpen = nil
+        // It shows from here on, so leaving it counts again (noteChatLeft).
+        if chatLeftForList == activeSessionId { chatLeftForList = nil }
+    }
+    /// The open the list closed over this chat for has had its
+    /// chatListHoldSeconds: the chat counts as showing again.
+    func chatListHoldExpired(for sessionID: String) -> Bool {
+        guard chatListClosedForOpen == sessionID, let until = chatListClosedForOpenUntil else { return false }
+        return until <= chatReadStateNow()
+    }
     var activeAutomaticChatResumeWork: ChatResumeAutomaticWorkToken?
     var chatViewportSnapshotProvider: (
         id: UUID,

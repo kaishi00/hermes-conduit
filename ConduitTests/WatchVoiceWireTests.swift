@@ -1472,4 +1472,33 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(AppState.cachedWatchAgentPictureCount, 0, "sign-out/disconnect must clear cached Watch agent pictures")
     }
 
+    @MainActor
+    func testWatchVoiceLinkContextSyncResetsOnDeactivateUnpairOrUninstall() {
+        var sync = WatchVoiceLink.ContextSyncState()
+        let context = WatchPhoneContext(voices: [:], callsRing: false, accent: "teal")
+        sync.setContext(context)
+
+        // Initial activation sends once; identical context does not resend.
+        XCTAssertEqual(sync.nextContextToSend(activated: true, paired: true, watchAppInstalled: true), context)
+        sync.markShared(context)
+        XCTAssertNil(sync.nextContextToSend(activated: true, paired: true, watchAppInstalled: true))
+
+        // Switching paired Watches (sessionDidDeactivate) clears sharedContext so the new Watch receives it immediately.
+        sync.resetShared()
+        XCTAssertNil(sync.sharedContext)
+        XCTAssertEqual(sync.nextContextToSend(activated: true, paired: true, watchAppInstalled: true), context)
+        sync.markShared(context)
+
+        // Unpairing resets sharedContext so re-pairing resends.
+        XCTAssertNil(sync.nextContextToSend(activated: true, paired: false, watchAppInstalled: true))
+        XCTAssertNil(sync.sharedContext)
+        XCTAssertEqual(sync.nextContextToSend(activated: true, paired: true, watchAppInstalled: true), context)
+        sync.markShared(context)
+
+        // Uninstalling the Watch app resets sharedContext so reinstalling resends.
+        XCTAssertNil(sync.nextContextToSend(activated: true, paired: true, watchAppInstalled: false))
+        XCTAssertNil(sync.sharedContext)
+        XCTAssertEqual(sync.nextContextToSend(activated: true, paired: true, watchAppInstalled: true), context)
+    }
+
 }

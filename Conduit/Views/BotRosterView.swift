@@ -1847,7 +1847,7 @@ struct BotRosterView: View {
                 Task { managementNotice = await appState.duplicateBot(bot) }
             },
             newChat: {
-                appState.dismissSidebarDrawer()
+                appState.dismissSidebarDrawer(opening: true)
                 appState.startNewChat(inProfile: bot.name)
             },
             openRoom: { room in
@@ -2577,13 +2577,11 @@ struct GroupRosterRow: View {
             }
         }
         .buttonStyle(.plain)
-        .contextMenu {
-            if let actions {
-                GroupRoomTileMenu(room: room, actions: actions) { done in
-                    Task {
-                        await appState.openGroupRoom(room)
-                        done(appState.activeRoomSurface?.room.roomID == room.roomID)
-                    }
+        .conduitContextMenu(for: actions) { actions in
+            GroupRoomTileMenu(room: room, actions: actions) { done in
+                Task {
+                    await appState.openGroupRoom(room)
+                    done(appState.activeRoomSurface?.room.roomID == room.roomID)
                 }
             }
         }

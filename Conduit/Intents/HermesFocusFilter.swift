@@ -47,11 +47,74 @@ struct HermesFocusFilter: SetFocusFilterIntent {
         return .result()
     }
 
-    /// Sends the new state now when the user shares Focus with Hermes.
+    /// Focus filters run under a tight iOS background budget; cap the
+    /// immediate upload so a slow or offline host never hangs the Focus
+    /// transition. The saved snapshot still goes on the next sync.
+    static let shareTimeout: TimeInterval = 6
+
+    /// Sends the new state now when the user shares Focus with Hermes,
+    /// capped to `shareTimeout` seconds.
     @MainActor
     private static func share() async {
         let app = AppStateRuntimeRegistry.shared.appState
         guard app.phoneSync.preferences.isOn, app.phoneSync.preferences.focus else { return }
-        await app.runPhoneSync(reason: .focusChanged)
+        await bounded(timeout: shareTimeout) {
+            _ = await app.runPhoneSync(reason: .focusChanged)
+        }
+    }
+
+    @MainActor
+    private final class BoundedRun {
+        var finished = false
+        var continuation: CheckedContinuation<Void, Never>?
+        var workTask: Task<Void, Never>?
+        var timerTask: Task<Void, Never>?
+
+        func complete() {
+            guard !finished else { return }
+            finished = true
+            timerTask?.cancel()
+            timerTask = nil
+            let pending = continuation
+            continuation = nil
+            pending?.resume()
+        }
+
+        func cancel() {
+            workTask?.cancel()
+            complete()
+        }
+    }
+
+    /// Runs `work` up to `timeout` seconds, returning promptly when `timeout`
+    /// elapses (even if `work` ignores cancellation) and cancelling `work`
+    /// on timeout or parent cancellation.
+    @MainActor
+    static func bounded(timeout: TimeInterval, work: @escaping @MainActor () async -> Void) async {
+        guard timeout > 0 else { return }
+        let run = BoundedRun()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+                if Task.isCancelled {
+                    run.finished = true
+                    cont.resume()
+                    return
+                }
+                run.continuation = cont
+                run.workTask = Task { @MainActor in
+                    await work()
+                    run.complete()
+                }
+                run.timerTask = Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(timeout))
+                    guard !Task.isCancelled else { return }
+                    run.cancel()
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in
+                run.cancel()
+            }
+        }
     }
 }

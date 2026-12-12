@@ -179,6 +179,38 @@ enum HermesTurnGlows {
         }
     }
 
+    /// Removes every glow color kept for `dashboardID` (Sign Out, Remove
+    /// Dashboard). Other dashboards' entries stay intact.
+    static func remove(dashboardID: String?, url: URL? = HermesTurnGlows.url) {
+        guard let url else { return }
+        let prefix = "\(dashboardID ?? "")|"
+        lock.lock()
+        defer { lock.unlock() }
+        var coordinationError: NSError?
+        NSFileCoordinator(filePresenter: nil).coordinate(
+            writingItemAt: url, options: .forMerging, error: &coordinationError
+        ) { coordinatedURL in
+            guard var store = (try? Data(contentsOf: coordinatedURL)).flatMap(Store.decode(from:)) else {
+                return
+            }
+            let before = store.entries.count
+            store.entries.removeAll { $0.key.hasPrefix(prefix) }
+            guard store.entries.count != before else { return }
+            if store.entries.isEmpty {
+                try? FileManager.default.removeItem(at: coordinatedURL)
+                if last?.url == url { last = nil }
+            } else if let data = try? JSONEncoder().encode(store) {
+                do {
+                    try data.write(to: coordinatedURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                    let modified = (try? FileManager.default.attributesOfItem(atPath: coordinatedURL.path))?[.modificationDate] as? Date
+                    last = (url, modified, store.dictionary)
+                } catch {
+                    if last?.url == url { last = nil }
+                }
+            }
+        }
+    }
+
     static var url: URL? {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: NotificationE2E.appGroup)?
             .appendingPathComponent(fileName)

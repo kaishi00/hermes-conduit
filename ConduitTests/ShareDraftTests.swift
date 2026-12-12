@@ -698,4 +698,61 @@ final class ShareDraftTests: XCTestCase {
         inbox.removeAll(now: now.addingTimeInterval(10))
         XCTAssertTrue(inbox.pending(now: now.addingTimeInterval(10)).isEmpty)
     }
+
+    func testProviderPictureLoweredCeilingDownsamplesAndWritesDirectlyToURL() throws {
+        XCTAssertLessThanOrEqual(ProviderPicture.maximumRedrawPixels, 16_000_000, "redraw ceiling fits inside Share Extension Jetsam cap")
+        let bounded = try XCTUnwrap(ProviderPicture.boundedPixelSize(width: 8000, height: 6000, maxPixels: ProviderPicture.maximumRedrawPixels))
+        XCTAssertLessThanOrEqual(bounded.width * bounded.height, ProviderPicture.maximumRedrawPixels)
+        XCTAssertEqual(bounded.width / bounded.height, 8000.0 / 6000.0, accuracy: 0.02)
+
+        let directURL = root.appendingPathComponent("direct.png")
+        XCTAssertTrue(ProviderPicture.writePNG(redSquare(), to: directURL))
+        let directBytes = try Data(contentsOf: directURL)
+        XCTAssertEqual(Array(directBytes.prefix(4)), [0x89, 0x50, 0x4E, 0x47], "direct ImageIO PNG write")
+
+        // Downsampling via CGImageSourceCreateThumbnailAtIndex + CGImageDestinationCreateWithURL.
+        let largeFormat = UIGraphicsImageRendererFormat()
+        largeFormat.scale = 1
+        let largePNG = UIGraphicsImageRenderer(size: CGSize(width: 200, height: 100), format: largeFormat).pngData { ctx in
+            UIColor.blue.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 200, height: 100))
+        }
+        let thumbURL = root.appendingPathComponent("thumb.png")
+        XCTAssertTrue(ProviderPicture.writeDownsampledPNG(from: largePNG, to: thumbURL, maxPixelSize: 50))
+        let thumbImage = try XCTUnwrap(UIImage(contentsOfFile: thumbURL.path)?.cgImage)
+        XCTAssertEqual(max(thumbImage.width, thumbImage.height), 50)
+    }
+
+    /// Step 4's `case let data as Data` fallback is restricted to image types so
+    /// a document or video whose file fails is never materialized in RAM as Data.
+    func testStep4DataFallbackRejectsNonImageDocumentsAndVideos() async throws {
+        let (collector, staging) = try collector(fileLimit: 4096)
+        let pdfProvider = FileFailingProvider()
+        pdfProvider.registerDataRepresentation(forTypeIdentifier: UTType.pdf.identifier, visibility: .all) { completion in
+            completion(Data("%PDF-1.4 sample".utf8), nil)
+            return nil
+        }
+        pdfProvider.suggestedName = "Large.pdf"
+
+        let result = await collector.collect(providers: [pdfProvider])
+
+        XCTAssertTrue(result.attachments.isEmpty, "non-image Data fallback must not be accepted in Step 4")
+        XCTAssertEqual(result.problems.count, 1)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: staging.url.path), [])
+    }
+
+    func testCollectorStopsPromptlyWhenTaskIsCancelled() async throws {
+        let (collector, staging) = try collector()
+        let first = try fileProvider(named: "a.pdf", bytes: 10, type: .pdf)
+        let second = try fileProvider(named: "b.pdf", bytes: 10, type: .pdf)
+
+        let task = Task {
+            await collector.collect(providers: [first, second])
+        }
+        task.cancel()
+        let result = await task.value
+
+        XCTAssertTrue(result.attachments.isEmpty)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: staging.url.path), [])
+    }
 }

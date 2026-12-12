@@ -302,14 +302,14 @@ extension AppState {
                             noteConnectionStep("Chat list read again: the kept list changed meanwhile (\(catalogRetryCount) of \(maximumCatalogRetries))")
                             guard catalogRetryCount < maximumCatalogRetries else {
                                 sessionCatalogLog.warning(
-                                    "Dashboard catalog mutation retry budget exhausted for \(profile, privacy: .public)."
+                                    "Dashboard catalog mutation retry budget exhausted for \(profile, privacy: .private(mask: .hash))."
                                 )
                                 lostEveryCommit = true
                                 break
                             }
                             continue
                         }
-                        sessionCatalogLog.notice("Dashboard catalog for \(profile, privacy: .public): \(combined.count, privacy: .public) sessions; \(self.sourceSummary(combined), privacy: .public)")
+                        sessionCatalogLog.notice("Dashboard catalog for \(profile, privacy: .private(mask: .hash)): \(combined.count, privacy: .public) sessions; \(self.sourceSummary(combined), privacy: .public)")
                         // Only rows fetched just now carry the host's current
                         // pin flags; cached ones may predate a change.
                         applyHostPins(scoped + (fetchedCronSessions ?? []), profile: profile, using: dashboardTicketBridge)
