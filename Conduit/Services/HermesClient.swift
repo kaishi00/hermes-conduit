@@ -4998,6 +4998,24 @@ final class HermesClient: ObservableObject {
         return removed
     }
 
+    // MARK: Plugins
+
+    /// One of Hermes' plugin actions (`plugins.manage`: list, install,
+    /// toggle, update, remove) for `profile`, its own plugins folder and
+    /// switches. Hermes' dashboard routes for plugins act on the dashboard's
+    /// own (default) profile whatever profile asks, so every bot's changes
+    /// go here (Eric, 2026-12-12). An install or update clones and scans a
+    /// repository: it gets the three minutes its dashboard route had.
+    func managePlugins(action: String, profile: String, params: [String: Any] = [:]) async throws -> [String: Any] {
+        var params = params
+        params["action"] = action
+        params["profile"] = profile
+        let timeout: TimeInterval = action == "install" || action == "update" ? 180 : action == "list" ? Self.requestTimeout : 60
+        let result = try await rpc("plugins.manage", params: params, timeout: timeout)
+        guard let object = result.anyValue as? [String: Any] else { throw HermesError.invalidResponse }
+        return object
+    }
+
     // MARK: Plugin settings
 
     /// A plugin's own settings fields with their current values

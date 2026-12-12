@@ -794,7 +794,7 @@ struct AgentPluginRow: Equatable, Identifiable {
 
     /// The folder name the update and remove routes take.
     var folderName: String {
-        guard let path, let last = path.split(separator: "/").last, !last.isEmpty else { return name }
+        guard let path, let last = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last, !last.isEmpty else { return name }
         return String(last)
     }
 
@@ -927,14 +927,104 @@ struct PluginCatalogEntry: Equatable, Identifiable {
     /// The catalog entry an installed plugin came from, matched by name or
     /// folder (the catalog name is often the repository's, not the
     /// manifest's).
-    static func entry(for plugin: AgentPluginRow, in catalog: [PluginCatalogEntry]) -> PluginCatalogEntry? {
-        catalog.first { isSource(named: $0.name, installed: $0.installed, of: plugin) }
+    /// The profile's install record names it, when it has one.
+    static func entry(for plugin: AgentPluginRow, in catalog: [PluginCatalogEntry], records: PluginProfileRecords? = nil) -> PluginCatalogEntry? {
+        if let recorded = records?.source[plugin.name] ?? records?.source[plugin.folderName] {
+            return catalog.first { $0.name == recorded }
+        }
+        return catalog.first { isSource(named: $0.name, installed: $0.installed, of: plugin) }
     }
 
     /// Whether an entry, by its name and installed flag, is the one an
     /// installed plugin came from (`entry(for:in:)`'s rule).
     static func isSource(named name: String, installed: Bool, of plugin: AgentPluginRow) -> Bool {
         installed && (name == plugin.name || name == plugin.folderName)
+    }
+}
+
+/// What one bot has from the plugin catalog, read from its own plugin list
+/// (`plugins.manage` `list`, its profile's plugins folder). Hermes' catalog
+/// marks what the dashboard's own (default) profile has, so every bot's
+/// installed and update marks come from here: each row names the catalog
+/// entry it came from (`catalog_name`, its install record) and whether that
+/// entry has moved past it (`update_available`). A plugin without a record
+/// counts by its name and folder, as Hermes matches one.
+struct PluginProfileRecords: Equatable {
+    /// Catalog names, plugin names and folders the profile has.
+    var have: Set<String> = []
+    /// Catalog names whose pin moved past the profile's install.
+    var updates: Set<String> = []
+    /// An installed plugin's catalog name, by its name or folder.
+    var source: [String: String] = [:]
+    /// The key Hermes switches a plugin by (names collide across category
+    /// folders), by its name or folder.
+    var keys: [String: String] = [:]
+    /// Each row as an installed plugin, for one the dashboard's list (kept
+    /// for a few seconds) doesn't show yet.
+    var rows: [AgentPluginRow] = []
+
+    init() {}
+
+    /// Nil for an answer with no list.
+    init?(_ answer: [String: Any]) {
+        guard let list = answer["plugins"] as? [Any] else { return nil }
+        for case let row as [String: Any] in list {
+            guard let name = row["name"] as? String, !name.isEmpty else { continue }
+            let key = (row["key"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            let dir = row["install_dir"] as? String ?? ""
+            let folder = dir.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init)
+            let names = [name, key, folder].compactMap { $0 }
+            have.formUnion(names)
+            for alias in [name, folder].compactMap({ $0 }) where key != nil { keys[alias] = key }
+            if let catalog = (row["catalog_name"] as? String).flatMap({ $0.isEmpty ? nil : $0 }) {
+                have.insert(catalog)
+                if row["update_available"] as? Bool == true { updates.insert(catalog) }
+                for alias in names { source[alias] = catalog }
+            }
+            let source = row["source"] as? String ?? ""
+            rows.append(AgentPluginRow(
+                name: name,
+                version: (row["version"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+                description: row["description"] as? String ?? "",
+                source: source,
+                runtimeStatus: row["status"] as? String ?? "inactive",
+                canRemove: source == "user" || source == "git",
+                canUpdateGit: false,
+                path: dir.isEmpty ? nil : dir,
+                authRequired: false,
+                authCommand: nil
+            ))
+        }
+    }
+
+    /// What a profile has before its list answers: the catalog's own marks
+    /// on the default profile, else what its installed plugins are called.
+    static func fallback(profile: String, installed: [AgentPluginRow]) -> PluginProfileRecords? {
+        guard profile != "default" else { return nil }
+        var records = PluginProfileRecords()
+        for plugin in installed {
+            records.have.insert(plugin.name)
+            records.have.insert(plugin.folderName)
+        }
+        return records
+    }
+
+    /// Without a plugin just removed, and the catalog entry it came from.
+    mutating func forget(_ plugin: AgentPluginRow, source: String?) {
+        let aliases = [plugin.name, plugin.folderName, keys[plugin.name], source].compactMap { $0 }
+        have.subtract(aliases)
+        if let source { updates.remove(source) }
+        rows.removeAll { $0.name == plugin.name }
+    }
+
+    /// The catalog with this profile's installed and update marks.
+    func marking(_ catalog: [PluginCatalogEntry]) -> [PluginCatalogEntry] {
+        catalog.map { entry in
+            var entry = entry
+            entry.installed = have.contains(entry.name)
+            entry.updateAvailable = entry.installed && updates.contains(entry.name)
+            return entry
+        }
     }
 }
 

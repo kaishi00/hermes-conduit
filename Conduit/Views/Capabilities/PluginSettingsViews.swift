@@ -27,12 +27,11 @@ struct PluginSettingsSection: View {
     /// Whose fields these are: the form edits only its own owner's.
     @State private var loadedFor: CapabilitySnapshotOwner?
 
-    /// Edits only while connected, on the default profile the store now
-    /// serves, read live: a page pushed on another profile opens up once
-    /// the store switches to the default one.
+    /// Edits only while connected, on the dashboard and profile the store
+    /// now serves (each bot keeps its own plugin settings), read live.
     private var canEdit: Bool {
         let owner = appState.currentCapabilitiesOwner
-        return appState.isConnected && store.canManagePlugins && store.serves(owner) && loadedFor == owner
+        return appState.isConnected && store.serves(owner) && loadedFor == owner
     }
 
     private var dirty: Bool {
@@ -67,10 +66,6 @@ struct PluginSettingsSection: View {
                         }
                         .disabled(saving || !dirty)
                         .conduitGlassControl(cornerRadius: 16, tint: .conduitAccent.opacity(0.14))
-                    } else {
-                        Text("Hermes keeps plugin settings for the host's default profile. Switch to it to change them.")
-                            .scaledFont(.caption)
-                            .foregroundStyle(.secondary)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

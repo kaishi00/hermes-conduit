@@ -255,7 +255,6 @@ extension KanbanTests {
         XCTAssertEqual(PluginCatalogEntry.entry(for: weather, in: catalog)?.name, "hermes-weather")
         XCTAssertEqual(catalog[1].displayName, "other")
         XCTAssertEqual(catalog[1].tier, "community")
-        XCTAssertEqual(CapabilitiesStore.pluginPath("model-providers/open router"), "model-providers/open%20router")
     }
 
     // MARK: Search
@@ -458,13 +457,13 @@ extension KanbanTests {
         let requester = CapabilityMockRequester(responses: [
             "/api/dashboard/plugins/hub": ["plugins": [["name": "Weather", "source": "git", "runtime_status": "disabled"]]],
             "/api/dashboard/plugins/catalog": ["entries": [[String: Any]]()],
-            "/api/dashboard/agent-plugins/Weather/enable": ["ok": true, "restart_required": true],
+            "plugins.manage toggle": ["ok": true, "restart_required": true],
         ])
         let store = CapabilitiesStore()
         await store.loadConnectors()
         XCTAssertNotNil(store.connectorsError, "an unconfigured store has no dashboard to read")
 
-        store.configure(requester: requester, profile: "default")
+        store.configure(requester: requester, profile: "default", plugins: requester.manage)
         await store.loadPlugins()
         XCTAssertEqual(store.plugins.map(\.name), ["Weather"])
         XCTAssertFalse(store.pluginsNeedRestart)
@@ -472,7 +471,11 @@ extension KanbanTests {
         try await store.setPluginEnabled(store.plugins[0], enabled: true)
         XCTAssertTrue(store.plugins[0].isEnabled)
         XCTAssertTrue(store.pluginsNeedRestart)
-        XCTAssertEqual(requester.calls.last?.method, "POST")
+        let toggle = try XCTUnwrap(requester.calls.last)
+        XCTAssertEqual(toggle.path, "plugins.manage toggle")
+        XCTAssertEqual(toggle.body?["key"] as? String, "Weather")
+        XCTAssertEqual(toggle.body?["enable"] as? Bool, true)
+        XCTAssertEqual(toggle.body?["profile"] as? String, "default")
         XCTAssertTrue(store.pluginBusy.isEmpty)
     }
 
@@ -556,10 +559,10 @@ extension KanbanTests {
         let requester = CapabilityMockRequester(responses: [
             "/api/dashboard/plugins/hub": ["plugins": [["name": "Weather", "source": "git", "runtime_status": "disabled"]]],
             "/api/dashboard/plugins/catalog": ["entries": [["name": "Maps"]]],
-            "/api/dashboard/agent-plugins/Weather/enable": ["ok": true],
+            "plugins.manage toggle": ["ok": true],
         ])
         let store = CapabilitiesStore()
-        store.configure(requester: requester, profile: "default")
+        store.configure(requester: requester, profile: "default", plugins: requester.manage)
         var held: CheckedContinuation<Void, Never>?
         requester.beforeAnswering = { path in
             guard path == "/api/dashboard/plugins/catalog", held == nil else { return }
@@ -860,24 +863,21 @@ extension KanbanTests {
         XCTAssertEqual(sent?.1, "default")
     }
 
-    /// Hermes keeps plugin settings for the default profile only: another
-    /// profile's save writes nothing.
-    func testAPluginSettingsSaveOnAnotherProfileWritesNothing() async throws {
+    /// Each bot keeps its own plugin settings: another profile's save
+    /// writes its keys to that profile's `.env` and its values for it.
+    func testAPluginSettingsSaveOnAnotherProfileWritesItsOwn() async throws {
         let requester = CapabilityMockRequester(responses: ["/api/env": ["ok": true]])
         let store = CapabilitiesStore()
         store.configure(requester: requester, profile: "work")
-        var called = false
-        do {
-            _ = try await store.savePluginSettings(save: PluginSettings.Save(values: ["days": 7], secrets: ["A_KEY": "a"])) { _, _ in
-                called = true
-                return nil
-            }
-            XCTFail("another profile's save is turned down")
-        } catch {
-            guard case .declined = error as? CapabilitiesStoreError else { return XCTFail("\(error)") }
+        var sentProfile: String?
+        _ = try await store.savePluginSettings(save: PluginSettings.Save(values: ["days": 7], secrets: ["A_KEY": "a"])) { _, profile in
+            sentProfile = profile
+            return nil
         }
-        XCTAssertFalse(called)
-        XCTAssertTrue(requester.calls.isEmpty)
+        XCTAssertEqual(sentProfile, "work")
+        let writes = requester.calls.filter { $0.method == "PUT" }
+        XCTAssertEqual(writes.map(\.path), ["/api/env?profile=work"])
+        XCTAssertEqual(writes.first?.body?["profile"] as? String, "work")
     }
 
     /// A switch after the first key stops the rest, and the error says some
@@ -1482,14 +1482,14 @@ extension KanbanTests {
         let requester = CapabilityMockRequester(responses: [
             "/api/dashboard/plugins/hub": ["plugins": [["name": "Weather", "source": "git", "runtime_status": "disabled"]]],
             "/api/dashboard/plugins/catalog": ["entries": [[String: Any]]()],
-            "/api/dashboard/agent-plugins/Weather/enable": ["ok": true],
+            "plugins.manage toggle": ["ok": true],
             "/api/mcp/servers": ["servers": [["name": "linear", "transport": "http", "url": "https://l", "enabled": false]]],
             "/api/mcp/catalog": ["entries": [[String: Any]]()],
             "/api/mcp/servers/linear/enabled": ["ok": true],
             "/api/mcp/servers/linear/test": ["ok": true],
         ])
         let store = CapabilitiesStore()
-        store.configure(requester: requester, profile: "default")
+        store.configure(requester: requester, profile: "default", plugins: requester.manage)
         await store.loadPlugins()
         await store.loadConnectors()
         var held: [CheckedContinuation<Void, Never>] = []
@@ -1513,22 +1513,67 @@ extension KanbanTests {
         XCTAssertEqual(store.servers.first?.enabled, true, "the refresh read the server before it was turned on")
     }
 
-    func testCapabilitiesStoreChangesPluginsOnlyFromTheDefaultProfile() async {
+    /// Every bot changes its own plugins: each change goes to Hermes'
+    /// `plugins.manage` for the profile on screen, by the key its own list
+    /// gives, never to the dashboard routes that act on the default profile
+    /// (Eric, 2026-12-12).
+    func testEachProfileChangesItsOwnPlugins() async throws {
         let requester = CapabilityMockRequester(responses: [
-            "/api/dashboard/agent-plugins/Weather/enable": ["ok": true],
+            "/api/dashboard/plugins/hub": ["plugins": [["name": "Weather", "source": "git", "runtime_status": "enabled", "path": "/h/profiles/work/plugins/weather-repo"]]],
+            "/api/dashboard/plugins/catalog": ["entries": [
+                ["name": "weather-repo", "installed": false],
+                ["name": "notes", "installed": true],
+            ]],
+            "plugins.manage list": ["plugins": [[
+                "name": "Weather", "key": "tools/weather", "source": "git", "status": "enabled",
+                "install_dir": "/h/profiles/work/plugins/weather-repo", "catalog_name": "weather-repo", "update_available": true,
+            ]]],
+            "plugins.manage toggle": ["ok": true],
+            "plugins.manage update": ["ok": true, "restart_required": false],
+            "plugins.manage remove": ["ok": true],
+            "plugins.manage install": ["ok": true, "plugin_name": "Notes"],
             "/api/analytics/usage": ["tools": [["tool": "terminal", "count": 4]]],
         ])
         let store = CapabilitiesStore()
-        store.configure(requester: requester, profile: "work")
-        XCTAssertFalse(store.canManagePlugins)
-        let weather = AgentPluginRow.list(from: ["plugins": [["name": "Weather", "source": "git"]]])[0]
-        do {
-            try await store.setPluginEnabled(weather, enabled: true)
-            XCTFail("Hermes would apply it to the default profile")
-        } catch {
-            XCTAssertTrue(error is CapabilitiesStoreError)
-        }
-        XCTAssertTrue(requester.calls.isEmpty)
+        store.hubSettleDelay = .zero
+        store.configure(requester: requester, profile: "work", plugins: requester.manage)
+        await store.loadPlugins()
+        let weather = try XCTUnwrap(store.plugins.first)
+
+        // What the bot has from the catalog is its own, not the default's.
+        XCTAssertEqual(store.catalogEntry(for: weather)?.name, "weather-repo")
+        XCTAssertEqual(store.catalogEntry(for: weather)?.updateAvailable, true)
+        XCTAssertEqual(CapabilityPluginFilter.catalog(store.pluginCatalog, query: "").map(\.name), ["notes"])
+
+        requester.calls.removeAll()
+        try await store.setPluginEnabled(weather, enabled: false)
+        _ = try await store.updatePlugin(weather)
+        requester.responses["plugins.manage list"] = ["plugins": [Any]()]
+        requester.responses["/api/dashboard/plugins/hub"] = ["plugins": [Any]()]
+        try await store.removePlugin(weather)
+        XCTAssertEqual(
+            CapabilityPluginFilter.catalog(store.pluginCatalog, query: "").map(\.name), ["notes", "weather-repo"],
+            "the removed plugin is offered again at once"
+        )
+        let notes = try XCTUnwrap(store.pluginCatalog.first { $0.name == "notes" })
+        _ = try await store.installPlugin(notes)
+        let changes = requester.calls.filter { $0.method == "RPC" && $0.path != "plugins.manage list" }
+        XCTAssertEqual(changes.map(\.path), ["plugins.manage toggle", "plugins.manage update", "plugins.manage remove", "plugins.manage install"])
+        XCTAssertEqual(changes.map { $0.body?["profile"] as? String }, ["work", "work", "work", "work"])
+        XCTAssertEqual(changes[0].body?["key"] as? String, "tools/weather", "a switch names the key from the bot's own list")
+        XCTAssertEqual(changes[1].body?["name"] as? String, "weather-repo")
+        XCTAssertEqual(changes[2].body?["name"] as? String, "weather-repo")
+        XCTAssertEqual(changes[3].body?["catalog_name"] as? String, "notes")
+        XCTAssertFalse(requester.calls.contains { $0.path.contains("agent-plugins") })
+        XCTAssertFalse(
+            requester.calls.contains { $0.path == "/api/dashboard/plugins/catalog" },
+            "a change leaves the catalog as it is"
+        )
+        await store.pluginsSettled()
+        XCTAssertTrue(
+            requester.calls.contains { $0.path == "/api/dashboard/plugins/hub" && $0.method == "GET" },
+            "the installed list is read again once Hermes' dashboard lets go of its kept one"
+        )
 
         // Counts already read survive a failed refresh.
         await store.loadToolCalls()
@@ -1536,6 +1581,45 @@ extension KanbanTests {
         requester.responses["/api/analytics/usage"] = nil
         await store.loadToolCalls()
         XCTAssertEqual(store.toolCalls, ["terminal": 4])
+    }
+
+    /// Right after a change Hermes' dashboard answers with the plugin list it
+    /// kept from before it: a refresh then leaves the installed list alone,
+    /// so a removed plugin doesn't come back, until the read once it lets go.
+    func testARefreshBeforeTheSettleReadLeavesTheInstalledList() async throws {
+        let requester = CapabilityMockRequester(responses: [
+            "/api/dashboard/plugins/hub": ["plugins": [["name": "Weather", "source": "git", "runtime_status": "enabled"]]],
+            "/api/dashboard/plugins/catalog": ["entries": [[String: Any]]()],
+            "plugins.manage remove": ["ok": true],
+        ])
+        let store = CapabilitiesStore()
+        store.hubSettleDelay = .seconds(600)
+        store.configure(requester: requester, profile: "default", plugins: requester.manage)
+        await store.loadPlugins()
+        try await store.removePlugin(try XCTUnwrap(store.plugins.first))
+        requester.calls.removeAll()
+        await store.loadPlugins()
+        XCTAssertTrue(store.plugins.isEmpty, "Hermes' kept list doesn't bring the removed plugin back")
+        XCTAssertFalse(requester.calls.contains { $0.path == "/api/dashboard/plugins/hub" })
+    }
+
+    /// A refusal Hermes answers as `ok: false` says why and changes nothing.
+    func testAPluginChangeHermesRefusesSaysWhy() async throws {
+        let requester = CapabilityMockRequester(responses: [
+            "/api/dashboard/plugins/hub": ["plugins": [["name": "Weather", "source": "git", "runtime_status": "enabled"]]],
+            "/api/dashboard/plugins/catalog": ["entries": [[String: Any]]()],
+            "plugins.manage remove": ["ok": false, "error": "held back"],
+        ])
+        let store = CapabilitiesStore()
+        store.configure(requester: requester, profile: "default", plugins: requester.manage)
+        await store.loadPlugins()
+        do {
+            try await store.removePlugin(try XCTUnwrap(store.plugins.first))
+            XCTFail("Hermes refused it")
+        } catch {
+            XCTAssertEqual(error as? CapabilitiesStoreError, .declined("held back"))
+        }
+        XCTAssertEqual(store.plugins.map(\.name), ["Weather"])
     }
 
     /// Each tab opens on the lists it showed last time, kept on the phone,
@@ -1611,7 +1695,7 @@ extension KanbanTests {
 
         // A switch flipped on a kept list is kept, and the list read again.
         let third = CapabilitiesStore()
-        third.configure(requester: hermes, profile: "default", answers: kept.answers, dashboardAnswers: dashboardKept.answers)
+        third.configure(requester: hermes, profile: "default", answers: kept.answers, dashboardAnswers: dashboardKept.answers, plugins: hermes.manage)
         hermes.responses["/api/mcp/servers"] = ["servers": [["name": "github", "transport": "http", "url": "https://g", "enabled": false]]]
         hermes.responses["/api/mcp/servers/github/enabled"] = ["ok": true]
         hermes.calls.removeAll()
@@ -1622,20 +1706,19 @@ extension KanbanTests {
         XCTAssertFalse(third.showsKept.contains(.connectors))
 
         // A plugin's switch on the rows Hermes gave is kept as Hermes took
-        // it, with no read again.
+        // it, with no read again until Hermes' dashboard lets go of its list.
         await third.loadPlugins()
-        hermes.responses["/api/dashboard/agent-plugins/Weather/enable"] = ["ok": true]
+        hermes.responses["plugins.manage toggle"] = ["ok": true]
         hermes.calls.removeAll()
         try await third.setPluginEnabled(third.plugins[0], enabled: true)
         let keptPlugins = kept.saved[CapabilitiesStore.KeptRoute.plugins]?["plugins"] as? [[String: Any]]
         XCTAssertEqual(keptPlugins?.first?["runtime_status"] as? String, "enabled")
         XCTAssertEqual(kept.written.last, CapabilitiesStore.KeptRoute.plugins)
-        XCTAssertEqual(hermes.calls.map(\.method), ["POST"])
+        XCTAssertEqual(hermes.calls.map(\.path), ["plugins.manage toggle"])
 
         // With nothing kept to change, the switch still counts as a write,
         // so a read asked before it isn't kept after it.
         kept.forget(CapabilitiesStore.KeptRoute.plugins)
-        hermes.responses["/api/dashboard/agent-plugins/Weather/disable"] = ["ok": true]
         try await third.setPluginEnabled(third.plugins[0], enabled: false)
         XCTAssertNil(kept.saved[CapabilitiesStore.KeptRoute.plugins])
         XCTAssertEqual(kept.noted, [CapabilitiesStore.KeptRoute.plugins])
@@ -1645,7 +1728,7 @@ extension KanbanTests {
         await third.loadPlugins()
         XCTAssertEqual((kept.saved[CapabilitiesStore.KeptRoute.plugins]?["plugins"] as? [Any])?.count, 1)
         hermes.responses["/api/dashboard/plugins/hub"] = nil
-        hermes.responses["/api/dashboard/agent-plugins/Weather"] = ["ok": true]
+        hermes.responses["plugins.manage remove"] = ["ok": true]
         try await third.removePlugin(third.plugins[0])
         XCTAssertEqual((kept.saved[CapabilitiesStore.KeptRoute.plugins]?["plugins"] as? [Any])?.count, 0)
 
@@ -1685,7 +1768,7 @@ extension KanbanTests {
         await first.loadPlugins()
 
         let store = CapabilitiesStore()
-        store.configure(requester: hermes, profile: "default", answers: kept.answers, dashboardAnswers: dashboardKept.answers)
+        store.configure(requester: hermes, profile: "default", answers: kept.answers, dashboardAnswers: dashboardKept.answers, plugins: hermes.manage)
         XCTAssertEqual(store.showsKept, [.connectors, .connectorCatalog, .plugins], "No plugin catalog was kept")
         hermes.calls.removeAll()
         do {
@@ -1720,7 +1803,7 @@ extension KanbanTests {
         )
 
         hermes.responses["/api/dashboard/plugins/hub"] = nil
-        hermes.responses["/api/dashboard/agent-plugins/Weather/update"] = ["ok": true]
+        hermes.responses["plugins.manage update"] = ["ok": true]
         let outcome = try await store.updatePlugin(store.plugins[0])
         XCTAssertEqual(outcome, .updated(restartRequired: true))
         XCTAssertEqual(kept.noted.last, CapabilitiesStore.KeptRoute.plugins, "A read asked before the update isn't kept after it")
@@ -1757,7 +1840,7 @@ extension KanbanTests {
         let kept = KeptCapabilityAnswers()
         let dashboardKept = KeptCapabilityAnswers()
         let store = CapabilitiesStore()
-        store.configure(requester: hermes, profile: "default", answers: kept.answers, dashboardAnswers: dashboardKept.answers)
+        store.configure(requester: hermes, profile: "default", answers: kept.answers, dashboardAnswers: dashboardKept.answers, plugins: hermes.manage)
         await store.loadPlugins()
         let weather = try XCTUnwrap(store.plugins.first { $0.name == "Weather" })
         let maps = try XCTUnwrap(store.plugins.first { $0.name == "Maps" })
@@ -1766,20 +1849,20 @@ extension KanbanTests {
         // Hermes takes each change, and every read after it fails.
         hermes.responses["/api/dashboard/plugins/hub"] = nil
         hermes.responses["/api/dashboard/plugins/catalog"] = nil
-        hermes.responses["/api/dashboard/agent-plugins/Weather"] = ["ok": true]
+        hermes.responses["plugins.manage remove"] = ["ok": true]
         try await store.removePlugin(weather)
         XCTAssertEqual(
             CapabilityPluginFilter.catalog(store.pluginCatalog, query: "").map(\.name), ["Notes", "Weather"],
             "The removed plugin is offered again at once"
         )
-        hermes.responses["/api/dashboard/agent-plugins/Maps/update"] = ["ok": true]
+        hermes.responses["plugins.manage update"] = ["ok": true]
         _ = try await store.updatePlugin(maps)
         XCTAssertEqual(store.pluginCatalog.first { $0.name == "Maps" }?.updateAvailable, false)
-        hermes.responses["/api/dashboard/agent-plugins/install"] = ["plugin_name": "Notes"]
+        hermes.responses["plugins.manage install"] = ["plugin_name": "Notes"]
         _ = try await store.installPlugin(notes)
         XCTAssertEqual(
             store.pluginCatalog.first { $0.name == "Notes" }?.installed, false,
-            "The catalog shown keeps an installed entry until Hermes' answer brings its row"
+            "Without the profile's own list, the catalog shown keeps an installed entry until Hermes' answer brings its row"
         )
         XCTAssertEqual(dashboardKept.written.filter { $0 == CapabilitiesStore.KeptRoute.pluginCatalog }.count, 3)
 
@@ -1840,7 +1923,7 @@ extension KanbanTests {
             "/api/dashboard/plugins/catalog": ["entries": [["name": "Weather", "installed": true]]],
             "/api/mcp/servers/github": ["ok": true],
             "/api/mcp/servers/linear/enabled": ["ok": true],
-            "/api/dashboard/agent-plugins/Weather": ["ok": true],
+            "plugins.manage remove": ["ok": true],
         ])
         let kept = KeptCapabilityAnswers()
         let dashboardKept = KeptCapabilityAnswers()
@@ -1848,7 +1931,7 @@ extension KanbanTests {
         let elsewhere = KeptCapabilityAnswers()
         let store = CapabilitiesStore()
         func open(_ requester: CapabilityMockRequester?) {
-            store.configure(requester: requester, profile: "default", answers: kept.answers, dashboardAnswers: dashboardKept.answers)
+            store.configure(requester: requester, profile: "default", answers: kept.answers, dashboardAnswers: dashboardKept.answers, plugins: requester?.manage)
         }
         // Hermes answers the change once the store has switched away.
         func switching(at route: String) {
@@ -1866,7 +1949,7 @@ extension KanbanTests {
         try await store.removeServer("github")
         switching(at: "/api/mcp/servers/linear/enabled")
         try await store.setServerEnabled("linear", enabled: false)
-        switching(at: "/api/dashboard/agent-plugins/Weather")
+        switching(at: "plugins.manage remove")
         try await store.removePlugin(store.plugins[0])
         XCTAssertEqual(store.profile, "work")
         XCTAssertTrue(store.servers.isEmpty && store.plugins.isEmpty, "The profile switched to shows none of it")
@@ -2116,6 +2199,18 @@ private final class CapabilityMockRequester: DashboardJSONRequester {
 
     init(responses: [String: [String: Any]]) {
         self.responses = responses
+    }
+
+    /// Hermes' plugin actions (`plugins.manage`), answered as the route
+    /// `plugins.manage <action>` and recorded as an `RPC` call with their
+    /// params.
+    var manage: CapabilitiesStore.PluginManager {
+        { action, profile, params in
+            var params = params
+            params["action"] = action
+            params["profile"] = profile
+            return try await self.requestJSON(path: "plugins.manage \(action)", method: "RPC", body: params, timeoutMilliseconds: 0, maxResponseBytes: 0)
+        }
     }
 
     func requestJSON(
