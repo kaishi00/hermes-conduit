@@ -5413,6 +5413,232 @@ extension AppStateMultiDashboardTests {
             try await held.answer(request.path == AppState.KeptRoute.skills ? skills : toolsets)
         }
     }
+
+    // MARK: - Concurrency & cross-dashboard safety
+
+    func testArchiveAndDeleteOtherProfileSessionDoNotClearNewDashboardsMutationID() async throws {
+        // (a) Switching dashboards immediately clears sessionMutationID (no lockout)
+        // AND a new mutation started on the new dashboard is not cleared by the stale defer.
+        let (appState, held, vps) = heldSwitchFixture()
+        appState.profiles = ["default", "work"]
+        var row = macSession("other-prof-1")
+        row.profile = "work"
+
+        let archive = Task { await appState.archiveOtherProfileSession(row) }
+        try await held.answer()
+        try await held.waitForRequests(2)
+        XCTAssertEqual(appState.sessionMutationID, "other-prof-1")
+
+        await appState.switchDashboard(to: vps.id)
+        XCTAssertNil(appState.sessionMutationID, "switching dashboards must clear outgoing sessionMutationID so new dashboard isn't locked out")
+
+        // Even a new mutation on the new dashboard with the SAME session id survives the stale defer.
+        appState.sessionMutationID = "other-prof-1"
+        try await held.answer()
+        let archived = await archive.value
+        XCTAssertFalse(archived)
+        XCTAssertEqual(appState.sessionMutationID, "other-prof-1", "stale archive defer must not clear new dashboard's sessionMutationID")
+
+        // (b) Bridge replaced without switchDashboard still clears sessionMutationID when stale request settles.
+        let (appStateSwap, heldSwap, vpsSwap) = heldSwitchFixture()
+        let replacementHeld = HeldDashboardRequests(baseURL: vpsSwap.normalizedURL, dashboardID: appStateSwap.activeDashboardID)
+        addTeardownBlock { @MainActor in replacementHeld.releaseAll() }
+        appStateSwap.profiles = ["default", "work"]
+        let archiveSwap = Task { await appStateSwap.archiveOtherProfileSession(row) }
+        try await heldSwap.answer()
+        try await heldSwap.waitForRequests(2)
+        appStateSwap.installDashboardTicketBridgeForTesting(replacementHeld.bridge)
+        try await heldSwap.answer()
+        let swappedArchive = await archiveSwap.value
+        XCTAssertFalse(swappedArchive)
+        XCTAssertNil(appStateSwap.sessionMutationID, "replacing bridge mid-mutation must not leave sessionMutationID permanently stuck")
+
+        // (c) Same guarantees for deleteOtherProfileSession.
+        let (appState2, held2, vps2) = heldSwitchFixture()
+        appState2.profiles = ["default", "work"]
+        let delete = Task { await appState2.deleteOtherProfileSession(row) }
+        try await held2.answer()
+        try await held2.waitForRequests(2)
+
+        await appState2.switchDashboard(to: vps2.id)
+        XCTAssertNil(appState2.sessionMutationID, "switching dashboards must clear outgoing delete sessionMutationID")
+        appState2.sessionMutationID = "vps2-in-flight"
+        try await held2.answer()
+        let deleted = await delete.value
+        XCTAssertFalse(deleted)
+        XCTAssertEqual(appState2.sessionMutationID, "vps2-in-flight", "old dashboard's delete defer must not clear new dashboard's sessionMutationID")
+    }
+
+    func testRefreshGatewayDiagnosticsDropsStaleResponseAndPreservesNewLoadingState() async throws {
+        let (appState, heldA, vps) = heldSwitchFixture()
+        let heldB = HeldDashboardRequests(baseURL: vps.normalizedURL, dashboardID: vps.id)
+        addTeardownBlock { @MainActor in heldB.releaseAll() }
+
+        let refreshA = Task { await appState.refreshGatewayDiagnostics() }
+        try await heldA.waitForRequests(3)
+        XCTAssertTrue(appState.gatewayDiagnosticsLoading)
+
+        // Switch dashboard & start a fresh diagnostics refresh on B.
+        appState.savedDashboardRegistry.activeDashboardID = vps.id
+        appState.installDashboardTicketBridgeForTesting(heldB.bridge)
+        let refreshB = Task { await appState.refreshGatewayDiagnostics() }
+        try await heldB.waitForRequests(3)
+        XCTAssertTrue(appState.gatewayDiagnosticsLoading)
+
+        // Stale A responses arrive: must neither overwrite diagnostics nor clear B's loading flag.
+        try await heldA.answer(["gateway_running": false, "version": "stale-A"])
+        try await heldA.answer(["platforms": []])
+        try await heldA.answer(["lines": ["stale-log"]])
+        await refreshA.value
+        XCTAssertTrue(appState.gatewayDiagnosticsLoading, "stale refresh A must not clear refresh B's loading indicator")
+        XCTAssertNotEqual(appState.gatewayDiagnostics?.version, "stale-A")
+
+        // Now B completes and populates diagnostics.
+        try await heldB.answer(["gateway_running": true, "version": "fresh-B"])
+        try await heldB.answer(["platforms": []])
+        try await heldB.answer(["lines": ["fresh-log"]])
+        await refreshB.value
+        XCTAssertFalse(appState.gatewayDiagnosticsLoading)
+        XCTAssertEqual(appState.gatewayDiagnostics?.version, "fresh-B")
+    }
+
+    func testRefreshGatewayDiagnosticsClearsLoadingAfterSwitchWithoutNewRefresh() async throws {
+        let (appState, heldA, vps) = heldSwitchFixture()
+
+        let refreshA = Task { await appState.refreshGatewayDiagnostics() }
+        try await heldA.waitForRequests(3)
+        XCTAssertTrue(appState.gatewayDiagnosticsLoading)
+
+        // Switch dashboard / disconnect WITHOUT starting another refresh on the same runtime.
+        appState.savedDashboardRegistry.activeDashboardID = vps.id
+        appState.dashboardTicketBridge = nil
+        try await heldA.answer(["gateway_running": false, "version": "stale-A"])
+        try await heldA.answer(["platforms": []])
+        try await heldA.answer(["lines": []])
+        await refreshA.value
+
+        XCTAssertFalse(appState.gatewayDiagnosticsLoading, "gatewayDiagnosticsLoading must not stay stuck true after switch/disconnect")
+        XCTAssertNil(appState.gatewayDiagnostics, "stale diagnostics must still be discarded")
+    }
+
+    func testWatchFarRuntimeReachingExitsPromptlyOnCancellation() async throws {
+        let mac = dashboard("Mac", "https://mac-\(UUID().uuidString.lowercased()).invalid")
+        let vps = dashboard("VPS", "https://vps-\(UUID().uuidString.lowercased()).invalid")
+        var registry = SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps])
+        registry.dashboards = registry.dashboards.map { var d = $0; d.combined = true; return d }
+        let appState = makeAppState(registry: registry)
+
+        let transport = MultiDashboardImmediateOpenTransport()
+        let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "t")
+        let client = HermesClient(
+            connection: connection,
+            profile: "default",
+            transportFactory: { transport },
+            keepaliveInterval: nil,
+            monitorsPath: false
+        )
+        try await client.connect()
+        defer { client.disconnect() }
+        let held = HeldDashboardRequests(baseURL: vps.normalizedURL, dashboardID: vps.id)
+        addTeardownBlock { @MainActor in held.releaseAll() }
+        let kept = KeptDashboardRuntime(client: client, bridge: held.bridge, connection: connection, keptAt: Date())
+        // Leave notifierPlugin.state == .unknown so the second wait loop runs.
+        kept.runtime.notifierPlugin = NotifierPluginStatus(state: .unknown)
+        appState.keptDashboardRuntimes[vps.id] = kept
+
+        let reachTask = Task {
+            await appState.watchFarRuntimeReaching(vps.id, timeout: .seconds(10))
+        }
+        try await Task.sleep(for: .milliseconds(30))
+        let start = ContinuousClock.now
+        reachTask.cancel()
+        let runtime = await reachTask.value
+        let elapsed = ContinuousClock.now - start
+
+        XCTAssertNil(runtime)
+        XCTAssertLessThan(elapsed, .seconds(2), "cancelled watchFarRuntimeReaching must unwind promptly")
+    }
+
+    func testHandleKeptDashboardEventDispatchesSynchronouslyOnMainActor() {
+        let mac = dashboard("Mac", "https://mac-\(UUID().uuidString.lowercased()).invalid")
+        let vps = dashboard("VPS", "https://vps-\(UUID().uuidString.lowercased()).invalid")
+        var registry = SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps])
+        registry.dashboards = registry.dashboards.map { var d = $0; d.combined = true; return d }
+        let appState = makeAppState(registry: registry)
+
+        let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "t")
+        let client = HermesClient(connection: connection, profile: "default", keepaliveInterval: nil, monitorsPath: false)
+        let held = HeldDashboardRequests(baseURL: vps.normalizedURL, dashboardID: vps.id)
+        addTeardownBlock { @MainActor in held.releaseAll() }
+        let kept = KeptDashboardRuntime(client: client, bridge: held.bridge, connection: connection, keptAt: Date())
+        appState.keptDashboardRuntimes[vps.id] = kept
+        appState.farChat = FarChatOwner(dashboardID: vps.id, profile: "default")
+        appState.act(onRuntime: kept.runtime) {
+            appState.activeSessionId = "far-chat-1"
+        }
+
+        // Dispatch streaming deltas; with direct MainActor dispatch (no Task hop),
+        // the far chat's streamingBuffer observes them immediately and in order without yielding.
+        appState.handleKeptDashboardEvent(.messageStart(sessionId: "far-chat-1"), from: vps.id, client: client)
+        appState.handleKeptDashboardEvent(.messageDelta(sessionId: "far-chat-1", text: "Hello"), from: vps.id, client: client)
+        appState.handleKeptDashboardEvent(.messageDelta(sessionId: "far-chat-1", text: ", world"), from: vps.id, client: client)
+        let buffered = appState.act(onRuntime: kept.runtime) { appState.shownChat.streamingBuffer }
+        XCTAssertEqual(buffered, "Hello, world", "kept dashboard events must apply synchronously on MainActor in order")
+    }
+}
+
+private final class MultiDashboardImmediateOpenTransport: HermesWebSocketTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var receiveContinuation: CheckedContinuation<URLSessionWebSocketTask.Message, Error>?
+
+    func makeSocket(
+        request: URLRequest,
+        onOpen: @escaping (any HermesWebSocket) -> Void,
+        onCloseBeforeOpen: @escaping (any HermesWebSocket) -> Void
+    ) -> any HermesWebSocket {
+        MultiDashboardImmediateOpenSocket(
+            onResume: { sock in onOpen(sock) },
+            onReceive: { [weak self] cont in
+                self?.lock.lock()
+                self?.receiveContinuation = cont
+                self?.lock.unlock()
+            }
+        )
+    }
+
+    func invalidate() {
+        lock.lock()
+        let cont = receiveContinuation
+        receiveContinuation = nil
+        lock.unlock()
+        cont?.resume(throwing: URLError(.cancelled))
+    }
+
+    func handshakeStatus(for socket: any HermesWebSocket) -> Int? { nil }
+    func refusedRedirectTarget(for socket: any HermesWebSocket) -> URL? { nil }
+}
+
+private final class MultiDashboardImmediateOpenSocket: HermesWebSocket {
+    var closeCode: URLSessionWebSocketTask.CloseCode = .invalid
+    private let onResume: (MultiDashboardImmediateOpenSocket) -> Void
+    private let onReceive: (CheckedContinuation<URLSessionWebSocketTask.Message, Error>) -> Void
+
+    init(
+        onResume: @escaping (MultiDashboardImmediateOpenSocket) -> Void,
+        onReceive: @escaping (CheckedContinuation<URLSessionWebSocketTask.Message, Error>) -> Void
+    ) {
+        self.onResume = onResume
+        self.onReceive = onReceive
+    }
+
+    func resume() { onResume(self) }
+    func cancel(with closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) { self.closeCode = closeCode }
+    func receive() async throws -> URLSessionWebSocketTask.Message {
+        try await withCheckedThrowingContinuation { onReceive($0) }
+    }
+    func send(_ message: URLSessionWebSocketTask.Message, completionHandler: @escaping @Sendable (Error?) -> Void) {
+        completionHandler(nil)
+    }
 }
 
 /// Hermes' answers to the bot editor's reads; with `holds` set, a describe

@@ -1022,6 +1022,9 @@ final class AppState: ObservableObject {
         set { shownRuntime.desktopViewsCursor = newValue }
     }
     @Published var sessionMutationID: String?
+    /// Per-mutation token so a stale mutation's defer never clears a newer
+    /// mutation's `sessionMutationID` while switches/disconnects still unblock it.
+    var sessionMutationToken: UUID?
     @Published var isRefreshingSessionCatalog = false
     /// Catalog reads on their way over a list Hermes may have changed since
     /// (`chatListShownIsStale`), by the scope each reads: the Chats list
@@ -5021,6 +5024,9 @@ final class AppState: ObservableObject {
         engine.onRanWithoutAsking = { [weak self] in _ = await self?.runPhoneSync(reason: .answered) }
         return engine
     }()
+    /// Pending debounced calendar-change sync task; cancelled when a newer
+    /// EventKit burst notification arrives.
+    var phoneCalendarDebounceTask: Task<Void, Never>?
 
     /// The settings Hermes may change, and the changes it asked for
     /// (AgentSettings.swift).

@@ -949,13 +949,14 @@ extension AppState {
     /// counts as read: there is nothing to ask).
     @discardableResult
     func refreshLiveSessionStatuses() async -> Bool {
+        guard sceneIsInView else { return false }
         // Its own task: a slow plugin read must not hold up live status.
         Task { [weak self] in await self?.refreshDesktopViewsIfDue() }
         Task { [weak self] in await self?.refreshLastVisibleIfNeeded() }
         Task { [weak self] in await self?.refreshLatestPreviewsIfNeeded() }
         // The other combined dashboards' rows, through their kept connections.
-        if sceneIsInView { Task { [weak self] in await self?.refreshFarLiveSessionStatusesIfDue() } }
-        guard sceneIsInView, let client, isConnected else { return false }
+        Task { [weak self] in await self?.refreshFarLiveSessionStatusesIfDue() }
+        guard let client, isConnected else { return false }
         guard client !== activeListUnsupportedClient else { return true }
         // The other profiles on screen are read at the same time, by name.
         let others = startOtherProfilesLiveStatusReads(client)

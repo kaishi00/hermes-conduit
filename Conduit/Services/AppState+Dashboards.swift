@@ -818,6 +818,10 @@ extension AppState {
         dashboardSwitchGeneration &+= 1
         // Usage Details is about a row of the dashboard left (issue 2740).
         if sessionUsageTarget != nil { sessionUsageTarget = nil }
+        // Any in-flight session mutation belonged to the outgoing dashboard;
+        // clear the lock so the new dashboard isn't blocked until it settles.
+        sessionMutationID = nil
+        sessionMutationToken = nil
         // Its feeds, their dot and a report open from it are the dashboard left's.
         resetFeedsForDashboardLeave()
         let generation = dashboardSwitchGeneration
@@ -1124,6 +1128,7 @@ extension AppState {
         forgetRelayGatewayIDs(of: id)
         // Drafts shared for this dashboard belong to the signed-out user.
         discardSharedDrafts(forDashboard: id)
+        Self.clearWatchAgentPictures()
         if id == activeDashboardID {
             // The signed-out user's waits leave the chips with them.
             needsYou.reset(dashboardID: nil)

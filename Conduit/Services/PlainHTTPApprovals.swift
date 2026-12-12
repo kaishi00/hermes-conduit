@@ -20,6 +20,11 @@ final class PlainHTTPApprovals: @unchecked Sendable {
     static let defaultsKey = "plainHTTPApprovedOrigins"
 
     private let lock = NSLock()
+    /// Serializes `UserDefaults.set` persistence strictly outside `lock`
+    /// (lock order: `persistLock` -> `lock`, never the reverse) so concurrent
+    /// approve/revoke calls cannot persist stale snapshots out of order while
+    /// `didChangeNotification` observers reading `isApproved` never deadlock.
+    private let persistLock = NSLock()
     private let defaults: UserDefaults
     private var cache: Set<String>?
 
@@ -109,14 +114,26 @@ final class PlainHTTPApprovals: @unchecked Sendable {
     }
 
     private func withOrigins<T>(_ body: (inout Set<String>) -> T) -> T {
-        lock.lock()
-        defer { lock.unlock() }
-        var origins = cache ?? Set(defaults.stringArray(forKey: Self.defaultsKey) ?? [])
-        let before = origins
-        let result = body(&origins)
-        cache = origins
-        if origins != before {
-            defaults.set(origins.sorted(), forKey: Self.defaultsKey)
+        let (result, changed): (T, Bool) = {
+            lock.lock()
+            defer { lock.unlock() }
+            var origins = cache ?? Set(defaults.stringArray(forKey: Self.defaultsKey) ?? [])
+            let before = origins
+            let result = body(&origins)
+            cache = origins
+            return (result, origins != before)
+        }()
+        if changed {
+            persistLock.lock()
+            defer { persistLock.unlock() }
+            let latest: [String]? = {
+                lock.lock()
+                defer { lock.unlock() }
+                return cache?.sorted()
+            }()
+            if let latest {
+                defaults.set(latest, forKey: Self.defaultsKey)
+            }
         }
         return result
     }

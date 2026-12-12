@@ -42,6 +42,24 @@ final class WatchToolRelayClient {
     /// A grant this close to its end isn't used.
     static let expiryMargin: TimeInterval = 30
 
+    /// Shared ephemeral session for production relay calls. `WatchToolRelayNoRedirects`
+    /// is stateless, so reusing one session avoids leaking a URLSession+delegate
+    /// pair for every short-lived grant.
+    static let session: URLSession = makeSession(protocolClasses: nil)
+
+    private static func makeSession(protocolClasses: [AnyClass]?) -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = Self.requestTimeout
+        configuration.timeoutIntervalForResource = Self.requestTimeout + 5
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        if let protocolClasses { configuration.protocolClasses = protocolClasses }
+        // The relay key travels in a header: never to another host.
+        return URLSession(configuration: configuration, delegate: WatchToolRelayNoRedirects(), delegateQueue: nil)
+    }
+
     let grantID: String
     let tools: Set<String>
     let expiresAt: Date?
@@ -58,7 +76,9 @@ final class WatchToolRelayClient {
     private let watchKey: String
     private let keys: WatchToolSeal.Keys
     private let maxCalls: Int
-    private let session: URLSession
+    // nonisolated(unsafe): deinit only invalidates a per-instance test session.
+    nonisolated(unsafe) private let session: URLSession
+    private let ownsSession: Bool
     private(set) var callsSent = 0
     private(set) var isGone = false
     private var inFlight = 0
@@ -89,16 +109,19 @@ final class WatchToolRelayClient {
         watchKey = grant.watchKey
         self.keys = keys
         maxCalls = grant.maxCalls
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = Self.requestTimeout
-        configuration.timeoutIntervalForResource = Self.requestTimeout + 5
-        configuration.httpCookieStorage = nil
-        configuration.httpShouldSetCookies = false
-        configuration.urlCache = nil
-        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        if let protocolClasses { configuration.protocolClasses = protocolClasses }
-        // The relay key travels in a header: never to another host.
-        session = URLSession(configuration: configuration, delegate: WatchToolRelayNoRedirects(), delegateQueue: nil)
+        if let protocolClasses {
+            session = Self.makeSession(protocolClasses: protocolClasses)
+            ownsSession = true
+        } else {
+            session = Self.session
+            ownsSession = false
+        }
+    }
+
+    deinit {
+        if ownsSession {
+            session.finishTasksAndInvalidate()
+        }
     }
 
     /// Where a start_job for `instructions` (and the model's `profile`)
@@ -224,9 +247,12 @@ final class WatchToolRelayClient {
         request.timeoutInterval = 10
         request.setValue("Bearer \(watchKey)", forHTTPHeaderField: "Authorization")
         let session = self.session
+        let ownsSession = self.ownsSession
         Task {
             _ = try? await session.data(for: request)
-            session.finishTasksAndInvalidate()
+            if ownsSession {
+                session.finishTasksAndInvalidate()
+            }
         }
     }
 }

@@ -142,7 +142,12 @@ extension AppState {
     func runAllProfilesCatalogPolling() async {
         while !Task.isCancelled {
             if isSceneActive { refreshAllProfilesCatalog() }
-            try? await Task.sleep(for: .seconds(20))
+            let wait = PollCadence.stretched(20, by: deviceConditions())
+            do {
+                try await Task.sleep(for: .seconds(wait))
+            } catch {
+                return
+            }
         }
     }
 
@@ -298,8 +303,8 @@ extension AppState {
         let profile = rowProfile(session)
         guard sessionMutationCanStart(hasTransport: dashboardTicketBridge != nil),
               let owner = currentDashboardRuntimeOwner() else { return false }
-        sessionMutationID = session.id
-        defer { sessionMutationID = nil }
+        let mutationToken = beginSessionMutation(session.id)
+        defer { endSessionMutation(session.id, token: mutationToken) }
         do {
             try await sendSessionMutation(session.id, body: ["archived": true], profile: profile, bridge: owner.bridge)
             guard ownsDashboardRuntime(owner) else { return false }
@@ -329,8 +334,8 @@ extension AppState {
         let dashboardID = activeDashboardID
         guard sessionMutationCanStart(hasTransport: dashboardTicketBridge != nil),
               let owner = currentDashboardRuntimeOwner() else { return false }
-        sessionMutationID = session.id
-        defer { sessionMutationID = nil }
+        let mutationToken = beginSessionMutation(session.id)
+        defer { endSessionMutation(session.id, token: mutationToken) }
         let deletedSessionIDs = Set(session.nestingIDs)
         // What is kept under its ids alone, by the rows on hand.
         let stateSessionIDs = idsNoOtherChatHereLists(session)
@@ -413,8 +418,8 @@ extension AppState {
         guard SessionRenameOperation.normalizedTitle(title, currentTitle: session.title) != nil,
               sessionMutationCanStart(hasTransport: dashboardTicketBridge != nil),
               let owner = currentDashboardRuntimeOwner() else { return false }
-        sessionMutationID = session.id
-        defer { sessionMutationID = nil }
+        let mutationToken = beginSessionMutation(session.id)
+        defer { endSessionMutation(session.id, token: mutationToken) }
         // Not the open chat's: only the stored title changes.
         let operations = SessionRenameOperation.Operations(
             renameRuntime: nil,

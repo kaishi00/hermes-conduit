@@ -2796,6 +2796,37 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertEqual(outcome, .sent)
         XCTAssertEqual(created, "Renew the insurance")
     }
+
+    func testPulseLookRelativeStringFormatsSafelyUnderConcurrentAccess() async {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var expected: [Int: (String, String)] = [:]
+        for offset in 0..<24 {
+            let target = now.addingTimeInterval(Double(offset - 12) * 3600)
+            let a = PulseLook.relativeString(for: target, relativeTo: now)
+            let b = PulseLook.relativeString(from: DateComponents(day: offset - 12))
+            XCTAssertFalse(a.isEmpty)
+            XCTAssertFalse(b.isEmpty)
+            expected[offset] = (a, b)
+        }
+        let results = await withTaskGroup(of: (Int, String, String).self) { group in
+            for offset in 0..<24 {
+                group.addTask {
+                    let target = now.addingTimeInterval(Double(offset - 12) * 3600)
+                    let a = PulseLook.relativeString(for: target, relativeTo: now)
+                    let b = PulseLook.relativeString(from: DateComponents(day: offset - 12))
+                    return (offset, a, b)
+                }
+            }
+            var collected: [(Int, String, String)] = []
+            for await item in group { collected.append(item) }
+            return collected
+        }
+        XCTAssertEqual(results.count, 24)
+        for (offset, a, b) in results {
+            XCTAssertEqual(a, expected[offset]?.0, "concurrent relativeString(for:relativeTo:) mismatch for offset \(offset)")
+            XCTAssertEqual(b, expected[offset]?.1, "concurrent relativeString(from:) mismatch for offset \(offset)")
+        }
+    }
 }
 
 /// Holds a bot list read until the test lets it go.

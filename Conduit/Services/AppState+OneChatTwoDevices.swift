@@ -974,8 +974,8 @@ extension AppState {
 
         let profile = activeProfile
         let owner = currentDashboardRuntimeOwner()
-        sessionMutationID = session.id
-        defer { sessionMutationID = nil }
+        let mutationToken = beginSessionMutation(session.id)
+        defer { endSessionMutation(session.id, token: mutationToken) }
         do {
             let body: [String: Any] = ["archived": archived]
             if let widgetSessionMutationRequestOverride {
@@ -1054,9 +1054,9 @@ extension AppState {
             }
         )
         sessionTitleRecoveryTracker.suppress(titleRecoveryTaskKeys)
-        sessionMutationID = session.id
+        let mutationToken = beginSessionMutation(session.id)
         defer {
-            sessionMutationID = nil
+            endSessionMutation(session.id, token: mutationToken)
             sessionTitleRecoveryTracker.unsuppress(titleRecoveryTaskKeys)
         }
 
@@ -1139,8 +1139,8 @@ extension AppState {
         let profile = activeProfile
         let dashboardID = activeDashboardID
         let owner = currentDashboardRuntimeOwner()
-        sessionMutationID = session.id
-        defer { sessionMutationID = nil }
+        let mutationToken = beginSessionMutation(session.id)
+        defer { endSessionMutation(session.id, token: mutationToken) }
         // One set for the success path and a delete answered after a switch.
         let deletedSessionIDs = Set(session.nestingIDs)
         // What is kept under its ids alone, and what a call hears of it,
@@ -1230,6 +1230,20 @@ extension AppState {
 
     /// Whether an archive, delete or rename may start now; says why not
     /// when it can't, instead of the tap doing nothing.
+    func beginSessionMutation(_ sessionID: String) -> UUID {
+        let token = UUID()
+        sessionMutationID = sessionID
+        sessionMutationToken = token
+        return token
+    }
+
+    func endSessionMutation(_ sessionID: String, token: UUID) {
+        if sessionMutationToken == token, sessionMutationID == sessionID {
+            sessionMutationID = nil
+            sessionMutationToken = nil
+        }
+    }
+
     func sessionMutationCanStart(hasTransport: Bool) -> Bool {
         guard sessionMutationID == nil else {
             showSessionMutationNotice(AppLocalization.string("Wait for the current conversation change to finish, then try again."))

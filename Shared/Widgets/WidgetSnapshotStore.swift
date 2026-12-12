@@ -20,10 +20,18 @@ struct WidgetSnapshotStore {
 
     func read() -> WidgetSnapshot? {
         let url = directory.appendingPathComponent(Self.filename)
-        guard let data = try? Data(contentsOf: url),
-              let value = try? JSONDecoder().decode(WidgetSnapshot.self, from: data),
-              value.schemaVersion == WidgetSnapshot.currentSchemaVersion else { return nil }
-        return value
+        guard fileManager.fileExists(atPath: url.path) else { return nil }
+        var snapshot: WidgetSnapshot?
+        var coordinationError: NSError?
+        NSFileCoordinator(filePresenter: nil).coordinate(
+            readingItemAt: url, options: [], error: &coordinationError
+        ) { coordinatedURL in
+            guard let data = try? Data(contentsOf: coordinatedURL),
+                  let value = try? JSONDecoder().decode(WidgetSnapshot.self, from: data),
+                  value.schemaVersion == WidgetSnapshot.currentSchemaVersion else { return }
+            snapshot = value
+        }
+        return snapshot
     }
 
     @discardableResult
@@ -32,10 +40,30 @@ struct WidgetSnapshotStore {
         encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(snapshot)
         let url = directory.appendingPathComponent(Self.filename)
-        if let previous = try? Data(contentsOf: url), previous == data { return false }
-        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-        try data.write(to: url, options: .atomic)
-        writeObserver?()
-        return true
+        if !fileManager.fileExists(atPath: directory.path) {
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [
+                .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication,
+            ])
+        }
+        var wrote = false
+        var writeError: Error?
+        var coordinationError: NSError?
+        NSFileCoordinator(filePresenter: nil).coordinate(
+            writingItemAt: url, options: .forReplacing, error: &coordinationError
+        ) { coordinatedURL in
+            if let previous = try? Data(contentsOf: coordinatedURL), previous == data {
+                return
+            }
+            do {
+                try data.write(to: coordinatedURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                wrote = true
+            } catch {
+                writeError = error
+            }
+        }
+        if let coordinationError { throw coordinationError }
+        if let writeError { throw writeError }
+        if wrote { writeObserver?() }
+        return wrote
     }
 }
