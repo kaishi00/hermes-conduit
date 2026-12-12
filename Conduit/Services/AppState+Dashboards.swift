@@ -818,6 +818,8 @@ extension AppState {
         dashboardSwitchGeneration &+= 1
         // Usage Details is about a row of the dashboard left (issue 2740).
         if sessionUsageTarget != nil { sessionUsageTarget = nil }
+        // Its feeds, their dot and a report open from it are the dashboard left's.
+        resetFeedsForDashboardLeave()
         let generation = dashboardSwitchGeneration
         let previousDashboardID = activeDashboardID
         chatSyncSettledDashboardID = nil

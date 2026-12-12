@@ -4629,7 +4629,9 @@ read-only guard on still-running Inbox runs (`Conduit/Services/AppState+SendMess
 the `Inbox` choice in Deliver to, in the scheduled-job editor and the blueprint
 form (`CronDeliveryTarget.withInbox`, left out for a script-only job), and the
 job detail sheet's Delivery row, which names it as the picker does ·
-Watch, CarPlay and notifier (not needed: served directly by Hermes core RPCs)
+Watch, CarPlay and notifier (not needed: served directly by Hermes core RPCs) ·
+Inbox feeds (see Inbox feeds: once a feed exists the page is a mailbox and
+these runs open from its Scheduled jobs row; the dot counts feed reports too)
 
 **Desktop app:** has it (`desktop/src/renderer/src/components/Inbox.tsx`, `desktop/src/renderer/src/state/inbox.ts`, `desktop/src/renderer/src/state/useInbox.ts`; desktop#1443): the `Inbox` rail section with an unread badge, hidden on `-32601`, ⌘1–⌘7 in rail order, `sessions.changed` refresh with a 60 s backstop, click-to-open + mark read, and a per-row read/unread toggle; the `Inbox` choice in a job's Deliver to on a host running Hermes 1.0.0 or later (`desktop/src/renderer/src/state/cron.ts` withInboxTarget, `desktop/src/renderer/src/state/useCron.ts`; desktop#1503), and a job's detail names its target as the picker does, Save only for a job Hermes sends no `deliver` for (`desktop/src/renderer/src/components/ScheduledJobs.tsx` through `deliveryTitle`; desktop#1505).
 
@@ -4655,7 +4657,80 @@ Watch, CarPlay and notifier (not needed: served directly by Hermes core RPCs)
 - Aggregating Inbox items across combined dashboards (currently scoped to the active dashboard and profile).
 - Tests: the queued refreshes' timing has no AppState harness (a `sessions.changed` refresh queued before a `-32601` answer, a rerun asked during an in-flight refresh, neither sending another `inbox.list`); the shared gate `hermesInboxAutoRefreshAllowed` is unit-tested (issue 4167).
 
-**Checked:** 2026-12-11, #4385 (issue 4361: tapping an item, or Open in its menu, opened its run behind the Inbox page and only marked it read; it now lets the list go first so the chat is pushed; Desktop not needed, its Open switches to Chats); 2026-12-09, #4262 (issue 4254: a sheet whose target list couldn't be read gains the Inbox after Save only once Hermes answers that it has one (`CronDeliveryTarget.whenInboxAnswers`); a blueprint form opened before the gallery's targets arrived follows them (`CronDeliveryTargetList`); a job Hermes sends no `deliver` for says Save only in its detail, as the desktop's does); 2026-12-09, #4247 (issue 4167: the Code and Tests lines name the profile-switch and sign-out paths and HermesInboxAppStateTests, the sign-out and profile-switch ruling is recorded, resetForSignOut has a state test, the queued refreshes' timing test is an open gap; no behavior change, Desktop not needed); 2026-12-09, #4252 (#4250's review leftovers: an open sheet gains the Inbox when `inbox.list` answers late; a several-target deliver loses only its Inbox on Script only; the job detail's Delivery row says Inbox, Save only and Home channel as the picker does, existing strings; without a Save only row the Inbox goes last; desktop#1505 for its two); 2026-12-09, #4250 (Eric on build 299: Deliver to had no Inbox choice; the job editor and the blueprint form offer it on a Hermes with the Inbox, not for a script-only job, with the existing Inbox string; desktop#1503 does the same; the Inbox page, tab and read state unchanged); 2026-12-08, #4202 (issue 4190: both Inbox failure logs write their error text through LogRedaction, so a transport error's address stays out of the system log; LogRedactionTests fails on an unredacted error logged public; no behavior change, Desktop not needed); 2026-12-08, #4187 (a failed Inbox read logs its session id hashed, not public, so the pinned LogRedactionTests stay green); 2026-12-07, #4165 (issue #4143: added the iOS Inbox page, optional tab, Bots Home pill, and Sessions top-bar icon; Desktop parity merged in desktop#1443).
+**Checked:** 2026-12-11, #4388 (Inbox feeds: the page becomes a mailbox once a feed exists, the jobs' runs behind its Scheduled jobs row, the + for a new feed; the button and tab dot count feed reports too); 2026-12-11, #4385 (issue 4361: tapping an item, or Open in its menu, opened its run behind the Inbox page and only marked it read; it now lets the list go first so the chat is pushed; Desktop not needed, its Open switches to Chats); 2026-12-09, #4262 (issue 4254: a sheet whose target list couldn't be read gains the Inbox after Save only once Hermes answers that it has one (`CronDeliveryTarget.whenInboxAnswers`); a blueprint form opened before the gallery's targets arrived follows them (`CronDeliveryTargetList`); a job Hermes sends no `deliver` for says Save only in its detail, as the desktop's does); 2026-12-09, #4247 (issue 4167: the Code and Tests lines name the profile-switch and sign-out paths and HermesInboxAppStateTests, the sign-out and profile-switch ruling is recorded, resetForSignOut has a state test, the queued refreshes' timing test is an open gap; no behavior change, Desktop not needed); 2026-12-09, #4252 (#4250's review leftovers: an open sheet gains the Inbox when `inbox.list` answers late; a several-target deliver loses only its Inbox on Script only; the job detail's Delivery row says Inbox, Save only and Home channel as the picker does, existing strings; without a Save only row the Inbox goes last; desktop#1505 for its two); 2026-12-09, #4250 (Eric on build 299: Deliver to had no Inbox choice; the job editor and the blueprint form offer it on a Hermes with the Inbox, not for a script-only job, with the existing Inbox string; desktop#1503 does the same; the Inbox page, tab and read state unchanged); 2026-12-08, #4202 (issue 4190: both Inbox failure logs write their error text through LogRedaction, so a transport error's address stays out of the system log; LogRedactionTests fails on an unredacted error logged public; no behavior change, Desktop not needed); 2026-12-08, #4187 (a failed Inbox read logs its session id hashed, not public, so the pinned LogRedactionTests stay green); 2026-12-07, #4165 (issue #4143: added the iOS Inbox page, optional tab, Bots Home pill, and Sessions top-bar icon; Desktop parity merged in desktop#1443).
+
+## Inbox feeds
+
+Read-only streams the user's own scripts and services post reports to (a
+backup job, Home Assistant, a server check, a CI run), through the notifier
+plugin's own listener (plugin 0.258+, capability `feeds`, notifier#1485).
+A report keeps the fields its sender wrote (title, a Markdown body,
+severity, up to five links, an id that makes a retry the same report), each
+report is read on its own, and each feed has its own push level. Once a
+feed exists the Inbox is a mailbox: All unread and the scheduled jobs' runs
+on top, then the feeds.
+
+**Siblings:** the Inbox page (`V2InboxPage`: the mailbox once a feed exists,
+its Scheduled jobs row pushing the jobs' list, the + that makes a feed, the
+empty page's line about feeds; see Hermes scheduled-job Inbox) · the Inbox's
+button, pill, tab and Duo strip dot, which count feed reports too (a muted
+feed's left out) · a feed's page (its reports newest first, a page at a
+time, swipe read or unread, Unread Only, a severity filter, Mark All as Read
+up to the newest report shown) · All unread (every store's unread reports
+but a muted feed's, newest first, each store a page at a time: the host
+leaves muted feeds out with `unmuted`, and its Mark All as Read leaves them
+unread) · a report (its body drawn as Markdown, its links and its body's
+opening the web only, read on open, Mark as Unread, Copy, Ask Hermes: a new
+chat in the report's profile on the dashboard it was read from, with the
+report in the composer; the report stays open until the chat has it) · a feed's settings (name, group, pinned, muted, push level, days
+kept; the address and token, a curl line to try it; the host's listener:
+on or off, reachable from, its state; a new token now or keeping the old
+one a day; delete) · New Feed (name, push level, the profile it lives in
+when the Inbox reads several) · the stores the Inbox reads: the profile in
+use, All's other profiles, each bot's profile and every other combined
+dashboard's profiles, each row naming whose it is (see Combined dashboards)
+· the `feed.report` push: the relay sends it only to a Conduit that turns
+`feed_report` on (relay 0.31+, `feed-reports`), its tap opens the report
+over the screen after switching to its dashboard (one tapped during a call
+opens when the call ends, as a room invite does; leaving a dashboard closes
+its report and clears its feeds' count), its banner shows while
+Conduit is open, its copy (NotificationCopy: titled by the feed's name,
+generic "New report"), Settings > Notifications > Feed reports · the
+notifier (feed_store.py, feed_listener.py, feed_tool.py's `conduit_feeds`
+and its description, dashboard/api/feeds.py's routes, events.py and e2e.py's
+`feed`, the relay's `feed.report`, its README section and changelog) · not
+needed yet: the Watch, CarPlay and widgets (stage 3 adds read-aloud and an
+Inbox widget), Pulse (stage 3 adds cards for critical reports)
+
+**Desktop app:** has it: the Inbox becomes a mailbox once any dashboard's
+plugin reports `feeds` (All unread, Scheduled jobs, each feed, pinned first and
+muted last, searched past eight), over the same stores as here, every combined
+dashboard's included; a report opens beside the list and is marked read then,
+with Mark All as Read up to what it showed, filters, Load More, Ask Hermes (a
+switch first for another dashboard's feed), New Feed and each feed's settings
+and the host's listener; the rail's badge counts feeds' unread with the Inbox's
+(`desktop/src/renderer/src/components/Feeds.tsx`,
+`desktop/src/renderer/src/state/feeds.ts`, desktop#1651). No notifications
+there: the desktop gets no `feed.report` push.
+
+**Code**
+- Models, client, list model, push target: `Conduit/Services/Feeds.swift` (FeedSeverity, FeedPush, FeedSummary, FeedReport, FeedListener, FeedsClient and its routes, address and curl; FeedSource, FeedRow, FeedReportRow; FeedsListModel's reload over every store, reset on another dashboard, ordered, matching, unread; FeedReportTarget.parse)
+- The stores, unread count, a tapped report and Ask Hermes: `Conduit/Services/AppState+Feeds.swift` (supportsFeeds, feedSources, offersFeeds, inboxHasUnread, feedsClient(for:), refreshFeeds, openFeedReport, askHermes(about:), feedReportPrompt); `Conduit/Services/AppState.swift` (feedsList, feedsUnreadCount, presentedFeedReport, showsInboxScreen, inboxScreenAvailability); resetFeedsForDashboardLeave from `Conduit/Services/AppState+Dashboards.swift` and `Conduit/Services/AppState+Connection.swift`
+- Views: `Conduit/Views/V2/V2FeedsViews.swift` (V2InboxFeedsGate, V2FeedsMailbox, V2FeedRowLabel, V2FeedReportsPage, V2FeedReportView, V2FeedReportSheet, V2FeedCreateSheet, V2FeedSettingsForm); `Conduit/Views/V2/V2InboxPage.swift` (jobsOnly, the + and the reader's feeds refresh); `Conduit/Views/V2/V2Shell.swift` (the tab's dot, and the tab on a host with feeds and no scheduled-job Inbox); `Conduit/Views/RootView.swift` (the report's sheet)
+- Push: `Conduit/Services/PushNotificationService.swift` (feedReport preference, relayKeepsFeedReport, resendsFeedReport, pendingFeedReport, isFeedReportPush, parseFeedReportTarget); `Conduit/ConduitApp.swift` (the banner, feedReportRouteKey); `Shared/Notifications/NotificationCopy.swift` (generic, labelTitle); `Conduit/Views/AuxiliaryViews.swift` (Feed reports switch)
+- The notifier: `notifier/feed_store.py`, `notifier/feed_listener.py`, `notifier/feed_tool.py`, `notifier/dashboard/api/feeds.py`, `notifier/relay/src/server.mjs` (`feed.report`)
+- Tests: `ConduitTests/FeedsTests.swift`; the notifier's `notifier/tests/test_feeds.py`
+
+**Rulings**
+- Eric, 2026-12-11 (design doc "Inbox feeds: design"): feeds work across every dashboard and profile the app reads, and two hosts' feeds of the same name stay two rows, each naming its host; making, renaming, rotating and deleting a feed never touch Hermes' webhook config or restart the gateway; reports keep their fields as sent, never read out of rendered text; opening a feed marks nothing read, each report is read on its own; twenty feeds still fit (pinned first, muted last, search past eight, groups named on the rows).
+- Hermes' webhook delivery only passes rendered text and its dashboard routes all sit behind sign-in, so the plugin listens itself (port 8650, in the dashboard's process, never a profile's plugin host); the URL always names the profile. A first feed turns the listener on; one the dashboard's owner turned off stays off (notifier#1485's review).
+- A feed's push level: Off, Badge only (the default: the Inbox's count says it), Notify or Time-sensitive; a critical report notifies on Badge only too, a muted feed never. Mark All as Read takes only the reports filed up to the newest one shown.
+- Eric, 2026-12-11: stage 3 follows stage 2: Pulse cards for critical reports, feed folders, CarPlay and Watch read-aloud, an Inbox widget.
+
+**Open gaps**
+- Stage 3: Pulse cards for critical reports, feed folders, CarPlay and Watch read-aloud, an Inbox widget.
+
+**Checked:** 2026-12-11, #4388 (the feeds mailbox, a feed's and a report's pages, settings, New Feed, the push and its tap, Settings > Notifications > Feed reports).
 
 ## A scheduled job's model
 
