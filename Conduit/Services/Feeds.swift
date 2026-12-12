@@ -472,6 +472,23 @@ struct FeedRow: Identifiable, Hashable {
     var id: String { "\(source.dashboardID?.uuidString ?? "")|\(source.profile)|\(feed.id)" }
 }
 
+/// Feeds that share a folder (their group name), listed together.
+struct FeedFolder: Identifiable, Hashable {
+    /// As the first of its feeds in the list's order spells it.
+    let name: String
+    /// Its feeds, in the list's order: none pinned or muted.
+    let rows: [FeedRow]
+
+    var id: String { Self.key(name) }
+    var unread: Int { rows.reduce(0) { $0 + $1.feed.unread } }
+    var hasCriticalUnread: Bool { rows.contains { $0.feed.criticalUnread > 0 } }
+
+    /// One folder for every casing of a name.
+    static func key(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+}
+
 /// A report in a list, with its store.
 struct FeedReportRow: Identifiable, Hashable {
     let source: FeedSource
@@ -532,6 +549,40 @@ final class FeedsListModel: ObservableObject {
             let order = left.feed.name.localizedStandardCompare(right.feed.name)
             return order == .orderedSame ? left.id < right.id : order == .orderedAscending
         }
+    }
+
+    /// The feeds section's parts: pinned feeds (on top, wherever their
+    /// folder), each folder of the rest, then the feeds in none. A folder is
+    /// the feeds sharing a group name, any casing, on any store the Inbox
+    /// reads, so two hosts' "Servers" are one folder whose rows name their
+    /// host. Muted feeds stay out: they have a section of their own.
+    static func sections(_ rows: [FeedRow]) -> (pinned: [FeedRow], folders: [FeedFolder], loose: [FeedRow]) {
+        let active = ordered(rows).filter { !$0.feed.muted }
+        let pinned = active.filter(\.feed.pinned)
+        let rest = active.filter { !$0.feed.pinned }
+        var folders: [String: FeedFolder] = [:]
+        var loose: [FeedRow] = []
+        for row in rest {
+            let name = row.feed.group.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else {
+                loose.append(row)
+                continue
+            }
+            let key = FeedFolder.key(name)
+            folders[key] = FeedFolder(name: folders[key]?.name ?? name, rows: (folders[key]?.rows ?? []) + [row])
+        }
+        let sorted = folders.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return (pinned, sorted, loose)
+    }
+
+    /// Every folder name in use, for a feed's settings to offer.
+    static func folderNames(_ rows: [FeedRow]) -> [String] {
+        var seen: [String: String] = [:]
+        for row in ordered(rows) {
+            let name = row.feed.group.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !name.isEmpty, seen[FeedFolder.key(name)] == nil { seen[FeedFolder.key(name)] = name }
+        }
+        return seen.values.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     /// The search over feed names, their groups and their host's name.
