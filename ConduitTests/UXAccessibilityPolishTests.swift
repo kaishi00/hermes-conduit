@@ -220,14 +220,17 @@ final class UXAccessibilityPolishTests: XCTestCase {
         let rawOrangeLight = UIColor.systemOrange.resolvedColor(with: lightTraits)
 
         let white = UIColor.white
+        let groupedLightBg = UIColor.systemGroupedBackground.resolvedColor(with: lightTraits)
         let darkBg = UIColor(red: 0.08, green: 0.09, blue: 0.11, alpha: 1)
 
         let attentionLightRatio = Self.contrastRatio(attentionLight, against: white)
+        let attentionGroupedLightRatio = Self.contrastRatio(attentionLight, against: groupedLightBg)
         let rawOrangeLightRatio = Self.contrastRatio(rawOrangeLight, against: white)
         let attentionDarkRatio = Self.contrastRatio(attentionDark, against: darkBg)
 
         XCTAssertGreaterThan(attentionLightRatio, rawOrangeLightRatio)
-        XCTAssertGreaterThanOrEqual(attentionLightRatio, 3.9)
+        XCTAssertGreaterThanOrEqual(attentionLightRatio, 4.5)
+        XCTAssertGreaterThanOrEqual(attentionGroupedLightRatio, 4.5)
         XCTAssertGreaterThanOrEqual(attentionDarkRatio, 8.0)
     }
 
@@ -239,7 +242,7 @@ final class UXAccessibilityPolishTests: XCTestCase {
         color.getRed(&r, green: &g, blue: &b, alpha: &a)
         func linearize(_ c: CGFloat) -> Double {
             let v = Double(c)
-            return v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+            return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
         }
         return 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b)
     }
