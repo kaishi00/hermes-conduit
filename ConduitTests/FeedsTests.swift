@@ -269,6 +269,18 @@ final class FeedsTests: XCTestCase {
         ])).hasMalformedDashboardID)
     }
 
+    func testAPulseCardsSubjectNamesItsReport() throws {
+        let target = try XCTUnwrap(FeedReportTarget.pulseSubject("feed:work:f_0123456789ab:r_0123456789abcdef"))
+        XCTAssertEqual(target.profile, "work")
+        XCTAssertEqual(target.feedID, "f_0123456789ab")
+        XCTAssertEqual(target.reportID, "r_0123456789abcdef")
+        XCTAssertNil(target.dashboardID, "the dashboard is the one whose Pulse it is")
+        XCTAssertNil(FeedReportTarget.pulseSubject("job:default:3"))
+        XCTAssertNil(FeedReportTarget.pulseSubject("feed::f_0123456789ab:r_0123456789abcdef"))
+        XCTAssertNil(FeedReportTarget.pulseSubject("feed:work:f_0123456789ab:r_x"))
+        XCTAssertNil(FeedReportTarget.pulseSubject(""))
+    }
+
     func testTheAddressUsesTheDashboardsHostUnlessHostOnly() {
         let path = "/p/default/feeds/f_0123456789ab"
         let network = FeedListener(["host": "0.0.0.0", "port": 8650, "state": "listening"])

@@ -1686,11 +1686,35 @@ struct V2PulsePage: View {
     /// Where it came from, a tap away: its chat, or the Kanban task whose
     /// worker it came from, which Hermes won't reopen as a chat.
     @ViewBuilder private func sourceLink(_ card: PulseCard) -> some View {
+        if let report = FeedReportTarget.pulseSubject(card.subject) {
+            reportLink(report)
+        }
         if appState.pulseCardHasChat(card) {
             chatLink(card)
         } else if let task = appState.pulseCardTask(card) {
             taskLink(card, task: task)
         }
+    }
+
+    /// The Inbox feed report it's about (plugin 0.260.0), opened over the
+    /// page from the Hermes whose Pulse this is.
+    private func reportLink(_ report: FeedReportTarget) -> some View {
+        Button {
+            Task { await appState.openPulseFeedReport(report) }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "tray.full")
+                Text(verbatim: AppLocalization.string("Open Report", table: .pulse))
+                    .lineLimit(1)
+                Image(systemName: "chevron.right")
+                    .scaledFont(.caption2.weight(.semibold))
+            }
+            .scaledFont(.footnote)
+            .foregroundStyle(.secondary)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityHint(Text(AppLocalization.string("Opens the report from your Inbox feeds", table: .pulse)))
+        .accessibilityIdentifier("pulse.card.report")
     }
 
     /// The Kanban task, opened in Tasks, where it can be unblocked or run again.

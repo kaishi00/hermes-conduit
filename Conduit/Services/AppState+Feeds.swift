@@ -189,6 +189,40 @@ extension AppState {
         }
     }
 
+    /// A Pulse card's report (plugin 0.260.0): it opens over the screen,
+    /// read from the dashboard whose Pulse it is, through its kept
+    /// connection when that's another combined dashboard, so nothing
+    /// switches (one whose connection was let go switches, as a report's
+    /// push does). Opening it marks it read, and Pulse puts the card away.
+    func openPulseFeedReport(_ target: FeedReportTarget) async {
+        let visit = dashboardSwitchGeneration
+        let dashboard = pulseDashboardID ?? activeDashboardID
+        let far = dashboard != activeDashboardID ? dashboard : nil
+        if let far, keptDashboardRuntimes[far] == nil {
+            var there = target
+            there.dashboardID = far
+            _ = await openFeedReport(there)
+            return
+        }
+        let label: String? = if let far {
+            savedDashboardRegistry.dashboards.first { $0.id == far }.map { dashboard in
+                let name = dashboard.label.trimmingCharacters(in: .whitespacesAndNewlines)
+                return target.profile == "default" ? name : "\(name) · \(target.profile)"
+            }
+        } else {
+            Self.profilesMatch(target.profile, activeProfile) ? nil : profileDisplayName(target.profile)
+        }
+        let source = FeedSource(profile: target.profile, label: label, dashboardID: far)
+        do {
+            let report = try await feedsClient(for: source).report(target.reportID)
+            guard !Task.isCancelled, visit == dashboardSwitchGeneration else { return }
+            presentedFeedReport = FeedReportRow(source: source, report: report, dashboard: dashboard)
+        } catch {
+            guard !Task.isCancelled, visit == dashboardSwitchGeneration else { return }
+            errorMessage = AppLocalization.string("Couldn't open the report: \(FeedsListModel.describe(error))")
+        }
+    }
+
     /// Ask Hermes about a report: a new chat in the report's profile (on
     /// its dashboard), the report's words in the composer for the user to
     /// add to and send. Hermes can read the feed itself (conduit_feeds).
