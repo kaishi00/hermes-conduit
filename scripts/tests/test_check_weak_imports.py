@@ -169,6 +169,160 @@ class BinaryTests(unittest.TestCase):
                                  "Conduit.app/PlugIns/ConduitWidgets.appex/ConduitWidgets"])
 
 
+CONTACTSUI_TBD = """--- !tapi-tbd
+tbd-version:     4
+targets:         [ x86_64-macos, x86_64-maccatalyst, arm64-macos, arm64-maccatalyst,
+                   arm64e-macos, arm64e-maccatalyst ]
+install-name:    '/System/Library/Frameworks/ContactsUI.framework/Versions/A/ContactsUI'
+current-version: 1
+reexported-libraries:
+  - targets:         [ arm64-maccatalyst, x86_64-maccatalyst, arm64e-maccatalyst ]
+    libraries:       [ '/System/Library/PrivateFrameworks/ContactsUICore.framework/Versions/A/ContactsUICore' ]
+exports:
+  - targets:         [ x86_64-macos, arm64-macos, arm64e-macos ]
+    symbols:         [ _MacOnly ]
+    objc-classes:    [ CNContactPicker ]
+  - targets:         [ x86_64-maccatalyst, arm64-maccatalyst, arm64e-maccatalyst ]
+    symbols:         [ '_$s10ContactsUI18ContactAccessButtonVMn', _CNContactPickerVersion,
+                       _Wrapped ]
+    objc-classes:    [ CNContactPickerViewController ]
+...
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ arm64-maccatalyst ]
+install-name:    '/System/Library/PrivateFrameworks/ContactsUICore.framework/Versions/A/ContactsUICore'
+exports:
+  - targets:         [ arm64-maccatalyst ]
+    symbols:         [ _FromCore ]
+...
+"""
+
+SWIFTUI_TBD_V5 = """{
+  "tapi_tbd_version": 5,
+  "main_library": {
+    "target_info": [{"target": "arm64-macos"}, {"target": "arm64-maccatalyst"}],
+    "install_names": [{"name": "/System/Library/Frameworks/SwiftUI.framework/Versions/A/SwiftUI"}],
+    "reexported_libraries": [{"names": ["/System/Library/Frameworks/SwiftUICore.framework/Versions/A/SwiftUICore"]}],
+    "exported_symbols": [
+      {"targets": ["arm64-maccatalyst"], "data": {"global": ["_$s7SwiftUI4ViewMp"], "objc_class": ["SwiftUIHost"]}},
+      {"targets": ["arm64-macos"], "data": {"global": ["_$s7SwiftUI8MacThingMn"]}}
+    ]
+  }
+}"""
+
+SWIFTUICORE_TBD_V5 = """{
+  "tapi_tbd_version": 5,
+  "main_library": {
+    "target_info": [{"target": "arm64-macos"}, {"target": "arm64-maccatalyst"}],
+    "install_names": [{"name": "/System/Library/Frameworks/SwiftUICore.framework/Versions/A/SwiftUICore"}],
+    "exported_symbols": [{"data": {"global": ["_$s7SwiftUI4TextVMn"]}}]
+  }
+}"""
+
+SDK = "/SDK"
+SDK_FILES = {
+    SDK + "/System/Library/Frameworks/ContactsUI.framework/ContactsUI.tbd": CONTACTSUI_TBD,
+    SDK + "/System/Library/Frameworks/SwiftUI.framework/SwiftUI.tbd": SWIFTUI_TBD_V5,
+    SDK + "/System/Library/Frameworks/SwiftUICore.framework/Versions/A/SwiftUICore.tbd": SWIFTUICORE_TBD_V5,
+    SDK + "/System/iOSSupport/System/Library/Frameworks/UIKit.framework/UIKit.tbd": (
+        "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-maccatalyst ]\n"
+        "install-name: '/System/iOSSupport/System/Library/Frameworks/UIKit.framework/Versions/A/UIKit'\n"
+        "exports:\n  - targets: [ arm64-maccatalyst ]\n    symbols: [ _UIApplicationMain ]\n...\n"),
+    SDK + "/usr/lib/libSystem.B.tbd": (
+        "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\n"
+        "install-name: '/usr/lib/libSystem.B.dylib'\n"
+        "exports:\n  - targets: [ arm64-macos ]\n    symbols: [ _malloc ]\n...\n"),
+}
+
+
+def otool_loads(*loads, platform="7"):
+    out = ["Load command 0", "      cmd LC_BUILD_VERSION", "  cmdsize 32", f" platform {platform}"]
+    for index, (command, name) in enumerate(loads, 1):
+        out += [f"Load command {index}", f"      cmd {command}", "  cmdsize 88",
+                f"     name {name} (offset 24)"]
+    return "\n".join(out) + "\n"
+
+
+def nm_line(symbol, library, weak=False):
+    return f"                 (undefined) {'weak ' if weak else ''}external {symbol} (from {library})"
+
+
+LOADS = (
+    ("LC_LOAD_DYLIB", "/System/Library/Frameworks/ContactsUI.framework/ContactsUI"),
+    ("LC_LOAD_DYLIB", "/System/Library/Frameworks/SwiftUI.framework/SwiftUI"),
+    ("LC_LOAD_DYLIB", "/System/Library/Frameworks/UIKit.framework/UIKit"),
+    ("LC_LOAD_DYLIB", "/usr/lib/libSystem.B.dylib"),
+    ("LC_LOAD_DYLIB", "@rpath/WebRTC.framework/WebRTC"),
+)
+
+
+class MacLaunchTests(unittest.TestCase):
+    def mac(self):
+        return check_weak_imports.MacLibraries(SDK, read=SDK_FILES.get)
+
+    def test_tbd_v4_reads_maccatalyst_exports_and_reexports(self):
+        libraries = check_weak_imports.parse_tbd(CONTACTSUI_TBD)
+        symbols, reexports = libraries["/System/Library/Frameworks/ContactsUI.framework/Versions/A/ContactsUI"]
+        self.assertIn("_$s10ContactsUI18ContactAccessButtonVMn", symbols)
+        self.assertIn("_Wrapped", symbols)  # the list wraps a line
+        self.assertIn("_OBJC_CLASS_$_CNContactPickerViewController", symbols)
+        self.assertIn("_OBJC_METACLASS_$_CNContactPickerViewController", symbols)
+        self.assertNotIn("_MacOnly", symbols)
+        self.assertNotIn("_OBJC_CLASS_$_CNContactPicker", symbols)
+        self.assertEqual(reexports, ["/System/Library/PrivateFrameworks/ContactsUICore.framework/Versions/A/ContactsUICore"])
+
+    def test_every_import_macos_has_passes(self):
+        nm = "\n".join([
+            nm_line("_$s10ContactsUI18ContactAccessButtonVMn", "ContactsUI"),
+            nm_line("_FromCore", "ContactsUI"),                      # re-exported, inlined document
+            nm_line("_OBJC_CLASS_$_CNContactPickerViewController", "ContactsUI"),
+            nm_line("_$s7SwiftUI4ViewMp", "SwiftUI"),
+            nm_line("_$s7SwiftUI4TextVMn", "SwiftUI"),               # re-exported, its own tbd
+            nm_line("_OBJC_METACLASS_$_SwiftUIHost", "SwiftUI"),
+            nm_line("_UIApplicationMain", "UIKit"),                  # System/iOSSupport
+            nm_line("_malloc", "libSystem"),                         # macOS-only targets
+            nm_line("_RTCAnything", "WebRTC"),                       # shipped in the app
+            nm_line("_$s10ContactsUI0A17AccessPickerMissing", "ContactsUI", weak=True),
+        ])
+        self.assertEqual(check_weak_imports.mac_launch_problems("x", nm, otool_loads(*LOADS), self.mac()), [])
+
+    def test_a_strong_import_macos_lacks_is_reported(self):
+        nm = "\n".join([
+            nm_line("_$s7SwiftUI4ViewP10ContactsUIE19contactAccessPicker", "ContactsUI"),
+            nm_line("_$s7SwiftUI8MacThingMn", "SwiftUI"),            # exported for macOS apps only
+            nm_line("_$s7SwiftUI4ViewMp", "SwiftUI"),
+        ])
+        problems = check_weak_imports.mac_launch_problems(
+            "Conduit.app/Conduit.debug.dylib", nm, otool_loads(*LOADS), self.mac())
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("from ContactsUI strongly", problems[0])
+        self.assertIn("contactAccessPicker", problems[0])
+        self.assertIn("from SwiftUI strongly", problems[1])
+        self.assertIn("MacThingMn", problems[1])
+
+    def test_a_library_macos_lacks_must_load_weak(self):
+        missing = "/System/Library/Frameworks/ActivityKit.framework/ActivityKit"
+        strong = check_weak_imports.mac_launch_problems(
+            "x", nm_line("_x", "ActivityKit"), otool_loads(("LC_LOAD_DYLIB", missing)), self.mac())
+        self.assertEqual(len(strong), 1, strong)
+        self.assertIn("ActivityKit strongly", strong[0])
+        weak = check_weak_imports.mac_launch_problems(
+            "x", nm_line("_x", "ActivityKit", weak=True), otool_loads(("LC_LOAD_WEAK_DYLIB", missing)), self.mac())
+        self.assertEqual(weak, [])
+
+    def test_watch_binaries_are_skipped(self):
+        nm = nm_line("_$s7SwiftUI8MacThingMn", "SwiftUI")
+        for platform in ("4", "9", "WATCHOS"):
+            self.assertEqual(check_weak_imports.mac_launch_problems(
+                "x", nm, otool_loads(*LOADS, platform=platform), self.mac()), [])
+
+    def test_contactsui_is_weak_linked_in_the_app(self):
+        with open(os.path.join(REPO_ROOT, "project.yml"), encoding="utf-8") as handle:
+            project = handle.read()
+        self.assertRegex(project, r"- sdk: ContactsUI\.framework\n\s+weak: true")
+        self.assertIn("ContactsUI", check_weak_imports.WEAK_FRAMEWORKS)
+
+
 class MainTests(unittest.TestCase):
     def test_a_binary_nm_cant_read_fails_the_check(self):
         import subprocess

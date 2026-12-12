@@ -91,6 +91,12 @@ targets:
       # launch there (issue 1877). Never touched on a Mac.
       - sdk: ActivityKit.framework
         weak: true
+      # Contacts pickers (PhoneSettingsViews.swift, PhonePeople.swift);
+      # weak, since macOS's ContactsUI for iPhone and iPad apps lacks
+      # contactAccessPicker, strong once iOS 18 became the floor, and
+      # builds 297-300 didn't launch on a Mac. Never touched on a Mac.
+      - sdk: ContactsUI.framework
+        weak: true
       - target: ConduitWatch
       # Embedded as Conduit.app/PlugIns/ConduitNotificationService.appex.
       - target: ConduitNotificationService
