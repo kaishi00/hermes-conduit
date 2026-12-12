@@ -38,6 +38,7 @@ final class CarPlayTransportRecoveryTests: XCTestCase {
             }
         )
         appState.connection = HermesConnection(baseUrl: "https://example.com", ticket: "test-ticket")
+        appState.showLogin = false
         appState.isConnected = false
         appState.isConnecting = false
         // The backoff's jitter at its top, so each step's delay is its cap.
@@ -802,5 +803,20 @@ final class CarPlayTransportRecoveryTests: XCTestCase {
         XCTAssertTrue(connected)
         XCTAssertEqual(checks, 1)
         XCTAssertTrue(recorder.scheduledDelays.isEmpty, "a socket that answers needs no reconnect")
+    }
+
+    func testAwaitConnectionShortCircuitsWhenSignedOut() async {
+        let recorder = ReconnectRecorder()
+        let appState = makeAppState(recorder: recorder)
+        appState.connection = nil
+        appState.showLogin = true
+
+        let start = ContinuousClock.now
+        let connected = await CarPlayVoiceCoordinator.awaitConnection(of: appState, timeout: .seconds(5))
+        let elapsed = ContinuousClock.now - start
+
+        XCTAssertFalse(connected)
+        XCTAssertLessThan(elapsed, .seconds(1))
+        XCTAssertTrue(recorder.scheduledDelays.isEmpty, "signed-out state must not arm reconnect")
     }
 }

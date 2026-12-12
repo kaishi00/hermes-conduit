@@ -43,6 +43,14 @@ final class CarPlayVoiceSceneDelegate: NSObject, CPTemplateApplicationSceneDeleg
         }
     }
 
+    /// On iOS < 26.4 the voice template is pushed over the home tab bar;
+    /// tapping CarPlay's Back button pops it and ends the voice session.
+    func templateDidDisappear(_ aTemplate: CPTemplate, animated: Bool) {
+        MainActor.assumeIsolated {
+            CarPlayVoiceCoordinator.shared.handleTemplateDidDisappear(aTemplate)
+        }
+    }
+
     /// The phone left the car. The protocol's name is
     /// `didDisconnectInterfaceController:`: a method named like
     /// `didConnect`'s (`didDisconnect:`) is never called, and the call

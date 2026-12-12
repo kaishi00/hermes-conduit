@@ -66,6 +66,10 @@ final class GPTLiveSession {
     /// The event set the call speaks: the GA events on the API key or on
     /// Codex's GA endpoint, else the frameless ones (issue 2236).
     private(set) var dialect: GPTLiveProtocol.Dialect = .frameless
+    /// True when the latest `.failed` state came from a terminal host refusal
+    /// (HTTP 429 daily cap, 401/403, billing mismatch, mode unavailable) that
+    /// should not be retried by reconnect.
+    private(set) var isLastFailureTerminal = false
     /// Builds the GA events' missing `turn.done`s.
     private var turns = GPTLiveProtocol.TurnAssembler(keepsUserTurnAcrossAssistantSpeech: true)
     private var assistantQuietTask: Task<Void, Never>?
@@ -150,6 +154,7 @@ final class GPTLiveSession {
         answeredAt = nil
         peerConnected = false
         dialect = .frameless
+        isLastFailureTerminal = false
         turns = GPTLiveProtocol.TurnAssembler(keepsUserTurnAcrossAssistantSpeech: true)
         state = .connecting
         let peer = makePeer()
@@ -292,6 +297,7 @@ final class GPTLiveSession {
             // The request's own failure is already traced; this is the
             // WebRTC side (the offer or the answer), named by kind only.
             if !requestFailed { onTrace?("WebRTC setup failed") }
+            isLastFailureTerminal = Self.isTerminalReconnectError(error)
             fail(UserFacingError.message(for: error))
             return
         }
@@ -303,6 +309,18 @@ final class GPTLiveSession {
             self.onTrace?("No session.started in time")
             self.fail(Self.notStartedMessage(voice: self.voice, billing: self.billing))
         }
+    }
+
+    /// Whether an error from session creation is a terminal host/account
+    /// refusal that reconnect should fail fast on instead of retrying.
+    nonisolated static func isTerminalReconnectError(_ error: any Error) -> Bool {
+        if let clientError = error as? GPTLiveClientError {
+            return clientError.isTerminalReconnectFailure
+        }
+        if case DashboardTicketBridgeError.http(let status, let detail) = error {
+            return status == 401 || status == 403 || status == 429 || GPTLiveClientError.isTerminalHostDetail(detail)
+        }
+        return false
     }
 
     /// Why a call never started. On the ChatGPT plan a voice the account

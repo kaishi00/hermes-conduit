@@ -70,6 +70,7 @@ final class CarPlaySceneManifestTests: XCTestCase {
             CPTemplateApplicationSceneDelegate.templateApplicationScene(_:didDisconnectInterfaceController:))),
             "the phone leaving the car must reach handleDisconnect")
         XCTAssertTrue(delegate.responds(to: #selector(CPInterfaceControllerDelegate.templateDidAppear(_:animated:))))
+        XCTAssertTrue(delegate.responds(to: #selector(CPInterfaceControllerDelegate.templateDidDisappear(_:animated:))))
     }
 
     func testNoApplicationRoleSceneConfigurationIsDeclared() {
@@ -899,6 +900,12 @@ final class InterfacingSpy: CarPlayInterfacing {
     /// Voice templates made the root, in order.
     private(set) var voiceRootCount = 0
     private(set) var voiceRoots: [CPTemplate] = []
+    /// Current navigation stack (root first, top last), mirroring `CPInterfaceController.templates`.
+    private(set) var templates: [CPTemplate] = []
+    /// Templates pushed over the root (used on iOS < 26.4 for `CPVoiceControlTemplate`).
+    private(set) var pushedTemplates: [CPTemplate] = []
+    /// Times `popToRootTemplate` was called (iOS < 26.4).
+    private(set) var popToRootCount = 0
     /// Times the home's tab bar was made the root (the voice screen put away).
     private(set) var homeRootCount = 0
     /// When false, voice templates' `setRootTemplate` completions are PARKED
@@ -915,6 +922,7 @@ final class InterfacingSpy: CarPlayInterfacing {
         completion: ((Bool, (any Error)?) -> Void)?
     ) {
         rootTemplates.append(rootTemplate)
+        templates = [rootTemplate]
         guard rootTemplate is CPVoiceControlTemplate else {
             homeRootCount += 1
             completion?(homeRootSucceeds, nil)
@@ -927,6 +935,38 @@ final class InterfacingSpy: CarPlayInterfacing {
         } else {
             parkedCompletions.append(completion)
         }
+    }
+
+    func pushTemplate(
+        _ templateToPush: CPTemplate,
+        animated: Bool,
+        completion: ((Bool, (any Error)?) -> Void)?
+    ) {
+        pushedTemplates.append(templateToPush)
+        templates.append(templateToPush)
+        if completesImmediately {
+            completion?(true, nil)
+        } else {
+            parkedCompletions.append(completion)
+        }
+    }
+
+    func popToRootTemplate(
+        animated: Bool,
+        completion: ((Bool, (any Error)?) -> Void)?
+    ) {
+        popToRootCount += 1
+        if let root = templates.first {
+            templates = [root]
+        }
+        completion?(homeRootSucceeds, nil)
+    }
+
+    /// Simulates CarPlay popping the top template when the driver taps Back.
+    @discardableResult
+    func simulateBackPop() -> CPTemplate? {
+        guard templates.count > 1 else { return nil }
+        return templates.removeLast()
     }
 
     var parkedInstallCount: Int { parkedCompletions.count }
@@ -1011,6 +1051,7 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         appState.voiceCapabilityRequesterForTesting = ImmediateVoiceConfigRequester(mode: .fullSupport)
         if connected {
             appState.connection = HermesConnection(baseUrl: "https://example.com", ticket: "test-ticket")
+            appState.showLogin = false
             appState.isConnected = true
         }
         appState.installVoiceCapabilityStateForTesting(
@@ -2271,6 +2312,8 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
 
     func testAChatListOpenedWhileConnectingLoadsTheChatsOnceConnected() async throws {
         let harness = makeHarness(connected: false)
+        harness.appState.connection = HermesConnection(baseUrl: "https://example.com", ticket: "test-ticket")
+        harness.appState.showLogin = false
         var loads = 0
         harness.coordinator.chatCatalogLoader = { [self] appState in
             loads += 1
@@ -4368,5 +4411,136 @@ extension CarPlayVoiceTemplateFactoryTests {
         XCTAssertEqual(CarPlayVoiceCoordinator.farChatsRetryDelay(afterFailures: 3), .seconds(60))
         XCTAssertEqual(CarPlayVoiceCoordinator.farChatsRetryDelay(afterFailures: 40), .seconds(60), "capped")
     }
+}
 
+@MainActor
+extension CarPlayVoiceCoordinatorTests {
+    func testPreIOS264KeepsTabBarAsRootAndPushesVoiceTemplateWithBackEndingCall() async throws {
+        let harness = makeHarness()
+        harness.appState.activeSessionId = "existing-session"
+        harness.coordinator.supportsVoiceControlActionButtons = false
+        harness.coordinator.handleConnect(harness.spy)
+        for _ in 0..<20 { await Task.yield() }
+
+        XCTAssertEqual(harness.spy.voiceRootCount, 0, "iOS < 26.4 must never set a buttonless CPVoiceControlTemplate as root")
+        XCTAssertEqual(harness.spy.homeRootCount, 1)
+        XCTAssertTrue(harness.spy.rootTemplates.first is CPTabBarTemplate)
+        XCTAssertTrue(harness.coordinator.isBrowsing)
+
+        // Starting a voice conversation pushes the voice template over the tab bar.
+        let generation = harness.coordinator.connectionGeneration
+        await harness.coordinator.establishVoice(generation: generation)
+        await harness.coordinator.waitForPresentation()
+
+        XCTAssertEqual(harness.spy.voiceRootCount, 0, "still never root")
+        XCTAssertEqual(harness.spy.pushedTemplates.count, 1)
+        let pushed = try XCTUnwrap(harness.spy.pushedTemplates.first as? CPVoiceControlTemplate)
+        XCTAssertFalse(harness.coordinator.isBrowsing)
+        XCTAssertTrue(harness.controller.hasLiveVoiceSession)
+
+        // Switching to Apple Maps or CarPlay Home/Dashboard fires
+        // templateDidDisappear while the voice template stays on `templates`.
+        // The active call and template stack must survive untouched.
+        harness.coordinator.handleTemplateDidDisappear(pushed)
+
+        XCTAssertFalse(harness.coordinator.isBrowsing, "app switch must not return to browsing")
+        XCTAssertTrue(harness.controller.hasLiveVoiceSession, "switching to Maps/Dashboard must not kill an active call")
+        XCTAssertTrue(harness.coordinator.template === pushed, "voice template stays tracked on the stack")
+
+        // Tapping CarPlay's built-in Back button pops the template off `templates` and ends the call.
+        harness.spy.simulateBackPop()
+        harness.coordinator.handleTemplateDidDisappear(pushed)
+
+        XCTAssertTrue(harness.coordinator.isBrowsing)
+        XCTAssertNil(harness.coordinator.template)
+        XCTAssertFalse(harness.controller.hasLiveVoiceSession, "Back ends the active voice conversation")
+
+        // Starting again and ending via endTapped pops to root instead of calling setRootTemplate.
+        harness.coordinator.startNewVoiceChat()
+        await harness.coordinator.waitForPresentation()
+        XCTAssertEqual(harness.spy.pushedTemplates.count, 2)
+        let homeRootsBefore = harness.spy.homeRootCount
+
+        harness.coordinator.endTapped()
+        for _ in 0..<20 { await Task.yield() }
+
+        XCTAssertEqual(harness.spy.popToRootCount, 1)
+        XCTAssertEqual(harness.spy.homeRootCount, homeRootsBefore, "tab bar stays root")
+        XCTAssertTrue(harness.coordinator.isBrowsing)
+    }
+
+    func testJobRowsCapToTwelvePrioritizingNeedsInputAndActiveJobs() {
+        var jobs: [VoiceBackgroundJob] = []
+        jobs.append(VoiceBackgroundJob(id: UUID(), title: "Needs input old", instructions: "x", status: .needsInput, startedAt: Date(timeIntervalSince1970: 1)))
+        jobs.append(VoiceBackgroundJob(id: UUID(), title: "Running old", instructions: "x", status: .running, startedAt: Date(timeIntervalSince1970: 2)))
+        jobs.append(VoiceBackgroundJob(id: UUID(), title: "Starting old", instructions: "x", status: .starting, startedAt: Date(timeIntervalSince1970: 3)))
+        for index in 4...18 {
+            jobs.append(VoiceBackgroundJob(id: UUID(), title: "Done \(index)", instructions: "x", status: .finished, startedAt: Date(timeIntervalSince1970: TimeInterval(index))))
+        }
+
+        let rows = CarPlayBrowse.jobRows(from: jobs, limit: 12)
+        XCTAssertEqual(rows.count, 12)
+        let titles = Set(rows.map(\.title))
+        XCTAssertTrue(titles.contains("Needs input old"), ".needsInput must not be evicted by newer settled jobs")
+        XCTAssertTrue(titles.contains("Running old"), "active running job must not be evicted")
+        XCTAssertTrue(titles.contains("Starting old"), "active starting job must not be evicted")
+        XCTAssertTrue(titles.contains("Done 18"), "most recent settled jobs fill remaining slots")
+        XCTAssertFalse(titles.contains("Done 4"), "oldest settled jobs are evicted first")
+    }
+
+    func testVoiceSectionsCapAgentsWithinTwelveKeepingSelectedAgentPinnedWithOriginalIndex() throws {
+        let modes = CarPlayBrowse.modeRows(current: .classic) // 6 modes
+        let agents = (0..<10).map { index in
+            CarPlayOptionRow(title: "Agent \(index)", isSelected: index == 8)
+        }
+        var selectedIndex: Int?
+        let sections = CarPlayBrowseTemplateFactory.voiceSections(
+            modes: modes,
+            agents: agents,
+            handlers: CarPlayBrowseHandlers(selectAgent: { selectedIndex = $0 }),
+            limit: 12
+        )
+
+        let totalItems = sections.reduce(0) { $0 + $1.items.count }
+        XCTAssertEqual(totalItems, 12, "modes + agents stay within CarPlay's 12-item driving cap")
+        let agentItems = try XCTUnwrap(sections.last?.items as? [CPListItem])
+        XCTAssertEqual(agentItems.count, 6)
+        XCTAssertEqual(agentItems.map(\.text), ["Agent 0", "Agent 1", "Agent 2", "Agent 3", "Agent 4", "Agent 8"])
+
+        let pinned = try XCTUnwrap(agentItems.last)
+        pinned.handler?(pinned, {})
+        XCTAssertEqual(selectedIndex, 8, "tapping the pinned agent selects its original index in listedAgents")
+    }
+
+    func testSignedOutCarPlayShowsSignInGuidanceAndShortCircuitsWait() async throws {
+        let harness = makeHarness(connected: false)
+        // Fresh signed-out AppState: connection == nil, showLogin == true.
+        XCTAssertNil(harness.appState.connection)
+        XCTAssertTrue(harness.appState.showLogin)
+
+        XCTAssertEqual(
+            CarPlayVoiceCoordinator.setupIssue(in: harness.appState, mode: .classic, isMicrophoneDenied: false),
+            .notSignedIn
+        )
+        for title in VoiceSetupIssue.notSignedIn.carPlayTitleVariants {
+            XCTAssertLessThanOrEqual(title.count, 40)
+        }
+
+        // awaitConnection must return immediately rather than waiting out the timeout.
+        let started = ContinuousClock.now
+        let connected = await CarPlayVoiceCoordinator.awaitConnection(of: harness.appState, timeout: .seconds(5))
+        let elapsed = ContinuousClock.now - started
+        XCTAssertFalse(connected)
+        XCTAssertLessThan(elapsed, .seconds(1), "signed-out wait short-circuits immediately")
+
+        // Chats tab shows sign-in guidance instead of spinning "Connecting…".
+        harness.coordinator.handleConnect(harness.spy)
+        harness.coordinator.showChats()
+        let list = try XCTUnwrap(harness.coordinator.home?.chats)
+        let texts = list.sections.flatMap { $0.items.compactMap { ($0 as? CPListItem)?.text } }
+        XCTAssertEqual(texts, [
+            AppLocalization.string("New voice chat"),
+            AppLocalization.string("Sign in to Conduit on your iPhone", table: .voice),
+        ])
+    }
 }

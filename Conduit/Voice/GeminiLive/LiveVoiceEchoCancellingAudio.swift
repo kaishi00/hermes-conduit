@@ -64,6 +64,8 @@ final class EchoCancellingLiveVoiceAudio: NSObject {
     /// An odd trailing byte, carried into the next chunk as
     /// AVSpeechPlaybackService does.
     private var remainder = Data()
+    /// Sample rate of the streamed PCM16 currently accumulating in `remainder`.
+    private var lastStreamSampleRate: Double?
     /// When everything scheduled should have played. Completions normally
     /// drain the queue; if rendering died without a notification, the
     /// watchdog clears it once this (plus a grace) has passed, so
@@ -168,36 +170,48 @@ final class EchoCancellingLiveVoiceAudio: NSObject {
             teardownIfUnused()
             throw error
         }
-        guard let engine, let player else { return }
-        if playerFormat.map({ abs($0.sampleRate - sampleRate) >= 1 || $0.channelCount != 1 }) ?? true {
-            // The model changed rates: reconnect the player at the new one.
-            guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else {
-                outputWanted = false
-                teardownIfUnused()
-                throw VoiceAudioError.unavailable(AppLocalization.string("The gateway reported an unsupported PCM format.", table: .voice))
-            }
-            interrupt()
-            engine.connect(player, to: engine.mainMixerNode, format: format)
-            playerFormat = format
+        guard let targetFormat = playerFormat else { return }
+        guard let sourceFormat = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else {
+            outputWanted = false
+            teardownIfUnused()
+            throw VoiceAudioError.unavailable(AppLocalization.string("The gateway reported an unsupported PCM format.", table: .voice))
         }
-        guard let format = playerFormat else { return }
+        if let lastStreamSampleRate, abs(lastStreamSampleRate - sampleRate) >= 1 {
+            remainder.removeAll(keepingCapacity: true)
+        }
+        lastStreamSampleRate = sampleRate
         remainder.append(pcm)
         let (samples, leftover) = VoicePCMEncoding.splitPCM16(remainder)
         let frames = AVAudioFrameCount(samples.count / 2)
-        guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames),
-              let channel = buffer.floatChannelData?[0] else { return }
-        buffer.frameLength = frames
+        guard frames > 0, let sourceBuffer = AVAudioPCMBuffer(pcmFormat: sourceFormat, frameCapacity: frames),
+              let channel = sourceBuffer.floatChannelData?[0] else { return }
+        sourceBuffer.frameLength = frames
         samples.withUnsafeBytes { raw in
             AVSpeechPlaybackService.convertPCM16(raw, into: channel, frames: Int(frames))
         }
         remainder = leftover
-        schedule(buffer, on: player)
+        let playbackBuffer: AVAudioPCMBuffer
+        if Self.formatsMatch(sourceFormat, targetFormat) {
+            playbackBuffer = sourceBuffer
+        } else if let converted = Self.resample(sourceBuffer, to: targetFormat) {
+            // Keep the running voice-processing graph intact instead of
+            // mutating connections on a live VPIO engine.
+            playbackBuffer = converted
+        } else {
+            // Fallback when conversion isn't possible: cleanly tear down and
+            // rebuild the engine at the new format before connecting/starting.
+            try rebuildOutputGraph(for: sourceFormat)
+            playbackBuffer = sourceBuffer
+        }
+        guard let engine, engine.isRunning, let player else { return }
+        schedule(playbackBuffer, on: player)
     }
 
     /// Plays decoded audio (a whole speech clip in the file's own format,
     /// mono or stereo) through the same echo-cancelled output as `play`.
-    /// The player reconnects when the clip's format differs from the
-    /// stream's, which drops anything still queued in the old format.
+    /// Converts clips to the running engine's fixed player format so the
+    /// live voice-processing graph is never mutated mid-render; only rebuilds
+    /// cleanly if conversion fails.
     func play(_ buffer: AVAudioPCMBuffer) throws {
         outputWanted = true
         do {
@@ -207,16 +221,68 @@ final class EchoCancellingLiveVoiceAudio: NSObject {
             teardownIfUnused()
             throw error
         }
-        guard let engine, let player, buffer.frameLength > 0 else { return }
-        if playerFormat != buffer.format {
-            interrupt()
-            engine.connect(player, to: engine.mainMixerNode, format: buffer.format)
-            playerFormat = buffer.format
+        guard buffer.frameLength > 0, let targetFormat = playerFormat else { return }
+        let playbackBuffer: AVAudioPCMBuffer
+        if Self.formatsMatch(buffer.format, targetFormat) {
+            playbackBuffer = buffer
+        } else if let converted = Self.resample(buffer, to: targetFormat) {
+            playbackBuffer = converted
+        } else {
+            try rebuildOutputGraph(for: buffer.format)
+            playbackBuffer = buffer
         }
-        schedule(buffer, on: player)
+        guard let engine, engine.isRunning, let player else { return }
+        schedule(playbackBuffer, on: player)
+    }
+
+    /// Tears down and rebuilds the engine with `format` connected before start,
+    /// avoiding live graph mutations on a running voice-processing engine.
+    private func rebuildOutputGraph(for format: AVAudioFormat) throws {
+        interrupt()
+        tearDownEngine()
+        playerFormat = format
+        do {
+            try ensureRunning()
+        } catch {
+            outputWanted = false
+            teardownIfUnused()
+            throw error
+        }
+    }
+
+    private static func formatsMatch(_ lhs: AVAudioFormat, _ rhs: AVAudioFormat) -> Bool {
+        abs(lhs.sampleRate - rhs.sampleRate) < 1
+            && lhs.channelCount == rhs.channelCount
+            && lhs.commonFormat == rhs.commonFormat
+            && lhs.isInterleaved == rhs.isInterleaved
+    }
+
+    /// Resamples/converts a PCM buffer to `targetFormat` without touching the
+    /// running `AVAudioEngine` graph. Internal for unit tests.
+    static func resample(_ buffer: AVAudioPCMBuffer, to targetFormat: AVAudioFormat) -> AVAudioPCMBuffer? {
+        guard buffer.frameLength > 0 else { return nil }
+        if formatsMatch(buffer.format, targetFormat) { return buffer }
+        guard let converter = AVAudioConverter(from: buffer.format, to: targetFormat) else { return nil }
+        let ratio = targetFormat.sampleRate / buffer.format.sampleRate
+        let capacity = max(1, AVAudioFrameCount(ceil(Double(buffer.frameLength) * ratio)) + 64)
+        guard let output = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity) else { return nil }
+        var consumed = false
+        var conversionError: NSError?
+        let status = converter.convert(to: output, error: &conversionError) { _, outStatus in
+            if consumed {
+                outStatus.pointee = .endOfStream
+                return nil
+            }
+            consumed = true
+            outStatus.pointee = .haveData
+            return buffer
+        }
+        guard status != .error, conversionError == nil, output.frameLength > 0 else { return nil }
+        return output
     }
 
     private func schedule(_ buffer: AVAudioPCMBuffer, on player: AVAudioPlayerNode) {
+        guard engine?.isRunning == true else { return }
         pendingBuffers += 1
         queuedBuffers.append(buffer)
         extendDrainDeadline(by: Double(buffer.frameLength) / buffer.format.sampleRate)
@@ -229,13 +295,14 @@ final class EchoCancellingLiveVoiceAudio: NSObject {
                 if !self.queuedBuffers.isEmpty { self.queuedBuffers.removeFirst() }
             }
         }
-        if !player.isPlaying { player.play() }
+        if engine?.isRunning == true, !player.isPlaying { player.play() }
     }
 
     /// Drops an odd trailing byte of streamed PCM16 at the end of a reply,
     /// so it isn't shifted into the next one.
     func discardRemainder() {
         remainder.removeAll(keepingCapacity: true)
+        lastStreamSampleRate = nil
     }
 
     /// Drops everything queued (the user started speaking) but keeps the

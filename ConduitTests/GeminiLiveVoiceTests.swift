@@ -4258,6 +4258,46 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(session.started, 1)
         controller.stop()
     }
+
+    func testLocalLiveHostIssueMapsPluginMissingAndNotSetUp() {
+        XCTAssertEqual(
+            LiveVoiceHostIssue(error: LocalLiveClientError.unavailable(LocalLiveProtocol.pluginMissingReason)),
+            .pluginMissing
+        )
+        XCTAssertEqual(
+            LiveVoiceHostIssue(error: LocalLiveClientError.unavailable("No speech server configured.")),
+            .notSetUp
+        )
+        XCTAssertNil(LiveVoiceHostIssue(error: LocalLiveClientError.socketUnavailable))
+    }
+
+    func testGeminiLiveBackgroundInactivityWatchdogAutoEndsUnattendedCall() async {
+        let session = FakeGeminiLiveSessionControl()
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        var ended = 0
+        let controller = GeminiLiveConversationController(
+            makeSession: { session },
+            availability: { .available(model: "gemini-3.8-live") },
+            tools: GeminiLiveToolBridge(supervisor: supervisor),
+            input: FakeGeminiLiveInput(),
+            output: FakeGeminiLiveOutput(),
+            routePolicy: { .fullDuplex },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute())
+        )
+        controller.backgroundInactivityTimeout = .milliseconds(40)
+        controller.onEndConversation = { ended += 1 }
+
+        await controller.start()
+        session.onStateChange?(.ready)
+        XCTAssertFalse(controller.isBackgroundInactivityWatchdogArmed)
+
+        controller.setBackgroundInactivityGuarded(true)
+        XCTAssertTrue(controller.isBackgroundInactivityWatchdogArmed)
+        await settle(until: { !controller.isActive }, limit: .seconds(2))
+
+        XCTAssertFalse(controller.isActive)
+        XCTAssertEqual(ended, 1)
+    }
 }
 
 // MARK: - Microphone sends on a slow connection (#999)

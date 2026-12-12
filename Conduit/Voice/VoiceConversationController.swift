@@ -35,7 +35,7 @@ final class VoiceConversationController: ObservableObject {
     /// of starting a new one: the user spoke while Hermes was thinking.
     @Published private(set) var isSteeringTurn = false
     @Published private(set) var isOutputMuted = false
-    @Published private(set) var isMicrophonePaused = false
+    @Published private(set) var isMicrophonePaused = false { didSet { syncHeadsetMute() } }
     /// The profile's push-to-talk setting (#886), for the voice screen.
     /// Whether it applies right now is `isPushToTalkActive`.
     @Published private(set) var isPushToTalkEnabled = false
@@ -74,7 +74,7 @@ final class VoiceConversationController: ObservableObject {
     /// state rejects capture events outright: `hasLiveVoiceSession` remains
     /// LOGICAL ownership (the conversation is restorable) and must never be
     /// read as a claim that capture is live.
-    private(set) var isRuntimeSuspended = false
+    private(set) var isRuntimeSuspended = false { didSet { syncHeadsetMute() } }
     private var preferences = VoiceProfilePreferences()
 
     let configuration: Configuration
@@ -188,7 +188,7 @@ final class VoiceConversationController: ObservableObject {
     /// false even before AppState restates the gate.
     var isBackgroundListening: Bool { isBackgroundListeningRequested && isConversationRunning }
     private var isBackgroundListeningRequested = false
-    private var isVoiceSessionActive = false
+    private var isVoiceSessionActive = false { didSet { syncHeadsetMute() } }
     private var isAwaitingVoiceAssistant = false
     private var awaitedAssistantResponseStarted = false
     /// Every session id POSITIVELY confirmed to route this conversation's
@@ -226,7 +226,8 @@ final class VoiceConversationController: ObservableObject {
     private var bargeInTask: Task<Void, Never>?
     private var speechDrainTask: Task<Void, Never>?
     private var speechDrainRevision: UInt64 = 0
-    private var isProviderTestRunning = false
+    private var isProviderTestRunning = false { didSet { syncHeadsetMute() } }
+    private let headsetMute: HeadsetMicrophoneMute
     private var activeAssistantTranscriptEntryID: UUID?
     /// Adaptive listening-side speech detector (issue #130). Acoustic
     /// barge-in does not use it; that path keeps the conservative fixed
@@ -254,7 +255,8 @@ final class VoiceConversationController: ObservableObject {
         onEndConversation: (@MainActor () -> Void)? = nil,
         backgroundJobs: VoiceBackgroundJobHandling? = nil,
         pushToTalkSurfaceAvailable: (@MainActor () -> Bool)? = nil,
-        submitRefusal: (@MainActor () -> String?)? = nil
+        submitRefusal: (@MainActor () -> String?)? = nil,
+        headsetMute: HeadsetMicrophoneMute? = nil
     ) {
         let capture = capture ?? AVAudioCaptureService()
         self.capture = capture
@@ -278,6 +280,9 @@ final class VoiceConversationController: ObservableObject {
         self.endConversationRequest = onEndConversation
         self.backgroundJobs = backgroundJobs
         self.pushToTalkSurfaceAvailable = pushToTalkSurfaceAvailable ?? { true }
+        // Resolved here, not as a default argument: those are evaluated
+        // outside the main actor.
+        self.headsetMute = headsetMute ?? .shared
         captureEventsTask = Task { [weak self, capture] in
             for await event in capture.events {
                 guard !Task.isCancelled else { return }
@@ -629,6 +634,29 @@ final class VoiceConversationController: ObservableObject {
 
     func installInitialWidgetCaptureAuthorization(_ authorization: WidgetInitialCaptureAuthorization?) {
         initialWidgetCaptureAuthorization = authorization
+    }
+
+    /// Keeps the AirPods / headset mute gesture (#331) pointed at this
+    /// conversation while it is live, mirroring `isMicrophonePaused` with the
+    /// system input mute.
+    private func syncHeadsetMute() {
+        if hasLiveVoiceSession && !isRuntimeSuspended {
+            headsetMute.claim(by: self, muted: isMicrophonePaused) { [weak self] muted in
+                guard let self else { return }
+                if muted {
+                    self.pauseMicrophone()
+                } else {
+                    Task { @MainActor [weak self] in
+                        await self?.resumeMicrophone()
+                        if self?.isMicrophonePaused == true {
+                            self?.syncHeadsetMute()
+                        }
+                    }
+                }
+            }
+        } else {
+            headsetMute.release(by: self)
+        }
     }
 
     func pauseMicrophone() {

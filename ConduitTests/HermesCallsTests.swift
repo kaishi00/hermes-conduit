@@ -983,6 +983,40 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(HermesCallCopy.callerName(profile: nil, mainName: "Ada", title: "Check \"it\""), "Hermes · Check 'it'")
     }
 
+    func testPushKitRegistryPolicyAndLateVoIPPushWhenRingingDisabled() {
+        XCTAssertTrue(HermesNativeCalls.shouldInstantiatePushRegistry(ringingBuilt: true, offersRinging: true))
+        XCTAssertFalse(HermesNativeCalls.shouldInstantiatePushRegistry(ringingBuilt: false, offersRinging: true))
+        XCTAssertFalse(HermesNativeCalls.shouldInstantiatePushRegistry(ringingBuilt: true, offersRinging: false))
+
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let target = ConduitNotificationTarget(
+            profile: nil,
+            sessionId: "st-1",
+            type: HermesCallRequest.type,
+            call: HermesCallRequest(id: "c1", kind: .done, title: "Hello", sessionIDs: ["st-1"])
+        )
+        let liveCall = PushNotificationService.VoIPCall(target: target, sentAt: now.addingTimeInterval(-2), replayed: false)
+        XCTAssertEqual(
+            HermesNativeCallPlan.plan(for: liveCall, now: now, voiceInUse: false, ringingEnabled: false),
+            .endAtOnce(.talk),
+            "late VoIP push after turning ringing off posts the regular notification instead of ringing"
+        )
+        XCTAssertTrue(
+            HermesNativeCalls.showsCall(.endAtOnce(.talk), mustReport: true),
+            "still synchronously reports-and-ends to CallKit when mustReport is true"
+        )
+        XCTAssertFalse(
+            HermesNativeCalls.showsCall(.endAtOnce(.talk), mustReport: false),
+            "skips CallKit when iOS says no report is required"
+        )
+    }
+
+    func testRingSettledDoesNotStartWatchCallWhenAlreadyAnsweredOnIPhone() {
+        XCTAssertFalse(HermesNativeCalls.shouldStartWatchCall(hasStart: true, isAnsweredHere: true))
+        XCTAssertTrue(HermesNativeCalls.shouldStartWatchCall(hasStart: true, isAnsweredHere: false))
+        XCTAssertFalse(HermesNativeCalls.shouldStartWatchCall(hasStart: false, isAnsweredHere: false))
+    }
+
     func testInTheCarOrSilencedTheWatchStopsRinging() {
         XCTAssertTrue(HermesNativeCalls.stopsWatchRing(plan: .ring, inCar: true), "Driving: the call rings on CarPlay, not the wrist")
         XCTAssertFalse(HermesNativeCalls.stopsWatchRing(plan: .ring, inCar: false))

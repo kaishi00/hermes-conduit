@@ -244,6 +244,41 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(samples[0], 1, accuracy: 0.0001)
     }
 
+    func testResampleConvertsMismatchedSampleRateAndStereoToFixedPlayerFormat() throws {
+        let targetFormat = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1))
+        let stereo48k = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2))
+        let input = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: stereo48k, frameCapacity: 480))
+        input.frameLength = 480
+        let channels = try XCTUnwrap(input.floatChannelData)
+        for index in 0..<480 {
+            channels[0][index] = 0.25
+            channels[1][index] = 0.25
+        }
+
+        let resampled = try XCTUnwrap(EchoCancellingLiveVoiceAudio.resample(input, to: targetFormat))
+        XCTAssertEqual(resampled.format.sampleRate, 24_000)
+        XCTAssertEqual(resampled.format.channelCount, 1)
+        XCTAssertGreaterThan(resampled.frameLength, 200)
+        XCTAssertLessThanOrEqual(resampled.frameLength, 260)
+
+        // Matching format returns the buffer directly without redundant conversion.
+        let same = try XCTUnwrap(EchoCancellingLiveVoiceAudio.resample(resampled, to: targetFormat))
+        XCTAssertTrue(same === resampled)
+
+        // Large upsampling ratio (8 kHz -> 48 kHz) keeps headroom for trailing filter frames.
+        let mono8k = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 8_000, channels: 1))
+        let mono48k = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+        let narrow = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: mono8k, frameCapacity: 80))
+        narrow.frameLength = 80
+        let narrowSamples = try XCTUnwrap(narrow.floatChannelData)[0]
+        for index in 0..<80 { narrowSamples[index] = 0.5 }
+
+        let upsampled = try XCTUnwrap(EchoCancellingLiveVoiceAudio.resample(narrow, to: mono48k))
+        XCTAssertEqual(upsampled.format.sampleRate, 48_000)
+        XCTAssertEqual(upsampled.format.channelCount, 1)
+        XCTAssertGreaterThanOrEqual(upsampled.frameLength, 460)
+    }
+
     func testSelectorKeepsDefaultAudioWhenTalkOverIsOff() throws {
         let standardCapture = MockCapture(permissionGranted: true)
         let standardPlayback = MockPlayback()

@@ -3884,4 +3884,59 @@ extension ContinuousConversationPreferenceTests {
             .failed(AppLocalization.string("Listening stopped while your phone was locked. Tap Listen to continue.", table: .voice))
         )
     }
+
+    func testClassicVoiceClaimsHeadsetMicrophoneMuteAndSyncsPauseState() async {
+        let capture = MockCapture(permissionGranted: true)
+        let systemMute = FakeSystemInputMute()
+        let headsetMute = HeadsetMicrophoneMute(system: systemMute)
+        let controller = VoiceConversationController(
+            capture: capture,
+            playback: MockPlayback(),
+            gateway: MockGateway(),
+            submit: { _ in true },
+            interrupt: { true },
+            headsetMute: headsetMute
+        )
+
+        XCTAssertNil(systemMute.handler, "idle classic controller does not claim system mute")
+
+        await controller.startListening()
+        XCTAssertNotNil(systemMute.handler, "live classic voice claims headset microphone mute")
+        XCTAssertEqual(systemMute.muted, false)
+
+        // On-screen pause mirrors to system input mute.
+        controller.pauseMicrophone()
+        XCTAssertTrue(controller.isMicrophonePaused)
+        XCTAssertEqual(systemMute.muted, true)
+
+        // AirPods stem unmute gesture resumes microphone.
+        systemMute.press(muted: false)
+        for _ in 0..<50 where controller.isMicrophonePaused { await Task.yield() }
+        XCTAssertFalse(controller.isMicrophonePaused)
+
+        // AirPods stem mute gesture pauses microphone.
+        systemMute.press(muted: true)
+        XCTAssertTrue(controller.isMicrophonePaused)
+
+        // If a headset unmute gesture arrives while resume cannot unpause
+        // (e.g. foreground gate closed), system input mute re-aligns to muted.
+        controller.setForegroundActive(false)
+        systemMute.press(muted: false)
+        for _ in 0..<50 where !systemMute.muted { await Task.yield() }
+        XCTAssertTrue(controller.isMicrophonePaused, "cannot unpause while foreground gate is closed")
+        XCTAssertEqual(systemMute.muted, true, "system mute re-syncs back to muted when resume stays paused")
+        controller.setForegroundActive(true)
+
+        // Lifecycle suspension releases the headset claim without losing logical pause.
+        controller.suspendRuntimeForLifecycle()
+        XCTAssertNil(systemMute.handler)
+        XCTAssertEqual(systemMute.muted, false)
+
+        // Resuming claims again and stop() releases cleanly.
+        await controller.startListening()
+        XCTAssertNotNil(systemMute.handler)
+        controller.stop()
+        XCTAssertNil(systemMute.handler)
+        XCTAssertEqual(systemMute.muted, false)
+    }
 }

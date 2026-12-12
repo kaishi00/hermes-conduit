@@ -2473,6 +2473,7 @@ final class AppState: ObservableObject {
             // Fails closed: without the app state, the stored answer decides.
             missingConsent: { [weak self] in self?.requestLiveVoiceConsentIfMissing(.gptLive) ?? LiveVoiceProviderConsent.missing(.gptLive) },
             briefing: { [weak self] in self?.gptLiveBriefing() ?? GPTLiveConversationController.briefing() },
+            briefingForDialect: { [weak self] dialect in self?.gptLiveBriefing(dialect: dialect) ?? GPTLiveConversationController.briefing() },
             openingPrompt: { [weak self] in self?.liveHermesCall?.openingTurn ?? self?.liveCallStyle.openingPrompt },
             supervisor: self.voiceBackgroundJobSupervisor,
             webSearch: hostContext,
@@ -2510,6 +2511,7 @@ final class AppState: ObservableObject {
         controller.onEndConversation = { [weak self] in self?.closeGPTLiveConversation() }
         controller.startsMuted = { [weak self] in self?.hermesCallStartsMuted ?? false }
         controller.traceName = "GPT-Live"
+        controller.setBackgroundInactivityGuarded(shouldGuardBackgroundVoiceInactivity)
         controller.apiCallLimit = { [weak self] in
             guard let self else { return nil }
             return GPTLiveAPICallLimit.duration(self.loadCallVoicePreferences(profile: self.voiceCallProfile).gptLiveAPIMaxMinutes)
@@ -2636,6 +2638,7 @@ final class AppState: ObservableObject {
         controller.onEndConversation = { [weak self] in self?.closeGrokLiveConversation() }
         controller.startsMuted = { [weak self] in self?.hermesCallStartsMuted ?? false }
         controller.traceName = "Grok Live"
+        controller.setBackgroundInactivityGuarded(shouldGuardBackgroundVoiceInactivity)
         return controller
     }()
 
@@ -2659,7 +2662,7 @@ final class AppState: ObservableObject {
     /// conduit_push plugin), through whichever dashboard bridge is current
     /// at call time.
     lazy var localLiveClient = makeLocalLiveClient { [weak self] in
-        self?.voiceCallProfile ?? "default"
+        self?.voiceCallSpeakerProfile ?? "default"
     }
 
     /// Built on first use only, like the other live modes'.
@@ -2849,37 +2852,43 @@ final class AppState: ObservableObject {
                 return session
             },
             availability: { [weak self] in
-                // The call's claim on the persona, taken before any wait:
-                // a newer call's start or any teardown bumps the count, and
-                // a stale claim then stores and clears nothing. A lookup
-                // that outlives a profile switch is dropped too, so another
-                // profile's SOUL.md never reaches this call.
-                let lookup = self?.claimLocalLivePersonaLookup()
-                let profile = self?.voiceCallProfile
-                let status = try await client.status()
-                if let reason = LocalLiveClient.unavailableReason(status) {
-                    throw LocalLiveClientError.unavailable(reason)
-                }
-                if let self, self.callRunsLocalLiveAgent {
-                    // The phone's own tools (calendar, reminders, alarms,
-                    // maps, health, location) the user lets Local Live use.
-                    async let hostTools: Void = self.prepareVoiceHostTools(for: .localLive)
-                    async let personality = self.callVoicePreferences.localLivePersonality == true ? hostContext.personality() : nil
-                    // Off only when the user turned web lookups off.
-                    if (self.callVoicePreferences.geminiLiveSearch ?? .automatic) != .off {
-                        self.localLiveWebLookUps = await hostContext.webSearchAvailable()
-                    } else {
-                        self.localLiveWebLookUps = false
+                // A Bot Chat's call speaks as its bot; one the bot can't start
+                // runs as the workspace, matching Gemini, GPT-Live and Grok.
+                guard let self else { throw LocalLiveClientError.socketUnavailable }
+                return try await self.availabilityAsCallSpeaker({ _ in true }) { [weak self] in
+                    guard let self else { throw LocalLiveClientError.socketUnavailable }
+                    // The call's claim on the persona, taken before any wait:
+                    // a newer call's start or any teardown bumps the count, and
+                    // a stale claim then stores and clears nothing. A lookup
+                    // that outlives a profile switch is dropped too, so another
+                    // profile's SOUL.md never reaches this call.
+                    let lookup = self.claimLocalLivePersonaLookup()
+                    let profile = self.voiceCallProfile
+                    let status = try await client.status()
+                    if let reason = LocalLiveClient.unavailableReason(status) {
+                        throw LocalLiveClientError.unavailable(reason)
                     }
-                    let persona = await personality
-                    if self.localLivePersonaLookup == lookup {
-                        self.localLivePersonality = self.voiceCallProfile == profile ? persona : nil
+                    if self.callRunsLocalLiveAgent {
+                        // The phone's own tools (calendar, reminders, alarms,
+                        // maps, health, location) the user lets Local Live use.
+                        async let hostTools: Void = self.prepareVoiceHostTools(for: .localLive)
+                        async let personality = self.callVoicePreferences.localLivePersonality == true ? hostContext.personality() : nil
+                        // Off only when the user turned web lookups off.
+                        if (self.callVoicePreferences.geminiLiveSearch ?? .automatic) != .off {
+                            self.localLiveWebLookUps = await hostContext.webSearchAvailable()
+                        } else {
+                            self.localLiveWebLookUps = false
+                        }
+                        let persona = await personality
+                        if self.localLivePersonaLookup == lookup {
+                            self.localLivePersonality = self.voiceCallProfile == profile ? persona : nil
+                        }
+                        await hostTools
+                    } else if self.localLivePersonaLookup == lookup {
+                        self.localLivePersonality = nil
                     }
-                    await hostTools
-                } else if let self, self.localLivePersonaLookup == lookup {
-                    self.localLivePersonality = nil
+                    return .available(model: status.modelName)
                 }
-                return .available(model: status.modelName)
             },
             // Tools run only in agent mode, where the host's fast model calls
             // them; otherwise Hermes does the work in the call's chat. Like
@@ -2905,6 +2914,7 @@ final class AppState: ObservableObject {
         controller.onEndConversation = { [weak self] in self?.closeLocalLiveConversation() }
         controller.startsMuted = { [weak self] in self?.hermesCallStartsMuted ?? false }
         controller.traceName = "Local Live"
+        controller.setBackgroundInactivityGuarded(shouldGuardBackgroundVoiceInactivity)
         return controller
     }()
 
@@ -3027,7 +3037,7 @@ final class AppState: ObservableObject {
             submit: { [weak self] sessionID, text in
                 guard let self else { throw HermesError.notConnected }
                 let client = try await self.clientForVoiceRequest(about: .session(sessionID))
-                _ = try await client.sendPrompt(sessionID, text: text)
+                _ = try await client.sendPrompt(sessionID, text: text, surface: AppState.spokenPromptSurface, voiceTurn: true)
             },
             reportTurnSurface: { [weak self] sessionID, text, fromWatch in
                 guard let self else { return { _ in } }

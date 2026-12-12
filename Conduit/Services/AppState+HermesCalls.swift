@@ -857,6 +857,7 @@ extension AppState {
         guard isNativeHermesCallAnswered != answered else { return }
         isNativeHermesCallAnswered = answered
         reassertVoiceSurfaceGate()
+        syncBackgroundVoiceInactivityGuards()
     }
 
     /// CallKit gave an answered call its audio back (#1145). Classic voice

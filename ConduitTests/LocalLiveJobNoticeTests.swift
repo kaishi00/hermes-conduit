@@ -453,4 +453,53 @@ final class LocalLiveJobNoticeTests: XCTestCase {
         XCTAssertTrue(turns(socket, containing: "3 unread.").isEmpty, "never said on a Classic call")
         call.controller.stop()
     }
+
+    func testLocalLiveAgentSetupPassesCallbackWhenHermesCallsSupportedAndUsesSpeakerProfile() {
+        let suite = "LocalLiveJobNoticeTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.connection = HermesConnection(baseUrl: "https://example.com", ticket: "test-ticket")
+        appState.setLocalLiveAgent(true)
+
+        // Without Hermes Calls support, callback tool is absent.
+        let withoutCallback = appState.localLiveAgentSetup()
+        XCTAssertFalse(withoutCallback?.functions.contains { $0.name == GeminiLiveToolBridge.callMeWhenDoneDeclaration.name } ?? true)
+
+        // With Hermes Calls supported, Local Live agent mode exposes the callback tool like Gemini/Grok.
+        appState.setNotifierPluginStateForTesting(.reported(version: "0.48.0", capabilities: ["hermes-calls"]))
+        let withCallback = appState.localLiveAgentSetup()
+        XCTAssertTrue(withCallback?.functions.contains { $0.name == GeminiLiveToolBridge.callMeWhenDoneDeclaration.name } ?? false)
+
+        // Verify Local Live client follows voiceCallSpeakerProfile (Bot Chat parity).
+        appState.liveCallSpeaker = "atlas"
+        XCTAssertEqual(appState.voiceCallSpeakerProfile, "atlas")
+        appState.liveCallSpeaker = nil
+    }
+
+    func testBackgroundVoiceInactivityGuardExcludesForegroundCarPlayAndNativeCalls() {
+        let suite = "LocalLiveJobNoticeTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        XCTAssertFalse(appState.shouldGuardBackgroundVoiceInactivity, "foreground is never guarded")
+
+        _ = appState.handleScenePhase(.background)
+        XCTAssertTrue(appState.shouldGuardBackgroundVoiceInactivity, "unpresented background call is guarded")
+
+        appState.setCarPlayVoiceSurfaceActive(true)
+        XCTAssertFalse(appState.shouldGuardBackgroundVoiceInactivity, "CarPlay surface is never auto-ended")
+        appState.setCarPlayVoiceSurfaceActive(false)
+        XCTAssertTrue(appState.shouldGuardBackgroundVoiceInactivity)
+
+        appState.setNativeHermesCallAnswered(true)
+        XCTAssertFalse(appState.shouldGuardBackgroundVoiceInactivity, "native CallKit call is never auto-ended")
+        appState.setNativeHermesCallAnswered(false)
+        XCTAssertTrue(appState.shouldGuardBackgroundVoiceInactivity)
+
+        _ = appState.handleScenePhase(.active)
+        XCTAssertFalse(appState.shouldGuardBackgroundVoiceInactivity, "returning to foreground disarms the guard")
+    }
 }

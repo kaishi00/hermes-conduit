@@ -95,12 +95,16 @@ enum LiveVoiceHostIssue: Equatable {
         case GeminiLiveTokenError.providerUnavailable(let availability, _): self.init(availability)
         case GPTLiveClientError.unavailable(let availability): self.init(availability)
         case GrokLiveClientError.unavailable(let availability): self.init(availability)
+        case LocalLiveClientError.unavailable(let reason):
+            self = reason == LocalLiveProtocol.pluginMissingReason ? .pluginMissing : .notSetUp
         default: return nil
         }
     }
 }
 
 enum VoiceSetupIssue: Equatable {
+    /// No Hermes dashboard is signed in on this iPhone.
+    case notSignedIn
     /// Conduit isn't connected to Hermes.
     case notConnected
     /// Classic Voice was never turned on for this profile on this device.
@@ -127,6 +131,8 @@ enum VoiceSetupIssue: Equatable {
     /// The phone's full message: what is wrong and where to fix it.
     var message: String {
         switch self {
+        case .notSignedIn:
+            return AppLocalization.string("Sign in to Hermes on your iPhone before starting voice.", table: .voice)
         case .notConnected:
             return AppLocalization.string("Connect to Hermes before starting voice.", table: .voice)
         case .voiceOff:
@@ -160,6 +166,11 @@ enum VoiceSetupIssue: Equatable {
     /// Translations keep the same order: longest first.
     var carPlayTitleVariants: [String] {
         switch self {
+        case .notSignedIn:
+            return [
+                AppLocalization.string("Sign in to Conduit on your iPhone", table: .voice),
+                AppLocalization.string("Sign in on iPhone", table: .voice),
+            ]
         case .notConnected:
             return [
                 AppLocalization.string("Can't reach Hermes. Check your iPhone.", table: .voice),

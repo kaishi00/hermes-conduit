@@ -43,6 +43,10 @@ protocol GPTLiveSessionControlling: AnyObject {
     var billing: GPTLiveBilling { get }
     /// The wire event set this session speaks.
     var dialect: GPTLiveProtocol.Dialect { get }
+    /// True when the latest `.failed` state came from a terminal host refusal
+    /// (HTTP 429 daily cap, 401/403, billing mismatch) that should fail fast
+    /// instead of retrying reconnect.
+    var isLastFailureTerminal: Bool { get }
     func start()
     func start(initialCaptureAuthorization: WidgetInitialCaptureAuthorization?)
     /// Ends the call (telling GPT-Live, when it can hear it).
@@ -65,6 +69,7 @@ extension GPTLiveSessionControlling {
     var greetingApplied: Bool { false }
     var billing: GPTLiveBilling { .subscription }
     var dialect: GPTLiveProtocol.Dialect { .frameless }
+    var isLastFailureTerminal: Bool { false }
     func start(initialCaptureAuthorization: WidgetInitialCaptureAuthorization?) { start() }
     /// A session that only knows whether any piece went out counts every
     /// piece it was asked to send, which is right when it sent them all.
@@ -271,6 +276,7 @@ final class GPTLiveConversationController: ObservableObject {
     @Published private(set) var phase: Phase = .idle {
         didSet {
             syncHeadsetMute()
+            syncBackgroundInactivityWatchdog()
             // A host issue labels only the failure it caused.
             if case .failed = phase {} else {
                 hostIssue = nil
@@ -427,6 +433,7 @@ final class GPTLiveConversationController: ObservableObject {
     /// Conduit's rules plus the persona and memory the user allowed, read
     /// when the call starts.
     private let briefing: @MainActor () -> String
+    private let briefingForDialect: (@MainActor (GPTLiveProtocol.Dialect) -> String)?
     /// The turn that greets the user when a call connects, when they asked
     /// for one and the host didn't already (#290). Once per call.
     private let openingPrompt: @MainActor () -> String?
@@ -469,6 +476,22 @@ final class GPTLiveConversationController: ObservableObject {
     private let now: () -> Date
     private let endConversationPhrases: @MainActor () -> [String]
     private let headsetMute: HeadsetMicrophoneMute
+    private let backgroundInactivityWatchdog = BackgroundVoiceInactivityWatchdog()
+    private var isBackgroundInactivityGuarded = false
+
+    /// Whether the background silence/inactivity guard is armed for this call.
+    var isBackgroundInactivityWatchdogArmed: Bool { backgroundInactivityWatchdog.isArmed }
+
+    /// Silence duration before an unattended background call auto-ends. Test seam.
+    var backgroundInactivityTimeout: Duration {
+        get { backgroundInactivityWatchdog.timeout }
+        set { backgroundInactivityWatchdog.timeout = newValue }
+    }
+
+    func setBackgroundInactivityGuarded(_ guarded: Bool) {
+        isBackgroundInactivityGuarded = guarded
+        syncBackgroundInactivityWatchdog()
+    }
     /// Closes the conversation's surface once a hands-free end finishes.
     var onEndConversation: (@MainActor () -> Void)?
 
@@ -555,6 +578,7 @@ final class GPTLiveConversationController: ObservableObject {
         availability: @escaping @MainActor () async throws -> GPTLiveAvailability,
         missingConsent: @escaping @MainActor () -> LiveVoiceModeName? = { nil },
         briefing: @escaping @MainActor () -> String = { GPTLiveConversationController.briefing() },
+        briefingForDialect: (@MainActor (GPTLiveProtocol.Dialect) -> String)? = nil,
         openingPrompt: @escaping @MainActor () -> String? = { nil },
         supervisor: GeminiLiveJobSupervising,
         webSearch: GeminiLiveWebSearching? = nil,
@@ -579,6 +603,7 @@ final class GPTLiveConversationController: ObservableObject {
         self.memoryDebounceSeconds = memoryDebounceSeconds
         self.missingConsent = missingConsent
         self.briefing = briefing
+        self.briefingForDialect = briefingForDialect
         self.openingPrompt = openingPrompt
         self.supervisor = supervisor
         self.bridge = GPTLiveDelegationBridge(supervisor: supervisor, webSearch: webSearch, now: now)
@@ -981,6 +1006,17 @@ final class GPTLiveConversationController: ObservableObject {
         }
     }
 
+    private func syncBackgroundInactivityWatchdog() {
+        let shouldWatch = isActive && phase != .ending
+        backgroundInactivityWatchdog.update(guarded: isBackgroundInactivityGuarded, sessionActive: shouldWatch) { [weak self] in
+            guard let self, self.isActive else { return }
+            self.trace("Ended after background inactivity")
+            let close = self.onEndConversation
+            self.stop()
+            close?()
+        }
+    }
+
     /// Background-job updates became pending (the supervisor's
     /// onNoticePending, routed here while this mode is active).
     func deliverPendingJobUpdates() {
@@ -1101,8 +1137,8 @@ final class GPTLiveConversationController: ObservableObject {
             // 2236), as commentary on the frameless ones, where the model
             // may answer each piece out loud.
             if session?.briefingApplied != true {
-                let text = briefing()
                 let dialect = session?.dialect ?? .frameless
+                let text = briefingForDialect?(dialect) ?? briefing()
                 let pieces = GPTLiveProtocol.contextAppendMessages(text, channel: .instructions, delegationID: nil, dialect: dialect).count
                 let wireChannel = Self.wireChannelName(for: .instructions, dialect: dialect)
                 let sent = appendContext(text, channel: .instructions, delegationID: nil)
@@ -1132,16 +1168,17 @@ final class GPTLiveConversationController: ObservableObject {
         case .dropped:
             connectionDropped()
         case .failed(let message):
+            let terminal = session?.isLastFailureTerminal == true
             retireSession()
             if phase == .reconnecting, endRequestedAt == nil {
-                // A new session that didn't start: try again, then give up
-                // with its reason.
-                if reconnectAttempt < Self.maximumReconnectAttempts {
+                // Terminal host refusals (HTTP 429 daily cap, 401/403, billing
+                // mismatch, mode unavailable) won't succeed on immediate retry.
+                if !terminal, reconnectAttempt < Self.maximumReconnectAttempts {
                     trace("Reconnect attempt \(reconnectAttempt + 1) failed")
                     reconnect(attempt: reconnectAttempt + 1)
                     return
                 }
-                trace("Reconnect gave up")
+                trace(terminal ? "Reconnect stopped: terminal host refusal" : "Reconnect gave up")
                 cancelGap()
             }
             if endRequestedAt == nil {
@@ -1354,6 +1391,7 @@ final class GPTLiveConversationController: ObservableObject {
     private func handle(_ event: GPTLiveProtocol.ServerEvent) {
         switch event {
         case .inputTranscript(let text):
+            backgroundInactivityWatchdog.recordActivity()
             captureCardSpeechTarget()
             traceFirstSpeech(of: .user, text)
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -1366,6 +1404,7 @@ final class GPTLiveConversationController: ObservableObject {
             appendTranscript(text, speaker: .user)
             appendMemoryTranscript(text)
         case .outputTranscript(let text):
+            backgroundInactivityWatchdog.recordActivity()
             traceFirstSpeech(of: .assistant, text)
             // Kept while paused: GPT-Live can't be told to hold its turn, so
             // what it said into the pause stays readable.
@@ -1379,6 +1418,7 @@ final class GPTLiveConversationController: ObservableObject {
             if endRequestedAt == nil, !audioPaused, phase != .speaking { phase = .speaking }
             appendTranscript(text, speaker: .assistant)
         case .turnDone(let role, let text):
+            backgroundInactivityWatchdog.recordActivity()
             switch role {
             case "user":
                 // An identical final without new speech can be a replay;
@@ -1463,6 +1503,7 @@ final class GPTLiveConversationController: ObservableObject {
                 break
             }
         case .delegation(let id, let text):
+            backgroundInactivityWatchdog.recordActivity()
             // The model acting isn't the user speaking: the work this call
             // starts may be reported (the bridge lets it), earlier calls'
             // notices keep waiting (#4096).

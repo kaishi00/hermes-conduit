@@ -91,6 +91,7 @@ extension AppState {
         let functions = GeminiLiveToolBridge.declarations(
             webSearch: localLiveWebLookUps,
             thread: supervisor.liveThread != nil,
+            callback: supportsHermesCalls,
             waitsOn: liveHermesCall?.kind,
             chats: true,
             jobApprovals: true

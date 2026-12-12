@@ -352,6 +352,7 @@ extension AppState {
         controller.onEndConversation = { [weak self] in
             if qwen { self?.closeQwenLiveConversation() } else { self?.closeGeminiLiveConversation() }
         }
+        controller.setBackgroundInactivityGuarded(shouldGuardBackgroundVoiceInactivity)
         return controller
     }
 
