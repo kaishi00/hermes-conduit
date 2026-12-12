@@ -729,4 +729,16 @@ struct FeedReportTarget: Identifiable, Equatable {
             relayGatewayID: gatewayID.isEmpty ? nil : gatewayID
         )
     }
+
+    /// The report a Pulse card is about (plugin 0.260.0, pulse_feeds): its
+    /// subject, "feed:<profile>:<feed id>:<report id>"; nil for any other.
+    /// The dashboard is the one whose Pulse the card is on.
+    static func pulseSubject(_ subject: String) -> FeedReportTarget? {
+        let parts = subject.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count >= 4, parts[0] == "feed" else { return nil }
+        let feedID = parts[parts.count - 2], reportID = parts[parts.count - 1]
+        let profile = parts[1..<(parts.count - 2)].joined(separator: ":")
+        guard !profile.isEmpty, FeedsClient.isFeedID(feedID), FeedsClient.isReportID(reportID) else { return nil }
+        return FeedReportTarget(feedID: feedID, reportID: reportID, profile: profile)
+    }
 }
