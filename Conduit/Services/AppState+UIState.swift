@@ -71,8 +71,14 @@ extension AppState {
     /// dismisses the sheet, while in the iPad persistent-sidebar layout the
     /// drawer is never presented (`showSidebar` stays false), so this is a
     /// no-op and the persistent column remains visible.
-    func dismissSidebarDrawer() {
+    ///
+    /// `opening`: the tap that closes it opens another chat (or starts a new
+    /// one) next, so the chat under the list isn't read as seen until it
+    /// shows again: a reply it got while the list was up never showed, and
+    /// still hasn't if that open fails (issue 4390).
+    func dismissSidebarDrawer(opening: Bool = false) {
         guard showSidebar else { return }
+        chatListClosedForOpen = opening ? activeSessionId : nil
         showSidebar = false
     }
 
@@ -88,7 +94,7 @@ extension AppState {
         botChatLatestMark = name
         botChatOpenRequests &+= 1
         botChatMarkedComing = label.map { BotChatMarkedComing(bot: name, label: $0) }
-        dismissSidebarDrawer()
+        dismissSidebarDrawer(opening: true)
     }
 
     func endOpeningBotChat(_ name: String) {

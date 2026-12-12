@@ -900,7 +900,7 @@ extension AppState {
     /// and is created once Hermes can take it, the way a widget's New Chat
     /// waits (AppState+WidgetLaunch.swift).
     func startNewChat() {
-        dismissSidebarDrawer()
+        dismissSidebarDrawer(opening: true)
         guard !showsPendingNewChat, !isStartingNewChat else { return }
         if canStartNewChatNow {
             isStartingNewChat = true

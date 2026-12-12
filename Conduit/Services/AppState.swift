@@ -1047,6 +1047,8 @@ final class AppState: ObservableObject {
                 // Read replies aloud follows only the open chat's turn.
                 messageReadAloudController.stopFollowing { self.eventBelongsToActiveSession($0) }
                 noteChatLeft(oldValue)
+                chatLeftForList = nil
+                chatListClosedForOpen = nil
                 noteActiveChatSeen()
                 // A file lookup's "isn't on the server" was about the chat
                 // left, and an answer still coming is too.
@@ -1802,15 +1804,20 @@ final class AppState: ObservableObject {
     @Published var showSidebar = false {
         didSet {
             // Closing the drawer uncovers the open chat (#454), unless it
-            // closed to open another (noteChatUncovered).
+            // closed to open something else (noteChatUncovered).
             // A list of bots closing for another bot's chat uncovers nothing:
             // that chat's cover shows (botChatCoversOpenChat).
             if oldValue, !showSidebar { noteChatUncovered() }
             // Covering it (Back to the list, the drawer opening) leaves it:
-            // what it showed until now was seen. The list it returns to
-            // reads the catalog again (refreshCatalogAfterLeavingChat, from
-            // RootView, whenever the chat is covered).
-            if !oldValue, showSidebar, !botChatCoversOpenChat { noteChatLeft(activeSessionId) }
+            // what it showed until now was seen, and nothing after (issue
+            // 4390). The list it returns to reads the catalog again
+            // (refreshCatalogAfterLeavingChat, from RootView, whenever the
+            // chat is covered).
+            if !oldValue, showSidebar, !botChatCoversOpenChat {
+                noteChatLeft(activeSessionId)
+                chatLeftForList = activeSessionId
+                chatListClosedForOpen = nil
+            }
             if oldValue != showSidebar { updateChatOnScreen() }
             // The drawer covers the chat, so its live rows need not redraw at
             // streaming cadence while it is up or animating (liveRowsHidden).
@@ -3538,6 +3545,13 @@ final class AppState: ObservableObject {
     var deferredReturnSurfaceRequest: UInt64?
     var explicitSessionOpenTask: Task<Bool, Never>?
     var explicitSessionOpenRequestID: UUID?
+    /// The chat the list covered, already noted as left when it did
+    /// (noteChatLeft): it isn't left again until it shows (issue 4390).
+    var chatLeftForList: String?
+    /// The chat the list closed over for another chat's open
+    /// (dismissSidebarDrawer(opening:)): it isn't read as seen until it
+    /// shows again (issue 4390).
+    var chatListClosedForOpen: String?
     var activeAutomaticChatResumeWork: ChatResumeAutomaticWorkToken?
     var chatViewportSnapshotProvider: (
         id: UUID,

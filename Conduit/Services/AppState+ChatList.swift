@@ -1348,8 +1348,14 @@ extension AppState {
     /// Not while a Bot Chat on its way covers it (`botChatCoversOpenChat`),
     /// whoever asks: a catalog refresh meanwhile reads nothing into it.
     func noteActiveChatSeen(respectingMarks: Bool = false) {
+        // The list closed over it for another chat's open: until that chat
+        // shows, or this one shows again (a plain close of the list, a tap
+        // on it), a reply it got under the list hasn't shown (issue 4390).
         guard isSceneActive, !showSidebar, !botChatCoversOpenChat,
+              chatListClosedForOpen == nil || chatListClosedForOpen != activeSessionId,
               let session = readStateSessions.first(where: sessionMatchesActiveSession) else { return }
+        // It shows again: leaving it counts from here on (noteChatLeft).
+        chatLeftForList = nil
         let profile = activeProfile
         if respectingMarks {
             if chatReadState.isExplicitlyUnread(session, profile: profile) { return }
@@ -1368,28 +1374,19 @@ extension AppState {
     }
 
     /// The list closed over the open chat: it is seen again (#454), unless
-    /// the list closed to open another chat. A list tap closes the list and
-    /// then starts its open, so the mark waits for the tap to finish and
-    /// stands down once an open has begun or the chat changed: that open
-    /// marks its own chat seen when it lands, and a reply the chat under the
-    /// list got while the list was up stays unread if the open fails
-    /// (issue 4390). Leaving that chat for the list already noted what it
-    /// showed until then (noteChatLeft).
+    /// the list closed for another chat's open
+    /// (dismissSidebarDrawer(opening:), chatListClosedForOpen).
     func noteChatUncovered() {
-        let uncovered = activeSessionId
-        Task { @MainActor [weak self] in
-            guard let self, !self.showSidebar, self.activeSessionId == uncovered,
-                  self.explicitSessionOpenRequestID == nil else { return }
-            self.noteActiveChatSeen(respectingMarks: true)
-        }
+        noteActiveChatSeen(respectingMarks: true)
     }
 
     /// The user was looking at this chat until now (switched to another, or
     /// left the app): what the next listing reports for it, up to this moment,
     /// was seen.
     func noteChatLeft(_ sessionID: String?) {
+        // The list covering it noted it already; what came after never showed.
         guard isSceneActive,
-              let sessionID,
+              let sessionID, sessionID != chatLeftForList,
               let session = readStateSessions.first(where: { ([$0.id] + $0.alternateIds).contains(sessionID) }),
               !chatReadState.isExplicitlyUnread(session, profile: activeProfile) else { return }
         let profile = activeProfile
