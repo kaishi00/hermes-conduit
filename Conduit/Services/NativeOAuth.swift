@@ -58,6 +58,14 @@ struct NativeOAuthTokenSet: Codable, Equatable {
 
     var isSessionToken: Bool { provider == Self.sessionTokenProvider }
 
+    /// Whether `other` belongs to the same signed-in account (same provider
+    /// and user ID). A session may only adopt a newer Keychain grant from the
+    /// same account, never silently replay an in-flight request under another
+    /// user's token after an interactive sign-in.
+    func isSameAccount(as other: NativeOAuthTokenSet) -> Bool {
+        provider == other.provider && userID == other.userID
+    }
+
     /// The header this sign-in's requests carry: `Authorization: Bearer`
     /// for a native sign-in's access token, Hermes' own header for its
     /// session token, which leaves `Authorization` to a proxy in front of
@@ -468,8 +476,63 @@ final class NativeOAuthAPIClient {
 
 @MainActor
 final class NativeOAuthSession {
+    private struct SupersededGrantKey: Hashable {
+        let dashboardID: UUID
+        let refreshToken: String
+    }
+
+    @MainActor
+    private final class RefreshWaiter {
+        private var continuation: CheckedContinuation<Void, Error>?
+        private var finished = false
+
+        func wait(for task: Task<NativeOAuthTokenSet, Error>) async throws {
+            try Task.checkCancellation()
+            try await withTaskCancellationHandler(operation: {
+                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                    if Task.isCancelled || self.finished {
+                        self.finished = true
+                        continuation.resume(throwing: CancellationError())
+                        return
+                    }
+                    self.continuation = continuation
+                    Task { @MainActor in
+                        _ = try? await task.value
+                        self.resume(with: .success(()))
+                    }
+                }
+            }, onCancel: {
+                Task { @MainActor in
+                    self.resume(with: .failure(CancellationError()))
+                }
+            })
+        }
+
+        private func resume(with result: Result<Void, Error>) {
+            guard !finished else { return }
+            finished = true
+            let pending = continuation
+            continuation = nil
+            pending?.resume(with: result)
+        }
+    }
+
+    /// Tracks Keychain-persisted refresh tasks currently in flight per
+    /// dashboard so sign-in commits and rollbacks wait for any active
+    /// rotation to settle before snapshotting or restoring `previousTokens`.
+    private static var activeRefreshes: [UUID: [UUID: Task<NativeOAuthTokenSet, Error>]] = [:]
+
+    /// Maps `(dashboardID, spentRefreshToken)` to the newer grant Hermes
+    /// returned when that refresh token rotated, so a rollback that captured
+    /// `previousTokens` before a concurrent refresh completed never restores
+    /// a spent refresh token over a live grant.
+    private static var supersededGrants: [SupersededGrantKey: NativeOAuthTokenSet] = [:]
+    private static var supersededGrantOrder: [SupersededGrantKey] = []
+    private static let maxSupersededGrantEntries = 64
+
     private let dashboardID: UUID
     private let client: NativeOAuthAPIClient
+    private let persistsToKeychain: Bool
     private var tokens: NativeOAuthTokenSet
     private var refreshTask: Task<NativeOAuthTokenSet, Error>?
     private var isInvalidated = false
@@ -482,12 +545,149 @@ final class NativeOAuthSession {
         self.dashboardID = dashboardID
         self.tokens = tokens
         self.client = NativeOAuthAPIClient(baseURL: baseURL, cloudflareAccess: cloudflareAccess)
+        self.persistsToKeychain = true
     }
 
-    init(tokens: NativeOAuthTokenSet, dashboardID: UUID, client: NativeOAuthAPIClient) {
+    init(
+        tokens: NativeOAuthTokenSet,
+        dashboardID: UUID,
+        client: NativeOAuthAPIClient,
+        persistsToKeychain: Bool = true
+    ) {
         self.dashboardID = dashboardID
         self.tokens = tokens
         self.client = client
+        self.persistsToKeychain = persistsToKeychain
+    }
+
+    /// The session's live grant, including any in-memory rotation performed
+    /// when `persistsToKeychain` is false (pre-commit candidate verification).
+    var currentTokens: NativeOAuthTokenSet { tokens }
+
+    private static func registerActiveRefresh(
+        dashboardID: UUID,
+        id: UUID,
+        task: Task<NativeOAuthTokenSet, Error>
+    ) {
+        activeRefreshes[dashboardID, default: [:]][id] = task
+    }
+
+    private static func unregisterActiveRefresh(dashboardID: UUID, id: UUID) {
+        activeRefreshes[dashboardID]?[id] = nil
+        if activeRefreshes[dashboardID]?.isEmpty == true {
+            activeRefreshes.removeValue(forKey: dashboardID)
+        }
+    }
+
+    private static func recordSupersededGrant(
+        dashboardID: UUID,
+        previousRefreshToken: String,
+        replacement: NativeOAuthTokenSet
+    ) {
+        guard !previousRefreshToken.isEmpty else { return }
+        let key = SupersededGrantKey(dashboardID: dashboardID, refreshToken: previousRefreshToken)
+        if supersededGrants[key] == nil {
+            supersededGrantOrder.append(key)
+        }
+        supersededGrants[key] = replacement
+        while supersededGrantOrder.count > maxSupersededGrantEntries {
+            let evicted = supersededGrantOrder.removeFirst()
+            supersededGrants.removeValue(forKey: evicted)
+        }
+    }
+
+    /// Waits for any in-flight Keychain-persisted refresh for `dashboardID`
+    /// to finish before snapshotting `previousTokens` and committing a new
+    /// grant. Honors caller cancellation without cancelling the background
+    /// refresh.
+    static func awaitInFlightRefreshes(dashboardID: UUID) async throws {
+        while let tasks = activeRefreshes[dashboardID], !tasks.isEmpty {
+            try Task.checkCancellation()
+            for task in Array(tasks.values) {
+                try await RefreshWaiter().wait(for: task)
+            }
+        }
+    }
+
+    /// Waits for any in-flight Keychain-persisted refresh for `dashboardID`
+    /// to settle during rollback, even if the caller's task was cancelled, so
+    /// rollback sees any post-commit rotation before restoring Keychain state.
+    static func settleInFlightRefreshes(dashboardID: UUID) async {
+        while let tasks = activeRefreshes[dashboardID], !tasks.isEmpty {
+            for task in Array(tasks.values) {
+                _ = try? await task.value
+            }
+        }
+    }
+
+    /// Resolves `tokens` through any recorded rotations for `dashboardID`
+    /// (including transitive chains `A -> A1 -> A2`) so rollback restores a
+    /// live grant instead of a spent refresh token.
+    static func latestGrantSuperseding(
+        _ tokens: NativeOAuthTokenSet,
+        dashboardID: UUID
+    ) -> NativeOAuthTokenSet {
+        var current = tokens
+        var visited: Set<String> = []
+        while !current.refreshToken.isEmpty,
+              visited.insert(current.refreshToken).inserted,
+              let next = supersededGrants[SupersededGrantKey(
+                  dashboardID: dashboardID,
+                  refreshToken: current.refreshToken
+              )] {
+            current = next
+        }
+        return current
+    }
+
+    /// Saves the latest grant superseding `tokens` into Keychain for
+    /// `dashboardID`, posting `.nativeOAuthTokensRotated` only when the write
+    /// succeeds and changes the stored grant (so consumers such as location's
+    /// host pass pick up a rotation that had not previously reached Keychain).
+    @discardableResult
+    static func restoreSupersededGrant(
+        _ tokens: NativeOAuthTokenSet,
+        dashboardID: UUID
+    ) -> Bool {
+        let existing = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)
+        let restored = latestGrantSuperseding(tokens, dashboardID: dashboardID)
+        guard KeychainHelper.saveNativeOAuthTokens(restored, dashboardID: dashboardID) else {
+            return false
+        }
+        if restored != existing {
+            NotificationCenter.default.post(
+                name: .nativeOAuthTokensRotated,
+                object: nil,
+                userInfo: ["dashboardID": dashboardID]
+            )
+        }
+        return true
+    }
+
+    /// Whether `candidate` equals `origin` or any rotation recorded in
+    /// `origin`'s supersession chain (`origin -> B1 -> B2 ...`) for
+    /// `dashboardID`. Used by activation rollback so a failed activation's own
+    /// rotation still rolls back while an unrelated newer sign-in is left
+    /// untouched.
+    static func isGrant(
+        _ candidate: NativeOAuthTokenSet?,
+        inLineageOf origin: NativeOAuthTokenSet,
+        dashboardID: UUID
+    ) -> Bool {
+        guard let candidate else { return false }
+        var current = origin
+        if candidate == current { return true }
+        var visited: Set<String> = []
+        while !current.refreshToken.isEmpty,
+              visited.insert(current.refreshToken).inserted,
+              let next = supersededGrants[SupersededGrantKey(
+                  dashboardID: dashboardID,
+                  refreshToken: current.refreshToken
+              )] {
+            if candidate == next { return true }
+            current = next
+        }
+        return false
     }
 
     /// Compares the live grant without exposing it to callers or diagnostics.
@@ -627,19 +827,29 @@ final class NativeOAuthSession {
         tokens.authorize(&request)
     }
 
+    private enum StoredGrantAdoption {
+        case unchanged
+        case adopted
+        case supersededByDifferentAccount
+    }
+
     /// Takes the Keychain's grant when another session of this dashboard
-    /// rotated or replaced it since this one read it: a combined
-    /// dashboard's runtime, or a bridge built before a refresh. A rotated
-    /// refresh token is spent, so renewing from this session's own copy
-    /// would be refused and sign the dashboard out. A copy a failed save
-    /// left behind (`unsavedOver`) is the retired grant, never taken.
-    /// True when it took one.
-    private func adoptNewerStoredGrant() -> Bool {
+    /// rotated or replaced it for the SAME account (`provider` and `userID`)
+    /// since this one read it: a combined dashboard's runtime, or a bridge
+    /// built before a refresh. A rotated refresh token is spent, so renewing
+    /// from this session's own copy would be refused and sign the dashboard
+    /// out. A copy a failed save left behind (`unsavedOver`) is the retired
+    /// grant, never taken. When a different account moved into the Keychain,
+    /// preserves it in Keychain and reports `.supersededByDifferentAccount` so
+    /// this outgoing session cancels instead of replaying as the other user.
+    private func adoptNewerStoredGrant() -> StoredGrantAdoption {
+        guard persistsToKeychain else { return .unchanged }
         guard let stored = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID),
-              stored != tokens, stored != unsavedOver else { return false }
+              stored != tokens, stored != unsavedOver else { return .unchanged }
+        guard stored.isSameAccount(as: tokens) else { return .supersededByDifferentAccount }
         tokens = stored
         unsavedOver = nil
-        return true
+        return .adopted
     }
 
     /// Deletes the Keychain grant after the server refused `rejected`,
@@ -647,6 +857,7 @@ final class NativeOAuthSession {
     /// renewed it, or a new sign-in replaced it): that one is still good.
     /// A session token is kept through a refusal (issue 2481).
     private func forgetStoredGrant(_ rejected: NativeOAuthTokenSet) {
+        guard persistsToKeychain else { return }
         guard !rejected.isSessionToken else { return }
         if let stored = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID),
            stored != rejected, stored != unsavedOver {
@@ -680,9 +891,18 @@ final class NativeOAuthSession {
         }
         // Another session of this dashboard may have renewed the grant: its
         // refresh token is the only one the server still takes. A fresh one
-        // needs no renewal; the request goes again with it.
-        if adoptNewerStoredGrant(), !tokens.needsRefresh() {
-            return
+        // needs no renewal; the request goes again with it. If a different
+        // account took over Keychain, cancel this outgoing session instead of
+        // replaying its request under the other account's token.
+        switch adoptNewerStoredGrant() {
+        case .adopted:
+            if !tokens.needsRefresh() {
+                return
+            }
+        case .supersededByDifferentAccount:
+            throw CancellationError()
+        case .unchanged:
+            break
         }
         guard !tokens.refreshToken.isEmpty else {
             // A session token is kept through a 401 (issue 2481): Conduit
@@ -693,14 +913,30 @@ final class NativeOAuthSession {
             throw DashboardTicketBridgeError.signInRequired
         }
         let current = tokens
+        let refreshID = UUID()
         let task = Task { @MainActor in
-            defer { self.refreshTask = nil }
+            defer {
+                self.refreshTask = nil
+                if self.persistsToKeychain {
+                    Self.unregisterActiveRefresh(dashboardID: self.dashboardID, id: refreshID)
+                }
+            }
             let signposter = ResponsivenessSignposts.signposter
             let refreshing = signposter.beginInterval("OAuth refresh", id: signposter.makeSignpostID())
             defer { signposter.endInterval("OAuth refresh", refreshing) }
             do {
                 let refreshed = try await self.client.refresh(current)
+                if self.persistsToKeychain, !current.refreshToken.isEmpty {
+                    Self.recordSupersededGrant(
+                        dashboardID: self.dashboardID,
+                        previousRefreshToken: current.refreshToken,
+                        replacement: refreshed
+                    )
+                }
                 guard !self.isInvalidated else {
+                    // Defensive invariant: non-persisting candidate sessions
+                    // must never read or overwrite the authoritative Keychain.
+                    guard self.persistsToKeychain else { throw CancellationError() }
                     // The server retired the grant this refresh spent, so
                     // the Keychain keeps the new one, unless it moved on
                     // meanwhile (a sign-out, a new sign-in, another
@@ -715,6 +951,26 @@ final class NativeOAuthSession {
                         )
                     }
                     throw CancellationError()
+                }
+                guard self.persistsToKeychain else {
+                    self.tokens = refreshed
+                    return refreshed
+                }
+                // If an interactive sign-in (e.g. Settings › Sign In Again) or
+                // another session already replaced the stored Keychain grant
+                // while this refresh was in flight, preserve that newer grant
+                // rather than overwriting it with this outgoing session's
+                // rotated tokens. Adopt it only for the same account; when a
+                // different account moved in, cancel this outgoing session's
+                // pending request so it never replays under the other account.
+                let stored = KeychainHelper.loadNativeOAuthTokens(dashboardID: self.dashboardID)
+                if let stored, stored != current && stored != self.unsavedOver {
+                    guard stored.isSameAccount(as: current) else {
+                        throw CancellationError()
+                    }
+                    self.tokens = stored
+                    self.unsavedOver = nil
+                    return stored
                 }
                 // The server rotated the grant: the new tokens are the only
                 // live ones whether or not they reach the Keychain.
@@ -736,15 +992,25 @@ final class NativeOAuthSession {
                 guard !self.isInvalidated else { throw CancellationError() }
                 // Another session renewed the grant while this refresh was
                 // out: the server refused the spent token, and the new
-                // grant stands.
-                if self.adoptNewerStoredGrant() { return self.tokens }
-                self.forgetStoredGrant(current)
-                throw DashboardTicketBridgeError.signInRequired
+                // grant stands. If a different account moved into Keychain,
+                // preserve that grant and cancel this outgoing session.
+                switch self.adoptNewerStoredGrant() {
+                case .adopted:
+                    return self.tokens
+                case .supersededByDifferentAccount:
+                    throw CancellationError()
+                case .unchanged:
+                    self.forgetStoredGrant(current)
+                    throw DashboardTicketBridgeError.signInRequired
+                }
             } catch let error as URLError where error.code == .cancelled && self.isInvalidated {
                 throw CancellationError()
             }
         }
         refreshTask = task
+        if persistsToKeychain {
+            Self.registerActiveRefresh(dashboardID: dashboardID, id: refreshID, task: task)
+        }
         _ = try await task.value
         guard !isInvalidated else { throw CancellationError() }
     }
@@ -1024,12 +1290,16 @@ final class NativeOAuthLoginModel: ObservableObject {
         baseURL: String,
         cloudflareAccess: CloudflareAccessCredentials?,
         provider: String?,
-        dashboardID: UUID
+        dashboardID: UUID,
+        reuseExistingGrant: Bool = true
     ) async throws -> NativeOAuthLoginResult {
         // A previous exchange may already have succeeded while its first
         // ticket mint failed transiently. Reuse that durable grant before
-        // opening the browser and only reauthorize after confirmed rejection.
-        if let existing = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID),
+        // opening the browser and only reauthorize after confirmed rejection —
+        // unless the caller explicitly asked to sign in again (`reuseExistingGrant: false`).
+        // Private sign-in page alone still reuses a saved grant per #1329.
+        if reuseExistingGrant,
+           let existing = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID),
            let existingSession = NativeOAuthSession(
             baseURL: baseURL,
             dashboardID: dashboardID,
@@ -1075,23 +1345,56 @@ final class NativeOAuthLoginModel: ObservableObject {
         // than leave the loopback page up through the token exchange.
         authorizeURL = nil
         let client = NativeOAuthAPIClient(baseURL: baseURL, cloudflareAccess: cloudflareAccess)
-        let previousTokens = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)
-        let tokens = try await client.exchange(code: code, verifier: pkce.verifier)
+        let exchangedTokens = try await client.exchange(code: code, verifier: pkce.verifier)
         nativeOAuthLogger.notice("OAuth stage: token exchange succeeded")
-        KeychainHelper.saveNativeOAuthTokens(tokens, dashboardID: dashboardID)
-        guard KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID) == tokens else {
+        // Keep any existing Keychain grant authoritative until ticket minting
+        // succeeds: the candidate session is isolated from Keychain so a
+        // transient mint failure (e.g. 503 during Sign In Again) leaves the
+        // existing grant untouched, and any in-flight refresh on the active
+        // session is captured in `previousTokens` right before committing with
+        // no suspension in between. On a fresh sign-in (no existing grant in
+        // Keychain), a transient mint failure persists the exchanged grant to
+        // Keychain so the next ordinary sign-in reuses it without reopening
+        // the browser.
+        let session = NativeOAuthSession(
+            tokens: exchangedTokens,
+            dashboardID: dashboardID,
+            client: client,
+            persistsToKeychain: false
+        )
+        defer { session.invalidate() }
+        let ticket: String
+        do {
+            ticket = try await session.mintTicket()
+        } catch DashboardTicketBridgeError.signInRequired {
+            throw DashboardTicketBridgeError.signInRequired
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            if !Task.isCancelled,
+               KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID) == nil {
+                KeychainHelper.saveNativeOAuthTokens(session.currentTokens, dashboardID: dashboardID)
+            }
+            throw error
+        }
+        nativeOAuthLogger.notice("OAuth stage: ticket minted")
+        // Wait for any in-flight refresh on the outgoing grant to finish before
+        // snapshotting `previousTokens` and committing `finalTokens`, so
+        // `previousTokens` captures `A1` rather than the spent `A`.
+        try await NativeOAuthSession.awaitInFlightRefreshes(dashboardID: dashboardID)
+        try Task.checkCancellation()
+        let finalTokens = session.currentTokens
+        let previousTokens = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)
+        KeychainHelper.saveNativeOAuthTokens(finalTokens, dashboardID: dashboardID)
+        guard KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID) == finalTokens else {
             if let previousTokens {
-                KeychainHelper.saveNativeOAuthTokens(previousTokens, dashboardID: dashboardID)
+                NativeOAuthSession.restoreSupersededGrant(previousTokens, dashboardID: dashboardID)
             } else {
                 KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID)
             }
             throw NativeOAuthError.tokenStorageFailed
         }
-        let session = NativeOAuthSession(tokens: tokens, dashboardID: dashboardID, client: client)
-        let ticket = try await session.mintTicket()
-        nativeOAuthLogger.notice("OAuth stage: ticket minted")
-        let current = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID) ?? tokens
-        return NativeOAuthLoginResult(tokens: current, ticket: ticket, previousTokens: previousTokens)
+        return NativeOAuthLoginResult(tokens: finalTokens, ticket: ticket, previousTokens: previousTokens)
     }
 
     func cancel() {
@@ -1111,13 +1414,14 @@ final class NativeOAuthLoginModel: ObservableObject {
         let client = NativeOAuthAPIClient(baseURL: baseURL, cloudflareAccess: cloudflareAccess)
         let ticket = try await client.mintTicket(accessToken: sessionToken, asSessionToken: true)
         // A sign-in cancelled while Hermes checked the token keeps nothing.
+        try await NativeOAuthSession.awaitInFlightRefreshes(dashboardID: dashboardID)
         try Task.checkCancellation()
         let tokens = NativeOAuthTokenSet.sessionToken(sessionToken)
         let previousTokens = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)
         KeychainHelper.saveNativeOAuthTokens(tokens, dashboardID: dashboardID)
         guard KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID) == tokens else {
             if let previousTokens {
-                KeychainHelper.saveNativeOAuthTokens(previousTokens, dashboardID: dashboardID)
+                NativeOAuthSession.restoreSupersededGrant(previousTokens, dashboardID: dashboardID)
             } else {
                 KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID)
             }
@@ -1148,6 +1452,10 @@ struct NativeOAuthSignInSheet: View {
     let onError: (Error) -> Void
     /// Hermes' session token a computer sent, for the session token's form.
     var sessionToken: String? = nil
+    /// Whether to reuse an already-valid Keychain grant before opening the
+    /// interactive system browser. False for explicit Settings › Connection
+    /// Setup › "Sign In Again" so the user always gets a fresh browser sign-in.
+    var reuseExistingGrant: Bool = true
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model = NativeOAuthLoginModel()
     /// Whether Hermes takes its session token, asked only for a server with
@@ -1220,7 +1528,8 @@ struct NativeOAuthSignInSheet: View {
                     baseURL: baseURL,
                     cloudflareAccess: cloudflareAccess,
                     provider: provider,
-                    dashboardID: dashboardID
+                    dashboardID: dashboardID,
+                    reuseExistingGrant: reuseExistingGrant
                 )
             },
             onSuccess: { result in
@@ -1274,8 +1583,12 @@ struct SessionTokenSignInForm: View {
     @discardableResult
     static func keep(_ result: NativeOAuthLoginResult, cancelled: Bool, dashboardID: UUID) -> NativeOAuthLoginResult? {
         guard cancelled else { return result }
+        guard KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID) == result.tokens else {
+            return nil
+        }
         if let previous = result.previousTokens {
-            if !KeychainHelper.saveNativeOAuthTokens(previous, dashboardID: dashboardID) {
+            let restored = NativeOAuthSession.latestGrantSuperseding(previous, dashboardID: dashboardID)
+            if !KeychainHelper.saveNativeOAuthTokens(restored, dashboardID: dashboardID) {
                 // The new token stays in the slot; the next connect signs in
                 // with it rather than the one it replaced (#2628's review).
                 nativeOAuthLogger.error("Session token sign-in cancelled: the previous grant couldn't be put back")

@@ -431,6 +431,27 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(status, .pluginMissing)
         XCTAssertEqual(status.userFacingReason, "Install or update the Hermes notifier plugin on your Hermes server.")
     }
+
+    func testFreshTokenPreservesMeaningfulProvider502And503Details() async {
+        let cases: [(DirectLiveProvider, Int, String)] = [
+            (.gemini, 502, "Google rejected the live voice token request (API key invalid)"),
+            (.gemini, 503, "CONDUIT_PUSH_PROXY could not be applied on this Hermes host"),
+            (.qwen, 502, "Qwen Live token request was rejected by DashScope"),
+            (.qwen, 503, "CONDUIT_PUSH_PROXY could not be applied on this Hermes host"),
+        ]
+        for (provider, status, detail) in cases {
+            let client = GeminiLiveTokenClient(provider: { provider }, request: { _, _, _, _ in
+                throw DashboardTicketBridgeError.http(status: status, detail: detail)
+            })
+            do {
+                _ = try await client.freshToken()
+                XCTFail("Expected freshToken() to throw for \(provider) HTTP \(status)")
+            } catch {
+                XCTAssertEqual(error.localizedDescription, detail, "\(provider) HTTP \(status)")
+                XCTAssertEqual(UserFacingError.message(for: error), detail, "\(provider) HTTP \(status)")
+            }
+        }
+    }
 }
 
 // MARK: - Session, tools, controller

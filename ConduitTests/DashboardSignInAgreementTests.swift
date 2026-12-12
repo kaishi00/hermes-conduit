@@ -103,7 +103,7 @@ final class DashboardSignInAgreementTests: XCTestCase {
         Fixture(host: "agree-status-malformed.example.test", kind: .failure(.unexpectedServerResponse)),
         Fixture(host: "agree-status-5xx.example.test", kind: .failure(.dashboardUnavailable)),
         Fixture(host: "agree-unrecognized.example.test", kind: .failure(.unexpectedServerResponse)),
-        Fixture(host: "agree-empty.example.test", kind: .failure(.unexpectedServerResponse)),
+        Fixture(host: "agree-empty.example.test", kind: .failure(.noSignInMethod)),
         Fixture(host: "agree-discovery-5xx.example.test", kind: .failure(.dashboardUnavailable))
     ]
 
@@ -443,6 +443,8 @@ private final class AgreementURLProtocol: URLProtocol {
             return (200, html, "<html>not hermes</html>")
         case ("agree-empty", "/api/auth/providers"):
             return (200, json, #"{"providers":[]}"#)
+        case ("agree-empty", "/api/status"):
+            return (200, json, legacyStatus)
         default:
             return nil
         }

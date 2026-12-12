@@ -1787,6 +1787,371 @@ final class ClarifyBatchStateTests: XCTestCase {
         XCTAssertTrue(AppState.pushCardSupersededBy(pushed, live: korean))
     }
 
+    func testRedactedPlaceholderPushCardsAreNeverSupersededBeforeWaitingUpgrade() {
+        // Notifier #1472 (`redact on`): pushed clarify cards carry placeholder
+        // question text ("Question 1", "Question 2", …) and omit choices /
+        // multi_select. Because Hermes 1.0 mints `q0`, `q1`, … independently
+        // per clarification, equal non-synthetic qid sets at equal count do
+        // NOT prove two cards are the same request. Never supersede a redacted
+        // push card before `/waiting` upgrades it in place with real question
+        // text (`shouldUpgradePendingClarify`).
+        let redactedSingle = ClarifyActivity(
+            requestId: "conduit-push-redacted-1",
+            questions: [ClarifyQuestion(id: "q0", question: "Question 1", choices: [])]
+        )
+        let liveSingleMatchingQid = ClarifyActivity(
+            requestId: "gw-1",
+            questions: [ClarifyQuestion(id: "q0", question: "Which environment?", choices: [ClarifyChoice(label: "prod", value: "prod")])]
+        )
+        let liveSingleDifferentQid = ClarifyActivity(
+            requestId: "gw-2",
+            questions: [ClarifyQuestion(id: "branch", question: "Which branch?", choices: [])]
+        )
+        let liveSingleSynthetic = ClarifyActivity(
+            requestId: "gw-3",
+            question: "Which environment?",
+            choices: []
+        )
+        let unrelatedHistory = ClarifyActivity(
+            requestId: "history-old-1",
+            questions: [ClarifyQuestion(
+                id: "q0",
+                question: "An earlier completed question?",
+                choices: [],
+                status: .answered,
+                answer: "yes",
+                isSyntheticID: true
+            )]
+        )
+        XCTAssertTrue(AppState.isRedactedClarifyPlaceholder(redactedSingle))
+        XCTAssertFalse(
+            AppState.pushCardSupersededBy(redactedSingle, live: liveSingleMatchingQid),
+            "Matching qid alone must not supersede a redacted placeholder before /waiting supplies real text"
+        )
+        XCTAssertFalse(AppState.pushCardSupersededBy(redactedSingle, live: liveSingleDifferentQid))
+        XCTAssertFalse(AppState.pushCardSupersededBy(redactedSingle, live: liveSingleSynthetic))
+        XCTAssertFalse(AppState.pushCardSupersededBy(redactedSingle, live: unrelatedHistory))
+        XCTAssertFalse(AppState.pushCardSupersededBy(redactedSingle, live: makeBatchActivity()))
+
+        // Unrelated 2-question live batch reusing Hermes 1.0's `q0`/`q1` qids
+        // must never delete the user's pending redacted 2-question batch.
+        let redactedBatch = ClarifyActivity(
+            requestId: "conduit-push-redacted-batch",
+            questions: [
+                ClarifyQuestion(id: "q0", question: "Question 1", choices: []),
+                ClarifyQuestion(id: "q1", question: "Question 2", choices: []),
+            ]
+        )
+        let liveBatchSameQids = ClarifyActivity(
+            requestId: "gw-batch-1",
+            questions: [
+                ClarifyQuestion(id: "q0", question: "Which environment?", choices: [ClarifyChoice(label: "staging", value: "staging")]),
+                ClarifyQuestion(id: "q1", question: "Which tests?", choices: [ClarifyChoice(label: "unit", value: "unit")], multiSelect: true),
+            ]
+        )
+        let liveBatchDifferentQids = ClarifyActivity(
+            requestId: "gw-batch-2",
+            questions: [
+                ClarifyQuestion(id: "environment", question: "Which environment?", choices: []),
+                ClarifyQuestion(id: "region", question: "Which region?", choices: []),
+            ]
+        )
+        XCTAssertTrue(AppState.isRedactedClarifyPlaceholder(redactedBatch))
+        XCTAssertFalse(
+            AppState.pushCardSupersededBy(redactedBatch, live: liveBatchSameQids),
+            "Hermes 1.0 mints q0/q1 independently per batch, so equal qid sets must not supersede a redacted card"
+        )
+        XCTAssertFalse(AppState.pushCardSupersededBy(redactedBatch, live: liveBatchDifferentQids))
+        XCTAssertFalse(AppState.pushCardSupersededBy(redactedBatch, live: unrelatedHistory))
+        XCTAssertFalse(AppState.pushCardSupersededBy(redactedBatch, live: makeBatchActivity()))
+        XCTAssertFalse(AppState.hermesCardHoldsQuestion(redactedBatch, in: [
+            ChatMessage(id: "clarify-gw-batch-1", role: .clarify, content: "Which environment?", timestamp: "1", clarify: liveBatchSameQids)
+        ]))
+
+        // Once `/waiting` upgrades the redacted card with real question text,
+        // `shouldUpgradePendingClarify` approves the upgrade and normal
+        // unredacted text-matching handles supersession.
+        let upgradedBatch = ClarifyActivity(
+            requestId: "conduit-push-redacted-batch",
+            questions: [
+                ClarifyQuestion(id: "q0", question: "Which environment?", choices: [ClarifyChoice(label: "staging", value: "staging")]),
+                ClarifyQuestion(id: "q1", question: "Which tests?", choices: [ClarifyChoice(label: "unit", value: "unit")], multiSelect: true),
+            ]
+        )
+        XCTAssertTrue(AppState.shouldUpgradePendingClarify(redactedBatch, with: upgradedBatch))
+        XCTAssertTrue(AppState.pushCardSupersededBy(upgradedBatch, live: liveBatchSameQids))
+
+        // Legacy scalar redacted placeholders (synthetic qid) also stay
+        // unsuperseded until `/waiting` upgrades them with real question text.
+        for placeholder in [
+            "Hermes needs your answer. Open Conduit for details.",
+            "Hermes has a question — open Conduit to answer",
+        ] {
+            let scalarRedacted = ClarifyActivity(requestId: "conduit-push-scalar", question: placeholder, choices: [])
+            XCTAssertTrue(AppState.isRedactedClarifyPlaceholder(scalarRedacted), placeholder)
+            XCTAssertFalse(AppState.pushCardSupersededBy(scalarRedacted, live: unrelatedHistory), placeholder)
+            XCTAssertFalse(AppState.pushCardSupersededBy(scalarRedacted, live: liveSingleSynthetic), placeholder)
+            XCTAssertFalse(AppState.pushCardSupersededBy(scalarRedacted, live: liveBatchSameQids), placeholder)
+        }
+    }
+
+    func testShowWaitingQuestionCardsUpgradesOrRetiresRedactedPushCardsAfterRestore() throws {
+        // 1. Upgrade in place: a redacted push card already in memory + cache
+        // is upgraded with real question text, choices, and multi_select when
+        // `/waiting` arrives without a matching Hermes live card.
+        do {
+            let (appState, cache) = makeAppState()
+            let requestId = "conduit-push-redacted-upgrade"
+            let redactedQuestions = [
+                ClarifyQuestion(id: "q0", question: "Question 1", choices: []),
+                ClarifyQuestion(id: "q1", question: "Question 2", choices: []),
+            ]
+            let redactedPayload = PendingDecisionPayload.clarifyBatch(
+                requestId: requestId,
+                questions: redactedQuestions
+            )
+            appState.recordNotificationDecision(
+                redactedPayload,
+                sessionIDs: ["stored-a"],
+                cacheSessionIDs: ["stored-a"],
+                profile: appState.activeProfile
+            )
+            appState.messages = cache.merge(
+                [],
+                profile: appState.activeProfile,
+                sessionIDs: ["stored-a"],
+                includePendingClarifications: true
+            )
+            let originalMessage = try XCTUnwrap(appState.messages.first(where: { $0.clarify?.requestId == requestId }))
+            XCTAssertEqual(originalMessage.clarify?.questions.map(\.question), ["Question 1", "Question 2"])
+            XCTAssertEqual(originalMessage.clarify?.questions.map(\.choices.count), [0, 0])
+
+            let unredactedQuestions = [
+                ClarifyQuestion(
+                    id: "q0",
+                    question: "Which environment?",
+                    choices: [ClarifyChoice(label: "staging", value: "staging"), ClarifyChoice(label: "prod", value: "prod")]
+                ),
+                ClarifyQuestion(
+                    id: "q1",
+                    question: "Which tests?",
+                    choices: [ClarifyChoice(label: "unit", value: "unit"), ClarifyChoice(label: "ui", value: "ui")],
+                    multiSelect: true
+                ),
+            ]
+            let waitingItem = NeedsYouItem(
+                waitID: "w-upgrade",
+                profile: appState.activeProfile,
+                kind: .question,
+                sessionIDs: ["stored-a"],
+                card: .clarifyBatch(requestId: requestId, questions: unredactedQuestions)
+            )
+            appState.needsYou.apply([waitingItem], profile: appState.activeProfile, dashboardID: appState.activeDashboardID) { _ in false }
+            appState.showWaitingQuestionCards()
+
+            let upgradedMessage = try XCTUnwrap(appState.messages.first(where: { $0.clarify?.requestId == requestId }))
+            XCTAssertEqual(upgradedMessage.id, originalMessage.id, "upgrade must preserve message identity in place")
+            XCTAssertEqual(upgradedMessage.timestamp, originalMessage.timestamp)
+            XCTAssertEqual(upgradedMessage.content, "Which environment?\nWhich tests?")
+            XCTAssertEqual(upgradedMessage.clarify?.questions.map(\.question), ["Which environment?", "Which tests?"])
+            XCTAssertEqual(upgradedMessage.clarify?.questions[0].choices.map(\.value), ["staging", "prod"])
+            XCTAssertEqual(upgradedMessage.clarify?.questions[1].multiSelect, true)
+
+            let cachedMerged = cache.merge(
+                [],
+                profile: appState.activeProfile,
+                sessionIDs: ["stored-a"],
+                includePendingClarifications: true
+            )
+            let cachedCard = try XCTUnwrap(cachedMerged.first(where: { $0.clarify?.requestId == requestId })?.clarify)
+            XCTAssertEqual(cachedCard.questions.map(\.question), ["Which environment?", "Which tests?"])
+            XCTAssertEqual(cachedCard.questions[1].multiSelect, true)
+        }
+
+        // 2. Retire when Hermes' own live card already holds the question:
+        // during BotMode notification restore, the redacted placeholder
+        // deliberately stays unsuperseded until `/waiting` supplies real text,
+        // at which point `showWaitingQuestionCards()` retires the copy from
+        // both memory and cache while preserving Hermes' live card.
+        do {
+            let (appState, cache) = makeAppState()
+            let requestId = "conduit-push-redacted-retire"
+            let redactedQuestions = [
+                ClarifyQuestion(id: "q0", question: "Question 1", choices: []),
+                ClarifyQuestion(id: "q1", question: "Question 2", choices: []),
+            ]
+            let unredactedQuestions = [
+                ClarifyQuestion(
+                    id: "q0",
+                    question: "Which environment?",
+                    choices: [ClarifyChoice(label: "staging", value: "staging")]
+                ),
+                ClarifyQuestion(
+                    id: "q1",
+                    question: "Which tests?",
+                    choices: [ClarifyChoice(label: "unit", value: "unit")],
+                    multiSelect: true
+                ),
+            ]
+            let liveActivity = ClarifyActivity(requestId: "gw-live-batch", questions: unredactedQuestions)
+            let liveMessage = ChatMessage(
+                id: "clarify-gw-live-batch",
+                role: .clarify,
+                content: "Which environment?",
+                timestamp: "1",
+                clarify: liveActivity
+            )
+            appState.recordNotificationDecision(
+                .clarifyBatch(requestId: requestId, questions: redactedQuestions),
+                sessionIDs: ["stored-a"],
+                cacheSessionIDs: ["stored-a"],
+                profile: appState.activeProfile
+            )
+            appState.messages = cache.merge(
+                [liveMessage],
+                profile: appState.activeProfile,
+                sessionIDs: ["stored-a"],
+                includePendingClarifications: true
+            )
+            // Bounded transient window before `/waiting`: redacted copy is not
+            // prematurely dropped by q0/q1 matching alone.
+            XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["gw-live-batch", requestId])
+
+            let waitingItem = NeedsYouItem(
+                waitID: "w-retire",
+                profile: appState.activeProfile,
+                kind: .question,
+                sessionIDs: ["stored-a"],
+                card: .clarifyBatch(requestId: requestId, questions: unredactedQuestions)
+            )
+            appState.needsYou.apply([waitingItem], profile: appState.activeProfile, dashboardID: appState.activeDashboardID) { _ in false }
+            appState.showWaitingQuestionCards()
+
+            XCTAssertEqual(
+                appState.messages.compactMap(\.clarify?.requestId),
+                ["gw-live-batch"],
+                "showWaitingQuestionCards must retire the redacted push copy once /waiting confirms Hermes' card holds the question"
+            )
+            XCTAssertTrue(appState.needsYou.cardsHermesDrew.contains(requestId))
+            let cachedAfterRetire = cache.merge(
+                [],
+                profile: appState.activeProfile,
+                sessionIDs: ["stored-a"],
+                includePendingClarifications: true
+            )
+            XCTAssertTrue(
+                cachedAfterRetire.compactMap(\.clarify?.requestId).isEmpty,
+                "retired redacted push copy must also be removed from SessionPresentationCache"
+            )
+        }
+    }
+
+    func testClarifyCardUpgradePreservesNonEmptyTypedDraftsWithoutOverridingLeaveBlank() {
+        let upgradedQuestions = [
+            ClarifyQuestion(id: "env", question: "Which environment?", choices: [ClarifyChoice(label: "prod", value: "prod")]),
+            ClarifyQuestion(id: "region", question: "Which region?", choices: [ClarifyChoice(label: "us", value: "us")]),
+            ClarifyQuestion(id: "tests", question: "Which tests?", choices: [ClarifyChoice(label: "unit", value: "unit")]),
+            ClarifyQuestion(id: "notes", question: "Notes?", choices: []),
+        ]
+        // Before `/waiting` upgraded the redacted card, all four fields were free-text.
+        let previousFreeText: Set<String> = ["env", "region", "tests", "notes"]
+        let updated = ClarifyCard.ownAnswerFieldsPreservingTypedDrafts(
+            currentOwnAnswerFields: [],
+            previousFreeTextIDs: previousFreeText,
+            questions: upgradedQuestions,
+            customAnswers: [
+                "env": "staging-eu",      // user typed a draft before choices arrived
+                "region": "   ",          // blank / Leave blank -> must stay unselected
+                "tests": "integration",   // user already picked a choice -> keep choice
+                "notes": "keep free text" // still free-text -> no need for ownAnswerFields
+            ],
+            multiSelections: [
+                "tests": ["unit"]
+            ]
+        )
+        XCTAssertEqual(updated, ["env"])
+
+        // Once the user taps Leave blank (`customAnswers["env"] = ""`, `ownAnswerFields.remove("env")`),
+        // a later call does not re-enable ownAnswerFields.
+        let afterLeaveBlank = ClarifyCard.ownAnswerFieldsPreservingTypedDrafts(
+            currentOwnAnswerFields: [],
+            previousFreeTextIDs: previousFreeText,
+            questions: upgradedQuestions,
+            customAnswers: ["env": ""],
+            multiSelections: [:]
+        )
+        XCTAssertTrue(afterLeaveBlank.isEmpty)
+    }
+
+    func testShouldUpgradePendingClarifyUpgradesOnlyPendingRedactedOrChoiceLessCards() {
+        let redacted = ClarifyActivity(
+            requestId: "conduit-push-r1",
+            questions: [
+                ClarifyQuestion(id: "env", question: "Question 1", choices: []),
+                ClarifyQuestion(id: "tests", question: "Question 2", choices: []),
+            ]
+        )
+        let full = ClarifyActivity(
+            requestId: "conduit-push-r1",
+            questions: [
+                ClarifyQuestion(id: "env", question: "Which environment?", choices: [ClarifyChoice(label: "staging", value: "staging")]),
+                ClarifyQuestion(id: "tests", question: "Which tests?", choices: [ClarifyChoice(label: "unit", value: "unit")], multiSelect: true),
+            ]
+        )
+        XCTAssertTrue(AppState.shouldUpgradePendingClarify(redacted, with: full))
+        XCTAssertFalse(AppState.shouldUpgradePendingClarify(full, with: redacted))
+        XCTAssertFalse(AppState.shouldUpgradePendingClarify(full, with: full))
+
+        // An unredacted free-text card is NEVER downgraded by an incoming
+        // redacted placeholder even when the redacted card carries choices.
+        let unredactedFreeText = ClarifyActivity(
+            requestId: "conduit-push-r1",
+            questions: [ClarifyQuestion(id: "env", question: "Which environment?", choices: [])]
+        )
+        let redactedWithChoices = ClarifyActivity(
+            requestId: "conduit-push-r1",
+            questions: [ClarifyQuestion(id: "env", question: "Question 1", choices: [ClarifyChoice(label: "prod", value: "prod")])]
+        )
+        XCTAssertFalse(AppState.shouldUpgradePendingClarify(unredactedFreeText, with: redactedWithChoices))
+
+        // Already-answered or expired cards are never overwritten.
+        var answered = redacted
+        answered.questions[0].status = .answered
+        XCTAssertFalse(AppState.shouldUpgradePendingClarify(answered, with: full))
+        var expired = redacted
+        expired.isExpired = true
+        XCTAssertFalse(AppState.shouldUpgradePendingClarify(expired, with: full))
+
+        // A real `/waiting` card whose question text happens to be "Question 1"
+        // (or "Question 1"/"Question 2" in a batch) WITH choices is NOT a
+        // redacted placeholder and must still upgrade a pending redacted card.
+        let redactedSingle = ClarifyActivity(
+            requestId: "conduit-push-q1",
+            questions: [ClarifyQuestion(id: "q0", question: "Question 1", choices: [])]
+        )
+        let realQuestionOneWithChoices = ClarifyActivity(
+            requestId: "conduit-push-q1",
+            questions: [ClarifyQuestion(
+                id: "q0",
+                question: "Question 1",
+                choices: [ClarifyChoice(label: "a", value: "a"), ClarifyChoice(label: "b", value: "b")]
+            )]
+        )
+        XCTAssertTrue(AppState.isRedactedClarifyPlaceholder(redactedSingle))
+        XCTAssertFalse(AppState.isRedactedClarifyPlaceholder(realQuestionOneWithChoices))
+        XCTAssertTrue(AppState.shouldUpgradePendingClarify(redactedSingle, with: realQuestionOneWithChoices))
+
+        let realBatchWithChoices = ClarifyActivity(
+            requestId: "conduit-push-r1",
+            questions: [
+                ClarifyQuestion(id: "env", question: "Question 1", choices: [ClarifyChoice(label: "a", value: "a"), ClarifyChoice(label: "b", value: "b")]),
+                ClarifyQuestion(id: "tests", question: "Question 2", choices: []),
+            ]
+        )
+        XCTAssertFalse(AppState.isRedactedClarifyPlaceholder(realBatchWithChoices))
+        XCTAssertTrue(AppState.shouldUpgradePendingClarify(redacted, with: realBatchWithChoices))
+    }
+
 
     // MARK: - Relay per-question outcomes (push transport)
 

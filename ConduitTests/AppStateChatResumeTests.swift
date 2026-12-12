@@ -3846,6 +3846,94 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertTrue(ids.contains("native-1"))
     }
 
+    /// Notifier #1472 (`redact on`): when a redacted push card (placeholder
+    /// text, no choices, no multi_select) is already cached and displayed,
+    /// `/waiting` arriving with the unredacted card for the same decision key
+    /// upgrades both the in-memory message and the cached pending decision.
+    func testShowWaitingQuestionCardsUpgradesRedactedPushCardInMemoryAndCache() throws {
+        let harness = makeHarness(
+            lifecycleOperations: ChatResumeLifecycleOperations(
+                loadCatalog: { _, _ in throw ControlledLifecycleError.failed }
+            )
+        )
+        let appState = harness.appState
+        appState.activeSessionId = "runtime-redact"
+        let requestID = "conduit-push-redact1472"
+
+        // 1. Seed the redacted push card (as tapped from a redacted notification).
+        let redactedCard = PendingDecisionPayload.clarifyBatch(
+            requestId: requestID,
+            questions: [
+                ClarifyQuestion(id: "env", question: "Question 1", choices: []),
+                ClarifyQuestion(id: "tests", question: "Question 2", choices: []),
+            ]
+        )
+        appState.recordNotificationDecision(
+            redactedCard,
+            sessionIDs: ["runtime-redact"],
+            cacheSessionIDs: ["runtime-redact"],
+            profile: "default"
+        )
+        appState.messages = appState.sessionPresentationCache.merge(
+            [],
+            profile: "default",
+            sessionIDs: ["runtime-redact"],
+            includePendingClarifications: true
+        )
+        XCTAssertEqual(appState.messages.count, 1)
+        XCTAssertEqual(appState.messages[0].clarify?.questions.map(\.question), ["Question 1", "Question 2"])
+        XCTAssertTrue(appState.messages[0].clarify?.questions.allSatisfy(\.choices.isEmpty) == true)
+
+        // 2. `/waiting` delivers the full unredacted card with choices and multi_select.
+        let unredactedCard = PendingDecisionPayload.clarifyBatch(
+            requestId: requestID,
+            questions: [
+                ClarifyQuestion(
+                    id: "env",
+                    question: "Which environment?",
+                    choices: [ClarifyChoice(label: "staging", value: "staging"), ClarifyChoice(label: "prod", value: "prod")]
+                ),
+                ClarifyQuestion(
+                    id: "tests",
+                    question: "Which tests?",
+                    choices: [ClarifyChoice(label: "unit", value: "unit"), ClarifyChoice(label: "ui", value: "ui")],
+                    multiSelect: true
+                ),
+            ]
+        )
+        let waitingItem = NeedsYouItem(
+            waitID: "w-redact",
+            profile: "default",
+            kind: .question,
+            sessionIDs: ["runtime-redact"],
+            card: unredactedCard
+        )
+        appState.needsYou.apply([waitingItem], profile: "default", dashboardID: appState.activeDashboardID) { _ in false }
+        appState.showWaitingQuestionCards()
+
+        XCTAssertEqual(appState.messages.count, 1, "upgraded in place, never duplicated")
+        let upgraded = try XCTUnwrap(appState.messages.first?.clarify)
+        XCTAssertEqual(upgraded.questions.map(\.question), ["Which environment?", "Which tests?"])
+        XCTAssertEqual(upgraded.questions[0].choices.map(\.value), ["staging", "prod"])
+        XCTAssertEqual(upgraded.questions[1].choices.map(\.value), ["unit", "ui"])
+        XCTAssertTrue(upgraded.questions[1].multiSelect)
+
+        // Cached copy was upgraded too, so a subsequent merge restores the unredacted card.
+        let restored = appState.sessionPresentationCache.merge([], profile: "default", sessionIDs: ["runtime-redact"], includePendingClarifications: true)
+        XCTAssertEqual(restored.count, 1)
+        XCTAssertEqual(restored.first?.clarify?.questions.map(\.question), ["Which environment?", "Which tests?"])
+        XCTAssertEqual(restored.first?.clarify?.questions[0].choices.map(\.value), ["staging", "prod"])
+
+        // 3. An already-answered card is never overwritten by `/waiting`.
+        var answered = upgraded
+        answered.questions[0].status = .answered
+        answered.questions[0].answer = "prod"
+        appState.messages[0].clarify = answered
+        appState.showWaitingQuestionCards()
+        XCTAssertEqual(appState.messages[0].clarify?.questions[0].status, .answered)
+        XCTAssertEqual(appState.messages[0].clarify?.questions[0].answer, "prod")
+    }
+
     /// A batch question on Hermes' gateway listener: Hermes asks it one
     /// question per card, and the row's batch card stays out beside each,
     /// and goes when Hermes' card comes after it (duplicated question

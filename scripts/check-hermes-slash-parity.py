@@ -4,8 +4,9 @@
 Hermes' `slash.exec` refuses about half its commands for a chat like
 Conduit's (`unsupported_command`); its clients run those themselves or
 leave them out. Hermes publishes which ones in its gateway command parity
-table (website/docs/developer-guide/gateway-command-parity.md, generated
-from its registry). Conduit keeps two lists against it in
+table (apps/docs/content/en/developer-guide/gateway-command-parity.md, or
+website/docs/developer-guide/gateway-command-parity.md on older checkouts,
+generated from its registry). Conduit keeps two lists against it in
 AppState+SlashCommands.swift: the commands it runs itself
 (`executeSlashCommand`'s cases) and the ones it hides
 (`slashCommandsWithoutConduitRoute`). This script compares them, plus
@@ -32,7 +33,9 @@ import re
 import sys
 from pathlib import Path
 
-PARITY_DOC = "website/docs/developer-guide/gateway-command-parity.md"
+PARITY_DOC = "apps/docs/content/en/developer-guide/gateway-command-parity.md"
+LEGACY_PARITY_DOC = "website/docs/developer-guide/gateway-command-parity.md"
+PARITY_DOC_CANDIDATES = (PARITY_DOC, LEGACY_PARITY_DOC)
 COMMANDS_PY = "hermes_cli/commands.py"
 COMMAND_DISCOVERY_PY = "tui_gateway/command_discovery.py"
 SLASH_COMMANDS_FILE = "Conduit/Services/AppState+SlashCommands.swift"
@@ -60,7 +63,18 @@ class ParseError(Exception):
     pass
 
 
-def parse_parity_table(text: str) -> dict[str, tuple[set[str], str]]:
+def resolve_parity_doc(hermes_root: Path) -> tuple[Path, str]:
+    """Return `(path, relative_path)` for the Hermes command parity doc,
+    preferring the current docs path and falling back to the legacy path."""
+    for rel in PARITY_DOC_CANDIDATES:
+        candidate = hermes_root / rel
+        if candidate.is_file():
+            return candidate, rel
+    checked = ", ".join(PARITY_DOC_CANDIDATES)
+    raise FileNotFoundError(f"gateway command parity doc not found under {hermes_root} (checked: {checked})")
+
+
+def parse_parity_table(text: str, source: str = PARITY_DOC) -> dict[str, tuple[set[str], str]]:
     """Canonical command -> (its name and aliases, the slash.exec column)."""
     rows: dict[str, tuple[set[str], str]] = {}
     pattern = re.compile(r"^\| `/([^`]+)`(?: \(([^)]*)\))? \| ([^|]+) \|", re.MULTILINE)
@@ -69,7 +83,7 @@ def parse_parity_table(text: str) -> dict[str, tuple[set[str], str]]:
         aliases = {a.strip().lstrip("/").lower() for a in (match.group(2) or "").split(",") if a.strip()}
         rows[name] = ({name} | aliases, match.group(3).strip())
     if not rows:
-        raise ParseError(f"no command rows in {PARITY_DOC}")
+        raise ParseError(f"no command rows in {source}")
     return rows
 
 
@@ -246,7 +260,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        parity = parse_parity_table((args.hermes_root / PARITY_DOC).read_text())
+        parity_path, parity_rel = resolve_parity_doc(args.hermes_root)
+        parity = parse_parity_table(parity_path.read_text(), source=parity_rel)
         commands_py = (args.hermes_root / COMMANDS_PY).read_text()
         registry_subs = parse_registry_subcommands(commands_py)
         retired = parse_retired_commands(commands_py)
@@ -272,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
     report = "\n".join(
         ["Conduit's slash-command handling has drifted from Hermes main:", ""]
         + [f"- {p}" for p in problems]
-        + ["", f"Source: Hermes `{PARITY_DOC}`, `{COMMANDS_PY}` and `{COMMAND_DISCOVERY_PY}`."]
+        + ["", f"Source: Hermes `{parity_rel}`, `{COMMANDS_PY}` and `{COMMAND_DISCOVERY_PY}`."]
     )
     print(report)
     if args.report:

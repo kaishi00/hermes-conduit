@@ -187,6 +187,12 @@ struct GatewayWaitView: View {
 
     static let pollInterval: Duration = .seconds(5)
 
+    /// Managed hosts own the plugin/gateway lifecycle; hide the force-restart
+    /// CTA unless a plugin update restart is already waiting on the host.
+    static func showsRestartNow(plugin: NotifierPluginStatus) -> Bool {
+        !(plugin.isManaged && !plugin.restartPending)
+    }
+
     var body: some View {
         Group {
             if appState.namesGatewayWork {
@@ -216,18 +222,20 @@ struct GatewayWaitView: View {
                             .foregroundStyle(.red)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Button {
-                        Task { await appState.restartGatewayNow() }
-                    } label: {
-                        Text(verbatim: appState.gatewayRestartingNow ? AppLocalization.string("Stopping running tasks…", table: .connection) : AppLocalization.string("Restart Now", table: .connection))
-                            .scaledFont(.subheadline.weight(.semibold))
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
+                    if Self.showsRestartNow(plugin: appState.notifierPlugin) {
+                        Button {
+                            Task { await appState.restartGatewayNow() }
+                        } label: {
+                            Text(verbatim: appState.gatewayRestartingNow ? AppLocalization.string("Stopping running tasks…", table: .connection) : AppLocalization.string("Restart Now", table: .connection))
+                                .scaledFont(.subheadline.weight(.semibold))
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(appState.gatewayRestartingNow)
+                        .accessibilityHint(Text(AppLocalization.string("Stops the running tasks and restarts the gateway now.", table: .connection)))
+                        .accessibilityIdentifier("gatewayRestart.restartNow")
                     }
-                    .buttonStyle(.borderless)
-                    .disabled(appState.gatewayRestartingNow)
-                    .accessibilityHint(Text(AppLocalization.string("Stops the running tasks and restarts the gateway now.", table: .connection)))
-                    .accessibilityIdentifier("gatewayRestart.restartNow")
                 }
                 // VoiceOver hears a failed Restart now: nothing else on the
                 // screen changes when it fails.
