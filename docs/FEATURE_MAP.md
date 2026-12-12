@@ -6744,6 +6744,13 @@ keyboard line (done, #2270) · no Settings caption describes it
   app froze mid-typing until force-quit (2026-11-05, #1785, issue 1781).
   A chat's field, a room's and the full editor share the code
   (ReturnKeyTextView.setFocusIntent), the field being dismantled included.
+  Typing turned on or off waits the same way, focused or not: changing
+  `isEditable` inside the update made UIKit resign the field and re-enter
+  the graph, and the main thread spun until iOS killed the app, a black
+  screen right after a Face ID sign-in while the dashboard connected (an
+  iPhone 13 Pro on iOS 26.5.2; the biggest watchdog group on builds
+  296-300). A field not yet in a window starts as asked
+  (ReturnKeyTextView.setTyping) (2026-12-12, #PRNUM).
 - On a Mac a chat or room that opens focuses its composer, as a desktop
   client does: a click on a row, a notification, a chat switch. While the
   chat can't take text yet (a sync, a chat still being made) the field

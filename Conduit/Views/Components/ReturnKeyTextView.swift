@@ -214,16 +214,23 @@ class ReturnKeyTextView: UITextView {
     /// one is off and wants focus: the composer lets go of its wish.
     var onFocusTakenWhileOff: (() -> Void)?
 
-    /// Turns typing on or off as the composer asks. Off under focus, the
-    /// change waits until just after the SwiftUI update that asked, as a
-    /// focus change does (issue 1781): it ends the editing.
+    /// Turns typing on or off as the composer asks, just after the SwiftUI
+    /// update that asked, never inside it, as a focus change does (issue
+    /// 1781). Changing `isEditable` makes UIKit resign the field, focused
+    /// or not, and resigning asks SwiftUI's focus bridge, which re-enters
+    /// the view graph mid-update: the main thread spun there until iOS
+    /// killed the app, a black screen right after a Face ID sign-in on
+    /// some iPhones (the composer comes up off before the dashboard
+    /// connects). Several asks before it runs come to the last one. Out of
+    /// a window, before the field is shown, nothing can re-enter and the
+    /// field starts as asked.
     func setTyping(_ allowed: Bool) {
         typingAllowed = allowed
-        if allowed || !isFirstResponder {
+        if window == nil {
             applyTyping()
             return
         }
-        guard !typingChangeScheduled else { return }
+        guard isEditable != allowed, !typingChangeScheduled else { return }
         typingChangeScheduled = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }

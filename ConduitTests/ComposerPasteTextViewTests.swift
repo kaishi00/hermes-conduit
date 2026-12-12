@@ -1165,6 +1165,54 @@ final class ComposerPasteTextViewTests: XCTestCase {
         XCTAssertTrue(other.isFirstResponder)
     }
 
+    /// The black screen after a Face ID sign-in (iPhone 13 Pro, iOS
+    /// 26.5.2): the composer comes up off while the dashboard connects,
+    /// and turning typing on or off inside the SwiftUI update made UIKit
+    /// resign the field, focused or not, which re-entered the view graph
+    /// until iOS killed the app (watchdog stacks through
+    /// `ComposerPasteTextView.updateUIView` → `setTyping` →
+    /// `resignFirstResponder`, builds 296-300). In a window, either way,
+    /// the change waits until just after the asking update; out of one it
+    /// applies at once, so a field starts as asked.
+    func testTypingChangesInAWindowWaitUntilAfterTheAskingUpdate() {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 120))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        let field = ImagePasteTextView(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
+
+        // Out of a window: at once.
+        field.setTyping(false)
+        XCTAssertFalse(field.isEditable, "a field not yet shown starts as asked")
+        field.setTyping(true)
+        XCTAssertTrue(field.isEditable)
+
+        // In a window and not focused, off: after the update.
+        window.addSubview(field)
+        XCTAssertFalse(field.isFirstResponder)
+        field.setTyping(false)
+        XCTAssertTrue(field.isEditable, "turned off inside the asking update")
+        settleFocus()
+        XCTAssertFalse(field.isEditable)
+
+        // On: after the update too.
+        field.setTyping(true)
+        XCTAssertFalse(field.isEditable, "turned on inside the asking update")
+        settleFocus()
+        XCTAssertTrue(field.isEditable)
+
+        // Several asks before it runs come to the last one.
+        field.setTyping(false)
+        field.setTyping(true)
+        field.setTyping(false)
+        XCTAssertTrue(field.isEditable)
+        settleFocus()
+        XCTAssertFalse(field.isEditable)
+        field.setTyping(true)
+        field.setTyping(false)
+        settleFocus()
+        XCTAssertFalse(field.isEditable, "back to where it was: nothing changes")
+    }
+
     /// Lets the focus change queued after an update run.
     /// Lets the field's focus and typing changes run: they hop to the main
     /// queue just after the asking update, and a hop may queue another. A
