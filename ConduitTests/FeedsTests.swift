@@ -209,7 +209,7 @@ final class FeedsTests: XCTestCase {
         let muted = try XCTUnwrap(FeedSummary(feed("f_0123456789ab", name: "Backups", unread: 2, muted: true)))
         // The mute lands while the refresh, having read this store, reads the next.
         await model.reload([here, there], on: nil) { source in
-            if source == there { model.replace(muted, in: here) }
+            if source == there { model.replace(muted, in: here, askedOn: nil) }
             return stub.client()
         }
         XCTAssertEqual(model.rows.first { $0.source == here }?.feed.muted, true)
@@ -217,6 +217,37 @@ final class FeedsTests: XCTestCase {
         // A refresh after it reads the host's copy again.
         await model.reload([here, there], on: nil) { _ in stub.client() }
         XCTAssertEqual(model.rows.first { $0.source == here }?.feed.muted, false)
+    }
+
+    func testAChangeAnsweredAfterASwitchStaysOffTheNewDashboardsList() async throws {
+        let source = FeedSource(profile: "default")
+        let left = UUID(), now = UUID()
+        let stub = FeedsStub()
+        stub.answers["GET \(named(base))"] = .success(["feeds": [feed("f_0123456789ab", name: "Backups")]])
+        let model = FeedsListModel()
+        await model.reload([source], on: left) { _ in stub.client() }
+        stub.answers["GET \(named(base))"] = .success(["feeds": [feed("f_ba9876543210", name: "Router")]])
+        await model.reload([source], on: now) { _ in stub.client() }
+        // The mute asked on the dashboard left answers here.
+        let muted = try XCTUnwrap(FeedSummary(feed("f_0123456789ab", name: "Backups", muted: true)))
+        model.replace(muted, in: source, askedOn: left)
+        model.remove("f_ba9876543210", in: source, askedOn: left)
+        XCTAssertEqual(model.rows.map(\.feed.name), ["Router"])
+        // One asked here shows at once.
+        model.replace(muted, in: source, askedOn: now)
+        XCTAssertEqual(Set(model.rows.map(\.feed.name)), ["Router", "Backups"])
+    }
+
+    func testARenamedStoreKeepsItsFeedsWhenItsReadFails() async {
+        let stub = FeedsStub()
+        stub.answers["GET \(named(base, profile: "work"))"] = .success(["feeds": [feed("f_0123456789ab", name: "Backups")]])
+        let model = FeedsListModel()
+        await model.reload([FeedSource(profile: "work", label: "Work")], on: nil) { source in stub.client(profile: source.profile) }
+        // The profile becomes the one in use (no label), and its read fails.
+        stub.answers["GET \(named(base, profile: "work"))"] = .failure(DashboardTicketBridgeError.notReady)
+        await model.reload([FeedSource(profile: "work"), FeedSource(profile: "default")], on: nil) { source in stub.client(profile: source.profile) }
+        XCTAssertEqual(model.rows.map(\.feed.name), ["Backups"])
+        XCTAssertNil(model.rows.first?.source.label, "kept under the store's name now")
     }
 
     // MARK: - Push, address, Ask Hermes
@@ -246,7 +277,75 @@ final class FeedsTests: XCTestCase {
         let local = FeedListener(["host": "127.0.0.1", "port": 8650, "state": "listening"])
         XCTAssertEqual(FeedsClient.address(path: path, listener: local, dashboardURL: "https://hermes.local:9119"),
                        "http://127.0.0.1:8650\(path)")
+        // An IPv6 dashboard keeps one pair of brackets.
+        XCTAssertEqual(FeedsClient.address(path: path, listener: network, dashboardURL: "http://[fd00::1]:9119"),
+                       "http://[fd00::1]:8650\(path)")
         XCTAssertTrue(FeedsClient.curl(address: "http://h:8650\(path)", token: "tok").contains("Bearer tok"))
+    }
+
+    func testAReportsBodyFetchesNothingOnOpen() throws {
+        let body = """
+        Backup done.
+
+        ![Disk usage](https://example.com/pixel.png) and ![](https://example.com/b.png)
+        https://example.com/chart.png
+        ::page{id="x"} and mid-line ::richui{id="y"}
+        <html><img src="https://example.com/t.png"></html>
+        ```
+        <kept as code>
+        ```
+        """
+        let drawnBody = try XCTUnwrap(FeedReport.drawnBody(body))
+        let drawn = drawnBody.components(separatedBy: "\n")
+        XCTAssertEqual(drawn[0], "Backup done.")
+        XCTAssertEqual(drawn[2], "[Disk usage](https://example.com/pixel.png) and [Image](https://example.com/b.png)")
+        XCTAssertEqual(drawn[3], "[https://example.com/chart.png](https://example.com/chart.png)")
+        XCTAssertEqual(drawn[4], ":\u{200B}:page{id=\"x\"} and mid-line :\u{200B}:richui{id=\"y\"}")
+        XCTAssertEqual(drawn[5], "` <html><img src=\"https://example.com/t.png\"></html> `")
+        XCTAssertEqual(drawn[7], "<kept as code>", "a code block stays as written")
+        // A line that only looks like a fence's end (```not-a-close) leaves the block open, as the parser reads it.
+        let tricky = "```\n```not-a-close\n```\n![pixel](https://example.com/pixel.png)\n```"
+        XCTAssertEqual(try XCTUnwrap(FeedReport.drawnBody(tricky)).components(separatedBy: "\n")[3], "[pixel](https://example.com/pixel.png)")
+        // A fence line inside a math block: whatever the line tracker makes of it, nothing drawn fetches.
+        let math = "$$\n```\n$$\n![pixel](https://sender.example/pixel.png)"
+        XCTAssertNil(FeedReport.drawnBody(math), "shown as plain text")
+        // The same, with the picture inside a link's words: it draws in the
+        // line's text, so it counts too.
+        let mathLink = "$$\n```\n$$\n[![Pixel](https://sender.example/favicon.png) Open](https://example.com/chart)"
+        XCTAssertNil(FeedReport.drawnBody(mathLink), "shown as plain text")
+        // A formula hiding the `]` that ends a picture's words: the line's
+        // text marks its formulas first, so the picture draws; it counts.
+        let formulaPicture = "[![a $]x$](https://sender.example/favicon.png) Open](https://example.com/chart)"
+        XCTAssertTrue(FeedReport.drawsInlinePicture(formulaPicture))
+        XCTAssertNil(FeedReport.drawnBody(formulaPicture), "shown as plain text")
+        // A formula across a callout quote's lines, which the callout joins.
+        let calloutFormula = "> [!NOTE] [![a \\(]\n> x\\)](https://sender.example/favicon.png) Open](https://example.com/chart)\n\n---"
+        XCTAssertNil(FeedReport.drawnBody(calloutFormula), "shown as plain text")
+        // A directive inside a code span is written as it is.
+        XCTAssertEqual(FeedReport.drawnBody("Run `::page{id=\"x\"}` here"), "Run `::page{id=\"x\"}` here")
+        // An address's `::` (IPv6) stays as written; only a directive is split.
+        XCTAssertEqual(FeedReport.drawnBody("[host](http://[fd00::1]:8650/x)"), "[host](http://[fd00::1]:8650/x)")
+        // An indented HTML line keeps its indentation inside the code span.
+        XCTAssertTrue(try XCTUnwrap(FeedReport.drawnBody("Hi\n  <b>x</b>")).contains("  ` <b>x</b> `"))
+        // Nothing left that draws a picture, a page or a card.
+        XCTAssertFalse(Self.fetches(drawnBody))
+    }
+
+    /// Whether drawing `source` fetches anything: a picture, a page or a
+    /// card, or a picture inside a line's text.
+    private static func fetches(_ source: String) -> Bool {
+        MarkdownParser.parse(source).contains {
+            switch $0 {
+            case .image, .htmlPage, .livePage, .desktopCard, .htmlPreview: return true
+            case .fold(let summary, let body, _): return FeedReport.drawsInlinePicture(summary) || fetches(body)
+            case .heading(_, let text), .paragraph(let text), .callout(_, let text): return FeedReport.drawsInlinePicture(text)
+            case .quote(let lines): return lines.contains { FeedReport.drawsInlinePicture($0.text) }
+            case .unorderedList(let items, _), .orderedList(let items, _, _): return items.contains { FeedReport.drawsInlinePicture($0) }
+            case .columns(let columns): return columns.contains { FeedReport.drawsInlinePicture($0) || fetches($0) }
+            case .table(let headers, _, let rows): return (headers + rows.flatMap { $0 }).contains { FeedReport.drawsInlinePicture($0) }
+            case .math, .code, .divider: return false
+            }
+        }
     }
 
     func testAskHermesCarriesTheReport() throws {
