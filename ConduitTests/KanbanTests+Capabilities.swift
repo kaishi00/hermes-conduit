@@ -1711,6 +1711,56 @@ extension KanbanTests {
         XCTAssertEqual(store.plugins.map(\.name), ["Notes"])
     }
 
+    /// The bot's own list listing an install doesn't throw out Hermes'
+    /// installed list read beside it: that read, newer than the install,
+    /// shows as it answers.
+    func testAnInstallListedFromTheBotsListLeavesHermesListToLand() async throws {
+        let requester = CapabilityMockRequester(responses: [
+            "/api/dashboard/plugins/hub": ["plugins": [[String: Any]]()],
+            "/api/dashboard/plugins/catalog": ["entries": [["name": "notes"]]],
+            "plugins.manage list": ["plugins": [Any]()],
+            "plugins.manage install": ["ok": true, "plugin_name": "Notes"],
+        ])
+        let store = CapabilitiesStore()
+        store.hubSettleDelay = .seconds(600)
+        store.configure(requester: requester, profile: "work", plugins: requester.manage)
+        await store.loadPlugins()
+        let notes = try XCTUnwrap(store.pluginCatalog.first)
+        requester.responses["plugins.manage list"] = ["plugins": [[
+            "name": "Notes", "key": "notes", "source": "git", "status": "enabled",
+            "install_dir": "/h/profiles/work/plugins/notes", "catalog_name": "notes",
+        ]]]
+        // The install's own read of the bot's list fails: the settle read's lists it.
+        requester.failures["plugins.manage list"] = URLError(.timedOut)
+        _ = try await store.installPlugin(notes)
+        XCTAssertTrue(store.plugins.isEmpty)
+        requester.failures = [:]
+
+        requester.responses["/api/dashboard/plugins/hub"] = ["plugins": [
+            ["name": "Notes", "source": "git", "runtime_status": "enabled"],
+            ["name": "Maps", "source": "git", "runtime_status": "enabled"],
+        ]]
+        var held: CheckedContinuation<Void, Never>?
+        requester.beforeAnswering = { path in
+            guard path == "/api/dashboard/plugins/hub", held == nil else { return }
+            await withCheckedContinuation { held = $0 }
+        }
+        let settle = Task { await store.settlePluginsNow() }
+        let deadline = Date().addingTimeInterval(5)
+        while held == nil || store.plugins.isEmpty {
+            guard Date() < deadline else {
+                held?.resume()
+                settle.cancel()
+                return XCTFail("the bot's list didn't list the install")
+            }
+            await Task.yield()
+        }
+        XCTAssertEqual(store.plugins.map(\.name), ["Notes"], "listed from the bot's own list")
+        held?.resume()
+        await settle.value
+        XCTAssertEqual(store.plugins.map(\.name), ["Maps", "Notes"], "Hermes' fresh list lands")
+    }
+
     /// Each tab opens on the lists it showed last time, kept on the phone,
     /// until Hermes answers (#1533): a read that fails keeps them up, and
     /// Hermes' answer takes their place. A server's command arguments are

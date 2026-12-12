@@ -1797,7 +1797,8 @@ final class CapabilitiesStore {
         guard let records = pluginRecords,
               let row = records.rows.first(where: { records.source[$0.name] == name || $0.name == name }),
               row.isListed, !plugins.contains(where: { $0.name == row.name }) else { return }
-        pluginsEpoch &+= 1
+        // No epoch bump: the install already fenced the reads asked before
+        // it, and a read of Hermes' list asked since is newer than this row.
         plugins = (plugins + [row]).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 }
