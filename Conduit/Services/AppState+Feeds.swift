@@ -99,6 +99,30 @@ extension AppState {
         return feedsClient(for: FeedSource(profile: row.source.profile, label: row.source.label, dashboardID: dashboard))
     }
 
+    /// A live call's feeds tool, while any store the Inbox reads keeps feeds.
+    var feedsVoiceTools: [VoiceHostTool] {
+        offersFeeds ? [FeedsVoiceTool.tool] : []
+    }
+
+    /// One call of the feeds tool over the Inbox's stores. A report read
+    /// aloud is marked read in its store, and every list showing it follows.
+    func callFeedsVoiceTool(_ arguments: [String: Any]) async -> [String: String] {
+        await FeedsVoiceTool.run(arguments, sources: feedSources, dashboard: activeDashboardID,
+                                 client: feedsClient(for:)) { [weak self] row in
+            guard let self else { return false }
+            do {
+                try await self.feedsClient(for: row).mark([row.report.id], read: true)
+            } catch {
+                return false
+            }
+            var read = row
+            read.report.read = true
+            NotificationCenter.default.post(name: .conduitFeedReportRead, object: read, userInfo: ["read": true])
+            Task { await self.refreshFeeds() }
+            return true
+        }
+    }
+
     /// Leaving a dashboard (a switch, a sign-out): its feeds, their count
     /// and a report open from it go with it.
     func resetFeedsForDashboardLeave() {
