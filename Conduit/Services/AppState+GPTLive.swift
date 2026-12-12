@@ -249,8 +249,9 @@ extension AppState {
     /// then this call's own blocks. One builder for the session request and
     /// the context a host that doesn't take briefings gets, so both fit the
     /// plugin's size limit the same way.
-    func gptLiveBriefing() -> String {
-        GPTLiveConversationController.briefing(
+    func gptLiveBriefing(dialect: GPTLiveProtocol.Dialect? = nil) -> String {
+        let resolvedDialect = dialect ?? (gptLiveCallBilling == .api ? .ga : .frameless)
+        return GPTLiveConversationController.briefing(
             memory: gptLiveMemoryContext,
             personality: gptLivePersonality,
             answerLength: liveCallStyle.answerLength,
@@ -259,9 +260,10 @@ extension AppState {
                 + liveAskedQuestionsInstructions()
                 + liveVoiceThreadInstructions(delegation: true) + phoneVoiceSettingHint(for: .gptLive)
                 + hermesCallsInstructions(delegation: true)
-                // An API-key call speaks GA events, whose delegations carry no
-                // text: a marker could never match there (Tools and consent in calls).
-                + (gptLiveCallBilling == .api ? "" : VoiceHostTool.gptLiveRules(voiceBackgroundJobSupervisor.hostTools))
+                // GA events (API-key calls AND Codex's GA endpoint on the
+                // ChatGPT plan) carry no delegation text, so a marker could
+                // never match there (Tools and consent in calls).
+                + (resolvedDialect == .ga ? "" : VoiceHostTool.gptLiveRules(voiceBackgroundJobSupervisor.hostTools))
                 + VoiceHostTool.contextBlock(voiceBackgroundJobSupervisor.hostContext)
                 + GPTLiveConversationController.jobApprovalRule
                 + (gptLiveWebLookUps ? GPTLiveConversationController.webLookUpRule : "")

@@ -27,7 +27,9 @@ extension AppState {
         context: ComposerSubmissionContext,
         queued: Bool,
         lostSessionIDs: Set<String>,
-        using client: HermesClient
+        using client: HermesClient,
+        voiceTurn: Bool,
+        turnSurface: TurnSurface?
     ) async -> Bool {
         // The fresh chat's create clears the transcript, this row with it;
         // a failed create leaves it, as any failed send does.
@@ -45,7 +47,11 @@ extension AppState {
             await recoverComposerSubmission(using: context)
             return false
         }
-        return await sendMessage(text, attachments: attachments, queued: queued, afterReplacingLostChat: true)
+        return await sendMessage(
+            text, attachments: attachments, queued: queued,
+            afterReplacingLostChat: true,
+            voiceTurn: voiceTurn, turnSurface: turnSurface
+        )
     }
 
     /// Hermes cleared the chat's runtime (a dropped socket's park outlived
@@ -61,7 +67,9 @@ extension AppState {
         context: ComposerSubmissionContext,
         queued: Bool,
         optimisticRowID: String,
-        error: Error
+        error: Error,
+        voiceTurn: Bool,
+        turnSurface: TurnSurface?
     ) async -> Bool {
         lifecycleLog.notice("send refused: the chat's runtime is gone; resuming the stored chat and sending again")
         // The resend draws its own bubble.
@@ -81,7 +89,8 @@ extension AppState {
         }
         return await sendMessage(
             text, attachments: attachments, context: recovered, queued: queued,
-            afterReplacingLostChat: true, afterResumingStoredChat: true
+            afterReplacingLostChat: true, afterResumingStoredChat: true,
+            voiceTurn: voiceTurn, turnSurface: turnSurface
         )
     }
 
@@ -93,13 +102,18 @@ extension AppState {
         context: ComposerSubmissionContext? = nil,
         queued: Bool = false,
         afterReplacingLostChat: Bool = false,
-        afterResumingStoredChat: Bool = false
+        afterResumingStoredChat: Bool = false,
+        voiceTurn: Bool = false,
+        turnSurface: TurnSurface? = nil
     ) async -> Bool {
         // On the chat's own runtime: another combined dashboard's chat
         // opened in place acts there (AppState+FarChat.swift).
         if let done = await onChatRuntime(unreachable: false, {
-            await self.sendMessage(text, attachments: attachments, context: context, queued: queued,
-                                   afterReplacingLostChat: afterReplacingLostChat, afterResumingStoredChat: afterResumingStoredChat)
+            await self.sendMessage(
+                text, attachments: attachments, context: context, queued: queued,
+                afterReplacingLostChat: afterReplacingLostChat, afterResumingStoredChat: afterResumingStoredChat,
+                voiceTurn: voiceTurn, turnSurface: turnSurface
+            )
         }) { return done }
         let submissionContext = context ?? composerSubmissionContext()
         guard isCurrentComposerSubmission(submissionContext) else { return false }
@@ -139,7 +153,7 @@ extension AppState {
         // bubble and the durable gateway row stay identical, so hydration
         // never rewrites what the user already saw.
         let outboundText = mentionAnnotatedOutboundText(text)
-        let surface: String? = spokenSubmissionText == text ? Self.spokenPromptSurface : nil
+        let surface: String? = voiceTurn ? Self.spokenPromptSurface : nil
         // Durable before/after identity for ambiguous-delivery recovery:
         // positively-proven persisted row ids (from the latest accepted
         // hydration) plus whether the conversation holds rows whose persisted
@@ -214,13 +228,15 @@ extension AppState {
             if sendsIntoEmptyNewChat, HermesClient.isSessionNotFoundError(error) {
                 return await resendInPlaceOfLostEmptyChat(
                     text, attachments: attachments, context: submissionContext, queued: queued,
-                    lostSessionIDs: submissionSessionIDs, using: client
+                    lostSessionIDs: submissionSessionIDs, using: client,
+                    voiceTurn: voiceTurn, turnSurface: turnSurface
                 )
             }
             if !afterResumingStoredChat, !afterReplacingLostChat, HermesClient.isSessionNotFoundError(error) {
                 return await resendAfterResumingStoredChat(
                     text, attachments: attachments, context: submissionContext, queued: queued,
-                    optimisticRowID: userMessage.id, error: error
+                    optimisticRowID: userMessage.id, error: error,
+                    voiceTurn: voiceTurn, turnSurface: turnSurface
                 )
             }
             // A file can't wait as text: it comes back, and the
@@ -237,8 +253,7 @@ extension AppState {
         // Where in Conduit this was sent from, for its turn's line (#888).
         let surfaceReportedOn = activeDashboardID
         let surfaceReport = reportTurnSurface(
-            submissionTurnSurface.flatMap { $0.text == text ? $0.surface : nil }
-                ?? messageTurnSurface(spoken: surface == Self.spokenPromptSurface),
+            turnSurface ?? messageTurnSurface(spoken: voiceTurn),
             runtimeSessionID: sessionId,
             text: promptText
         )
@@ -261,7 +276,7 @@ extension AppState {
             } else {
                 outcome = try await client.sendPrompt(
                     sessionId, text: promptText, surface: surface,
-                    voiceTurn: surface == Self.spokenPromptSurface,
+                    voiceTurn: voiceTurn,
                     queued: queued,
                     titlePreview: PastedText.titlePreview(in: attachments)
                 )
@@ -440,18 +455,20 @@ extension AppState {
             if sendsIntoEmptyNewChat, HermesClient.isSessionNotFoundError(error) {
                 return await resendInPlaceOfLostEmptyChat(
                     text, attachments: attachments, context: submissionContext, queued: queued,
-                    lostSessionIDs: submissionSessionIDs, using: client
+                    lostSessionIDs: submissionSessionIDs, using: client,
+                    voiceTurn: voiceTurn, turnSurface: turnSurface
                 )
             }
             if !afterResumingStoredChat, !afterReplacingLostChat, HermesClient.isSessionNotFoundError(error) {
                 return await resendAfterResumingStoredChat(
                     text, attachments: attachments, context: submissionContext, queued: queued,
-                    optimisticRowID: userMessage.id, error: error
+                    optimisticRowID: userMessage.id, error: error,
+                    voiceTurn: voiceTurn, turnSurface: turnSurface
                 )
             }
             if keepComposerSendForReconnect(
                 after: error, text: text, attachments: attachments, queued: queued,
-                surface: surface, rowID: userMessage.id, client: client
+                surface: surface, turnSurface: turnSurface, rowID: userMessage.id, client: client
             ) {
                 return true
             }
@@ -662,7 +679,7 @@ extension AppState {
             // composer's words for this send come back while it runs, and
             // Conduit keeps them and sends them when the chat is its own.
             // A call's request is taken over and sent again by the call.
-            if !callSubmissionTexts.contains(text), surface != Self.spokenPromptSurface,
+            if !callSubmissionTexts.contains(text), !voiceTurn,
                chatTakeoverMatches(sessionId), activeChatTakeover?.phase == .offered,
                takesOverChatsAutomatically, chatTakeoverAutomaticSessionID != chatTakeoverGuardKey(sessionId) {
                 chatTakeoverAutomaticSessionID = chatTakeoverGuardKey(sessionId)
@@ -699,11 +716,12 @@ extension AppState {
         attachments: [Attachment],
         queued: Bool,
         surface: String?,
+        turnSurface: TurnSurface?,
         rowID: String,
         client: HermesClient
     ) -> Bool {
         guard noteDropFoundBySend(error, client: client) else { return false }
-        guard attachments.isEmpty, !queued, surface == nil, submissionTurnSurface == nil,
+        guard attachments.isEmpty, !queued, surface == nil, turnSurface == nil,
               !callSubmissionTexts.contains(text), composerWaitsForChat,
               sendWhenConnected(text, replyReference: nil) else { return false }
         // The waiting message shows in its place.

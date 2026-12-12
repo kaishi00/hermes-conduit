@@ -172,4 +172,35 @@ final class VoiceBargeInRoutePolicyTests: XCTestCase {
             .speakerSafeHalfDuplex
         )
     }
+
+    func testBluetoothLEHeadsetPairingIsFullDuplexAndUnpairedIsHalfDuplex() {
+        XCTAssertEqual(
+            VoiceBargeInRoutePolicy.resolve(
+                outputs: [port(.bluetoothLE, "LE Earbuds")],
+                inputs: [port(.bluetoothLE, "LE Earbuds")]
+            ),
+            .fullDuplex
+        )
+        XCTAssertEqual(
+            VoiceBargeInRoutePolicy.resolve(
+                outputs: [port(.bluetoothLE, "LE Earbuds")],
+                inputs: [port(.bluetoothHFP, "LE Earbuds")]
+            ),
+            .fullDuplex
+        )
+        XCTAssertEqual(
+            VoiceBargeInRoutePolicy.resolve(
+                outputs: [port(.bluetoothLE, "LE Earbuds")],
+                inputs: [port(.builtInMic, "Microphone")]
+            ),
+            .speakerSafeHalfDuplex
+        )
+        XCTAssertEqual(
+            VoiceBargeInRoutePolicy.resolve(
+                outputs: [port(.bluetoothLE, "LE Speaker")],
+                inputs: [port(.bluetoothLE, "Other Earbuds")]
+            ),
+            .speakerSafeHalfDuplex
+        )
+    }
 }

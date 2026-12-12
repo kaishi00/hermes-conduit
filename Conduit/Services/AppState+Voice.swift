@@ -1641,9 +1641,13 @@ extension AppState {
             // probe, is waited for: never steered or interrupted.
             var foundBusy = isBusy
             if !foundBusy {
-                submissionTurnSurface = (text, messageTurnSurface(spoken: true))
-                defer { submissionTurnSurface = nil }
-                let sent = await submitComposerForCall(text: text, onBusy: { foundBusy = true }, stillWanted: stillWanted)
+                let sent = await submitComposerForCall(
+                    text: text,
+                    onBusy: { foundBusy = true },
+                    stillWanted: stillWanted,
+                    voiceTurn: true,
+                    turnSurface: messageTurnSurface(spoken: true)
+                )
                 // The id captured before the send: the user may have moved to
                 // another chat while it was in flight.
                 if sent {
@@ -1695,7 +1699,7 @@ extension AppState {
                 sender = try await clientForVoiceRequest(about: .thread(thread))
                 // The wait for the client can outlast the call.
                 guard stillWanted() else { throw CancellationError() }
-                return try await sender.sendPrompt(target, text: text)
+                return try await sender.sendPrompt(target, text: text, surface: AppState.spokenPromptSurface, voiceTurn: true)
             }
         } catch {
             // Nothing of it was sent, or Hermes refused it: its report waits for no turn.

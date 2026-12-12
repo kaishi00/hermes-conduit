@@ -60,6 +60,11 @@ final class GPTLiveAudioLink {
         self.center = center
     }
 
+    deinit {
+        observers.forEach(center.removeObserver)
+        resumeTask?.cancel()
+    }
+
     func start(held: Bool = false) throws {
         guard !isRunning else { return }
         try audio.acquire()
@@ -97,6 +102,9 @@ final class GPTLiveAudioLink {
             center.addObserver(forName: .hermesCallAudioActivated, object: nil, queue: nil) { [weak self] _ in
                 Task { @MainActor [weak self] in self?.callAudioActivated() }
             },
+            center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: nil) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.mediaServicesWereReset() }
+            },
         ]
     }
 
@@ -131,6 +139,19 @@ final class GPTLiveAudioLink {
         guard isRunning, !isInterrupted else { return }
         gptLiveAudioLogger.notice("GPT-Live audio interrupted")
         pause()
+    }
+
+    /// Media services reset invalidates the audio session and WebRTC's audio
+    /// unit: pause cleanly and retry reasserting once mediaserverd recovers.
+    func mediaServicesWereReset() {
+        guard isRunning else { return }
+        gptLiveAudioLogger.notice("GPT-Live audio media services were reset; pausing and scheduling recovery")
+        if isInterrupted {
+            audio.disableWebRTCAudio()
+        } else {
+            pause()
+        }
+        scheduleResume(after: Self.resumeRetryDelays)
     }
 
     /// Resumes whether or not the system says it should: the call is still

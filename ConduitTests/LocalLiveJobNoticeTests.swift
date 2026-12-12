@@ -453,4 +453,116 @@ final class LocalLiveJobNoticeTests: XCTestCase {
         XCTAssertTrue(turns(socket, containing: "3 unread.").isEmpty, "never said on a Classic call")
         call.controller.stop()
     }
+
+    func testLocalLiveAgentSetupPassesCallbackWhenHermesCallsSupportedAndUsesSpeakerProfile() {
+        let suite = "LocalLiveJobNoticeTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.connection = HermesConnection(baseUrl: "https://example.com", ticket: "test-ticket")
+        appState.setLocalLiveAgent(true)
+
+        // Without Hermes Calls support, callback tool is absent.
+        let withoutCallback = appState.localLiveAgentSetup()
+        XCTAssertFalse(withoutCallback?.functions.contains { $0.name == GeminiLiveToolBridge.callMeWhenDoneDeclaration.name } ?? true)
+
+        // With Hermes Calls supported, Local Live agent mode exposes the callback tool like Gemini/Grok.
+        appState.setNotifierPluginStateForTesting(.reported(version: "0.48.0", capabilities: ["hermes-calls"]))
+        let withCallback = appState.localLiveAgentSetup()
+        XCTAssertTrue(withCallback?.functions.contains { $0.name == GeminiLiveToolBridge.callMeWhenDoneDeclaration.name } ?? false)
+
+        // Verify Local Live client follows voiceCallSpeakerProfile (Bot Chat parity).
+        appState.liveCallSpeaker = "atlas"
+        XCTAssertEqual(appState.voiceCallSpeakerProfile, "atlas")
+        appState.liveCallSpeaker = nil
+    }
+
+    func testLocalLiveAvailabilityTeardownInvalidatesBothInitialAndFallbackPersonaWrite() async throws {
+        let suite = "LocalLiveJobNoticeTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.connection = HermesConnection(baseUrl: "https://example.com", ticket: "test-ticket")
+        appState.setLocalLiveAgent(true)
+        appState.setLocalLivePersonalityEnabled(true)
+
+        // Normal Bot Chat workspace fallback keeps the single claim valid and writes the persona.
+        appState.liveCallBot = "atlas"
+        appState.liveCallSpeaker = "atlas"
+        var checkedSpeakers: [String] = []
+        let fallbackResult = try await appState.resolveLocalLiveAvailability(
+            status: {
+                let speaker = appState.voiceCallSpeakerProfile
+                checkedSpeakers.append(speaker)
+                if speaker == "atlas" {
+                    return SpeechServerVoiceStatus(unavailable: "No bot server")
+                }
+                return SpeechServerVoiceStatus(
+                    response: ["available": true, "model_name": LocalLiveJobNoticeTests.model],
+                    dashboardBaseURL: nil
+                )
+            },
+            personality: { "Workspace SOUL" },
+            webSearchAvailable: { false },
+            prepareHostTools: {}
+        )
+        XCTAssertEqual(checkedSpeakers, ["atlas", appState.voiceCallProfile])
+        if case .available(let model) = fallbackResult {
+            XCTAssertEqual(model, LocalLiveJobNoticeTests.model)
+        } else {
+            XCTFail("expected available fallback result, got \(fallbackResult)")
+        }
+        XCTAssertEqual(appState.localLivePersonality, "Workspace SOUL")
+
+        // Teardown during the initial check must invalidate BOTH the initial attempt and the retry.
+        appState.localLivePersonality = nil
+        appState.liveCallBot = "atlas"
+        appState.liveCallSpeaker = "atlas"
+        var attempts = 0
+        _ = try await appState.resolveLocalLiveAvailability(
+            status: {
+                attempts += 1
+                if attempts == 1 {
+                    appState.closeLocalLiveConversation()
+                    return SpeechServerVoiceStatus(unavailable: "Cancelled by teardown")
+                }
+                return SpeechServerVoiceStatus(
+                    response: ["available": true, "model_name": LocalLiveJobNoticeTests.model],
+                    dashboardBaseURL: nil
+                )
+            },
+            personality: { "Stale SOUL after teardown" },
+            webSearchAvailable: { true },
+            prepareHostTools: {}
+        )
+        XCTAssertEqual(attempts, 2, "availabilityAsCallSpeaker retries once after teardown")
+        XCTAssertNil(appState.localLivePersonality, "teardown must invalidate the retry's persona write too")
+    }
+
+    func testBackgroundVoiceInactivityGuardExcludesForegroundCarPlayAndNativeCalls() {
+        let suite = "LocalLiveJobNoticeTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        XCTAssertFalse(appState.shouldGuardBackgroundVoiceInactivity, "foreground is never guarded")
+
+        _ = appState.handleScenePhase(.background)
+        XCTAssertTrue(appState.shouldGuardBackgroundVoiceInactivity, "unpresented background call is guarded")
+
+        appState.setCarPlayVoiceSurfaceActive(true)
+        XCTAssertFalse(appState.shouldGuardBackgroundVoiceInactivity, "CarPlay surface is never auto-ended")
+        appState.setCarPlayVoiceSurfaceActive(false)
+        XCTAssertTrue(appState.shouldGuardBackgroundVoiceInactivity)
+
+        appState.setNativeHermesCallAnswered(true)
+        XCTAssertFalse(appState.shouldGuardBackgroundVoiceInactivity, "native CallKit call is never auto-ended")
+        appState.setNativeHermesCallAnswered(false)
+        XCTAssertTrue(appState.shouldGuardBackgroundVoiceInactivity)
+
+        _ = appState.handleScenePhase(.active)
+        XCTAssertFalse(appState.shouldGuardBackgroundVoiceInactivity, "returning to foreground disarms the guard")
+    }
 }

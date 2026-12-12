@@ -26,7 +26,10 @@ extension CarPlayVoiceCoordinatorTests {
         .liveModeNotSetUp(.geminiLive),
         .liveModeNotSetUp(.gptLive),
         .liveModeNotSetUp(.grokLive),
+        .liveModeNotSetUp(.localLive),
         .notifierPluginMissing,
+        .notifierPluginOff(detail: nil),
+        .notifierPluginOff(detail: "Enable conduit_push on Hermes."),
     ]
 
     // MARK: - Titles and messages
@@ -104,6 +107,20 @@ extension CarPlayVoiceCoordinatorTests {
             .notSetUp
         )
         XCTAssertEqual(LiveVoiceHostIssue(error: GeminiLiveTokenError.unavailable(.pluginMissing)), .pluginMissing)
+        XCTAssertEqual(
+            LiveVoiceHostIssue(error: LocalLiveClientError.unavailable(LocalLiveProtocol.pluginMissingReason)),
+            .pluginMissing
+        )
+        let pluginOffRemedy = "Hermes has the conduit_push plugin turned off."
+        XCTAssertEqual(
+            LiveVoiceHostIssue(error: LocalLiveClientError.pluginOff(pluginOffRemedy)),
+            .pluginOff(pluginOffRemedy)
+        )
+        XCTAssertEqual(VoiceSetupIssue.notifierPluginOff(detail: pluginOffRemedy).message, pluginOffRemedy)
+        XCTAssertEqual(
+            VoiceSetupIssue.notifierPluginOff(detail: pluginOffRemedy).carPlayTitleVariants,
+            ["Enable Conduit plugin on Hermes", "Conduit plugin is off"]
+        )
         XCTAssertNil(LiveVoiceHostIssue(error: GrokLiveClientError.socketUnavailable), "not a setup problem")
     }
 

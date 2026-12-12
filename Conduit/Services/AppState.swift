@@ -2368,8 +2368,6 @@ final class AppState: ObservableObject {
     /// The host's memory for the next Qwen Live session, read when it
     /// starts so it reflects what Hermes has learned since the last one.
     var qwenLiveMemoryContext: GeminiLiveMemoryContext?
-    /// The transcript `submitVoiceTranscript` is submitting, while it is.
-    var spokenSubmissionText: String?
     /// A scheduled run's call answered in Classic (issue 4376): the run's
     /// latest messages, for the first thing said, which goes to a new chat.
     var classicCallRunContext: String?
@@ -2382,11 +2380,6 @@ final class AppState: ObservableObject {
     /// until they first do in this run. Classic voice's yes answers only a
     /// card asked for since (`noteUserWordsSent`).
     var phoneChangesWaitingAtLastWords: Set<String>?
-    /// Where a caller of `submitComposer` says `text` came from (a Shortcut,
-    /// a live call's request), for the plugin's report (#888). Keyed by the
-    /// text like `spokenSubmissionText`, so a typed send interleaving on
-    /// another text never takes it.
-    var submissionTurnSurface: (text: String, surface: TurnSurface)?
     /// Seam for tests: takes the plugin's turn-surface reports.
     var turnSurfaceSender: (([String: Any]) async throws -> Void)?
     /// Seam for tests: takes the discards of failed sends' reports.
@@ -2533,6 +2526,7 @@ final class AppState: ObservableObject {
             // Fails closed: without the app state, the stored answer decides.
             missingConsent: { [weak self] in self?.requestLiveVoiceConsentIfMissing(.gptLive) ?? LiveVoiceProviderConsent.missing(.gptLive) },
             briefing: { [weak self] in self?.gptLiveBriefing() ?? GPTLiveConversationController.briefing() },
+            briefingForDialect: { [weak self] dialect in self?.gptLiveBriefing(dialect: dialect) ?? GPTLiveConversationController.briefing() },
             openingPrompt: { [weak self] in self?.liveHermesCall?.openingTurn ?? self?.liveCallStyle.openingPrompt },
             supervisor: self.voiceBackgroundJobSupervisor,
             webSearch: hostContext,
@@ -2570,6 +2564,7 @@ final class AppState: ObservableObject {
         controller.onEndConversation = { [weak self] in self?.closeGPTLiveConversation() }
         controller.startsMuted = { [weak self] in self?.hermesCallStartsMuted ?? false }
         controller.traceName = "GPT-Live"
+        controller.setBackgroundInactivityGuarded(shouldGuardBackgroundVoiceInactivity)
         controller.apiCallLimit = { [weak self] in
             guard let self else { return nil }
             return GPTLiveAPICallLimit.duration(self.loadCallVoicePreferences(profile: self.voiceCallProfile).gptLiveAPIMaxMinutes)
@@ -2642,7 +2637,7 @@ final class AppState: ObservableObject {
                         webSearch: false,
                         memoryRecall: memory?.canRecall == true,
                         thread: self?.voiceBackgroundJobSupervisor.liveThread != nil,
-                        callback: self?.supportsHermesCalls == true,
+                        callback: self?.onCallRuntime { self?.supportsHermesCalls } == true,
                         waitsOn: self?.liveHermesCall?.kind,
                         chats: true,
                         jobApprovals: true
@@ -2696,6 +2691,7 @@ final class AppState: ObservableObject {
         controller.onEndConversation = { [weak self] in self?.closeGrokLiveConversation() }
         controller.startsMuted = { [weak self] in self?.hermesCallStartsMuted ?? false }
         controller.traceName = "Grok Live"
+        controller.setBackgroundInactivityGuarded(shouldGuardBackgroundVoiceInactivity)
         return controller
     }()
 
@@ -2719,7 +2715,7 @@ final class AppState: ObservableObject {
     /// conduit_push plugin), through whichever dashboard bridge is current
     /// at call time.
     lazy var localLiveClient = makeLocalLiveClient { [weak self] in
-        self?.voiceCallProfile ?? "default"
+        self?.voiceCallSpeakerProfile ?? "default"
     }
 
     /// Built on first use only, like the other live modes'.
@@ -2800,10 +2796,13 @@ final class AppState: ObservableObject {
                 // and streams it like Classic voice's turns.
                 var foundBusy = self.isBusy
                 if !foundBusy {
-                    self.spokenSubmissionText = text
-                    defer { self.spokenSubmissionText = nil }
                     let stillWanted = self.localLiveTurns.currentTurnCheck()
-                    if await self.submitComposerForCall(text: text, onBusy: { foundBusy = true }, stillWanted: stillWanted) {
+                    if await self.submitComposerForCall(
+                        text: text,
+                        onBusy: { foundBusy = true },
+                        stillWanted: stillWanted,
+                        voiceTurn: true
+                    ) {
                         // Admitted behind a turn a restart cut off: the
                         // chat's card holds it until it's discarded.
                         if client.chatIsHeldByLostTurn(chat.runtimeID) {
@@ -2914,37 +2913,15 @@ final class AppState: ObservableObject {
                 return session
             },
             availability: { [weak self] in
-                // The call's claim on the persona, taken before any wait:
-                // a newer call's start or any teardown bumps the count, and
-                // a stale claim then stores and clears nothing. A lookup
-                // that outlives a profile switch is dropped too, so another
-                // profile's SOUL.md never reaches this call.
-                let lookup = self?.claimLocalLivePersonaLookup()
-                let profile = self?.voiceCallProfile
-                let status = try await client.status()
-                if let reason = LocalLiveClient.unavailableReason(status) {
-                    throw LocalLiveClientError.unavailable(reason)
-                }
-                if let self, self.callRunsLocalLiveAgent {
-                    // The phone's own tools (calendar, reminders, alarms,
-                    // maps, health, location) the user lets Local Live use.
-                    async let hostTools: Void = self.prepareVoiceHostTools(for: .localLive)
-                    async let personality = self.callVoicePreferences.localLivePersonality == true ? hostContext.personality() : nil
-                    // Off only when the user turned web lookups off.
-                    if (self.callVoicePreferences.geminiLiveSearch ?? .automatic) != .off {
-                        self.localLiveWebLookUps = await hostContext.webSearchAvailable()
-                    } else {
-                        self.localLiveWebLookUps = false
-                    }
-                    let persona = await personality
-                    if self.localLivePersonaLookup == lookup {
-                        self.localLivePersonality = self.voiceCallProfile == profile ? persona : nil
-                    }
-                    await hostTools
-                } else if let self, self.localLivePersonaLookup == lookup {
-                    self.localLivePersonality = nil
-                }
-                return .available(model: status.modelName)
+                // A Bot Chat's call speaks as its bot; one the bot can't start
+                // runs as the workspace, matching Gemini, GPT-Live and Grok.
+                guard let self else { throw LocalLiveClientError.socketUnavailable }
+                return try await self.resolveLocalLiveAvailability(
+                    status: { try await client.status() },
+                    personality: { await hostContext.personality() },
+                    webSearchAvailable: { await hostContext.webSearchAvailable() },
+                    prepareHostTools: { await self.prepareVoiceHostTools(for: .localLive) }
+                )
             },
             // Tools run only in agent mode, where the host's fast model calls
             // them; otherwise Hermes does the work in the call's chat. Like
@@ -2970,6 +2947,7 @@ final class AppState: ObservableObject {
         controller.onEndConversation = { [weak self] in self?.closeLocalLiveConversation() }
         controller.startsMuted = { [weak self] in self?.hermesCallStartsMuted ?? false }
         controller.traceName = "Local Live"
+        controller.setBackgroundInactivityGuarded(shouldGuardBackgroundVoiceInactivity)
         return controller
     }()
 
@@ -3092,7 +3070,7 @@ final class AppState: ObservableObject {
             submit: { [weak self] sessionID, text in
                 guard let self else { throw HermesError.notConnected }
                 let client = try await self.clientForVoiceRequest(about: .session(sessionID))
-                _ = try await client.sendPrompt(sessionID, text: text)
+                _ = try await client.sendPrompt(sessionID, text: text, surface: AppState.spokenPromptSurface, voiceTurn: true)
             },
             reportTurnSurface: { [weak self] sessionID, text, fromWatch in
                 guard let self else { return { _ in } }
@@ -4877,7 +4855,35 @@ final class AppState: ObservableObject {
     /// Bumped on every dashboard switch; a restore that started under an
     /// older generation must not install its connection underneath a newer
     /// switch.
-    var dashboardSwitchGeneration: UInt64 = 0
+    var dashboardSwitchGeneration: UInt64 = 0 {
+        didSet { recomputeSavedCredentialRestore() }
+    }
+
+    /// In-flight saved-password credential restores (cold launch or dashboard
+    /// switch), tracked with their switch generation so surfaces like CarPlay
+    /// don't treat an active password/biometric restore as signed out before
+    /// `connect(with:)` sets `connection` and `isConnecting`.
+    private var activeSavedCredentialRestores: [(id: UUID, switchGeneration: UInt64?)] = []
+    @Published var isRestoringSavedCredentials = false
+
+    func beginSavedCredentialRestore(switchGeneration: UInt64? = nil) -> UUID {
+        let token = UUID()
+        activeSavedCredentialRestores.append((id: token, switchGeneration: switchGeneration))
+        recomputeSavedCredentialRestore()
+        return token
+    }
+
+    func endSavedCredentialRestore(_ token: UUID) {
+        activeSavedCredentialRestores.removeAll { $0.id == token }
+        recomputeSavedCredentialRestore()
+    }
+
+    func recomputeSavedCredentialRestore() {
+        let active = activeSavedCredentialRestores.contains { restoreOwnsFlow($0.switchGeneration) }
+        if isRestoringSavedCredentials != active {
+            isRestoringSavedCredentials = active
+        }
+    }
 
     /// Dashboards whose saved password Face ID or Touch ID unlocked since
     /// launch, with a fingerprint of the password it unlocked: a different

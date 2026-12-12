@@ -1089,7 +1089,12 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         var later = VoiceCallbackRequestOutcome.Later.none
         switch scope {
         case .latest:
-            if let newest = callWork.last, jobs[newest].status.isActive { marked = [newest] } else { later = .next }
+            if let newest = callWork.last {
+                guard jobs[newest].status.isActive else { return .alreadyEnded(title: jobs[newest].title) }
+                marked = [newest]
+            } else {
+                later = .next
+            }
         case .next:
             later = .next
         case .all:

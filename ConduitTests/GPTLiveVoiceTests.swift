@@ -97,6 +97,7 @@ final class FakeGPTLiveSessionControl: GPTLiveSessionControlling {
     var greetingApplied = false
     var billing: GPTLiveBilling = .subscription
     var dialect: GPTLiveProtocol.Dialect = .frameless
+    var isLastFailureTerminal = false
     var failAppends = false
     /// When set, the next append reports this many pieces taken (a
     /// multi-piece append the peer cut short), then clears.
@@ -828,6 +829,26 @@ extension HermesVoiceGatewayTimeoutTests {
         let afterStop = audio.events.count
         link.callAudioActivated()
         XCTAssertEqual(audio.events.count, afterStop, "Nothing after stop")
+    }
+
+    func testGPTLiveAudioLinkHandlesMediaServicesWereResetAndCleansUpOnDeinit() async {
+        let audio = FakeGPTLiveAudio()
+        let center = NotificationCenter()
+        var link: GPTLiveAudioLink? = GPTLiveAudioLink(audio: audio, center: center)
+        XCTAssertNoThrow(try link?.start())
+
+        center.post(name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
+        await settle(until: { link?.isInterrupted == true })
+        XCTAssertEqual(link?.isInterrupted, true)
+        XCTAssertEqual(audio.events.last, "disable")
+
+        // Deallocating without calling stop() must remove observers and not crash.
+        let eventsBeforeDeinit = audio.events.count
+        link = nil
+        AudioSessionInterruption.began.post(on: center)
+        center.post(name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
+        await settle()
+        XCTAssertEqual(audio.events.count, eventsBeforeDeinit)
     }
 
     func testGPTLiveAudioPauseKeepsTheSession() async {
@@ -5524,6 +5545,10 @@ extension AppStateVoiceCapabilityTests {
             VoiceHostTool(name: "conduit_location", description: "Where.", parameters: [:], key: "location")
         ]
         XCTAssertTrue(appState.gptLiveBriefing().contains("Conduit's own tools"))
+        XCTAssertFalse(
+            appState.gptLiveBriefing(dialect: .ga).contains("Conduit's own tools"),
+            "Codex GA endpoint on the ChatGPT plan speaks GA events too, so host-tool text markers must be omitted"
+        )
 
         appState.setGPTLiveBilling(.api)
         XCTAssertEqual(appState.gptLiveCallBilling, .api)
@@ -5948,5 +5973,193 @@ extension VoiceConversationControllerTests {
         named.stop()
         XCTAssertTrue(LiveCallTrace.shared.steps.contains { $0.hasSuffix(" Appends before user speech: 1 commentary.append") },
                       "Got \(LiveCallTrace.shared.steps)")
+    }
+
+    func testGPTLiveReconnectFailsFastOnTerminalHostRefusals() async {
+        // Verify terminal classification for 429 quota/daily cap, 401/403, billing mismatch,
+        // while transient rate-limit 429s continue retrying with reconnect backoff.
+        XCTAssertTrue(GPTLiveSession.isTerminalReconnectError(GPTLiveClientError.hostRefused(status: 429, detail: "Daily limit reached.")))
+        XCTAssertTrue(GPTLiveSession.isTerminalReconnectError(GPTLiveClientError.hostRefused(status: 401, detail: "Unauthorized")))
+        XCTAssertTrue(GPTLiveSession.isTerminalReconnectError(GPTLiveClientError.hostRefused(status: 403, detail: "Forbidden")))
+        XCTAssertTrue(GPTLiveSession.isTerminalReconnectError(GPTLiveClientError.host("GPT-Live rejected (HTTP 429); daily cap exceeded.")))
+        XCTAssertTrue(GPTLiveSession.isTerminalReconnectError(DashboardTicketBridgeError.http(status: 429, detail: "Quota exceeded for today.")))
+        XCTAssertTrue(GPTLiveSession.isTerminalReconnectError(GPTLiveClientError.notSubscription("api")))
+        XCTAssertTrue(GPTLiveSession.isTerminalReconnectError(GPTLiveClientError.notAPIKey("subscription")))
+        XCTAssertFalse(GPTLiveSession.isTerminalReconnectError(GPTLiveClientError.hostRefused(status: 429, detail: "Rate limit exceeded; retry shortly.")))
+        XCTAssertFalse(GPTLiveSession.isTerminalReconnectError(GPTLiveClientError.host("GPT-Live rejected (HTTP 429): too many requests.")))
+        XCTAssertFalse(GPTLiveSession.isTerminalReconnectError(DashboardTicketBridgeError.http(status: 429, detail: "Too many concurrent sessions")))
+        XCTAssertFalse(GPTLiveSession.isTerminalReconnectError(GPTLiveClientError.host("Temporary upstream timeout")))
+        XCTAssertFalse(GPTLiveSession.isTerminalReconnectError(GPTLiveClientError.malformedResponse))
+
+        // End-to-end controller check: terminal failure on reconnect fails fast without 3 retries.
+        var createdSessions: [FakeGPTLiveSessionControl] = []
+        let client = FakeGPTLiveClient()
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in
+                let s = FakeGPTLiveSessionControl()
+                createdSessions.append(s)
+                return s
+            },
+            availability: { try await client.availability() },
+            briefing: { "[rules]" },
+            supervisor: supervisor,
+            requestPermission: { true },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
+            reconnectDelay: { _ in }
+        )
+
+        await controller.start()
+        XCTAssertEqual(createdSessions.count, 1)
+        createdSessions[0].becomeReady()
+        XCTAssertEqual(controller.phase, .listening)
+
+        // Connection drops -> reconnect creates session #2 -> session #2 fails terminally.
+        createdSessions[0].onStateChange?(.dropped)
+        await settle(until: { createdSessions.count == 2 })
+        XCTAssertEqual(controller.phase, .reconnecting)
+
+        createdSessions[1].isLastFailureTerminal = true
+        createdSessions[1].onStateChange?(.failed("Daily limit reached (HTTP 429)."))
+        await settle(until: {
+            if case .failed = controller.phase { return true }
+            return false
+        })
+
+        XCTAssertEqual(createdSessions.count, 2, "terminal host refusal must fail fast without retrying 3×")
+        XCTAssertEqual(controller.phase, .failed("Daily limit reached (HTTP 429)."))
+    }
+
+    func testGPTLiveBackgroundInactivityWatchdogAutoEndsAndResetsOnActivity() async {
+        let session = FakeGPTLiveSessionControl()
+        let client = FakeGPTLiveClient()
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        var ended = 0
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in session },
+            availability: { try await client.availability() },
+            briefing: { "[rules]" },
+            supervisor: supervisor,
+            requestPermission: { true },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute())
+        )
+        controller.backgroundInactivityTimeout = .milliseconds(40)
+        controller.onEndConversation = { ended += 1 }
+
+        await controller.start()
+        session.becomeReady()
+        XCTAssertFalse(controller.isBackgroundInactivityWatchdogArmed, "foreground call is not guarded")
+
+        // Guarded in background without CarPlay/CallKit: arms watchdog.
+        controller.setBackgroundInactivityGuarded(true)
+        XCTAssertTrue(controller.isBackgroundInactivityWatchdogArmed)
+
+        // Returning to foreground / CarPlay / native call disarms it before firing.
+        controller.setBackgroundInactivityGuarded(false)
+        XCTAssertFalse(controller.isBackgroundInactivityWatchdogArmed)
+        try? await Task.sleep(for: .milliseconds(70))
+        XCTAssertTrue(controller.isActive, "unguarded call must not auto-end")
+        XCTAssertEqual(ended, 0)
+
+        // Guarded again: delegation activity resets the inactivity countdown.
+        controller.backgroundInactivityTimeout = .milliseconds(80)
+        controller.setBackgroundInactivityGuarded(true)
+        try? await Task.sleep(for: .milliseconds(45))
+        session.onEvent?(.delegation(id: "d1", text: "Check calendar"))
+        try? await Task.sleep(for: .milliseconds(45))
+        XCTAssertTrue(controller.isActive, "delegation activity resets the background inactivity timer")
+
+        // Sustained silence after the reset auto-ends the call.
+        await settle(until: { !controller.isActive }, limit: .seconds(2))
+        XCTAssertFalse(controller.isActive)
+        XCTAssertEqual(ended, 1)
+    }
+
+    func testGPTLiveBackgroundInactivityWatchdogDisarmsWhileAudioIsPaused() async {
+        let session = FakeGPTLiveSessionControl()
+        let client = FakeGPTLiveClient()
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        var ended = 0
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in session },
+            availability: { try await client.availability() },
+            briefing: { "[rules]" },
+            supervisor: supervisor,
+            requestPermission: { true },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute())
+        )
+        controller.backgroundInactivityTimeout = .milliseconds(40)
+        controller.onEndConversation = { ended += 1 }
+
+        await controller.start()
+        session.becomeReady()
+        controller.setBackgroundInactivityGuarded(true)
+        XCTAssertTrue(controller.isBackgroundInactivityWatchdogArmed)
+
+        // System audio interruption (e.g. cellular call / Siri) pauses audio and must disarm the watchdog.
+        session.onAudioPaused?(true)
+        XCTAssertEqual(controller.phase, .paused)
+        XCTAssertFalse(controller.isBackgroundInactivityWatchdogArmed, "system-paused background call must not keep counting down")
+        try? await Task.sleep(for: .milliseconds(90))
+        XCTAssertTrue(controller.isActive, "system-paused background call must not auto-end during pause")
+        XCTAssertEqual(ended, 0)
+
+        // Resuming audio re-arms the watchdog, and sustained silence ends the call.
+        session.onAudioPaused?(false)
+        XCTAssertEqual(controller.phase, .listening)
+        XCTAssertTrue(controller.isBackgroundInactivityWatchdogArmed, "resumed guarded call re-arms the background watchdog")
+        await settle(until: { !controller.isActive }, limit: .seconds(2))
+        XCTAssertFalse(controller.isActive)
+        XCTAssertEqual(ended, 1)
+    }
+
+    func testGPTLiveBackgroundInactivityWatchdogDisarmsWhileGapCaptureIsInterrupted() async {
+        let first = FakeGPTLiveSessionControl()
+        let second = FakeGPTLiveSessionControl()
+        var sessions = [first, second]
+        let client = FakeGPTLiveClient()
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        let center = NotificationCenter()
+        var inputs: [FakeGeminiLiveInput] = []
+        var ended = 0
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in sessions.removeFirst() },
+            availability: { try await client.availability() },
+            briefing: { "[rules]" },
+            supervisor: supervisor,
+            requestPermission: { true },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
+            reconnectDelay: { _ in }
+        )
+        controller.notificationCenter = center
+        controller.makeGapInput = { let input = FakeGeminiLiveInput(); inputs.append(input); return input }
+        controller.backgroundInactivityTimeout = .milliseconds(40)
+        controller.onEndConversation = { ended += 1 }
+
+        await controller.start()
+        first.becomeReady()
+        controller.setBackgroundInactivityGuarded(true)
+        XCTAssertTrue(controller.isBackgroundInactivityWatchdogArmed)
+
+        // Connection drops and enters gap capture while reconnecting.
+        first.onStateChange?(.dropped)
+        await settle(until: { second.started == 1 })
+        XCTAssertEqual(controller.phase, .reconnecting)
+        XCTAssertEqual(inputs.count, 1)
+        XCTAssertTrue(controller.isBackgroundInactivityWatchdogArmed)
+
+        // System audio interruption stops gap capture and must disarm the watchdog.
+        inputs[0].onInterrupted?()
+        XCTAssertFalse(controller.isBackgroundInactivityWatchdogArmed, "gap-capture interruption must disarm the watchdog")
+        try? await Task.sleep(for: .milliseconds(90))
+        XCTAssertTrue(controller.isActive, "interrupted reconnect must not auto-end during interruption")
+        XCTAssertEqual(ended, 0)
+
+        // When audio returns, gap capture restarts and re-arms the watchdog.
+        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        await settle(until: { inputs.count == 2 })
+        XCTAssertTrue(controller.isBackgroundInactivityWatchdogArmed, "returning gap audio must re-arm the watchdog")
+        controller.stop()
+        XCTAssertFalse(controller.isBackgroundInactivityWatchdogArmed)
     }
 }

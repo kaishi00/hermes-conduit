@@ -96,6 +96,9 @@ enum GPTLiveClientError: LocalizedError, Equatable {
     /// The host refused or failed the exchange. `detail` is its own message
     /// (which always says no API fallback was used), shown as-is.
     case host(String)
+    /// The host refused the session with an explicit HTTP status (e.g. 429
+    /// daily cap, 401/403 auth/access denial).
+    case hostRefused(status: Int, detail: String)
     case malformedResponse
     /// The host answered with something other than subscription billing.
     case notSubscription(String?)
@@ -107,7 +110,7 @@ enum GPTLiveClientError: LocalizedError, Equatable {
         switch self {
         case .unavailable(let availability):
             return availability.userFacingReason
-        case .host(let detail):
+        case .host(let detail), .hostRefused(_, let detail):
             return detail
         case .malformedResponse:
             return AppLocalization.string("Hermes returned an invalid GPT-Live answer.", table: .voice)
@@ -119,6 +122,31 @@ enum GPTLiveClientError: LocalizedError, Equatable {
                 lead: AppLocalization.string("Hermes did not start GPT-Live on the API key, so Conduit did not connect.", table: .voice)
             )
         }
+    }
+
+    /// Whether retrying immediately on the same host/account will just hit the
+    /// same refusal again (HTTP 401/403 auth refusal, HTTP 429 quota/daily cap,
+    /// billing mismatch, or mode unavailable). Plain rate-limit 429s keep retrying.
+    var isTerminalReconnectFailure: Bool {
+        switch self {
+        case .unavailable, .notSubscription, .notAPIKey:
+            return true
+        case .hostRefused(let status, let detail):
+            return status == 401 || status == 403 || Self.isTerminalHostDetail(detail)
+        case .host(let detail):
+            return Self.isTerminalHostDetail(detail)
+        case .malformedResponse:
+            return false
+        }
+    }
+
+    static func isTerminalHostDetail(_ detail: String) -> Bool {
+        let lower = detail.lowercased()
+        return lower.contains("http 401")
+            || lower.contains("http 403")
+            || lower.contains("daily limit")
+            || lower.contains("daily cap")
+            || lower.contains("quota exceeded")
     }
 }
 
@@ -203,8 +231,15 @@ final class GPTLiveClient: GPTLiveSessionProviding {
             if let remedy = DashboardTicketBridgeError.pluginOffDetail(of: error) { throw GPTLiveClientError.unavailable(.unavailable(reason: remedy)) }
             if GeminiLiveTokenClient.isMissingRoute(error) { throw GPTLiveClientError.unavailable(.pluginMissing) }
             // The host's `detail` already names the problem and says no API
-            // fallback was used: shown as it is.
-            if case .http(_, let detail) = error, !detail.isEmpty { throw GPTLiveClientError.host(detail) }
+            // fallback was used: shown as it is. Preserve HTTP refusal status
+            // codes (401/403, and 429 so quota/daily-cap details fail fast while
+            // transient rate-limit 429s keep retrying).
+            if case .http(let status, let detail) = error, !detail.isEmpty {
+                if status == 401 || status == 403 || status == 429 {
+                    throw GPTLiveClientError.hostRefused(status: status, detail: detail)
+                }
+                throw GPTLiveClientError.host(detail)
+            }
             throw error
         }
         return try Self.answer(from: response, billing: billing)

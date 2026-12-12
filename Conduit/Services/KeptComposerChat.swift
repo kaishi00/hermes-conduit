@@ -135,7 +135,9 @@ final class KeptComposerChat: ComposerChat {
         context: ComposerSubmissionContext?,
         onBusy: (() -> Void)?,
         busyMode: BusyInputMode?,
-        runsSlashCommands: Bool
+        runsSlashCommands: Bool,
+        voiceTurn: Bool = false,
+        turnSurface: TurnSurface? = nil
     ) async -> Bool {
         guard let appState else { return false }
         // A send that refuses says why itself (or the failed-send notice

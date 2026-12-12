@@ -264,6 +264,7 @@ final class GeminiLiveConversationController: ObservableObject {
     @Published private(set) var phase: Phase = .idle {
         didSet {
             syncHeadsetMute()
+            syncBackgroundInactivityWatchdog()
             // A host issue labels only the failure it caused.
             if case .failed = phase {} else {
                 hostIssue = nil
@@ -328,6 +329,22 @@ final class GeminiLiveConversationController: ObservableObject {
     /// The profile's spoken end phrases ("goodbye", "that's all"…).
     private let endConversationPhrases: @MainActor () -> [String]
     private let headsetMute: HeadsetMicrophoneMute
+    private let backgroundInactivityWatchdog = BackgroundVoiceInactivityWatchdog()
+    private var isBackgroundInactivityGuarded = false
+
+    /// Whether the background silence/inactivity guard is armed for this call.
+    var isBackgroundInactivityWatchdogArmed: Bool { backgroundInactivityWatchdog.isArmed }
+
+    /// Silence duration before an unattended background call auto-ends. Test seam.
+    var backgroundInactivityTimeout: Duration {
+        get { backgroundInactivityWatchdog.timeout }
+        set { backgroundInactivityWatchdog.timeout = newValue }
+    }
+
+    func setBackgroundInactivityGuarded(_ guarded: Bool) {
+        isBackgroundInactivityGuarded = guarded
+        syncBackgroundInactivityWatchdog()
+    }
     /// Closes the conversation's surface once a hands-free end finishes.
     /// Without one the controller just stops.
     var onEndConversation: (@MainActor () -> Void)?
@@ -384,7 +401,11 @@ final class GeminiLiveConversationController: ObservableObject {
     private var lastModelTurnEndedAt: Date?
     /// An audio interruption took the microphone; the call waits for the
     /// system to give the audio back instead of failing (#376).
-    private var audioPaused = false
+    private var audioPaused = false {
+        didSet {
+            if audioPaused != oldValue { syncBackgroundInactivityWatchdog() }
+        }
+    }
     private var audioResumeTask: Task<Void, Never>?
     /// The system said the other sound let go during this pause. Sticky,
     /// so a later nudge (an unmute) can't replace that proof.
@@ -805,6 +826,17 @@ final class GeminiLiveConversationController: ObservableObject {
             }
         } else {
             headsetMute.release(by: self)
+        }
+    }
+
+    private func syncBackgroundInactivityWatchdog() {
+        let shouldWatch = isActive && phase != .ending && !audioPaused
+        backgroundInactivityWatchdog.update(guarded: isBackgroundInactivityGuarded, sessionActive: shouldWatch) { [weak self] in
+            guard let self, self.isActive else { return }
+            self.trace("Ended after background inactivity")
+            let close = self.onEndConversation
+            self.stop()
+            close?()
         }
     }
 
@@ -1238,6 +1270,7 @@ final class GeminiLiveConversationController: ObservableObject {
         case .audio(let pcm, let sampleRate):
             // Paused: nobody can hear it.
             guard !suppressingModelTurn, !audioPaused else { return }
+            backgroundInactivityWatchdog.recordActivity()
             modelTurnActive = true
             lastModelAudioAt = now()
             // Every chunk lands here: setting the same phase still publishes
@@ -1251,11 +1284,13 @@ final class GeminiLiveConversationController: ObservableObject {
             }
         case .outputTranscription(let text):
             guard !suppressingModelTurn, !audioPaused else { return }
+            backgroundInactivityWatchdog.recordActivity()
             modelTurnActive = true
             lastModelTranscriptAt = now()
             appendTranscript(text, speaker: .assistant)
             stopSpokenToolMarkup()
         case .inputTranscription(let text):
+            backgroundInactivityWatchdog.recordActivity()
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 hasUserSpoken = true
                 if deferredJobNoticeCheck { scheduleIdleFlush() }
@@ -1305,6 +1340,7 @@ final class GeminiLiveConversationController: ObservableObject {
             settleAfterModelTurn()
             scheduleIdleFlush()
         case .toolCall(let calls):
+            backgroundInactivityWatchdog.recordActivity()
             // The model acting isn't the user speaking: the work this call
             // starts may be reported (the bridge lets it), earlier calls'
             // notices keep waiting (#4096).
