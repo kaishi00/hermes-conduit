@@ -1328,6 +1328,7 @@ extension AppState {
             streamSessionIDAtBoundary = activeSessionId
         }
         shownChat.reconciliationToken = token
+        beginDelegateTailReconciliation(token)
         reconciliation = Reconciliation(
             token: token,
             requestedSessionId: activeSessionId ?? "",
@@ -2215,8 +2216,10 @@ extension AppState {
                    referenceIdentity.durableSessionID == nil
                     || referenceIdentity.durableSessionID == established {
                     context?.resolvedDurableSessionId = established
-                    noteDelegateTailPromotion(from: referenceIdentity, to: established)
                 }
+                noteDelegateTailResume(token: token, requestedID: sessionId, identity: referenceIdentity,
+                                       runtimeID: result.sessionId, durableID: result.storedSessionId,
+                                       profile: conversationScopeProfile ?? profile, client: client)
                 // Commit the admitted result as FRESH AUTHORITATIVE evidence
                 // in the shared identity index: the app just accepted this
                 // resume into conversation-owned state, so the index must

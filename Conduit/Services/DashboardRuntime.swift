@@ -41,7 +41,9 @@ final class DashboardRuntime: ObservableObject {
     @Published var connection: HermesConnection?
     @Published var client: HermesClient?
     var delegateRosterAdoption: DelegateRosterAdoption?
-    var delegateTailPromotion: DelegateTailPromotion?
+    // The sheet and its pending adoption belong to this viewport and socket,
+    // not the lists copied for a visit back to this dashboard.
+    weak var delegateAgentTailTarget: DelegateAgentTailTarget?
     @Published var isConnected = false
     @Published var isConnecting = false
     @Published var dashboardTicketBridge: DashboardTicketBridge?

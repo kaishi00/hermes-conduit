@@ -452,7 +452,14 @@ private struct DelegateAgentCard: View {
     private var controlsMenu: some View {
         Menu {
             Button { steering = true } label: { Label("Steer…", systemImage: "arrow.triangle.turn.up.right.circle") }
-            Button { tailTarget = appState.delegateAgentTailTarget(for: agent) } label: {
+            Button {
+                if let target = appState.delegateAgentTailTarget(for: agent) {
+                    note = nil
+                    tailTarget = target
+                } else {
+                    note = (AppLocalization.string("Couldn't reach this agent.", table: .chat), true)
+                }
+            } label: {
                 Label("Live output", systemImage: "text.alignleft")
             }
             Button(role: .destructive) { confirmingStop = true } label: { Label("Stop agent", systemImage: "stop.circle") }
