@@ -189,6 +189,29 @@ extension AppState {
         }
     }
 
+    /// A Pulse card's report (plugin 0.260.0), read from ``dashboard``, the
+    /// one whose Pulse showed the card when it was tapped: through its kept
+    /// connection when that's another combined dashboard, so nothing
+    /// switches. nil once that connection was let go (the page has moved to
+    /// the dashboard on screen's cards by then). The page presents it, so a
+    /// slow read that a later tap, another dashboard or leaving the page outdated shows
+    /// nothing; opening it marks it read, and Pulse puts the card away.
+    func readPulseFeedReport(_ target: FeedReportTarget, on dashboard: UUID?) async throws -> FeedReportRow? {
+        let far = dashboard != activeDashboardID ? dashboard : nil
+        if let far, keptDashboardRuntimes[far] == nil { return nil }
+        let label: String? = if let far {
+            savedDashboardRegistry.dashboards.first { $0.id == far }.map { dashboard in
+                let name = dashboard.label.trimmingCharacters(in: .whitespacesAndNewlines)
+                return target.profile == "default" ? name : "\(name) · \(target.profile)"
+            }
+        } else {
+            Self.profilesMatch(target.profile, activeProfile) ? nil : profileDisplayName(target.profile)
+        }
+        let source = FeedSource(profile: target.profile, label: label, dashboardID: far)
+        let report = try await feedsClient(for: source).report(target.reportID)
+        return FeedReportRow(source: source, report: report, dashboard: dashboard)
+    }
+
     /// Ask Hermes about a report: a new chat in the report's profile (on
     /// its dashboard), the report's words in the composer for the user to
     /// add to and send. Hermes can read the feed itself (conduit_feeds).
