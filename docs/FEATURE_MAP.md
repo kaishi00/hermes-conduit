@@ -4712,8 +4712,8 @@ needed no change for folders (it keeps each feed's group, notifier#1485)
 
 **Desktop app:** has it: the Inbox becomes a mailbox once any dashboard's
 plugin reports `feeds` (All unread, Scheduled jobs, each feed, pinned first and
-muted last, searched past eight, folders that open and close in the list),
-over the same stores as here, every combined
+muted last, searched past eight, folders that open and close in the list,
+desktop#1663), over the same stores as here, every combined
 dashboard's included; a report opens beside the list and is marked read then,
 with Mark All as Read up to what it showed, filters, Load More, Ask Hermes (a
 switch first for another dashboard's feed), New Feed and each feed's settings
@@ -4737,12 +4737,12 @@ desktop#1657). No notifications there: the desktop gets no `feed.report` push.
 - A feed's push level: Off, Badge only (the default: the Inbox's count says it), Notify or Time-sensitive; a critical report notifies on Badge only too, a muted feed never. Mark All as Read takes only the reports filed up to the newest one shown.
 - A report's sender is outside Conduit: opening one fetches nothing and runs nothing (pictures as links, HTML and directives as text), on the phone and the desktop alike. A change to a feed that answers after a dashboard switch (a mute, a rename, a new token, a delete, the listener) shows on that dashboard's next read, never in another dashboard's list (2026-12-12, #4396).
 - Eric, 2026-12-11: stage 3 follows stage 2: Pulse cards for critical reports, feed folders, CarPlay and Watch read-aloud, an Inbox widget.
-- A folder is a feed's group name, so it needs nothing new on the host and one name groups feeds across hosts and profiles; pinned feeds stay on top and muted ones in Muted, outside their folders (2026-12-12, #FOLDERS).
+- A folder is a feed's group name, so it needs nothing new on the host and one name groups feeds across hosts and profiles; pinned feeds stay on top and muted ones in Muted, outside their folders (2026-12-12, #4406).
 
 **Open gaps**
 - Stage 3: Pulse cards for critical reports, CarPlay and Watch read-aloud, an Inbox widget.
 
-**Checked:** 2026-12-12, #FOLDERS (feed folders: a feed's group lists it under its folder's row, across hosts and casings, pinned on top and muted in Muted; a feed's settings offer the folders in use; desktop#DFOLDERS does the same in the side list); 2026-12-12, #4396 (#4388's review leftovers: changes publish only on the dashboard asked on; a call that starts during a tapped report's switch waits too; a renamed store keeps its feeds; an IPv6 dashboard's feed address; the reports page follows new reports and every read, a filter's read drops the old cursors, Try Again for a failed next page, Refresh on an empty page; settings send one change at a time and close with their dashboard; report bodies fetch nothing; desktop#1657 for the desktop's); 2026-12-11, #4388 (the feeds mailbox, a feed's and a report's pages, settings, New Feed, the push and its tap, Settings > Notifications > Feed reports).
+**Checked:** 2026-12-12, #4406 (feed folders: a feed's group lists it under its folder's row, across hosts and casings, pinned on top and muted in Muted; a feed's settings offer the folders in use; desktop#1663 does the same in the side list); 2026-12-12, #4396 (#4388's review leftovers: changes publish only on the dashboard asked on; a call that starts during a tapped report's switch waits too; a renamed store keeps its feeds; an IPv6 dashboard's feed address; the reports page follows new reports and every read, a filter's read drops the old cursors, Try Again for a failed next page, Refresh on an empty page; settings send one change at a time and close with their dashboard; report bodies fetch nothing; desktop#1657 for the desktop's); 2026-12-11, #4388 (the feeds mailbox, a feed's and a report's pages, settings, New Feed, the push and its tap, Settings > Notifications > Feed reports).
 
 ## A scheduled job's model
 
