@@ -889,6 +889,52 @@ extension NotificationE2ETests {
                        "Bound to another dashboard meanwhile")
     }
 
+    @MainActor
+    func testTurningOffBackgroundSharingClearsHostPassOnceFlushed() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("location-off-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let engine = LocationSyncEngine(store: LocationSyncStateStore(url: folder.appendingPathComponent("state.json")),
+                                        keys: LocationKeyStore.memory())
+        let controller = LocationSharingController(
+            engine: engine,
+            config: LocationFixtures.config(background: true, talking: false),
+            unsent: LocationUnsent(),
+            writeStoredUnsent: { _ in true },
+            writeStoredConfig: { _ in true },
+            dropMarker: .memory()
+        )
+        var clearedCount = 0
+        controller.clearHostPass = { clearedCount += 1 }
+        XCTAssertTrue(controller.needsHostPass)
+
+        // Turning off while offline keeps the pass until the off-state flushes to the host.
+        controller.requestProvider = nil
+        await controller.turnOff(.background)
+        XCTAssertFalse(controller.settings.background)
+        XCTAssertTrue(controller.config.settingsPending)
+        XCTAssertTrue(controller.needsHostPass)
+        XCTAssertEqual(clearedCount, 0)
+
+        // Once connected and flushed, settingsPending clears and the host pass is removed.
+        let hostPrivate = Curve25519.KeyAgreement.PrivateKey()
+        let request: LocationSyncEngine.Request = { path, _, body in
+            if path.hasSuffix("/key") {
+                let devicePublic = try XCTUnwrap((body?["public_key"] as? String).flatMap(NotificationE2E.base64URLDecoded))
+                return [
+                    "host_public_key": NotificationE2E.base64URL(hostPrivate.publicKey.rawRepresentation),
+                    "kid": LocationCrypto.keyID(devicePublic: devicePublic, hostPublic: hostPrivate.publicKey.rawRepresentation),
+                ]
+            }
+            return ["ok": true]
+        }
+        controller.requestProvider = { _ in request }
+        let sent = await controller.flush(settingsOnly: true)
+        XCTAssertTrue(sent)
+        XCTAssertFalse(controller.config.settingsPending)
+        XCTAssertFalse(controller.needsHostPass)
+        XCTAssertGreaterThanOrEqual(clearedCount, 1)
+    }
+
     /// #2606's review: launched before the config and the queue's file
     /// could be read, memory holds no queue while the file still does. A
     /// Sign Out then must keep the file's copy from coming back once the

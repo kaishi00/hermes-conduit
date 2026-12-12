@@ -59,7 +59,7 @@ final class AppleOnDeviceSpeechTranscriber: DeviceSpeechTranscriptionService {
             .appendingPathComponent("conduit-speech-\(UUID().uuidString)")
             .appendingPathExtension("wav")
         do {
-            try audio.wavData.write(to: url, options: .atomic)
+            try audio.wavData.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
             throw VoiceAudioError.unavailable(AppLocalization.string("Conduit could not prepare captured audio for transcription.", table: .voice))
         }

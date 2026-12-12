@@ -2042,28 +2042,26 @@ struct V2PulsePage: View {
             .scaledFont(bar ? .subheadline.weight(.semibold) : .footnote.weight(.semibold))
         }
         .modifier(PulseActionStyle(bar: bar, prominent: true, tint: .conduitAccent))
-        .contextMenu {
-            if !bots.isEmpty || ownChat {
-                Section(AppLocalization.string("Do it in", table: .pulse)) {
-                    if ownChat {
-                        Button {
-                            doIt(card, ask: ask, in: .ownChat)
-                        } label: {
-                            Label(card.chatTitle.isEmpty ? AppLocalization.string("Its chat", table: .pulse) : card.chatTitle,
-                                  systemImage: "bubble.left")
-                        }
-                    }
+        .conduitContextMenu(when: !bots.isEmpty || ownChat) {
+            Section(AppLocalization.string("Do it in", table: .pulse)) {
+                if ownChat {
                     Button {
-                        doIt(card, ask: ask, in: .newChat)
+                        doIt(card, ask: ask, in: .ownChat)
                     } label: {
-                        Label(AppLocalization.string("New chat"), systemImage: "square.and.pencil")
+                        Label(card.chatTitle.isEmpty ? AppLocalization.string("Its chat", table: .pulse) : card.chatTitle,
+                              systemImage: "bubble.left")
                     }
-                    ForEach(bots, id: \.name) { choice in
-                        Button {
-                            doIt(card, ask: ask, in: .bot(choice.name))
-                        } label: {
-                            Label(choice.displayLabel, systemImage: "person.crop.circle")
-                        }
+                }
+                Button {
+                    doIt(card, ask: ask, in: .newChat)
+                } label: {
+                    Label(AppLocalization.string("New chat"), systemImage: "square.and.pencil")
+                }
+                ForEach(bots, id: \.name) { choice in
+                    Button {
+                        doIt(card, ask: ask, in: .bot(choice.name))
+                    } label: {
+                        Label(choice.displayLabel, systemImage: "person.crop.circle")
                     }
                 }
             }

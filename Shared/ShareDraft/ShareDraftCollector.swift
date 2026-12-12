@@ -413,7 +413,7 @@ struct ShareDraftCollector {
         let storedName = ShareDraftNames.storedName(ordinal: ordinal, pathExtension: Self.pathExtension(displayName: displayName, type: type))
         guard let destination = ShareDraftInbox.file(named: storedName, in: staging.url) else { return .failed(displayName, reason: nil) }
         do {
-            try data.write(to: destination, options: .atomic)
+            try data.write(to: destination, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
             return .failed(displayName, reason: error.localizedDescription)
         }

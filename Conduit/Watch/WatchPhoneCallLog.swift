@@ -26,12 +26,22 @@ final class WatchPhoneCallLog: ObservableObject {
         // The proof of concept's log, which nothing reads any more.
         try? FileManager.default.removeItem(at: base.appendingPathComponent("WatchProbe", isDirectory: true))
         let directory = base.appendingPathComponent("WatchCalls", isDirectory: true)
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let protection: [FileAttributeKey: Any] = [
+            .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication,
+        ]
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: protection)
+        try? FileManager.default.setAttributes(protection, ofItemAtPath: directory.path)
+        var directoryURL = directory
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? directoryURL.setResourceValues(values)
         fileURL = directory.appendingPathComponent("conduit-watch-call-log.jsonl")
         WatchVoiceStats.trimLog(at: fileURL, maxBytes: Self.maxFileBytes)
         // Shared from Settings > CarPlay & Watch before anything was logged too.
         if !FileManager.default.fileExists(atPath: fileURL.path) {
-            FileManager.default.createFile(atPath: fileURL.path, contents: nil)
+            FileManager.default.createFile(atPath: fileURL.path, contents: nil, attributes: protection)
+        } else {
+            try? FileManager.default.setAttributes(protection, ofItemAtPath: fileURL.path)
         }
     }
 
@@ -59,7 +69,11 @@ final class WatchPhoneCallLog: ObservableObject {
     func clear() {
         bytesSinceTrim = 0
         try? FileManager.default.removeItem(at: fileURL)
-        FileManager.default.createFile(atPath: fileURL.path, contents: nil)
+        FileManager.default.createFile(
+            atPath: fileURL.path,
+            contents: nil,
+            attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
+        )
     }
 
     private func append(_ line: String) {
@@ -69,7 +83,7 @@ final class WatchPhoneCallLog: ObservableObject {
             _ = try? handle.seekToEnd()
             try? handle.write(contentsOf: data)
         } else {
-            try? data.write(to: fileURL)
+            try? data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
         bytesSinceTrim += data.count
         if bytesSinceTrim >= Self.maxFileBytes / 8 {

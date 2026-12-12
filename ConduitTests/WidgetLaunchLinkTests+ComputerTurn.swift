@@ -148,6 +148,15 @@ extension WidgetLaunchLinkTests {
         HermesTurnGlows.save(["furina": "#abcdef"], dashboardID: "D1", url: url)
         try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: url.path)
         XCTAssertEqual(HermesTurnGlows.hex(dashboardID: "D1", profile: "furina", url: url), "#abcdef")
+
+        // Removing one dashboard drops only its glow entries; removing the last deletes the file.
+        HermesTurnGlows.remove(dashboardID: "D1", url: url)
+        XCTAssertNil(HermesTurnGlows.hex(dashboardID: "D1", profile: "furina", url: url))
+        XCTAssertNil(HermesTurnGlows.hex(dashboardID: "D1", profile: "default", url: url))
+        XCTAssertEqual(HermesTurnGlows.hex(dashboardID: "D2", profile: "furina", url: url), "#778899")
+        HermesTurnGlows.remove(dashboardID: "D2", url: url)
+        XCTAssertNil(HermesTurnGlows.hex(dashboardID: "D2", profile: "furina", url: url))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
 
     /// What the relay is told about the push-to-start token: the token while

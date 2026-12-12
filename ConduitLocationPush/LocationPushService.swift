@@ -199,8 +199,9 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
         let id = request.id
         guard case .value(let config) = LocationSharedStore.readConfig(),
               request.isForBinding(of: config),
+              config.settings.background,
               let binding = config.binding
-        else { return Self.unanswered(id, "not for the dashboard and profile sharing is bound to, or its config unreadable") }
+        else { return Self.unanswered(id, "not for the dashboard and profile sharing is bound to, background sharing is off, or its config unreadable") }
         guard let key = LocationKeychain.loadKey(), key.deviceID == config.deviceID, key.answersMaps,
               let deviceQuery = Self.queryValue(key.deviceID), let kidQuery = Self.queryValue(key.kid)
         else { return Self.unanswered(id, "no location key that answers maps") }

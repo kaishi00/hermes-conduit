@@ -1563,6 +1563,94 @@ extension BotModeTests {
         XCTAssertEqual(defaults.dictionary(forKey: HiddenChatSources.key) as? [String: [String]], [:])
     }
 
+    @MainActor
+    func testSignOutWipesReadLedgerFoldedBriefsPinnedCronJobsDismissedRoomsAndNotes() throws {
+        let suite = "BotWorkstreamsTests.SignOutWipe.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+
+        let d1 = UUID()
+        let d2 = UUID()
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.savedDashboardRegistry = SavedDashboardRegistry(
+            activeDashboardID: d2,
+            dashboards: [
+                SavedDashboard(id: d1, label: "One", normalizedURL: "https://one.example"),
+                SavedDashboard(id: d2, label: "Two", normalizedURL: "https://two.example"),
+            ]
+        )
+
+        // Seed dashboard-scoped and global caches that must clear on sign-out.
+        let ledger1 = ChatReadLedger(seenCounts: ["default": ["s1": 3]], markedUnread: [:], seenTimes: [:], botChatSeenTimes: ["b1": 100])
+        let ledger2 = ChatReadLedger(seenCounts: ["default": ["s2": 4]], markedUnread: [:], seenTimes: [:], botChatSeenTimes: ["b2": 200])
+        defaults.set(try JSONEncoder().encode(ledger1), forKey: AppState.chatReadLedgerKey(scope: d1.uuidString))
+        defaults.set(try JSONEncoder().encode(ledger2), forKey: AppState.chatReadLedgerKey(scope: d2.uuidString))
+        defaults.set([d1.uuidString: ["1": ["10": 1.0]], d2.uuidString: ["2": ["20": 2.0]]], forKey: AppState.pulseFoldedBriefsKey)
+        defaults.set("default\tcron-1", forKey: "conduit.v2.pinnedCronJobs")
+        appState.dismissRoomDraft("room-draft-1")
+        appState.dismissRoomInvite("room-invite-1")
+        defaults.set(Data("notes".utf8), forKey: appState.localChatNoteCacheKey)
+        defaults.set(Data("reviews".utf8), forKey: appState.reviewSummaryCacheKey)
+
+        // Wipe and forget non-active dashboard d1 while d2 remains saved & active.
+        appState.wipeOfflineChatCache(dashboardID: d1)
+        appState.forgetDashboardLists(dashboardID: d1)
+
+        // d1's dashboard-scoped keys are wiped, while d2's stay intact.
+        XCTAssertNil(defaults.data(forKey: AppState.chatReadLedgerKey(scope: d1.uuidString)))
+        XCTAssertNotNil(defaults.data(forKey: AppState.chatReadLedgerKey(scope: d2.uuidString)), "Other dashboard's read ledger must stay")
+        let remainingBriefs = defaults.dictionary(forKey: AppState.pulseFoldedBriefsKey) as? [String: [String: [String: Double]]]
+        XCTAssertNil(remainingBriefs?[d1.uuidString])
+        XCTAssertNotNil(remainingBriefs?[d2.uuidString], "Other dashboard's folded briefs must stay")
+
+        // Global / active-dashboard keys stay intact while d2 is still saved & active.
+        XCTAssertNotNil(defaults.object(forKey: appState.localChatNoteCacheKey), "Signing out non-active d1 must not wipe active d2's notes")
+        XCTAssertNotNil(defaults.object(forKey: appState.reviewSummaryCacheKey), "Signing out non-active d1 must not wipe active d2's review summaries")
+        XCTAssertEqual(defaults.string(forKey: "conduit.v2.pinnedCronJobs"), "default\tcron-1", "Global pinned cron jobs stay while another dashboard remains")
+        XCTAssertEqual(appState.dismissedRoomDraftIDs, ["room-draft-1"])
+        XCTAssertEqual(appState.dismissedRoomInviteIDs, ["room-invite-1"])
+
+        // When only d2 remains (active & last saved dashboard), wiping & forgetting d2 clears its scoped keys AND global keys.
+        appState.savedDashboardRegistry = SavedDashboardRegistry(
+            activeDashboardID: d2,
+            dashboards: [SavedDashboard(id: d2, label: "Two", normalizedURL: "https://two.example")]
+        )
+        appState.wipeOfflineChatCache(dashboardID: d2)
+        appState.forgetDashboardLists(dashboardID: d2)
+
+        XCTAssertNil(defaults.object(forKey: appState.localChatNoteCacheKey))
+        XCTAssertNil(defaults.object(forKey: appState.reviewSummaryCacheKey))
+        XCTAssertNil(defaults.data(forKey: AppState.chatReadLedgerKey(scope: d2.uuidString)))
+        let afterLastBriefs = defaults.dictionary(forKey: AppState.pulseFoldedBriefsKey) as? [String: [String: [String: Double]]]
+        XCTAssertNil(afterLastBriefs?[d2.uuidString])
+        XCTAssertNil(defaults.object(forKey: "conduit.v2.pinnedCronJobs"))
+        XCTAssertTrue(appState.dismissedRoomDraftIDs.isEmpty)
+        XCTAssertTrue(appState.dismissedRoomInviteIDs.isEmpty)
+
+        // Unscoped sign-out (`dashboardID == nil`) also wipes global keys even when multiple dashboards are saved.
+        appState.savedDashboardRegistry = SavedDashboardRegistry(
+            activeDashboardID: d2,
+            dashboards: [
+                SavedDashboard(id: d1, label: "One", normalizedURL: "https://one.example"),
+                SavedDashboard(id: d2, label: "Two", normalizedURL: "https://two.example"),
+            ]
+        )
+        defaults.set("default\tcron-2", forKey: "conduit.v2.pinnedCronJobs")
+        appState.dismissRoomDraft("room-draft-2")
+        appState.dismissRoomInvite("room-invite-2")
+        defaults.set(Data("notes".utf8), forKey: appState.localChatNoteCacheKey)
+        defaults.set(Data("reviews".utf8), forKey: appState.reviewSummaryCacheKey)
+
+        appState.wipeOfflineChatCache(dashboardID: nil)
+        appState.forgetDashboardLists(dashboardID: nil)
+
+        XCTAssertNil(defaults.object(forKey: appState.localChatNoteCacheKey))
+        XCTAssertNil(defaults.object(forKey: appState.reviewSummaryCacheKey))
+        XCTAssertNil(defaults.object(forKey: "conduit.v2.pinnedCronJobs"))
+        XCTAssertTrue(appState.dismissedRoomDraftIDs.isEmpty)
+        XCTAssertTrue(appState.dismissedRoomInviteIDs.isEmpty)
+    }
+
     /// A phone with no saved dashboard at launch moves the phone-wide copies
     /// to the first dashboard registered, as its appearance does.
     @MainActor

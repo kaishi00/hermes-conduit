@@ -1977,7 +1977,7 @@ private enum ArtifactPreviewRenderer {
         // the video renders: retry when the row shows again.
         guard !Task.isCancelled else { return .retryable }
         do {
-            try data.write(to: temporary)
+            try data.write(to: temporary, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
             return .retryable
         }
