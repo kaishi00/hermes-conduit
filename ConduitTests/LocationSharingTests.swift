@@ -1738,4 +1738,33 @@ extension NotificationE2ETests {
             XCTAssertTrue(MapDatum.isShifted(CLLocationCoordinate2D(latitude: latitude, longitude: longitude)), "\(latitude), \(longitude)")
         }
     }
+
+    func testLocationSharedStoreCoordinatesConcurrentReadsAndWrites() async {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("location-coord-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let unsentURL = folder.appendingPathComponent("unsent.json")
+        let spotsURL = folder.appendingPathComponent("spots.json")
+
+        await withTaskGroup(of: Void.self) { group in
+            for index in 0..<12 {
+                group.addTask {
+                    var unsent = LocationUnsent()
+                    unsent.events = [
+                        LocationPlaceEvent(id: "e-\(index)", kind: .arrive, placeID: "home",
+                                           at: Date(timeIntervalSince1970: Double(index)), isPrivate: false)
+                    ]
+                    XCTAssertTrue(LocationSharedStore.saveUnsent(unsent, at: unsentURL))
+                    _ = LocationSharedStore.readUnsent(at: unsentURL)
+                }
+                group.addTask {
+                    var spots = PulseSpotState()
+                    spots.spots = []
+                    XCTAssertTrue(LocationSharedStore.saveSpots(spots, at: spotsURL))
+                    _ = LocationSharedStore.readSpots(at: spotsURL)
+                }
+            }
+        }
+        let finalUnsent = LocationSharedStore.readUnsent(at: unsentURL)
+        XCTAssertEqual(finalUnsent.events.count, 1)
+    }
 }

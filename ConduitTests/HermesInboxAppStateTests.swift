@@ -67,4 +67,124 @@ final class HermesInboxAppStateTests: XCTestCase {
 
         XCTAssertFalse(appState.showSidebar)
     }
+
+    func testMarkHermesInboxItemReadReturnsUnchangedWhenFailureLandsAfterScopeSwitch() async throws {
+        let suite = "HermesInboxAppStateTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+
+        let transport = InboxHangingTransport()
+        let connection = HermesConnection(baseUrl: "https://inbox.example.test", ticket: "t")
+        let client = HermesClient(
+            connection: connection,
+            profile: "default",
+            transportFactory: { transport },
+            keepaliveInterval: nil,
+            monitorsPath: false
+        )
+        try await client.connect()
+        defer { client.disconnect() }
+        appState.client = client
+        appState.isConnected = true
+
+        let item = HermesInboxItem(
+            sessionID: "cron_run_switch",
+            jobID: "job1",
+            jobName: "Brief",
+            deliveredAt: Date(),
+            preview: "Ready",
+            unread: true,
+            running: false
+        )
+        let initialScope = appState.hermesInboxScopeKey
+        appState.hermesInbox.enterScope(initialScope)
+        appState.hermesInbox.applyList(HermesInboxListResponse(items: [item], unreadCount: 1), inScope: initialScope)
+
+        let markTask = Task {
+            await appState.markHermesInboxItemRead(item.sessionID, read: true)
+        }
+        for _ in 0..<50 where transport.sentCount == 0 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        // Switch profile scope while the inbox.read RPC is still in flight, then fail the socket.
+        appState.activeProfile = "other"
+        transport.failOpenSocket()
+
+        let outcome = await markTask.value
+        XCTAssertEqual(outcome, .unchanged, "a failure after switching scope must return .unchanged, not .failed")
+    }
+}
+
+private final class InboxHangingTransport: HermesWebSocketTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _sentCount = 0
+    private var receiveContinuation: CheckedContinuation<URLSessionWebSocketTask.Message, Error>?
+
+    var sentCount: Int {
+        lock.lock(); defer { lock.unlock() }
+        return _sentCount
+    }
+
+    func makeSocket(
+        request: URLRequest,
+        onOpen: @escaping (any HermesWebSocket) -> Void,
+        onCloseBeforeOpen: @escaping (any HermesWebSocket) -> Void
+    ) -> any HermesWebSocket {
+        InboxHangingSocket(
+            onResume: { sock in onOpen(sock) },
+            onSend: { [weak self] in
+                self?.lock.lock()
+                self?._sentCount += 1
+                self?.lock.unlock()
+            },
+            onReceive: { [weak self] cont in
+                self?.lock.lock()
+                self?.receiveContinuation = cont
+                self?.lock.unlock()
+            }
+        )
+    }
+
+    func failOpenSocket() {
+        lock.lock()
+        let cont = receiveContinuation
+        receiveContinuation = nil
+        lock.unlock()
+        cont?.resume(throwing: URLError(.networkConnectionLost))
+    }
+
+    func invalidate() {
+        failOpenSocket()
+    }
+
+    func handshakeStatus(for socket: any HermesWebSocket) -> Int? { nil }
+    func refusedRedirectTarget(for socket: any HermesWebSocket) -> URL? { nil }
+}
+
+private final class InboxHangingSocket: HermesWebSocket {
+    var closeCode: URLSessionWebSocketTask.CloseCode = .invalid
+    private let onResume: (InboxHangingSocket) -> Void
+    private let onSend: () -> Void
+    private let onReceive: (CheckedContinuation<URLSessionWebSocketTask.Message, Error>) -> Void
+
+    init(
+        onResume: @escaping (InboxHangingSocket) -> Void,
+        onSend: @escaping () -> Void,
+        onReceive: @escaping (CheckedContinuation<URLSessionWebSocketTask.Message, Error>) -> Void
+    ) {
+        self.onResume = onResume
+        self.onSend = onSend
+        self.onReceive = onReceive
+    }
+
+    func resume() { onResume(self) }
+    func cancel(with closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) { self.closeCode = closeCode }
+    func receive() async throws -> URLSessionWebSocketTask.Message {
+        try await withCheckedThrowingContinuation { onReceive($0) }
+    }
+    func send(_ message: URLSessionWebSocketTask.Message, completionHandler: @escaping @Sendable (Error?) -> Void) {
+        onSend()
+        completionHandler(nil)
+    }
 }

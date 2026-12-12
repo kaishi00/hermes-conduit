@@ -1569,4 +1569,68 @@ extension SidebarLayoutTests {
             XCTAssertEqual(listing.contains(source), !rows.isEmpty, source.rawValue)
         }
     }
+
+    @MainActor
+    func testSetSessionMuteFailureDoesNotOverwriteErrorMessageAfterDashboardSwitch() async throws {
+        let (appState, held) = try chatDoneAppState()
+        defer { held.shutdown() }
+        let dashA = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "http://127.0.0.1:1")
+        let dashB = SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "http://127.0.0.1:2")
+        appState.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: dashA.id, dashboards: [dashA, dashB])
+        appState.notifierPlugin = NotifierPluginStatus(state: .reported(
+            version: NotifierPluginStatus.recommendedVersion,
+            capabilities: [ChatDoneMarks.capability, ChatMutes.capability]
+        ))
+        let farHeld = HeldDashboardRequests(baseURL: dashA.normalizedURL, dashboardID: dashA.id)
+        defer { farHeld.shutdown() }
+
+        let chat = SessionSummary(
+            id: "mute-switch-1",
+            storedSessionId: "mute-switch-1",
+            alternateIds: [],
+            title: "Chat",
+            model: "",
+            updatedLabel: "",
+            profile: "default",
+            source: .chat,
+            isActive: false,
+            isArchived: false,
+            lineageRootId: nil
+        )
+        appState.setSessionMute(chat, duration: .oneHour)
+        try await held.waitForRequests(1)
+
+        // Switch active dashboard while dashA remains kept in combined runtimes.
+        let connection = HermesConnection(baseUrl: dashA.normalizedURL, ticket: "t")
+        appState.keptDashboardRuntimes[dashA.id] = KeptDashboardRuntime(
+            client: HermesClient(connection: connection, profile: "default"),
+            bridge: farHeld.bridge,
+            connection: connection,
+            keptAt: Date()
+        )
+        appState.savedDashboardRegistry.activeDashboardID = dashB.id
+        appState.errorMessage = nil
+
+        try await held.answer(["error": "failed"], status: 500)
+        try await Task.sleep(for: .milliseconds(50))
+
+        XCTAssertNil(appState.errorMessage, "mute failure for a non-active dashboard must not clobber active errorMessage")
+
+        // Muting a combined/far dashboard's chat while it stays kept on screen MUST still surface its error.
+        let farCapabilities = NotifierPluginStatus(state: .reported(
+            version: NotifierPluginStatus.recommendedVersion,
+            capabilities: [ChatDoneMarks.capability, ChatMutes.capability]
+        ))
+        appState.keptDashboardRuntimes[dashA.id]?.runtime.notifierPlugin = farCapabilities
+        var farChat = chat
+        farChat.combinedDashboardID = dashA.id
+        appState.errorMessage = nil
+
+        appState.setSessionMute(farChat, duration: .oneHour)
+        try await farHeld.waitForRequests(1, method: "PUT")
+        try await farHeld.answer(["error": "far failed"], status: 500, toMethod: "PUT")
+        try await Task.sleep(for: .milliseconds(50))
+
+        XCTAssertNotNil(appState.errorMessage, "mute failure on an active combined/far dashboard chat must surface errorMessage")
+    }
 }

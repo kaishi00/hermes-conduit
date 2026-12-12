@@ -254,6 +254,9 @@ extension AppState {
             }
             return true
         } catch {
+            guard !(error is CancellationError), showsCronJobs(of: profile, through: dashboardTicketBridge) else {
+                return false
+            }
             // One whole sentence per action: a verb dropped into a shared
             // sentence can't be inflected in most languages.
             let reason = UserFacingError.message(for: error)
@@ -274,17 +277,18 @@ extension AppState {
         cronJobActionID = job.id
         defer { cronJobActionID = nil }
 
+        let bridge = dashboardTicketBridge
         do {
-            guard let dashboardTicketBridge else { throw DashboardTicketBridgeError.notReady }
+            guard let bridge else { throw DashboardTicketBridgeError.notReady }
             let encodedID = job.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? job.id
-            _ = try await dashboardTicketBridge.requestJSON(
+            _ = try await bridge.requestJSON(
                 path: cronDashboardPath("/api/cron/jobs/\(encodedID)", profile: profile),
                 method: "DELETE"
             )
             // Gone on Hermes either way. Only the list it was deleted from
             // drops it, and only a read for that list is stale: another
             // profile's or dashboard's read, started since, lands (issue 4267).
-            if showsCronJobs(of: profile, through: dashboardTicketBridge) {
+            if showsCronJobs(of: profile, through: bridge) {
                 supersedeCronJobsRead()
                 cronJobs.removeAll { $0.id == job.id }
                 shownBot.cronMutedJobIDs.remove(job.id)
@@ -292,6 +296,8 @@ extension AppState {
             }
             return true
         } catch {
+            guard !(error is CancellationError) else { return false }
+            if let bridge, !showsCronJobs(of: profile, through: bridge) { return false }
             errorMessage = AppLocalization.string("Could not delete scheduled job: \(UserFacingError.message(for: error))")
             return false
         }

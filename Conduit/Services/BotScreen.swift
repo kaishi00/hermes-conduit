@@ -243,6 +243,7 @@ final class BotScreenModel: ObservableObject {
     private var socket: (any HermesWebSocket)?
     private var transport: (any HermesWebSocketTransport)?
     private var receiveTask: Task<Void, Never>?
+    nonisolated(unsafe) private var followUpTask: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
     private var attachGeneration = 0
     /// Bumped when the sheet closes or the app goes to the background: a
@@ -332,6 +333,7 @@ final class BotScreenModel: ObservableObject {
     deinit {
         observers.forEach(NotificationCenter.default.removeObserver)
         receiveTask?.cancel()
+        followUpTask?.cancel()
         socket?.cancel(with: .goingAway, reason: nil)
         transport?.invalidate()
     }
@@ -633,7 +635,12 @@ final class BotScreenModel: ObservableObject {
         case "display.status":
             if let next = BotScreenStatus(payload) {
                 apply(next)
-                if next.isRunning, stream == .idle { Task { await attach() } }
+                if next.isRunning, stream == .idle {
+                    followUpTask?.cancel()
+                    followUpTask = Task { @MainActor [weak self] in
+                        await self?.attach()
+                    }
+                }
             }
         case "display.install.log":
             guard let line = payload["line"]?.stringValue else { return }
@@ -679,7 +686,7 @@ final class BotScreenModel: ObservableObject {
     /// stream on the app's own connection, handed to the page.
     func attach() async {
         guard let client, !isAway, status?.isRunning == true, page != nil else { return }
-        detach()
+        detach(cancellingFollowUp: false)
         attachGeneration += 1
         let generation = attachGeneration
         stream = .connecting
@@ -723,9 +730,17 @@ final class BotScreenModel: ObservableObject {
     }
 
     func detach() {
+        detach(cancellingFollowUp: true)
+    }
+
+    private func detach(cancellingFollowUp: Bool) {
         attachGeneration += 1
         receiveTask?.cancel()
         receiveTask = nil
+        if cancellingFollowUp {
+            followUpTask?.cancel()
+            followUpTask = nil
+        }
         socket?.cancel(with: .normalClosure, reason: nil)
         socket = nil
         transport?.invalidate()
@@ -827,6 +842,7 @@ final class BotScreenModel: ObservableObject {
         guard generation == attachGeneration, self.socket === socket else { return }
         let code = socket.closeCode.rawValue
         page?.streamClosed(code: code)
+        socket.cancel(with: .goingAway, reason: nil)
         self.socket = nil
         transport?.invalidate()
         transport = nil
@@ -836,7 +852,10 @@ final class BotScreenModel: ObservableObject {
             rapidEvictions = Date().timeIntervalSince(dialedAt) < 10 ? rapidEvictions + 1 : 1
             if rapidEvictions <= Self.maxRapidEvictions {
                 stream = .idle
-                Task { await attach() }
+                followUpTask?.cancel()
+                followUpTask = Task { @MainActor [weak self] in
+                    await self?.attach()
+                }
                 return
             }
             stream = .lost(AppLocalization.string("Someone else took control of the screen.", table: .bots))
@@ -844,7 +863,10 @@ final class BotScreenModel: ObservableObject {
         }
         stream = code == URLSessionWebSocketTask.CloseCode.normalClosure.rawValue
             ? .idle : .lost(AppLocalization.string("The screen's stream was lost.", table: .bots))
-        Task { await load() }
+        followUpTask?.cancel()
+        followUpTask = Task { @MainActor [weak self] in
+            await self?.load()
+        }
     }
 }
 
@@ -868,19 +890,36 @@ protocol BotScreenPage: AnyObject {
 final class BotScreenStreamBuffer: @unchecked Sendable {
     /// The most bytes one page call carries (about 1.4 MB of base64).
     static let pieceBytes = 1 << 20
+    /// Hard cap on buffered unread bytes (16 MiB) so a stalled WebView
+    /// cannot grow RAM without bound.
+    static let maxPendingBytes = 16 * 1024 * 1024
 
     private let lock = NSLock()
     private var pending = Data()
     private let pieceBytes: Int
+    private let maxPendingBytes: Int
 
-    init(pieceBytes: Int = BotScreenStreamBuffer.pieceBytes) {
+    init(
+        pieceBytes: Int = BotScreenStreamBuffer.pieceBytes,
+        maxPendingBytes: Int = BotScreenStreamBuffer.maxPendingBytes
+    ) {
         self.pieceBytes = max(1, pieceBytes)
+        self.maxPendingBytes = max(1, maxPendingBytes)
     }
 
-    func append(_ data: Data) {
+    /// Appends `data` if it fits within `maxPendingBytes`. Returns `false`
+    /// (and drops buffered bytes) on overflow so the caller can close the
+    /// stream cleanly instead of growing memory unboundedly.
+    @discardableResult
+    func append(_ data: Data) -> Bool {
         lock.lock()
+        defer { lock.unlock() }
+        guard data.count <= maxPendingBytes, pending.count <= maxPendingBytes - data.count else {
+            pending = Data()
+            return false
+        }
         pending.append(data)
-        lock.unlock()
+        return true
     }
 
     /// Everything since the last drain, in order, base64 in pieces of at
@@ -917,8 +956,10 @@ enum BotScreenStreamPump {
                 while !Task.isCancelled {
                     guard let message = try? await receive() else { return }
                     switch message {
-                    case .data(let data): buffer.append(data)
-                    case .string(let text): buffer.append(Data(text.utf8))
+                    case .data(let data):
+                        guard buffer.append(data) else { return }
+                    case .string(let text):
+                        guard buffer.append(Data(text.utf8)) else { return }
                     @unknown default: continue
                     }
                     signal.yield()
@@ -944,6 +985,14 @@ final class BotScreenSupport: ObservableObject {
     private var reading: Set<String> = []
     private var generation = 0
     private weak var readFrom: HermesClient?
+    // nonisolated(unsafe): deinit cancels them; cancel() is thread-safe.
+    nonisolated(unsafe) private var probeTasks: [String: Task<Void, Never>] = [:]
+    nonisolated(unsafe) private var retryTasks: [String: Task<Void, Never>] = [:]
+
+    deinit {
+        probeTasks.values.forEach { $0.cancel() }
+        retryTasks.values.forEach { $0.cancel() }
+    }
 
     func isSupported(_ profile: String) -> Bool { supported[profile] == true }
 
@@ -958,23 +1007,39 @@ final class BotScreenSupport: ObservableObject {
         }
         guard supported[profile] == nil, !reading.contains(profile) else { return }
         reading.insert(profile)
+        retryTasks.removeValue(forKey: profile)?.cancel()
         let generation = self.generation
-        Task { @MainActor in
-            defer { if generation == self.generation { reading.remove(profile) } }
+        probeTasks[profile]?.cancel()
+        probeTasks[profile] = Task { @MainActor [weak self, weak client] in
+            defer {
+                if let self, generation == self.generation {
+                    self.reading.remove(profile)
+                    self.probeTasks.removeValue(forKey: profile)
+                }
+            }
+            guard let client else { return }
             do {
                 let answer = try await client.display("display.status", profile: profile)
-                guard generation == self.generation else { return }
+                guard let self, !Task.isCancelled, generation == self.generation else { return }
                 // An answer it can't read is not a no: read again next time.
-                if let status = BotScreenStatus(answer) { supported[profile] = status.isSupported }
+                if let status = BotScreenStatus(answer) { self.supported[profile] = status.isSupported }
             } catch let error as RpcError where error.code == HermesClient.methodNotFoundCode {
-                guard generation == self.generation else { return }
-                supported[profile] = false
+                guard let self, !Task.isCancelled, generation == self.generation else { return }
+                self.supported[profile] = false
+            } catch is CancellationError {
+                return
             } catch {
                 // Not known: read again shortly, while still on this server.
-                guard generation == self.generation, attempt < 3 else { return }
-                Task { @MainActor [weak self, weak client] in
-                    try? await Task.sleep(for: .seconds(15))
-                    guard let self, let client, generation == self.generation else { return }
+                guard let self, !Task.isCancelled, generation == self.generation, attempt < 3 else { return }
+                self.retryTasks[profile]?.cancel()
+                self.retryTasks[profile] = Task { @MainActor [weak self, weak client] in
+                    do {
+                        try await Task.sleep(for: .seconds(15))
+                    } catch {
+                        return
+                    }
+                    guard let self, !Task.isCancelled, let client, generation == self.generation else { return }
+                    self.retryTasks.removeValue(forKey: profile)
                     self.check(profile, client: client, attempt: attempt + 1)
                 }
             }
@@ -986,5 +1051,9 @@ final class BotScreenSupport: ObservableObject {
         generation += 1
         reading = []
         supported = [:]
+        probeTasks.values.forEach { $0.cancel() }
+        probeTasks.removeAll()
+        retryTasks.values.forEach { $0.cancel() }
+        retryTasks.removeAll()
     }
 }

@@ -2796,6 +2796,25 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertEqual(outcome, .sent)
         XCTAssertEqual(created, "Renew the insurance")
     }
+
+    func testPulseLookRelativeStringFormatsSafelyUnderConcurrentAccess() async {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let results = await withTaskGroup(of: String.self) { group in
+            for offset in 0..<24 {
+                group.addTask {
+                    let target = now.addingTimeInterval(Double(offset - 12) * 3600)
+                    let a = PulseLook.relativeString(for: target, relativeTo: now)
+                    let b = PulseLook.relativeString(from: DateComponents(day: offset - 12))
+                    return "\(a)|\(b)"
+                }
+            }
+            var collected: [String] = []
+            for await item in group { collected.append(item) }
+            return collected
+        }
+        XCTAssertEqual(results.count, 24)
+        XCTAssertTrue(results.allSatisfy { !$0.isEmpty && $0.contains("|") })
+    }
 }
 
 /// Holds a bot list read until the test lets it go.

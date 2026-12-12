@@ -1443,4 +1443,33 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(old.runningJobs, 1)
     }
 
+    @MainActor
+    func testWatchToolRelayClientSharesStaticSessionAndDoesNotInvalidateItOnClose() throws {
+        let first = try XCTUnwrap(WatchToolRelayClient(Self.watchToolGrant))
+        let second = try XCTUnwrap(WatchToolRelayClient(Self.watchToolGrant))
+        first.close()
+        second.close()
+        // Shared session remains valid after closing production clients (not invalidated).
+        let probe = WatchToolRelayClient.session.dataTask(with: URL(string: "https://relay.example.test/health")!)
+        XCTAssertNotNil(probe)
+        probe.cancel()
+    }
+
+    @MainActor
+    func testWatchAgentPicturesCacheIsCappedAndClearedOnSignOut() {
+        AppState.clearWatchAgentPictures()
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("watch-pic-cap-\(UUID().uuidString)")
+        for index in 0..<(AppState.watchAgentPicturesLimit + 15) {
+            _ = AppState.keptWatchAgentPicture(at: base.appendingPathComponent("avatar-\(index).png"))
+        }
+        XCTAssertLessThanOrEqual(AppState.cachedWatchAgentPictureCount, AppState.watchAgentPicturesLimit)
+
+        let suite = "WatchAgentCacheSignOutTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.disconnect()
+        XCTAssertEqual(AppState.cachedWatchAgentPictureCount, 0, "sign-out/disconnect must clear cached Watch agent pictures")
+    }
+
 }

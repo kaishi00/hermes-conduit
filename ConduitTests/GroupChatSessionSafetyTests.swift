@@ -2064,4 +2064,64 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         XCTAssertFalse(GroupRoomComposer.importLands(
             target: here, active: AppState.GroupRoomSurface(dashboardID: b, room: room()), composerShown: true))
     }
+
+    func testCreateGroupRoomSuppressesStaleErrorAndOpenAfterDashboardSwitch() async {
+        let dashA = SavedDashboard(id: UUID(), label: "A", normalizedURL: "https://a.example.test")
+        let dashB = SavedDashboard(id: UUID(), label: "B", normalizedURL: "https://b.example.test")
+        let room = self.room()
+        var listCalls = 0
+        var shouldFail = false
+        var continuation: CheckedContinuation<GroupRoom, Error>?
+
+        let operations = GroupChatLifecycleOperations(
+            capabilities: { _ in self.capabilities(supported: true) },
+            list: { _ in
+                listCalls += 1
+                return ([room], nil)
+            },
+            state: { _, _ in (room, nil) },
+            create: { _, _, _, _ in
+                try await withCheckedThrowingContinuation { cont in
+                    continuation = cont
+                }
+            }
+        )
+
+        let appState = makeAppState(operations: operations)
+        appState.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: dashA.id, dashboards: [dashA, dashB])
+        connect(appState)
+        await appState.refreshGroupChatSupport()
+        listCalls = 0
+        let bots = [Self.makeBot("alpha"), Self.makeBot("beta")]
+
+        // 1. Success landing after dashboard switch must not refresh/open room on the new dashboard.
+        let createSuccess = Task {
+            await appState.createGroupRoom(name: "Planning", bots: bots, roomID: "room-switch-ok")
+        }
+        while continuation == nil { await Task.yield() }
+        appState.savedDashboardRegistry.activeDashboardID = dashB.id
+        continuation?.resume(returning: room)
+        continuation = nil
+        let succeeded = await createSuccess.value
+        XCTAssertTrue(succeeded)
+        XCTAssertEqual(listCalls, 0, "stale createGroupRoom success must not refresh rooms on the switched dashboard")
+        XCTAssertNil(appState.activeRoomSurface, "stale createGroupRoom success must not open room on the switched dashboard")
+
+        // 2. Failure landing after dashboard switch must not clobber errorMessage on the new dashboard.
+        appState.savedDashboardRegistry.activeDashboardID = dashA.id
+        shouldFail = true
+        let createFail = Task {
+            await appState.createGroupRoom(name: "Planning", bots: bots, roomID: "room-switch-err")
+        }
+        while continuation == nil { await Task.yield() }
+        appState.savedDashboardRegistry.activeDashboardID = dashB.id
+        appState.errorMessage = nil
+        if shouldFail {
+            continuation?.resume(throwing: URLError(.timedOut))
+            continuation = nil
+        }
+        let failed = await createFail.value
+        XCTAssertFalse(failed)
+        XCTAssertNil(appState.errorMessage, "stale createGroupRoom failure must not overwrite errorMessage after switch")
+    }
 }

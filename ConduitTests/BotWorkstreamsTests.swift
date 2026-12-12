@@ -3204,6 +3204,228 @@ extension BotModeTests {
         XCTAssertTrue(doneAsking.isActive)
         XCTAssertTrue(doneAsking.needsYou)
     }
+
+    @MainActor
+    func testSendCallRequestToWorkstreamExitsPromptlyOnCancellation() async throws {
+        let suite = "BotWorkstreamsCancelTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        // Mark bot work as currently reading and recently pre-read so the 5s wait loop runs.
+        _ = appState.botWork.beginReading("default")
+        appState.botWork.callPreReads["default"] = Date()
+        let thread = VoiceThreadTarget(runtimeSessionID: "ws-cancel-1", storedSessionID: nil, title: "Work", profile: "default")
+
+        let sendTask = Task {
+            await appState.sendCallRequestToWorkstream(thread, "status update")
+        }
+        try await Task.sleep(for: .milliseconds(30))
+        let start = ContinuousClock.now
+        sendTask.cancel()
+        let result = await sendTask.value
+        let elapsed = ContinuousClock.now - start
+
+        XCTAssertNil(result)
+        XCTAssertLessThan(elapsed, .seconds(2), "cancelled sendCallRequestToWorkstream must not spin for 5s")
+        appState.botWork.endReading("default")
+    }
+
+    @MainActor
+    func testAnswerWorkstreamApprovalSkipsRefusalAndRefreshAfterDashboardSwitch() async throws {
+        let suite = "BotWorkstreamsApprovalSwitchTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let dashA = SavedDashboard(id: UUID(), label: "A", normalizedURL: "https://a.example.test")
+        let dashB = SavedDashboard(id: UUID(), label: "B", normalizedURL: "https://b.example.test")
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: dashA.id, dashboards: [dashA, dashB])
+        )
+        let transport = WorkstreamHangingTransport()
+        let connection = HermesConnection(baseUrl: dashA.normalizedURL, ticket: "t")
+        let client = HermesClient(
+            connection: connection,
+            profile: "default",
+            transportFactory: { transport },
+            keepaliveInterval: nil,
+            monitorsPath: false
+        )
+        try await client.connect()
+        defer { client.disconnect() }
+        appState.client = client
+        appState.isConnected = true
+        appState.activeSessionId = "s-work"
+
+        let approval = ApprovalActivity(
+            sessionId: "s-work",
+            requestId: "req-42",
+            command: "rm -rf /tmp/x",
+            description: "Clean temp",
+            choices: ["once", "deny"],
+            allowPermanent: false,
+            smartDenied: false,
+            status: .pending,
+            choice: nil,
+            error: nil
+        )
+        appState.messages = [
+            ChatMessage(id: "msg-approval", role: .assistant, content: "", timestamp: "1", approval: approval)
+        ]
+        let item = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "status": "waiting"]))
+        let workApproval = BotWorkItem.Approval(requestID: "req-42", command: "rm -rf /tmp/x", description: "Clean temp")
+
+        let answerTask = Task {
+            await appState.answerWorkstreamApproval(workApproval, item: item, profile: "default", approve: true)
+        }
+        for _ in 0..<50 where transport.sentCount == 0 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        // Dashboard switches while approval.respond is in flight.
+        appState.savedDashboardRegistry.activeDashboardID = dashB.id
+        appState.botWork.clear()
+        transport.failSocket()
+
+        let took = await answerTask.value
+        XCTAssertFalse(took)
+        XCTAssertNil(appState.botWork.refusal("default", ref: "W1"), "stale approval failure must not set refusal on new dashboard")
+        XCTAssertFalse(appState.botWork.isActing("W1", profile: "default"))
+    }
+
+    func testBotScreenStreamBufferCapsPendingBytesAndPumpStopsCleanlyOnOverflow() async {
+        let buffer = BotScreenStreamBuffer(pieceBytes: 64, maxPendingBytes: 128)
+        XCTAssertTrue(buffer.append(Data(repeating: 0x41, count: 64)))
+        XCTAssertTrue(buffer.append(Data(repeating: 0x42, count: 64)))
+        // Exceeding 128 bytes fails cleanly and drops buffered bytes rather than growing unboundedly.
+        XCTAssertFalse(buffer.append(Data(repeating: 0x43, count: 1)))
+        XCTAssertTrue(buffer.drain().isEmpty)
+
+        // Pump exits cleanly when a single oversized frame overflows the buffer.
+        let pumpBuffer = BotScreenStreamBuffer(pieceBytes: 32, maxPendingBytes: 64)
+        let delivered = LockedCounter()
+        await BotScreenStreamPump.run(
+            receive: { .data(Data(repeating: 0x55, count: 65)) },
+            buffer: pumpBuffer,
+            deliver: { pieces in delivered.add(pieces.count) }
+        )
+        XCTAssertEqual(delivered.value, 0, "overflow frame must stop the pump cleanly")
+    }
+
+    @MainActor
+    func testBotScreenSupportCancelsTasksOnResetAndDeinit() async throws {
+        let transport = WorkstreamHangingTransport()
+        let connection = HermesConnection(baseUrl: "https://screen.example.test", ticket: "t")
+        let client = HermesClient(
+            connection: connection,
+            profile: "default",
+            transportFactory: { transport },
+            keepaliveInterval: nil,
+            monitorsPath: false
+        )
+        try await client.connect()
+        defer { client.disconnect() }
+
+        var support: BotScreenSupport? = BotScreenSupport()
+        support?.check("default", client: client)
+        for _ in 0..<50 where transport.sentCount == 0 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(transport.sentCount, 1)
+
+        // Reset cancels in-flight probe without crashing or marking supported.
+        support?.reset()
+        XCTAssertFalse(support?.isSupported("default") ?? true)
+
+        // Deinit cancels any remaining probe/retry tasks cleanly.
+        weak var weakSupport = support
+        support?.check("default", client: client)
+        support = nil
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertNil(weakSupport, "BotScreenSupport must not leak via strong Task self captures")
+    }
+}
+
+private final class LockedCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int {
+        lock.lock(); defer { lock.unlock() }
+        return count
+    }
+    func add(_ delta: Int) {
+        lock.lock(); count += delta; lock.unlock()
+    }
+}
+
+private final class WorkstreamHangingTransport: HermesWebSocketTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _sentCount = 0
+    private var receiveContinuation: CheckedContinuation<URLSessionWebSocketTask.Message, Error>?
+
+    var sentCount: Int {
+        lock.lock(); defer { lock.unlock() }
+        return _sentCount
+    }
+
+    func makeSocket(
+        request: URLRequest,
+        onOpen: @escaping (any HermesWebSocket) -> Void,
+        onCloseBeforeOpen: @escaping (any HermesWebSocket) -> Void
+    ) -> any HermesWebSocket {
+        WorkstreamHangingSocket(
+            onResume: { sock in onOpen(sock) },
+            onSend: { [weak self] in
+                self?.lock.lock()
+                self?._sentCount += 1
+                self?.lock.unlock()
+            },
+            onReceive: { [weak self] cont in
+                self?.lock.lock()
+                self?.receiveContinuation = cont
+                self?.lock.unlock()
+            }
+        )
+    }
+
+    func failSocket() {
+        lock.lock()
+        let cont = receiveContinuation
+        receiveContinuation = nil
+        lock.unlock()
+        cont?.resume(throwing: URLError(.networkConnectionLost))
+    }
+
+    func invalidate() { failSocket() }
+    func handshakeStatus(for socket: any HermesWebSocket) -> Int? { nil }
+    func refusedRedirectTarget(for socket: any HermesWebSocket) -> URL? { nil }
+}
+
+private final class WorkstreamHangingSocket: HermesWebSocket {
+    var closeCode: URLSessionWebSocketTask.CloseCode = .invalid
+    private let onResume: (WorkstreamHangingSocket) -> Void
+    private let onSend: () -> Void
+    private let onReceive: (CheckedContinuation<URLSessionWebSocketTask.Message, Error>) -> Void
+
+    init(
+        onResume: @escaping (WorkstreamHangingSocket) -> Void,
+        onSend: @escaping () -> Void,
+        onReceive: @escaping (CheckedContinuation<URLSessionWebSocketTask.Message, Error>) -> Void
+    ) {
+        self.onResume = onResume
+        self.onSend = onSend
+        self.onReceive = onReceive
+    }
+
+    func resume() { onResume(self) }
+    func cancel(with closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) { self.closeCode = closeCode }
+    func receive() async throws -> URLSessionWebSocketTask.Message {
+        try await withCheckedThrowingContinuation { onReceive($0) }
+    }
+    func send(_ message: URLSessionWebSocketTask.Message, completionHandler: @escaping @Sendable (Error?) -> Void) {
+        onSend()
+        completionHandler(nil)
+    }
 }
 
 /// A transcript that only notes what `TranscriptSwapMotion` asks of it.

@@ -2146,6 +2146,24 @@ extension HermesVoiceGatewayTimeoutTests {
         ["id": id, "calendar_id": "c_1", "title": title, "start": "2026-10-15T09:00:00Z", "end": "2026-10-15T10:00:00Z",
          "all_day": false]
     }
+
+    @MainActor
+    func testCalendarChangedPhoneSyncDebounceCoalescesBursts() async throws {
+        let suite = "PhoneSyncDebounceTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+
+        appState.scheduleCalendarChangedPhoneSync(delay: .seconds(5))
+        let firstTask = try XCTUnwrap(appState.phoneCalendarDebounceTask)
+
+        appState.scheduleCalendarChangedPhoneSync(delay: .seconds(5))
+        let secondTask = try XCTUnwrap(appState.phoneCalendarDebounceTask)
+
+        XCTAssertTrue(firstTask.isCancelled, "a burst notification must cancel the previous pending debounce task")
+        XCTAssertFalse(secondTask.isCancelled)
+        secondTask.cancel()
+    }
 }
 
 @MainActor

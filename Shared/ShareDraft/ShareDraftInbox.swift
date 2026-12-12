@@ -78,8 +78,20 @@ struct ShareDraftInbox {
         guard data.count <= Self.maximumEnvelopeBytes else { throw CocoaError(.fileWriteOutOfSpace) }
         try data.write(to: staging.url.appendingPathComponent(Self.envelopeFilename), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         let destination = directory.appendingPathComponent(envelope.id.uuidString, isDirectory: true)
-        try fileManager.moveItem(at: staging.url, to: destination)
-        trim(keeping: ShareDraftLimits.maximumPendingDrafts, now: now)
+        var moveError: Error?
+        var coordinationError: NSError?
+        NSFileCoordinator(filePresenter: nil).coordinate(
+            writingItemAt: directory, options: .forMerging, error: &coordinationError
+        ) { _ in
+            do {
+                try fileManager.moveItem(at: staging.url, to: destination)
+                trimUncoordinated(keeping: ShareDraftLimits.maximumPendingDrafts, now: now)
+            } catch {
+                moveError = error
+            }
+        }
+        if let coordinationError { throw coordinationError }
+        if let moveError { throw moveError }
     }
 
     func discard(_ staging: ShareDraftStagingFolder) {
@@ -91,6 +103,77 @@ struct ShareDraftInbox {
     /// Every draft still good, oldest first. Expired, unreadable and
     /// abandoned drafts are deleted on the way.
     func pending(now: Date = Date()) -> [ShareDraftPending] {
+        guard fileManager.fileExists(atPath: directory.path) else { return [] }
+        var found: [ShareDraftPending] = []
+        var coordinationError: NSError?
+        NSFileCoordinator(filePresenter: nil).coordinate(
+            writingItemAt: directory, options: .forMerging, error: &coordinationError
+        ) { _ in
+            found = pendingUncoordinated(now: now)
+        }
+        return found
+    }
+
+    /// The draft with this id, if it is still waiting and good.
+    func pending(id: UUID, now: Date = Date()) -> ShareDraftPending? {
+        guard fileManager.fileExists(atPath: directory.path) else { return nil }
+        var result: ShareDraftPending?
+        var coordinationError: NSError?
+        NSFileCoordinator(filePresenter: nil).coordinate(
+            readingItemAt: directory, options: [], error: &coordinationError
+        ) { _ in
+            let folder = directory.appendingPathComponent(id.uuidString, isDirectory: true)
+            guard let draft = read(folder), draft.envelope.id == id,
+                  !ShareDraftLimits.isExpired(createdAt: draft.envelope.createdAt, now: now) else { return }
+            result = draft
+        }
+        return result
+    }
+
+    /// The file one of the draft's attachments is in: inside the draft's
+    /// folder, a plain file and not a link. Nil otherwise.
+    func file(for attachment: ShareDraftAttachment, in draft: ShareDraftPending) -> URL? {
+        guard let url = Self.file(named: attachment.storedName, in: draft.folder), Self.isRegularFile(url) else { return nil }
+        return url
+    }
+
+    func remove(id: UUID) {
+        guard fileManager.fileExists(atPath: directory.path) else { return }
+        var coordinationError: NSError?
+        NSFileCoordinator(filePresenter: nil).coordinate(
+            writingItemAt: directory, options: .forMerging, error: &coordinationError
+        ) { _ in
+            removeUncoordinated(id: id)
+        }
+    }
+
+    /// Deletes the drafts `shouldRemove` picks, and abandoned staging
+    /// folders (a share still being written stays).
+    func removeAll(now: Date = Date(), where shouldRemove: (ShareDraftEnvelope) -> Bool = { _ in true }) {
+        guard fileManager.fileExists(atPath: directory.path) else { return }
+        var coordinationError: NSError?
+        NSFileCoordinator(filePresenter: nil).coordinate(
+            writingItemAt: directory, options: .forMerging, error: &coordinationError
+        ) { _ in
+            guard let entries = try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.creationDateKey]) else { return }
+            for entry in entries {
+                if entry.lastPathComponent.hasPrefix(Self.stagingPrefix) {
+                    let created = (try? entry.resourceValues(forKeys: [.creationDateKey]))?.creationDate
+                    if created.map({ now.timeIntervalSince($0) > Self.abandonedStagingAge }) ?? true {
+                        try? fileManager.removeItem(at: entry)
+                    }
+                } else if let draft = read(entry) {
+                    if shouldRemove(draft.envelope) { try? fileManager.removeItem(at: entry) }
+                } else {
+                    try? fileManager.removeItem(at: entry)
+                }
+            }
+        }
+    }
+
+    // MARK: -
+
+    private func pendingUncoordinated(now: Date) -> [ShareDraftPending] {
         guard let entries = try? fileManager.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .creationDateKey],
@@ -119,44 +202,9 @@ struct ShareDraftInbox {
         }
     }
 
-    /// The draft with this id, if it is still waiting and good.
-    func pending(id: UUID, now: Date = Date()) -> ShareDraftPending? {
-        let folder = directory.appendingPathComponent(id.uuidString, isDirectory: true)
-        guard let draft = read(folder), draft.envelope.id == id,
-              !ShareDraftLimits.isExpired(createdAt: draft.envelope.createdAt, now: now) else { return nil }
-        return draft
-    }
-
-    /// The file one of the draft's attachments is in: inside the draft's
-    /// folder, a plain file and not a link. Nil otherwise.
-    func file(for attachment: ShareDraftAttachment, in draft: ShareDraftPending) -> URL? {
-        guard let url = Self.file(named: attachment.storedName, in: draft.folder), Self.isRegularFile(url) else { return nil }
-        return url
-    }
-
-    func remove(id: UUID) {
+    private func removeUncoordinated(id: UUID) {
         try? fileManager.removeItem(at: directory.appendingPathComponent(id.uuidString, isDirectory: true))
     }
-
-    /// Deletes the drafts `shouldRemove` picks, and abandoned staging
-    /// folders (a share still being written stays).
-    func removeAll(now: Date = Date(), where shouldRemove: (ShareDraftEnvelope) -> Bool = { _ in true }) {
-        guard let entries = try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.creationDateKey]) else { return }
-        for entry in entries {
-            if entry.lastPathComponent.hasPrefix(Self.stagingPrefix) {
-                let created = (try? entry.resourceValues(forKeys: [.creationDateKey]))?.creationDate
-                if created.map({ now.timeIntervalSince($0) > Self.abandonedStagingAge }) ?? true {
-                    try? fileManager.removeItem(at: entry)
-                }
-            } else if let draft = read(entry) {
-                if shouldRemove(draft.envelope) { try? fileManager.removeItem(at: entry) }
-            } else {
-                try? fileManager.removeItem(at: entry)
-            }
-        }
-    }
-
-    // MARK: -
 
     private func read(_ folder: URL) -> ShareDraftPending? {
         guard let id = UUID(uuidString: folder.lastPathComponent),
@@ -178,11 +226,11 @@ struct ShareDraftInbox {
     /// bigger isn't one.
     static let maximumEnvelopeBytes = 4 * 1024 * 1024
 
-    private func trim(keeping limit: Int, now: Date) {
-        let drafts = pending(now: now)
+    private func trimUncoordinated(keeping limit: Int, now: Date) {
+        let drafts = pendingUncoordinated(now: now)
         guard drafts.count > limit else { return }
         for draft in drafts.prefix(drafts.count - limit) {
-            remove(id: draft.envelope.id)
+            removeUncoordinated(id: draft.envelope.id)
         }
     }
 

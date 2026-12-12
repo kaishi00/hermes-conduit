@@ -142,7 +142,12 @@ extension AppState {
     func runAllProfilesCatalogPolling() async {
         while !Task.isCancelled {
             if isSceneActive { refreshAllProfilesCatalog() }
-            try? await Task.sleep(for: .seconds(20))
+            let wait = PollCadence.stretched(20, by: deviceConditions())
+            do {
+                try await Task.sleep(for: .seconds(wait))
+            } catch {
+                return
+            }
         }
     }
 
@@ -298,8 +303,15 @@ extension AppState {
         let profile = rowProfile(session)
         guard sessionMutationCanStart(hasTransport: dashboardTicketBridge != nil),
               let owner = currentDashboardRuntimeOwner() else { return false }
+        let mutationToken = UUID()
         sessionMutationID = session.id
-        defer { sessionMutationID = nil }
+        sessionMutationToken = mutationToken
+        defer {
+            if sessionMutationToken == mutationToken, sessionMutationID == session.id {
+                sessionMutationID = nil
+                sessionMutationToken = nil
+            }
+        }
         do {
             try await sendSessionMutation(session.id, body: ["archived": true], profile: profile, bridge: owner.bridge)
             guard ownsDashboardRuntime(owner) else { return false }
@@ -329,8 +341,15 @@ extension AppState {
         let dashboardID = activeDashboardID
         guard sessionMutationCanStart(hasTransport: dashboardTicketBridge != nil),
               let owner = currentDashboardRuntimeOwner() else { return false }
+        let mutationToken = UUID()
         sessionMutationID = session.id
-        defer { sessionMutationID = nil }
+        sessionMutationToken = mutationToken
+        defer {
+            if sessionMutationToken == mutationToken, sessionMutationID == session.id {
+                sessionMutationID = nil
+                sessionMutationToken = nil
+            }
+        }
         let deletedSessionIDs = Set(session.nestingIDs)
         // What is kept under its ids alone, by the rows on hand.
         let stateSessionIDs = idsNoOtherChatHereLists(session)

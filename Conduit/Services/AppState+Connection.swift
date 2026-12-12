@@ -1036,8 +1036,11 @@ extension AppState {
         // select it (removal). A switch runs to its end whatever cancels
         // its caller, so the generation is what stops it.
         dashboardSwitchGeneration &+= 1
+        sessionMutationID = nil
+        sessionMutationToken = nil
         // Its waits belong to the signed-out user (issue 1705).
         needsYou.reset(dashboardID: nil)
+        Self.clearWatchAgentPictures()
         // A dashboard signed out of is no longer one to open another
         // combined dashboard in place of (issue 3898).
         combinedScreenUnreachable = nil

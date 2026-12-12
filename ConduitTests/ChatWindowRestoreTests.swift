@@ -58,4 +58,25 @@ final class ChatWindowRestoreTests: XCTestCase {
         XCTAssertFalse(AppState.isPassingReopenFailure(HermesError.invalidResponse))
         XCTAssertFalse(AppState.isPassingReopenFailure(NSError(domain: "rpc", code: -32000)))
     }
+
+    @MainActor
+    func testReopenChatWindowExitsPromptlyOnTaskCancellation() async throws {
+        let saved = window("cancel-window-\(UUID().uuidString)")
+        let previous = SavedChatWindows.read()
+        SavedChatWindows.write([saved])
+        addTeardownBlock { SavedChatWindows.write(previous) }
+
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        let reopenTask = Task { @MainActor in
+            await appState.reopenChatWindow(saved.key)
+        }
+        try await Task.sleep(for: .milliseconds(30))
+        let start = ContinuousClock.now
+        reopenTask.cancel()
+        let reopened = await reopenTask.value
+        let elapsed = ContinuousClock.now - start
+
+        XCTAssertFalse(reopened)
+        XCTAssertLessThan(elapsed, .seconds(2), "cancelled reopenChatWindow must exit promptly instead of waiting 60s")
+    }
 }
