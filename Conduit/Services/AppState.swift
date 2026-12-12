@@ -4874,7 +4874,35 @@ final class AppState: ObservableObject {
     /// Bumped on every dashboard switch; a restore that started under an
     /// older generation must not install its connection underneath a newer
     /// switch.
-    var dashboardSwitchGeneration: UInt64 = 0
+    var dashboardSwitchGeneration: UInt64 = 0 {
+        didSet { recomputeSavedCredentialRestore() }
+    }
+
+    /// In-flight saved-password credential restores (cold launch or dashboard
+    /// switch), tracked with their switch generation so surfaces like CarPlay
+    /// don't treat an active password/biometric restore as signed out before
+    /// `connect(with:)` sets `connection` and `isConnecting`.
+    private var activeSavedCredentialRestores: [(id: UUID, switchGeneration: UInt64?)] = []
+    @Published var isRestoringSavedCredentials = false
+
+    func beginSavedCredentialRestore(switchGeneration: UInt64? = nil) -> UUID {
+        let token = UUID()
+        activeSavedCredentialRestores.append((id: token, switchGeneration: switchGeneration))
+        recomputeSavedCredentialRestore()
+        return token
+    }
+
+    func endSavedCredentialRestore(_ token: UUID) {
+        activeSavedCredentialRestores.removeAll { $0.id == token }
+        recomputeSavedCredentialRestore()
+    }
+
+    func recomputeSavedCredentialRestore() {
+        let active = activeSavedCredentialRestores.contains { restoreOwnsFlow($0.switchGeneration) }
+        if isRestoringSavedCredentials != active {
+            isRestoringSavedCredentials = active
+        }
+    }
 
     /// Dashboards whose saved password Face ID or Touch ID unlocked since
     /// launch, with a fingerprint of the password it unlocked: a different

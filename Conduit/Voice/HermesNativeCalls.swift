@@ -175,6 +175,8 @@ final class HermesNativeCalls: NSObject {
         var watchStopped = false
         /// Telling the relay this phone answered it.
         var settling: Task<HermesRingSettleResult, Never>? = nil
+        /// What settling this ring on the relay returned, once known.
+        var settlementResult: HermesRingSettleResult? = nil
         var answered = false
         /// When it was answered, so a hang-up says how long after.
         var answeredAt: Date?
@@ -242,11 +244,27 @@ final class HermesNativeCalls: NSObject {
     }
 
     /// Whether a Watch handoff `start` carried by a `ringSettled` push should
-    /// launch a Watch session: never when this iPhone already answered the
-    /// same ring (otherwise a duplicate Watch session spawns over the live
-    /// iPhone call).
-    nonisolated static func shouldStartWatchCall(hasStart: Bool, isAnsweredHere: Bool) -> Bool {
-        hasStart && !isAnsweredHere
+    /// launch a Watch session: suppress only when this iPhone already owns the
+    /// settled call (confirmed settlement win or kept on its headset). While
+    /// settlement is still unresolved (`settlement == nil`) or when the Watch
+    /// won (`.alreadySettled(_, by: .watch)`), the start must still dispatch
+    /// so `connect` ending the iPhone call as `.answeredElsewhere` never
+    /// strands the call on both devices.
+    nonisolated static func shouldStartWatchCall(
+        hasStart: Bool,
+        isAnsweredHere: Bool,
+        settlement: HermesRingSettleResult?,
+        keptFromWatch: Bool = false
+    ) -> Bool {
+        guard hasStart else { return false }
+        guard isAnsweredHere else { return true }
+        if keptFromWatch { return false }
+        switch settlement {
+        case .settled, .alreadySettled(_, by: .phone):
+            return false
+        case nil, .alreadySettled(_, by: .watch), .failed, .unconfirmed:
+            return true
+        }
     }
 
     /// At launch, before it returns: a call that launched Conduit waits on
@@ -702,7 +720,11 @@ final class HermesNativeCalls: NSObject {
         // background time is needed). A call kept from the Watch's answer
         // is the Watch's ring already.
         if let ring = calls[id]?.ring, calls[id]?.keptFromWatch != true {
-            calls[id]?.settling = Task { await HermesRingSettler.settle(ring, by: .phone, outcome: .answered) }
+            calls[id]?.settling = Task {
+                let result = await HermesRingSettler.settle(ring, by: .phone, outcome: .answered)
+                self.calls[id]?.settlementResult = result
+                return result
+            }
         }
         calls[id]?.work = Task { await self.connect(id) }
     }
@@ -739,11 +761,15 @@ final class HermesNativeCalls: NSObject {
         // The Apple Watch rang too and was answered first: the call is there.
         // Declined there first, the answer here still stands: the user
         // picked up on the iPhone.
-        if let settling = calls[id]?.settling, case .alreadySettled(.answered, by: .watch) = await settling.value {
-            guard calls[id] != nil else { return }
-            HermesCallTrace.shared.note("Answered on the Watch first")
-            finish(id, reason: .answeredElsewhere, notice: .none, end: .elsewhere(.answered))
-            return
+        if let settling = calls[id]?.settling {
+            let result = await settling.value
+            calls[id]?.settlementResult = result
+            if case .alreadySettled(.answered, by: .watch) = result {
+                guard calls[id] != nil else { return }
+                HermesCallTrace.shared.note("Answered on the Watch first")
+                finish(id, reason: .answeredElsewhere, notice: .none, end: .elsewhere(.answered))
+                return
+            }
         }
         // Answered unlocked, Conduit comes to the front with the call, and
         // its return to the app (a connection check, maybe a reconnect, the
@@ -1364,8 +1390,14 @@ final class HermesNativeCalls: NSObject {
                 finish(match.key, reason: reason, notice: settled.outcome == .answered ? .none : .missed, end: .elsewhere(settled.outcome))
             }
             if match == nil { declinedOnWatch(settled, record: record) }
-            let answeredHere = self.calls.contains { $0.value.ring?.id == settled.id && $0.value.answered }
-            if let start = settled.start, Self.shouldStartWatchCall(hasStart: true, isAnsweredHere: answeredHere) {
+            let activeCall = self.calls.values.first { $0.ring?.id == settled.id }
+            if let start = settled.start,
+               Self.shouldStartWatchCall(
+                   hasStart: true,
+                   isAnsweredHere: activeCall?.answered ?? false,
+                   settlement: activeCall?.settlementResult,
+                   keptFromWatch: activeCall?.keptFromWatch ?? false
+               ) {
                 startWatchCall(start, ringID: settled.id, ring: match?.value.ring ?? record?.ring, target: match?.value.target ?? record?.target, sentAt: match?.value.sentAt ?? record?.sentAt)
             }
             completion()
@@ -1413,8 +1445,14 @@ final class HermesNativeCalls: NSObject {
                     }
                     self.declinedOnWatch(settled, record: record)
                 }
-                let answeredHere = self.calls.contains { $0.value.ring?.id == settled.id && $0.value.answered }
-                if let start = settled.start, Self.shouldStartWatchCall(hasStart: true, isAnsweredHere: answeredHere) {
+                let activeCall = self.calls.values.first { $0.ring?.id == settled.id }
+                if let start = settled.start,
+                   Self.shouldStartWatchCall(
+                       hasStart: true,
+                       isAnsweredHere: activeCall?.answered ?? false,
+                       settlement: activeCall?.settlementResult,
+                       keptFromWatch: activeCall?.keptFromWatch ?? false
+                   ) {
                     self.startWatchCall(start, ringID: settled.id, ring: match?.value.ring ?? record?.ring, target: match?.value.target ?? record?.target, sentAt: match?.value.sentAt ?? record?.sentAt)
                 }
                 completion()

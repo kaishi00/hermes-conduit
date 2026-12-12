@@ -1011,10 +1011,59 @@ extension VoiceConversationControllerTests {
         )
     }
 
-    func testRingSettledDoesNotStartWatchCallWhenAlreadyAnsweredOnIPhone() {
-        XCTAssertFalse(HermesNativeCalls.shouldStartWatchCall(hasStart: true, isAnsweredHere: true))
-        XCTAssertTrue(HermesNativeCalls.shouldStartWatchCall(hasStart: true, isAnsweredHere: false))
-        XCTAssertFalse(HermesNativeCalls.shouldStartWatchCall(hasStart: false, isAnsweredHere: false))
+    func testRingSettledWatchStartPolicyHandlesBothAnsweredRace() {
+        // Not answered on iPhone: Watch start always dispatches when present.
+        XCTAssertTrue(HermesNativeCalls.shouldStartWatchCall(hasStart: true, isAnsweredHere: false, settlement: nil))
+        XCTAssertFalse(HermesNativeCalls.shouldStartWatchCall(hasStart: false, isAnsweredHere: false, settlement: nil))
+
+        // Both-answered race: while iPhone's settlement is still unresolved or
+        // the Watch won settlement, the Watch start must STILL dispatch so
+        // `connect` ending the iPhone call as `.answeredElsewhere` never drops
+        // the call on both devices.
+        XCTAssertTrue(
+            HermesNativeCalls.shouldStartWatchCall(hasStart: true, isAnsweredHere: true, settlement: nil),
+            "unresolved settlement must not drop the Watch handoff start"
+        )
+        XCTAssertTrue(
+            HermesNativeCalls.shouldStartWatchCall(
+                hasStart: true,
+                isAnsweredHere: true,
+                settlement: .alreadySettled(.answered, by: .watch)
+            ),
+            "Watch-won settlement must still dispatch the Watch handoff start"
+        )
+        XCTAssertTrue(
+            HermesNativeCalls.shouldStartWatchCall(hasStart: true, isAnsweredHere: true, settlement: .unconfirmed),
+            "unconfirmed settlement must not drop the Watch handoff start"
+        )
+        XCTAssertTrue(
+            HermesNativeCalls.shouldStartWatchCall(hasStart: true, isAnsweredHere: true, settlement: .failed),
+            "failed settlement must not drop the Watch handoff start"
+        )
+
+        // Only suppress when iPhone already owns the settled call (confirmed
+        // settlement win or kept from the Watch on its headset).
+        XCTAssertFalse(
+            HermesNativeCalls.shouldStartWatchCall(hasStart: true, isAnsweredHere: true, settlement: .settled),
+            "confirmed iPhone settlement win suppresses duplicate Watch start"
+        )
+        XCTAssertFalse(
+            HermesNativeCalls.shouldStartWatchCall(
+                hasStart: true,
+                isAnsweredHere: true,
+                settlement: .alreadySettled(.declined, by: .phone)
+            ),
+            "prior iPhone settlement suppresses duplicate Watch start"
+        )
+        XCTAssertFalse(
+            HermesNativeCalls.shouldStartWatchCall(
+                hasStart: true,
+                isAnsweredHere: true,
+                settlement: nil,
+                keptFromWatch: true
+            ),
+            "call kept on iPhone headset suppresses duplicate Watch start"
+        )
     }
 
     func testInTheCarOrSilencedTheWatchStopsRinging() {

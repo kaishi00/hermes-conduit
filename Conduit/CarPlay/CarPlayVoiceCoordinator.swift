@@ -1068,7 +1068,7 @@ final class CarPlayVoiceCoordinator {
     /// Whether the app has no signed-in Hermes dashboard to connect to (not
     /// merely offline or mid-restore).
     static func isSignedOut(in appState: AppState) -> Bool {
-        guard !appState.isConnected, !appState.isConnecting else { return false }
+        guard !appState.isConnected, !appState.isConnecting, !appState.isRestoringSavedCredentials else { return false }
         return appState.connection == nil || appState.showLogin
     }
 
@@ -1520,6 +1520,7 @@ final class CarPlayVoiceCoordinator {
             appState.isConnectedValues.removeDuplicates().map { _ in () }.dropFirst().eraseToAnyPublisher(),
             appState.isConnectingValues.removeDuplicates().map { _ in () }.dropFirst().eraseToAnyPublisher(),
             appState.$showLogin.removeDuplicates().map { _ in () }.dropFirst().eraseToAnyPublisher(),
+            appState.$isRestoringSavedCredentials.removeDuplicates().map { _ in () }.dropFirst().eraseToAnyPublisher(),
             appState.$activeSessionId.removeDuplicates().map { _ in () }.dropFirst().eraseToAnyPublisher(),
             // Which chats are this agent's, and which are bots'.
             appState.activeProfileValues.removeDuplicates().map { _ in () }.dropFirst().eraseToAnyPublisher(),
@@ -2763,19 +2764,28 @@ final class CarPlayVoiceCoordinator {
         if isSignedOut(in: appState) { return false }
         return await withTaskGroup(of: Bool.self) { group in
             group.addTask { @MainActor in
-                let states = Publishers.CombineLatest3(
-                    appState.isConnectedValues,
-                    appState.isConnectingValues,
-                    appState.$showLogin
-                ).values
-                for await (connected, connecting, showLogin) in states {
-                    if connected { return true }
-                    if !connecting, (appState.connection == nil || showLogin) { return false }
+                let stream = AsyncStream<Void> { continuation in
+                    let cancellable = Publishers.CombineLatest4(
+                        appState.isConnectedValues,
+                        appState.isConnectingValues,
+                        appState.$showLogin,
+                        appState.$isRestoringSavedCredentials
+                    )
+                    .sink { _ in
+                        continuation.yield(())
+                    }
+                    continuation.onTermination = { _ in
+                        cancellable.cancel()
+                    }
+                }
+                for await _ in stream {
+                    if appState.isConnected { return true }
+                    if isSignedOut(in: appState) { return false }
                     // Neither connected nor connecting — including on the
                     // first emission, so a restore that failed before this
                     // watcher subscribed is not missed. The recovery guard
                     // and planReconnect never double-arm an armed cycle.
-                    if !connecting {
+                    if !appState.isConnecting, !appState.isRestoringSavedCredentials {
                         appState.recoverTransportForCarPlayIfNeeded()
                     }
                 }

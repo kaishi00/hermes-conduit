@@ -280,15 +280,91 @@ extension VoiceConversationControllerTests {
 
         // Cached continuous converter produces valid consecutive chunks and resets cleanly.
         let audio = EchoCancellingLiveVoiceAudio(outputSampleRate: 24_000)
-        let chunk1 = try XCTUnwrap(audio.resamplePlayback(input, to: targetFormat, continuous: true))
-        let chunk2 = try XCTUnwrap(audio.resamplePlayback(input, to: targetFormat, continuous: true))
+        guard case .converted(let chunk1) = audio.resamplePlayback(input, to: targetFormat, continuous: true),
+              case .converted(let chunk2) = audio.resamplePlayback(input, to: targetFormat, continuous: true) else {
+            return XCTFail("expected continuous chunks to convert")
+        }
+        let cachedConverter = try XCTUnwrap(audio.cachedStreamingConverterForTesting)
         XCTAssertEqual(chunk1.format.sampleRate, 24_000)
         XCTAssertEqual(chunk2.format.sampleRate, 24_000)
         XCTAssertGreaterThan(chunk1.frameLength, 200)
         XCTAssertGreaterThan(chunk2.frameLength, 200)
+
+        // Whole-clip playback (`continuous: false`) uses an isolated converter
+        // and must never replace or evict the cached streaming converter.
+        guard case .converted(let wholeClipSameFormat) = audio.resamplePlayback(input, to: targetFormat, continuous: false) else {
+            return XCTFail("expected whole clip with same format to convert")
+        }
+        XCTAssertGreaterThan(wholeClipSameFormat.frameLength, 200)
+        XCTAssertTrue(
+            audio.cachedStreamingConverterForTesting === cachedConverter,
+            "whole-clip conversion must not replace the cached streaming converter"
+        )
+        guard case .converted(let wholeClipDifferentFormat) = audio.resamplePlayback(narrow, to: targetFormat, continuous: false) else {
+            return XCTFail("expected whole clip with different format to convert")
+        }
+        XCTAssertGreaterThan(wholeClipDifferentFormat.frameLength, 200)
+        XCTAssertTrue(
+            audio.cachedStreamingConverterForTesting === cachedConverter,
+            "whole-clip conversion in another format must not evict the cached streaming converter"
+        )
+
         audio.discardRemainder()
-        let chunkAfterReset = try XCTUnwrap(audio.resamplePlayback(input, to: targetFormat, continuous: true))
+        guard case .converted(let chunkAfterReset) = audio.resamplePlayback(input, to: targetFormat, continuous: true) else {
+            return XCTFail("expected post-reset chunk to convert")
+        }
         XCTAssertGreaterThan(chunkAfterReset.frameLength, 200)
+    }
+
+    func testResamplePlaybackDistinguishesBufferedZeroFrameTickFromUnsupportedConversion() throws {
+        let audio = EchoCancellingLiveVoiceAudio(outputSampleRate: 8_000)
+        let target8k = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 8_000, channels: 1))
+        let source48k = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+
+        // A 0-frame input is a benign buffered tick, never an unsupported format.
+        let empty = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: source48k, frameCapacity: 8))
+        empty.frameLength = 0
+        if case .buffered = audio.resamplePlayback(empty, to: target8k, continuous: true) {
+            // Expected
+        } else {
+            XCTFail("expected 0-frame buffer to report .buffered, not .unsupported")
+        }
+
+        // A tiny 1-frame 48 kHz -> 8 kHz streaming chunk is absorbed into the
+        // resampler filter state (0 output frames, no error) and must report
+        // `.buffered` rather than triggering an engine graph rebuild.
+        let tiny = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: source48k, frameCapacity: 1))
+        tiny.frameLength = 1
+        try XCTUnwrap(tiny.floatChannelData)[0][0] = 0.25
+        let tinyResult = audio.resamplePlayback(tiny, to: target8k, continuous: true)
+        switch tinyResult {
+        case .buffered, .converted:
+            break
+        case .unsupported:
+            XCTFail("benign tiny streaming chunk must never classify as .unsupported")
+        }
+
+        // Impossible conversion (e.g. non-PCM compressed format) reports `.unsupported`.
+        var opusDesc = AudioStreamBasicDescription(
+            mSampleRate: 48_000,
+            mFormatID: kAudioFormatOpus,
+            mFormatFlags: 0,
+            mBytesPerPacket: 0,
+            mFramesPerPacket: 960,
+            mBytesPerFrame: 0,
+            mChannelsPerFrame: 1,
+            mBitsPerChannel: 0,
+            mReserved: 0
+        )
+        if let compressed = AVAudioFormat(streamDescription: &opusDesc) {
+            let dummy = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: source48k, frameCapacity: 48))
+            dummy.frameLength = 48
+            if case .unsupported = audio.resamplePlayback(dummy, to: compressed, continuous: true) {
+                // Expected
+            } else {
+                XCTFail("expected unsupported conversion to report .unsupported")
+            }
+        }
     }
 
     func testSelectorKeepsDefaultAudioWhenTalkOverIsOff() throws {

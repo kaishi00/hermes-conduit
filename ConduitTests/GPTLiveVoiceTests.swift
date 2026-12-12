@@ -6074,4 +6074,42 @@ extension VoiceConversationControllerTests {
         XCTAssertFalse(controller.isActive)
         XCTAssertEqual(ended, 1)
     }
+
+    func testGPTLiveBackgroundInactivityWatchdogDisarmsWhileAudioIsPaused() async {
+        let session = FakeGPTLiveSessionControl()
+        let client = FakeGPTLiveClient()
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        var ended = 0
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in session },
+            availability: { try await client.availability() },
+            briefing: { "[rules]" },
+            supervisor: supervisor,
+            requestPermission: { true },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute())
+        )
+        controller.backgroundInactivityTimeout = .milliseconds(40)
+        controller.onEndConversation = { ended += 1 }
+
+        await controller.start()
+        session.becomeReady()
+        controller.setBackgroundInactivityGuarded(true)
+        XCTAssertTrue(controller.isBackgroundInactivityWatchdogArmed)
+
+        // System audio interruption (e.g. cellular call / Siri) pauses audio and must disarm the watchdog.
+        session.onAudioPaused?(true)
+        XCTAssertEqual(controller.phase, .paused)
+        XCTAssertFalse(controller.isBackgroundInactivityWatchdogArmed, "system-paused background call must not keep counting down")
+        try? await Task.sleep(for: .milliseconds(90))
+        XCTAssertTrue(controller.isActive, "system-paused background call must not auto-end during pause")
+        XCTAssertEqual(ended, 0)
+
+        // Resuming audio re-arms the watchdog, and sustained silence ends the call.
+        session.onAudioPaused?(false)
+        XCTAssertEqual(controller.phase, .listening)
+        XCTAssertTrue(controller.isBackgroundInactivityWatchdogArmed, "resumed guarded call re-arms the background watchdog")
+        await settle(until: { !controller.isActive }, limit: .seconds(2))
+        XCTAssertFalse(controller.isActive)
+        XCTAssertEqual(ended, 1)
+    }
 }
