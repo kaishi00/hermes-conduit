@@ -12,6 +12,9 @@ struct UsageWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: UsageWidgetTimelineProvider()) { entry in
             UsageWidgetView(entry: entry)
+                // Dates drawn with a Text style (.relative, .time) follow the
+                // language the widget's words are in, not the device's.
+                .environment(\.locale, WidgetLocalization.locale(language: entry.snapshot?.appLanguage ?? "system"))
         }
         .configurationDisplayName("Plan limits")
         .description("See how much of your plan's limits you've used, and when they reset.")
@@ -72,7 +75,7 @@ private struct UsageWidgetView: View {
         WidgetLocalization.string(key, language: language)
     }
 
-    private var locale: Locale { language == "system" ? Locale.current : Locale(identifier: language) }
+    private var locale: Locale { WidgetLocalization.locale(language: language) }
 
     /// A share in the app language's digits and sign, as Settings > Usage writes it.
     private func percent(_ fraction: Double) -> String {

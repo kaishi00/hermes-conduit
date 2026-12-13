@@ -312,11 +312,29 @@ enum UsageWidgetFeed {
         let nextRead: Date
     }
 
-    static func timeline(at now: Date, snapshot: UsageWidgetSnapshot?, refresh: TimeInterval) -> Timeline {
+    static func timeline(at now: Date, snapshot: UsageWidgetSnapshot?, refresh: TimeInterval,
+                         calendar: Calendar = .current) -> Timeline {
         let next = nextRead(after: now, snapshot: snapshot, refresh: refresh)
-        let resets = (snapshot?.providers ?? []).flatMap(\.resetInstants)
+        let providers = snapshot?.providers ?? []
+        let resets = providers.flatMap(\.resetInstants)
         var seen = Set<Date>([now])
-        let upcoming = resets.filter { $0 > now && $0 < next && seen.insert($0).inserted }
+        var upcoming = resets.filter { $0 > now && $0 < next && seen.insert($0).inserted }
+        // A Limited line naming a reset on another day by its weekday drops
+        // the weekday at midnight, when that reset may be today. The line
+        // shows what's in force at each entry (a pool's next reset once one
+        // passes), so any entry before midnight showing another day counts.
+        if let midnight = calendar.dateInterval(of: .day, for: now)?.end, midnight < next {
+            let namesAnotherDay = ([now] + upcoming).filter { $0 < midnight }.contains { at in
+                providers.contains { provider in
+                    guard let shown = provider.current(at: at), shown.isLimited,
+                          let until = shown.limitedUntil else { return false }
+                    return !calendar.isDate(until, inSameDayAs: at)
+                }
+            }
+            if namesAnotherDay, seen.insert(midnight).inserted {
+                upcoming.append(midnight)
+            }
+        }
         return Timeline(dates: [now] + upcoming.sorted(), nextRead: next)
     }
 

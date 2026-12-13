@@ -504,9 +504,6 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(spent.first?.account, "Work")
     }
 
-    /// A session at 100% and a rate limit whose reset has passed aren't a
-    /// row's limit. The weekly window, still ahead, is. A read kept from
-    /// before the reset clears the same way once that time has passed.
     func testTheLimitedLineNamesTheDayOfAResetThatIsNotToday() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
@@ -523,8 +520,88 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertTrue(later.contains("Thu"), later)
         XCTAssertTrue(later.contains("2:00"), later)
         XCTAssertNotEqual(today, later)
+
+        // At midnight the line drops the weekday, so the timeline has an entry there.
+        let lateEvening = now.addingTimeInterval(14 * 3600 + 50 * 60)  // 23:50
+        let tomorrow = lateEvening.addingTimeInterval(14 * 3600 + 10 * 60)  // 14:00 the next day
+        let midnight = lateEvening.addingTimeInterval(10 * 60)
+        let limited = UsageWidgetSnapshot(
+            dashboardID: UUID(), profile: "default", appLanguage: "en",
+            providers: [UsageWidgetProvider(
+                slug: "openai-codex", title: "ChatGPT", account: nil, windows: [],
+                isLimited: true, limitedUntil: tomorrow
+            )],
+            readAt: lateEvening
+        )
+        XCTAssertEqual(
+            UsageWidgetFeed.timeline(at: lateEvening, snapshot: limited, refresh: 30 * 60, calendar: calendar).dates,
+            [lateEvening, midnight]
+        )
+        // A kept pool read whose saved reset passed earlier today: the line
+        // shows the pool's next reset, tomorrow, so midnight still redraws it.
+        let earlierToday = lateEvening.addingTimeInterval(-3 * 3600)
+        let keptPool = UsageWidgetSnapshot(
+            dashboardID: UUID(), profile: "default", appLanguage: "en",
+            providers: [UsageWidgetProvider(
+                slug: "openai-codex", title: "Codex", account: nil, windows: [],
+                isLimited: true, limitedUntil: earlierToday, poolResets: [earlierToday, tomorrow]
+            )],
+            readAt: earlierToday.addingTimeInterval(-3600)
+        )
+        XCTAssertEqual(keptPool.providers[0].current(at: lateEvening)?.limitedUntil, tomorrow)
+        XCTAssertEqual(
+            UsageWidgetFeed.timeline(at: lateEvening, snapshot: keptPool, refresh: 30 * 60, calendar: calendar).dates,
+            [lateEvening, midnight]
+        )
+        // A pool whose first reset passes just before midnight shows the
+        // next one, tomorrow, from that entry on: midnight still redraws it.
+        let justBefore = lateEvening.addingTimeInterval(9 * 60 + 40)  // 23:59:40
+        let poolTurning = UsageWidgetSnapshot(
+            dashboardID: UUID(), profile: "default", appLanguage: "en",
+            providers: [UsageWidgetProvider(
+                slug: "openai-codex", title: "Codex", account: nil, windows: [],
+                isLimited: true, limitedUntil: justBefore, poolResets: [justBefore, tomorrow]
+            )],
+            readAt: lateEvening
+        )
+        XCTAssertEqual(
+            UsageWidgetFeed.timeline(at: lateEvening, snapshot: poolTurning, refresh: 30 * 60, calendar: calendar).dates,
+            [lateEvening, justBefore, midnight]
+        )
+        // A reset later the same day needs no midnight entry.
+        let sameDay = UsageWidgetSnapshot(
+            dashboardID: UUID(), profile: "default", appLanguage: "en",
+            providers: [UsageWidgetProvider(
+                slug: "openai-codex", title: "ChatGPT", account: nil, windows: [],
+                isLimited: true, limitedUntil: lateEvening.addingTimeInterval(5 * 60)
+            )],
+            readAt: lateEvening
+        )
+        XCTAssertEqual(
+            UsageWidgetFeed.timeline(at: lateEvening, snapshot: sameDay, refresh: 30 * 60, calendar: calendar).dates,
+            [lateEvening, lateEvening.addingTimeInterval(5 * 60)]
+        )
     }
 
+    func testTheWidgetFormatsInTheLanguageItsWordsAreIn() {
+        func parts(_ locale: Locale) -> [String?] {
+            [locale.language.languageCode?.identifier, locale.language.script?.identifier, locale.region?.identifier]
+        }
+        // Pinned: the app language.
+        XCTAssertEqual(parts(WidgetLocalization.locale(language: "de", shown: "en", device: Locale(identifier: "nl_NL")))[0], "de")
+        // Following the system, words in the device's language: the device's locale, region and all.
+        XCTAssertEqual(parts(WidgetLocalization.locale(language: "system", shown: "fr", device: Locale(identifier: "fr_CA"))),
+                       parts(Locale(identifier: "fr_CA")))
+        // A device language Conduit doesn't ship, so the words fell back to English: English times too.
+        XCTAssertEqual(parts(WidgetLocalization.locale(language: "system", shown: "en", device: Locale(identifier: "nl_NL")))[0], "en")
+        // Same language, other script: the script the words are in.
+        let chinese = WidgetLocalization.locale(language: "system", shown: "zh-Hans", device: Locale(identifier: "zh_TW"))
+        XCTAssertEqual(Locale.Language(identifier: chinese.language.maximalIdentifier).script?.identifier, "Hans")
+    }
+
+    /// A session at 100% and a rate limit whose reset has passed aren't a
+    /// row's limit. The weekly window, still ahead, is. A read kept from
+    /// before the reset clears the same way once that time has passed.
     func testAPassedResetIsNotAPlanLimitOnTheWidget() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let past = now.addingTimeInterval(-13 * 3600)
