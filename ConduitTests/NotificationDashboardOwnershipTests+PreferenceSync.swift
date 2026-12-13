@@ -129,4 +129,37 @@ extension NotificationDashboardOwnershipTests {
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: saved) as? [String: Any])
         XCTAssertEqual(json["relayKeepsRoomInvite"] as? Bool, true)
     }
+
+    /// The notification sound is this iPhone's (NotificationSound): a pick a
+    /// relay before 0.32 dropped comes back at launch from the App Group,
+    /// goes with the next update, and the registration notes the relay didn't
+    /// keep it, so it goes again once the relay says `notification-sounds`.
+    func testThePickedSoundComesBackAtLaunchAndGoesUntilTheRelayKeepsIt() async throws {
+        let kept = NotificationSharedSettings.notificationSoundName
+        defer { NotificationSharedSettings.notificationSoundName = kept }
+        NotificationSharedSettings.notificationSoundName = NotificationSound.lantern.rawValue
+        let stored: [String: Any] = [
+            "credential": "credential-1",
+            "installationID": "installation-1",
+            "relayURL": "https://relay.example.com",
+            "preferences": try JSONSerialization.jsonObject(with: JSONEncoder().encode(ConduitNotificationPreferences())),
+        ]
+        KeychainHelper.savePushRegistration(try JSONSerialization.data(withJSONObject: stored))
+        let service = PushNotificationService(retryDelay: .zero)
+        XCTAssertEqual(service.preferences.sound, .lantern, "the App Group's pick, not the registration's")
+
+        var sent: [String: Any]?
+        service.sendRegistrationUpdate = { request in
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any])
+            sent = body["preferences"] as? [String: Any]
+            let response = try XCTUnwrap(HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil))
+            return (Data(#"{"installation":{"preferences":{"decision_cards":false}}}"#.utf8), response)
+        }
+        await service.setPreference(\.decisionCards, enabled: false)
+        XCTAssertEqual(sent?["notification_sound"] as? String, "lantern")
+        XCTAssertEqual(service.preferences.sound, .lantern)
+        let saved = try XCTUnwrap(KeychainHelper.loadPushRegistration())
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: saved) as? [String: Any])
+        XCTAssertEqual(json["relayKeepsSound"] as? Bool, false, "an older relay's answer left it out")
+    }
 }

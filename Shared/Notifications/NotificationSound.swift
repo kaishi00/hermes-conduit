@@ -56,4 +56,15 @@ enum NotificationSound: String, CaseIterable, Identifiable, Codable {
 
     /// The sound a notification Conduit posts itself plays.
     static var forPosted: UNNotificationSound { picked.notificationSound }
+
+    /// A push's content with this sound, when it makes one, whichever sound
+    /// its relay named; a push that makes none stays silent. The Notification
+    /// Service Extension applies the pick with it.
+    func applied(to content: UNNotificationContent) -> UNNotificationContent {
+        guard content.sound != nil,
+              let copy = (content as? UNMutableNotificationContent) ?? (content.mutableCopy() as? UNMutableNotificationContent)
+        else { return content }
+        copy.sound = notificationSound
+        return copy
+    }
 }

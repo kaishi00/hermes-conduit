@@ -9,6 +9,7 @@
 
 import AVFoundation
 import XCTest
+import UserNotifications
 @testable import Conduit
 
 extension VoiceConversationControllerTests {
@@ -154,5 +155,18 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(PushNotificationService.resendsSound(relayCapabilities: ["notification-sounds"], relayKeepsSound: nil))
         XCTAssertFalse(PushNotificationService.resendsSound(relayCapabilities: ["notification-sounds"], relayKeepsSound: true))
         XCTAssertFalse(PushNotificationService.resendsSound(relayCapabilities: ["feed-reports"], relayKeepsSound: false))
+    }
+
+    /// The pick changes which sound a push plays, never whether: the
+    /// extension leaves a soundless push soundless.
+    func testThePickedSoundGoesOnlyOnAPushThatMakesOne() throws {
+        let silent = UNMutableNotificationContent()
+        XCTAssertNil(NotificationSound.lantern.applied(to: silent).sound)
+
+        let named = UNNotificationSound(named: UNNotificationSoundName("notification-chime.wav"))
+        let sounded = UNMutableNotificationContent()
+        sounded.sound = named
+        let picked = try XCTUnwrap(NotificationSound.system.applied(to: sounded).sound)
+        XCTAssertFalse(picked === named, "the relay's sound gives way to the pick")
     }
 }
