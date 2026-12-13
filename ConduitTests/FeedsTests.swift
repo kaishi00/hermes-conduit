@@ -351,6 +351,34 @@ final class FeedsTests: XCTestCase {
         XCTAssertNil(model.dashboard)
     }
 
+    /// A report list read again keeps a store's rows and next page when its
+    /// read fails (desktop#1692), takes each answer's otherwise, and drops a
+    /// store it no longer reads.
+    func testAReportListReadAgainKeepsAStoreWhoseReadFailed() throws {
+        let here = FeedSource(profile: "default")
+        let far = FeedSource(profile: "default", dashboardID: UUID())
+        func row(_ source: FeedSource, _ id: String, at: Double) throws -> FeedReportRow {
+            FeedReportRow(source: source, report: try XCTUnwrap(FeedReport(report(id, at: at))))
+        }
+        let shown = [try row(here, "r_0000000000000009", at: 90), try row(far, "r_0000000000000008", at: 80)]
+        let cursors = [here: "90:r_9", far: "80:r_8"]
+
+        let again = FeedReportsReread.merge(shown: shown, cursors: cursors, answers: [
+            .read(here, [try row(here, "r_0000000000000011", at: 110), try row(here, "r_0000000000000009", at: 90)], next: nil),
+            .failed(far)
+        ])
+        XCTAssertEqual(Set(again.rows.map(\.report.id)), ["r_0000000000000011", "r_0000000000000009", "r_0000000000000008"])
+        XCTAssertEqual(again.cursors, [far: "80:r_8"])
+
+        let gone = FeedReportsReread.merge(shown: shown, cursors: cursors, answers: [.failed(far)])
+        XCTAssertEqual(gone.rows.map(\.report.id), ["r_0000000000000008"])
+        XCTAssertEqual(gone.cursors, [far: "80:r_8"])
+
+        let nothingShown = FeedReportsReread.merge(shown: [], cursors: [:], answers: [.failed(far)])
+        XCTAssertTrue(nothingShown.rows.isEmpty)
+        XCTAssertTrue(nothingShown.cursors.isEmpty)
+    }
+
     /// A folder's page stays once its last feed moves out (its name,
     /// "Nothing in this folder yet."), and closes once neither the folder
     /// nor a feed it showed is listed (#4413).

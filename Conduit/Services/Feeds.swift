@@ -546,6 +546,41 @@ struct FeedReportRow: Identifiable, Hashable {
     var id: String { "\(source.dashboardID?.uuidString ?? "")|\(source.profile)|\(report.id)" }
 }
 
+/// A report list read again over its stores (desktop#1692): a store that
+/// answered takes its first page and next page; one whose read failed
+/// keeps the rows and next page it had, as the feeds list keeps a store it
+/// can't read; a store the list no longer reads goes.
+enum FeedReportsReread {
+    /// What the rows on screen answer: the dashboard and the filters.
+    struct Key: Equatable {
+        let dashboard: UUID?
+        let severity: FeedSeverity?
+        let unreadOnly: Bool
+    }
+
+    enum Answer {
+        case read(FeedSource, [FeedReportRow], next: String?)
+        case failed(FeedSource)
+    }
+
+    static func merge(shown: [FeedReportRow], cursors: [FeedSource: String], answers: [Answer])
+        -> (rows: [FeedReportRow], cursors: [FeedSource: String]) {
+        var rows: [FeedReportRow] = []
+        var next: [FeedSource: String] = [:]
+        for answer in answers {
+            switch answer {
+            case .read(let source, let read, let cursor):
+                rows += read
+                next[source] = cursor
+            case .failed(let source):
+                rows += shown.filter { $0.source == source }
+                next[source] = cursors[source]
+            }
+        }
+        return (rows, next)
+    }
+}
+
 /// The Inbox's feeds, read from each store.
 @MainActor
 final class FeedsListModel: ObservableObject {

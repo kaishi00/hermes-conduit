@@ -484,6 +484,10 @@ struct V2FeedReportsPage: View {
     /// Read states shown while a read was on its way (a report opened from a
     /// push, a swipe and its rollback): the read's copies take them.
     @State private var shownDuringLoad: [(row: FeedReportRow, read: Bool)] = []
+    /// The read the rows on screen answer (the dashboard and filters): a
+    /// store whose read fails keeps its rows and next page only for the
+    /// same read, never another filter's or dashboard's.
+    @State private var loadedFor: FeedReportsReread.Key?
 
     /// The feed as the list has it now (a rename shows at once).
     private var feedRow: FeedRow? {
@@ -677,14 +681,15 @@ struct V2FeedReportsPage: View {
         let reading = generation
         // Closing with its list: nothing read from the store in use now.
         guard isListed else { return }
+        let key = FeedReportsReread.Key(dashboard: appState.activeDashboardID, severity: severity, unreadOnly: unreadOnly)
         // The cursors were the last read's (another filter's, maybe): no next
-        // page until this read brings its own.
+        // page until this read brings its own, or keeps a failed store's.
+        let shownCursors = cursors
         cursors = [:]
         moreFailed = false
         shownDuringLoad = []
         if loaded.isEmpty { phase = .loading }
-        var read: [FeedReportRow] = []
-        var nextCursors: [FeedSource: String] = [:]
+        var answers: [FeedReportsReread.Answer] = []
         var failure: Error?
         for source in sources {
             // The dashboard it's read from, as the read starts.
@@ -692,14 +697,19 @@ struct V2FeedReportsPage: View {
             do {
                 let page = try await readPage(source, before: nil)
                 guard reading == generation else { return }
-                read += page.reports.map { FeedReportRow(source: source, report: $0, dashboard: dashboard) }
-                nextCursors[source] = page.next
+                answers.append(.read(source, page.reports.map { FeedReportRow(source: source, report: $0, dashboard: dashboard) }, next: page.next))
             } catch {
                 guard reading == generation, !(error is CancellationError) else { return }
                 failure = failure ?? error
+                answers.append(.failed(source))
             }
         }
         guard reading == generation else { return }
+        let same = loadedFor == key
+        loadedFor = key
+        let reread = FeedReportsReread.merge(shown: same ? loaded : [], cursors: same ? shownCursors : [:], answers: answers)
+        var read = reread.rows
+        let nextCursors = reread.cursors
         for (other, shownRead) in shownDuringLoad {
             for index in read.indices where read[index].isSameReport(as: other) { read[index].report.read = shownRead }
         }
