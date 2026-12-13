@@ -35,6 +35,16 @@ enum BotsHomeLayout: Equatable {
         default: return .grid
         }
     }
+
+    /// Bots Home's layout as the grid and the list both decide it (the
+    /// list keeps a lone bot's work under its row, issue 4478): another
+    /// combined dashboard's bots or any category heading give way to the
+    /// grid, as `othersShown` does.
+    static func of(visibleBots: Int, accessibilitySize: Bool, containsOther: Bool,
+                   hasCategories: Bool) -> BotsHomeLayout {
+        of(visibleBots: visibleBots, accessibilitySize: accessibilitySize,
+           othersShown: containsOther || hasCategories)
+    }
 }
 
 /// The work a lone bot shows on Bots Home: what's open, what waits on the
