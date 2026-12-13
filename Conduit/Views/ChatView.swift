@@ -4361,6 +4361,7 @@ private struct SettledToolCardContent: View, Equatable {
                                 // Opened, the place still shows: the row's
                                 // words don't say where it ran.
                                 ChatStepPlaceLine(place: place, subject: nil)
+                                    .transition(.rowFoldSwap)
                             }
                         }
 

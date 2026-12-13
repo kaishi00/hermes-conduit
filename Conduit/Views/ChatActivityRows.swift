@@ -373,13 +373,17 @@ enum ChatStepPlace: Equatable {
     static func onUserComputer(_ input: String?) -> Bool {
         guard let input else { return false }
         if let object = jsonObject(input) { return object["device"] as? String == "user" }
+        // Only a JSON object too large to parse is read by its text below;
+        // one that didn't parse (or isn't JSON) ran nowhere we can name.
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("{"), trimmed.utf8.count > ChatStepSubject.parseLimit * 4 else { return false }
         // Too large to parse on the main thread (a write_file or patch of a
         // big file): find the key itself. One inside the file's text is
         // escaped (`\"device\"`), so it isn't taken for the call's own.
         // A batch's envelope (`"calls"`) has no device of its own, as when
         // it's small enough to parse: a call inside it doesn't mark the row.
-        guard input.range(of: #"(?<!\\)"calls"\s*:"#, options: .regularExpression) == nil else { return false }
-        return input.range(of: #"(?<!\\)"device"\s*:\s*"user""#, options: .regularExpression) != nil
+        guard trimmed.range(of: #"(?<!\\)"calls"\s*:"#, options: .regularExpression) == nil else { return false }
+        return trimmed.range(of: #"(?<!\\)"device"\s*:\s*"user""#, options: .regularExpression) != nil
     }
 
     /// Its tools answer `{"success": false, "error": …}`; computer_use

@@ -318,6 +318,8 @@ extension ChatTypographyTests {
         // A large batch with one call on the computer isn't marked whole,
         // as a small one isn't.
         XCTAssertNil(ChatStepPlace(input: #"{"calls": [{"name": "write_file", "arguments": {"content": "\#(big)", "device": "user"}}, {"name": "terminal", "arguments": {"command": "ls"}}]}"#, output: nil))
+        // Small input that isn't valid JSON isn't read by its text.
+        XCTAssertNil(ChatStepPlace(input: #"{"content": "say "hi"", "device": "user""#, output: nil))
         // A success that quotes the words isn't a refusal.
         XCTAssertEqual(ChatStepPlace(input: onUser, output: #"{"success": true, "error": "The user declined to let you "}"#), .userComputer)
         XCTAssertEqual(ChatStepPlace.userComputer.title, AppLocalization.string("On your computer", table: .chat))
