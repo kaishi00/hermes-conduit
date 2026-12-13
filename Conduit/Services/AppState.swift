@@ -570,6 +570,9 @@ final class AppState: ObservableObject {
     }
     /// Reads a kept dashboard's bot roster through its client. Tests set it.
     var keptDashboardBotRosterReader: ((HermesClient) async throws -> BotRosterSnapshot)?
+    /// Tests' stand-in for the route read after a fallback
+    /// (`refreshRouteAfterFallback`); nil reads `session.info`.
+    var chatRouteRead: ((HermesClient, String, String?) async throws -> SessionRuntimeSnapshot?)?
     /// Reads the rooms a kept dashboard's Hermes hosts through its client.
     /// Tests set it.
     var keptDashboardRoomsReader: ((HermesClient) async throws -> [GroupRoom])?
@@ -3781,6 +3784,13 @@ final class AppState: ObservableObject {
     /// Which read that is, so a send stands down only the one that was
     /// waiting when it went (issue 4014).
     var turnElsewhereMessageReadID: UUID?
+    /// The chat whose running turn another device started and whose
+    /// message isn't drawn here yet: set as the turn starts, cleared once
+    /// the message is drawn or this device sends in that chat. Outlives the
+    /// read (a host with no bounded tail never draws it while the turn
+    /// runs), so a completion never takes the turn before's rows for its
+    /// own (issue 4430).
+    var turnElsewhereMessageMissingIn: String?
     /// The turn that read waits on has ended since it began: a stand-down
     /// hands it over to the read at the chat's next idle moment instead of
     /// dropping it (issue 4011).

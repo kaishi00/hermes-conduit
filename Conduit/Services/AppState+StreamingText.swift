@@ -248,8 +248,11 @@ extension AppState {
         let shownRowID = alreadyShown
             ? shownChat.interimRowID.flatMap { id in messages.contains { $0.id == id } ? id : nil }
             : nil
-        // Text already on screen as an interim row is not drawn again as the tail.
-        finalProjection = settlesSettledReply
+        // Text already on screen as an interim row is not drawn again as the
+        // tail, nor a reply this turn already shows as a row (issue 4430).
+        let showsTwin = turnFailure == nil && !hasPartials && shownRowID == nil
+            && sameTurnReplyIndex(role: .assistant, content: finalContent) != nil
+        finalProjection = settlesSettledReply || showsTwin
             ? ""
             : hasPartials || shownRowID != nil ? shownChat.streamingBuffer : finalContent
         let newlyPublishedCharacters = max(finalProjection.count - streamingText.count, 0)
@@ -263,6 +266,8 @@ extension AppState {
         let charactersToDrain = max(newlyPublishedCharacters, recentPublishBurst)
         if !finalProjection.isEmpty {
             streamingText = finalProjection
+        } else if showsTwin {
+            streamingText = ""
         }
         shownChat.pendingStreamingCompletion = PendingStreamingCompletion(
             sessionId: sessionId,
@@ -308,6 +313,32 @@ extension AppState {
                   let self,
                   self.activeSessionId == sessionId else { return }
             self.finalizePendingStreamingCompletion(cancelResponseHapticConclusion: false)
+        }
+    }
+
+    /// A row of the current turn (after the user message that started it;
+    /// a steer inside the turn doesn't) that already shows `content` in
+    /// `role`, or nil. Never across turns: the same answer to two questions
+    /// is two replies. Nil in a chat with no turn started by the user (a Bot
+    /// Chat of job reports), where a repeated report is new.
+    func sameTurnReplyIndex(role: MessageRole, content: String) -> Int? {
+        let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A turn another device started whose message isn't drawn here
+        // (the read pending, or given up on a host with no bounded tail):
+        // the last user row is the turn before's, so nothing here is this
+        // turn's (AppState+OneChatTwoDevices.swift).
+        guard !text.isEmpty else { return nil }
+        if actingOnChatOnScreen {
+            guard turnElsewhereMessageReadID == nil, turnElsewhereMessageMissingIn != activeSessionId else { return nil }
+        } else {
+            // A kept chat's own (AppState+BesideChat.swift).
+            guard !shownChat.keptTurnElsewhereMessageMissing else { return nil }
+        }
+        guard let userIndex = messages.lastIndex(where: \.startsATurn) else { return nil }
+        let turn = messages.index(after: userIndex)
+        guard turn < messages.endIndex else { return nil }
+        return messages[turn...].lastIndex {
+            $0.role == role && $0.content.trimmingCharacters(in: .whitespacesAndNewlines) == text
         }
     }
 
@@ -388,6 +419,13 @@ extension AppState {
                 messages[shownIndex].content = shownText
             }
             settledRowIndex = shownIndex
+        } else if !displayContent.isEmpty, !isDistinctFailedCompletion,
+                  let twinIndex = sameTurnReplyIndex(role: displayRole, content: displayContent) {
+            // The same reply is already a row of this turn, above the tool
+            // steps that ran after it (a persisted copy merged first, or an
+            // interim Hermes didn't name): settle onto it, never a second
+            // copy below the steps (issue 4430).
+            settledRowIndex = twinIndex
         } else if !displayContent.isEmpty,
                   (isDistinctFailedCompletion || messages.last?.role != displayRole || messages.last?.content != displayContent) {
             messages.append(ChatMessage(
@@ -431,6 +469,7 @@ extension AppState {
         if actingOnChatOnScreen,
            let rowID = (trimmedMessageID.flatMap { id in messages.last(where: { $0.id == id })?.id })
             ?? shownRowID.flatMap({ id in messages.contains { $0.id == id } ? id : nil })
+            ?? settledRowIndex.flatMap({ index in messages.indices.contains(index) ? messages[index].id : nil })
             ?? messages.last(where: { $0.role == .assistant })?.id {
             messageReadAloudController.adoptLiveReply(sessionID: sessionId, messageID: rowID)
         }
@@ -444,6 +483,12 @@ extension AppState {
         // suggested replies, the saved presentation and the title. A left
         // chat's copy is saved as its reply ends (saveBackgroundChatCopy).
         guard actingOnChatOnScreen else { return }
+        // The turn's saved speed, read before its row landed, goes to that
+        // row now (ReplySpeedReader lends it when the read lands after).
+        if var speeds = openChatReplySpeeds, composerSessionIDsAreEquivalent(speeds.chatID, sessionId) {
+            speeds.lendNewestToStreamedReply(rowsOnScreen: chatRowsOnScreen)
+            if speeds != openChatReplySpeeds { openChatReplySpeeds = speeds }
+        }
         // The turn has settled, its reply in place.
         requestStepSummaryIfWanted(sessionId: sessionId)
         // Suggested replies and the follow-up clock for the new reply; a

@@ -43,6 +43,33 @@ final class ReplySpeedsTests: XCTestCase {
         XCTAssertNil(state.replySpeed(for: live), "a turn still running hasn't been measured")
     }
 
+    /// Issue 4401: the reply just streamed has no row id until the chat
+    /// reads its rows again, while the plugin already found it saved.
+    func testASavedNewestReplyDrawnFromTheStreamShowsTheNewestTurnsSpeed() {
+        var speeds = ReplySpeeds(chatID: "chat", response: ["replies": [
+            ["row_id": 12, "tokens_per_s": 48.6] as [String: Any],
+            ["row_id": 15, "tokens_per_s": 61.2] as [String: Any],
+        ]])
+        XCTAssertEqual(speeds.newestRow, 15)
+        let saved = ChatMessage(id: "12", role: .assistant, content: "Saved", timestamp: "t1", rowId: 12)
+        let streamed = ChatMessage(id: "live", role: .assistant, content: "Streamed", timestamp: "t2")
+        speeds.lendNewestToStreamedReply(rowsOnScreen: [saved, streamed])
+        XCTAssertEqual(speeds.unsaved, 61.2)
+
+        var reloaded = ReplySpeeds(chatID: "chat", response: ["replies": [
+            ["row_id": 15, "tokens_per_s": 61.2] as [String: Any],
+        ]])
+        let shown = ChatMessage(id: "15", role: .assistant, content: "Streamed", timestamp: "t2", rowId: 15)
+        reloaded.lendNewestToStreamedReply(rowsOnScreen: [shown])
+        XCTAssertNil(reloaded.unsaved, "a row that has the id shows its own speed")
+
+        var catchingUp = ReplySpeeds(chatID: "chat", response: ["replies": [
+            ["row_id": 15, "tokens_per_s": 61.2] as [String: Any],
+        ]])
+        catchingUp.lendNewestToStreamedReply(rowsOnScreen: [saved])
+        XCTAssertNil(catchingUp.unsaved, "an older saved reply never takes the newest turn's speed")
+    }
+
     func testTheLabelKeepsADecimalOnlyUnderTen() {
         let locale = AppLocalization.formattingLocale
         XCTAssertEqual(ReplySpeeds.number(41.6), 42.0.formatted(.number.precision(.fractionLength(0)).locale(locale)))

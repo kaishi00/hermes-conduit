@@ -177,6 +177,7 @@ extension AppState {
         let key = ObjectIdentifier(chat.state)
         let read = UUID()
         keptTurnElsewhereReads[key] = read
+        chat.state.keptTurnElsewhereMessageMissing = true
         Task { @MainActor [weak self] in
             defer { if self?.keptTurnElsewhereReads[key] == read { self?.keptTurnElsewhereReads[key] = nil } }
             for delay in Self.turnElsewhereMessageReadDelays {
@@ -199,9 +200,11 @@ extension AppState {
                             resolved: transcript.resolvedSessionId, knownStoredID: knownStoredID, chatIDs: chat.sessionIDs
                         ) else { return true }
                         guard let row = Self.storedMessageStartingTurn(transcript.messages) else { return false }
-                        return self.noteUserMessageInBesideChat(
+                        let drawn = self.noteUserMessageInBesideChat(
                             sessionId: sessionID, rowId: row.rowId, text: row.content, after: anchor, fromStore: true
                         )
+                        if drawn { chat.state.keptTurnElsewhereMessageMissing = false }
+                        return drawn
                     }
                 }
                 if done { return }

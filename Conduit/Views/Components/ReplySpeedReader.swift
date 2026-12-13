@@ -37,6 +37,7 @@ struct ReplySpeedReader: View {
                 // A failed read keeps the saved rows' speeds, never an earlier turn's on the newest reply.
                 guard var answer = read else { dropUnsaved(); return }
                 answer.chatID = asked
+                answer.lendNewestToStreamedReply(rowsOnScreen: appState.chatRowsOnScreen)
                 if appState.openChatReplySpeeds != answer { appState.openChatReplySpeeds = answer }
             }
     }
