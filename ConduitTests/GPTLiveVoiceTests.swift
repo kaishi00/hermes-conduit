@@ -94,6 +94,7 @@ final class FakeGPTLiveSessionControl: GPTLiveSessionControlling {
     var isReady = false
     var voiceNote: String?
     var briefingApplied = false
+    var briefingRest: String?
     var greetingApplied = false
     var billing: GPTLiveBilling = .subscription
     var dialect: GPTLiveProtocol.Dialect = .frameless
@@ -281,6 +282,22 @@ extension HermesVoiceGatewayTimeoutTests {
         let clipped = try await client.createSession(offer: "v=0 offer", history: [GPTLiveProtocol.historyItem(role: "user", text: "hi")])
         XCTAssertTrue(clipped.briefingApplied)
         XCTAssertTrue(clipped.briefingClipped, "notifier #719: the host cut the memory to fit, for the trace")
+        XCTAssertNil(clipped.briefingRest)
+
+        // Issues 4342 and 4445: the host seeded the start of a briefing too long for the session.
+        reply = .success([
+            "ok": true, "auth": "subscription", "session": ["id": "rtc_abc"],
+            "transport": ["type": "webrtc", "sdp": "v=0 answer"], "source": "plugin",
+            "briefing_applied": true, "briefing_clipped": true, "briefing_rest": "[Live call style: warm.]",
+        ])
+        let part = try await client.createSession(offer: "v=0 offer", history: [])
+        XCTAssertEqual(part.briefingRest, "[Live call style: warm.]")
+        reply = .success([
+            "ok": true, "auth": "subscription", "session": ["id": "rtc_abc"],
+            "transport": ["type": "webrtc", "sdp": "v=0 answer"], "briefing_applied": false, "briefing_rest": "x",
+        ])
+        let unapplied = try await client.createSession(offer: "v=0 offer", history: [])
+        XCTAssertNil(unapplied.briefingRest, "No rest without a briefing in the session: it all goes after the start")
 
         let detail = "GPT-Live session was rejected (HTTP 403); check the Codex sign-in and the account's voice access. No API fallback was used."
         reply = .failure(DashboardTicketBridgeError.http(status: 502, detail: detail))
@@ -598,6 +615,8 @@ extension HermesVoiceGatewayTimeoutTests {
         // notifier #719: a briefing the host cut to fit Codex's seeded-items budget says so.
         XCTAssertEqual(GPTLiveSession.answerStep(GPTLiveSessionAnswer(sessionID: nil, sdp: "v=0", briefingApplied: true, briefingClipped: true, source: "plugin")),
                        "Host answered: built by the plugin, ChatGPT plan, briefing applied yes, cut to fit, opening applied no")
+        XCTAssertEqual(GPTLiveSession.answerStep(GPTLiveSessionAnswer(sessionID: nil, sdp: "v=0", briefingApplied: true, briefingClipped: true, briefingRest: "[secret rest]", source: "plugin")),
+                       "Host answered: built by the plugin, ChatGPT plan, briefing applied in part, 13 characters left for after the start, opening applied no")
     }
 
     func testGPTLiveSessionTracesACallEndedWhileItConnects() async {
@@ -1063,6 +1082,8 @@ extension VoiceConversationControllerTests {
         permission: Bool = true,
         headsetMute: HeadsetMicrophoneMute? = nil,
         openingPrompt: String? = nil,
+        openingRecoveryLine: String? = nil,
+        speakLine: @escaping @MainActor (String) async -> Void = { _ in },
         clock: @escaping () -> Date
     ) -> (GPTLiveConversationController, FakeGPTLiveSessionControl, VoiceBackgroundJobSupervisor, FakeVoiceJobBackend) {
         let client = providedClient ?? FakeGPTLiveClient()
@@ -1074,6 +1095,8 @@ extension VoiceConversationControllerTests {
             availability: { try await client.availability() },
             briefing: { "[rules]" },
             openingPrompt: { openingPrompt },
+            openingRecoveryLine: { openingRecoveryLine },
+            speakLine: speakLine,
             supervisor: supervisor,
             requestPermission: { permission },
             now: clock,
@@ -1379,6 +1402,20 @@ extension VoiceConversationControllerTests {
                        ["Starting call", "User started speaking, before the model"])
     }
 
+    func testGPTLiveSendsOnlyTheRestOfABriefingTheHostTookInPart() async {
+        let (controller, session, _, _) = makeGPTController(openingPrompt: "[greet]", clock: Date.init)
+        controller.traceName = "GPT-Live"
+        session.briefingApplied = true
+        session.briefingRest = "[Live call style: warm.]"
+        await controller.start()
+        session.becomeReady()
+        XCTAssertEqual(session.appended.first?.text, "[Live call style: warm.]", "Issues 4342, 4445: the rest, not the whole briefing")
+        XCTAssertEqual(session.appended.first?.channel, .instructions)
+        XCTAssertEqual(session.appended.dropFirst().first?.text, "[greet]")
+        XCTAssertTrue(LiveCallTrace.shared.steps.contains { $0.hasSuffix("Rest of the briefing sent after the start: 24 characters (1 piece, commentary)") })
+        controller.stop()
+    }
+
     func testGPTLiveTracesABriefingAndOpeningThatCouldNotBeSent() async {
         let (controller, session, _, _) = makeGPTController(openingPrompt: "[greet]", clock: Date.init)
         controller.traceName = "GPT-Live"
@@ -1575,6 +1612,75 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(controller.pendingContextCountForTesting, 0)
         XCTAssertTrue(session.appended.last?.text.contains("Typed reply.") == true, "The note follows the greeting")
         controller.stop()
+    }
+
+    /// Issue 4445: a call from Hermes whose model took neither ask said
+    /// nothing at all. Conduit says the call's line itself, mic off, then
+    /// tells the model what was said.
+    func testGPTLiveCallFromHermesSaysItsLineWhenTheModelNeverOpens() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        var said: [String] = []
+        var micDuringLine: Bool?
+        var session: FakeGPTLiveSessionControl!
+        let (controller, made, _, _) = makeGPTController(
+            openingPrompt: "[why]", openingRecoveryLine: "Hi, it's Hermes. The deploy finished.",
+            speakLine: { line in
+                said.append(line)
+                micDuringLine = session.microphoneEnabled
+            },
+            clock: { current })
+        session = made
+        controller.traceName = "GPT-Live"
+        session.briefingApplied = true
+        await controller.start()
+        session.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        controller.checkOpening()
+        XCTAssertEqual(session.speakable.map(\.text), ["[why]", "[why]"])
+        current += GPTLiveConversationController.openingRecoveryDelay - 1
+        controller.checkOpening()
+        XCTAssertTrue(said.isEmpty, "The second ask still has time")
+        current += 1
+        controller.checkOpening()
+        await settle(10)
+        XCTAssertEqual(said, ["Hi, it's Hermes. The deploy finished."])
+        XCTAssertEqual(micDuringLine, false, "The model mustn't hear Conduit's line as the user")
+        XCTAssertEqual(session.microphoneEnabled, true)
+        XCTAssertTrue(session.appended.last?.text.hasPrefix("[Background only. You didn't speak when the call connected") == true)
+        XCTAssertEqual(session.appended.last?.channel, .commentary)
+        XCTAssertFalse(controller.isHoldingForOpeningForTesting)
+        XCTAssertTrue(LiveCallTrace.shared.steps.contains { $0.hasSuffix("Opening still silent: Conduit said why Hermes called") })
+        current += 60
+        controller.checkOpening()
+        XCTAssertEqual(said.count, 1, "Once a call")
+        controller.stop()
+
+        // The model speaks after the second ask: no line.
+        said = []
+        let (spoke, spokeSession, _, _) = makeGPTController(openingPrompt: "[why]", openingRecoveryLine: "line", speakLine: { said.append($0) }, clock: { current })
+        await spoke.start()
+        spokeSession.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        spoke.checkOpening()
+        spokeSession.onEvent?(.outputTranscript("The deploy finished."))
+        current += GPTLiveConversationController.openingRecoveryDelay
+        spoke.checkOpening()
+        await settle(5)
+        XCTAssertTrue(said.isEmpty)
+        spoke.stop()
+
+        // A greeting has no line of Conduit's: the hold ends as before.
+        let (greeting, greetingSession, _, _) = makeGPTController(openingPrompt: "[greet]", speakLine: { said.append($0) }, clock: { current })
+        await greeting.start()
+        greetingSession.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        greeting.checkOpening()
+        current += GPTLiveConversationController.openingHold
+        greeting.checkOpening()
+        await settle(5)
+        XCTAssertTrue(said.isEmpty)
+        XCTAssertFalse(greeting.isHoldingForOpeningForTesting)
+        greeting.stop()
     }
 
     func testGPTLiveGreetingHoldEndsWhenTheUserSpeaksOrItRunsOut() async {

@@ -195,11 +195,13 @@ enum HermesTestCall {
     }
 }
 
-/// Says the test call's line on the call's audio, then returns: once it's
-/// said, after 15 s at most, or when the call ends (the task is cancelled).
+/// Says a line on the call's audio, then returns: once it's said, after
+/// 15 s at most, or when the task is cancelled. The test call's line, and a
+/// GPT-Live call from Hermes' own line when the model never opens it
+/// (issue 4445).
 @MainActor
-final class HermesTestCallSpeaker {
-    static let shared = HermesTestCallSpeaker()
+final class CallLineSpeaker {
+    static let shared = CallLineSpeaker()
 
     private let synthesizer = AVSpeechSynthesizer()
 

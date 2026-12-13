@@ -360,7 +360,9 @@ struct HermesCallOpening: Equatable {
     /// short reason leaves out, or the approval's ask for a yes or no.
     /// `name`: the bot that called (HermesCallerName), which introduces
     /// itself by it (issue 2540); Hermes for a main bot nobody named.
-    func spokenBrief(waiting: HermesCallWaiting?, name: String = HermesCallerName.fallback) -> String {
+    /// `readsResult` false leaves out the job's final reply (said when a live
+    /// call's model never opened the call: issue 4445).
+    func spokenBrief(waiting: HermesCallWaiting?, name: String = HermesCallerName.fallback, readsResult: Bool = true) -> String {
         let named = name != HermesCallerName.fallback
         let hello = named ? AppLocalization.string("Hi, it's \(name).", table: .voice) : AppLocalization.string("Hi, it's Hermes.", table: .voice)
         if let question = waiting?.openQuestion {
@@ -378,7 +380,7 @@ struct HermesCallOpening: Equatable {
                 : AppLocalization.string("Hermes needs your OK to go on: \(clipped). Say yes to allow it once, or no.", table: .voice))
         }
         let intro = hello + " " + HermesCallCopy.summary(kind: kind, title: title, reason: reason, name: name)
-        guard let result, !waitsOnUser else { return intro }
+        guard readsResult, let result, !waitsOnUser else { return intro }
         return intro + "\n\n" + VoiceReadBack.plainSpeech(result)
     }
 }

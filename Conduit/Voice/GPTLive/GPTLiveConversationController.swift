@@ -37,6 +37,9 @@ protocol GPTLiveSessionControlling: AnyObject {
     /// True when the host already gave the model the briefing (never on
     /// Codex's GA endpoint, which drops it).
     var briefingApplied: Bool { get }
+    /// What of the briefing the host's session couldn't take (with
+    /// `briefingApplied`), sent after the start.
+    var briefingRest: String? { get }
     /// True when the host already made the model greet first.
     var greetingApplied: Bool { get }
     /// The path the host confirmed it billed the call on.
@@ -270,6 +273,10 @@ final class GPTLiveConversationController: ObservableObject {
     /// Conduit's quiet notes and job news wait at most this long for the
     /// greeting to finish (#761).
     static let openingHold: TimeInterval = 10
+    /// A call from Hermes whose opening still hasn't started this long after
+    /// it was asked for again has Conduit say why it called itself, so the
+    /// line is never silent (issue 4445).
+    static let openingRecoveryDelay: TimeInterval = 4
     /// Transcript text a delegation hands Hermes as context.
     static let delegationContextCharacters = 4_000
 
@@ -447,6 +454,12 @@ final class GPTLiveConversationController: ObservableObject {
     /// The turn that greets the user when a call connects, when they asked
     /// for one and the host didn't already (#290). Once per call.
     private let openingPrompt: @MainActor () -> String?
+    /// What Conduit says itself when the model never takes the opening: a
+    /// call from Hermes' own line (Classic voice's), nil for none.
+    private let openingRecoveryLine: @MainActor () -> String?
+    /// Says a line on the call's audio and returns once it's said (or
+    /// cancelled).
+    private let speakLine: @MainActor (String) async -> Void
     private var hasSentOpening = false
     /// Until the greeting has played, nothing of Conduit's goes in: a quiet
     /// note arriving first (a reply that finished in the chat as the call
@@ -456,6 +469,12 @@ final class GPTLiveConversationController: ObservableObject {
     /// When the greeting was asked for; nil when none is.
     private var openingRequestedAt: Date?
     private var openingAskedAgain = false
+    /// When the opening was asked for again, for the recovery's delay.
+    private var openingAskedAgainAt: Date?
+    /// Conduit said the call's line itself (once a call).
+    private var openingRecovered = false
+    /// The line being said, with the microphone off meanwhile.
+    private var openingRecoveryTask: Task<Void, Never>?
     private var openingTask: Task<Void, Never>?
     /// Whether this call's trace already has the first words each side
     /// said (#1611).
@@ -590,6 +609,8 @@ final class GPTLiveConversationController: ObservableObject {
         briefing: @escaping @MainActor () -> String = { GPTLiveConversationController.briefing() },
         briefingForDialect: (@MainActor (GPTLiveProtocol.Dialect) -> String)? = nil,
         openingPrompt: @escaping @MainActor () -> String? = { nil },
+        openingRecoveryLine: @escaping @MainActor () -> String? = { nil },
+        speakLine: @escaping @MainActor (String) async -> Void = { _ in },
         supervisor: GeminiLiveJobSupervising,
         webSearch: GeminiLiveWebSearching? = nil,
         memoryLookup: AutomaticMemoryLookup? = nil,
@@ -615,6 +636,8 @@ final class GPTLiveConversationController: ObservableObject {
         self.briefing = briefing
         self.briefingForDialect = briefingForDialect
         self.openingPrompt = openingPrompt
+        self.openingRecoveryLine = openingRecoveryLine
+        self.speakLine = speakLine
         self.supervisor = supervisor
         self.bridge = GPTLiveDelegationBridge(supervisor: supervisor, webSearch: webSearch, now: now)
         self.requestPermission = requestPermission
@@ -656,6 +679,8 @@ final class GPTLiveConversationController: ObservableObject {
         hasSentOpening = false
         clearOpeningHold()
         openingAskedAgain = false
+        openingAskedAgainAt = nil
+        openingRecovered = false
         tracedModelSpeech = false
         tracedUserSpeech = false
         preUserAppendCounts = [:]
@@ -1162,6 +1187,17 @@ final class GPTLiveConversationController: ObservableObject {
                 trace(sent
                     ? "Briefing sent after the start: \(text.unicodeScalars.count) characters (\(pieces) \(pieces == 1 ? "piece" : "pieces"), \(wireChannel))"
                     : "Briefing not sent after the start")
+            } else if !rejoined, let rest = session?.briefingRest {
+                // The host seeded the start of a briefing too long for the
+                // session, with a note that the rest follows (issues 4342,
+                // 4445): a few pieces rather than the whole briefing. A
+                // rejoin's session was given its own.
+                let dialect = session?.dialect ?? .frameless
+                let pieces = GPTLiveProtocol.contextAppendMessages(rest, channel: .instructions, delegationID: nil, dialect: dialect).count
+                let sent = appendContext(rest, channel: .instructions, delegationID: nil)
+                trace(sent
+                    ? "Rest of the briefing sent after the start: \(rest.unicodeScalars.count) characters (\(pieces) \(pieces == 1 ? "piece" : "pieces"), \(Self.wireChannelName(for: .instructions, dialect: dialect)))"
+                    : "Rest of the briefing not sent after the start")
             }
             if rejoined {
                 // The opening was the call's first session's; the model is
@@ -1291,23 +1327,63 @@ final class GPTLiveConversationController: ObservableObject {
 
     /// A greeting that hasn't started in time is asked for once as a turn
     /// of Conduit's own: the host's opening policy can lose to what else is
-    /// in the call (#761). Past the hold, Conduit's news goes in anyway.
+    /// in the call (#761). Past the hold, Conduit's news goes in anyway. A
+    /// call from Hermes still silent after that has Conduit say its line.
     func checkOpening() {
         guard let heldUntil = openingHeldUntil, let requestedAt = openingRequestedAt else { return }
         let current = now()
-        guard current < heldUntil, isActive, endRequestedAt == nil else {
+        guard current < heldUntil || openingRecoveryTask != nil, isActive, endRequestedAt == nil else {
             clearOpeningHold()
             flushPendingContextIfIdle()
             scheduleIdleFlush()
             return
         }
-        guard !openingAskedAgain, !audioPaused, !modelTurnActive, lastModelOutputAt == nil, lastUserSpeechAt == nil,
-              current.timeIntervalSince(requestedAt) >= Self.openingFallbackDelay,
+        guard !audioPaused, !modelTurnActive, lastModelOutputAt == nil, lastUserSpeechAt == nil else { return }
+        if openingAskedAgain {
+            recoverOpeningIfDue(at: current)
+            return
+        }
+        guard current.timeIntervalSince(requestedAt) >= Self.openingFallbackDelay,
               let opening = openingPrompt() else { return }
         // Once, sent or not: a channel that refuses it is failing anyway.
         openingAskedAgain = true
+        openingAskedAgainAt = current
         let sent = appendContext(opening, channel: .speakable, delegationID: nil)
         trace(sent ? "Opening asked for again: the model hadn't spoken" : "Opening not sent again")
+        // The hold lasts until the recovery has had its chance.
+        if openingRecoveryLine() != nil {
+            openingHeldUntil = max(heldUntil, current.addingTimeInterval(Self.openingRecoveryDelay + 1))
+        }
+    }
+
+    /// The model took neither ask (issue 4445): Conduit says the call's line
+    /// itself, with the microphone off so the model doesn't hear it as the
+    /// user, then tells the model what was said, so it follows on from there.
+    private func recoverOpeningIfDue(at current: Date) {
+        guard !openingRecovered, let askedAt = openingAskedAgainAt,
+              current.timeIntervalSince(askedAt) >= Self.openingRecoveryDelay,
+              let line = openingRecoveryLine() else { return }
+        openingRecovered = true
+        trace("Opening still silent: Conduit said why Hermes called")
+        let target = session
+        target?.setMicrophoneEnabled(false)
+        let speak = speakLine
+        openingRecoveryTask = Task { [weak self] in
+            await speak(line)
+            guard let self, !Task.isCancelled else { return }
+            self.openingRecoveryTask = nil
+            guard self.session === target, self.endRequestedAt == nil else { return }
+            target?.setMicrophoneEnabled(!self.isMicrophoneMuted)
+            _ = self.appendContext(Self.openingRecoveredNote(line), channel: .commentary, delegationID: nil)
+            self.clearOpeningHold()
+            self.flushPendingContextIfIdle()
+            self.scheduleIdleFlush()
+        }
+    }
+
+    /// Tells the model what Conduit said for it. Not UI copy, so not localized.
+    static func openingRecoveredNote(_ line: String) -> String {
+        "[Background only. You didn't speak when the call connected, so Conduit told the user this itself: \"\(line)\". Don't repeat it or apologize. Wait for the user, then answer what they say, using what you know about why Hermes called.]"
     }
 
     private func clearOpeningHold() {
@@ -1315,6 +1391,13 @@ final class GPTLiveConversationController: ObservableObject {
         openingTask = nil
         openingHeldUntil = nil
         openingRequestedAt = nil
+        if let recovery = openingRecoveryTask {
+            // Someone spoke, or the call ended or changed: the line stops
+            // and the microphone comes back.
+            recovery.cancel()
+            openingRecoveryTask = nil
+            if endRequestedAt == nil { session?.setMicrophoneEnabled(!isMicrophoneMuted) }
+        }
     }
 
     var isHoldingForOpeningForTesting: Bool { openingHeldUntil != nil }
