@@ -273,11 +273,7 @@ final class NotificationService: UNNotificationServiceExtension {
     /// The sound picked in Settings > Notifications (NotificationSound), on
     /// a push that makes one, whichever sound its relay named.
     private static func withPickedSound(_ content: UNNotificationContent) -> UNNotificationContent {
-        guard content.sound != nil,
-              let copy = (content as? UNMutableNotificationContent) ?? (content.mutableCopy() as? UNMutableNotificationContent)
-        else { return content }
-        copy.sound = NotificationSound.picked.notificationSound
-        return copy
+        NotificationSound.picked.applied(to: content)
     }
 
     /// Generic copy, and no routing data or envelope left to act on.
