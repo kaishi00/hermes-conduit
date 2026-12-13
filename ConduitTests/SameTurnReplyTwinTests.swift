@@ -122,6 +122,25 @@ final class SameTurnReplyTwinTests: XCTestCase {
     }
 
     @MainActor
+    func testAKeptChatMatchesOnlyOnceAnotherDevicesTurnMessageIsIn() throws {
+        let state = makeAppState()
+        let chat = BackgroundChat(sessionIDs: ["beside"], durableSessionID: "beside", title: "Beside",
+                                  dashboardID: try XCTUnwrap(state.activeDashboardID), profile: state.activeProfile,
+                                  isBotChat: false, rows: [
+                                      ChatMessage(id: "u1", role: .user, content: "Did it pass?", timestamp: "1"),
+                                      ChatMessage(id: "42", role: .assistant, content: answer, timestamp: "2"),
+                                  ], streamingText: "")
+        var index: Int?
+        chat.state.keptTurnElsewhereMessageMissing = true
+        state.act(on: chat) { index = state.sameTurnReplyIndex(role: .assistant, content: answer) }
+        XCTAssertNil(index, "the last user row is the turn before's")
+
+        chat.state.keptTurnElsewhereMessageMissing = false
+        state.act(on: chat) { index = state.sameTurnReplyIndex(role: .assistant, content: answer) }
+        XCTAssertEqual(index, 1)
+    }
+
+    @MainActor
     func testADifferentReplyAfterTheStepsIsAppended() {
         let state = makeAppState()
         state.messages = [

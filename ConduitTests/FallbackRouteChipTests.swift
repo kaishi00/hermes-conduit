@@ -95,4 +95,32 @@ final class FallbackRouteChipTests: XCTestCase {
 
         XCTAssertEqual(state.runtime.model, "claude-sonnet-5-5")
     }
+
+    /// A chat kept in the pane (or a chat window): its chip reads its
+    /// followed runtime, which takes the fallback's route too.
+    @MainActor
+    func testAKeptChatsChipTakesTheFallbacksRoute() async throws {
+        var reads = 0
+        let state = makeConnectedState { reads += 1 }
+        let chat = BackgroundChat(sessionIDs: ["beside"], durableSessionID: "beside", title: "Beside",
+                                  dashboardID: try XCTUnwrap(state.activeDashboardID), profile: state.activeProfile,
+                                  isBotChat: false, rows: [], streamingText: "")
+        chat.state.followedRuntime.model = "k3.1-pro"
+        state.backgroundChats = [chat]
+        state.besideChatIDs = ["beside"]
+        addTeardownBlock { @MainActor in
+            state.besideChatIDs = nil
+            state.backgroundChats = []
+        }
+
+        state.handleStreamEvent(.statusUpdate(sessionId: "beside", kind: .other("fallback"), text: "Switching to glm-5"))
+
+        for _ in 0..<50 where chat.state.followedRuntime.model != "glm-5" {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(reads, 1)
+        XCTAssertEqual(chat.state.followedRuntime.model, "glm-5")
+        XCTAssertEqual(chat.state.followedRuntime.provider, "zai")
+        XCTAssertEqual(state.runtime.model, "k3.1-pro", "the chat on screen keeps its own route")
+    }
 }

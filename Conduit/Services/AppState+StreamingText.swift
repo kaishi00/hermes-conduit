@@ -327,9 +327,14 @@ extension AppState {
         // (the read pending, or given up on a host with no bounded tail):
         // the last user row is the turn before's, so nothing here is this
         // turn's (AppState+OneChatTwoDevices.swift).
-        guard !text.isEmpty, turnElsewhereMessageReadID == nil,
-              turnElsewhereMessageMissingIn != activeSessionId,
-              let userIndex = messages.lastIndex(where: \.startsATurn) else { return nil }
+        guard !text.isEmpty else { return nil }
+        if actingOnChatOnScreen {
+            guard turnElsewhereMessageReadID == nil, turnElsewhereMessageMissingIn != activeSessionId else { return nil }
+        } else {
+            // A kept chat's own (AppState+BesideChat.swift).
+            guard !shownChat.keptTurnElsewhereMessageMissing else { return nil }
+        }
+        guard let userIndex = messages.lastIndex(where: \.startsATurn) else { return nil }
         let turn = messages.index(after: userIndex)
         guard turn < messages.endIndex else { return nil }
         return messages[turn...].lastIndex {
@@ -478,6 +483,12 @@ extension AppState {
         // suggested replies, the saved presentation and the title. A left
         // chat's copy is saved as its reply ends (saveBackgroundChatCopy).
         guard actingOnChatOnScreen else { return }
+        // The turn's saved speed, read before its row landed, goes to that
+        // row now (ReplySpeedReader lends it when the read lands after).
+        if var speeds = openChatReplySpeeds, composerSessionIDsAreEquivalent(speeds.chatID, sessionId) {
+            speeds.lendNewestToStreamedReply(rowsOnScreen: chatRowsOnScreen)
+            if speeds != openChatReplySpeeds { openChatReplySpeeds = speeds }
+        }
         // The turn has settled, its reply in place.
         requestStepSummaryIfWanted(sessionId: sessionId)
         // Suggested replies and the follow-up clock for the new reply; a

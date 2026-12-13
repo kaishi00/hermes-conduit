@@ -209,6 +209,8 @@ extension AppState {
                 id: rowID, role: .user, content: words, timestamp: Self.localTimestamp(), author: nil,
                 attachments: attachments.isEmpty ? nil : attachments
             ))
+            // A turn of its own (none running): its row is the turn's boundary.
+            chat.state.keptTurnElsewhereMessageMissing = false
             act(on: chat) { setRunning(true) }
             // A lifecycle edge after this (a turn that started meanwhile)
             // wins over a lost turn's hold, as on screen.

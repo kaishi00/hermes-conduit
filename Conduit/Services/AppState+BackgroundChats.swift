@@ -164,7 +164,7 @@ extension AppState {
     }
 
     /// A followed chat's context and model from a session.info of it.
-    private func applyFollowedRuntime(_ snapshot: SessionRuntimeSnapshot) {
+    func applyFollowedRuntime(_ snapshot: SessionRuntimeSnapshot) {
         setFollowedRuntime(followedRuntime(shownChat.followedRuntime, applying: snapshot))
     }
 

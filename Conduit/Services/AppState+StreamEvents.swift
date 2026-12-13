@@ -161,8 +161,11 @@ extension AppState {
     /// never repaints another chat. The next turn's own `session.info`
     /// shows the main route again once Hermes restores it.
     func refreshRouteAfterFallback(sessionId: String) {
-        guard composerSessionIDsAreEquivalent(sessionId, activeSessionId),
-              let client, isConnected else { return }
+        guard composerSessionIDsAreEquivalent(sessionId, activeSessionId) else {
+            if let chat = keptChat(answering: sessionId) { refreshKeptChatRouteAfterFallback(chat, sessionId: sessionId) }
+            return
+        }
+        guard let client, isConnected else { return }
         let profile = conversationIdentityProfile
         let dashboard = activeDashboardID
         // A route that changed while the read was out (a model pick, a
@@ -178,6 +181,28 @@ extension AppState {
             if let model = snapshot.model { next.model = model }
             if let provider = snapshot.provider { next.provider = provider }
             self.setRuntime(next)
+        }
+    }
+
+    /// The same for a kept chat (the pane, a chat window): its chip reads
+    /// the chat's followed runtime, which takes the route read through its
+    /// own dashboard, while that route is still the one the read was asked
+    /// over.
+    func refreshKeptChatRouteAfterFallback(_ chat: BackgroundChat, sessionId: String) {
+        guard let runtime = keptChatRuntime(for: chat) else { return }
+        let routeAsked = (chat.state.followedRuntime.model, chat.state.followedRuntime.provider)
+        let read = chatRouteRead ?? { client, id, profile in try await client.sessionRuntimeSnapshot(id, profile: profile) }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.actAcrossAwaits(onRuntime: runtime) {
+                guard self.isConnected, let client = self.client,
+                      let snapshot = try? await read(client, sessionId, chat.profile),
+                      self.client === client, self.isKeptChat(chat),
+                      chat.state.followedRuntime.model == routeAsked.0,
+                      chat.state.followedRuntime.provider == routeAsked.1 else { return }
+                self.act(on: chat) { self.applyFollowedRuntime(snapshot) }
+                self.besideChatLive.moved(chat)
+            }
         }
     }
 
