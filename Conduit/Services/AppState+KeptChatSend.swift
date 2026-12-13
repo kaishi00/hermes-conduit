@@ -440,7 +440,11 @@ extension AppState {
                 if freshTurnReplyWasSettled {
                     let sameTurn = turnRevisionAtSend == chat.state.turnLifecycleEvidence.revision
                     let stillRunning = chat.state.turnState.isRunning
-                    if sameTurn { act(on: chat) { setRunning(true) } }
+                    if sameTurn {
+                        act(on: chat) { setRunning(true) }
+                        // The recovered send began this turn: its row is the boundary (issue 4430).
+                        chat.state.keptTurnElsewhereMessageMissing = false
+                    }
                     if sameTurn || stillRunning {
                         besideChatLive.moved(chat)
                         standDownKeptTurnElsewhereRead(chat, pendingAtSend: elsewhereReadAtSend, newTurnAccepted: false)
