@@ -634,6 +634,7 @@ extension AppState {
         let anchor = messages.last?.id
         let read = UUID()
         turnElsewhereMessageReadID = read
+        turnElsewhereMessageMissingIn = sessionID
         turnElsewhereReadTurnEnded = false
         turnElsewhereMessageRead = Task { @MainActor [weak self] in
             defer {
@@ -702,16 +703,16 @@ extension AppState {
             guard let row = Self.storedMessageStartingTurn(transcript.messages) else { return false }
             switch Self.placeMessageOfTurnElsewhere(row, in: messages, after: anchor) {
             case .shown:
-                return true
+                break
             case .notYet:
                 return false
             case .adopt(let index):
                 messages[index].rowId = row.rowId
-                return true
             case .insert(let index):
                 messages.insert(row, at: index)
-                return true
             }
+            if turnElsewhereMessageMissingIn == sessionID { turnElsewhereMessageMissingIn = nil }
+            return true
         }
     }
 

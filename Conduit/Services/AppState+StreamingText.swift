@@ -323,10 +323,12 @@ extension AppState {
     /// Chat of job reports), where a repeated report is new.
     func sameTurnReplyIndex(role: MessageRole, content: String) -> Int? {
         let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        // A turn another device started whose message isn't read in yet:
+        // A turn another device started whose message isn't drawn here
+        // (the read pending, or given up on a host with no bounded tail):
         // the last user row is the turn before's, so nothing here is this
         // turn's (AppState+OneChatTwoDevices.swift).
         guard !text.isEmpty, turnElsewhereMessageReadID == nil,
+              turnElsewhereMessageMissingIn != activeSessionId,
               let userIndex = messages.lastIndex(where: \.startsATurn) else { return nil }
         let turn = messages.index(after: userIndex)
         guard turn < messages.endIndex else { return nil }

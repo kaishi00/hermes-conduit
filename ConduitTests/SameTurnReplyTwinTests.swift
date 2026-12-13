@@ -105,6 +105,23 @@ final class SameTurnReplyTwinTests: XCTestCase {
     }
 
     @MainActor
+    func testATurnElsewhereWhoseMessageNeverCameInMatchesNothing() {
+        let state = makeAppState()
+        state.messages = [
+            ChatMessage(id: "u1", role: .user, content: "Did it pass?", timestamp: "1"),
+            ChatMessage(id: "42", role: .assistant, content: answer, timestamp: "2"),
+            ChatMessage(id: "t1", role: .tool, content: "run_tests", timestamp: "3"),
+        ]
+        // Another device began a turn; the read gave up (no bounded tail).
+        state.turnElsewhereMessageMissingIn = "s1"
+        state.turnElsewhereMessageReadID = nil
+
+        complete(state, id: nil, content: answer)
+
+        XCTAssertEqual(state.messages.filter { $0.role == .assistant }.count, 2)
+    }
+
+    @MainActor
     func testADifferentReplyAfterTheStepsIsAppended() {
         let state = makeAppState()
         state.messages = [

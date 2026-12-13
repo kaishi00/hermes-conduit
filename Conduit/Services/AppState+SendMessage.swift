@@ -210,6 +210,8 @@ extension AppState {
         requestChatScrollToLatest()
         cacheMessagePresentation(for: [sessionId])
         if !joinsRunningTurn { clearStreamingText() }
+        // This send's message is in: whatever turn runs next has its row.
+        if turnElsewhereMessageMissingIn == sessionId { turnElsewhereMessageMissingIn = nil }
         // The read waiting for another device's turn as this send goes: from
         // here on the chat runs, so a turn start seen meanwhile schedules
         // none (issue 4014).
