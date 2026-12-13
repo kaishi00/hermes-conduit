@@ -1152,7 +1152,7 @@ extension AppState {
     }
 
     static var queueSlashUsage: String {
-        AppLocalization.string("Usage: /queue <message> | /queue list | /queue edit N <message> | /queue rm N | /queue clear")
+        AppLocalization.string("Usage: /queue [add] <message> | /queue list | /queue edit N <message> | /queue rm N | /queue clear")
     }
 
     /// A `/queue` argument: a bare `/queue` lists the queue, as Hermes'
@@ -1220,6 +1220,10 @@ extension AppState {
             AppLocalization.string("Queue item \(String(index)) not found. Messages waiting: \(String(rows.count))")
         }
         let readOnly = AppLocalization.string("This server shows the gateway’s queue but can’t change it. Change it in the Webapp or Hermes Desktop.")
+        /// The dock is already changing this row: the command waits its turn.
+        let busy: (Int) -> String = { index in
+            AppLocalization.string("Queue item \(String(index)) is already being changed. Try again in a moment.")
+        }
         /// Why Hermes didn't take the change: its own notice, else unreachable.
         func refusal() -> String {
             defer { store.notice = nil }
@@ -1243,6 +1247,8 @@ extension AppState {
             guard rows.indices.contains(index - 1) else { return notFound(index) }
             if store.readOnly { return readOnly }
             let row = rows[index - 1]
+            if store.working.contains(row.admissionID) { return busy(index) }
+            store.notice = nil
             guard await cancel(row) else { return refusal() }
             return AppLocalization.string("Removed queue item \(String(index)): \(clip(row.text))")
         case .edit(let index, let text):
@@ -1256,6 +1262,8 @@ extension AppState {
             guard words != BotMentions.strippingAnnotation(row.text).trimmingCharacters(in: .whitespacesAndNewlines) else {
                 return AppLocalization.string("Queue item \(String(index)) already says that.")
             }
+            if store.working.contains(row.admissionID) { return busy(index) }
+            store.notice = nil
             guard await edit(row, words) else { return refusal() }
             return AppLocalization.string("Updated queue item \(String(index)). It moves to the back of the line: \(clip(text))")
         case .move(let from, let to):

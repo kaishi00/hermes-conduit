@@ -2706,6 +2706,20 @@ final class AppStateSessionCompressTests: XCTestCase {
         let unchanged = await run("edit 1 first one")
         XCTAssertEqual(unchanged, "Queue item 1 already says that.")
         XCTAssertTrue(calls.edited.isEmpty, "the same words aren't sent again")
+        // The dock already changing a row: said so, nothing sent, no stale notice.
+        store.setWorking("a1", true)
+        store.notice = "An earlier refusal."
+        let busyRemove = await run("rm 1")
+        XCTAssertEqual(busyRemove, "Queue item 1 is already being changed. Try again in a moment.")
+        XCTAssertTrue(calls.cancelled.isEmpty)
+        store.setWorking("a1", false)
+        // An earlier action's notice is never reported as this one's refusal.
+        guard case .queue(let rmFirst) = AppState.steerOrQueueMessage(name: "queue", argument: "rm 1") else { return XCTFail("rm") }
+        let silent: (QueuedPrompt) async -> Bool = { _ in false }
+        let staleRemove = await harness.appState.runQueueSlash(rmFirst, store: store, cancel: silent, cancelAll: cancelAll, edit: edit)
+        XCTAssertEqual(staleRemove, "Hermes couldn't be reached. Check the queue before you try again.")
+        XCTAssertTrue(calls.cancelled.isEmpty)
+        store.notice = nil
         let edit1 = await run("edit 1 the first, reworded")
         XCTAssertEqual(calls.edited.map { $0.0 }, ["a1"])
         XCTAssertEqual(calls.edited.map { $0.1 }, ["the first, reworded"])
