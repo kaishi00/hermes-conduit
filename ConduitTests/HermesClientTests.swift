@@ -3966,6 +3966,10 @@ final class HermesClientTests: XCTestCase {
         ]], to: socket)
         try await fellBack.wait("session.transcript")
         frame = try sentFrame(socket)
+        XCTAssertEqual(frame["method"] as? String, "session.transcript")
+        let params = try XCTUnwrap(frame["params"] as? [String: Any])
+        XCTAssertEqual(params["session_id"] as? String, "parent")
+        XCTAssertEqual(params["subagent_id"] as? String, "child")
         try await deliverFrame(["jsonrpc": "2.0", "id": try XCTUnwrap(frame["id"] as? Int), "result": [
             "session_id": "parent", "next_cursor": "older", "reset": false,
             "subagent_id": "child", "available": true, "running": true, "child_session_id": "child-session",
