@@ -573,7 +573,9 @@ enum FeedReportsReread {
                 rows += read
                 next[source] = cursor
             case .failed(let source):
+                // Under the store as it answers now: a label renamed since shows.
                 rows += shown.filter { $0.source == source }
+                    .map { FeedReportRow(source: source, report: $0.report, dashboard: $0.dashboard) }
                 next[source] = cursors[source]
             }
         }

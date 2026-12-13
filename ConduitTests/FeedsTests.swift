@@ -374,6 +374,12 @@ final class FeedsTests: XCTestCase {
         XCTAssertEqual(gone.rows.map(\.report.id), ["r_0000000000000008"])
         XCTAssertEqual(gone.cursors, [far: "80:r_8"])
 
+        // A kept row takes the store as the read names it now (a renamed label).
+        let renamed = FeedSource(profile: "default", label: "Nahida", dashboardID: far.dashboardID)
+        let relabeled = FeedReportsReread.merge(shown: shown, cursors: cursors, answers: [.failed(renamed)])
+        XCTAssertEqual(relabeled.rows.map(\.source.label), ["Nahida"])
+        XCTAssertEqual(relabeled.cursors, [renamed: "80:r_8"])
+
         let nothingShown = FeedReportsReread.merge(shown: [], cursors: [:], answers: [.failed(far)])
         XCTAssertTrue(nothingShown.rows.isEmpty)
         XCTAssertTrue(nothingShown.cursors.isEmpty)

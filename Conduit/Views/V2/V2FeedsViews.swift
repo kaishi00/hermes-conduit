@@ -488,6 +488,10 @@ struct V2FeedReportsPage: View {
     /// store whose read fails keeps its rows and next page only for the
     /// same read, never another filter's or dashboard's.
     @State private var loadedFor: FeedReportsReread.Key?
+    /// Each store's next page as the last finished read (and Load More
+    /// since) left it: `cursors` empties while a read is on its way, so a
+    /// second read starting meanwhile still keeps a failed store's.
+    @State private var loadedCursors: [FeedSource: String] = [:]
 
     /// The feed as the list has it now (a rename shows at once).
     private var feedRow: FeedRow? {
@@ -684,7 +688,6 @@ struct V2FeedReportsPage: View {
         let key = FeedReportsReread.Key(dashboard: appState.activeDashboardID, severity: severity, unreadOnly: unreadOnly)
         // The cursors were the last read's (another filter's, maybe): no next
         // page until this read brings its own, or keeps a failed store's.
-        let shownCursors = cursors
         cursors = [:]
         moreFailed = false
         shownDuringLoad = []
@@ -707,7 +710,7 @@ struct V2FeedReportsPage: View {
         guard reading == generation else { return }
         let same = loadedFor == key
         loadedFor = key
-        let reread = FeedReportsReread.merge(shown: same ? loaded : [], cursors: same ? shownCursors : [:], answers: answers)
+        let reread = FeedReportsReread.merge(shown: same ? loaded : [], cursors: same ? loadedCursors : [:], answers: answers)
         var read = reread.rows
         let nextCursors = reread.cursors
         for (other, shownRead) in shownDuringLoad {
@@ -716,6 +719,7 @@ struct V2FeedReportsPage: View {
         // Kept for a next page: one shown for a report on it stands there too.
         loaded = read.sorted { $0.report.at > $1.report.at }
         cursors = nextCursors
+        loadedCursors = nextCursors
         phase = failure.map { .failed(FeedsListModel.describe($0)) } ?? .loaded
         if let failure, !loaded.isEmpty {
             appState.showNotice(FeedsListModel.describe(failure), systemImage: "exclamationmark.triangle.fill")
@@ -749,6 +753,7 @@ struct V2FeedReportsPage: View {
                 }
                 loaded = (loaded + more).sorted { $0.report.at > $1.report.at }
                 cursors[source] = page.next
+                loadedCursors[source] = page.next
             } catch {
                 guard reading == generation, !(error is CancellationError) else { return }
                 moreFailed = true
