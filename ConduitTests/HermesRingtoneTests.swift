@@ -142,4 +142,17 @@ extension VoiceConversationControllerTests {
         NotificationSharedSettings.mirror(preferences)
         XCTAssertEqual(NotificationSound.picked, .lantern, "the extension reads the pick")
     }
+
+    /// A relay before 0.32 drops the pick from its answer: the pick stays
+    /// this iPhone's and goes again once the relay says it keeps sounds.
+    func testTheNotificationSoundGoesAgainUntilTheRelayKeepsIt() {
+        let older = Data(#"{"installation": {"preferences": {"feed_report": true}}}"#.utf8)
+        let newer = Data(#"{"installation": {"preferences": {"notification_sound": "lantern"}}}"#.utf8)
+        XCTAssertFalse(PushNotificationService.relayKeepsSound(older))
+        XCTAssertTrue(PushNotificationService.relayKeepsSound(newer))
+        XCTAssertTrue(PushNotificationService.resendsSound(relayCapabilities: ["notification-sounds"], relayKeepsSound: false))
+        XCTAssertTrue(PushNotificationService.resendsSound(relayCapabilities: ["notification-sounds"], relayKeepsSound: nil))
+        XCTAssertFalse(PushNotificationService.resendsSound(relayCapabilities: ["notification-sounds"], relayKeepsSound: true))
+        XCTAssertFalse(PushNotificationService.resendsSound(relayCapabilities: ["feed-reports"], relayKeepsSound: false))
+    }
 }
