@@ -22,7 +22,7 @@ enum WindowBackgroundUITestFixture {
             && ProcessInfo.processInfo.arguments.contains(argument)
     }
 
-    /// Sets the Everywhere background to the tall picture; a bot's own picks are dropped so the card edits that one.
+    /// Sets the Everywhere background to the tall picture; a bot's own picks are dropped so the Everywhere pick is the one shown and edited.
     static func seedIfEnabled(store: ConduitBackgroundStore = .shared) {
         guard isEnabled else { return }
         let format = UIGraphicsImageRendererFormat()
@@ -33,8 +33,15 @@ enum WindowBackgroundUITestFixture {
             UIColor(red: 0.85, green: 0.62, blue: 0.30, alpha: 1).setFill()
             context.fill(CGRect(x: 0, y: pictureSize.height / 2, width: pictureSize.width, height: pictureSize.height / 2))
         }
-        guard let data = photo.jpegData(compressionQuality: 0.8),
-              var picture = try? store.keepPicture(data, name: pictureName) else { return }
+        var picture: ConduitBackground.PicturePick
+        do {
+            guard let data = photo.jpegData(compressionQuality: 0.8) else { throw ConduitBackgroundStore.PictureRefusal.decode }
+            picture = try store.keepPicture(data, name: pictureName)
+        } catch {
+            // Said here, so a test that finds no picture shows the seed failed, not the taps.
+            assertionFailure("WindowBackgroundUITestFixture: the test picture wasn't kept (\(error))")
+            return
+        }
         for dashboard in store.bots.keys {
             guard let id = UUID(uuidString: dashboard) else { continue }
             store.forgetDashboard(id)
