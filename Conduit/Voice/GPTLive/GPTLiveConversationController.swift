@@ -1299,7 +1299,11 @@ final class GPTLiveConversationController: ObservableObject {
             break
         }
         if !paused, endRequestedAt == nil {
-            // The opening first, while the hold a pause kept is still open.
+            // The opening first, with the hold a pause kept still open
+            // however long the return took.
+            if let held = openingHeldUntil, recoveryPending {
+                openingHeldUntil = max(held, now().addingTimeInterval(1))
+            }
             checkOpening()
             sendOpeningIfNeeded()
             deliverPendingJobUpdates()

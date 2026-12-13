@@ -1721,8 +1721,9 @@ extension VoiceConversationControllerTests {
         await settle(5)
         XCTAssertTrue(said.isEmpty, "Nobody can hear a line while another sound holds the audio")
         XCTAssertTrue(paused.isHoldingForOpeningForTesting, "The pause doesn't lose the line")
-        // Time passes between the last paused check and the audio's return.
-        current += 0.9
+        // Time passes between the last paused check and the audio's return,
+        // past the hold the pause kept.
+        current += 1.1
         pausedSession.onAudioPaused?(false)
         await settle(10)
         XCTAssertEqual(said, ["The deploy finished."], "The return itself checks the opening")
@@ -1740,7 +1741,7 @@ extension VoiceConversationControllerTests {
         current += GPTLiveConversationController.openingHold * 3
         early.checkOpening()
         XCTAssertTrue(early.isHoldingForOpeningForTesting)
-        current += 0.9
+        current += 1.1
         earlySession.onAudioPaused?(false)
         XCTAssertEqual(earlySession.speakable.map(\.text), ["[why]", "[why]"], "The second ask goes on return")
         current += GPTLiveConversationController.openingRecoveryDelay
