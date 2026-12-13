@@ -420,7 +420,8 @@ struct ChatView: View {
             Button(ConduitKeyboardShortcut.stop.title) { stopFromKeyboard() }
                 .keyboardShortcut(ConduitKeyboardShortcut.stop.shortcut)
                 // Nor the chat a Bot Chat on its way covers.
-                .disabled(!shell.chatTakesKeys || appState.botChatComingOverAnother != nil)
+                .disabled(!shell.chatTakesKeys || appState.botChatComingOverAnother != nil
+                    || appState.chatScreenAwaitsAnotherChat)
                 .frame(width: 0, height: 0)
                 .opacity(0)
                 .accessibilityHidden(true)
@@ -552,6 +553,9 @@ struct ChatView: View {
             // the same update, so the chat isn't laid out again when they
             // land (#1533).
             .opacity(appState.showsPendingNewChat || awaitsAnotherChat ? 0 : 1)
+            // Hidden, the chat left takes no touches either: a blind tap
+            // where its approval card sat would answer it (issue 4354).
+            .allowsHitTesting(!awaitsAnotherChat)
             .overlay {
                 if appState.showsPendingNewChat {
                     PendingNewChatView()
@@ -634,7 +638,7 @@ struct ChatView: View {
         // Files dragged onto the chat (Finder on a Mac, Files on an iPad)
         // are staged in the composer for the user to send (#1408); a file
         // or folder from the Folder puts its path in the draft (issue 1438).
-        .attachmentDropTarget(isEnabled: appState.composerIsEnabled, takesWorkspaceEntries: true) { providers in
+        .attachmentDropTarget(isEnabled: appState.composerIsEnabled && !appState.chatScreenAwaitsAnotherChat, takesWorkspaceEntries: true) { providers in
             appState.dropIntoComposer(providers)
         }
         .overlay(alignment: .top) {
