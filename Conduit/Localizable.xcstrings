@@ -215533,84 +215533,84 @@
         }
       }
     },
-    "Usage: /queue <message> | /queue list | /queue edit N <message> | /queue rm N | /queue clear" : {
+    "Usage: /queue [add] <message> | /queue list | /queue edit N <message> | /queue rm N | /queue clear" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verwendung: /queue <Nachricht> | /queue list | /queue edit N <Nachricht> | /queue rm N | /queue clear"
+            "value" : "Verwendung: /queue [add] <Nachricht> | /queue list | /queue edit N <Nachricht> | /queue rm N | /queue clear"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uso: /queue <mensaje> | /queue list | /queue edit N <mensaje> | /queue rm N | /queue clear"
+            "value" : "Uso: /queue [add] <mensaje> | /queue list | /queue edit N <mensaje> | /queue rm N | /queue clear"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Utilisation : /queue <message> | /queue list | /queue edit N <message> | /queue rm N | /queue clear"
+            "value" : "Utilisation : /queue [add] <message> | /queue list | /queue edit N <message> | /queue rm N | /queue clear"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Penggunaan: /queue <pesan> | /queue list | /queue edit N <pesan> | /queue rm N | /queue clear"
+            "value" : "Penggunaan: /queue [add] <pesan> | /queue list | /queue edit N <pesan> | /queue rm N | /queue clear"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uso: /queue <messaggio> | /queue list | /queue edit N <messaggio> | /queue rm N | /queue clear"
+            "value" : "Uso: /queue [add] <messaggio> | /queue list | /queue edit N <messaggio> | /queue rm N | /queue clear"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "使い方：/queue <メッセージ> | /queue list | /queue edit N <メッセージ> | /queue rm N | /queue clear"
+            "value" : "使い方：/queue [add] <メッセージ> | /queue list | /queue edit N <メッセージ> | /queue rm N | /queue clear"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "사용법: /queue <메시지> | /queue list | /queue edit N <메시지> | /queue rm N | /queue clear"
+            "value" : "사용법: /queue [add] <메시지> | /queue list | /queue edit N <메시지> | /queue rm N | /queue clear"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Użycie: /queue <wiadomość> | /queue list | /queue edit N <wiadomość> | /queue rm N | /queue clear"
+            "value" : "Użycie: /queue [add] <wiadomość> | /queue list | /queue edit N <wiadomość> | /queue rm N | /queue clear"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uso: /queue <mensagem> | /queue list | /queue edit N <mensagem> | /queue rm N | /queue clear"
+            "value" : "Uso: /queue [add] <mensagem> | /queue list | /queue edit N <mensagem> | /queue rm N | /queue clear"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Использование: /queue <сообщение> | /queue list | /queue edit N <сообщение> | /queue rm N | /queue clear"
+            "value" : "Использование: /queue [add] <сообщение> | /queue list | /queue edit N <сообщение> | /queue rm N | /queue clear"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kullanım: /queue <mesaj> | /queue list | /queue edit N <mesaj> | /queue rm N | /queue clear"
+            "value" : "Kullanım: /queue [add] <mesaj> | /queue list | /queue edit N <mesaj> | /queue rm N | /queue clear"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "用法：/queue <消息> | /queue list | /queue edit N <消息> | /queue rm N | /queue clear"
+            "value" : "用法：/queue [add] <消息> | /queue list | /queue edit N <消息> | /queue rm N | /queue clear"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "用法：/queue <訊息> | /queue list | /queue edit N <訊息> | /queue rm N | /queue clear"
+            "value" : "用法：/queue [add] <訊息> | /queue list | /queue edit N <訊息> | /queue rm N | /queue clear"
           }
         }
       }
@@ -216677,6 +216677,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "第 %@ 項已經是這段內容。"
+          }
+        }
+      }
+    },
+    "Queue item %@ is already being changed. Try again in a moment." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eintrag %@ wird gerade geändert. Versuch es gleich noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El elemento %@ ya se está cambiando. Inténtalo de nuevo en un momento."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’élément %@ est déjà en cours de modification. Réessayez dans un instant."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Item antrean %@ sedang diubah. Coba lagi sebentar lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’elemento %@ è già in fase di modifica. Riprova tra un momento."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キューの %@ 番はすでに変更中です。少ししてからもう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대기열 %@번은 이미 변경 중입니다. 잠시 후 다시 시도하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pozycja %@ jest właśnie zmieniana. Spróbuj ponownie za chwilę."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O item %@ da fila já está sendo alterado. Tente de novo em instantes."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Элемент %@ уже изменяется. Попробуйте ещё раз чуть позже."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kuyruk öğesi %@ zaten değiştiriliyor. Birazdan yeniden deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %@ 项正在更改中，请稍后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %@ 項正在變更中，請稍後再試。"
           }
         }
       }

@@ -5886,6 +5886,31 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(state.messages.count, screenRows)
         state.act(on: kept) { state.setRunning(false) }
 
+        // /queue's words act on its own queue, never the chat on screen's.
+        let keptRow = try XCTUnwrap(QueuedPrompt(object: [
+            "admission_id": .string("k1"), "input_id": .string("in-k1"), "text": .string("kept words"),
+            "status": .string("queued"), "sequence": .number(1),
+            "controls": .array([.string("steer"), .string("replace")])
+        ]))
+        kept.state.authorityQueue.apply([keptRow], for: "a")
+        let ranList = await run("/queue list")
+        XCTAssertTrue(ranList)
+        XCTAssertEqual(kept.state.messages.last?.content, "Queued (1):\n1. kept words")
+        XCTAssertTrue(state.authorityQueue.queued.isEmpty, "the chat on screen's queue is untouched")
+        let ranSameEdit = await run("/queue edit 1 kept words")
+        XCTAssertTrue(ranSameEdit)
+        XCTAssertEqual(kept.state.messages.last?.content, "Queue item 1 already says that.")
+        // Hermes' answer decides the note: none here, so the row stays and the note says why.
+        let ranRemove = await run("/queue rm 1")
+        XCTAssertTrue(ranRemove)
+        XCTAssertFalse(kept.state.messages.last?.content.hasPrefix("Removed queue item") ?? true)
+        let ranClear = await run("/queue clear")
+        XCTAssertTrue(ranClear)
+        XCTAssertTrue(kept.state.messages.last?.content.hasPrefix("Removed from the queue: 0") ?? false)
+        XCTAssertEqual(kept.state.authorityQueue.queued.map(\.admissionID), ["k1"])
+        XCTAssertEqual(state.messages.count, screenRows)
+        kept.state.authorityQueue.apply([], for: "a")
+
         // /reload mcp says to open the chat too, as /reload-mcp does.
         let executedBeforeReload = executed.count
         let ranReload = await run("/reload mcp")
