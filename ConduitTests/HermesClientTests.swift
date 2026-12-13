@@ -4099,6 +4099,114 @@ final class HermesClientTests: XCTestCase {
         }
     }
 
+    func testRefusedStopUsesRosterAcrossObservationOnlyForegroundCheck() async throws {
+        let (client, socket) = try await connectedClientForServerRequests(profile: "default")
+        defer { client.disconnect() }
+        let state = AppState(defaults: makeScratchDefaults("RefusalForegroundRoster"), loadSavedConnection: false)
+        state.client = client
+        let agent = setDelegateTailChat(state, parent: "parent", runtime: "old-runtime")
+        _ = setDelegateTailChat(state, parent: "parent", runtime: "new-runtime")
+        state.delegateAgents = [agent]
+        let stop = Task { try Task.checkCancellation(); return await state.interruptDelegateAgent(agent) }
+        defer { stop.cancel() }
+        let refused = try await waitForDelegateWire("subagent.interrupt", session: "old-runtime", after: 0, on: socket)
+        try await replyToDelegateWire(try XCTUnwrap(refused), ["found": false], on: socket)
+        let list = try await waitForDelegateWire("subagent.list", session: "new-runtime", after: 1, on: socket)
+        let check = state.beginReconciliation()
+        XCTAssertTrue(state.settleReconciliation(check))
+        try await replyToDelegateWire(try XCTUnwrap(list), ["subagents": [[String: Any]]()], on: socket)
+        let result = try await awaitResult(of: stop, "refusal roster after foreground check")
+        XCTAssertEqual(result, .notRunning, "Observation must not discard a conclusive refusal roster")
+        XCTAssertEqual(state.delegateAgents.first?.status, .completed)
+    }
+
+    func testPendingRosterSurvivesSameChatRefreshThatDoesNotAdmitResume() async throws {
+        let (client, socket) = try await connectedClientForServerRequests(profile: "default")
+        defer { client.disconnect() }
+        let state = AppState(defaults: makeScratchDefaults("PendingRosterDuringRefresh"), loadSavedConnection: false)
+        state.client = client
+        let old = setDelegateTailChat(state, parent: "old-runtime", runtime: "old-runtime")
+        let target = try XCTUnwrap(state.delegateAgentTailTarget(for: old))
+        admitDelegateTailInFixture(state, client: client, old: "old-runtime", new: "new-runtime")
+        _ = setDelegateTailChat(state, parent: "new-runtime", runtime: "new-runtime")
+        state.delegateAgents = [old]
+        let adoption = try XCTUnwrap(state.scheduleDelegateRosterAdoption(for: "new-runtime"))
+        defer { adoption.cancel() }
+        let list = try await waitForDelegateWire("subagent.list", session: "new-runtime", after: 0, on: socket)
+        let refresh = Task { await state.refreshActiveSession() }
+        defer { refresh.cancel() }
+        let resume = try await waitForDelegateWire("session.resume", session: "new-runtime", after: 1, on: socket)
+        try await replyToDelegateWire(try XCTUnwrap(list), ["subagents": [["subagent_id": old.id, "status": "running"]]], on: socket)
+        await adoption.value
+        XCTAssertTrue(state.delegateAgents.contains { $0.id == old.id && $0.sessionId == "new-runtime" }, "Same-chat refresh dropped the only confirming roster")
+        try await deliverFrame(["jsonrpc": "2.0", "id": try XCTUnwrap(try XCTUnwrap(resume)["id"] as? Int),
+                                "error": ["code": 4001, "message": "fixture refusal"]], to: socket)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while state.reconciliation != nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNil(state.reconciliation)
+        let sent = socket.sentTexts.count
+        let poll = Task { try Task.checkCancellation(); return await state.pollDelegateAgentTail(target) }
+        defer { poll.cancel() }
+        guard let output = try await waitForDelegateWire("subagent.tail", session: "new-runtime", after: sent, on: socket, optional: true) else {
+            return XCTFail("The confirmed route did not resume polling after the refresh refusal")
+        }
+        try await replyToDelegateWire(output, ["available": true, "text": "continued"], on: socket)
+        guard case .reply("new-runtime", .some(let tail)) = try await awaitResult(of: poll, "held output after refresh refusal") else {
+            return XCTFail("Expected output on the still-current route")
+        }
+        XCTAssertEqual(tail.text, "continued")
+    }
+
+    func testSameRuntimeResumeRequiresPositiveRosterAndRejectsDurableChange() async throws {
+        let (client, socket) = try await connectedClientForServerRequests(profile: "default")
+        defer { client.disconnect() }
+        for changed in [false, true] {
+            let state = AppState(defaults: makeScratchDefaults("SameRuntimeAdoption"), loadSavedConnection: false)
+            state.client = client
+            let agent = setDelegateTailChat(state, parent: "old-runtime", runtime: "old-runtime")
+            let durable = "stored-A"
+            let returned = changed ? "stored-B" : durable
+            state.sessions = [SessionSummary(id: agent.sessionId, storedSessionId: durable, alternateIds: [durable],
+                                             title: "Selected", model: "fixture", updatedLabel: "Now", profile: "default",
+                                             source: .chat, isActive: false, isArchived: false)]
+            state.conversationIdentityIndex.recordAuthoritative(runtimeID: agent.sessionId, durableID: durable, profile: "default", source: .resume)
+            let target = try XCTUnwrap(state.delegateAgentTailTarget(for: agent))
+            let token = state.beginReconciliation()
+            // The actual identity gate admits a known stored alias without
+            // changing the original runtime or the primary catalog key.
+            let selected = ConversationIdentity(profile: "default", durableSessionID: durable, runtimeSessionID: agent.sessionId,
+                                                acceptedSessionIDs: [agent.sessionId, durable, returned])
+            let sent = socket.sentTexts.count
+            let resume = Task { try Task.checkCancellation(); return await state.reconcile(sessionId: agent.sessionId, using: client, token: token,
+                acceptedSessionIDs: selected.acceptedSessionIDs, conversationIdentity: selected, historySourceUnavailable: true) }
+            defer { resume.cancel() }
+            let request = try await waitForDelegateWire("session.resume", after: sent, on: socket)
+            try await replyToDelegateWire(try XCTUnwrap(request), ["session_id": agent.sessionId, "stored_session_id": returned,
+                                                                 "messages": [[String: Any]](), "running": false], on: socket)
+            let admitted = try await awaitResult(of: resume, "same runtime resume")
+            XCTAssertTrue(admitted)
+            let wireList = try await waitForDelegateWire("subagent.list", session: agent.sessionId, after: sent, on: socket)
+            let children: [[String: Any]] = changed ? [["subagent_id": agent.id, "status": "running"]] : []
+            try await replyToDelegateWire(try XCTUnwrap(wireList), ["subagents": children], on: socket)
+            let deadline = ContinuousClock.now + .seconds(2)
+            while state.shownRuntime.delegateRosterAdoption != nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertNil(state.shownRuntime.delegateRosterAdoption)
+            XCTAssertEqual(state.activeChatScrollSessionIdentity.canonicalSessionID, agent.sessionId)
+            XCTAssertTrue(state.delegateAgents.contains { $0.id == agent.id && $0.status == .running })
+            let offset = socket.sentTexts.count
+            let poll = Task { try Task.checkCancellation(); return await state.pollDelegateAgentTail(target) }
+            defer { poll.cancel() }
+            if let unexpected = try await waitForDelegateWire("subagent.tail", after: offset, on: socket, optional: true) {
+                try await replyToDelegateWire(unexpected, ["available": true, "text": "unconfirmed output"], on: socket)
+                XCTFail(changed ? "Contradictory parent still authorized a wire tail" : "Same-route empty roster still authorized a wire tail")
+                continue
+            }
+            guard case .stopped = try await awaitResult(of: poll, "unconfirmed same-runtime target") else {
+                return XCTFail("A completed unconfirmed adoption must stop")
+            }
+        }
+    }
+
     func testDurableOnlyTailPromotionRequiresPositiveRoster() async throws {
         let (client, socket) = try await connectedClientForServerRequests(profile: "default")
         defer { client.disconnect() }

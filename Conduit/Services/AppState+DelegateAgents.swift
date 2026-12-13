@@ -63,7 +63,7 @@ struct DelegateRosterAdoption {
     let sessionID: String
     let client: ObjectIdentifier
     let profile: String
-    let viewport: UInt64
+    var viewport: UInt64
     let dashboardSwitch: UInt64
 }
 
@@ -142,10 +142,11 @@ extension AppState {
     }
 
     private func ownsDelegateRosterAdoption(_ adoption: DelegateRosterAdoption, client: HermesClient) -> Bool {
-        !Task.isCancelled && self.client === client && chatOnScreenIsInScope && chatOnScreenRuntime === shownRuntime
-            && shownRuntime.delegateRosterAdoption?.id == adoption.id && activeSessionId == adoption.sessionID
-            && adoption.client == ObjectIdentifier(client) && adoption.viewport == chatViewportTransitionGeneration
-            && adoption.dashboardSwitch == dashboardSwitchGeneration && adoption.profile == activeProfile
+        guard let current = shownRuntime.delegateRosterAdoption, current.id == adoption.id else { return false }
+        return !Task.isCancelled && self.client === client && chatOnScreenIsInScope && chatOnScreenRuntime === shownRuntime
+            && activeSessionId == current.sessionID && current.client == ObjectIdentifier(client)
+            && current.viewport == chatViewportTransitionGeneration && current.dashboardSwitch == dashboardSwitchGeneration
+            && current.profile == activeProfile
     }
 
     /// Reads the delegate agents Hermes still has for the chat just opened
@@ -165,18 +166,17 @@ extension AppState {
         let viewport = chatViewportTransitionGeneration
         let dashboard = dashboardSwitchGeneration
         let profile = activeProfile
-        let reconcile = shownChat.reconciliationToken
+        let resumeRevision = runtime.delegateRosterResumeRevision
         // Alias membership is discovery, not ownership of an asynchronous
         // roster. An older runtime must not insert or update a reused child.
         func stillOpen() -> Bool {
             guard !Task.isCancelled, self.client === client, shownRuntime === runtime,
-                  chatOnScreenRuntime === runtime, chatOnScreenIsInScope, activeSessionId == sessionID,
-                  viewport == chatViewportTransitionGeneration, dashboard == dashboardSwitchGeneration,
-                  profile == activeProfile else { return false }
-            // A registered adoption is superseded by a newer roster, not
-            // by an observation-only foreground check that never resumes.
-            return adoption.map { ownsDelegateRosterAdoption($0, client: client) }
-                ?? (reconcile == shownChat.reconciliationToken)
+                  chatOnScreenRuntime === runtime, chatOnScreenIsInScope, activeSessionId == sessionID else { return false }
+            if let adoption { return ownsDelegateRosterAdoption(adoption, client: client) }
+            // A refusal check can survive observation, but not admission of
+            // a new resume, even when it returns the same runtime ID.
+            return viewport == chatViewportTransitionGeneration && dashboard == dashboardSwitchGeneration
+                && profile == activeProfile && resumeRevision == runtime.delegateRosterResumeRevision
         }
         guard stillOpen() else { return nil }
         let roster: [DelegateAgentActivity]
@@ -305,12 +305,20 @@ extension AppState {
     /// boundary; other transitions (including an automatic replacement) do
     /// not use this helper. The next resume still has to adopt the route.
     func beginViewportRefreshKeepingDelegateTail() -> UInt64 {
+        let runtime = shownRuntime
         let held = shownRuntime.delegateAgentTailTarget.flatMap { target in
             ownsDelegateAgentTail(target) && activeSessionId == target.sessionID
                 && target.client === client ? target : nil
         }
+        let adoption = runtime.delegateRosterAdoption.flatMap { pending in
+            client.map { ownsDelegateRosterAdoption(pending, client: $0) } == true ? pending : nil
+        }
         let generation = beginExplicitChatViewportTransition(navigates: false)
         if let held { held.viewport = generation }
+        if var adoption, runtime.delegateRosterAdoption?.id == adoption.id {
+            adoption.viewport = generation
+            runtime.delegateRosterAdoption = adoption
+        }
         return generation
     }
 
@@ -328,9 +336,17 @@ extension AppState {
     /// to the pre-catalog viewport. Accepted aliases by themselves don't count.
     func noteDelegateTailResume(token: UUID, requestedID: String, identity: ConversationIdentity,
                                 runtimeID: String, durableID: String?, profile: String, client: HermesClient) {
-        guard let target = shownRuntime.delegateAgentTailTarget, ownsDelegateAgentTail(target),
-              target.reconciliationToken == token, self.client === client, activeSessionId == target.sessionID,
-              profilesMatch(target.conversationProfile, profile), !runtimeID.isEmpty else { return }
+        guard self.client === client, shownChat.reconciliationToken == token else { return }
+        let runtime = shownRuntime
+        runtime.delegateRosterResumeRevision = UUID()
+        runtime.delegateRosterAdoption = nil
+        guard let target = runtime.delegateAgentTailTarget, ownsDelegateAgentTail(target),
+              target.reconciliationToken == token, activeSessionId == target.sessionID else { return }
+        // An admitted chat resume must either advance this reader or retire
+        // it. A reused runtime/canonical string cannot preserve an old grant.
+        var handoff = false
+        defer { if !handoff { runtime.delegateAgentTailTarget = nil } }
+        guard profilesMatch(target.conversationProfile, profile), !runtimeID.isEmpty else { return }
         let heldDurable = target.durableID
         let selectedDurable = identity.durableSessionID
         let matchingDurable = heldDurable != nil && heldDurable == selectedDurable
@@ -346,11 +362,11 @@ extension AppState {
         let oldRuntime = target.sessionID
         target.durableID = heldDurable ?? durableID
         target.parentIDs = Set([previouslyAuthorized, oldRuntime, runtimeID, target.durableID].compactMap { $0 })
-        target.needsRoster = target.needsRoster || target.client !== client || oldRuntime != runtimeID
-            || heldDurable != target.durableID
+        target.needsRoster = true
         target.sessionID = runtimeID
         target.client = client
         target.revision = UUID()
+        handoff = true
     }
 
     /// The action may race a route change between opening the menu and tapping.

@@ -41,6 +41,8 @@ final class DashboardRuntime: ObservableObject {
     @Published var connection: HermesConnection?
     @Published var client: HermesClient?
     var delegateRosterAdoption: DelegateRosterAdoption?
+    // Only an admitted resume retires reads on the same runtime and client.
+    var delegateRosterResumeRevision = UUID()
     // The sheet and its pending adoption belong to this viewport and socket,
     // not the lists copied for a visit back to this dashboard.
     weak var delegateAgentTailTarget: DelegateAgentTailTarget?
