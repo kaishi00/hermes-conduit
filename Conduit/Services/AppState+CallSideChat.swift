@@ -193,7 +193,12 @@ extension AppState {
         let dashboard = activeDashboardID?.uuidString ?? "-"
         guard let record = CallSideChat.latest(in: callSideChatRecords, home: home, dashboard: dashboard,
                                                 profile: activeProfile, now: now),
-              !voiceBackgroundJobSupervisor.isDeletedChat(record.side) else { return nil }
+              !voiceBackgroundJobSupervisor.isDeletedChat(record.side),
+              // A side chat an earlier call left paused on an approval or a
+              // question would refuse every request this call makes, and
+              // the call can't answer it: a new side chat instead.
+              !voiceBackgroundJobSupervisor.chatWaitsOnInput(record.side) else { return nil }
+        let profile = activeProfile
         let read: SessionUsageReadout? = await withTaskGroup(of: SessionUsageReadout?.self) { group in
             group.addTask { @MainActor [weak self] in
                 guard let self else { return nil }
@@ -207,7 +212,11 @@ extension AppState {
             group.cancelAll()
             return first
         }
-        guard !voiceBackgroundJobSupervisor.isDeletedChat(record.side) else { return nil }
+        // Again after the read: deleted, paused, or another dashboard or
+        // profile is now the active one (its side chat isn't this one's).
+        guard !voiceBackgroundJobSupervisor.isDeletedChat(record.side),
+              !voiceBackgroundJobSupervisor.chatWaitsOnInput(record.side),
+              (activeDashboardID?.uuidString ?? "-") == dashboard, activeProfile == profile else { return nil }
         // An unread usage doesn't count as long, as for a home; one Hermes
         // has no row for is gone (deleted elsewhere), so a new one is made.
         switch read {

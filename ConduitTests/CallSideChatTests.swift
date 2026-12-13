@@ -550,6 +550,23 @@ final class CallSideChatTests: XCTestCase {
         appState.finishVoiceCallRecording()
     }
 
+    func testACallSavingNothingStillKeepsItsSideChatAtHangUp() async {
+        let appState = makeAppState(contextUsed: 60_000)
+        appState.chatUsageForTesting = { _ in nil }
+        let supervisor = appState.voiceBackgroundJobSupervisor
+        supervisor.pendingSideChat = home
+        supervisor.attachLiveThread(nil)
+        // No recorder (Save calls off): the first request's side chat is noted all the same.
+        appState.noteVoiceCallSideChat(side)
+        XCTAssertNil(appState.voiceCallRecorder)
+        // Every mode's hang-up lets go of the home.
+        supervisor.detachLiveThread()
+        XCTAssertNil(appState.callSideChatInUse)
+
+        _ = await appState.liveCallAttachment(from: home, source: .composer)
+        XCTAssertEqual(supervisor.pendingSideChatContinuing, side, "kept at hang-up, saved or not")
+    }
+
     func testASideChatThatCompressedIsntGoneOnIn() async {
         let appState = makeAppState(contextUsed: 60_000)
         let supervisor = appState.voiceBackgroundJobSupervisor

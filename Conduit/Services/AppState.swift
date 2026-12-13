@@ -3089,6 +3089,7 @@ final class AppState: ObservableObject {
             callLeftChat: { [weak self] profile, chat, call in
                 self?.voiceCallLeftChat(profile: profile, chat: chat, call: call)
             },
+            callLeftSideChat: { [weak self] in self?.keepCallSideChatAtHangUp() },
             activeProfile: { [weak self] in self?.voiceCallProfile },
             submit: { [weak self] sessionID, text in
                 guard let self else { throw HermesError.notConnected }

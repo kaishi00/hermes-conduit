@@ -392,6 +392,9 @@ struct VoiceBackgroundJobBackend {
     /// voice mode ends this way, Classic too, which never saves its turns
     /// with the chat.
     var callLeftChat: @MainActor (_ profile: String?, _ chat: String, _ call: String?) -> Void = { _, _, _ in }
+    /// A call from a long chat let go of its home (every voice mode's hang-up,
+    /// saved or not): its side chat is kept for the home's next call.
+    var callLeftSideChat: @MainActor () -> Void = {}
     /// The active profile, read as a job without one is made, so a switch
     /// while its session is made can't file it under another bot.
     var activeProfile: @MainActor () -> String? = { nil }
@@ -2481,6 +2484,16 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// whatever already runs in the chat (a typed message) to finish: a
     /// voice request never steers or interrupts other work. Returns the
     /// turn's ledger id, or what to tell the user when it can't be queued.
+    /// Whether a turn in `chat` is paused on an approval or a question that
+    /// an earlier call left: a new turn there would be refused until it's
+    /// answered.
+    func chatWaitsOnInput(_ chat: VoiceThreadTarget) -> Bool {
+        jobs.contains { job in
+            job.status == .needsInput && job.isThreadTurn
+                && threadTargets[job.id].map { Self.sameChat($0, chat) } == true
+        }
+    }
+
     func startThreadTurn(request: String) -> (jobID: UUID?, refusal: String?) {
         let request = request.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let thread = liveThread else {
@@ -2797,6 +2810,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     }
 
     func detachLiveThread() {
+        if sideChatHome != nil { backend.callLeftSideChat() }
         liveThread = nil
         deletedLiveThread = nil
         sideChatHome = nil
