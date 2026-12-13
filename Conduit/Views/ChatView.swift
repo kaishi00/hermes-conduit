@@ -4470,6 +4470,8 @@ private struct SettledToolCardContent: View, Equatable {
 /// A step's line under its words: where it ran, when that was the user's
 /// computer ("On your computer · ls ~/Downloads"), then what it was about.
 struct ChatStepPlaceLine: View {
+    /// Its row is equatable without the language: the mark redraws itself.
+    @ObservedObject var appLanguage = AppLanguageStore.shared
     let place: ChatStepPlace?
     let subject: String?
 

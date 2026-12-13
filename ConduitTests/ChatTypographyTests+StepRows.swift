@@ -315,6 +315,9 @@ extension ChatTypographyTests {
         let big = String(repeating: "x", count: ChatStepSubject.parseLimit * 5)
         XCTAssertEqual(ChatStepPlace(input: #"{"path": "a.txt", "content": "\#(big)", "device": "user"}"#, output: nil), .userComputer)
         XCTAssertNil(ChatStepPlace(input: #"{"path": "a.json", "content": "{\"device\": \"user\"} \#(big)"}"#, output: nil))
+        // A large batch with one call on the computer isn't marked whole,
+        // as a small one isn't.
+        XCTAssertNil(ChatStepPlace(input: #"{"calls": [{"name": "write_file", "arguments": {"content": "\#(big)", "device": "user"}}, {"name": "terminal", "arguments": {"command": "ls"}}]}"#, output: nil))
         // A success that quotes the words isn't a refusal.
         XCTAssertEqual(ChatStepPlace(input: onUser, output: #"{"success": true, "error": "The user declined to let you "}"#), .userComputer)
         XCTAssertEqual(ChatStepPlace.userComputer.title, AppLocalization.string("On your computer", table: .chat))

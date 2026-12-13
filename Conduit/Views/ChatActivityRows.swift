@@ -376,6 +376,9 @@ enum ChatStepPlace: Equatable {
         // Too large to parse on the main thread (a write_file or patch of a
         // big file): find the key itself. One inside the file's text is
         // escaped (`\"device\"`), so it isn't taken for the call's own.
+        // A batch's envelope (`"calls"`) has no device of its own, as when
+        // it's small enough to parse: a call inside it doesn't mark the row.
+        guard input.range(of: #"(?<!\\)"calls"\s*:"#, options: .regularExpression) == nil else { return false }
         return input.range(of: #"(?<!\\)"device"\s*:\s*"user""#, options: .regularExpression) != nil
     }
 
