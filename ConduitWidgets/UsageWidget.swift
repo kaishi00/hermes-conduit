@@ -12,6 +12,9 @@ struct UsageWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: UsageWidgetTimelineProvider()) { entry in
             UsageWidgetView(entry: entry)
+                // Dates drawn with a Text style (.relative, .time) follow the
+                // language the widget's words are in, not the device's.
+                .environment(\.locale, WidgetLocalization.locale(language: entry.snapshot?.appLanguage ?? "system"))
         }
         .configurationDisplayName("Plan limits")
         .description("See how much of your plan's limits you've used, and when they reset.")

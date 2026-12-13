@@ -13,6 +13,9 @@ struct InboxWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: InboxWidgetTimelineProvider()) { entry in
             InboxWidgetView(entry: entry)
+                // Dates drawn with a Text style (.relative, .time) follow the
+                // language the widget's words are in, not the device's.
+                .environment(\.locale, WidgetLocalization.locale(language: entry.snapshot?.appLanguage ?? "system"))
         }
         .configurationDisplayName("Inbox")
         .description("Your unread feed reports, newest first.")

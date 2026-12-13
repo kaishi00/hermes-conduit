@@ -29,7 +29,12 @@ enum WidgetLocalization {
     /// English times beside its English words.
     static func locale(language: String, shown: String? = Bundle.main.preferredLocalizations.first,
                        device: Locale = .current) -> Locale {
-        if language != "system", !language.isEmpty { return Locale(identifier: language) }
+        // A pinned language the bundle no longer ships falls back to the
+        // system's, as `string` does, so words and numbers agree.
+        if language != "system", !language.isEmpty,
+           Bundle.main.path(forResource: language, ofType: "lproj") != nil {
+            return Locale(identifier: language)
+        }
         guard let shown else { return device }
         let deviceLanguage = Locale.Language(identifier: device.language.maximalIdentifier)
         let ui = Locale.Language(identifier: Locale.Language(identifier: shown).maximalIdentifier)

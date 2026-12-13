@@ -12,6 +12,9 @@ struct PulseWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: PulseWidgetProvider()) { entry in
             PulseWidgetView(entry: entry)
+                // Dates drawn with a Text style (.relative, .time) follow the
+                // language the widget's words are in, not the device's.
+                .environment(\.locale, WidgetLocalization.locale(language: entry.snapshot?.appLanguage ?? "system"))
         }
         .configurationDisplayName("Pulse")
         .description("See what Pulse brought up, and handle it without opening Conduit.")
