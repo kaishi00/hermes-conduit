@@ -906,12 +906,14 @@ struct ChatView: View {
             // or leave it waiting. Only while the chat shows, as the check
             // above. Nor under a saved copy of another chat, which draws
             // no line.
-            .task(id: "\(appState.activeSessionId ?? "")|\(appState.backgroundAgentsAwaited > 0)|\(appState.isBusy)|\(scenePhase == .active)|\(appState.showSidebar && !shell.hasChatBeside)|\(shell.isTabActive)|\(appState.savedCopyScrollSessionKey == nil)") {
+            .task(id: "\(appState.activeSessionId ?? "")|\(appState.backgroundAgentsAwaited > 0)|\(appState.isBusy || appState.activeChatRepliesElsewhere)|\(scenePhase == .active)|\(appState.showSidebar && !shell.hasChatBeside)|\(shell.isTabActive)|\(appState.savedCopyScrollSessionKey == nil)") {
                 guard appState.activeSessionId != nil, scenePhase == .active,
                       appState.savedCopyScrollSessionKey == nil,
                       !appState.showSidebar || shell.hasChatBeside, shell.isTabActive else { return }
                 await appState.refreshDelegateAgents()
-                while !Task.isCancelled, appState.isBusy || appState.backgroundAgentsAwaited > 0 {
+                // A turn running on another device counts too: its agents'
+                // frames may never reach this one.
+                while !Task.isCancelled, appState.isBusy || appState.activeChatRepliesElsewhere || appState.backgroundAgentsAwaited > 0 {
                     try? await Task.sleep(for: ChatAwaitingAgentsLine.refreshInterval)
                     guard !Task.isCancelled else { return }
                     await appState.refreshDelegateAgents()

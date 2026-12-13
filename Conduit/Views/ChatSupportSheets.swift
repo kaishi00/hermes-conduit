@@ -636,11 +636,13 @@ private struct DelegateAgentTailSheet: View {
                                     .textSelection(.enabled)
                                     .fixedSize(horizontal: false, vertical: true)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                            } else if !loaded {
-                                ProgressView().frame(maxWidth: .infinity).padding(.top, 44)
                             } else if !lines.isEmpty {
-                                Text(AppLocalization.string("Hermes didn't send this agent's full output, so this is its recent activity.", table: .chat))
-                                    .scaledFont(.caption).foregroundStyle(.secondary)
+                                // The card's lines show at once; the caption
+                                // once Hermes' reads have come back empty.
+                                if loaded {
+                                    Text(AppLocalization.string("Hermes didn't send this agent's full output, so this is its recent activity.", table: .chat))
+                                        .scaledFont(.caption).foregroundStyle(.secondary)
+                                }
                                 ForEach(lines) { line in
                                     HStack(alignment: .top, spacing: 8) {
                                         Text(line.kind == .tool ? "›" : "•").foregroundStyle(line.isError ? .red : .conduitAccent)
@@ -649,6 +651,8 @@ private struct DelegateAgentTailSheet: View {
                                             .fixedSize(horizontal: false, vertical: true)
                                     }
                                 }
+                            } else if !loaded {
+                                ProgressView().frame(maxWidth: .infinity).padding(.top, 44)
                             } else {
                                 ContentUnavailableView(
                                     failed ? AppLocalization.string("Couldn't load output", table: .chat) : AppLocalization.string("No output yet", table: .chat),
@@ -691,6 +695,7 @@ private struct DelegateAgentTailSheet: View {
             }
         }
         .task {
+            lines = activity()
             while !Task.isCancelled {
                 let next = await load()
                 failed = next == nil
