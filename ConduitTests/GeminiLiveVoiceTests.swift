@@ -3433,6 +3433,35 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(join("", "Hello"), "Hello")
     }
 
+    /// Local Live, Qwen and Grok stream pieces of words with their spaces in
+    /// them: a space put back between two pieces split every word ("É n ho
+    /// zt am", Attila, 2026-12-13). Their controllers join pieces as they come.
+    func testALiveModeThatStreamsWordPiecesKeepsItsWordsWhole() async {
+        let session = FakeGeminiLiveSessionControl()
+        let tokens = FakeGeminiLiveTokens()
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        let controller = GeminiLiveConversationController(
+            makeSession: { session },
+            availability: { try await tokens.availability() },
+            tools: GeminiLiveToolBridge(supervisor: supervisor),
+            input: FakeGeminiLiveInput(),
+            output: FakeGeminiLiveOutput(),
+            routePolicy: { .fullDuplex },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
+            notificationCenter: NotificationCenter(),
+            restoresDroppedSpaces: false
+        )
+        await controller.start()
+        session.becomeReady()
+        session.onEvent?(.inputTranscription("mesélj"))
+        for piece in ["É", "n", " ho", "zt", "am", " egy", "et", "."] {
+            session.onEvent?(.outputTranscription(piece))
+        }
+        XCTAssertEqual(controller.transcript.last?.speaker, .assistant)
+        XCTAssertEqual(controller.transcript.last?.text, "Én hoztam egyet.")
+        controller.stop()
+    }
+
     func testGeminiLiveSetupSendsTheChosenVoiceAndOmitsItForTheDefault() throws {
         let chosen = try XCTUnwrap(GeminiLiveProtocol.setupMessage(
             systemInstruction: "", functions: [], voice: "Kore", resumptionHandle: nil

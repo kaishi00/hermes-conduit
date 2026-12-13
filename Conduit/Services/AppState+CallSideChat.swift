@@ -38,6 +38,47 @@ enum CallSideChat {
         return Double(contextUsed) >= Double(contextMax) * contextShare
     }
 
+    /// A call from a long chat goes on in the side chat of that chat's last
+    /// call when that call ended this recently, so hanging up and calling
+    /// again (or a dropped call) keeps everything Hermes did and heard
+    /// (Eric, 2026-12-13, from Attila's report).
+    static let continueWindow: TimeInterval = 3600
+    /// The side chats kept, newest last.
+    static let keptRecords = 20
+    static let recordsKey = "conduit.voice.callSideChats"
+
+    /// A call's side chat and the long chat it's filed under, on a dashboard
+    /// and the call's profile, and when the call ended (nil while it runs).
+    struct Record: Codable, Equatable {
+        var home: VoiceThreadTarget
+        var side: VoiceThreadTarget
+        var dashboard: String
+        var profile: String
+        var endedAt: Date?
+
+        func isHome(_ thread: VoiceThreadTarget) -> Bool {
+            [thread.storedSessionID, thread.runtimeSessionID].compactMap { $0 }.contains { home.owns(sessionID: $0) }
+        }
+    }
+
+    /// The newest record for `home`'s last call, on `dashboard` and `profile`,
+    /// that ended within `continueWindow` of `now`.
+    static func latest(in records: [Record], home: VoiceThreadTarget, dashboard: String, profile: String, now: Date) -> Record? {
+        records.last { record in
+            guard record.dashboard == dashboard, record.profile == profile, record.isHome(home),
+                  let ended = record.endedAt else { return false }
+            let gap = now.timeIntervalSince(ended)
+            return gap >= 0 && gap <= continueWindow
+        }
+    }
+
+    /// `records` with `record` as the newest for its home, within `keptRecords`.
+    static func keeping(_ record: Record, in records: [Record]) -> [Record] {
+        var kept = records.filter { !($0.dashboard == record.dashboard && $0.profile == record.profile && $0.isHome(record.home)) }
+        kept.append(record)
+        return Array(kept.suffix(keptRecords))
+    }
+
     /// Which calls from a chat may run in a side chat: a new one. A call
     /// from Hermes answered in the chat joins it, since Hermes waits there
     /// for what it asked.
@@ -100,7 +141,72 @@ extension AppState {
               // Again after the usage read: a picture staged during it keeps the call too.
               pendingScreenshot(forThread: thread) == nil else { return thread }
         voiceBackgroundJobSupervisor.pendingSideChat = thread
+        let continuing = await lastCallSideChat(home: thread)
+        // Another start may have staged its own home during the read.
+        if voiceBackgroundJobSupervisor.pendingSideChat == thread {
+            voiceBackgroundJobSupervisor.pendingSideChatContinuing = continuing
+        }
         return nil
+    }
+
+    // MARK: The last call's side chat
+
+    private var callSideChatRecords: [CallSideChat.Record] {
+        get {
+            guard let data = defaults.data(forKey: CallSideChat.recordsKey) else { return [] }
+            return (try? JSONDecoder().decode([CallSideChat.Record].self, from: data)) ?? []
+        }
+        set {
+            if let data = try? JSONEncoder().encode(newValue) { defaults.set(data, forKey: CallSideChat.recordsKey) }
+        }
+    }
+
+    /// The live call runs its requests in `side`, filed under its home: kept
+    /// at hang-up for the home's next call.
+    func noteCallSideChatInUse(_ side: VoiceThreadTarget) {
+        let supervisor = voiceBackgroundJobSupervisor
+        guard let home = supervisor.sideChatHome, !supervisor.sideChatHomeTakesNoTurns else { return }
+        callSideChatInUse = CallSideChat.Record(
+            home: home, side: side,
+            dashboard: (liveCallDashboardID ?? activeDashboardID)?.uuidString ?? "-",
+            profile: liveCallProfile ?? activeProfile
+        )
+    }
+
+    /// The call ended: its side chat is kept for its home's next call.
+    func keepCallSideChatAtHangUp(now: Date = Date()) {
+        guard var record = callSideChatInUse else { return }
+        callSideChatInUse = nil
+        record.endedAt = now
+        callSideChatRecords = CallSideChat.keeping(record, in: callSideChatRecords)
+    }
+
+    /// The side chat a new call from `home` goes on in: its last call's,
+    /// when that call ended within the hour, the side chat is still there
+    /// and hasn't compressed (a long side chat would pause the call as its
+    /// home did, so the call makes a new one). Nil makes a new side chat.
+    func lastCallSideChat(home: VoiceThreadTarget, now: Date = Date()) async -> VoiceThreadTarget? {
+        let dashboard = activeDashboardID?.uuidString ?? "-"
+        guard let record = CallSideChat.latest(in: callSideChatRecords, home: home, dashboard: dashboard,
+                                                profile: activeProfile, now: now),
+              !voiceBackgroundJobSupervisor.isDeletedChat(record.side) else { return nil }
+        let read: SessionUsageReadout? = await withTaskGroup(of: SessionUsageReadout?.self) { group in
+            group.addTask { @MainActor [weak self] in
+                guard let self else { return nil }
+                return await (self.chatUsageForTesting ?? self.loadChatUsage)(record.side)
+            }
+            group.addTask {
+                try? await Task.sleep(for: CallSideChat.usageWait)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+        guard !voiceBackgroundJobSupervisor.isDeletedChat(record.side) else { return nil }
+        // An unread usage doesn't count as long, as for a home.
+        if case .loaded(let usage)? = read, usage.compressions > 0 { return nil }
+        return record.side
     }
 
     /// Whether a resumed call's new requests run in a side chat: the host

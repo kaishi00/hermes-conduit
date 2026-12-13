@@ -2699,7 +2699,9 @@ final class AppState: ObservableObject {
                 guard let self else { return [] }
                 return self.loadCallVoicePreferences(profile: self.voiceCallProfile).resolvedSpokenEndConversationPhrases
             },
-            openingPrompt: { [weak self] in self?.liveHermesCall?.openingTurn ?? self?.liveCallStyle.openingPrompt }
+            openingPrompt: { [weak self] in self?.liveHermesCall?.openingTurn ?? self?.liveCallStyle.openingPrompt },
+            // xAI streams pieces of words with their spaces in them.
+            restoresDroppedSpaces: false
         )
         // A hands-free goodbye closes the sheet like the Close button.
         controller.onEndConversation = { [weak self] in self?.closeGrokLiveConversation() }
@@ -2738,6 +2740,10 @@ final class AppState: ObservableObject {
     /// The chat a Local Live call that started with none made for its
     /// turns, kept for the rest of the call.
     var localLiveOwnChat: VoiceThreadTarget?
+    /// The live call's side chat and the long chat it's filed under, once
+    /// it has one: kept at hang-up, so a call from that chat within the
+    /// hour goes on there (`CallSideChat.Record`).
+    var callSideChatInUse: CallSideChat.Record?
 
     /// A Local Live call's turns, run as Hermes turns in the call's chat.
     lazy var localLiveTurns: LocalLiveTurnRunner = LocalLiveTurnRunner(backend: LocalLiveTurnRunner.Backend(
@@ -2955,7 +2961,10 @@ final class AppState: ObservableObject {
             openingPrompt: { [weak self] in
                 guard let self, self.callRunsLocalLiveAgent else { return nil }
                 return self.liveHermesCall?.openingTurn
-            }
+            },
+            // The speech server streams pieces of words with their spaces in
+            // them: a space put back split every word (Attila, 2026-12-13).
+            restoresDroppedSpaces: false
         )
         // A hands-free goodbye closes the sheet like the Close button.
         controller.onEndConversation = { [weak self] in self?.closeLocalLiveConversation() }
@@ -3476,6 +3485,9 @@ final class AppState: ObservableObject {
     /// side chat check sends (`resumedCallWantsSideChat`), so a test can
     /// answer within or past its wait and change things meanwhile (issue 3916).
     var chatUsageForTesting: (@MainActor (VoiceThreadTarget) async -> SessionUsageReadout?)?
+    /// Test-only seam: answers the live-row read that names a call's chat
+    /// when the device has no stored id for it (`hostStoredChatID`).
+    var hostStoredChatIDForTesting: (@MainActor (VoiceThreadTarget) async -> String?)?
 
     // MARK: - Cron
 

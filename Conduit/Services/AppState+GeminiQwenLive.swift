@@ -343,7 +343,9 @@ extension AppState {
             },
             // A call Hermes made opens with why it called, not a greeting (#449).
             openingPrompt: { [weak self] in self?.liveHermesCall?.openingTurn ?? self?.liveCallStyle.openingPrompt },
-            provider: provider
+            provider: provider,
+            // Qwen streams pieces of words with their spaces in them.
+            restoresDroppedSpaces: !qwen
         )
         controller.startsMuted = { [weak self] in self?.hermesCallStartsMuted ?? false }
         // Gemini sends no turn detection events, so only Qwen's calls are traced.

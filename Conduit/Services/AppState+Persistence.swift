@@ -538,6 +538,8 @@ extension AppState {
     /// host recaps the call there, and the side chat stays one of the call's
     /// jobs, filed under the home and archived once answered (#1445).
     func noteVoiceCallSideChat(_ thread: VoiceThreadTarget) {
+        // Kept for the home's next call, saved or not.
+        noteCallSideChatInUse(thread)
         guard let recorder = voiceCallRecorder else { return }
         let ids = [thread.storedSessionID, thread.runtimeSessionID].compactMap { $0 }.filter { !$0.isEmpty }
         guard let id = ids.first else { return }

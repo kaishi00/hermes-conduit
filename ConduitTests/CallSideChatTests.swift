@@ -481,4 +481,102 @@ final class CallSideChatTests: XCTestCase {
         XCTAssertNil(appState.voiceBackgroundJobSupervisor.sideChatContext)
         appState.finishVoiceCallRecording()
     }
+
+    // MARK: - A call from a long chat goes on in its last side chat (Eric, 2026-12-13)
+
+    private let side = VoiceThreadTarget(runtimeSessionID: "rt-side", storedSessionID: "st-side", title: "")
+
+    func testTheLastSideChatIsTheHomesWithinTheHourOnItsDashboardAndProfile() {
+        let now = Date(timeIntervalSince1970: 10_000)
+        let record = CallSideChat.Record(home: home, side: side, dashboard: "d", profile: "default", endedAt: now.addingTimeInterval(-600))
+        let records = CallSideChat.keeping(record, in: [])
+        let byRuntime = VoiceThreadTarget(runtimeSessionID: "rt-home", storedSessionID: nil, title: "Trip")
+        XCTAssertEqual(CallSideChat.latest(in: records, home: byRuntime, dashboard: "d", profile: "default", now: now)?.side, side)
+        XCTAssertNil(CallSideChat.latest(in: records, home: home, dashboard: "e", profile: "default", now: now), "another dashboard's")
+        XCTAssertNil(CallSideChat.latest(in: records, home: home, dashboard: "d", profile: "work", now: now), "another profile's")
+        XCTAssertNil(CallSideChat.latest(in: records, home: home, dashboard: "d", profile: "default",
+                                         now: now.addingTimeInterval(CallSideChat.continueWindow)), "past the hour")
+        let other = VoiceThreadTarget(runtimeSessionID: "rt-other", storedSessionID: "st-other", title: "")
+        XCTAssertNil(CallSideChat.latest(in: records, home: other, dashboard: "d", profile: "default", now: now))
+        // A newer call's side chat replaces the home's earlier one.
+        let newer = CallSideChat.Record(home: home, side: other, dashboard: "d", profile: "default", endedAt: now)
+        let kept = CallSideChat.keeping(newer, in: records)
+        XCTAssertEqual(kept.count, 1)
+        XCTAssertEqual(CallSideChat.latest(in: kept, home: home, dashboard: "d", profile: "default", now: now)?.side, other)
+    }
+
+    func testAnAttachGoingOnInTheLastSideChatTakesItAsTheCallsChatWithNoContext() {
+        let (supervisor, _) = makeSupervisor()
+        supervisor.pendingSideChat = home
+        supervisor.pendingSideChatContext = "User: hi"
+        supervisor.pendingSideChatContinuing = side
+        supervisor.attachLiveThread(nil)
+        XCTAssertEqual(supervisor.liveThread, side, "the requests go on in the side chat")
+        XCTAssertEqual(supervisor.callHome, home, "the long chat stays the call's home")
+        XCTAssertNil(supervisor.sideChatContext, "the side chat has the home's turns already")
+        XCTAssertNil(supervisor.pendingSideChatContinuing)
+
+        // A scheduled run's call keeps no side chat to go on in.
+        supervisor.detachLiveThread()
+        supervisor.pendingSideChat = home
+        supervisor.pendingSideChatTakesNoTurns = true
+        supervisor.pendingSideChatContinuing = side
+        supervisor.attachLiveThread(nil)
+        XCTAssertNil(supervisor.liveThread)
+        XCTAssertNil(supervisor.callHome)
+    }
+
+    func testACallAgainFromALongChatGoesOnInTheLastCallsSideChat() async {
+        let appState = makeAppState(contextUsed: 60_000)
+        appState.chatUsageForTesting = { _ in nil }
+        let supervisor = appState.voiceBackgroundJobSupervisor
+        supervisor.pendingSideChat = home
+        supervisor.attachLiveThread(nil)
+        appState.beginVoiceCallRecordingForTesting(engine: .localLive, turns: [])
+        // The first request made the side chat.
+        appState.noteVoiceCallSideChat(side)
+        appState.finishVoiceCallRecording()
+        supervisor.detachLiveThread()
+
+        let attached = await appState.liveCallAttachment(from: home, source: .composer)
+        XCTAssertNil(attached)
+        XCTAssertEqual(supervisor.pendingSideChat, home)
+        XCTAssertEqual(supervisor.pendingSideChatContinuing, side, "the call goes on in the side chat")
+
+        supervisor.attachLiveThread(nil)
+        appState.beginVoiceCallRecordingForTesting(engine: .localLive, turns: [])
+        XCTAssertEqual(appState.voiceCallRecorder?.chatID, "st-home", "kept with its home")
+        XCTAssertEqual(appState.voiceCallRecorder?.sideChatID, "st-side", "and recapped there from the side chat")
+        appState.finishVoiceCallRecording()
+    }
+
+    func testASideChatThatCompressedIsntGoneOnIn() async {
+        let appState = makeAppState(contextUsed: 60_000)
+        let supervisor = appState.voiceBackgroundJobSupervisor
+        supervisor.pendingSideChat = home
+        supervisor.attachLiveThread(nil)
+        appState.beginVoiceCallRecordingForTesting(engine: .gptLive, turns: [])
+        appState.noteVoiceCallSideChat(side)
+        appState.finishVoiceCallRecording()
+        supervisor.detachLiveThread()
+
+        appState.chatUsageForTesting = { _ in CallSideChatTests.compressed(1) }
+        _ = await appState.liveCallAttachment(from: home, source: .composer)
+        XCTAssertEqual(supervisor.pendingSideChat, home)
+        XCTAssertNil(supervisor.pendingSideChatContinuing, "a long side chat would pause the call: a new one")
+    }
+
+    func testAKeptChatWithNoStoredIDIsNamedByHermesLiveRowAtHangUp() async {
+        let appState = makeAppState()
+        appState.hostStoredChatIDForTesting = { $0.runtimeSessionID == "rt-new" ? "st-new" : nil }
+        let chat = VoiceThreadTarget(runtimeSessionID: "rt-new", storedSessionID: nil, title: "Márta", profile: "marta")
+        appState.voiceBackgroundJobSupervisor.attachLiveThread(chat)
+        appState.beginVoiceCallRecordingForTesting(engine: .localLive, turns: [])
+        let recorder = appState.voiceCallRecorder
+        XCTAssertNil(recorder?.chatID, "the device has no stored id for it")
+        appState.finishVoiceCallRecording()
+        for _ in 0..<50 where recorder?.chatID == nil { await Task.yield() }
+        XCTAssertEqual(recorder?.chatID, "st-new")
+        XCTAssertEqual(recorder?.chatProfile, "marta", "saved in the bot's profile, where the chat is")
+    }
 }

@@ -856,8 +856,8 @@ extension AppState {
     /// working in.
     func switchVoiceMode(to choice: VoiceModeChoice) async {
         // A long chat's call keeps that chat as its home in the new mode
-        // (notifier issue 1247): its requests go on in a side chat, not in
-        // the side chat they ran in as if it were the call's chat.
+        // (notifier issue 1247): its requests go on in the side chat they
+        // ran in, the chat still the call's home (Eric, 2026-12-13).
         // A scheduled run's call stays out of the run in the new mode too
         // (issue 4376): a Classic one whose first words haven't gone yet
         // takes the run as its home again, and the run's latest messages,
@@ -881,6 +881,11 @@ extension AppState {
         if let thread, home != nil, choice.engine != nil {
             voiceBackgroundJobSupervisor.pendingSideChat = thread
             voiceBackgroundJobSupervisor.pendingSideChatTakesNoTurns = homeTakesNoTurns
+            // The side chat the call already runs in goes on in the new mode
+            // (Eric, 2026-12-13): before, each mode made a side chat of its own.
+            if !homeTakesNoTurns, let handedThread, handedThread != thread {
+                voiceBackgroundJobSupervisor.pendingSideChatContinuing = handedThread
+            }
             // The run isn't the open chat, so the new mode can't read its
             // turns there: the unsent ones go with its first request.
             if homeTakesNoTurns {
