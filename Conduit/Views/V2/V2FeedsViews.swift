@@ -484,6 +484,14 @@ struct V2FeedReportsPage: View {
     /// Read states shown while a read was on its way (a report opened from a
     /// push, a swipe and its rollback): the read's copies take them.
     @State private var shownDuringLoad: [(row: FeedReportRow, read: Bool)] = []
+    /// The read the rows on screen answer (the dashboard and filters): a
+    /// store whose read fails keeps its rows and next page only for the
+    /// same read, never another filter's or dashboard's.
+    @State private var loadedFor: FeedReportsReread.Key?
+    /// Each store's next page as the last finished read (and Load More
+    /// since) left it: `cursors` empties while a read is on its way, so a
+    /// second read starting meanwhile still keeps a failed store's.
+    @State private var loadedCursors: [FeedSource: String] = [:]
 
     /// The feed as the list has it now (a rename shows at once).
     private var feedRow: FeedRow? {
@@ -677,14 +685,14 @@ struct V2FeedReportsPage: View {
         let reading = generation
         // Closing with its list: nothing read from the store in use now.
         guard isListed else { return }
+        let key = FeedReportsReread.Key(dashboard: appState.activeDashboardID, severity: severity, unreadOnly: unreadOnly)
         // The cursors were the last read's (another filter's, maybe): no next
-        // page until this read brings its own.
+        // page until this read brings its own, or keeps a failed store's.
         cursors = [:]
         moreFailed = false
         shownDuringLoad = []
         if loaded.isEmpty { phase = .loading }
-        var read: [FeedReportRow] = []
-        var nextCursors: [FeedSource: String] = [:]
+        var answers: [FeedReportsReread.Answer] = []
         var failure: Error?
         for source in sources {
             // The dashboard it's read from, as the read starts.
@@ -692,20 +700,26 @@ struct V2FeedReportsPage: View {
             do {
                 let page = try await readPage(source, before: nil)
                 guard reading == generation else { return }
-                read += page.reports.map { FeedReportRow(source: source, report: $0, dashboard: dashboard) }
-                nextCursors[source] = page.next
+                answers.append(.read(source, page.reports.map { FeedReportRow(source: source, report: $0, dashboard: dashboard) }, next: page.next))
             } catch {
                 guard reading == generation, !(error is CancellationError) else { return }
                 failure = failure ?? error
+                answers.append(.failed(source))
             }
         }
         guard reading == generation else { return }
+        let same = loadedFor == key
+        loadedFor = key
+        let reread = FeedReportsReread.merge(shown: same ? loaded : [], cursors: same ? loadedCursors : [:], answers: answers)
+        var read = reread.rows
+        let nextCursors = reread.cursors
         for (other, shownRead) in shownDuringLoad {
             for index in read.indices where read[index].isSameReport(as: other) { read[index].report.read = shownRead }
         }
         // Kept for a next page: one shown for a report on it stands there too.
         loaded = read.sorted { $0.report.at > $1.report.at }
         cursors = nextCursors
+        loadedCursors = nextCursors
         phase = failure.map { .failed(FeedsListModel.describe($0)) } ?? .loaded
         if let failure, !loaded.isEmpty {
             appState.showNotice(FeedsListModel.describe(failure), systemImage: "exclamationmark.triangle.fill")
@@ -739,6 +753,7 @@ struct V2FeedReportsPage: View {
                 }
                 loaded = (loaded + more).sorted { $0.report.at > $1.report.at }
                 cursors[source] = page.next
+                loadedCursors[source] = page.next
             } catch {
                 guard reading == generation, !(error is CancellationError) else { return }
                 moreFailed = true
