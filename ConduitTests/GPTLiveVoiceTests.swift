@@ -616,6 +616,8 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(GPTLiveSession.answerStep(GPTLiveSessionAnswer(sessionID: nil, sdp: "v=0", briefingApplied: true, briefingClipped: true, source: "plugin")),
                        "Host answered: built by the plugin, ChatGPT plan, briefing applied yes, cut to fit, opening applied no")
         XCTAssertEqual(GPTLiveSession.answerStep(GPTLiveSessionAnswer(sessionID: nil, sdp: "v=0", briefingApplied: true, briefingClipped: true, briefingRest: "[secret rest]", source: "plugin")),
+                       "Host answered: built by the plugin, ChatGPT plan, briefing applied in part, cut to fit, 13 characters left for after the start, opening applied no")
+        XCTAssertEqual(GPTLiveSession.answerStep(GPTLiveSessionAnswer(sessionID: nil, sdp: "v=0", briefingApplied: true, briefingRest: "[secret rest]", source: "plugin")),
                        "Host answered: built by the plugin, ChatGPT plan, briefing applied in part, 13 characters left for after the start, opening applied no")
     }
 
@@ -1694,6 +1696,77 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(said.isEmpty)
         XCTAssertFalse(greeting.isHoldingForOpeningForTesting)
         greeting.stop()
+    }
+
+    /// Review of #4454: a pause past the hold keeps Conduit's line for when
+    /// the audio returns; a muted speaker gets no line, and muting it
+    /// mid-line stops the line and brings the microphone back.
+    func testGPTLiveCallFromHermesLineWaitsOutAPauseAndHonorsTheSpeakerMute() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        var said: [String] = []
+        let (paused, pausedSession, _, _) = makeGPTController(
+            openingPrompt: "[why]", openingRecoveryLine: "The deploy finished.",
+            speakLine: { said.append($0) }, clock: { current })
+        await paused.start()
+        pausedSession.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        paused.checkOpening()
+        pausedSession.onAudioPaused?(true)
+        current += GPTLiveConversationController.openingHold * 3
+        paused.checkOpening()
+        await settle(5)
+        XCTAssertTrue(said.isEmpty, "Nobody can hear a line while another sound holds the audio")
+        XCTAssertTrue(paused.isHoldingForOpeningForTesting, "The pause doesn't lose the line")
+        pausedSession.onAudioPaused?(false)
+        paused.checkOpening()
+        await settle(10)
+        XCTAssertEqual(said, ["The deploy finished."])
+        XCTAssertFalse(paused.isHoldingForOpeningForTesting)
+        paused.stop()
+
+        // Speaker muted before the line: none.
+        said = []
+        let (muted, mutedSession, _, _) = makeGPTController(
+            openingPrompt: "[why]", openingRecoveryLine: "The deploy finished.",
+            speakLine: { said.append($0) }, clock: { current })
+        await muted.start()
+        mutedSession.becomeReady()
+        muted.setSpeakerMuted(true)
+        current += GPTLiveConversationController.openingFallbackDelay
+        muted.checkOpening()
+        current += GPTLiveConversationController.openingRecoveryDelay
+        muted.checkOpening()
+        current += GPTLiveConversationController.openingHold
+        muted.checkOpening()
+        await settle(5)
+        XCTAssertTrue(said.isEmpty, "A muted speaker plays the line to nobody")
+        XCTAssertFalse(muted.isHoldingForOpeningForTesting)
+        muted.stop()
+
+        // Speaker muted mid-line: the line stops, the microphone returns, no note.
+        var midLine: GPTLiveConversationController!
+        var stopped = false
+        let (mid, midSession, _, _) = makeGPTController(
+            openingPrompt: "[why]", openingRecoveryLine: "The deploy finished.",
+            speakLine: { _ in
+                midLine.setSpeakerMuted(true)
+                stopped = Task.isCancelled
+            },
+            clock: { current })
+        midLine = mid
+        await mid.start()
+        midSession.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        mid.checkOpening()
+        current += GPTLiveConversationController.openingRecoveryDelay
+        mid.checkOpening()
+        await settle(10)
+        XCTAssertTrue(stopped, "Muting the speaker stops the line")
+        XCTAssertEqual(midSession.microphoneEnabled, true)
+        XCTAssertFalse(midSession.appended.contains { $0.text.hasPrefix("[Background only. You didn't speak") },
+                       "The user didn't hear it, so the model isn't told they did")
+        XCTAssertFalse(mid.isHoldingForOpeningForTesting)
+        mid.stop()
     }
 
     func testGPTLiveGreetingHoldEndsWhenTheUserSpeaksOrItRunsOut() async {

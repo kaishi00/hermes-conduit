@@ -381,7 +381,7 @@ final class GPTLiveSession {
         let builder = answer.source.map { $0 == "hermes" ? "built by Hermes" : "built by the plugin" } ?? "builder not reported"
         let path = answer.billing == .api ? "API key" : answer.gaEvents ? "ChatGPT plan, GA events" : "ChatGPT plan"
         let applied = !answer.briefingApplied ? "no"
-            : answer.briefingRest != nil ? "in part, \(answer.briefingRest?.unicodeScalars.count ?? 0) characters left for after the start"
+            : answer.briefingRest != nil ? "in part\(answer.briefingClipped ? ", cut to fit" : ""), \(answer.briefingRest?.unicodeScalars.count ?? 0) characters left for after the start"
             : answer.briefingClipped ? "yes, cut to fit" : "yes"
         return "Host answered: \(builder), \(path), briefing applied \(applied)"
             + ", opening applied \(answer.greetingApplied ? "yes" : "no")"

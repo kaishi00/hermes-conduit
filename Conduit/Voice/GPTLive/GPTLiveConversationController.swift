@@ -1034,6 +1034,14 @@ final class GPTLiveConversationController: ObservableObject {
         guard muted != isSpeakerMuted else { return }
         isSpeakerMuted = muted
         session?.setSpeakerEnabled(!muted)
+        // Muted while Conduit says the call's line: the line stops, the
+        // microphone comes back, and what waited goes out.
+        if muted, openingRecoveryTask != nil {
+            trace("Conduit's line stopped: the speaker was muted")
+            clearOpeningHold()
+            flushPendingContextIfIdle()
+            scheduleIdleFlush()
+        }
         // Back on: what waited for the speaker goes out once it's quiet.
         if !muted { flushPendingContextIfIdle() }
     }
@@ -1335,6 +1343,12 @@ final class GPTLiveConversationController: ObservableObject {
     func checkOpening() {
         guard let heldUntil = openingHeldUntil, let requestedAt = openingRequestedAt else { return }
         let current = now()
+        // Paused with Conduit's line still to say: the hold waits for the
+        // audio, so the line isn't lost to a pause past the deadline.
+        if audioPaused, current >= heldUntil, isActive, endRequestedAt == nil, recoveryPending {
+            openingHeldUntil = current.addingTimeInterval(1)
+            return
+        }
         guard current < heldUntil || openingRecoveryTask != nil, isActive, endRequestedAt == nil else {
             clearOpeningHold()
             flushPendingContextIfIdle()
@@ -1359,11 +1373,17 @@ final class GPTLiveConversationController: ObservableObject {
         }
     }
 
+    /// Asked twice, no line said yet, and one to say.
+    private var recoveryPending: Bool {
+        openingAskedAgain && !openingRecovered && openingRecoveryTask == nil && openingRecoveryLine() != nil
+    }
+
     /// The model took neither ask (issue 4445): Conduit says the call's line
     /// itself, with the microphone off so the model doesn't hear it as the
     /// user, then tells the model what was said, so it follows on from there.
     private func recoverOpeningIfDue(at current: Date) {
-        guard !openingRecovered, let askedAt = openingAskedAgainAt,
+        // A muted speaker would play the line to nobody.
+        guard !openingRecovered, !isSpeakerMuted, let askedAt = openingAskedAgainAt,
               current.timeIntervalSince(askedAt) >= Self.openingRecoveryDelay,
               let line = openingRecoveryLine() else { return }
         openingRecovered = true
