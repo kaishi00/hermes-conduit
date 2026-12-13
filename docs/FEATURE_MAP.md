@@ -6305,7 +6305,7 @@ applicable: the phone doesn't run commands)
 - On Hermes 1.0.0 to 1.0.2, which reads no `off_profiles`, an unticked bot is still offered `device="user"` and refused when it uses it.
 - Live test: 12-13 on Asuka against Eric's Hermes 1.0.0, every request refused (no bot named); the card, a real command and the screen wait on Hermes 1.0.3 there.
 
-**Checked:** 2026-12-13, #MAPPR (stage 2 with desktop#1739)
+**Checked:** 2026-12-13, #4485 (stage 2 with desktop#1739)
 
 ## Composer Return key
 
