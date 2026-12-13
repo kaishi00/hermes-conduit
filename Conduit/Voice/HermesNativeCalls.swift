@@ -750,7 +750,7 @@ final class HermesNativeCalls: NSObject {
             HermesCallTrace.shared.note("Test call: saying calls work")
             // No voice opens, so the connecting tone stops here, for good.
             HermesCallConnectingTone.shared.voiceOpening()
-            await HermesTestCallSpeaker.shared.say(HermesTestCall.spokenLine(callerName: calls[id]?.callerName ?? HermesCallerName.fallback))
+            await CallLineSpeaker.shared.say(HermesTestCall.spokenLine(callerName: calls[id]?.callerName ?? HermesCallerName.fallback))
             guard calls[id] != nil, !Task.isCancelled else { return }
             finish(id, reason: .remoteEnded, notice: .none)
             return

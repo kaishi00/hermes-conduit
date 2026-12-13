@@ -2531,6 +2531,13 @@ final class AppState: ObservableObject {
             briefing: { [weak self] in self?.gptLiveBriefing() ?? GPTLiveConversationController.briefing() },
             briefingForDialect: { [weak self] dialect in self?.gptLiveBriefing(dialect: dialect) ?? GPTLiveConversationController.briefing() },
             openingPrompt: { [weak self] in self?.liveHermesCall?.openingTurn ?? self?.liveCallStyle.openingPrompt },
+            // A call from Hermes whose model takes neither ask says why it
+            // called in Classic voice's words, without the reply (issue 4445).
+            openingRecoveryLine: { [weak self] in
+                guard let self, let call = self.liveHermesCall else { return nil }
+                return call.spokenBrief(waiting: self.hermesCallWaiting(call), name: self.hermesCallContactName(self.voiceCallSpeakerProfile), readsResult: false)
+            },
+            speakLine: { await CallLineSpeaker.shared.say($0) },
             supervisor: self.voiceBackgroundJobSupervisor,
             webSearch: hostContext,
             memoryLookup: { [weak self] query, maxUTF8Bytes, turn, maySend in

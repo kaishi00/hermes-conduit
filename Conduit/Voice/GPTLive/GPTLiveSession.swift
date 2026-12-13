@@ -49,6 +49,9 @@ final class GPTLiveSession {
     /// True when the host already gave the model the briefing (see
     /// `GPTLiveSessionAnswer.briefingApplied`).
     private(set) var briefingApplied = false
+    /// What of the briefing the host couldn't fit, sent after the start (see
+    /// `GPTLiveSessionAnswer.briefingRest`).
+    private(set) var briefingRest: String?
     /// True when the host made the model speak first: a greeting, or a call
     /// Hermes placed (#544).
     private(set) var greetingApplied = false
@@ -287,6 +290,7 @@ final class GPTLiveSession {
             // host says, the briefing goes as an append once the call
             // starts (issue 2236).
             briefingApplied = answer.briefingApplied && !Self.dropsRequestBriefing(answer)
+            briefingRest = briefingApplied ? answer.briefingRest : nil
             greetingApplied = answer.greetingApplied
             voiceNote = Self.voiceNote(requested: voice, applied: answer.voice)
             try await peer.acceptAnswer(answer.sdp)
@@ -376,7 +380,10 @@ final class GPTLiveSession {
     nonisolated static func answerStep(_ answer: GPTLiveSessionAnswer) -> String {
         let builder = answer.source.map { $0 == "hermes" ? "built by Hermes" : "built by the plugin" } ?? "builder not reported"
         let path = answer.billing == .api ? "API key" : answer.gaEvents ? "ChatGPT plan, GA events" : "ChatGPT plan"
-        return "Host answered: \(builder), \(path), briefing applied \(answer.briefingApplied ? (answer.briefingClipped ? "yes, cut to fit" : "yes") : "no")"
+        let applied = !answer.briefingApplied ? "no"
+            : answer.briefingRest != nil ? "in part, \(answer.briefingRest?.unicodeScalars.count ?? 0) characters left for after the start"
+            : answer.briefingClipped ? "yes, cut to fit" : "yes"
+        return "Host answered: \(builder), \(path), briefing applied \(applied)"
             + ", opening applied \(answer.greetingApplied ? "yes" : "no")"
             + (traceCode(answer.voice).map { ", voice \($0)" } ?? "")
     }
