@@ -2535,7 +2535,11 @@ final class AppState: ObservableObject {
             // called in Classic voice's words, without the reply (issue 4445).
             openingRecoveryLine: { [weak self] in
                 guard let self, let call = self.liveHermesCall else { return nil }
-                return call.spokenBrief(waiting: self.hermesCallWaiting(call), name: self.hermesCallContactName(self.voiceCallSpeakerProfile), readsResult: false)
+                // Names and the waiting question from the call's own dashboard,
+                // which may no longer be the one on screen.
+                return self.onCallRuntime {
+                    call.spokenBrief(waiting: self.hermesCallWaiting(call), name: self.hermesCallContactName(self.voiceCallSpeakerProfile), readsResult: false)
+                }
             },
             speakLine: { await CallLineSpeaker.shared.say($0) },
             supervisor: self.voiceBackgroundJobSupervisor,
