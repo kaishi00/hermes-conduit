@@ -1048,8 +1048,8 @@ struct V2ConversationScreen: View {
                 }
                 .keyboardShortcut(ConduitKeyboardShortcut.artifacts.shortcut)
                 // The cover hides the panel: it waits for the coming chat.
-                .disabled(!shell.chatTakesKeys || appState.botChatComingOverAnother != nil
-                    || appState.chatScreenAwaitsAnotherChat)
+                .disabled(!shell.chatTakesKeys || appState.botChatComingOverAnother != nil)
+                .disabled(appState.chatScreenAwaitsAnotherChat)
                 .accessibilityLabel(showsSidePanel ? AppLocalization.string("Hide artifacts", table: .chat) : AppLocalization.string("Show artifacts"))
                 .accessibilityIdentifier("conversation.sidePanelToggle")
             }
