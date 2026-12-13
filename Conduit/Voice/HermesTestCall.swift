@@ -195,8 +195,8 @@ enum HermesTestCall {
     }
 }
 
-/// Says a line on the call's audio, then returns: once it's said, after
-/// 15 s at most, or when the task is cancelled. The test call's line, and a
+/// Says a line on the call's audio, then returns: once it's said, after a
+/// time sized to the line (15 s at least), or when the task is cancelled. The test call's line, and a
 /// GPT-Live call from Hermes' own line when the model never opens it
 /// (issue 4445).
 @MainActor
@@ -211,7 +211,9 @@ final class CallLineSpeaker {
         let language = AppLanguage.current.localizationIdentifier ?? Locale.preferredLanguages.first
         utterance.voice = language.flatMap { AVSpeechSynthesisVoice(language: $0) }
         synthesizer.speak(utterance)
-        let deadline = Date().addingTimeInterval(15)
+        // About 12 characters a second at the default rate, with room: a
+        // question read with its choices isn't cut off mid-choice.
+        let deadline = Date().addingTimeInterval(max(15, Double(text.count) / 8))
         try? await Task.sleep(for: .milliseconds(300))
         while synthesizer.isSpeaking, Date() < deadline, !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(150))

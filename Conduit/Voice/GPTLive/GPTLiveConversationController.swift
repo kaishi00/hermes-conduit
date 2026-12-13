@@ -1024,7 +1024,9 @@ final class GPTLiveConversationController: ObservableObject {
     func setMicrophoneMuted(_ muted: Bool) {
         guard muted != isMicrophoneMuted else { return }
         isMicrophoneMuted = muted
-        guard endRequestedAt == nil else { return }
+        // While Conduit says the call's line the microphone stays off, so the
+        // model never hears it as the user; the line's end applies the mute.
+        guard endRequestedAt == nil, openingRecoveryTask == nil else { return }
         session?.setMicrophoneEnabled(!muted)
     }
 
@@ -1187,11 +1189,12 @@ final class GPTLiveConversationController: ObservableObject {
                 trace(sent
                     ? "Briefing sent after the start: \(text.unicodeScalars.count) characters (\(pieces) \(pieces == 1 ? "piece" : "pieces"), \(wireChannel))"
                     : "Briefing not sent after the start")
-            } else if !rejoined, let rest = session?.briefingRest {
+            } else if let rest = session?.briefingRest {
                 // The host seeded the start of a briefing too long for the
                 // session, with a note that the rest follows (issues 4342,
-                // 4445): a few pieces rather than the whole briefing. A
-                // rejoin's session was given its own.
+                // 4445): a few pieces rather than the whole briefing. Every
+                // session gets its own, a rejoin's too: it is a new session
+                // the earlier one's appends never reached.
                 let dialect = session?.dialect ?? .frameless
                 let pieces = GPTLiveProtocol.contextAppendMessages(rest, channel: .instructions, delegationID: nil, dialect: dialect).count
                 let sent = appendContext(rest, channel: .instructions, delegationID: nil)
@@ -1383,7 +1386,8 @@ final class GPTLiveConversationController: ObservableObject {
 
     /// Tells the model what Conduit said for it. Not UI copy, so not localized.
     static func openingRecoveredNote(_ line: String) -> String {
-        "[Background only. You didn't speak when the call connected, so Conduit told the user this itself: \"\(line)\". Don't repeat it or apologize. Wait for the user, then answer what they say, using what you know about why Hermes called.]"
+        let quoted = line.replacingOccurrences(of: "\"", with: "'")
+        return "[Background only. You didn't speak when the call connected, so Conduit told the user this itself: \"\(quoted)\". It may have been cut short. Don't repeat it or apologize. Wait for the user, then answer what they say, using what you know about why Hermes called; if they ask, say it again.]"
     }
 
     private func clearOpeningHold() {

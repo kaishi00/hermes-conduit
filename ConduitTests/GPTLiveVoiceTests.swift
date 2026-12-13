@@ -1147,8 +1147,12 @@ extension VoiceConversationControllerTests {
         // Its own connecting doesn't read as a new call's.
         second.onStateChange?(.connecting)
         XCTAssertEqual(controller.phase, .reconnecting)
+        // The new session took the briefing in part: it gets its own rest (issues 4342, 4445).
+        second.briefingApplied = true
+        second.briefingRest = "[rest]"
         second.becomeReady()
         XCTAssertEqual(controller.phase, .listening)
+        XCTAssertEqual(second.appended.first.map { [$0.text, "\($0.channel)"] }, ["[rest]", "instructions"])
         XCTAssertEqual(second.speakable.map(\.text), [GPTLiveConversationController.rejoinNote], "told it's back, never greeted again")
         XCTAssertEqual(controller.transcript.map(\.text), ["Find a coffee place on my way.", "Sure, which way are you headed?"])
         controller.stop()
@@ -1621,15 +1625,22 @@ extension VoiceConversationControllerTests {
         var current = Date(timeIntervalSince1970: 1_000)
         var said: [String] = []
         var micDuringLine: Bool?
+        var micAfterUnmuteDuringLine: Bool?
         var session: FakeGPTLiveSessionControl!
+        var call: GPTLiveConversationController!
         let (controller, made, _, _) = makeGPTController(
-            openingPrompt: "[why]", openingRecoveryLine: "Hi, it's Hermes. The deploy finished.",
+            openingPrompt: "[why]", openingRecoveryLine: "Hi, it's \"Hermes\". The deploy finished.",
             speakLine: { line in
                 said.append(line)
                 micDuringLine = session.microphoneEnabled
+                // A mute toggled during the line waits for its end.
+                call.setMicrophoneMuted(true)
+                call.setMicrophoneMuted(false)
+                micAfterUnmuteDuringLine = session.microphoneEnabled
             },
             clock: { current })
         session = made
+        call = controller
         controller.traceName = "GPT-Live"
         session.briefingApplied = true
         await controller.start()
@@ -1643,8 +1654,10 @@ extension VoiceConversationControllerTests {
         current += 1
         controller.checkOpening()
         await settle(10)
-        XCTAssertEqual(said, ["Hi, it's Hermes. The deploy finished."])
+        XCTAssertEqual(said, ["Hi, it's \"Hermes\". The deploy finished."])
         XCTAssertEqual(micDuringLine, false, "The model mustn't hear Conduit's line as the user")
+        XCTAssertEqual(micAfterUnmuteDuringLine, false, "Unmuting mid-line doesn't open the microphone on it")
+        XCTAssertTrue(session.appended.last?.text.contains("\"Hi, it's 'Hermes'. The deploy finished.\"") == true, "Its quotes can't end the note's")
         XCTAssertEqual(session.microphoneEnabled, true)
         XCTAssertTrue(session.appended.last?.text.hasPrefix("[Background only. You didn't speak when the call connected") == true)
         XCTAssertEqual(session.appended.last?.channel, .commentary)
