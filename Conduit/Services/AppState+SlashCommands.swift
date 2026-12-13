@@ -79,14 +79,9 @@ extension AppState {
         "wake", "worktree"
     ]
 
-    /// Commands Conduit runs itself without Hermes' subcommands: Conduit's
-    /// `/queue` only adds a message (Queue, #842); listing or editing
-    /// Hermes' queue (`/queue list`, …) runs in Hermes' own clients only.
     /// Commands that set or change the chat's goal, loop or heartbeat
     /// (Hermes runs them); the dock above the composer reads them after.
     static let sessionControlCommands: Set<String> = ["goal", "subgoal", "loop", "proactive", "heartbeat", "hb"]
-
-    private static let slashCommandsWithoutHermesSubcommands: Set<String> = ["queue"]
 
     /// The category `commands.catalog` lists the user's `quick_commands`
     /// under (Hermes' tui_gateway `command_discovery`).
@@ -163,8 +158,7 @@ extension AppState {
         for (rawName, value) in object["sub"]?.objectValue ?? [:] {
             let name = normalizedSlashName(rawName)
             guard !name.isEmpty,
-                  !slashCommandsWithoutConduitRoute.contains(name),
-                  !slashCommandsWithoutHermesSubcommands.contains(name) else { continue }
+                  !slashCommandsWithoutConduitRoute.contains(name) else { continue }
             let narrowed = meta["/" + name]?.objectValue?["desktop_subcommands"]?.arrayValue
             let words = (narrowed ?? value.arrayValue ?? [])
                 .compactMap { $0.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -551,10 +545,6 @@ extension AppState {
         }
         return printed.isEmpty ? nil : printed
     }
-
-    /// Hermes' `/queue` management words. Conduit can only add to the
-    /// queue (`/queue add <message>` queues the message), so these say so.
-    private static let hermesQueueManagementWords: Set<String> = ["list", "edit", "rm", "move", "clear"]
 
     /// What a failed slash command shows. Hermes' `unsupported_command` is
     /// a refusal by design, not a failure: it says so in words, with the
@@ -1129,36 +1119,153 @@ extension AppState {
     static let composerRoutedSlashNames: Set<String> = ["steer", "s", "queue", "q"]
 
     /// Hermes' slash.exec refuses /steer and /queue for a chat like this one;
-    /// they are the composer's own Steer and Queue, for this message. Returns
-    /// whether the composer may clear its draft: a failed send keeps it.
-    /// What a typed /steer or /queue sends, or the note it answers with
-    /// instead (its usage, or that Conduit only adds to the queue): the
-    /// chat on screen's composer and a kept chat's take it the same way.
+    /// they are the composer's own Steer and Queue, for this message.
+    /// What a typed /steer or /queue sends, the queue command it runs
+    /// (`/queue list`, `rm N`, …), or the note it answers with instead (its
+    /// usage): the chat on screen's composer and a kept chat's take it the
+    /// same way.
     enum SteerOrQueueSlash: Equatable {
         case message(String)
         case note(String)
+        case queue(QueueSlashPlan)
+    }
+
+    /// Hermes' `/queue` management, read as its own clients read it
+    /// (ui-tui `queueSlash.ts`, the classic CLI), run on the chat's queue
+    /// with the dock's own verbs. The desktop runs the same words
+    /// (queueSlash.ts).
+    enum QueueSlashPlan: Equatable {
+        case list
+        case clear
+        case remove(Int)
+        case edit(Int, String)
+        case move(Int, Int)
+        case usage(String)
     }
 
     static func steerOrQueueMessage(name: String, argument rawArgument: String) -> SteerOrQueueSlash {
-        let isSteer = name == "steer" || name == "s"
         let argument = rawArgument.trimmingCharacters(in: .whitespacesAndNewlines)
-        let queueUsage = AppLocalization.string("Usage: /queue <message>. Sends the message as the next turn once the running reply finishes.")
-        guard !argument.isEmpty else {
-            return .note(isSteer
-                ? AppLocalization.string("Usage: /steer <message>. Sends the message into the running reply without stopping it.")
-                : queueUsage)
+        guard name == "steer" || name == "s" else { return queueSlash(argument) }
+        return argument.isEmpty
+            ? .note(AppLocalization.string("Usage: /steer <message>. Sends the message into the running reply without stopping it."))
+            : .message(argument)
+    }
+
+    static var queueSlashUsage: String {
+        AppLocalization.string("Usage: /queue <message> | /queue list | /queue edit N <message> | /queue rm N | /queue clear")
+    }
+
+    /// A `/queue` argument: a bare `/queue` lists the queue, as Hermes'
+    /// clients do; `list`, `clear`, `rm N`, `edit N <words>` and `move A B`
+    /// are its management words, and anything else (a verb whose argument
+    /// isn't a number included: `/queue list the files`) is a message.
+    private static func queueSlash(_ argument: String) -> SteerOrQueueSlash {
+        guard !argument.isEmpty else { return .queue(.list) }
+        let words = argument.split(whereSeparator: \.isWhitespace).map(String.init)
+        let verb = words[0].lowercased()
+        let rest = argument.dropFirst(words[0].count).trimmingCharacters(in: .whitespacesAndNewlines)
+        let index: (String?) -> Int? = { token in
+            guard let token, !token.isEmpty, token.allSatisfy(\.isASCII), token.allSatisfy(\.isNumber) else { return nil }
+            return Int(token)
         }
-        var message = argument
-        if !isSteer, let word = argument.split(separator: " ").first.map({ $0.lowercased() }) {
-            if word == "add" {
-                message = argument.dropFirst(word.count).trimmingCharacters(in: .whitespacesAndNewlines)
-            } else if word == argument.lowercased(), hermesQueueManagementWords.contains(word) {
-                // `/queue list` alone is Hermes' queue management;
-                // `/queue list the files` is a message to queue.
-                return .note(AppLocalization.string("Conduit can only add to the queue. Use /queue <message> to queue one."))
+        let enqueue = SteerOrQueueSlash.message(argument)
+        switch verb {
+        case "add":
+            return rest.isEmpty
+                ? .queue(.usage(AppLocalization.string("Usage: /queue <message>. Sends the message as the next turn once the running reply finishes.")))
+                : .message(rest)
+        case "list", "ls", "show":
+            return rest.isEmpty ? .queue(.list) : enqueue
+        case "clear":
+            return rest.isEmpty ? .queue(.clear) : enqueue
+        case "edit", "set":
+            let usage = SteerOrQueueSlash.queue(.usage(AppLocalization.string("Usage: /queue edit <number> <new message>")))
+            guard words.count > 1 else { return usage }
+            guard let number = index(words[1]) else { return enqueue }
+            let text = rest.dropFirst(words[1].count).trimmingCharacters(in: .whitespacesAndNewlines)
+            return text.isEmpty ? usage : .queue(.edit(number, text))
+        case "rm", "remove", "delete", "del", "pop":
+            let usage = SteerOrQueueSlash.queue(.usage(AppLocalization.string("Usage: /queue rm <number>")))
+            guard words.count > 1 else { return usage }
+            guard let number = index(words[1]) else { return enqueue }
+            return words.count == 2 ? .queue(.remove(number)) : usage
+        case "move":
+            let usage = SteerOrQueueSlash.queue(.usage(AppLocalization.string("Usage: /queue move <from> <to>")))
+            guard words.count > 1 else { return usage }
+            guard let from = index(words[1]) else { return enqueue }
+            guard words.count == 3, let to = index(words[2]) else { return usage }
+            return .queue(.move(from, to))
+        default:
+            return enqueue
+        }
+    }
+
+    /// Runs a `/queue` management plan on `store` (the open chat's queue, or
+    /// a kept chat's) with its dock's own verbs, and says what it did. An
+    /// action that didn't take says why, as the dock's notice would.
+    func runQueueSlash(
+        _ plan: QueueSlashPlan,
+        store: AuthorityQueueStore,
+        cancel: (QueuedPrompt) async -> Void,
+        edit: (QueuedPrompt, String) async -> Void
+    ) async -> String {
+        if case .usage(let usage) = plan { return usage }
+        let rows = store.queued
+        let clip: (String) -> String = { text in
+            let flat = BotMentions.strippingAnnotation(text).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            return flat.count > 80 ? String(flat.prefix(80)) + "…" : flat
+        }
+        let notFound: (Int) -> String = { index in
+            AppLocalization.string("Queue item \(String(index)) not found. Messages waiting: \(String(rows.count))")
+        }
+        let readOnly = AppLocalization.string("This server shows the gateway’s queue but can’t change it. Change it in the Webapp or Hermes Desktop.")
+        /// Nil once the row left the queue; the reason it stayed otherwise.
+        func refusal(_ row: QueuedPrompt) -> String? {
+            guard store.row(row.admissionID) != nil else { return nil }
+            defer { store.notice = nil }
+            return store.notice ?? AppLocalization.string("Hermes couldn't be reached. Check the queue before you try again.")
+        }
+        switch plan {
+        case .usage(let usage):
+            return usage
+        case .list:
+            guard !rows.isEmpty else { return AppLocalization.string("Nothing is queued.") + " " + Self.queueSlashUsage }
+            let lines = rows.enumerated().map { "\($0.offset + 1). \(clip($0.element.text))" }
+            return ([AppLocalization.string("Queued (\(String(rows.count))):")] + lines).joined(separator: "\n")
+        case .clear:
+            guard !rows.isEmpty else { return AppLocalization.string("Nothing is queued.") }
+            if store.readOnly { return readOnly }
+            var removed = 0
+            for row in rows {
+                await cancel(row)
+                if let reason = refusal(row) {
+                    return AppLocalization.string("Removed from the queue: \(String(removed))") + "\n" + reason
+                }
+                removed += 1
             }
+            return AppLocalization.string("Removed from the queue: \(String(removed))")
+        case .remove(let index):
+            guard rows.indices.contains(index - 1) else { return notFound(index) }
+            if store.readOnly { return readOnly }
+            let row = rows[index - 1]
+            await cancel(row)
+            if let reason = refusal(row) { return reason }
+            return AppLocalization.string("Removed queue item \(String(index)): \(clip(row.text))")
+        case .edit(let index, let text):
+            guard rows.indices.contains(index - 1) else { return notFound(index) }
+            if store.readOnly { return readOnly }
+            let row = rows[index - 1]
+            guard row.canEdit else {
+                return AppLocalization.string("Hermes can’t edit queue item \(String(index)). Remove it and queue the new words instead.")
+            }
+            await edit(row, text)
+            if let reason = refusal(row) { return reason }
+            return AppLocalization.string("Updated queue item \(String(index)). It moves to the back of the line: \(clip(text))")
+        case .move(let from, let to):
+            guard rows.indices.contains(from - 1) else { return notFound(from) }
+            guard rows.indices.contains(to - 1) else { return notFound(to) }
+            return AppLocalization.string("Hermes runs queued messages in the order they were sent, so one can’t be moved. Edit or remove it instead.")
         }
-        return message.isEmpty ? .note(queueUsage) : .message(message)
     }
 
     func submitSteerOrQueueSlash(
@@ -1171,6 +1278,15 @@ extension AppState {
         let message: String
         switch Self.steerOrQueueMessage(name: name, argument: rawArgument) {
         case .note(let note):
+            appendSlashOutput(note, context: submissionContext)
+            return true
+        case .queue(let plan):
+            let note = await runQueueSlash(
+                plan,
+                store: authorityQueue,
+                cancel: { await self.cancelQueuedPrompt($0) },
+                edit: { await self.editQueuedPrompt($0, text: $1) }
+            )
             appendSlashOutput(note, context: submissionContext)
             return true
         case .message(let words):

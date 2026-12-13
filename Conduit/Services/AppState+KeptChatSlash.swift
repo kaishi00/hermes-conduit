@@ -34,6 +34,15 @@ extension AppState {
             case .note(let note):
                 appendKeptChatNote(chat, note)
                 return true
+            case .queue(let plan):
+                let note = await runQueueSlash(
+                    plan,
+                    store: chat.state.authorityQueue,
+                    cancel: { await self.cancelKeptChatQueuedPrompt(chat, $0) },
+                    edit: { await self.editKeptChatQueuedPrompt(chat, $0, text: $1) }
+                )
+                appendKeptChatNote(chat, note)
+                return true
             case .message(let words):
                 // Goes as typed: `/steer /compact` steers with that text.
                 let mode: BusyInputMode = (name == "steer" || name == "s") ? .steer : .queue
