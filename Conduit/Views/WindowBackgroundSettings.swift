@@ -169,6 +169,7 @@ struct WindowBackgroundSettingsSection: View {
                 Text("Gradient").tag(ConduitBackground.Kind.gradient)
             }
             .pickerStyle(.segmented)
+            .accessibilityIdentifier("windowBackground.kind")
             controls(background)
             WindowBackgroundPreview(background: background, mode: mode, image: store.image(background.picture.v), small: false)
             if let read = background.readability(mode) {
@@ -274,6 +275,7 @@ struct WindowBackgroundSettingsSection: View {
             Text(verbatim: "\(picture.name) · \(picture.width) × \(picture.height)")
                 .scaledFont(.footnote)
                 .lineLimit(1)
+                .accessibilityIdentifier("windowBackground.pictureName")
         } else {
             Text("No picture chosen yet.")
                 .scaledFont(.footnote)
@@ -290,6 +292,7 @@ struct WindowBackgroundSettingsSection: View {
                 Text("Choose Picture…")
             }
             .buttonStyle(.bordered)
+            .accessibilityIdentifier("windowBackground.choose")
             if picture.v > 0 {
                 Button("Remove", role: .destructive) {
                     Haptics.selection()
@@ -298,6 +301,7 @@ struct WindowBackgroundSettingsSection: View {
                     store.removePicture(picture.v)
                 }
                 .buttonStyle(.borderless)
+                .accessibilityIdentifier("windowBackground.remove")
             }
         }
         slider(title: "Dim", value: picture.dim, range: ConduitBackground.dimRange, unit: "%") { dim in update { $0.picture.dim = dim } }

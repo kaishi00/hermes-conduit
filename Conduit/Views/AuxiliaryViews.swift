@@ -1427,7 +1427,7 @@ private struct SettingsHome: View {
         }
         groups.append(SettingsHomeGroup(id: "app", title: AppLocalization.string("This app", table: .settings), symbol: "slider.horizontal.3", tint: .conduitAccent, rows: [
             SettingsHomeRow(.profiles, icon: "person.2.crop.square.stack", title: AppLocalization.string("Profiles"), detail: AppLocalization.string("Rename, reorder, or change profile photos", table: .settings), identifier: "settings.profiles"),
-            SettingsHomeRow(.open(.appearance), icon: "circle.lefthalf.filled", title: AppLocalization.string("Appearance"), detail: AppLocalization.string("Theme and interface preferences", table: .settings)),
+            SettingsHomeRow(.open(.appearance), icon: "circle.lefthalf.filled", title: AppLocalization.string("Appearance"), detail: AppLocalization.string("Theme and interface preferences", table: .settings), identifier: "settings.appearance"),
             SettingsHomeRow(.open(.notifications), icon: "bell", title: AppLocalization.string("Notifications"), detail: AppLocalization.string("Delivery status and setup", table: .settings)),
             SettingsHomeRow(.open(.syncedPreferences), icon: "arrow.triangle.2.circlepath", title: AppLocalization.string("Sync across devices", table: .settings), detail: syncedPreferencesDetail, identifier: "settings.sync"),
         ]))

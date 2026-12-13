@@ -26,6 +26,7 @@ final class AppStateRuntimeRegistry {
         if let stored { return stored }
         let created: AppState
 #if DEBUG
+        WindowBackgroundUITestFixture.seedIfEnabled()
         if let fixture = WidgetLaunchUITestFixture.createAppStateIfEnabled() {
             created = fixture
         } else if let fixture = VoiceMessageUITestFixture.createAppStateIfEnabled() {
