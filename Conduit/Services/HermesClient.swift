@@ -987,6 +987,33 @@ struct SubagentTail: Equatable {
     var available: Bool
     var text: String
     var truncated: Bool
+
+    /// A delegate agent's stored transcript rows (oldest first) as the
+    /// live tail reads: what it said, and each tool it ran on a `›` line.
+    /// When the rows start at the transcript's beginning (`startsAtGoal`),
+    /// the first user row is the goal the card already shows; system and
+    /// compaction rows are bookkeeping. Both are left out.
+    static func text(fromTranscriptRows rows: [[String: AnyCodable]], startsAtGoal: Bool) -> String {
+        var lines: [String] = []
+        var skippedGoal = !startsAtGoal
+        for row in rows {
+            guard row["row_kind"]?.stringValue ?? "message" == "message" else { continue }
+            let text = (row["text"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            switch row["role"]?.stringValue {
+            case "user":
+                if !skippedGoal { skippedGoal = true; continue }
+                if !text.isEmpty { lines.append(text) }
+            case "assistant":
+                if !text.isEmpty { lines.append(text) }
+            case "tool":
+                let name = (row["name"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !name.isEmpty { lines.append("› \(name)") }
+            default:
+                continue
+            }
+        }
+        return lines.joined(separator: "\n\n")
+    }
 }
 
 /// Typed result of `prompt.submit`, derived from the gateway's actual
@@ -4923,6 +4950,28 @@ final class HermesClient: ObservableObject {
             text: object["text"]?.stringValue ?? "",
             truncated: object["truncated"]?.boolValue ?? false
         )
+    }
+
+    /// The newest rows of one delegate agent's own stored transcript
+    /// (`session.transcript` with `subagent_id`), as plain text, for when
+    /// `subagent.tail` has nothing. Hermes answers the tail only for the
+    /// exact session that spawned the agent, while `subagent.list` (and so
+    /// the cards) also names agents the chat reached through a resume, a
+    /// compression or another device: this read takes the roster's rule
+    /// (issue 4360).
+    func subagentTranscriptTail(sessionId: String, subagentId: String) async throws -> SubagentTail {
+        let result = try await rpc("session.transcript", params: [
+            "session_id": sessionId,
+            "subagent_id": subagentId,
+            "order": "latest",
+            "limit": 40
+        ])
+        guard let object = result.objectValue else { throw HermesError.invalidResponse }
+        let rows = (object["rows"]?.arrayValue ?? []).compactMap(\.objectValue)
+        // Latest order: a null cursor means these rows reach the first one.
+        let older = object["next_cursor"]?.stringValue != nil
+        let text = SubagentTail.text(fromTranscriptRows: rows, startsAtGoal: !older)
+        return SubagentTail(available: (object["available"]?.boolValue ?? false) && !text.isEmpty, text: text, truncated: older)
     }
 
     /// Whether Hermes is holding new delegate agents (`delegation.status`).
