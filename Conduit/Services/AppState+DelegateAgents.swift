@@ -224,9 +224,17 @@ extension AppState {
         if let routed = await onChatRuntime(unreachable: SubagentTail?.none, { await self.tailDelegateAgent(agent) }) { return routed }
         let card = delegateAgents.first(where: { $0.id == agent.id }) ?? agent
         guard let client, card.hasGatewayID, !card.sessionId.isEmpty else { return nil }
-        let tail = try? await client.tailSubagent(sessionId: card.sessionId, subagentId: card.id)
+        var tail = try? await client.tailSubagent(sessionId: card.sessionId, subagentId: card.id)
         guard self.client === client else { return nil }
         if let tail, tail.available, !tail.text.isEmpty { return tail }
+        // The session the sheet opened under may still be the spawning one
+        // Hermes answers the tail for.
+        if !agent.sessionId.isEmpty, agent.sessionId != card.sessionId {
+            let earlier = try? await client.tailSubagent(sessionId: agent.sessionId, subagentId: card.id)
+            guard self.client === client else { return nil }
+            if let earlier, earlier.available, !earlier.text.isEmpty { return earlier }
+            tail = tail ?? earlier
+        }
         let parent = activeSessionId.flatMap { $0.isEmpty ? nil : $0 } ?? card.sessionId
         let stored = try? await client.subagentTranscriptTail(sessionId: parent, subagentId: card.id)
         guard self.client === client else { return nil }
