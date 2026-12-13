@@ -1034,6 +1034,14 @@ final class GPTLiveConversationController: ObservableObject {
         guard muted != isSpeakerMuted else { return }
         isSpeakerMuted = muted
         session?.setSpeakerEnabled(!muted)
+        // Muted while Conduit says the call's line: the line stops, the
+        // microphone comes back, and what waited goes out.
+        if muted, openingRecoveryTask != nil {
+            trace("Conduit's line stopped: the speaker was muted")
+            clearOpeningHold()
+            flushPendingContextIfIdle()
+            scheduleIdleFlush()
+        }
         // Back on: what waited for the speaker goes out once it's quiet.
         if !muted { flushPendingContextIfIdle() }
     }
@@ -1291,6 +1299,12 @@ final class GPTLiveConversationController: ObservableObject {
             break
         }
         if !paused, endRequestedAt == nil {
+            // The opening first, with the hold a pause kept still open
+            // however long the return took.
+            if let held = openingHeldUntil, recoveryPending {
+                openingHeldUntil = max(held, now().addingTimeInterval(1))
+            }
+            checkOpening()
             sendOpeningIfNeeded()
             deliverPendingJobUpdates()
             scheduleIdleFlush()
@@ -1335,6 +1349,12 @@ final class GPTLiveConversationController: ObservableObject {
     func checkOpening() {
         guard let heldUntil = openingHeldUntil, let requestedAt = openingRequestedAt else { return }
         let current = now()
+        // Paused with Conduit's line still to say: the hold waits for the
+        // audio, so the line isn't lost to a pause past the deadline.
+        if audioPaused, current >= heldUntil, isActive, endRequestedAt == nil, recoveryPending {
+            openingHeldUntil = current.addingTimeInterval(1)
+            return
+        }
         guard current < heldUntil || openingRecoveryTask != nil, isActive, endRequestedAt == nil else {
             clearOpeningHold()
             flushPendingContextIfIdle()
@@ -1359,6 +1379,12 @@ final class GPTLiveConversationController: ObservableObject {
         }
     }
 
+    /// A call from Hermes whose line is still to say (before or after the
+    /// second ask).
+    private var recoveryPending: Bool {
+        !openingRecovered && openingRecoveryTask == nil && openingRecoveryLine() != nil
+    }
+
     /// The model took neither ask (issue 4445): Conduit says the call's line
     /// itself, with the microphone off so the model doesn't hear it as the
     /// user, then tells the model what was said, so it follows on from there.
@@ -1367,16 +1393,25 @@ final class GPTLiveConversationController: ObservableObject {
               current.timeIntervalSince(askedAt) >= Self.openingRecoveryDelay,
               let line = openingRecoveryLine() else { return }
         openingRecovered = true
+        // A muted speaker would play the line to nobody.
+        guard !isSpeakerMuted else {
+            trace("No line from Conduit: the speaker was muted")
+            return
+        }
         trace("Opening still silent: Conduit said why Hermes called")
         let target = session
         target?.setMicrophoneEnabled(false)
         let speak = speakLine
         openingRecoveryTask = Task { [weak self] in
             await speak(line)
-            guard let self, !Task.isCancelled else { return }
-            self.openingRecoveryTask = nil
+            guard let self else { return }
+            // The voice has stopped by now, cut short or not: only then does
+            // the microphone come back, so it never hears the line's tail.
+            let cancelled = Task.isCancelled
+            if !cancelled { self.openingRecoveryTask = nil }
             guard self.session === target, self.endRequestedAt == nil else { return }
             target?.setMicrophoneEnabled(!self.isMicrophoneMuted)
+            guard !cancelled else { return }
             _ = self.appendContext(Self.openingRecoveredNote(line), channel: .commentary, delegationID: nil)
             self.clearOpeningHold()
             self.flushPendingContextIfIdle()
@@ -1396,11 +1431,10 @@ final class GPTLiveConversationController: ObservableObject {
         openingHeldUntil = nil
         openingRequestedAt = nil
         if let recovery = openingRecoveryTask {
-            // Someone spoke, or the call ended or changed: the line stops
-            // and the microphone comes back.
+            // Someone spoke, or the call ended or changed: the line stops,
+            // and the task brings the microphone back once it has.
             recovery.cancel()
             openingRecoveryTask = nil
-            if endRequestedAt == nil { session?.setMicrophoneEnabled(!isMicrophoneMuted) }
         }
     }
 
@@ -2272,6 +2306,8 @@ final class GPTLiveConversationController: ObservableObject {
         let current = now()
         // The greeting goes first (#761).
         if let openingHeldUntil, current < openingHeldUntil { return false }
+        // Conduit is saying the call's line: an update would talk over it.
+        if openingRecoveryTask != nil { return false }
         if let lastUserSpeechAt, current.timeIntervalSince(lastUserSpeechAt) < Self.userQuietInterval { return false }
         // Mid-sentence: the user's words are still coming in (a pause, an
         // "um"), so their turn isn't over yet.
