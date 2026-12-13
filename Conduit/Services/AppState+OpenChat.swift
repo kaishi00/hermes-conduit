@@ -2510,7 +2510,9 @@ extension AppState {
         // opens its chat for the call whatever the screen does.
         if target.roomID == nil, target.call == nil {
             let ids = Set([target.sessionId, target.durableSessionID].compactMap { $0 }.filter { !$0.isEmpty })
-            if !ids.isEmpty { noteChatScreenOpening(.chat(ids), generation: transitionGeneration) }
+            if !ids.isEmpty {
+                noteChatScreenOpening(.chat(ids), generation: transitionGeneration, dashboardID: target.dashboardID)
+            }
         }
         notificationOpenAttemptStart = (id, chatNavigationGeneration)
         noteNotificationRouteAttempt(for: target, transition: transitionGeneration, heldWasCurrent: heldFailureWasCurrent)

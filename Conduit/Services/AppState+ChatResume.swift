@@ -238,10 +238,14 @@ extension AppState {
     /// The navigation that began transition `generation` opens `target`:
     /// until it replaces the chat on screen, the chat view shows that it's
     /// opening rather than the chat it leaves (issue 4354).
-    func noteChatScreenOpening(_ target: ChatScreenOpening.Target, generation: UInt64) {
+    func noteChatScreenOpening(_ target: ChatScreenOpening.Target, generation: UInt64, dashboardID: UUID? = nil) {
         guard let transition = chatViewportTransition, transition.generation == generation,
               !transition.hasReplacement else { return }
-        chatScreenOpening = ChatScreenOpening(generation: generation, target: target)
+        chatScreenOpening = ChatScreenOpening(
+            generation: generation,
+            target: target,
+            dashboardID: dashboardID ?? activeDashboardID
+        )
     }
 
     /// A navigation on its way opens a chat other than the one on screen,
@@ -252,6 +256,10 @@ extension AppState {
     var chatScreenAwaitsAnotherChat: Bool {
         guard let opening = chatScreenOpening, let transition = chatViewportTransition,
               transition.generation == opening.generation, !transition.hasReplacement else { return false }
+        // Another combined dashboard's chat is another chat, whatever its
+        // id or its bot's name.
+        if let dashboardID = opening.dashboardID, let onScreen = chatOnScreenDashboardID,
+           dashboardID != onScreen { return true }
         switch opening.target {
         case .chat(let ids):
             guard let open = activeSessionId else { return true }
@@ -261,7 +269,7 @@ extension AppState {
             }
             return onScreen.isDisjoint(with: ids)
         case .botChat(let bot):
-            guard activeRoomSurface == nil, let open = activeBotChatProfile else { return true }
+            guard activeRoomSurface == nil, let open = chatBotChatProfile else { return true }
             return !profilesMatch(open, bot)
         }
     }

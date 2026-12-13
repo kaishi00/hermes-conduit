@@ -2487,6 +2487,10 @@ final class BotModeTests: XCTestCase {
         await lookup.waitUntilSuspended()
         XCTAssertTrue(harness.appState.chatScreenAwaitsAnotherChat, "A is hidden while Atlas's chat opens")
         XCTAssertEqual(harness.appState.chatScreenOpening?.target, .botChat("atlas"))
+        XCTAssertEqual(
+            harness.appState.composerAction(hasText: true, hasAttachments: false), .unavailable,
+            "nothing typed now goes to the hidden chat"
+        )
 
         lookup.resume()
         let outcome = await open.value

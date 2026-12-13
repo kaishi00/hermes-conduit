@@ -172,6 +172,9 @@ extension AppState {
         }
         let generation: UInt64
         let target: Target
+        /// The dashboard it opens on: one id or bot name can name chats on
+        /// two combined Hermes.
+        let dashboardID: UUID?
     }
 
     struct AutomaticSyncOperation {
