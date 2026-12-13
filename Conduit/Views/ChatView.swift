@@ -419,9 +419,8 @@ struct ChatView: View {
         .background {
             Button(ConduitKeyboardShortcut.stop.title) { stopFromKeyboard() }
                 .keyboardShortcut(ConduitKeyboardShortcut.stop.shortcut)
-                // Nor the chat a Bot Chat on its way covers.
-                .disabled(!shell.chatTakesKeys || appState.botChatComingOverAnother != nil)
-                .disabled(appState.chatScreenAwaitsAnotherChat)
+                // Nor the chat a Bot Chat on its way covers, or another open on its way hides.
+                .disabled(!shell.chatTakesKeys || appState.botChatComingOverAnother != nil || appState.chatScreenAwaitsAnotherChat)
                 .frame(width: 0, height: 0)
                 .opacity(0)
                 .accessibilityHidden(true)
