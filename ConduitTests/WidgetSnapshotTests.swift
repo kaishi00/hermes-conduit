@@ -553,6 +553,21 @@ final class WidgetSnapshotTests: XCTestCase {
             UsageWidgetFeed.timeline(at: lateEvening, snapshot: keptPool, refresh: 30 * 60, calendar: calendar).dates,
             [lateEvening, midnight]
         )
+        // A pool whose first reset passes just before midnight shows the
+        // next one, tomorrow, from that entry on: midnight still redraws it.
+        let justBefore = lateEvening.addingTimeInterval(9 * 60 + 40)  // 23:59:40
+        let poolTurning = UsageWidgetSnapshot(
+            dashboardID: UUID(), profile: "default", appLanguage: "en",
+            providers: [UsageWidgetProvider(
+                slug: "openai-codex", title: "Codex", account: nil, windows: [],
+                isLimited: true, limitedUntil: justBefore, poolResets: [justBefore, tomorrow]
+            )],
+            readAt: lateEvening
+        )
+        XCTAssertEqual(
+            UsageWidgetFeed.timeline(at: lateEvening, snapshot: poolTurning, refresh: 30 * 60, calendar: calendar).dates,
+            [lateEvening, justBefore, midnight]
+        )
         // A reset later the same day needs no midnight entry.
         let sameDay = UsageWidgetSnapshot(
             dashboardID: UUID(), profile: "default", appLanguage: "en",

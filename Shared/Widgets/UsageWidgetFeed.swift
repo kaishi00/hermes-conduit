@@ -321,15 +321,19 @@ enum UsageWidgetFeed {
         var upcoming = resets.filter { $0 > now && $0 < next && seen.insert($0).inserted }
         // A Limited line naming a reset on another day by its weekday drops
         // the weekday at midnight, when that reset may be today. The line
-        // shows what's still in force now (a kept pool's next reset).
-        let namesAnotherDay = providers.contains { provider in
-            guard let shown = provider.current(at: now) else { return false }
-            return shown.isLimited && shown.limitedUntil.map { !calendar.isDate($0, inSameDayAs: now) } == true
-        }
-        if namesAnotherDay,
-           let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)),
-           midnight < next, seen.insert(midnight).inserted {
-            upcoming.append(midnight)
+        // shows what's in force at each entry (a pool's next reset once one
+        // passes), so any entry before midnight showing another day counts.
+        if let midnight = calendar.dateInterval(of: .day, for: now)?.end, midnight < next {
+            let namesAnotherDay = ([now] + upcoming).filter { $0 < midnight }.contains { at in
+                providers.contains { provider in
+                    guard let shown = provider.current(at: at), shown.isLimited,
+                          let until = shown.limitedUntil else { return false }
+                    return !calendar.isDate(until, inSameDayAs: at)
+                }
+            }
+            if namesAnotherDay, seen.insert(midnight).inserted {
+                upcoming.append(midnight)
+            }
         }
         return Timeline(dates: [now] + upcoming.sorted(), nextRead: next)
     }
