@@ -2474,6 +2474,18 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
 
     // MARK: Thread turns
 
+    /// Whether work in `chat` is paused on an approval or a question that
+    /// an earlier call left: one of its turns, or the request that made it
+    /// (a side chat's first). A new turn there would wait behind it, and a
+    /// later call can't answer it.
+    func chatWaitsOnInput(_ chat: VoiceThreadTarget) -> Bool {
+        jobs.contains { job in
+            guard job.status == .needsInput else { return false }
+            if job.isThreadTurn { return threadTargets[job.id].map { Self.sameChat($0, chat) } == true }
+            return [job.runtimeSessionID, job.storedSessionID].compactMap { $0 }.contains { chat.owns(sessionID: $0) }
+        }
+    }
+
     private let threadWaitInterval: Duration
     private var threadTask: Task<Void, Never>?
     /// The chat each thread turn goes to, kept from when it was asked.
@@ -2484,16 +2496,6 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// whatever already runs in the chat (a typed message) to finish: a
     /// voice request never steers or interrupts other work. Returns the
     /// turn's ledger id, or what to tell the user when it can't be queued.
-    /// Whether a turn in `chat` is paused on an approval or a question that
-    /// an earlier call left: a new turn there would be refused until it's
-    /// answered.
-    func chatWaitsOnInput(_ chat: VoiceThreadTarget) -> Bool {
-        jobs.contains { job in
-            job.status == .needsInput && job.isThreadTurn
-                && threadTargets[job.id].map { Self.sameChat($0, chat) } == true
-        }
-    }
-
     func startThreadTurn(request: String) -> (jobID: UUID?, refusal: String?) {
         let request = request.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let thread = liveThread else {
@@ -3497,6 +3499,8 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         deletedLiveThread = nil
         sideChatHome = nil
         sideChatContext = nil
+        // A boundary drops a staged home too (its didSet clears the rest).
+        pendingSideChat = nil
         liveCallID = nil
         liveCallStartedAt = nil
         callOpening = nil
