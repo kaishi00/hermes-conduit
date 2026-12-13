@@ -2292,6 +2292,8 @@ final class GPTLiveConversationController: ObservableObject {
         let current = now()
         // The greeting goes first (#761).
         if let openingHeldUntil, current < openingHeldUntil { return false }
+        // Conduit is saying the call's line: an update would talk over it.
+        if openingRecoveryTask != nil { return false }
         if let lastUserSpeechAt, current.timeIntervalSince(lastUserSpeechAt) < Self.userQuietInterval { return false }
         // Mid-sentence: the user's words are still coming in (a pause, an
         // "um"), so their turn isn't over yet.

@@ -1628,6 +1628,7 @@ extension VoiceConversationControllerTests {
         var said: [String] = []
         var micDuringLine: Bool?
         var micAfterUnmuteDuringLine: Bool?
+        var idleDuringLine: Bool?
         var session: FakeGPTLiveSessionControl!
         var call: GPTLiveConversationController!
         let (controller, made, _, _) = makeGPTController(
@@ -1639,6 +1640,8 @@ extension VoiceConversationControllerTests {
                 call.setMicrophoneMuted(true)
                 call.setMicrophoneMuted(false)
                 micAfterUnmuteDuringLine = session.microphoneEnabled
+                current += 30
+                idleDuringLine = call.isConversationIdle
             },
             clock: { current })
         session = made
@@ -1659,6 +1662,7 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(said, ["Hi, it's \"Hermes\". The deploy finished."])
         XCTAssertEqual(micDuringLine, false, "The model mustn't hear Conduit's line as the user")
         XCTAssertEqual(micAfterUnmuteDuringLine, false, "Unmuting mid-line doesn't open the microphone on it")
+        XCTAssertEqual(idleDuringLine, false, "Past the hold, an update still waits for the line's end")
         XCTAssertTrue(session.appended.last?.text.contains("\"Hi, it's 'Hermes'. The deploy finished.\"") == true, "Its quotes can't end the note's")
         XCTAssertEqual(session.microphoneEnabled, true)
         XCTAssertTrue(session.appended.last?.text.hasPrefix("[Background only. You didn't speak when the call connected") == true)
