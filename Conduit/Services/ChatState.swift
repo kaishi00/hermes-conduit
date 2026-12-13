@@ -262,7 +262,8 @@ final class ChatState {
     var followedRuntime = RuntimeState()
     /// A kept chat (the pane, a chat window): a turn another device began
     /// whose message isn't drawn here yet. Set as the turn starts, cleared
-    /// once the message is drawn or the kept composer begins a turn, so a
+    /// once the message is drawn (stored or announced) or the kept composer
+    /// sends between turns (a mid-turn send keeps it), so a
     /// completion never takes the turn before's rows for its own (issue
     /// 4430; the chat on screen's is `AppState.turnElsewhereMessageMissingIn`).
     var keptTurnElsewhereMessageMissing = false

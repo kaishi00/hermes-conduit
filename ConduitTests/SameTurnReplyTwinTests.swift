@@ -140,6 +140,31 @@ final class SameTurnReplyTwinTests: XCTestCase {
         XCTAssertEqual(index, 1)
     }
 
+    /// An announcement of a row already shown proves nothing new arrived:
+    /// the guard stays; a newly announced message lifts it.
+    @MainActor
+    func testOnlyANewlyAnnouncedMessageLiftsAKeptChatsGuard() throws {
+        let state = makeAppState()
+        var shown = ChatMessage(id: "user-row-7", role: .user, content: "Mine, sent mid-turn", timestamp: "1")
+        shown.rowId = 7
+        let chat = BackgroundChat(sessionIDs: ["beside"], durableSessionID: "beside", title: "Beside",
+                                  dashboardID: try XCTUnwrap(state.activeDashboardID), profile: state.activeProfile,
+                                  isBotChat: false, rows: [shown], streamingText: "")
+        state.backgroundChats = [chat]
+        state.besideChatIDs = ["beside"]
+        addTeardownBlock { @MainActor in
+            state.besideChatIDs = nil
+            state.backgroundChats = []
+        }
+        chat.state.keptTurnElsewhereMessageMissing = true
+
+        XCTAssertTrue(state.noteUserMessageInBesideChat(sessionId: "beside", rowId: 7, text: "Mine, sent mid-turn"))
+        XCTAssertTrue(chat.state.keptTurnElsewhereMessageMissing, "a replay of a shown row changes nothing")
+
+        XCTAssertTrue(state.noteUserMessageInBesideChat(sessionId: "beside", rowId: 9, text: "From my laptop"))
+        XCTAssertFalse(chat.state.keptTurnElsewhereMessageMissing)
+    }
+
     @MainActor
     func testADifferentReplyAfterTheStepsIsAppended() {
         let state = makeAppState()
