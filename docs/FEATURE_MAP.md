@@ -6303,7 +6303,7 @@ applicable: the phone doesn't run commands)
 - On Hermes 1.0.0 to 1.0.2, which reads no `off_profiles`, an unticked bot is still offered `device="user"` and refused when it uses it.
 - No live test against a real remote Hermes yet.
 
-**Checked:** 2026-12-13, #PRNUM (added with desktop#DPR)
+**Checked:** 2026-12-13, #4479 (added with desktop#1729)
 
 ## Composer Return key
 
