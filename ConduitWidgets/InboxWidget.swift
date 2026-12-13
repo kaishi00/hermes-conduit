@@ -83,11 +83,15 @@ private struct InboxWidgetView: View {
         return dynamicTypeSize.isAccessibilitySize ? max(1, rows - 1) : rows
     }
 
+    /// The count is formatted in the language the widget's words are in,
+    /// as the Plan limits widget formats its shares.
+    private var locale: Locale { WidgetLocalization.locale(language: language) }
+
     private var count: String {
         guard let snapshot = entry.snapshot else { return "" }
         return snapshot.more
-            ? String(format: string("More than %@ unread"), snapshot.unread.formatted())
-            : String.localizedStringWithFormat(string("%lld unread"), snapshot.unread)
+            ? String(format: string("More than %@ unread"), locale: locale, snapshot.unread.formatted(.number.locale(locale)))
+            : String(format: string("%lld unread"), locale: locale, snapshot.unread)
     }
 
     var body: some View {

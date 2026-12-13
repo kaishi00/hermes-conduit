@@ -583,6 +583,49 @@ final class WidgetSnapshotTests: XCTestCase {
         )
     }
 
+    /// The midnight entry is the next day's real start. In Santiago,
+    /// Saturday 2027-04-03 has 25 hours (clocks go back an hour at
+    /// midnight), so the start of the day plus 24 hours lands an hour
+    /// before midnight, already past at 23:30 the second time round. The
+    /// refresh is an hour so midnight falls before the next read, as the
+    /// timeline needs (at the widget's 30 minutes, the 00:00 read redraws).
+    func testTheMidnightEntryFollowsADayThatIsNot24HoursLong() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Santiago")!
+        // 2027-04-04 03:30 UTC: Saturday 23:30 in Santiago, after the clocks went back.
+        let lateEvening = Date(timeIntervalSince1970: 1_806_809_400)
+        let midnight = lateEvening.addingTimeInterval(30 * 60)  // Sunday 00:00, 04:00 UTC
+        let tomorrow = lateEvening.addingTimeInterval(14 * 3600 + 30 * 60)  // Sunday 14:00
+        XCTAssertLessThan(calendar.startOfDay(for: lateEvening).addingTimeInterval(24 * 3600), lateEvening)
+        let limited = UsageWidgetSnapshot(
+            dashboardID: UUID(), profile: "default", appLanguage: "en",
+            providers: [UsageWidgetProvider(
+                slug: "openai-codex", title: "ChatGPT", account: nil, windows: [],
+                isLimited: true, limitedUntil: tomorrow
+            )],
+            readAt: lateEvening
+        )
+        XCTAssertEqual(
+            UsageWidgetFeed.timeline(at: lateEvening, snapshot: limited, refresh: 60 * 60, calendar: calendar).dates,
+            [lateEvening, midnight]
+        )
+        // Saturday 2026-09-05 skips midnight (clocks go forward to 01:00): the
+        // entry is Sunday's first instant, 01:00, half an hour after a 23:30 read.
+        let beforeSpring = Date(timeIntervalSince1970: 1_788_665_400)
+        let springLimited = UsageWidgetSnapshot(
+            dashboardID: UUID(), profile: "default", appLanguage: "en",
+            providers: [UsageWidgetProvider(
+                slug: "openai-codex", title: "ChatGPT", account: nil, windows: [],
+                isLimited: true, limitedUntil: beforeSpring.addingTimeInterval(14 * 3600)
+            )],
+            readAt: beforeSpring
+        )
+        XCTAssertEqual(
+            UsageWidgetFeed.timeline(at: beforeSpring, snapshot: springLimited, refresh: 60 * 60, calendar: calendar).dates,
+            [beforeSpring, beforeSpring.addingTimeInterval(30 * 60)]
+        )
+    }
+
     func testTheWidgetFormatsInTheLanguageItsWordsAreIn() {
         func parts(_ locale: Locale) -> [String?] {
             [locale.language.languageCode?.identifier, locale.language.script?.identifier, locale.region?.identifier]
@@ -597,6 +640,9 @@ final class WidgetSnapshotTests: XCTestCase {
         // Same language, other script: the script the words are in.
         let chinese = WidgetLocalization.locale(language: "system", shown: "zh-Hans", device: Locale(identifier: "zh_TW"))
         XCTAssertEqual(Locale.Language(identifier: chinese.language.maximalIdentifier).script?.identifier, "Hans")
+        // A pinned language the bundle doesn't ship falls back to the system's rule, as the words do.
+        XCTAssertEqual(parts(WidgetLocalization.locale(language: "xx", shown: "fr", device: Locale(identifier: "fr_CA"))),
+                       parts(Locale(identifier: "fr_CA")))
     }
 
     /// A session at 100% and a rate limit whose reset has passed aren't a

@@ -180,7 +180,7 @@ private struct PulseWidgetView: View {
                     let more = snapshot.openCount - shown.count
                     // A small widget's card and buttons take its whole face.
                     if more > 0, family != .systemSmall {
-                        Text(verbatim: String.localizedStringWithFormat(string("%lld more waiting"), more))
+                        Text(verbatim: String(format: string("%lld more waiting"), locale: WidgetLocalization.locale(language: language), more))
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
