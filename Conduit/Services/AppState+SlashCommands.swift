@@ -1172,7 +1172,7 @@ extension AppState {
         switch verb {
         case "add":
             return rest.isEmpty
-                ? .queue(.usage(AppLocalization.string("Usage: /queue <message>. Sends the message as the next turn once the running reply finishes.")))
+                ? .queue(.usage(AppLocalization.string("Usage: /queue [add] <message>. Sends the message as the next turn once the running reply finishes.")))
                 : .message(rest)
         case "list", "ls", "show":
             return rest.isEmpty ? .queue(.list) : enqueue
@@ -1239,10 +1239,16 @@ extension AppState {
         case .clear:
             guard !rows.isEmpty else { return AppLocalization.string("Nothing is queued.") }
             if store.readOnly { return readOnly }
+            // A row the dock is already changing is left to it, and named.
+            let busyItems = rows.indices.filter { store.working.contains(rows[$0].admissionID) }.map { $0 + 1 }
+            let free = rows.filter { !store.working.contains($0.admissionID) }
+            store.notice = nil
             // One batch, pinned to this chat even if the person switches away.
-            let removed = await cancelAll(rows)
-            let summary = AppLocalization.string("Removed from the queue: \(String(removed))")
-            return removed < rows.count ? summary + "\n" + refusal() : summary
+            let removed = free.isEmpty ? 0 : await cancelAll(free)
+            var lines = [AppLocalization.string("Removed from the queue: \(String(removed))")]
+            if removed < free.count { lines.append(refusal()) }
+            lines += busyItems.map(busy)
+            return lines.joined(separator: "\n")
         case .remove(let index):
             guard rows.indices.contains(index - 1) else { return notFound(index) }
             if store.readOnly { return readOnly }

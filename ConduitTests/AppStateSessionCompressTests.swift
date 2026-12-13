@@ -2739,6 +2739,12 @@ final class AppStateSessionCompressTests: XCTestCase {
         guard case .queue(let rm) = AppState.steerOrQueueMessage(name: "queue", argument: "rm 1") else { return XCTFail("rm") }
         let refusedRemove = await harness.appState.runQueueSlash(rm, store: store, cancel: refuse, cancelAll: refuseAll, edit: edit)
         XCTAssertEqual(refusedRemove, "That message isn't waiting any more.")
+        // A row the dock is changing is left to it and named; the rest go in one batch.
+        store.setWorking("a3", true)
+        let busyClear = await run("clear")
+        XCTAssertEqual(busyClear, "Removed from the queue: 0\nQueue item 1 is already being changed. Try again in a moment.")
+        XCTAssertEqual(calls.batches, 0, "nothing free to send")
+        store.setWorking("a3", false)
         let cleared = await run("clear")
         XCTAssertEqual(cleared, "Removed from the queue: 1")
         XCTAssertEqual(calls.cancelled, ["a2", "a3"])

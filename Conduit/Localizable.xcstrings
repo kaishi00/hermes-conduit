@@ -173142,84 +173142,84 @@
         }
       }
     },
-    "Usage: /queue <message>. Sends the message as the next turn once the running reply finishes." : {
+    "Usage: /queue [add] <message>. Sends the message as the next turn once the running reply finishes." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verwendung: /queue <Nachricht>. Sendet die Nachricht als nächsten Zug, sobald die laufende Antwort fertig ist."
+            "value" : "Verwendung: /queue [add] <Nachricht>. Sendet die Nachricht als nächsten Zug, sobald die laufende Antwort fertig ist."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uso: /queue <mensaje>. Envía el mensaje como el siguiente turno cuando termine la respuesta en curso."
+            "value" : "Uso: /queue [add] <mensaje>. Envía el mensaje como el siguiente turno cuando termine la respuesta en curso."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Utilisation : /queue <message>. Envoie le message comme tour suivant une fois la réponse en cours terminée."
+            "value" : "Utilisation : /queue [add] <message>. Envoie le message comme tour suivant une fois la réponse en cours terminée."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Penggunaan: /queue <pesan>. Mengirim pesan sebagai giliran berikutnya setelah balasan yang berjalan selesai."
+            "value" : "Penggunaan: /queue [add] <pesan>. Mengirim pesan sebagai giliran berikutnya setelah balasan yang berjalan selesai."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uso: /queue <messaggio>. Invia il messaggio come turno successivo al termine della risposta in corso."
+            "value" : "Uso: /queue [add] <messaggio>. Invia il messaggio come turno successivo al termine della risposta in corso."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "使い方：/queue <メッセージ>。実行中の返信が終わったら、次のターンとしてメッセージを送ります。"
+            "value" : "使い方：/queue [add] <メッセージ>。実行中の返信が終わったら、次のターンとしてメッセージを送ります。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "사용법: /queue <메시지>. 진행 중인 응답이 끝나면 다음 차례로 메시지를 보냅니다."
+            "value" : "사용법: /queue [add] <메시지>. 진행 중인 응답이 끝나면 다음 차례로 메시지를 보냅니다."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Użycie: /queue <wiadomość>. Wysyła wiadomość jako następną turę po zakończeniu trwającej odpowiedzi."
+            "value" : "Użycie: /queue [add] <wiadomość>. Wysyła wiadomość jako następną turę po zakończeniu trwającej odpowiedzi."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uso: /queue <mensagem>. Envia a mensagem como o próximo turno quando a resposta em andamento terminar."
+            "value" : "Uso: /queue [add] <mensagem>. Envia a mensagem como o próximo turno quando a resposta em andamento terminar."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Использование: /queue <сообщение>. Отправляет сообщение следующим ходом, когда текущий ответ завершится."
+            "value" : "Использование: /queue [add] <сообщение>. Отправляет сообщение следующим ходом, когда текущий ответ завершится."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kullanım: /queue <mesaj>. Süren yanıt bitince mesajı sonraki tur olarak gönderir."
+            "value" : "Kullanım: /queue [add] <mesaj>. Süren yanıt bitince mesajı sonraki tur olarak gönderir."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "用法：/queue <消息>。在当前回复结束后，将消息作为下一轮发送。"
+            "value" : "用法：/queue [add] <消息>。在当前回复结束后，将消息作为下一轮发送。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "用法：/queue <訊息>。在目前回覆結束後，將訊息作為下一輪傳送。"
+            "value" : "用法：/queue [add] <訊息>。在目前回覆結束後，將訊息作為下一輪傳送。"
           }
         }
       }
