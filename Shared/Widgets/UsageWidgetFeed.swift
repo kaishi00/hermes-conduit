@@ -123,6 +123,20 @@ struct UsageWidgetProvider: Codable, Equatable, Identifiable {
 }
 
 extension UsageWidgetProvider {
+    /// How the Limited line names its reset: the time alone when it's later
+    /// the same day, otherwise the weekday and time, as Plan limits beside
+    /// the chat writes it. A weekly cap's reset days ahead never reads as a
+    /// time later today (issue 4465).
+    static func limitedResetText(_ until: Date, at now: Date, locale: Locale,
+                                 calendar: Calendar = .current) -> String {
+        let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+        return calendar.isDate(until, inSameDayAs: now)
+            ? until.formatted(style.hour().minute())
+            : until.formatted(style.weekday(.abbreviated).hour().minute())
+    }
+}
+
+extension UsageWidgetProvider {
     private enum CodingKeys: String, CodingKey {
         case slug, title, account, windows, isLimited, limitedUntil, borrowedWhileLimited, borrowedUntil, poolResets, poolHasUntimedLimit
     }
