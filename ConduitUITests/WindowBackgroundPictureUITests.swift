@@ -9,8 +9,9 @@
 //  synthesized touches, so anything drawn over the card takes them.
 //
 //  The picture is seeded by WindowBackgroundUITestFixture (DEBUG): a tall
-//  photo kept through the store's real keepPicture, since the hosted suite
-//  can't drive the system photo picker to pick one.
+//  photo kept through the store's real keepPicture, so the test needs no
+//  photos in the simulator's library. With #4058 undone it fails at the
+//  first Choose Picture… (checked on iOS 26.5 and 27.2 simulators).
 //
 
 import XCTest

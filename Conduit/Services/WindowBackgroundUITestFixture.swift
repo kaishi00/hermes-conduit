@@ -3,7 +3,8 @@ import UIKit
 
 /// A stored window background picture for driving Settings > Appearance >
 /// Window background in the full app on a simulator (issue 4071), without
-/// the system photo picker, which the hosted UI suite can't drive. DEBUG
+/// picking through the system photo picker: that needs photos in the
+/// simulator's library, which a fresh hosted simulator doesn't promise. DEBUG
 /// only, and only with `CONDUIT_UITEST=1` and
 /// `-CONDUIT_UI_TEST_WINDOW_BACKGROUND_PICTURE`.
 ///
