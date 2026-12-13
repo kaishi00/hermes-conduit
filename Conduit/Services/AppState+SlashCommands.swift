@@ -1240,14 +1240,16 @@ extension AppState {
             guard !rows.isEmpty else { return AppLocalization.string("Nothing is queued.") }
             if store.readOnly { return readOnly }
             // A row the dock is already changing is left to it, and named.
-            let busyItems = rows.indices.filter { store.working.contains(rows[$0].admissionID) }.map { $0 + 1 }
+            let busyIDs = rows.map(\.admissionID).filter { store.working.contains($0) }
             let free = rows.filter { !store.working.contains($0.admissionID) }
             store.notice = nil
             // One batch, pinned to this chat even if the person switches away.
             let removed = free.isEmpty ? 0 : await cancelAll(free)
             var lines = [AppLocalization.string("Removed from the queue: \(String(removed))")]
             if removed < free.count { lines.append(refusal()) }
-            lines += busyItems.map(busy)
+            // Numbered as `/queue list` numbers the queue now, so `rm N` finds the same row.
+            let left = store.queued.map(\.admissionID)
+            lines += busyIDs.compactMap { id in left.firstIndex(of: id).map { busy($0 + 1) } }
             return lines.joined(separator: "\n")
         case .remove(let index):
             guard rows.indices.contains(index - 1) else { return notFound(index) }
