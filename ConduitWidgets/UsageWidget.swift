@@ -72,9 +72,10 @@ private struct UsageWidgetView: View {
         WidgetLocalization.string(key, language: language)
     }
 
+    private var locale: Locale { language == "system" ? Locale.current : Locale(identifier: language) }
+
     /// A share in the app language's digits and sign, as Settings > Usage writes it.
     private func percent(_ fraction: Double) -> String {
-        let locale = language == "system" ? Locale.current : Locale(identifier: language)
         // A window barely touched reads 0.4%, not 0%.
         let digits = fraction > 0 && fraction < 0.1 ? 0...1 : 0...0
         return fraction.formatted(.percent.precision(.fractionLength(digits)).locale(locale))
@@ -158,7 +159,7 @@ private struct UsageWidgetView: View {
                     .accessibilityHidden(true)
                 Text(verbatim: string("Limited"))
                 if let until = provider.limitedUntil, until > entry.date {
-                    Text(until, style: .time)
+                    Text(verbatim: UsageWidgetProvider.limitedResetText(until, at: entry.date, locale: locale))
                 }
             }
             .font(.caption2)

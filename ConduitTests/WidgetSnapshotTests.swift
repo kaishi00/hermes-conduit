@@ -507,6 +507,24 @@ final class WidgetSnapshotTests: XCTestCase {
     /// A session at 100% and a rate limit whose reset has passed aren't a
     /// row's limit. The weekly window, still ahead, is. A read kept from
     /// before the reset clears the same way once that time has passed.
+    func testTheLimitedLineNamesTheDayOfAResetThatIsNotToday() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let locale = Locale(identifier: "en_US")
+        // Monday 2027-01-04 09:00 UTC.
+        let now = Date(timeIntervalSince1970: 1_799_053_200)
+        let laterToday = now.addingTimeInterval(5 * 3600)
+        let thursday = now.addingTimeInterval(3 * 24 * 3600 + 5 * 3600)
+
+        let today = UsageWidgetProvider.limitedResetText(laterToday, at: now, locale: locale, calendar: calendar)
+        let later = UsageWidgetProvider.limitedResetText(thursday, at: now, locale: locale, calendar: calendar)
+        XCTAssertFalse(today.contains("Mon"), today)
+        XCTAssertTrue(today.contains("2:00"), today)
+        XCTAssertTrue(later.contains("Thu"), later)
+        XCTAssertTrue(later.contains("2:00"), later)
+        XCTAssertNotEqual(today, later)
+    }
+
     func testAPassedResetIsNotAPlanLimitOnTheWidget() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let past = now.addingTimeInterval(-13 * 3600)
