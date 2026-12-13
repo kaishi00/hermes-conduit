@@ -58,6 +58,24 @@ final class SameTurnReplyTwinTests: XCTestCase {
     }
 
     @MainActor
+    func testASteerInsideTheTurnDoesntStartANewOne() {
+        let state = makeAppState()
+        var steer = ChatMessage(id: "s1", role: .user, content: "check the logs too", timestamp: "3")
+        steer.displayKind = ChatMessage.steerDisplayKind
+        XCTAssertFalse(steer.startsATurn)
+        state.messages = [
+            ChatMessage(id: "u1", role: .user, content: "Did it pass?", timestamp: "1"),
+            ChatMessage(id: "42", role: .assistant, content: answer, timestamp: "2"),
+            steer,
+            ChatMessage(id: "t1", role: .tool, content: "read_log", timestamp: "4"),
+        ]
+
+        complete(state, id: nil, content: answer)
+
+        XCTAssertEqual(state.messages.filter { $0.role == .assistant }.count, 1)
+    }
+
+    @MainActor
     func testTheSameAnswerOnAnotherTurnIsItsOwnRow() {
         let state = makeAppState()
         state.messages = [

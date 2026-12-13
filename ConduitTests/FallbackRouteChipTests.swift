@@ -75,4 +75,24 @@ final class FallbackRouteChipTests: XCTestCase {
 
         XCTAssertNotEqual(state.runtime.model, "glm-5")
     }
+
+    @MainActor
+    func testARouteChangedWhileTheReadWasOutStands() async throws {
+        let state = makeConnectedState {}
+        let gate = AsyncStream<Void>.makeStream()
+        state.chatRouteRead = { _, _, _ in
+            for await _ in gate.stream { break }
+            return SessionRuntimeSnapshot(object: ["model": .string("glm-5")])
+        }
+
+        state.handleStreamEvent(.statusUpdate(sessionId: "s1", kind: .other("fallback"), text: nil))
+        var picked = state.runtime
+        picked.model = "claude-sonnet-5-5"
+        state.setRuntime(picked)
+        gate.continuation.yield()
+        gate.continuation.finish()
+        try await Task.sleep(for: .milliseconds(100))
+
+        XCTAssertEqual(state.runtime.model, "claude-sonnet-5-5")
+    }
 }

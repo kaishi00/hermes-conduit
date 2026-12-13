@@ -165,11 +165,15 @@ extension AppState {
               let client, isConnected else { return }
         let profile = conversationIdentityProfile
         let dashboard = activeDashboardID
+        // A route that changed while the read was out (a model pick, a
+        // newer session.info) is newer than this answer: it stands.
+        let routeAsked = (runtime.model, runtime.provider)
         let read = chatRouteRead ?? { client, id, profile in try await client.sessionRuntimeSnapshot(id, profile: profile) }
         Task { @MainActor [weak self] in
             guard let snapshot = try? await read(client, sessionId, profile),
                   let self, client === self.client, self.isConnected, self.activeDashboardID == dashboard,
-                  self.composerSessionIDsAreEquivalent(sessionId, self.activeSessionId) else { return }
+                  self.composerSessionIDsAreEquivalent(sessionId, self.activeSessionId),
+                  self.runtime.model == routeAsked.0, self.runtime.provider == routeAsked.1 else { return }
             var next = self.runtime
             if let model = snapshot.model { next.model = model }
             if let provider = snapshot.provider { next.provider = provider }

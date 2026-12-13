@@ -316,13 +316,14 @@ extension AppState {
         }
     }
 
-    /// A row of the current turn (after its user message) that already
-    /// shows `content` in `role`, or nil. Never across turns: the same
-    /// answer to two questions is two replies. Nil in a chat with no user
-    /// message (a Bot Chat of job reports), where a repeated report is new.
+    /// A row of the current turn (after the user message that started it;
+    /// a steer inside the turn doesn't) that already shows `content` in
+    /// `role`, or nil. Never across turns: the same answer to two questions
+    /// is two replies. Nil in a chat with no turn started by the user (a Bot
+    /// Chat of job reports), where a repeated report is new.
     func sameTurnReplyIndex(role: MessageRole, content: String) -> Int? {
         let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, let userIndex = messages.lastIndex(where: { $0.role == .user }) else { return nil }
+        guard !text.isEmpty, let userIndex = messages.lastIndex(where: \.startsATurn) else { return nil }
         let turn = messages.index(after: userIndex)
         guard turn < messages.endIndex else { return nil }
         return messages[turn...].lastIndex {
