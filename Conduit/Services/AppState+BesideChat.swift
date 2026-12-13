@@ -124,10 +124,8 @@ extension AppState {
             besideChatLive.moved(chat)
             return true
         }
-        if let rowId, rows.contains(where: { $0.rowId == rowId }) {
-            chat.state.keptTurnElsewhereMessageMissing = false
-            return true
-        }
+        // Already shown: nothing new arrived, so the twin guard stays as it is.
+        if let rowId, rows.contains(where: { $0.rowId == rowId }) { return true }
         // A message of its own sent since the last reply: the oldest one
         // still waiting for its echo takes it, since echoes come in the
         // order the messages went (two file-only sends both read as no
