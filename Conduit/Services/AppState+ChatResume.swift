@@ -180,6 +180,8 @@ extension AppState {
         chatViewportTransition = ChatViewportTransition(
             generation: chatViewportTransitionGeneration
         )
+        // Its route names the chat it opens, if it knows (issue 4354).
+        if chatScreenOpening != nil { chatScreenOpening = nil }
         cancelChatResumeRestoration()
         // A newer navigation (a notification, a widget, a switch) takes over
         // from a chat still waiting in the saved list to open.
@@ -229,6 +231,62 @@ extension AppState {
         guard var transition = chatViewportTransition else { return }
         transition.hasReplacement = true
         chatViewportTransition = transition
+        // The chat it opens (or its copy) replaces the one left from here.
+        if chatScreenOpening?.generation == transition.generation { chatScreenOpening = nil }
+    }
+
+    /// The navigation that began transition `generation` opens `target`:
+    /// until it replaces the chat on screen, the chat view shows that it's
+    /// opening rather than the chat it leaves (issue 4354).
+    func noteChatScreenOpening(_ target: ChatScreenOpening.Target, generation: UInt64, dashboardID: UUID? = nil) {
+        guard let transition = chatViewportTransition, transition.generation == generation,
+              !transition.hasReplacement else { return }
+        chatScreenOpening = ChatScreenOpening(
+            generation: generation,
+            target: target,
+            dashboardID: dashboardID ?? activeDashboardID
+        )
+    }
+
+    /// A navigation on its way opens a chat other than the one on screen,
+    /// which it hasn't replaced yet: the chat view hides the chat it leaves
+    /// and says it's opening, so another chat's rows never show under the
+    /// coming chat's spinner (issue 4354). The chat it opens, already on
+    /// screen (a link to it, its bot's Bot Chat tapped again), stays.
+    var chatScreenAwaitsAnotherChat: Bool {
+        guard let opening = chatScreenOpening, let transition = chatViewportTransition,
+              transition.generation == opening.generation, !transition.hasReplacement else { return false }
+        // Another combined dashboard's chat is another chat, whatever its
+        // id or its bot's name.
+        if let dashboardID = opening.dashboardID, let onScreen = chatOnScreenDashboardID,
+           dashboardID != onScreen { return true }
+        switch opening.target {
+        case .chat(let ids):
+            guard let open = activeSessionId else { return true }
+            var onScreen: Set<String> = [open]
+            for row in sessions + cronSessions where row.nestingIDs.contains(open) {
+                onScreen.formUnion(row.nestingIDs)
+            }
+            return onScreen.isDisjoint(with: ids)
+        case .botChat(let bot):
+            guard activeRoomSurface == nil, let open = chatBotChatProfile else { return true }
+            return !profilesMatch(open, bot)
+        }
+    }
+
+    /// The chat's screen was popped (Back, the edge swipe: V2Shell) while a
+    /// navigation that names its chat was still on its way, the chat it
+    /// leaves not yet replaced: it stands down, as a newer tap would make
+    /// it, so it can't land later and push the chat's screen back over the
+    /// list with the chat that was left on it (issue 4354). An open that
+    /// already replaced the chat lands under the list as before.
+    func standDownChatOpenOnItsWay() {
+        guard let opening = chatScreenOpening,
+              chatViewportTransitionIsCurrent(generation: opening.generation),
+              chatViewportTransition?.hasReplacement != true else { return }
+        finishChatViewportTransition(generation: opening.generation)
+        chatViewportTransitionGeneration &+= 1
+        chatScreenOpening = nil
     }
 
     func noteChatViewportTranscriptReplacement() {
@@ -262,6 +320,7 @@ extension AppState {
     func finishChatViewportTransition(generation: UInt64) {
         guard chatViewportTransition?.generation == generation else { return }
         chatViewportTransition = nil
+        if chatScreenOpening?.generation == generation { chatScreenOpening = nil }
         chatResumeCoordinator.unfreezeViewport()
     }
 

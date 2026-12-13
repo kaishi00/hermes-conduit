@@ -21,7 +21,7 @@ class KeyboardShortcutGatesSourceContractTests(unittest.TestCase):
     def test_stop_waits_for_the_chat_on_screen_and_nothing_in_front(self):
         chat = read("Conduit/Views/ChatView.swift")
         self.assertIn(".keyboardShortcut(ConduitKeyboardShortcut.stop.shortcut)", chat)
-        self.assertIn(".disabled(!shell.chatTakesKeys || appState.botChatComingOverAnother != nil)", chat)
+        self.assertIn(".disabled(!shell.chatTakesKeys || appState.botChatComingOverAnother != nil || appState.chatScreenAwaitsAnotherChat)", chat)
         stop = chat[chat.index("func stopFromKeyboard"):]
         self.assertIn("guard KeyboardCommands.nothingInFront", stop[:400])
 
@@ -55,7 +55,7 @@ class KeyboardShortcutGatesSourceContractTests(unittest.TestCase):
         self.assertIn("ConduitKeyboardShortcut.artifacts.shortcut", screen)
         self.assertGreaterEqual(screen.count("guard KeyboardCommands.nothingInFront else { return }"), 2)
         self.assertIn(".disabled(!shell.chatTakesKeys)", screen)
-        self.assertIn(".disabled(!shell.chatTakesKeys || appState.botChatComingOverAnother != nil)", screen)
+        self.assertIn(".disabled(!shell.chatTakesKeys || appState.botChatComingOverAnother != nil || appState.chatScreenAwaitsAnotherChat)", screen)
 
     def test_chat_takes_keys_only_in_the_shown_uncovered_tab(self):
         shell = read("Conduit/Views/V2/V2Shell.swift")
