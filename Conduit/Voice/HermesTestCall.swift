@@ -206,6 +206,8 @@ final class CallLineSpeaker {
     private let synthesizer = AVSpeechSynthesizer()
 
     func say(_ text: String) async {
+        // Cancelled before it starts (the speaker muted, someone spoke): nothing is said.
+        guard !Task.isCancelled else { return }
         let utterance = AVSpeechUtterance(string: text)
         // The app's language (the line is written in it), else the system's.
         let language = AppLanguage.current.localizationIdentifier ?? Locale.preferredLanguages.first
