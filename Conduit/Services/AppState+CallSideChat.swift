@@ -143,9 +143,13 @@ extension AppState {
         voiceBackgroundJobSupervisor.pendingSideChat = thread
         let continuing = await lastCallSideChat(home: thread)
         // Another start may have staged its own home during the read.
-        if voiceBackgroundJobSupervisor.pendingSideChat == thread {
-            voiceBackgroundJobSupervisor.pendingSideChatContinuing = continuing
+        guard voiceBackgroundJobSupervisor.pendingSideChat == thread else { return nil }
+        // A picture staged during the read keeps the call in the chat too.
+        if pendingScreenshot(forThread: thread) != nil {
+            voiceBackgroundJobSupervisor.pendingSideChat = nil
+            return thread
         }
+        voiceBackgroundJobSupervisor.pendingSideChatContinuing = continuing
         return nil
     }
 
@@ -204,9 +208,13 @@ extension AppState {
             return first
         }
         guard !voiceBackgroundJobSupervisor.isDeletedChat(record.side) else { return nil }
-        // An unread usage doesn't count as long, as for a home.
-        if case .loaded(let usage)? = read, usage.compressions > 0 { return nil }
-        return record.side
+        // An unread usage doesn't count as long, as for a home; one Hermes
+        // has no row for is gone (deleted elsewhere), so a new one is made.
+        switch read {
+        case .loaded(let usage)? where usage.compressions > 0: return nil
+        case .nothingYet?: return nil
+        default: return record.side
+        }
     }
 
     /// Whether a resumed call's new requests run in a side chat: the host

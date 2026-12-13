@@ -564,6 +564,10 @@ final class CallSideChatTests: XCTestCase {
         _ = await appState.liveCallAttachment(from: home, source: .composer)
         XCTAssertEqual(supervisor.pendingSideChat, home)
         XCTAssertNil(supervisor.pendingSideChatContinuing, "a long side chat would pause the call: a new one")
+
+        appState.chatUsageForTesting = { _ in .nothingYet }
+        _ = await appState.liveCallAttachment(from: home, source: .composer)
+        XCTAssertNil(supervisor.pendingSideChatContinuing, "a side chat Hermes no longer has is gone: a new one")
     }
 
     func testAKeptChatWithNoStoredIDIsNamedByHermesLiveRowAtHangUp() async {

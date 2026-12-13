@@ -754,8 +754,11 @@ extension AppState {
             // whose open recorded none): Hermes' live row names it, so the
             // call is still kept with its chat and recapped there, rather
             // than saved as a row of its own (Attila, 2026-12-13).
+            // Only while the call's dashboard is the one on screen, whose
+            // Hermes has the chat.
             if recorder.chatID == nil, !recorder.savedWithChat, recorder.sessionID == nil,
                let attachment, !attachment.resumed,
+               callDashboard?.owner.map({ self?.ownsDashboardRuntime($0) == true }) ?? true,
                let stored = await self?.hostStoredChatID(for: attachment.thread), recorder.chatID == nil {
                 recorder.chatID = stored
                 recorder.chatProfile = Self.voiceCallChatProfile(for: attachment.thread, profile: recorder.profile)
