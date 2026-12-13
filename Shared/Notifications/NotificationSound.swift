@@ -51,7 +51,7 @@ enum NotificationSound: String, CaseIterable, Identifiable, Codable {
 
     /// The pick, as the app mirrors it for the extension.
     static var picked: NotificationSound {
-        NotificationSharedSettings.notificationSound
+        NotificationSound(rawValue: NotificationSharedSettings.notificationSoundName) ?? .system
     }
 
     /// The sound a notification Conduit posts itself plays.

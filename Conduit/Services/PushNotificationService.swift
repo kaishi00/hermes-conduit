@@ -680,7 +680,7 @@ extension NotificationSharedSettings {
     static func mirror(_ preferences: ConduitNotificationPreferences) {
         showChatNames = preferences.showChatNames
         showPreviews = preferences.showPreviews
-        notificationSound = preferences.sound
+        notificationSoundName = preferences.sound.rawValue
     }
 }
 

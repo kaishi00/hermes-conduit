@@ -137,9 +137,9 @@ extension VoiceConversationControllerTests {
         let later = try JSONDecoder().decode(ConduitNotificationPreferences.self, from: Data(#"{"notification_sound": "gong"}"#.utf8))
         XCTAssertEqual(later.sound, .system)
 
-        let kept = NotificationSharedSettings.notificationSound
-        defer { NotificationSharedSettings.notificationSound = kept }
+        let kept = NotificationSharedSettings.notificationSoundName
+        defer { NotificationSharedSettings.notificationSoundName = kept }
         NotificationSharedSettings.mirror(preferences)
-        XCTAssertEqual(NotificationSharedSettings.notificationSound, .lantern, "the extension reads the pick")
+        XCTAssertEqual(NotificationSound.picked, .lantern, "the extension reads the pick")
     }
 }
