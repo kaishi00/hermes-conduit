@@ -614,6 +614,14 @@ struct BotRosterView: View {
             } else {
                 ForEach(items) { listRow($0, mixed: mixed, shown: shown) }
             }
+            // A lone bot keeps its open work under its row, what needs the
+            // user first, as the grid's large portrait does (issue 4478:
+            // its Needs you rows went with the switch to the list).
+            if let bot = loneBot(mixed: mixed, sections: sections) {
+                BotsHomeWorkSection(bot: bot, work: appState.botWork) { showOverview(bot) }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+            }
         }
         .padding(.top, 6)
         .modifier(BotsTalkingRoomsReader())
@@ -626,6 +634,17 @@ struct BotRosterView: View {
                 }
             }
         }
+    }
+
+    /// The one bot Bots Home shows large on the grid (BotsHomeLayout's
+    /// solo), whose work the list keeps under its row; nil otherwise.
+    private func loneBot(mixed: Bool, sections: [BotCategorySection<CombinedBotsHomeItem>]?) -> BotProfile? {
+        guard BotsHomeLayout.of(
+            visibleBots: visibleBots.count,
+            accessibilitySize: typeSize.isAccessibilitySize,
+            othersShown: mixed || sections != nil
+        ) == .solo else { return nil }
+        return visibleBots.first
     }
 
     /// The list while the search narrows: the matches in the one order with
