@@ -310,6 +310,11 @@ extension ChatTypographyTests {
         ] {
             XCTAssertEqual(ChatStepPlace(input: onUser, output: refusal), .notRunOnUserComputer, refusal)
         }
+        // A write too large to parse still says where it ran; the same
+        // words inside the file's text don't.
+        let big = String(repeating: "x", count: ChatStepSubject.parseLimit * 5)
+        XCTAssertEqual(ChatStepPlace(input: #"{"path": "a.txt", "content": "\#(big)", "device": "user"}"#, output: nil), .userComputer)
+        XCTAssertNil(ChatStepPlace(input: #"{"path": "a.json", "content": "{\"device\": \"user\"} \#(big)"}"#, output: nil))
         // A success that quotes the words isn't a refusal.
         XCTAssertEqual(ChatStepPlace(input: onUser, output: #"{"success": true, "error": "The user declined to let you "}"#), .userComputer)
         XCTAssertEqual(ChatStepPlace.userComputer.title, AppLocalization.string("On your computer", table: .chat))

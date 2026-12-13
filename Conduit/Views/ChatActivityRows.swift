@@ -371,8 +371,12 @@ enum ChatStepPlace: Equatable {
     }
 
     static func onUserComputer(_ input: String?) -> Bool {
-        guard let object = jsonObject(input) else { return false }
-        return object["device"] as? String == "user"
+        guard let input else { return false }
+        if let object = jsonObject(input) { return object["device"] as? String == "user" }
+        // Too large to parse on the main thread (a write_file or patch of a
+        // big file): find the key itself. One inside the file's text is
+        // escaped (`\"device\"`), so it isn't taken for the call's own.
+        return input.range(of: #"(?<!\\)"device"\s*:\s*"user""#, options: .regularExpression) != nil
     }
 
     /// Its tools answer `{"success": false, "error": …}`; computer_use
