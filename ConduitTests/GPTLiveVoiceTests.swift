@@ -1721,12 +1721,33 @@ extension VoiceConversationControllerTests {
         await settle(5)
         XCTAssertTrue(said.isEmpty, "Nobody can hear a line while another sound holds the audio")
         XCTAssertTrue(paused.isHoldingForOpeningForTesting, "The pause doesn't lose the line")
+        // Time passes between the last paused check and the audio's return.
+        current += 0.9
         pausedSession.onAudioPaused?(false)
-        paused.checkOpening()
         await settle(10)
-        XCTAssertEqual(said, ["The deploy finished."])
+        XCTAssertEqual(said, ["The deploy finished."], "The return itself checks the opening")
         XCTAssertFalse(paused.isHoldingForOpeningForTesting)
         paused.stop()
+
+        // Paused before the second ask: it's asked on return, then the line.
+        said = []
+        let (early, earlySession, _, _) = makeGPTController(
+            openingPrompt: "[why]", openingRecoveryLine: "The deploy finished.",
+            speakLine: { said.append($0) }, clock: { current })
+        await early.start()
+        earlySession.becomeReady()
+        earlySession.onAudioPaused?(true)
+        current += GPTLiveConversationController.openingHold * 3
+        early.checkOpening()
+        XCTAssertTrue(early.isHoldingForOpeningForTesting)
+        current += 0.9
+        earlySession.onAudioPaused?(false)
+        XCTAssertEqual(earlySession.speakable.map(\.text), ["[why]", "[why]"], "The second ask goes on return")
+        current += GPTLiveConversationController.openingRecoveryDelay
+        early.checkOpening()
+        await settle(10)
+        XCTAssertEqual(said, ["The deploy finished."])
+        early.stop()
 
         // Speaker muted before the line: none.
         said = []

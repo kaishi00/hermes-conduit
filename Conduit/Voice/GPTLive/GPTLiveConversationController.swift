@@ -1299,6 +1299,8 @@ final class GPTLiveConversationController: ObservableObject {
             break
         }
         if !paused, endRequestedAt == nil {
+            // The opening first, while the hold a pause kept is still open.
+            checkOpening()
             sendOpeningIfNeeded()
             deliverPendingJobUpdates()
             scheduleIdleFlush()
@@ -1373,9 +1375,10 @@ final class GPTLiveConversationController: ObservableObject {
         }
     }
 
-    /// Asked twice, no line said yet, and one to say.
+    /// A call from Hermes whose line is still to say (before or after the
+    /// second ask).
     private var recoveryPending: Bool {
-        openingAskedAgain && !openingRecovered && openingRecoveryTask == nil && openingRecoveryLine() != nil
+        !openingRecovered && openingRecoveryTask == nil && openingRecoveryLine() != nil
     }
 
     /// The model took neither ask (issue 4445): Conduit says the call's line
