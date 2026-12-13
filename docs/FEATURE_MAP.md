@@ -6280,7 +6280,8 @@ no bot there is ticked; the computer with every unticked bot in `off_profiles`
 otherwise; nothing to a Hermes on the same computer) on the main dashboard's
 socket and each kept one's · the chat's step row ("On this computer") on the
 desktop, "Not run on this computer" when it was refused · the phone's step
-row for the same chat · Control from Hermes (its downloaded cua-driver is what
+row for the same chat ("On your computer", "Not run on your computer", the
+same wordings read) · Control from Hermes (its downloaded cua-driver is what
 Hermes' `computer_use` drives here, over `device.exec`; its bar shows who while
 a bot does, and its Stop ends that and every chat's permission) · the
 desktop's README · the plugin's `conduit_user_computer` turn line and
@@ -6292,6 +6293,7 @@ applicable: the phone doesn't run commands)
 
 **Code**
 - Desktop: `desktop/src/main/thisComputer.ts`, `desktop/src/main/thisComputerExec.ts`, `desktop/src/main/connection.ts` (DeviceGatewayClient, userDevice, deviceRequest, deviceCancel), `desktop/src/main/keptHosts.ts` (redeclareDevice), `desktop/src/renderer/src/components/ThisComputerSetting.tsx`, `desktop/src/renderer/src/state/transcript.ts` (onUserComputer, refusedOnUser, a step's onUser and notRun), `desktop/src/main/pcControl.ts` (showScreenBar, deviceFactsChanged on download), `desktop/src/main/pcDriver.ts` (driverPath), `desktop/src/vendor/hermes-shared/user-device.ts` (Hermes' wire types, synced from v1.0.3), `desktop/test/thisComputer.test.ts`
+- iOS: `Conduit/Views/ChatActivityRows.swift` (ChatStepPlace: `device: "user"` in a step's arguments, Hermes' not-run wordings in its error), `Conduit/Views/ChatView.swift` (ChatStepPlaceLine under the tool row's words), `ConduitTests/ChatTypographyTests+StepRows.swift`
 - Hermes (upstream, hermes-agent): gateway/user_device_bridge.py, tools/user_device/, terminal_backends/device.py, tools/computer_use/cua_backend_device.py
 
 **Rulings**
@@ -6302,12 +6304,11 @@ applicable: the phone doesn't run commands)
 - The screen has two routes, one driver: a chat this socket is attached to uses Hermes' `computer_use` with `device="user"` (stage 2, desktop#1739); chats it isn't attached to (the phone, scheduled jobs, Bot Chat) keep Control from Hermes (`conduit_user_computer`), which Hermes' device route can't reach. Both show the same bar, and one Stop ends both.
 
 **Open gaps**
-- The phone's step row for a chat Hermes ran on the computer doesn't say so (stage 3).
 - On Hermes 1.0.0 to 1.0.2, which reads no `off_profiles`, an unticked bot is still offered `device="user"` and refused when it uses it.
 - On Linux, screenshots Hermes takes through `cua-driver` on this path can show the control bar (Control from Hermes keeps it out of its own captures; this path's captures run inside the command).
-- Live test: 12-13 on Asuka against Eric's Hermes 1.0.0, every request refused (no bot named); the card, a real command and the screen wait on Hermes 1.0.3 there.
+- The phone's mark is untested on a device: the live test (12-13, Asuka against Eric's Hermes once updated to 1.0.3: the ask, commands, a file read, the screen with the bar, Stop) ran on the desktop.
 
-**Checked:** 2026-12-13, #4485 (stage 2 with desktop#1739)
+**Checked:** 2026-12-13, this PR (stage 3: the phone's step row says where a step ran); 2026-12-13, #4485 (stage 2 with desktop#1739)
 
 ## Composer Return key
 

@@ -288,6 +288,34 @@ extension ChatTypographyTests {
         XCTAssertEqual(ChatStepStyle(toolName: "conduit_user_computer").symbol, "desktopcomputer")
     }
 
+    /// Run on this computer: a step Hermes ran with `device: "user"` says
+    /// it ran on the user's computer, and one Hermes' bridge refused says it
+    /// didn't run there (desktop's mark reads the same words).
+    func testStepsOnTheUsersComputerSayWhereTheyRan() {
+        let onUser = #"{"command": "ls ~/Downloads", "device": "user"}"#
+        XCTAssertNil(ChatStepPlace(input: #"{"command": "ls"}"#, output: nil))
+        XCTAssertNil(ChatStepPlace(input: #"{"command": "ls", "device": "agent"}"#, output: nil))
+        XCTAssertNil(ChatStepPlace(input: "ls ~/Downloads", output: nil))
+        XCTAssertEqual(ChatStepPlace(input: onUser, output: nil), .userComputer)
+        XCTAssertEqual(ChatStepPlace(input: onUser, output: #"{"output": "a.txt", "exit_code": 0}"#), .userComputer)
+        // Ran and failed on the computer: still ran there.
+        XCTAssertEqual(ChatStepPlace(input: onUser, output: #"{"success": false, "error": "No such file"}"#), .userComputer)
+        for refusal in [
+            #"{"success": false, "error": "The user declined to let you run commands on their computer."}"#,
+            #"{"success": false, "error": "The user's computer did not allow this action (off)."}"#,
+            #"{"success": false, "error": "The user's computer is not connected right now. Ask them to open the app."}"#,
+            #"{"success": false, "error": "The user turned off \"Execution on this computer\" for you in the Hermes Desktop app."}"#,
+            // computer_use's shape: the words inside its own error.
+            #"{"error": "screenshot failed: The user's computer is not connected right now."}"#,
+        ] {
+            XCTAssertEqual(ChatStepPlace(input: onUser, output: refusal), .notRunOnUserComputer, refusal)
+        }
+        // A success that quotes the words isn't a refusal.
+        XCTAssertEqual(ChatStepPlace(input: onUser, output: #"{"success": true, "error": "The user declined to let you "}"#), .userComputer)
+        XCTAssertEqual(ChatStepPlace.userComputer.title, AppLocalization.string("On your computer", table: .chat))
+        XCTAssertEqual(ChatStepPlace.notRunOnUserComputer.title, AppLocalization.string("Not run on your computer", table: .chat))
+    }
+
     func testOtherToolsAreNamedByTheirToolset() {
         let spotify = ChatStepLabel(toolName: "spotify_play", catalog: stepCatalog)
         XCTAssertEqual(spotify.kind, .named("Spotify"))

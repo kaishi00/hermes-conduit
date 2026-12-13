@@ -4309,6 +4309,9 @@ private struct SettledToolCardContent: View, Equatable {
             let running = tool.status == .running
             let delivery = delivery(tool)
             let work = BotWorkCall.parse(toolName: tool.name, input: tool.input, output: tool.output)
+            // Run on this computer: the step ran (or was refused) on the
+            // user's computer, not the Hermes host.
+            let place = ChatStepPlace(input: tool.input, output: running ? nil : tool.output)
             VStack(alignment: .leading, spacing: 0) {
                 Button {
                     let opens = !expanded
@@ -4352,12 +4355,12 @@ private struct SettledToolCardContent: View, Equatable {
                                 ?? label.subjectLine
                                 ?? ChatStepSubject.line(from: tool.input)
                                 ?? ChatStepSubject.line(from: tool.output) {
-                                Text(subject)
-                                    .scaledFont(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
+                                ChatStepPlaceLine(place: place, subject: subject)
                                     .transition(.rowFoldSwap)
+                            } else if let place {
+                                // Opened, the place still shows: the row's
+                                // words don't say where it ran.
+                                ChatStepPlaceLine(place: place, subject: nil)
                             }
                         }
 
@@ -4461,6 +4464,30 @@ private struct SettledToolCardContent: View, Equatable {
             }
             .chatStepCard(!grouped)
         }
+    }
+}
+
+/// A step's line under its words: where it ran, when that was the user's
+/// computer ("On your computer · ls ~/Downloads"), then what it was about.
+struct ChatStepPlaceLine: View {
+    let place: ChatStepPlace?
+    let subject: String?
+
+    var body: some View {
+        text
+            .scaledFont(.subheadline)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.tail)
+    }
+
+    private var text: Text {
+        guard let place else { return Text(verbatim: subject ?? "") }
+        let mark = Text(verbatim: place.title)
+            .foregroundColor(place == .notRunOnUserComputer ? Color.conduitAttention : Color.secondary)
+            .fontWeight(.semibold)
+        guard let subject else { return mark }
+        return mark + Text(verbatim: " · \(subject)")
     }
 }
 
