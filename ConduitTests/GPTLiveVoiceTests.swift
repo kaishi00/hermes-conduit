@@ -1755,6 +1755,7 @@ extension VoiceConversationControllerTests {
         let (muted, mutedSession, _, _) = makeGPTController(
             openingPrompt: "[why]", openingRecoveryLine: "The deploy finished.",
             speakLine: { said.append($0) }, clock: { current })
+        muted.traceName = "GPT-Live"
         await muted.start()
         mutedSession.becomeReady()
         muted.setSpeakerMuted(true)
@@ -1766,6 +1767,7 @@ extension VoiceConversationControllerTests {
         muted.checkOpening()
         await settle(5)
         XCTAssertTrue(said.isEmpty, "A muted speaker plays the line to nobody")
+        XCTAssertTrue(LiveCallTrace.shared.steps.contains { $0.hasSuffix("No line from Conduit: the speaker was muted") })
         XCTAssertFalse(muted.isHoldingForOpeningForTesting)
         muted.stop()
 

@@ -1389,11 +1389,15 @@ final class GPTLiveConversationController: ObservableObject {
     /// itself, with the microphone off so the model doesn't hear it as the
     /// user, then tells the model what was said, so it follows on from there.
     private func recoverOpeningIfDue(at current: Date) {
-        // A muted speaker would play the line to nobody.
-        guard !openingRecovered, !isSpeakerMuted, let askedAt = openingAskedAgainAt,
+        guard !openingRecovered, let askedAt = openingAskedAgainAt,
               current.timeIntervalSince(askedAt) >= Self.openingRecoveryDelay,
               let line = openingRecoveryLine() else { return }
         openingRecovered = true
+        // A muted speaker would play the line to nobody.
+        guard !isSpeakerMuted else {
+            trace("No line from Conduit: the speaker was muted")
+            return
+        }
         trace("Opening still silent: Conduit said why Hermes called")
         let target = session
         target?.setMicrophoneEnabled(false)
