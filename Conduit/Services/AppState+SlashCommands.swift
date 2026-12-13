@@ -1206,8 +1206,9 @@ extension AppState {
     func runQueueSlash(
         _ plan: QueueSlashPlan,
         store: AuthorityQueueStore,
-        cancel: (QueuedPrompt) async -> Void,
-        edit: (QueuedPrompt, String) async -> Void
+        cancel: (QueuedPrompt) async -> Bool,
+        cancelAll: ([QueuedPrompt]) async -> Int,
+        edit: (QueuedPrompt, String) async -> Bool
     ) async -> String {
         if case .usage(let usage) = plan { return usage }
         let rows = store.queued
@@ -1219,9 +1220,8 @@ extension AppState {
             AppLocalization.string("Queue item \(String(index)) not found. Messages waiting: \(String(rows.count))")
         }
         let readOnly = AppLocalization.string("This server shows the gateway’s queue but can’t change it. Change it in the Webapp or Hermes Desktop.")
-        /// Nil once the row left the queue; the reason it stayed otherwise.
-        func refusal(_ row: QueuedPrompt) -> String? {
-            guard store.row(row.admissionID) != nil else { return nil }
+        /// Why Hermes didn't take the change: its own notice, else unreachable.
+        func refusal() -> String {
             defer { store.notice = nil }
             return store.notice ?? AppLocalization.string("Hermes couldn't be reached. Check the queue before you try again.")
         }
@@ -1235,21 +1235,15 @@ extension AppState {
         case .clear:
             guard !rows.isEmpty else { return AppLocalization.string("Nothing is queued.") }
             if store.readOnly { return readOnly }
-            var removed = 0
-            for row in rows {
-                await cancel(row)
-                if let reason = refusal(row) {
-                    return AppLocalization.string("Removed from the queue: \(String(removed))") + "\n" + reason
-                }
-                removed += 1
-            }
-            return AppLocalization.string("Removed from the queue: \(String(removed))")
+            // One batch, pinned to this chat even if the person switches away.
+            let removed = await cancelAll(rows)
+            let summary = AppLocalization.string("Removed from the queue: \(String(removed))")
+            return removed < rows.count ? summary + "\n" + refusal() : summary
         case .remove(let index):
             guard rows.indices.contains(index - 1) else { return notFound(index) }
             if store.readOnly { return readOnly }
             let row = rows[index - 1]
-            await cancel(row)
-            if let reason = refusal(row) { return reason }
+            guard await cancel(row) else { return refusal() }
             return AppLocalization.string("Removed queue item \(String(index)): \(clip(row.text))")
         case .edit(let index, let text):
             guard rows.indices.contains(index - 1) else { return notFound(index) }
@@ -1258,8 +1252,11 @@ extension AppState {
             guard row.canEdit else {
                 return AppLocalization.string("Hermes can’t edit queue item \(String(index)). Remove it and queue the new words instead.")
             }
-            await edit(row, text)
-            if let reason = refusal(row) { return reason }
+            let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard words != BotMentions.strippingAnnotation(row.text).trimmingCharacters(in: .whitespacesAndNewlines) else {
+                return AppLocalization.string("Queue item \(String(index)) already says that.")
+            }
+            guard await edit(row, words) else { return refusal() }
             return AppLocalization.string("Updated queue item \(String(index)). It moves to the back of the line: \(clip(text))")
         case .move(let from, let to):
             guard rows.indices.contains(from - 1) else { return notFound(from) }
@@ -1285,6 +1282,7 @@ extension AppState {
                 plan,
                 store: authorityQueue,
                 cancel: { await self.cancelQueuedPrompt($0) },
+                cancelAll: { await self.cancelQueuedPrompts($0) },
                 edit: { await self.editQueuedPrompt($0, text: $1) }
             )
             appendSlashOutput(note, context: submissionContext)

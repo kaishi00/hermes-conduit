@@ -39,6 +39,7 @@ extension AppState {
                     plan,
                     store: chat.state.authorityQueue,
                     cancel: { await self.cancelKeptChatQueuedPrompt(chat, $0) },
+                    cancelAll: { await self.cancelKeptChatQueuedPrompts(chat, $0) },
                     edit: { await self.editKeptChatQueuedPrompt(chat, $0, text: $1) }
                 )
                 appendKeptChatNote(chat, note)

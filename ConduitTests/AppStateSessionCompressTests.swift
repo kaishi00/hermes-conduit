@@ -2682,11 +2682,16 @@ final class AppStateSessionCompressTests: XCTestCase {
         }
         store.apply([row("a1", "first one", 1), row("a2", "second one", 2), row("a3", "third one", 3, canEdit: false)], for: "s1")
         let calls = QueueSlashCalls()
-        let cancel: (QueuedPrompt) async -> Void = { calls.cancelled.append($0.admissionID); store.drop($0.admissionID) }
-        let edit: (QueuedPrompt, String) async -> Void = { calls.edited.append(($0.admissionID, $1)); store.drop($0.admissionID) }
+        let cancel: (QueuedPrompt) async -> Bool = { calls.cancelled.append($0.admissionID); store.drop($0.admissionID); return true }
+        let cancelAll: ([QueuedPrompt]) async -> Int = { rows in
+            calls.batches += 1
+            for row in rows { calls.cancelled.append(row.admissionID); store.drop(row.admissionID) }
+            return rows.count
+        }
+        let edit: (QueuedPrompt, String) async -> Bool = { calls.edited.append(($0.admissionID, $1)); store.drop($0.admissionID); return true }
         func run(_ argument: String) async -> String {
             guard case .queue(let plan) = AppState.steerOrQueueMessage(name: "queue", argument: argument) else { return "not a queue command" }
-            return await harness.appState.runQueueSlash(plan, store: store, cancel: cancel, edit: edit)
+            return await harness.appState.runQueueSlash(plan, store: store, cancel: cancel, cancelAll: cancelAll, edit: edit)
         }
 
         let list = await run("list")
@@ -2698,6 +2703,9 @@ final class AppStateSessionCompressTests: XCTestCase {
         XCTAssertTrue(moved.contains("can’t be moved"), moved)
         let missing = await run("rm 9")
         XCTAssertEqual(missing, "Queue item 9 not found. Messages waiting: 3")
+        let unchanged = await run("edit 1 first one")
+        XCTAssertEqual(unchanged, "Queue item 1 already says that.")
+        XCTAssertTrue(calls.edited.isEmpty, "the same words aren't sent again")
         let edit1 = await run("edit 1 the first, reworded")
         XCTAssertEqual(calls.edited.map { $0.0 }, ["a1"])
         XCTAssertEqual(calls.edited.map { $0.1 }, ["the first, reworded"])
@@ -2707,14 +2715,20 @@ final class AppStateSessionCompressTests: XCTestCase {
         XCTAssertEqual(calls.cancelled, ["a2"])
 
         // A refusal leaves the row, and the note says why, as the dock would.
-        let refuse: (QueuedPrompt) async -> Void = { _ in store.notice = "That message isn't waiting any more." }
+        let refuse: (QueuedPrompt) async -> Bool = { _ in store.notice = "That message isn't waiting any more."; return false }
+        let refuseAll: ([QueuedPrompt]) async -> Int = { _ in store.notice = "That message isn't waiting any more."; return 0 }
         guard case .queue(let clear) = AppState.steerOrQueueMessage(name: "queue", argument: "clear") else { return XCTFail("clear") }
-        let refused = await harness.appState.runQueueSlash(clear, store: store, cancel: refuse, edit: edit)
+        let refused = await harness.appState.runQueueSlash(clear, store: store, cancel: refuse, cancelAll: refuseAll, edit: edit)
         XCTAssertEqual(refused, "Removed from the queue: 0\nThat message isn't waiting any more.")
         XCTAssertNil(store.notice, "said once, in the note")
+        // A refused remove says why even when the row already left the store.
+        guard case .queue(let rm) = AppState.steerOrQueueMessage(name: "queue", argument: "rm 1") else { return XCTFail("rm") }
+        let refusedRemove = await harness.appState.runQueueSlash(rm, store: store, cancel: refuse, cancelAll: refuseAll, edit: edit)
+        XCTAssertEqual(refusedRemove, "That message isn't waiting any more.")
         let cleared = await run("clear")
         XCTAssertEqual(cleared, "Removed from the queue: 1")
         XCTAssertEqual(calls.cancelled, ["a2", "a3"])
+        XCTAssertEqual(calls.batches, 1, "clear is one batch, pinned to the chat it began in")
 
         // `hermes dashboard` shows the gateway's queue without its verbs.
         store.apply([row("b1", "waits", 1)], for: "s1", readOnly: true)
@@ -3576,4 +3590,5 @@ private final class SlashCallRecorder {
 private final class QueueSlashCalls {
     var cancelled: [String] = []
     var edited: [(String, String)] = []
+    var batches = 0
 }

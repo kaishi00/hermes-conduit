@@ -18,12 +18,13 @@ extension AppState {
             || knownSessionIDs(for: activeSessionId).contains(sessionID)
     }
 
-    /// Withdraws a queued message. It never runs.
-    func cancelQueuedPrompt(_ row: QueuedPrompt) async {
+    /// Withdraws a queued message. It never runs. True once Hermes took it.
+    @discardableResult
+    func cancelQueuedPrompt(_ row: QueuedPrompt) async -> Bool {
         // On the chat's own runtime: another combined dashboard's chat
         // opened in place acts there (AppState+FarChat.swift).
-        if await onChatRuntime(unreachable: (), { await self.cancelQueuedPrompt(row) }) != nil { return }
-        await queueAction(row) { client, sessionID in
+        if let done = await onChatRuntime(unreachable: false, { await self.cancelQueuedPrompt(row) }) { return done }
+        return await queueAction(row) { client, sessionID in
             _ = try await client.cancelQueuedPrompt(sessionID, admissionID: row.admissionID)
             HermesClient.forgetUnansweredSubmission(row.inputID, for: sessionID)
             _ = self.takeQueuedSendRow(admissionID: row.admissionID)
@@ -34,44 +35,50 @@ extension AppState {
     /// Withdraws several queued messages of the open chat (Keep One, Remove
     /// the Rest; Remove All). The chat, its dashboard and its client are
     /// taken once, so opening another chat midway never withdraws its rows.
-    func cancelQueuedPrompts(_ rows: [QueuedPrompt]) async {
+    /// How many Hermes took.
+    @discardableResult
+    func cancelQueuedPrompts(_ rows: [QueuedPrompt]) async -> Int {
         guard rows.count > 1 else {
-            if let row = rows.first { await cancelQueuedPrompt(row) }
-            return
+            guard let row = rows.first else { return 0 }
+            return await cancelQueuedPrompt(row) ? 1 : 0
         }
-        if await onChatRuntime(unreachable: (), { await self.cancelQueuedPrompts(rows) }) != nil { return }
-        guard let sessionID = authorityQueue.sessionID else { return }
+        if let done = await onChatRuntime(unreachable: 0, { await self.cancelQueuedPrompts(rows) }) { return done }
+        guard let sessionID = authorityQueue.sessionID else { return 0 }
         guard let client, client.speaksSessionAuthority else {
             authorityQueue.notice = AppLocalization.string("Hermes isn't connected. Try again once it is.")
-            return
+            return 0
         }
         // Cleared once: a later row's success never hides an earlier one's refusal.
         authorityQueue.notice = nil
+        var removed = 0
         for row in rows {
-            await queueAction(row, pinned: (client, sessionID)) { client, sessionID in
+            let took = await queueAction(row, pinned: (client, sessionID)) { client, sessionID in
                 _ = try await client.cancelQueuedPrompt(sessionID, admissionID: row.admissionID)
                 HermesClient.forgetUnansweredSubmission(row.inputID, for: sessionID)
                 _ = self.takeQueuedSendRow(admissionID: row.admissionID)
                 self.authorityQueue.drop(row.admissionID)
             }
+            if took { removed += 1 }
         }
+        return removed
     }
 
     /// New words for a queued message. Hermes queues the edit at the back
-    /// of the line in place of the old one.
-    func editQueuedPrompt(_ row: QueuedPrompt, text: String) async {
+    /// of the line in place of the old one. True once Hermes took it.
+    @discardableResult
+    func editQueuedPrompt(_ row: QueuedPrompt, text: String) async -> Bool {
         // On the chat's own runtime: another combined dashboard's chat
         // opened in place acts there (AppState+FarChat.swift).
-        if await onChatRuntime(unreachable: (), { await self.editQueuedPrompt(row, text: text) }) != nil { return }
+        if let done = await onChatRuntime(unreachable: false, { await self.editQueuedPrompt(row, text: text) }) { return done }
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Emptied is no edit: Remove from queue is the way to withdraw it.
         let before = BotMentions.strippingAnnotation(row.text).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !words.isEmpty, words != before else { return }
+        guard !words.isEmpty, words != before else { return false }
         // Sent as a send is: a bot the edited words name gets its note.
         let outbound = mentionAnnotatedOutboundText(words)
         // One id for the edit: a retry after a lost reply is the same edit.
         let submissionID = UUID().uuidString.lowercased()
-        await queueAction(row) { client, sessionID in
+        return await queueAction(row) { client, sessionID in
             let receipt = try await client.replaceQueuedPrompt(
                 sessionID, admissionID: row.admissionID, text: outbound, submissionID: submissionID
             )

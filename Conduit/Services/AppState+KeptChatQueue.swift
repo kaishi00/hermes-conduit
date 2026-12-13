@@ -24,8 +24,9 @@ extension AppState {
         besideChatLive.moved(chat)
     }
 
-    /// Withdraws a queued message of `chat`'s. It never runs.
-    func cancelKeptChatQueuedPrompt(_ chat: BackgroundChat, _ row: QueuedPrompt) async {
+    /// Withdraws a queued message of `chat`'s. It never runs. True once Hermes took it.
+    @discardableResult
+    func cancelKeptChatQueuedPrompt(_ chat: BackgroundChat, _ row: QueuedPrompt) async -> Bool {
         await keptChatQueueAction(chat, row) { client, sessionID in
             _ = try await client.cancelQueuedPrompt(sessionID, admissionID: row.admissionID)
             HermesClient.forgetUnansweredSubmission(row.inputID, for: sessionID)
@@ -38,11 +39,13 @@ extension AppState {
 
     /// Withdraws several of `chat`'s queued messages (Keep One, Remove the
     /// Rest; Remove All), its notice cleared once so a later row's success
-    /// never hides an earlier one's refusal.
-    func cancelKeptChatQueuedPrompts(_ chat: BackgroundChat, _ rows: [QueuedPrompt]) async {
+    /// never hides an earlier one's refusal. How many Hermes took.
+    @discardableResult
+    func cancelKeptChatQueuedPrompts(_ chat: BackgroundChat, _ rows: [QueuedPrompt]) async -> Int {
         chat.state.authorityQueue.notice = nil
+        var removed = 0
         for row in rows {
-            await keptChatQueueAction(chat, row, clearsNotice: false) { client, sessionID in
+            let took = await keptChatQueueAction(chat, row, clearsNotice: false) { client, sessionID in
                 _ = try await client.cancelQueuedPrompt(sessionID, admissionID: row.admissionID)
                 HermesClient.forgetUnansweredSubmission(row.inputID, for: sessionID)
                 self.act(on: chat) {
@@ -50,20 +53,23 @@ extension AppState {
                     self.authorityQueue.drop(row.admissionID)
                 }
             }
+            if took { removed += 1 }
         }
+        return removed
     }
 
     /// New words for a queued message of `chat`'s, which Hermes queues at
-    /// the back of the line in place of the old one.
-    func editKeptChatQueuedPrompt(_ chat: BackgroundChat, _ row: QueuedPrompt, text: String) async {
+    /// the back of the line in place of the old one. True once Hermes took it.
+    @discardableResult
+    func editKeptChatQueuedPrompt(_ chat: BackgroundChat, _ row: QueuedPrompt, text: String) async -> Bool {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let before = BotMentions.strippingAnnotation(row.text).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !words.isEmpty, words != before else { return }
+        guard !words.isEmpty, words != before else { return false }
         // Sent as its box sends a message: a bot the edited words name
         // gets its note, from the chat's own bots.
         let outbound = keptChatMentionAnnotated(chat, words)
         let submissionID = UUID().uuidString.lowercased()
-        await keptChatQueueAction(chat, row) { client, sessionID in
+        return await keptChatQueueAction(chat, row) { client, sessionID in
             let receipt = try await client.replaceQueuedPrompt(
                 sessionID, admissionID: row.admissionID, text: outbound, submissionID: submissionID
             )
