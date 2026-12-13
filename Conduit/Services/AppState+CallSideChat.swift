@@ -140,15 +140,12 @@ extension AppState {
               await callWantsSideChat(thread),
               // Again after the usage read: a picture staged during it keeps the call too.
               pendingScreenshot(forThread: thread) == nil else { return thread }
-        voiceBackgroundJobSupervisor.pendingSideChat = thread
         let continuing = await lastCallSideChat(home: thread)
-        // Another start may have staged its own home during the read.
-        guard voiceBackgroundJobSupervisor.pendingSideChat == thread else { return nil }
         // A picture staged during the read keeps the call in the chat too.
-        if pendingScreenshot(forThread: thread) != nil {
-            voiceBackgroundJobSupervisor.pendingSideChat = nil
-            return thread
-        }
+        guard pendingScreenshot(forThread: thread) == nil else { return thread }
+        // Staged only now, with no wait before the caller's attach: a start
+        // overlapping this one stages and attaches its own home, never this.
+        voiceBackgroundJobSupervisor.pendingSideChat = thread
         voiceBackgroundJobSupervisor.pendingSideChatContinuing = continuing
         return nil
     }
