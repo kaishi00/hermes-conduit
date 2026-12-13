@@ -639,12 +639,19 @@ struct BotRosterView: View {
     /// The one bot Bots Home shows large on the grid (BotsHomeLayout's
     /// solo), whose work the list keeps under its row; nil otherwise.
     private func loneBot(mixed: Bool, sections: [BotCategorySection<CombinedBotsHomeItem>]?) -> BotProfile? {
-        guard BotsHomeLayout.of(
+        guard homeLayout(mixed: mixed, sections: sections) == .solo else { return nil }
+        return visibleBots.first
+    }
+
+    /// The grid's and the list's one layout decision, so a lone bot's home
+    /// and its row's work section never split again (issue 4478).
+    private func homeLayout(mixed: Bool, sections: [BotCategorySection<CombinedBotsHomeItem>]?) -> BotsHomeLayout {
+        BotsHomeLayout.of(
             visibleBots: visibleBots.count,
             accessibilitySize: typeSize.isAccessibilitySize,
-            othersShown: mixed || sections != nil
-        ) == .solo else { return nil }
-        return visibleBots.first
+            containsOther: mixed,
+            hasCategories: sections != nil
+        )
     }
 
     /// The list while the search narrows: the matches in the one order with
@@ -925,11 +932,7 @@ struct BotRosterView: View {
         // Headings when any bot is in a category; the lone and paired
         // layouts give way to them, as to the other dashboards' bots.
         let sections = appState.botCategorySections(items)
-        switch BotsHomeLayout.of(
-            visibleBots: visibleBots.count,
-            accessibilitySize: typeSize.isAccessibilitySize,
-            othersShown: othersShown || sections != nil
-        ) {
+        switch homeLayout(mixed: othersShown, sections: sections) {
         case .solo:
             if let bot = visibleBots.first { soloHome(bot) }
         case .pair:
