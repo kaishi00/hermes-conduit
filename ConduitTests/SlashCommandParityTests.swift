@@ -103,8 +103,34 @@ extension ComposerDraftStoreTests {
         let map = AppState.slashSubcommandMap(Self.catalog)
         XCTAssertEqual(map["fast"], ["normal", "fast", "ultrafast"])
         XCTAssertEqual(map["skills"], ["pending"], "desktop_subcommands narrows the words a client may send")
-        XCTAssertNil(map["queue"], "Conduit's /queue only adds a message")
+        XCTAssertEqual(map["queue"], ["list", "add"], "Conduit runs Hermes' /queue words itself")
         XCTAssertNil(map["skin"], "A command Conduit can't run offers no words")
+    }
+
+    /// `/queue` reads its words as Hermes' own clients do (ui-tui
+    /// queueSlash.ts): a bare `/queue` lists, the management verbs take a
+    /// number, and anything else is a message to queue.
+    func testQueueWordsReadAsHermesReadsThem() {
+        typealias Plan = AppState.QueueSlashPlan
+        let read = { AppState.steerOrQueueMessage(name: "queue", argument: $0) }
+        XCTAssertEqual(read(""), .queue(.list))
+        XCTAssertEqual(read("list"), .queue(.list))
+        XCTAssertEqual(AppState.steerOrQueueMessage(name: "q", argument: "ls"), .queue(.list))
+        XCTAssertEqual(read("clear"), .queue(.clear))
+        XCTAssertEqual(read("rm 2"), .queue(.remove(2)))
+        XCTAssertEqual(read("pop 1"), .queue(.remove(1)))
+        XCTAssertEqual(read("edit 1 the new words"), .queue(.edit(1, "the new words")))
+        XCTAssertEqual(read("move 1 3"), .queue(.move(1, 3)))
+        if case .queue(.usage(let usage)) = read("rm") { XCTAssertTrue(usage.hasPrefix("Usage: /queue rm")) } else { XCTFail("rm alone is its usage") }
+        if case .queue(.usage(let usage)) = read("edit 2") { XCTAssertTrue(usage.hasPrefix("Usage: /queue edit")) } else { XCTFail("edit without words is its usage") }
+        if case .queue(.usage(let usage)) = read("add") { XCTAssertTrue(usage.hasPrefix("Usage: /queue <message>.")) } else { XCTFail("add alone is its usage") }
+        // A verb whose argument isn't a number, or any other word, is a message.
+        XCTAssertEqual(read("add Next thing"), .message("Next thing"))
+        XCTAssertEqual(read("list the files"), .message("list the files"))
+        XCTAssertEqual(read("rm the old logs"), .message("rm the old logs"))
+        XCTAssertEqual(read("Clear the backlog"), .message("Clear the backlog"))
+        XCTAssertEqual(read("/compact"), .message("/compact"))
+        XCTAssertEqual(AppState.steerOrQueueMessage(name: "s", argument: "keep it short"), .message("keep it short"))
     }
 
     func testArgumentSuggestionsCompleteTheFirstWord() {

@@ -2646,7 +2646,7 @@ final class AppStateSessionCompressTests: XCTestCase {
         XCTAssertEqual(sent, ["/status is wrong"])
     }
 
-    func testBareQueueExplainsItself() async throws {
+    func testBareQueueListsTheEmptyQueue() async throws {
         let recorder = SlashCallRecorder()
         var operations = ChatResumeLifecycleOperations()
         operations.executeSlash = { _, _, command in
@@ -2664,8 +2664,77 @@ final class AppStateSessionCompressTests: XCTestCase {
         XCTAssertEqual(recorder.slashExecCount, 0)
         XCTAssertEqual(
             harness.appState.messages.last?.content,
-            "Usage: /queue <message>. Sends the message as the next turn once the running reply finishes."
+            "Nothing is queued. " + AppState.queueSlashUsage
         )
+    }
+
+    /// `/queue list`, `edit`, `rm`, `move` and `clear` act on the dock's
+    /// rows with its own verbs, numbered as `/queue list` numbers them.
+    func testQueueCommandsRunOnTheChatsQueue() async throws {
+        let harness = makeHarness()
+        let store = harness.appState.authorityQueue
+        func row(_ id: String, _ text: String, _ sequence: Int, canEdit: Bool = true) -> QueuedPrompt {
+            QueuedPrompt(object: [
+                "admission_id": .string(id), "input_id": .string("in-\(id)"), "text": .string(text),
+                "status": .string("queued"), "sequence": .number(Double(sequence)),
+                "controls": .array(canEdit ? [.string("steer"), .string("replace")] : [.string("steer")])
+            ])!
+        }
+        store.apply([row("a1", "first one", 1), row("a2", "second one", 2), row("a3", "third one", 3, canEdit: false)], for: "s1")
+        let calls = QueueSlashCalls()
+        let cancel: (QueuedPrompt) async -> Bool = { calls.cancelled.append($0.admissionID); store.drop($0.admissionID); return true }
+        let cancelAll: ([QueuedPrompt]) async -> Int = { rows in
+            calls.batches += 1
+            for row in rows { calls.cancelled.append(row.admissionID); store.drop(row.admissionID) }
+            return rows.count
+        }
+        let edit: (QueuedPrompt, String) async -> Bool = { calls.edited.append(($0.admissionID, $1)); store.drop($0.admissionID); return true }
+        func run(_ argument: String) async -> String {
+            guard case .queue(let plan) = AppState.steerOrQueueMessage(name: "queue", argument: argument) else { return "not a queue command" }
+            return await harness.appState.runQueueSlash(plan, store: store, cancel: cancel, cancelAll: cancelAll, edit: edit)
+        }
+
+        let list = await run("list")
+        XCTAssertEqual(list, "Queued (3):\n1. first one\n2. second one\n3. third one")
+        let refusedEdit = await run("edit 3 other words")
+        XCTAssertTrue(refusedEdit.contains("can’t edit queue item 3"), refusedEdit)
+        XCTAssertTrue(calls.edited.isEmpty)
+        let moved = await run("move 1 2")
+        XCTAssertTrue(moved.contains("can’t be moved"), moved)
+        let missing = await run("rm 9")
+        XCTAssertEqual(missing, "Queue item 9 not found. Messages waiting: 3")
+        let unchanged = await run("edit 1 first one")
+        XCTAssertEqual(unchanged, "Queue item 1 already says that.")
+        XCTAssertTrue(calls.edited.isEmpty, "the same words aren't sent again")
+        let edit1 = await run("edit 1 the first, reworded")
+        XCTAssertEqual(calls.edited.map { $0.0 }, ["a1"])
+        XCTAssertEqual(calls.edited.map { $0.1 }, ["the first, reworded"])
+        XCTAssertTrue(edit1.hasPrefix("Updated queue item 1"), edit1)
+        let removed = await run("rm 1")
+        XCTAssertEqual(removed, "Removed queue item 1: second one")
+        XCTAssertEqual(calls.cancelled, ["a2"])
+
+        // A refusal leaves the row, and the note says why, as the dock would.
+        let refuse: (QueuedPrompt) async -> Bool = { _ in store.notice = "That message isn't waiting any more."; return false }
+        let refuseAll: ([QueuedPrompt]) async -> Int = { _ in store.notice = "That message isn't waiting any more."; return 0 }
+        guard case .queue(let clear) = AppState.steerOrQueueMessage(name: "queue", argument: "clear") else { return XCTFail("clear") }
+        let refused = await harness.appState.runQueueSlash(clear, store: store, cancel: refuse, cancelAll: refuseAll, edit: edit)
+        XCTAssertEqual(refused, "Removed from the queue: 0\nThat message isn't waiting any more.")
+        XCTAssertNil(store.notice, "said once, in the note")
+        // A refused remove says why even when the row already left the store.
+        guard case .queue(let rm) = AppState.steerOrQueueMessage(name: "queue", argument: "rm 1") else { return XCTFail("rm") }
+        let refusedRemove = await harness.appState.runQueueSlash(rm, store: store, cancel: refuse, cancelAll: refuseAll, edit: edit)
+        XCTAssertEqual(refusedRemove, "That message isn't waiting any more.")
+        let cleared = await run("clear")
+        XCTAssertEqual(cleared, "Removed from the queue: 1")
+        XCTAssertEqual(calls.cancelled, ["a2", "a3"])
+        XCTAssertEqual(calls.batches, 1, "clear is one batch, pinned to the chat it began in")
+
+        // `hermes dashboard` shows the gateway's queue without its verbs.
+        store.apply([row("b1", "waits", 1)], for: "s1", readOnly: true)
+        let readOnlyRemove = await run("rm 1")
+        XCTAssertTrue(readOnlyRemove.contains("can’t change it"), readOnlyRemove)
+        XCTAssertEqual(calls.cancelled, ["a2", "a3"])
     }
 
     func testStopEndsThisChatsBackgroundProcesses() async throws {
@@ -3516,3 +3585,10 @@ private final class SlashCallRecorder {
     }
 }
 
+/// What a `/queue` command asked the dock's verbs to do.
+@MainActor
+private final class QueueSlashCalls {
+    var cancelled: [String] = []
+    var edited: [(String, String)] = []
+    var batches = 0
+}

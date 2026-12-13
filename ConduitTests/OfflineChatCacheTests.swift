@@ -5871,13 +5871,13 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(executed.count, executedBefore)
         XCTAssertFalse(state.showModelPicker, "the chat on screen's Model sheet doesn't open")
 
-        // /help prints under its rows; /queue with nothing says how.
+        // /help prints under its rows; /queue with nothing lists its empty queue.
         let ranHelp = await run("/help")
         XCTAssertTrue(ranHelp)
         XCTAssertEqual(kept.state.messages.last?.content, AppState.formatSlashHelp())
         let ranEmptyQueue = await run("/queue")
         XCTAssertTrue(ranEmptyQueue)
-        XCTAssertEqual(kept.state.messages.last?.content, AppLocalization.string("Usage: /queue <message>. Sends the message as the next turn once the running reply finishes."))
+        XCTAssertEqual(kept.state.messages.last?.content, AppLocalization.string("Nothing is queued.") + " " + AppState.queueSlashUsage)
         // /queue with words sends them, between turns as a turn of their own.
         let queued = await run("/queue add Next thing")
         XCTAssertTrue(queued)
