@@ -444,7 +444,10 @@ private struct DelegateAgentCard: View {
         .sheet(isPresented: $showingTail) {
             DelegateAgentTailSheet(
                 title: agent.goal.isEmpty ? AppLocalization.string("Delegate agent", table: .chat) : agent.goal,
-                isRunning: { appState.delegateAgents.first(where: { $0.id == agent.id && $0.sessionId == agent.sessionId })?.status.isActive ?? false },
+                // By id alone: a resume's roster read moves the card to the
+                // chat's new runtime while the sheet stays open.
+                isRunning: { appState.delegateAgents.first(where: { $0.id == agent.id })?.status.isActive ?? false },
+                activity: { appState.delegateAgents.first(where: { $0.id == agent.id })?.stream ?? agent.stream },
                 load: { await appState.tailDelegateAgent(agent) }
             )
         }
@@ -606,8 +609,12 @@ private struct DelegateAgentTailSheet: View {
     @Environment(\.dismiss) private var dismiss
     let title: String
     let isRunning: () -> Bool
+    /// The card's own lines, shown when Hermes sends no transcript, so the
+    /// sheet never reads emptier than the card under it (issue 4360).
+    let activity: () -> [DelegateAgentActivity.StreamLine]
     let load: () async -> SubagentTail?
     @State private var tail: SubagentTail?
+    @State private var lines: [DelegateAgentActivity.StreamLine] = []
     @State private var loaded = false
     @State private var failed = false
     /// New output scrolls into view until the reader drags; Latest resumes.
@@ -629,6 +636,21 @@ private struct DelegateAgentTailSheet: View {
                                     .textSelection(.enabled)
                                     .fixedSize(horizontal: false, vertical: true)
                                     .frame(maxWidth: .infinity, alignment: .leading)
+                            } else if !lines.isEmpty {
+                                // The card's lines show at once; the caption
+                                // once Hermes' reads have come back empty.
+                                if loaded {
+                                    Text(AppLocalization.string("Hermes didn't send this agent's full output, so this is its recent activity.", table: .chat))
+                                        .scaledFont(.caption).foregroundStyle(.secondary)
+                                }
+                                ForEach(lines) { line in
+                                    HStack(alignment: .top, spacing: 8) {
+                                        Text(line.kind == .tool ? "›" : "•").foregroundStyle(line.isError ? .red : .conduitAccent)
+                                        Text(line.text).scaledFont(.footnote).foregroundStyle(line.isError ? .red : .secondary)
+                                            .textSelection(.enabled)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
                             } else if !loaded {
                                 ProgressView().frame(maxWidth: .infinity).padding(.top, 44)
                             } else {
@@ -645,6 +667,9 @@ private struct DelegateAgentTailSheet: View {
                     }
                     .simultaneousGesture(DragGesture().onChanged { _ in following = false })
                     .onChange(of: tail) { _, _ in
+                        if following { proxy.scrollTo("end", anchor: .bottom) }
+                    }
+                    .onChange(of: lines) { _, _ in
                         if following { proxy.scrollTo("end", anchor: .bottom) }
                     }
                     .toolbar {
@@ -670,10 +695,12 @@ private struct DelegateAgentTailSheet: View {
             }
         }
         .task {
+            lines = activity()
             while !Task.isCancelled {
                 let next = await load()
                 failed = next == nil
                 if let next { tail = next }
+                lines = activity()
                 loaded = true
                 guard isRunning() else { break }
                 try? await Task.sleep(for: .seconds(2))

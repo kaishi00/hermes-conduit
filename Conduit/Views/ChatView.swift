@@ -899,18 +899,24 @@ struct ChatView: View {
                     try? await Task.sleep(for: .seconds(5))
                 }
             }
-            // The chat waits for delegate agents it started (issue 2142):
-            // Hermes is asked which still run, at once and then now and
-            // then, so an end this chat never heard of doesn't leave it
-            // waiting. Only while the chat shows, as the check above.
-            // Nor under a saved copy of another chat, which draws no line.
-            .task(id: "\(appState.activeSessionId ?? "")|\(appState.backgroundAgentsAwaited > 0)|\(scenePhase == .active)|\(appState.showSidebar && !shell.hasChatBeside)|\(shell.isTabActive)|\(appState.savedCopyScrollSessionKey == nil)") {
-                guard appState.backgroundAgentsAwaited > 0, scenePhase == .active,
+            // The chat's delegate agents (issues 2142, 4363): Hermes is
+            // asked which run at each turn edge, then now and then while a
+            // turn runs (it may start one) or the chat waits on them, so a
+            // start or an end this chat never heard of can't hide an agent
+            // or leave it waiting. Only while the chat shows, as the check
+            // above. Nor under a saved copy of another chat, which draws
+            // no line.
+            .task(id: "\(appState.activeSessionId ?? "")|\(appState.backgroundAgentsAwaited > 0)|\(appState.isBusy || appState.activeChatRepliesElsewhere)|\(scenePhase == .active)|\(appState.showSidebar && !shell.hasChatBeside)|\(shell.isTabActive)|\(appState.savedCopyScrollSessionKey == nil)") {
+                guard appState.activeSessionId != nil, scenePhase == .active,
                       appState.savedCopyScrollSessionKey == nil,
                       !appState.showSidebar || shell.hasChatBeside, shell.isTabActive else { return }
-                while !Task.isCancelled {
-                    await appState.refreshDelegateAgents()
+                await appState.refreshDelegateAgents()
+                // A turn running on another device counts too: its agents'
+                // frames may never reach this one.
+                while !Task.isCancelled, appState.isBusy || appState.activeChatRepliesElsewhere || appState.backgroundAgentsAwaited > 0 {
                     try? await Task.sleep(for: ChatAwaitingAgentsLine.refreshInterval)
+                    guard !Task.isCancelled else { return }
+                    await appState.refreshDelegateAgents()
                 }
             }
             .onChange(of: stopsAtReplyStart) { _, _ in

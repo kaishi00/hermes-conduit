@@ -17,10 +17,12 @@ import WebKit
 extension AppState {
     // MARK: - Delegate agents
 
-    /// Asks Hermes which delegate agents are still running and finishes
-    /// the cards it no longer lists, so a missed `subagent.complete` can't
-    /// leave an agent "Running" for good (#492). Gateways without
-    /// `subagent.list` leave the cards as they are.
+    /// Asks Hermes which delegate agents are still running: finishes the
+    /// cards it no longer lists, so a missed `subagent.complete` can't
+    /// leave an agent "Running" for good (#492), and gives a card to each
+    /// one the open chat has none for, so a missed `subagent.start` can't
+    /// hide one (issue 4363). Gateways without `subagent.list` leave the
+    /// cards as they are.
     func refreshDelegateAgents() async {
         // On the chat's own runtime: another combined dashboard's chat
         // opened in place acts there (AppState+FarChat.swift).
@@ -31,9 +33,13 @@ extension AppState {
         // two combined dashboards).
         let openChat = activeSessionId
         let cutoff = Date().addingTimeInterval(-Self.delegateAgentRosterGrace)
-        let sessionIDs = Set(delegateAgents.lazy
+        var sessionIDs = Set(delegateAgents.lazy
             .filter { $0.status == .running && $0.hasGatewayID && !$0.sessionId.isEmpty }
             .map(\.sessionId))
+        // The open chat itself too, so an agent whose start frame never
+        // reached this chat gets a card while the chat shows, not only at
+        // the next resume (issue 4363).
+        if let openChat, !openChat.isEmpty { sessionIDs.insert(openChat) }
         shownChat.delegateAgentSeenAt = shownChat.delegateAgentSeenAt.filter { id, _ in delegateAgents.contains { $0.id == id } }
         for sessionID in sessionIDs {
             guard activeSessionId == openChat, chatOnScreenIsInScope else { return }
@@ -46,8 +52,11 @@ extension AppState {
                 if let at = shownChat.delegateAgentSeenAt[agent.id], at > stamped.updatedAt { stamped.updatedAt = at }
                 return stamped
             }
+            // Agents it has no card for get one; only the open chat's own
+            // runtime moves cards (as adoptDelegateRoster).
+            let adopted = DelegateAgentActivity.adopting(seen, roster: roster, moving: sessionID == openChat)
             let reconciled = DelegateAgentActivity.reconciled(
-                seen,
+                adopted,
                 sessionId: sessionID,
                 liveIDs: liveIDs,
                 changedBefore: cutoff
@@ -55,7 +64,7 @@ extension AppState {
             // Unchanged cards leave the gateway's own agent count alone.
             guard reconciled != seen else { continue }
             delegateAgents = reconciled
-            activeAgents = DelegateAgentActivity.activeCount(delegateAgents)
+            setActiveAgents(DelegateAgentActivity.activeCount(delegateAgents))
         }
     }
 
@@ -202,13 +211,35 @@ extension AppState {
 
     /// The end of one running delegate agent's live transcript (#820), or
     /// nil when it couldn't be read.
+    ///
+    /// Read under the session the card has now: a roster read after a
+    /// resume moves a card to the chat's new runtime, and a sheet opened
+    /// before that follows it. Hermes' `subagent.tail` answers only the
+    /// exact session that spawned the agent, so when it has nothing, the
+    /// agent's own stored transcript is read under the open chat, by the
+    /// roster's rule (issue 4360).
     func tailDelegateAgent(_ agent: DelegateAgentActivity) async -> SubagentTail? {
         // On the chat's own runtime: another combined dashboard's chat
         // opened in place acts there (AppState+FarChat.swift).
         if let routed = await onChatRuntime(unreachable: SubagentTail?.none, { await self.tailDelegateAgent(agent) }) { return routed }
-        guard let client, agent.hasGatewayID, !agent.sessionId.isEmpty else { return nil }
-        let tail = try? await client.tailSubagent(sessionId: agent.sessionId, subagentId: agent.id)
-        return self.client === client ? tail : nil
+        let card = delegateAgents.first(where: { $0.id == agent.id }) ?? agent
+        guard let client, card.hasGatewayID, !card.sessionId.isEmpty else { return nil }
+        var tail = try? await client.tailSubagent(sessionId: card.sessionId, subagentId: card.id)
+        guard self.client === client else { return nil }
+        if let tail, tail.available, !tail.text.isEmpty { return tail }
+        // The session the sheet opened under may still be the spawning one
+        // Hermes answers the tail for.
+        if !agent.sessionId.isEmpty, agent.sessionId != card.sessionId {
+            let earlier = try? await client.tailSubagent(sessionId: agent.sessionId, subagentId: card.id)
+            guard self.client === client else { return nil }
+            if let earlier, earlier.available, !earlier.text.isEmpty { return earlier }
+            tail = tail ?? earlier
+        }
+        let parent = activeSessionId.flatMap { $0.isEmpty ? nil : $0 } ?? card.sessionId
+        let stored = try? await client.subagentTranscriptTail(sessionId: parent, subagentId: card.id)
+        guard self.client === client else { return nil }
+        if let stored, stored.available { return stored }
+        return tail ?? stored
     }
 
     /// Whether Hermes is holding new delegate agents, or nil when this

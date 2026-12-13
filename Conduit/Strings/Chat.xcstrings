@@ -14277,6 +14277,88 @@
         }
       }
     },
+    "Hermes didn't send this agent's full output, so this is its recent activity." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes hat nicht die vollständige Ausgabe dieses Agenten gesendet, daher siehst du hier seine letzten Aktivitäten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes no envió la salida completa de este agente, así que esta es su actividad reciente."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes n’a pas envoyé la sortie complète de cet agent : voici son activité récente."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes tidak mengirim keluaran lengkap agen ini, jadi ini aktivitas terbarunya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes non ha inviato l’output completo di questo agente, quindi questa è la sua attività recente."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes からこのエージェントの完全な出力が届かなかったため、最近のアクティビティを表示しています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes가 이 에이전트의 전체 출력을 보내지 않아 최근 활동을 표시합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes nie przesłał pełnego wyniku tego agenta, więc oto jego ostatnia aktywność."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Hermes não enviou a saída completa deste agente, então esta é a atividade recente dele."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes не прислал полный вывод этого агента, поэтому здесь его недавняя активность."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes bu ajanın tam çıktısını göndermedi, bu yüzden son etkinliği gösteriliyor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 没有发送这个智能体的完整输出，因此这里显示的是它最近的活动。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 沒有傳送這個代理程式的完整輸出，因此這裡顯示的是它最近的活動。"
+          }
+        }
+      }
+    },
     "Hermes didn't send this agent's output." : {
       "localizations" : {
         "de" : {

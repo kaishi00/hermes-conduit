@@ -3839,6 +3839,82 @@ final class HermesClientTests: XCTestCase {
         }
     }
 
+    /// Issue 4363: an agent whose start frame never reached the open chat
+    /// gets a card from the chat's own roster while the chat shows, with no
+    /// card or resume to ask about first.
+    func testDelegateRefreshGivesTheOpenChatACardForAnAgentItNeverSawStart() async throws {
+        let (state, client, socket) = try await delegateRosterHarness()
+        defer { client.disconnect() }
+        XCTAssertTrue(state.delegateAgents.isEmpty)
+        let sent = Gate()
+        socket.onSend = { sent.signal() }
+        let refresh = Task { await state.refreshDelegateAgents() }
+        defer { refresh.cancel() }
+        try await sent.wait("subagent.list for the open chat")
+        try await deliverFrame(["jsonrpc": "2.0", "id": assertRosterRequest(on: socket), "result": [
+            "subagents": [["subagent_id": "child", "status": "running", "goal": "Synthetic child"]]
+        ]], to: socket)
+        await refresh.value
+        XCTAssertEqual(state.delegateAgents.map(\.id), ["child"])
+        XCTAssertEqual(state.delegateAgents.first?.sessionId, "parent")
+        XCTAssertEqual(state.activeAgents, 1)
+    }
+
+    /// Issue 4360: Hermes answers `subagent.tail` only for the exact session
+    /// that spawned the agent; when it has nothing, the agent's own stored
+    /// transcript is read under the open chat.
+    func testDelegateTailFallsBackToTheAgentsStoredTranscript() async throws {
+        let (state, client, socket) = try await delegateRosterHarness()
+        defer { client.disconnect() }
+        var card = DelegateAgentActivity(id: "child", goal: "Synthetic child", status: .running, taskCount: 1, taskIndex: 0, stream: [])
+        card.hasGatewayID = true
+        card.sessionId = "earlier-runtime"
+        state.delegateAgents = [card]
+        let agent = card
+        let sent = Gate()
+        socket.onSend = { sent.signal() }
+        let tail = Task { await state.tailDelegateAgent(agent) }
+        defer { tail.cancel() }
+        try await sent.wait("subagent.tail")
+        var frame = try sentFrame(socket)
+        XCTAssertEqual(frame["method"] as? String, "subagent.tail")
+        XCTAssertEqual((frame["params"] as? [String: Any])?["session_id"] as? String, "earlier-runtime")
+        let fellBack = Gate()
+        socket.onSend = { fellBack.signal() }
+        try await deliverFrame(["jsonrpc": "2.0", "id": try XCTUnwrap(frame["id"] as? Int), "result": [
+            "subagent_id": "child", "available": false, "text": "", "truncated": false
+        ]], to: socket)
+        try await fellBack.wait("session.transcript for the agent")
+        frame = try sentFrame(socket)
+        XCTAssertEqual(frame["method"] as? String, "session.transcript")
+        let params = try XCTUnwrap(frame["params"] as? [String: Any])
+        XCTAssertEqual(params["session_id"] as? String, "parent")
+        XCTAssertEqual(params["subagent_id"] as? String, "child")
+        XCTAssertEqual(params["order"] as? String, "latest")
+        try await deliverFrame(["jsonrpc": "2.0", "id": try XCTUnwrap(frame["id"] as? Int), "result": [
+            "session_id": "parent", "next_cursor": NSNull(), "reset": true,
+            "subagent_id": "child", "available": true, "running": true, "child_session_id": "child-session",
+            "rows": [
+                ["row_kind": "message", "role": "user", "text": "Synthetic child"],
+                ["row_kind": "message", "role": "assistant", "text": "Reading the files."],
+                ["row_kind": "message", "role": "tool", "name": "read_file", "text": "{}"],
+                ["row_kind": "compaction", "role": "system", "text": "Summary"],
+                ["row_kind": "message", "role": "assistant", "text": "Found it."]
+            ]
+        ]], to: socket)
+        let result = await tail.value
+        XCTAssertEqual(result, SubagentTail(available: true, text: "Reading the files.\n\n› read_file\n\nFound it.", truncated: false))
+    }
+
+    func testStoredTranscriptTextKeepsAUserRowWhenThePageStartsLater() {
+        let rows: [[String: AnyCodable]] = [
+            ["role": .string("user"), "text": .string("Steer: check the tests too")],
+            ["role": .string("assistant"), "text": .string("On it.")]
+        ]
+        XCTAssertEqual(SubagentTail.text(fromTranscriptRows: rows, startsAtGoal: false), "Steer: check the tests too\n\nOn it.")
+        XCTAssertEqual(SubagentTail.text(fromTranscriptRows: rows, startsAtGoal: true), "On it.")
+    }
+
     private func delegateRosterHarness() async throws -> (AppState, HermesClient, FakeSocket) {
         let (client, socket) = try await connectedClientForServerRequests(profile: "default")
         let state = AppState(defaults: makeScratchDefaults("DelegateRosterAdoption"), loadSavedConnection: false)
