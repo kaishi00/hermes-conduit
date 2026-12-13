@@ -72,7 +72,7 @@ private struct UsageWidgetView: View {
         WidgetLocalization.string(key, language: language)
     }
 
-    private var locale: Locale { language == "system" ? Locale.current : Locale(identifier: language) }
+    private var locale: Locale { WidgetLocalization.locale(language: language) }
 
     /// A share in the app language's digits and sign, as Settings > Usage writes it.
     private func percent(_ fraction: Double) -> String {

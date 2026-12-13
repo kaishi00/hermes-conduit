@@ -312,11 +312,23 @@ enum UsageWidgetFeed {
         let nextRead: Date
     }
 
-    static func timeline(at now: Date, snapshot: UsageWidgetSnapshot?, refresh: TimeInterval) -> Timeline {
+    static func timeline(at now: Date, snapshot: UsageWidgetSnapshot?, refresh: TimeInterval,
+                         calendar: Calendar = .current) -> Timeline {
         let next = nextRead(after: now, snapshot: snapshot, refresh: refresh)
-        let resets = (snapshot?.providers ?? []).flatMap(\.resetInstants)
+        let providers = snapshot?.providers ?? []
+        let resets = providers.flatMap(\.resetInstants)
         var seen = Set<Date>([now])
-        let upcoming = resets.filter { $0 > now && $0 < next && seen.insert($0).inserted }
+        var upcoming = resets.filter { $0 > now && $0 < next && seen.insert($0).inserted }
+        // A Limited line naming a reset on another day by its weekday drops
+        // the weekday at midnight, when that reset may be today.
+        let namesAnotherDay = providers.contains { provider in
+            provider.isLimited && provider.limitedUntil.map { !calendar.isDate($0, inSameDayAs: now) } == true
+        }
+        if namesAnotherDay,
+           let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)),
+           midnight < next, seen.insert(midnight).inserted {
+            upcoming.append(midnight)
+        }
         return Timeline(dates: [now] + upcoming.sorted(), nextRead: next)
     }
 
