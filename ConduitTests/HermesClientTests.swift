@@ -3891,6 +3891,7 @@ final class HermesClientTests: XCTestCase {
         XCTAssertEqual(params["session_id"] as? String, "parent")
         XCTAssertEqual(params["subagent_id"] as? String, "child")
         XCTAssertEqual(params["order"] as? String, "latest")
+        XCTAssertEqual(params["limit"] as? Int, 40)
         try await deliverFrame(["jsonrpc": "2.0", "id": try XCTUnwrap(frame["id"] as? Int), "result": [
             "session_id": "parent", "next_cursor": NSNull(), "reset": true,
             "subagent_id": "child", "available": true, "running": true, "child_session_id": "child-session",
@@ -3904,6 +3905,77 @@ final class HermesClientTests: XCTestCase {
         ]], to: socket)
         let result = await tail.value
         XCTAssertEqual(result, SubagentTail(available: true, text: "Reading the files.\n\n› read_file\n\nFound it.", truncated: false))
+    }
+
+    /// A card a roster moved to the chat's new runtime: the session the
+    /// sheet opened under may still be the spawning one Hermes tails for.
+    func testDelegateTailTriesTheSessionTheSheetOpenedUnder() async throws {
+        let (state, client, socket) = try await delegateRosterHarness()
+        defer { client.disconnect() }
+        var opened = DelegateAgentActivity(id: "child", goal: "Synthetic child", status: .running, taskCount: 1, taskIndex: 0, stream: [])
+        opened.hasGatewayID = true
+        opened.sessionId = "spawning-runtime"
+        var moved = opened
+        moved.sessionId = "parent"
+        state.delegateAgents = [moved]
+        let agent = opened
+        let sent = Gate()
+        socket.onSend = { sent.signal() }
+        let tail = Task { await state.tailDelegateAgent(agent) }
+        defer { tail.cancel() }
+        try await sent.wait("subagent.tail under the card's session")
+        var frame = try sentFrame(socket)
+        XCTAssertEqual((frame["params"] as? [String: Any])?["session_id"] as? String, "parent")
+        let second = Gate()
+        socket.onSend = { second.signal() }
+        try await deliverFrame(["jsonrpc": "2.0", "id": try XCTUnwrap(frame["id"] as? Int), "result": [
+            "subagent_id": "child", "available": false, "text": "", "truncated": false
+        ]], to: socket)
+        try await second.wait("subagent.tail under the session the sheet opened under")
+        frame = try sentFrame(socket)
+        XCTAssertEqual(frame["method"] as? String, "subagent.tail")
+        XCTAssertEqual((frame["params"] as? [String: Any])?["session_id"] as? String, "spawning-runtime")
+        try await deliverFrame(["jsonrpc": "2.0", "id": try XCTUnwrap(frame["id"] as? Int), "result": [
+            "subagent_id": "child", "available": true, "text": "Still working.", "truncated": false
+        ]], to: socket)
+        let result = await tail.value
+        XCTAssertEqual(result, SubagentTail(available: true, text: "Still working.", truncated: false))
+        XCTAssertEqual(socket.sentTexts.count, 2, "no transcript read once a tail has text")
+    }
+
+    /// A page that doesn't reach the transcript's start keeps its first user
+    /// row and says older rows were left out.
+    func testDelegateTailMarksAPartialTranscriptTruncated() async throws {
+        let (state, client, socket) = try await delegateRosterHarness()
+        defer { client.disconnect() }
+        var card = DelegateAgentActivity(id: "child", goal: "Synthetic child", status: .running, taskCount: 1, taskIndex: 0, stream: [])
+        card.hasGatewayID = true
+        card.sessionId = "parent"
+        state.delegateAgents = [card]
+        let agent = card
+        let sent = Gate()
+        socket.onSend = { sent.signal() }
+        let tail = Task { await state.tailDelegateAgent(agent) }
+        defer { tail.cancel() }
+        try await sent.wait("subagent.tail")
+        var frame = try sentFrame(socket)
+        let fellBack = Gate()
+        socket.onSend = { fellBack.signal() }
+        try await deliverFrame(["jsonrpc": "2.0", "id": try XCTUnwrap(frame["id"] as? Int), "result": [
+            "subagent_id": "child", "available": false, "text": "", "truncated": false
+        ]], to: socket)
+        try await fellBack.wait("session.transcript")
+        frame = try sentFrame(socket)
+        try await deliverFrame(["jsonrpc": "2.0", "id": try XCTUnwrap(frame["id"] as? Int), "result": [
+            "session_id": "parent", "next_cursor": "older", "reset": false,
+            "subagent_id": "child", "available": true, "running": true, "child_session_id": "child-session",
+            "rows": [
+                ["row_kind": "message", "role": "user", "text": "Check the tests too"],
+                ["row_kind": "message", "role": "assistant", "text": "On it."]
+            ]
+        ]], to: socket)
+        let result = await tail.value
+        XCTAssertEqual(result, SubagentTail(available: true, text: "Check the tests too\n\nOn it.", truncated: true))
     }
 
     func testStoredTranscriptTextKeepsAUserRowWhenThePageStartsLater() {
