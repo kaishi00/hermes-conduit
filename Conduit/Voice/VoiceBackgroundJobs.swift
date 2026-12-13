@@ -392,6 +392,9 @@ struct VoiceBackgroundJobBackend {
     /// voice mode ends this way, Classic too, which never saves its turns
     /// with the chat.
     var callLeftChat: @MainActor (_ profile: String?, _ chat: String, _ call: String?) -> Void = { _, _, _ in }
+    /// A call from a long chat let go of its home (every voice mode's hang-up,
+    /// saved or not): its side chat is kept for the home's next call.
+    var callLeftSideChat: @MainActor () -> Void = {}
     /// The active profile, read as a job without one is made, so a switch
     /// while its session is made can't file it under another bot.
     var activeProfile: @MainActor () -> String? = { nil }
@@ -2471,6 +2474,18 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
 
     // MARK: Thread turns
 
+    /// Whether work in `chat` is paused on an approval or a question that
+    /// an earlier call left: one of its turns, or the request that made it
+    /// (a side chat's first). A new turn there would wait behind it, and a
+    /// later call can't answer it.
+    func chatWaitsOnInput(_ chat: VoiceThreadTarget) -> Bool {
+        jobs.contains { job in
+            guard job.status == .needsInput else { return false }
+            if job.isThreadTurn { return threadTargets[job.id].map { Self.sameChat($0, chat) } == true }
+            return [job.runtimeSessionID, job.storedSessionID].compactMap { $0 }.contains { chat.owns(sessionID: $0) }
+        }
+    }
+
     private let threadWaitInterval: Duration
     private var threadTask: Task<Void, Never>?
     /// The chat each thread turn goes to, kept from when it was asked.
@@ -2543,12 +2558,17 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         let side = thread == nil ? pendingSideChat : nil
         let takesNoTurns = side != nil && pendingSideChatTakesNoTurns
         let carried = side != nil ? pendingSideChatContext : nil
+        let continuing = side != nil && !takesNoTurns ? pendingSideChatContinuing : nil
         pendingSideChat = nil
         detachLiveThread()
-        liveThread = thread
+        // A call from a long chat whose last call's side chat is still
+        // current goes on there (Eric, 2026-12-13): the side chat is the
+        // call's chat from the start, as after a new side chat's first
+        // request, and has the home's turns already.
+        liveThread = continuing ?? thread
         sideChatHome = side
         sideChatHomeTakesNoTurns = takesNoTurns
-        sideChatContext = carried
+        sideChatContext = continuing == nil ? carried : nil
     }
 
     /// A call that says nothing but its own replies (Local Live) drops what
@@ -2596,6 +2616,9 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// is the call's own, kept and listed as any chat a call makes, not a
     /// side chat filed under the home, and nothing is recapped to the home.
     private(set) var sideChatHomeTakesNoTurns = false
+    /// The long chat the call is kept with while its requests run in a side
+    /// chat; nil for a scheduled run's home, which keeps nothing.
+    var callHome: VoiceThreadTarget? { sideChatHomeTakesNoTurns ? nil : sideChatHome }
     /// The home's latest turns, for the side chat's first request: the
     /// call's seed, set as the call's recording begins.
     private(set) var sideChatContext: String?
@@ -2606,6 +2629,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             if pendingSideChat == nil {
                 pendingSideChatTakesNoTurns = false
                 pendingSideChatContext = nil
+                pendingSideChatContinuing = nil
             }
         }
     }
@@ -2615,6 +2639,9 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     var pendingSideChatContext: String?
     /// The pending home is a scheduled job's run (sideChatHomeTakesNoTurns).
     var pendingSideChatTakesNoTurns = false
+    /// The side chat the pending home's last call ran in, when the call
+    /// that starts goes on there (`AppState.lastCallSideChat`).
+    var pendingSideChatContinuing: VoiceThreadTarget?
 
     func noteSideChatContext(_ context: String) {
         guard sideChatHome != nil else { return }
@@ -2785,6 +2812,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     }
 
     func detachLiveThread() {
+        if sideChatHome != nil { backend.callLeftSideChat() }
         liveThread = nil
         deletedLiveThread = nil
         sideChatHome = nil
@@ -3471,6 +3499,8 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         deletedLiveThread = nil
         sideChatHome = nil
         sideChatContext = nil
+        // A boundary drops a staged home too (its didSet clears the rest).
+        pendingSideChat = nil
         liveCallID = nil
         liveCallStartedAt = nil
         callOpening = nil

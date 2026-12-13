@@ -703,6 +703,53 @@ extension VoiceConversationControllerTests {
     // MARK: A call's chat deleted mid-call (issue 1797)
 
     /// A call started from a chat: attached first, then begun, as AppState does.
+    func testASideChatWhoseFirstRequestAnEarlierCallLeftPausedSaysSo() async {
+        let (supervisor, _) = makeUnattachedCall()
+        // The call's first request made its chat (a side chat's first) and paused there.
+        _ = await supervisor.startJob(instructions: "clean the logs", joinsCall: true)
+        let approval = ApprovalActivity(
+            sessionId: "rt-1",
+            command: "rm -rf /var/log/old",
+            description: "Delete old logs",
+            choices: nil,
+            allowPermanent: false,
+            smartDenied: false,
+            status: .pending,
+            choice: nil,
+            error: nil
+        )
+        supervisor.observe(.approval(sessionId: "rt-1", activity: approval))
+        XCTAssertEqual(supervisor.jobs.first?.status, .needsInput)
+        supervisor.detachLiveThread()
+        let made = VoiceThreadTarget(runtimeSessionID: "rt-1", storedSessionID: "st-1", title: "Logs")
+        XCTAssertTrue(supervisor.chatWaitsOnInput(made), "a next call there couldn't answer it, so it isn't gone on in")
+        XCTAssertFalse(supervisor.chatWaitsOnInput(VoiceThreadTarget(runtimeSessionID: "rt-2", storedSessionID: "st-2", title: "Other")))
+    }
+
+    func testAChatAnEarlierCallLeftPausedOnAnApprovalSaysSo() async {
+        let (supervisor, fake) = makeAttachedCall()
+        let chat = VoiceThreadTarget(runtimeSessionID: "rt-chat", storedSessionID: "st-chat", title: "Build")
+        XCTAssertNotNil(supervisor.startThreadTurn(request: "clean the logs").jobID)
+        // Hermes' events count once the turn is sent.
+        guard await waitForCallChat({ !fake.threadSubmissions.isEmpty }) else { return }
+        XCTAssertFalse(supervisor.chatWaitsOnInput(chat))
+        let approval = ApprovalActivity(
+            sessionId: "rt-chat",
+            command: "rm -rf /var/log/old",
+            description: "Delete old logs",
+            choices: nil,
+            allowPermanent: false,
+            smartDenied: false,
+            status: .pending,
+            choice: nil,
+            error: nil
+        )
+        supervisor.observe(.approval(sessionId: "rt-chat", activity: approval))
+        XCTAssertEqual(supervisor.jobs.first?.status, .needsInput)
+        supervisor.detachLiveThread()
+        XCTAssertTrue(supervisor.chatWaitsOnInput(chat), "a next call there couldn't answer it, so it isn't gone on in")
+    }
+
     private func makeAttachedCall() -> (VoiceBackgroundJobSupervisor, FakeVoiceJobBackend) {
         let fake = FakeVoiceJobBackend()
         let supervisor = VoiceBackgroundJobSupervisor(

@@ -465,6 +465,11 @@ extension AppState {
         // and its dashboard, which a switch to another combined one does.
         liveCallProfile = activeProfile
         liveCallDashboardID = activeDashboardID
+        // Going on in its home's last side chat: kept again at its hang-up,
+        // saved or not.
+        if let side = voiceBackgroundJobSupervisor.liveThread, voiceBackgroundJobSupervisor.callHome != nil {
+            noteCallSideChatInUse(side)
+        }
         // A Bot Chat's call speaks as its bot (issue 2768).
         liveCallSpeaker = callSpeaker(for: voiceBackgroundJobSupervisor.liveThread ?? voiceBackgroundJobSupervisor.sideChatHome)
         liveCallBot = liveCallSpeaker
@@ -484,7 +489,9 @@ extension AppState {
         // So does one from a long chat that runs its requests in a side chat
         // (notifier issue 1247): the side chat's first request carries the
         // same turns.
-        if resume == nil, let thread = voiceBackgroundJobSupervisor.liveThread ?? voiceBackgroundJobSupervisor.sideChatHome, isOpenChat(thread) {
+        // A call that goes on in its home's last side chat is seeded from the
+        // home on screen too.
+        if resume == nil, let thread = voiceBackgroundJobSupervisor.sideChatHome ?? voiceBackgroundJobSupervisor.liveThread, isOpenChat(thread) {
             liveVoiceResumeContext = VoiceResumeContext.chat(messages, runningNotes: turnState.mayBeRunning ? shownChat.runningTurnNoteIDs : nil)
             if let recent = liveVoiceResumeContext?.recent, !recent.isEmpty {
                 voiceBackgroundJobSupervisor.noteSideChatContext(VoiceResumePlan.transcriptLines(recent))
@@ -515,7 +522,8 @@ extension AppState {
         // run's call isn't: it's kept with the chat its first request makes,
         // or as a row of its own (issue 4376).
         let supervisor = voiceBackgroundJobSupervisor
-        let thread = supervisor.liveThread ?? (supervisor.sideChatHomeTakesNoTurns ? nil : supervisor.sideChatHome)
+        // The home before a side chat the call goes on in (Eric, 2026-12-13).
+        let thread = supervisor.callHome ?? supervisor.liveThread
         // A call attached to a chat is kept with it, not as a row of its own
         // (#556); a Bot Chat's in the bot's profile, where the chat lives.
         let chatID = resume == nil ? thread.flatMap { voiceCallChatID(for: $0, profile: profile) } : nil
@@ -588,6 +596,11 @@ extension AppState {
         voiceCallDashboard = callDashboard
         voiceCallAttachment = thread.map {
             VoiceCallAttachment(thread: $0, callID: recorder.callID, startedAt: previous?.startedAt ?? Date(), resumed: resume != nil)
+        }
+        // Going on in its home's last side chat: the save names it, so the
+        // host recaps this call to the home too.
+        if let side = supervisor.liveThread, supervisor.callHome != nil, side != thread {
+            noteVoiceCallSideChat(side)
         }
         let transcript: AnyPublisher<Void, Never>
         switch engine {
@@ -684,6 +697,7 @@ extension AppState {
     /// settled): save the rest, keep what can't be saved for later, and
     /// prepare the summary a resume would need.
     func finishVoiceCallRecording() {
+        keepCallSideChatAtHangUp()
         liveCallSpeaker = nil
         liveCallBot = nil
         voiceCallCheckpointTask?.cancel()
@@ -736,6 +750,19 @@ extension AppState {
         }
         Task { [weak self] in
             defer { endBackgroundTask() }
+            // The call's chat has no stored id on the device (a Bot Chat
+            // whose open recorded none): Hermes' live row names it, so the
+            // call is still kept with its chat and recapped there, rather
+            // than saved as a row of its own (Attila, 2026-12-13).
+            // Only while the call's dashboard is the one on screen, whose
+            // Hermes has the chat.
+            if recorder.chatID == nil, !recorder.savedWithChat, recorder.sessionID == nil,
+               let attachment, !attachment.resumed,
+               callDashboard?.owner.map({ self?.ownsDashboardRuntime($0) == true }) ?? true,
+               let stored = await self?.hostStoredChatID(for: attachment.thread), recorder.chatID == nil {
+                recorder.chatID = stored
+                recorder.chatProfile = Self.voiceCallChatProfile(for: attachment.thread, profile: recorder.profile)
+            }
             await recorder.flush()
             guard let self else { return }
             if self.closingVoiceCallRecorder === recorder {
@@ -1468,14 +1495,31 @@ extension AppState {
         guard let sessionID = activeSessionId, !sessionID.isEmpty,
               activeRoomSurface == nil, activeVoiceCallSessionID == nil else { return nil }
         // A Bot Chat's runtime, history and live rows are in the bot's own
-        // profile: the call reads and resumes it there.
+        // profile: the call reads and resumes it there. Resolved as the
+        // chat's own reads are (`persistedTailProfile`): the registry alone
+        // can miss a Bot Chat this run didn't open, and a call then saved to
+        // the workspace, which has no such chat, and kept nothing with it.
         let bot = botConversationProfile(for: sessionID)
+            ?? botScopeProfile(forSessionIDs: [sessionID], workspaceProfile: activeProfile)
         // The catalog row's stored id is the chat's durable identity; a Bot
         // Chat has no row here, but its resume recorded one.
         let row = bot == nil ? sessions.first(where: { $0.id == sessionID || $0.alternateIds.contains(sessionID) }) : nil
         let stored = row.map { $0.storedSessionId ?? $0.id }
             ?? conversationIdentityIndex.durableID(forRuntime: sessionID, profile: bot ?? activeProfile)
         return VoiceThreadTarget(runtimeSessionID: sessionID, storedSessionID: stored, title: activeSessionTitle, profile: bot)
+    }
+
+    /// The stored id of `thread`'s chat as Hermes' live rows name it, for a
+    /// call whose chat's id the device never learned; nil when Hermes lists
+    /// no live row for it.
+    func hostStoredChatID(for thread: VoiceThreadTarget) async -> String? {
+        if let read = hostStoredChatIDForTesting { return await read(thread) }
+        // No wait for a dropped connection: the save is waiting, and the
+        // outbox keeps the call if this can't be read.
+        guard let client = (try? clientOfCallOffScreen()) ?? (isConnected ? self.client : nil),
+              let rows = try? await client.activeSessions(inProfile: callThreadProfile(thread)) else { return nil }
+        let stored = rows.first { $0.runtimeSessionId == thread.runtimeSessionID }?.storedSessionId ?? ""
+        return stored.isEmpty ? nil : stored
     }
 
     /// Whether `thread` is the chat on screen now, by any of the shown
@@ -2098,11 +2142,15 @@ extension AppState {
         let home = voiceCallChatLinks.latest(forCall: sessionID, profile: profile)?.thread
         var sideChat = false
         var sideChatLines: String?
+        var continuingSideChat: VoiceThreadTarget?
         if let home, await resumedCallWantsSideChat(home, profile: profile) {
             sideChat = true
-            // The side chat is new, so its first request carries the home's
-            // latest turns, as a new call's does.
-            sideChatLines = await homeSideChatContext(home, profile: profile)
+            // The home's last call's side chat, when the call goes on there
+            // (Eric, 2026-12-13): it has the home's turns already.
+            continuingSideChat = await lastCallSideChat(home: home)
+            // A new side chat's first request carries the home's latest
+            // turns, as a new call's does.
+            if continuingSideChat == nil { sideChatLines = await homeSideChatContext(home, profile: profile) }
         }
         // The reads above are long enough for the screen, the host or the
         // home to move. A home that went, or a host that can no longer recap
@@ -2119,7 +2167,8 @@ extension AppState {
         var thread = home
         if sideChat, let home {
             voiceBackgroundJobSupervisor.pendingSideChat = home
-            pendingResumeSideChatContext = sideChatLines
+            voiceBackgroundJobSupervisor.pendingSideChatContinuing = continuingSideChat
+            pendingResumeSideChatContext = continuingSideChat == nil ? sideChatLines : nil
             thread = nil
         }
         defer { voiceBackgroundJobSupervisor.pendingSideChat = nil }

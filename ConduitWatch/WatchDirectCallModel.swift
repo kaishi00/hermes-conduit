@@ -1692,7 +1692,10 @@ final class WatchDirectCallModel: ObservableObject {
     private func appendTranscript(_ role: WatchVoiceWire.DirectTurn.Role, _ text: String) {
         let open = role == .user ? openUserLine : openAssistantLine
         if let open, transcript.indices.contains(open) {
-            transcript[open].text = role == .assistant
+            // Gemini alone drops the space between its whole-word pieces;
+            // Qwen, Grok and Local Live stream pieces of words with their
+            // spaces in them, joined as they come (hermes-conduit #4468).
+            transcript[open].text = role == .assistant && engine == .gemini
                 ? Self.joinTranscriptChunk(transcript[open].text, text)
                 : transcript[open].text + text
             // A growing line can push the settled ones past the limit too.

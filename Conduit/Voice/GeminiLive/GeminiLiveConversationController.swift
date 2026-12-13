@@ -490,6 +490,12 @@ final class GeminiLiveConversationController: ObservableObject {
     /// The turn that greets the user when a call connects, when they asked
     /// for one (#290). Sent once per call, never again on a reconnect.
     private let provider: DirectLiveProvider
+    /// Gemini streams the model's transcript in whole words and sometimes
+    /// drops the space between two (`joinTranscriptChunk`). Qwen, Grok and
+    /// Local Live stream pieces of words with their spaces in them, so a
+    /// space put back there split every word ("É n ho zt am", Local Live in
+    /// Hungarian): theirs are joined as they come.
+    private let restoresDroppedSpaces: Bool
     private let openingPrompt: @MainActor () -> String?
     private var hasSentOpening = false
     /// True once the user has spoken on this call. Until then, carried-over
@@ -515,9 +521,11 @@ final class GeminiLiveConversationController: ObservableObject {
         openingPrompt: @escaping @MainActor () -> String? = { nil },
         headsetMute: HeadsetMicrophoneMute? = nil,
         notificationCenter: NotificationCenter = .default,
-        provider: DirectLiveProvider = .gemini
+        provider: DirectLiveProvider = .gemini,
+        restoresDroppedSpaces: Bool = true
     ) {
         self.provider = provider
+        self.restoresDroppedSpaces = restoresDroppedSpaces
         self.notificationCenter = notificationCenter
         self.makeSession = makeSession
         self.availability = availability
@@ -2062,7 +2070,7 @@ final class GeminiLiveConversationController: ObservableObject {
     private func appendTranscript(_ text: String, speaker: VoiceConversationTranscriptEntry.Speaker) {
         let openID = speaker == .user ? openUserEntry : openAssistantEntry
         if let openID, let index = transcript.firstIndex(where: { $0.id == openID }) {
-            transcript[index].text = speaker == .assistant
+            transcript[index].text = speaker == .assistant && restoresDroppedSpaces
                 ? Self.joinTranscriptChunk(transcript[index].text, text)
                 : transcript[index].text + text
             return
