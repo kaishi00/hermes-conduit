@@ -6265,7 +6265,8 @@ desktop, over the connection the app already holds, with no SSH back to it
 (X user JOJO, Eric 2026-12-13). It's Hermes 1.0's "Execution on this
 computer": the app declares the computer on its gateway socket
 (`client.capabilities {device}`), Hermes gives that chat's `terminal`,
-`read_file`, `write_file`, `patch` and `search_files` a `device="user"`
+`read_file`, `write_file`, `patch` and `search_files` (and `computer_use`,
+once Control from Hermes' driver is downloaded) a `device="user"`
 choice and a "User's computer" block in its prompt, and each such call comes
 back to that socket alone as `device.authorize`, `device.exec` (one bash
 script), `device.cancel` and `device.release`.
@@ -6278,32 +6279,33 @@ of its own on top · the declaration (Off and only the install id while off or
 no bot there is ticked; the computer with every unticked bot in `off_profiles`
 otherwise; nothing to a Hermes on the same computer) on the main dashboard's
 socket and each kept one's · the chat's step row ("On this computer") on the
-desktop · the phone's step row for the same chat · Control from Hermes (the
-screen: Hermes' `computer_use` with `device="user"` is not offered yet,
-`computer_use: false`) · the desktop's README · the plugin (not needed: the
+desktop, "Not run on this computer" when it was refused · the phone's step
+row for the same chat · Control from Hermes (its downloaded cua-driver is what
+Hermes' `computer_use` drives here, over `device.exec`; its bar shows who while
+a bot does, and its Stop ends that and every chat's permission) · the
+desktop's README · the plugin (not needed: the
 tools, prompt and routing are Hermes' own) · the Watch and CarPlay (not
 applicable: the phone doesn't run commands)
 
 **Desktop app:** has it: `desktop/src/main/thisComputer.ts` (the authority, the declaration, the ask), `desktop/src/main/thisComputerExec.ts` (the computer's facts, the shell, the runner, ported from Hermes Desktop), `desktop/src/renderer/src/components/ThisComputerSetting.tsx`.
 
 **Code**
-- Desktop: `desktop/src/main/thisComputer.ts`, `desktop/src/main/thisComputerExec.ts`, `desktop/src/main/connection.ts` (DeviceGatewayClient, userDevice, deviceRequest, deviceCancel), `desktop/src/main/keptHosts.ts` (redeclareDevice), `desktop/src/renderer/src/components/ThisComputerSetting.tsx`, `desktop/src/renderer/src/state/transcript.ts` (onUserComputer, a step's onUser), `desktop/src/vendor/hermes-shared/user-device.ts` (Hermes' wire types, synced from v1.0.3), `desktop/test/thisComputer.test.ts`
-- Hermes (upstream, hermes-agent): gateway/user_device_bridge.py, tools/user_device/, terminal_backends/device.py
+- Desktop: `desktop/src/main/thisComputer.ts`, `desktop/src/main/thisComputerExec.ts`, `desktop/src/main/connection.ts` (DeviceGatewayClient, userDevice, deviceRequest, deviceCancel), `desktop/src/main/keptHosts.ts` (redeclareDevice), `desktop/src/renderer/src/components/ThisComputerSetting.tsx`, `desktop/src/renderer/src/state/transcript.ts` (onUserComputer, refusedOnUser, a step's onUser and notRun), `desktop/src/main/pcControl.ts` (showScreenBar, deviceFactsChanged on download), `desktop/src/main/pcDriver.ts` (driverPath), `desktop/src/vendor/hermes-shared/user-device.ts` (Hermes' wire types, synced from v1.0.3), `desktop/test/thisComputer.test.ts`
+- Hermes (upstream, hermes-agent): gateway/user_device_bridge.py, tools/user_device/, terminal_backends/device.py, tools/computer_use/cua_backend_device.py
 
 **Rulings**
 - Off by default; only the bots ticked, each on its own dashboard; each chat asks first, and its Allow in This Chat lasts until Stop, an untick, turning it off, a restart or twelve hours (Eric 2026-12-13, picked "Off by default, ask once per chat", over Hermes Desktop's on-by-default with no card). Hermes' own command approvals still judge each command before it's sent.
-- The app is the authority: a command runs only under a grant it minted for that dashboard, bot and chat; another install's request, a grant from another chat and an expired one are refused. A request whose Hermes names no bot (older than 1.0.3) is refused, never judged by the bot on screen.
+- The app is the authority: a command runs only under a grant it minted for that dashboard, bot and chat; another install's request, a grant from another chat and an expired one are refused. A request whose Hermes names no bot (1.0.0, as Eric's was at the first live test, 12-13) is refused, never judged by the bot on screen, and the refusal tells the bot to update Hermes on the server (desktop#1736).
 - Stop, an untick or turning it off takes the grants back, ends the commands running for those bots and closes their asks; a background job a command left running keeps running, as Hermes Desktop's does.
 - Nothing about the computer leaves the app while it's off: a Hermes hears only the install id and Off.
-- The screen stays Control from Hermes' (`conduit_user_computer`) for now: it reaches the computer from chats this socket isn't attached to (the phone, scheduled jobs, Bot Chat), which Hermes' device route can't.
+- The screen has two routes, one driver: a chat this socket is attached to uses Hermes' `computer_use` with `device="user"` (stage 2, desktop#1739); chats it isn't attached to (the phone, scheduled jobs, Bot Chat) keep Control from Hermes (`conduit_user_computer`), which Hermes' device route can't reach. Both show the same bar, and one Stop ends both.
 
 **Open gaps**
 - The phone's step row for a chat Hermes ran on the computer doesn't say so (stage 3).
-- Hermes' `computer_use` on this computer (declaring cua-driver from Control from Hermes, one ask, bar and Stop for both) is stage 2.
 - On Hermes 1.0.0 to 1.0.2, which reads no `off_profiles`, an unticked bot is still offered `device="user"` and refused when it uses it.
-- No live test against a real remote Hermes yet.
+- Live test: 12-13 on Asuka against Eric's Hermes 1.0.0, every request refused (no bot named); the card, a real command and the screen wait on Hermes 1.0.3 there.
 
-**Checked:** 2026-12-13, #4479 (added with desktop#1729)
+**Checked:** 2026-12-13, #MAPPR (stage 2 with desktop#1739)
 
 ## Composer Return key
 
