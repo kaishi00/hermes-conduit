@@ -123,7 +123,7 @@ extension ComposerDraftStoreTests {
         XCTAssertEqual(read("move 1 3"), .queue(.move(1, 3)))
         if case .queue(.usage(let usage)) = read("rm") { XCTAssertTrue(usage.hasPrefix("Usage: /queue rm")) } else { XCTFail("rm alone is its usage") }
         if case .queue(.usage(let usage)) = read("edit 2") { XCTAssertTrue(usage.hasPrefix("Usage: /queue edit")) } else { XCTFail("edit without words is its usage") }
-        if case .queue(.usage(let usage)) = read("add") { XCTAssertTrue(usage.hasPrefix("Usage: /queue <message>.")) } else { XCTFail("add alone is its usage") }
+        if case .queue(.usage(let usage)) = read("add") { XCTAssertTrue(usage.hasPrefix("Usage: /queue [add] <message>.")) } else { XCTFail("add alone is its usage") }
         // A verb whose argument isn't a number, or any other word, is a message.
         XCTAssertEqual(read("add Next thing"), .message("Next thing"))
         XCTAssertEqual(read("list the files"), .message("list the files"))
