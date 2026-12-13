@@ -12243,7 +12243,7 @@ CarPlay (not applicable: their own looks)
 - `Conduit/Services/ConduitBackground.swift` (ConduitBackground, ConduitBackgroundReadability, ConduitBackgroundOwner, ConduitBackgroundStore, ConduitBackgroundFill), `Conduit/Views/WindowBackgroundSettings.swift` (the Settings section and its preview)
 - Drawn: `Conduit/Theme.swift` (ConduitBackdrop's `appliedBackground`), `Conduit/Views/V2/V2TopBar.swift` (V2Backdrop, the fade's copy), `Conduit/Views/V2/V2ConversationScreen.swift` (the chat's bot, Everywhere in a room), `Conduit/ConduitApp.swift` (the profile in use as the default owner), `Conduit/Views/V2/V2BesideChatPane.swift` (a chat beside or in its own window: its bot's), `Conduit/Services/AppState+OpenChat.swift` (conversationBackgroundOwner) and `Conduit/Views/RootView.swift` (the Model and Context sheets), `Conduit/Views/TranscriptCellEnvironment.swift` (the owner copied into the rows)
 - Forgotten: `Conduit/Services/AppState+BotMode.swift` (deleteBot), `Conduit/Services/AppState+Dashboards.swift` (removeDashboardScopedPresentation)
-- Tests: `ConduitTests/ConduitBackgroundTests.swift`
+- Tests: `ConduitTests/ConduitBackgroundTests.swift`; `ConduitUITests/WindowBackgroundPictureUITests.swift` (with a tall picture seeded by `Conduit/Services/WindowBackgroundUITestFixture.swift`: Choose Picture… opens the picker again, the kind control and Remove take taps; it fails with #4058 undone). Not covered: a bot's own background, since the fixture has no bot list for Applies to.
 
 **Rulings**
 - Built on both apps from XRGC-Digital's desktop request (desktop#1265) and the phone's (issue 3792), so the two work the same way: the same choices, fields, ranges, presets and safe shades (Eric, 2026-12-04).
@@ -12255,9 +12255,8 @@ CarPlay (not applicable: their own looks)
 **Open gaps**
 - Sync across devices (issue 3792 asked for it): picks stay on each device on both apps for now; pictures would need a copy of their own on each device.
 - Gradient angle: the phone draws it in unit space, so on a tall window a 45° gradient leans steeper than the desktop's CSS one.
-- Tests: nothing taps Settings > Appearance > Window background with a picture set (the kind control, Remove, a slider), the lock-up #4058 fixed; the hosted UI suite can't drive the photo picker, so it needs a launch hook that seeds a stored picture (issue 4071).
 
-**Checked:** 2026-12-09, #4247 (issue 4071: the missing tap test with a picture set is recorded as a gap; no code change); 2026-12-05, #4058 (a picture's preview no longer takes the taps of the card around it); 2026-12-04, #3929 (added: per-bot or Everywhere window background on the phone, issue 3792 and desktop#1265).
+**Checked:** 2026-12-13, #4491 (a tester again couldn't change the picture after setting one; current code passes on iOS 26.5 and 27.2 simulators, build 296 predates #4058; the tap test with a picture set closes the 4071 gap); 2026-12-09, #4247 (issue 4071: the missing tap test with a picture set is recorded as a gap; no code change); 2026-12-05, #4058 (a picture's preview no longer takes the taps of the card around it); 2026-12-04, #3929 (added: per-bot or Everywhere window background on the phone, issue 3792 and desktop#1265).
 ## Profile names
 
 What Conduit calls a profile, and where it is renamed. A bot is a Hermes
