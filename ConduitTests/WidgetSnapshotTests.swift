@@ -537,6 +537,22 @@ final class WidgetSnapshotTests: XCTestCase {
             UsageWidgetFeed.timeline(at: lateEvening, snapshot: limited, refresh: 30 * 60, calendar: calendar).dates,
             [lateEvening, midnight]
         )
+        // A kept pool read whose saved reset passed earlier today: the line
+        // shows the pool's next reset, tomorrow, so midnight still redraws it.
+        let earlierToday = lateEvening.addingTimeInterval(-3 * 3600)
+        let keptPool = UsageWidgetSnapshot(
+            dashboardID: UUID(), profile: "default", appLanguage: "en",
+            providers: [UsageWidgetProvider(
+                slug: "openai-codex", title: "Codex", account: nil, windows: [],
+                isLimited: true, limitedUntil: earlierToday, poolResets: [earlierToday, tomorrow]
+            )],
+            readAt: earlierToday.addingTimeInterval(-3600)
+        )
+        XCTAssertEqual(keptPool.providers[0].current(at: lateEvening)?.limitedUntil, tomorrow)
+        XCTAssertEqual(
+            UsageWidgetFeed.timeline(at: lateEvening, snapshot: keptPool, refresh: 30 * 60, calendar: calendar).dates,
+            [lateEvening, midnight]
+        )
         // A reset later the same day needs no midnight entry.
         let sameDay = UsageWidgetSnapshot(
             dashboardID: UUID(), profile: "default", appLanguage: "en",
