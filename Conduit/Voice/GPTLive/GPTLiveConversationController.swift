@@ -1404,10 +1404,14 @@ final class GPTLiveConversationController: ObservableObject {
         let speak = speakLine
         openingRecoveryTask = Task { [weak self] in
             await speak(line)
-            guard let self, !Task.isCancelled else { return }
-            self.openingRecoveryTask = nil
+            guard let self else { return }
+            // The voice has stopped by now, cut short or not: only then does
+            // the microphone come back, so it never hears the line's tail.
+            let cancelled = Task.isCancelled
+            if !cancelled { self.openingRecoveryTask = nil }
             guard self.session === target, self.endRequestedAt == nil else { return }
             target?.setMicrophoneEnabled(!self.isMicrophoneMuted)
+            guard !cancelled else { return }
             _ = self.appendContext(Self.openingRecoveredNote(line), channel: .commentary, delegationID: nil)
             self.clearOpeningHold()
             self.flushPendingContextIfIdle()
@@ -1427,11 +1431,10 @@ final class GPTLiveConversationController: ObservableObject {
         openingHeldUntil = nil
         openingRequestedAt = nil
         if let recovery = openingRecoveryTask {
-            // Someone spoke, or the call ended or changed: the line stops
-            // and the microphone comes back.
+            // Someone spoke, or the call ended or changed: the line stops,
+            // and the task brings the microphone back once it has.
             recovery.cancel()
             openingRecoveryTask = nil
-            if endRequestedAt == nil { session?.setMicrophoneEnabled(!isMicrophoneMuted) }
         }
     }
 
