@@ -580,6 +580,11 @@ struct ConduitNotificationPreferences: Codable, Equatable {
     /// with its own push level. Off on the relay until a Conduit that opens
     /// them turns it on, as room invites are.
     var feedReport = true
+    /// The sound Conduit's notifications play (NotificationSound): the
+    /// relay names its file in each push's `sound`. A relay from before it
+    /// drops the key and plays iOS's own, except on sealed pushes, which the
+    /// extension gives the pick itself.
+    var sound: NotificationSound = .system
 
     enum CodingKeys: String, CodingKey {
         case enabled
@@ -595,6 +600,7 @@ struct ConduitNotificationPreferences: Codable, Equatable {
         case decisionCards = "decision_cards"
         case roomInvite = "room_invite"
         case feedReport = "feed_report"
+        case sound = "notification_sound"
     }
 }
 
@@ -623,6 +629,8 @@ extension ConduitNotificationPreferences {
         decisionCards = try container.decodeIfPresent(Bool.self, forKey: .decisionCards) ?? true
         roomInvite = try container.decodeIfPresent(Bool.self, forKey: .roomInvite) ?? true
         feedReport = try container.decodeIfPresent(Bool.self, forKey: .feedReport) ?? true
+        // A sound this build doesn't know (a newer build's, downgraded) is iOS's own.
+        sound = (try? container.decodeIfPresent(String.self, forKey: .sound)).flatMap { $0 }.flatMap(NotificationSound.init(rawValue:)) ?? .system
     }
 }
 
@@ -672,6 +680,7 @@ extension NotificationSharedSettings {
     static func mirror(_ preferences: ConduitNotificationPreferences) {
         showChatNames = preferences.showChatNames
         showPreviews = preferences.showPreviews
+        notificationSound = preferences.sound
     }
 }
 
@@ -2357,6 +2366,10 @@ final class PushNotificationService: ObservableObject {
 
     func setDetail(_ detail: NotificationDetail) async {
         await setPreferences { $0.detail = detail }
+    }
+
+    func setSound(_ sound: NotificationSound) async {
+        await setPreferences { $0.sound = sound }
     }
 
     private func setPreferences(_ change: (inout ConduitNotificationPreferences) -> Void) async {

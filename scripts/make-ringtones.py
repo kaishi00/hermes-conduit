@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
-"""Writes the ringtones Conduit ships for calls from Hermes (issue 2445).
+"""Writes the ringtones and notification sounds Conduit ships.
 
-CallKit rings with a sound file from the app bundle and loops it, so each
-tone is a short phrase followed by a rest. They are synthesized here from
-plain sine partials, so the app ships no recorded or licensed audio, and a
-tone can be changed by editing its notes and running this again:
+Ringtones are for calls from Hermes (issue 2445): CallKit rings with a sound
+file from the app bundle and loops it, so each tone is a short phrase played
+twice followed by a rest. Notification sounds are for Conduit's notifications
+(an App Store review, 2026-12-12): the same phrase once, so a notification
+from Conduit sounds like its calls, only shorter. Both are synthesized here
+from plain sine partials, so the app ships no recorded or licensed audio, and
+a tone can be changed by editing its notes and running this again:
 
     python3 scripts/make-ringtones.py
+
+Conduit for desktop plays the same notification sounds: copy them to
+hermes-conduit-desktop's src/renderer/src/assets/notification-sounds/ with
+--sounds-out there.
 
 The output is deterministic: the same script writes the same bytes.
 """
@@ -74,59 +81,59 @@ SOFT = [(1, 1.0, 1.0), (2, 0.3, 1.5), (3, 0.1, 2.0)]
 GLASS = [(1, 1.0, 1.0), (2, 0.5, 1.2), (3.01, 0.2, 2.0), (4.2, 0.1, 3.0)]
 
 
-def chime():
+def chime(times=2):
     track = []
-    for start in (0.0, 1.5):
+    for start in (0.0, 1.5)[:times]:
         place(track, strike(hz("E6"), 1.4, BELL, 3.0), start)
         place(track, strike(hz("C6"), 1.6, BELL, 2.6), start + 0.42)
-    return track, 4.2
+    return track, 4.2 if times == 2 else 2.0
 
 
-def lantern():
+def lantern(times=2):
     track = []
-    for start in (0.0, 1.45):
+    for start in (0.0, 1.45)[:times]:
         for step, note in enumerate(["C5", "E5", "G5", "C6"]):
             place(track, strike(hz(note), 0.9, MALLET, 6.0), start + step * 0.16)
-    return track, 3.9
+    return track, 3.9 if times == 2 else 1.4
 
 
-def ripple():
+def ripple(times=2):
     track = []
     run = ["D5", "F#5", "A5", "B5", "D6", "B5", "A5", "F#5"]
-    for start in (0.0, 1.5):
+    for start in (0.0, 1.5)[:times]:
         for step, note in enumerate(run):
             place(track, strike(hz(note), 0.5, SOFT, 9.0), start + step * 0.11)
-    return track, 3.8
+    return track, 3.8 if times == 2 else 1.3
 
 
-def signal():
+def signal(times=2):
     track = []
-    for start in (0.0, 0.55, 1.9, 2.45):
+    for start in (0.0, 0.55, 1.9, 2.45)[:2 * times]:
         place(track, held([440.0, 554.37], 0.4, tremolo=22.0), start)
-    return track, 4.0
+    return track, 4.0 if times == 2 else 1.0
 
 
-def beacon():
+def beacon(times=2):
     track = []
-    for step, note in enumerate(["A4", "E5", "A4", "E5"]):
+    for step, note in enumerate(["A4", "E5", "A4", "E5"][:2 * times]):
         place(track, held([hz(note), hz(note) * 2.0], 0.5, fade=0.09), step * 0.62)
-    return track, 3.9
+    return track, 3.9 if times == 2 else 1.2
 
 
-def orbit():
+def orbit(times=2):
     track = []
     phrase = [("G5", 0.0), ("B5", 0.18), ("D6", 0.36), ("B5", 0.72), ("E6", 0.9)]
-    for start in (0.0, 1.7):
+    for start in (0.0, 1.7)[:times]:
         for note, at in phrase:
             place(track, strike(hz(note), 0.9, GLASS, 4.5), start + at)
-    return track, 4.4
+    return track, 4.4 if times == 2 else 1.9
 
 
 TONES = {"chime": chime, "lantern": lantern, "ripple": ripple, "signal": signal, "beacon": beacon, "orbit": orbit}
 
 
-def render(name):
-    track, length = TONES[name]()
+def render(name, times=2):
+    track, length = TONES[name](times)
     count = int(RATE * length)
     track = (track + [0.0] * count)[:count]
     loudest = max(abs(value) for value in track) or 1.0
@@ -134,19 +141,28 @@ def render(name):
     return struct.pack(f"<{count}h", *(int(round(value * scale)) for value in track))
 
 
+def write(path, frames):
+    with wave.open(str(path), "wb") as file:
+        file.setnchannels(1)
+        file.setsampwidth(2)
+        file.setframerate(RATE)
+        file.writeframes(frames)
+    print(path)
+
+
 def main():
+    root = Path(__file__).resolve().parent.parent
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--out", default=str(Path(__file__).resolve().parent.parent / "Conduit/Resources/Ringtones"))
+    parser.add_argument("--out", default=str(root / "Conduit/Resources/Ringtones"))
+    parser.add_argument("--sounds-out", default=str(root / "Conduit/Resources/NotificationSounds"))
     args = parser.parse_args()
     out = Path(args.out)
+    sounds = Path(args.sounds_out)
     out.mkdir(parents=True, exist_ok=True)
+    sounds.mkdir(parents=True, exist_ok=True)
     for name in TONES:
-        with wave.open(str(out / f"ringtone-{name}.wav"), "wb") as file:
-            file.setnchannels(1)
-            file.setsampwidth(2)
-            file.setframerate(RATE)
-            file.writeframes(render(name))
-        print(out / f"ringtone-{name}.wav")
+        write(out / f"ringtone-{name}.wav", render(name))
+        write(sounds / f"notification-{name}.wav", render(name, times=1))
 
 
 if __name__ == "__main__":

@@ -49096,6 +49096,170 @@
           }
         }
       }
+    },
+    "Notification sound" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mitteilungston"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonido de notificación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son des notifications"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bunyi notifikasi"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suono delle notifiche"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知音"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "알림 사운드"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dźwięk powiadomień"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Som das notificações"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Звук уведомлений"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bildirim sesi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知声音"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知聲音"
+          }
+        }
+      }
+    },
+    "Conduit's notifications play it, so you can tell them from other apps' by ear. Calls from Hermes ring with their own ringtone." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduits Mitteilungen spielen ihn ab, damit du sie am Klang von denen anderer Apps unterscheiden kannst. Anrufe von Hermes klingeln mit ihrem eigenen Klingelton."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notificaciones de Conduit lo reproducen, para que las distingas de las de otras apps de oído. Las llamadas de Hermes suenan con su propio tono."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les notifications de Conduit le jouent, pour les distinguer à l'oreille de celles des autres apps. Les appels de Hermes sonnent avec leur propre sonnerie."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notifikasi Conduit memutarnya, sehingga Anda bisa membedakannya dari notifikasi app lain lewat suara. Panggilan dari Hermes berdering dengan nada deringnya sendiri."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le notifiche di Conduit lo riproducono, così le distingui a orecchio da quelle delle altre app. Le chiamate da Hermes squillano con la loro suoneria."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit の通知はこの音で鳴るので、ほかの App の通知と耳で区別できます。Hermes からの通話は専用の着信音で鳴ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 알림이 이 사운드를 재생하므로 다른 앱의 알림과 소리로 구별할 수 있습니다. Hermes의 전화는 자체 벨소리로 울립니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Powiadomienia Conduit go odtwarzają, więc odróżnisz je na słuch od powiadomień innych aplikacji. Połączenia od Hermesa dzwonią własnym dzwonkiem."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As notificações do Conduit tocam esse som, para você distingui-las das de outros apps pelo ouvido. As chamadas do Hermes tocam com o próprio toque."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уведомления Conduit воспроизводят его, чтобы их можно было отличить от уведомлений других приложений на слух. Звонки от Hermes звучат своим рингтоном."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit bildirimleri bu sesi çalar, böylece onları diğer uygulamaların bildirimlerinden kulakla ayırt edebilirsiniz. Hermes'ten gelen aramalar kendi zil sesiyle çalar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 的通知会播放此声音，让你凭声音就能与其他 App 的通知区分开。来自 Hermes 的通话使用各自的铃声。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 的通知會播放此聲音，讓你憑聲音就能與其他 App 的通知區分開。來自 Hermes 的通話使用各自的鈴聲。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

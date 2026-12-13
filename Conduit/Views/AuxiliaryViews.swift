@@ -4489,6 +4489,8 @@ private struct NotificationsSettingsDetail: View {
     /// What the app icon's number counts (issue 3458), kept in the App
     /// Group for the notification extension.
     @State private var badgeMode = AppIconBadge.mode
+    /// Plays a notification sound once when it's picked.
+    @State private var soundPreview = HermesRingtonePreview()
 
     private func trimmed(_ value: String) -> String {
         value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -4664,6 +4666,7 @@ private struct NotificationsSettingsDetail: View {
                     }
                     notificationToggle(AppLocalization.string("Approval & input sound", table: .settings), detail: AppLocalization.string("Play a sound when Hermes is waiting on you", table: .settings), keyPath: \.attentionSound)
                     notificationToggle(AppLocalization.string("Completion sound", table: .settings), detail: AppLocalization.string("Play a sound when a turn or task finishes", table: .settings), keyPath: \.completionSound)
+                    notificationSoundPicker
                     notificationDetailPicker
                     notificationToggle(AppLocalization.string("Approval cards in pushes", table: .settings), detail: AppLocalization.string("Include approval details so cards work from notifications. Disable for maximum privacy.", table: .settings), keyPath: \.decisionCards)
                 }
@@ -4944,6 +4947,7 @@ private struct NotificationsSettingsDetail: View {
             await notifications.refresh()
             await notifications.refreshMeta()
         }
+        .onDisappear { soundPreview.stop() }
     }
 
     /// A row that opens Settings > Conduit plugin.
@@ -5206,6 +5210,30 @@ private struct NotificationsSettingsDetail: View {
 
     @ViewBuilder
     /// How much a notification says (#1415).
+    /// Which sound Conduit's notifications play (NotificationSound), heard
+    /// once on a pick.
+    private var notificationSoundPicker: some View {
+        let sound = notifications.preferences.sound
+        return VStack(alignment: .leading, spacing: 4) {
+            ConduitMenuPicker(
+                value: sound,
+                choices: NotificationSound.allCases.map { (id: $0, title: $0.title) },
+                onSelect: { choice in
+                    Haptics.selection()
+                    soundPreview.play(choice.bundledURL, voiceInUse: appState.isVoiceInUse || appState.isCallHoldingAudio || appState.isWatchVoiceCallActive)
+                    guard choice != sound else { return }
+                    Task { await notifications.setSound(choice) }
+                }
+            ) {
+                Text(AppLocalization.string("Notification sound", table: .settings))
+            }
+            .accessibilityIdentifier("notifications.sound")
+            Text(AppLocalization.string("Conduit's notifications play it, so you can tell them from other apps' by ear. Calls from Hermes ring with their own ringtone.", table: .settings))
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
     private var notificationDetailPicker: some View {
         let detail = notifications.preferences.detail
         return VStack(alignment: .leading, spacing: 4) {

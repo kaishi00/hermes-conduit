@@ -249,6 +249,11 @@ targets:
       # resolved through NotificationLocalization.swift.
       - path: Conduit/Localizable.xcstrings
         buildPhase: resources
+      # The sound picked in Settings > Notifications (NotificationSound),
+      # which the extension sets on each push it rewrites: the iPhone app
+      # has the files with its folder too, for the relay's `sound`.
+      - path: Conduit/Resources/NotificationSounds
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.milim.relay.NotificationService

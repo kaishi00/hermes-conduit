@@ -13,7 +13,8 @@ import WidgetKit
 /// only the generic copy and loses its routing data, so tapping it routes
 /// nowhere. A group room's replies replace each other (one notification per
 /// room, issue 2064). A verified push from a bot with a picture shows that
-/// picture instead of Conduit's icon (NotificationSenderPicture). Conduit itself re-verifies the envelope on tap; nothing this
+/// picture instead of Conduit's icon (NotificationSenderPicture), and every
+/// push that makes a sound plays the one picked in Settings (NotificationSound). Conduit itself re-verifies the envelope on tap; nothing this
 /// extension writes into the notification is trusted on its own.
 final class NotificationService: UNNotificationServiceExtension {
     // didReceive and serviceExtensionTimeWillExpire may run on different
@@ -243,6 +244,7 @@ final class NotificationService: UNNotificationServiceExtension {
     /// still in Notification Center, each once. A push that names no chat,
     /// or doesn't count, leaves the number as it is.
     private func deliver(_ content: UNNotificationContent, counting: Bool = true) {
+        let content = Self.withPickedSound(content)
         let mode = AppIconBadge.mode
         guard counting, let counted = content as? UNMutableNotificationContent,
               let arriving = AppIconBadge.chat(userInfo: counted.userInfo, mode: mode) else { return hand(content) }
@@ -266,6 +268,16 @@ final class NotificationService: UNNotificationServiceExtension {
             return contentHandler
         }
         handler?(content)
+    }
+
+    /// The sound picked in Settings > Notifications (NotificationSound), on
+    /// a push that makes one, whichever sound its relay named.
+    private static func withPickedSound(_ content: UNNotificationContent) -> UNNotificationContent {
+        guard content.sound != nil,
+              let copy = (content as? UNMutableNotificationContent) ?? (content.mutableCopy() as? UNMutableNotificationContent)
+        else { return content }
+        copy.sound = NotificationSound.picked.notificationSound
+        return copy
     }
 
     /// Generic copy, and no routing data or envelope left to act on.

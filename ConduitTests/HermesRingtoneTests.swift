@@ -102,4 +102,44 @@ extension VoiceConversationControllerTests {
         }
         XCTAssertEqual(Set(HermesRingtone.allCases.map(\.title)).count, HermesRingtone.allCases.count)
     }
+
+    // MARK: Notification sounds: the same tones, played once (NotificationSound)
+
+    func testEveryNotificationSoundIsInTheBundleAsANotificationTakesIt() throws {
+        // A notification plays linear PCM in a WAV from the app bundle,
+        // shorter than 30 seconds; each is the ringtone's phrase once.
+        for sound in NotificationSound.allCases where sound != .system {
+            let url = try XCTUnwrap(sound.bundledURL, "\(sound.rawValue) isn't in the app bundle")
+            XCTAssertEqual(sound.fileName, url.lastPathComponent)
+            let file = try AVAudioFile(forReading: url)
+            XCTAssertEqual(file.fileFormat.streamDescription.pointee.mFormatID, kAudioFormatLinearPCM)
+            let seconds = Double(file.length) / file.fileFormat.sampleRate
+            XCTAssertGreaterThan(seconds, 0.5)
+            XCTAssertLessThan(seconds, 3)
+            XCTAssertEqual(sound.title, HermesRingtone(rawValue: sound.rawValue)?.title, "named as the ringtone it shortens")
+        }
+        XCTAssertNil(NotificationSound.system.fileName)
+        XCTAssertEqual(Set(NotificationSound.allCases.map(\.rawValue)), Set(HermesRingtone.allCases.map(\.rawValue)))
+    }
+
+    func testTheNotificationSoundReachesTheRelayAndTheExtension() throws {
+        var preferences = ConduitNotificationPreferences()
+        XCTAssertEqual(preferences.sound, .system, "iOS's own until one is picked")
+        preferences.sound = .lantern
+        let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(preferences)) as? [String: Any]
+        XCTAssertEqual(object?["notification_sound"] as? String, "lantern", "the relay names notification-lantern.wav")
+        let system = try JSONSerialization.jsonObject(with: JSONEncoder().encode(ConduitNotificationPreferences())) as? [String: Any]
+        XCTAssertEqual(system?["notification_sound"] as? String, "default")
+
+        // A stored registration from before it, and a sound a later build wrote.
+        let before = try JSONDecoder().decode(ConduitNotificationPreferences.self, from: Data(#"{"show_previews": false}"#.utf8))
+        XCTAssertEqual(before.sound, .system)
+        let later = try JSONDecoder().decode(ConduitNotificationPreferences.self, from: Data(#"{"notification_sound": "gong"}"#.utf8))
+        XCTAssertEqual(later.sound, .system)
+
+        let kept = NotificationSharedSettings.notificationSound
+        defer { NotificationSharedSettings.notificationSound = kept }
+        NotificationSharedSettings.mirror(preferences)
+        XCTAssertEqual(NotificationSharedSettings.notificationSound, .lantern, "the extension reads the pick")
+    }
 }
