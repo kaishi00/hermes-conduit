@@ -586,7 +586,9 @@ final class WidgetSnapshotTests: XCTestCase {
     /// The midnight entry is the next day's real start. In Santiago,
     /// Saturday 2027-04-03 has 25 hours (clocks go back an hour at
     /// midnight), so the start of the day plus 24 hours lands an hour
-    /// before midnight, already past at 23:30 the second time round.
+    /// before midnight, already past at 23:30 the second time round. The
+    /// refresh is an hour so midnight falls before the next read, as the
+    /// timeline needs (at the widget's 30 minutes, the 00:00 read redraws).
     func testTheMidnightEntryFollowsADayThatIsNot24HoursLong() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/Santiago")!
@@ -606,6 +608,21 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(
             UsageWidgetFeed.timeline(at: lateEvening, snapshot: limited, refresh: 60 * 60, calendar: calendar).dates,
             [lateEvening, midnight]
+        )
+        // Saturday 2026-09-05 skips midnight (clocks go forward to 01:00): the
+        // entry is Sunday's first instant, 01:00, half an hour after a 23:30 read.
+        let beforeSpring = Date(timeIntervalSince1970: 1_788_665_400)
+        let springLimited = UsageWidgetSnapshot(
+            dashboardID: UUID(), profile: "default", appLanguage: "en",
+            providers: [UsageWidgetProvider(
+                slug: "openai-codex", title: "ChatGPT", account: nil, windows: [],
+                isLimited: true, limitedUntil: beforeSpring.addingTimeInterval(14 * 3600)
+            )],
+            readAt: beforeSpring
+        )
+        XCTAssertEqual(
+            UsageWidgetFeed.timeline(at: beforeSpring, snapshot: springLimited, refresh: 60 * 60, calendar: calendar).dates,
+            [beforeSpring, beforeSpring.addingTimeInterval(30 * 60)]
         )
     }
 
