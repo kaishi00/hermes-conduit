@@ -124,7 +124,10 @@ extension AppState {
             besideChatLive.moved(chat)
             return true
         }
-        if let rowId, rows.contains(where: { $0.rowId == rowId }) { return true }
+        if let rowId, rows.contains(where: { $0.rowId == rowId }) {
+            chat.state.keptTurnElsewhereMessageMissing = false
+            return true
+        }
         // A message of its own sent since the last reply: the oldest one
         // still waiting for its echo takes it, since echoes come in the
         // order the messages went (two file-only sends both read as no
@@ -150,6 +153,8 @@ extension AppState {
         } else {
             chat.state.messages.append(row)
         }
+        // The announced message is in: the turn has its boundary (issue 4430).
+        chat.state.keptTurnElsewhereMessageMissing = false
         besideChatLive.moved(chat)
         return true
     }

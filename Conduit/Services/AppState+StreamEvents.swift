@@ -184,7 +184,7 @@ extension AppState {
         }
     }
 
-    /// The same for a kept chat (the pane, a chat window): its chip reads
+    /// The same for a kept chat (the pane, a chat window, the Work panel's): its chip reads
     /// the chat's followed runtime, which takes the route read through its
     /// own dashboard, while that route is still the one the read was asked
     /// over.

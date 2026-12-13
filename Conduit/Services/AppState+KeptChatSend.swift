@@ -386,6 +386,8 @@ extension AppState {
             if outcome == .accepted {
                 // The turn ended while it went: this one is new, and runs.
                 act(on: chat) { setRunning(true) }
+                // Its own row is the new turn's boundary (issue 4430).
+                chat.state.keptTurnElsewhereMessageMissing = false
                 besideChatLive.moved(chat)
                 standDownKeptTurnElsewhereRead(chat, pendingAtSend: elsewhereReadAtSend, newTurnAccepted: true)
                 startKeptChatLiveActivity(chat, target: target)
