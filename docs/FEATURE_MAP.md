@@ -6211,7 +6211,7 @@ computer_use's actions plus launch_app and a computer name; type and key in the
 background, delivery_mode and focus_app's raise_window, the bot's ways to ask for the window in front) and its results (the driver's verdict on each input action:
 effect, route, delivery, escalation, hint; a screenshot with numbered elements,
 and errors that tell the bot what to say: offline, which computer, denied,
-stopped, off) · the line each main-chat turn gets while a computer is online, naming it and the tool, not `computer_use` (`pc_control_tool.note`, notifier #1133) · the plugin's routes the desktop polls (`GET /pc/next`,
+stopped, off) · the line each main-chat turn gets while a computer is online, naming it and the tool, not `computer_use` on the Hermes host, while `computer_use` with `device="user"` reaches the same computer (`pc_control_tool.note`, notifier #1133, #1532) · Run on this computer, whose `computer_use` uses this driver, this bar and this Stop · the plugin's routes the desktop polls (`GET /pc/next`,
 `POST /pc/result`, `POST /pc/stop`, `DELETE /pc/computer`) and the
 `pc-control` capability · the desktop's Settings › Browser & this computer › Control from Hermes (the
 toggle, which downloads the driver, the download's progress and Try Again,
@@ -6234,7 +6234,7 @@ reaches the phone's notification, and the Watch shows it as one)
 **Code**
 - Notifier: `notifier/pc_control_tool.py` (the tool, its checks and waits; _ask_phone and _withdraw, the phone's copy of the ask), `notifier/pc_control_store.py` (the file queue under conduit-pc/ in the Hermes home: computers, grants, requests, results, a log that never holds what was typed or seen; controlling and stopped_at), `notifier/present_store.py` (ask_pc, pc_ask, settle_pc, withdraw_pc, PC_ASK_FEATURE), `notifier/dashboard/api/pc_control.py` (the routes, with `/pc/ask` and `/pc/state`, and /pc/next's `stopped`), `notifier/live_activity.py` (its Lock Screen category), `notifier/tests/test_pc_control.py`
 - Phone: `Conduit/Services/PresentedScreens.swift` (PresentedComputer, PresentedConfirm.computer, the pc-asks feature), `Conduit/Views/PresentedConfirmPanel.swift` (its asker line, Don't Allow, no Edit), `Conduit/Models/PcControl.swift` (PcControlling), `Conduit/Services/AppState+PcControl.swift` (loadOpenChatPcControl, stopPcControl), `Conduit/Views/Components/ChatPcControlDock.swift` (the line and Stop, placed in `Conduit/Views/ChatView.swift`), `Conduit/Views/ChatActivityRows.swift` (the step row), `Shared/Widgets/HermesTurnActivity.swift` (HermesToolCategory's exact map), tests in `ConduitTests/PresentedScreensTests.swift` and `ConduitTests/ChatTypographyTests+StepRows.swift`
-- Desktop: `desktop/src/main/pcControl.ts` (state, the ask, the bar, Stop), `desktop/src/main/pcDriver.ts` (the pinned driver: download, SHA-256 check, unpack, its MCP client), `desktop/src/main/pcExecutor.ts` (computer_use's actions on the driver's tools), `desktop/src/renderer/src/state/pcControl.ts` (the poll per allowed bot, askEverywhere), `desktop/src/renderer/src/state/presented.ts` (another computer's ask), `desktop/src/renderer/src/components/PcControlSetting.tsx`, `desktop/test/pcExecutor.test.ts`, `desktop/test/pcAsk.test.ts`
+- Desktop: `desktop/src/main/pcControl.ts` (state, the ask, the bar, Stop; showScreenBar/endScreenBar hold the bar for Run on this computer's screen commands, deviceFactsChanged on download/delete), `desktop/src/main/pcDriver.ts` (the pinned driver: download, SHA-256 check, unpack, its MCP client), `desktop/src/main/pcExecutor.ts` (computer_use's actions on the driver's tools), `desktop/src/renderer/src/state/pcControl.ts` (the poll per allowed bot, askEverywhere), `desktop/src/renderer/src/state/presented.ts` (another computer's ask), `desktop/src/renderer/src/components/PcControlSetting.tsx`, `desktop/test/pcExecutor.test.ts`, `desktop/test/pcAsk.test.ts`
 
 **Rulings**
 - Each chat asks once, on the computer and the phone, and keeps it until Stop or another chat takes over; one chat drives a computer at a time (Eric 2026-11-27, picked "Ask once per chat, on PC or phone"). The first answer counts: the phone's closes the computer's dialog, and the dialog's late answer can't overturn it. Only Allow lets a chat in; anything else, an ask that ran out included, is a no (notifier #1128, desktop#699, #3416).
@@ -6246,7 +6246,7 @@ reaches the phone's notification, and the Watch shows it as one)
 - The plugin queues computer_use-level actions and the desktop maps them to its pinned driver, so the driver and its mapping move together (desktop#692, the desktop's choice).
 - Type and key go to the captured window in the background, on the Mac and Windows alike, so the user keeps working in theirs, and focus_app only aims the next actions unless the bot passes raise_window. Each input action's answer carries the driver's verdict (effect, route, delivery, escalation, hint), and the bot asks for `delivery_mode: foreground` when the escalation says so or a capture shows the keys didn't land: background keys once went into a Notepad tab the user wasn't on (Asuka test 2026-11-27, desktop#692), the reason this was foreground before. Foreground on a Mac is the driver's own, which raises the window for the action and then gives the user's window back; on Windows the window comes to the front first and nothing is typed if it can't (`not_in_front`). Combos go through press_key, which a modern Notepad takes and hotkey doesn't (desktop issue 1092, Eric 2026-12-02, picked "Background on Mac and Windows"; desktop#1094, notifier #1267).
 - Only the desktop's main window can hand over actions or change the setting; a docked chat shows another dashboard's pages (desktop#692 review).
-- While a computer is online, each main-chat turn is told it can control it with `conduit_user_computer`, not `computer_use` or another desktop app's tools: a bot asked to look at Eric's PC searched for "computer use", found only those and said it couldn't (Eric 2026-11-27, notifier #1133). Subagents and room turns don't get the line.
+- While a computer is online, each main-chat turn is told it can control it with `conduit_user_computer`, not `computer_use` or another desktop app's tools: a bot asked to look at Eric's PC searched for "computer use", found only those and said it couldn't (Eric 2026-11-27, notifier #1133). Subagents and room turns don't get the line. Since Run on this computer stage 2 the line and the tool's description say `computer_use` with `device="user"` reaches the same computer too (notifier #1532, 2026-12-13): the two routes share one driver, bar and Stop (see Run on this computer's rulings).
 - Stop answers waiting actions stopped and then takes them off the queue; one the computer already answered keeps its answer, and an answered request is never claimed, nor run if Stop answered it while a poll was taking it, so a stopped action can't run (notifier #1123, #1125 reviews; the poll-and-Stop race closed in notifier#1126's fix). An action is written to the queue under the queue's lock, so one queued in the moment Stop is pressed is either stopped with the rest or queued after Stop, which then asks again (2026-11-30, notifier #1187, notifier issue 1167).
 
 **Open gaps**
@@ -6255,7 +6255,7 @@ reaches the phone's notification, and the Watch shows it as one)
 - One chat controlling two computers at once shows only the first on the phone's line, and Stop stops that one.
 - Background typing isn't yet tested on a real Windows or Mac host against the Notepad tab case or Excel's grid; the bot relies on the verdict and a capture to fall back to foreground.
 
-**Checked:** 2026-12-02, #3772 (wording of the Siblings line); 2026-12-02, #3762 (desktop issue 1092: typing in the background on the Mac and Windows, and the driver's verdict passed to the bot, desktop#1094, notifier #1267); 2026-12-02, #3730 (the desktop's Control from Hermes sits on Settings > Browser & this computer, desktop#1062; no behavior change); 2026-11-30, #3606 with notifier #1187 (notifier issue 1167: an action is queued under the queue's lock, so Stop can't miss one queued as it's pressed); 2026-11-28, #3460 (#3448's review: only a turn starting writes the chat's count); 2026-11-28, #3448 (the phone's Stop counts each chat's turns on their own); 2026-11-28, #3446 (Stop and a poll taking the same action, and an answer read at once, notifier#1126; the phone's Stop counts only in its turn, issue 3424; the desktop's allow list per dashboard and the Hermes named in its ask, desktop#740; before: #3432); 2026-11-27, #3432 (the per-turn line naming the user's computer, notifier #1133; before: #3422, #3416, notifier #1128, desktop#699, desktop#702)
+**Checked:** 2026-12-13, #4485 (the driver, bar and Stop shared with Run on this computer's screen route, desktop#1739; the turn line allows `computer_use` with `device="user"`, notifier #1532); 2026-12-02, #3772 (wording of the Siblings line); 2026-12-02, #3762 (desktop issue 1092: typing in the background on the Mac and Windows, and the driver's verdict passed to the bot, desktop#1094, notifier #1267); 2026-12-02, #3730 (the desktop's Control from Hermes sits on Settings > Browser & this computer, desktop#1062; no behavior change); 2026-11-30, #3606 with notifier #1187 (notifier issue 1167: an action is queued under the queue's lock, so Stop can't miss one queued as it's pressed); 2026-11-28, #3460 (#3448's review: only a turn starting writes the chat's count); 2026-11-28, #3448 (the phone's Stop counts each chat's turns on their own); 2026-11-28, #3446 (Stop and a poll taking the same action, and an answer read at once, notifier#1126; the phone's Stop counts only in its turn, issue 3424; the desktop's allow list per dashboard and the Hermes named in its ask, desktop#740; before: #3432); 2026-11-27, #3432 (the per-turn line naming the user's computer, notifier #1133; before: #3422, #3416, notifier #1128, desktop#699, desktop#702)
 
 ## Run on this computer
 
@@ -6265,7 +6265,8 @@ desktop, over the connection the app already holds, with no SSH back to it
 (X user JOJO, Eric 2026-12-13). It's Hermes 1.0's "Execution on this
 computer": the app declares the computer on its gateway socket
 (`client.capabilities {device}`), Hermes gives that chat's `terminal`,
-`read_file`, `write_file`, `patch` and `search_files` a `device="user"`
+`read_file`, `write_file`, `patch` and `search_files` (and `computer_use`,
+once Control from Hermes' driver is downloaded) a `device="user"`
 choice and a "User's computer" block in its prompt, and each such call comes
 back to that socket alone as `device.authorize`, `device.exec` (one bash
 script), `device.cancel` and `device.release`.
@@ -6278,32 +6279,35 @@ of its own on top · the declaration (Off and only the install id while off or
 no bot there is ticked; the computer with every unticked bot in `off_profiles`
 otherwise; nothing to a Hermes on the same computer) on the main dashboard's
 socket and each kept one's · the chat's step row ("On this computer") on the
-desktop · the phone's step row for the same chat · Control from Hermes (the
-screen: Hermes' `computer_use` with `device="user"` is not offered yet,
-`computer_use: false`) · the desktop's README · the plugin (not needed: the
-tools, prompt and routing are Hermes' own) · the Watch and CarPlay (not
+desktop, "Not run on this computer" when it was refused · the phone's step
+row for the same chat · Control from Hermes (its downloaded cua-driver is what
+Hermes' `computer_use` drives here, over `device.exec`; its bar shows who while
+a bot does, and its Stop ends that and every chat's permission) · the
+desktop's README · the plugin's `conduit_user_computer` turn line and
+description (say `computer_use` with `device="user"` reaches the same computer,
+notifier #1532; the tools, prompt and routing are otherwise Hermes' own) · the Watch and CarPlay (not
 applicable: the phone doesn't run commands)
 
-**Desktop app:** has it: `desktop/src/main/thisComputer.ts` (the authority, the declaration, the ask), `desktop/src/main/thisComputerExec.ts` (the computer's facts, the shell, the runner, ported from Hermes Desktop), `desktop/src/renderer/src/components/ThisComputerSetting.tsx`.
+**Desktop app:** has it: `desktop/src/main/thisComputer.ts` (the authority, the declaration, the ask), `desktop/src/main/thisComputerExec.ts` (the computer's facts, the shell, the runner, ported from Hermes Desktop), `desktop/src/renderer/src/components/ThisComputerSetting.tsx`; the screen through Control from Hermes' driver and bar (`desktop/src/main/pcControl.ts`, `desktop/src/main/pcDriver.ts`, desktop#1739).
 
 **Code**
-- Desktop: `desktop/src/main/thisComputer.ts`, `desktop/src/main/thisComputerExec.ts`, `desktop/src/main/connection.ts` (DeviceGatewayClient, userDevice, deviceRequest, deviceCancel), `desktop/src/main/keptHosts.ts` (redeclareDevice), `desktop/src/renderer/src/components/ThisComputerSetting.tsx`, `desktop/src/renderer/src/state/transcript.ts` (onUserComputer, a step's onUser), `desktop/src/vendor/hermes-shared/user-device.ts` (Hermes' wire types, synced from v1.0.3), `desktop/test/thisComputer.test.ts`
-- Hermes (upstream, hermes-agent): gateway/user_device_bridge.py, tools/user_device/, terminal_backends/device.py
+- Desktop: `desktop/src/main/thisComputer.ts`, `desktop/src/main/thisComputerExec.ts`, `desktop/src/main/connection.ts` (DeviceGatewayClient, userDevice, deviceRequest, deviceCancel), `desktop/src/main/keptHosts.ts` (redeclareDevice), `desktop/src/renderer/src/components/ThisComputerSetting.tsx`, `desktop/src/renderer/src/state/transcript.ts` (onUserComputer, refusedOnUser, a step's onUser and notRun), `desktop/src/main/pcControl.ts` (showScreenBar, deviceFactsChanged on download), `desktop/src/main/pcDriver.ts` (driverPath), `desktop/src/vendor/hermes-shared/user-device.ts` (Hermes' wire types, synced from v1.0.3), `desktop/test/thisComputer.test.ts`
+- Hermes (upstream, hermes-agent): gateway/user_device_bridge.py, tools/user_device/, terminal_backends/device.py, tools/computer_use/cua_backend_device.py
 
 **Rulings**
 - Off by default; only the bots ticked, each on its own dashboard; each chat asks first, and its Allow in This Chat lasts until Stop, an untick, turning it off, a restart or twelve hours (Eric 2026-12-13, picked "Off by default, ask once per chat", over Hermes Desktop's on-by-default with no card). Hermes' own command approvals still judge each command before it's sent.
-- The app is the authority: a command runs only under a grant it minted for that dashboard, bot and chat; another install's request, a grant from another chat and an expired one are refused. A request whose Hermes names no bot (older than 1.0.3) is refused, never judged by the bot on screen.
+- The app is the authority: a command runs only under a grant it minted for that dashboard, bot and chat; another install's request, a grant from another chat and an expired one are refused. A request whose Hermes names no bot (1.0.0, as Eric's was at the first live test, 12-13) is refused, never judged by the bot on screen, and the refusal tells the bot to update Hermes on the server (desktop#1736).
 - Stop, an untick or turning it off takes the grants back, ends the commands running for those bots and closes their asks; a background job a command left running keeps running, as Hermes Desktop's does.
 - Nothing about the computer leaves the app while it's off: a Hermes hears only the install id and Off.
-- The screen stays Control from Hermes' (`conduit_user_computer`) for now: it reaches the computer from chats this socket isn't attached to (the phone, scheduled jobs, Bot Chat), which Hermes' device route can't.
+- The screen has two routes, one driver: a chat this socket is attached to uses Hermes' `computer_use` with `device="user"` (stage 2, desktop#1739); chats it isn't attached to (the phone, scheduled jobs, Bot Chat) keep Control from Hermes (`conduit_user_computer`), which Hermes' device route can't reach. Both show the same bar, and one Stop ends both.
 
 **Open gaps**
 - The phone's step row for a chat Hermes ran on the computer doesn't say so (stage 3).
-- Hermes' `computer_use` on this computer (declaring cua-driver from Control from Hermes, one ask, bar and Stop for both) is stage 2.
 - On Hermes 1.0.0 to 1.0.2, which reads no `off_profiles`, an unticked bot is still offered `device="user"` and refused when it uses it.
-- No live test against a real remote Hermes yet.
+- On Linux, screenshots Hermes takes through `cua-driver` on this path can show the control bar (Control from Hermes keeps it out of its own captures; this path's captures run inside the command).
+- Live test: 12-13 on Asuka against Eric's Hermes 1.0.0, every request refused (no bot named); the card, a real command and the screen wait on Hermes 1.0.3 there.
 
-**Checked:** 2026-12-13, #4479 (added with desktop#1729)
+**Checked:** 2026-12-13, #4485 (stage 2 with desktop#1739)
 
 ## Composer Return key
 
