@@ -962,7 +962,7 @@ final class RichStepsMemory: ObservableObject {
         let content = UNMutableNotificationContent()
         content.title = title ?? AppLocalization.string("Timer done", table: .chat)
         content.body = text
-        content.sound = .default
+        content.sound = NotificationSound.forPosted
         let request = UNNotificationRequest(identifier: id, content: content,
                                             trigger: UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(seconds), repeats: false))
         let earlier = scheduling[id]?.task

@@ -580,6 +580,11 @@ struct ConduitNotificationPreferences: Codable, Equatable {
     /// with its own push level. Off on the relay until a Conduit that opens
     /// them turns it on, as room invites are.
     var feedReport = true
+    /// The sound Conduit's notifications play (NotificationSound): the
+    /// relay names its file in each push's `sound`. A relay from before it
+    /// drops the key and plays iOS's own, except on sealed pushes, which the
+    /// extension gives the pick itself.
+    var sound: NotificationSound = .system
 
     enum CodingKeys: String, CodingKey {
         case enabled
@@ -595,6 +600,7 @@ struct ConduitNotificationPreferences: Codable, Equatable {
         case decisionCards = "decision_cards"
         case roomInvite = "room_invite"
         case feedReport = "feed_report"
+        case sound = "notification_sound"
     }
 }
 
@@ -623,6 +629,8 @@ extension ConduitNotificationPreferences {
         decisionCards = try container.decodeIfPresent(Bool.self, forKey: .decisionCards) ?? true
         roomInvite = try container.decodeIfPresent(Bool.self, forKey: .roomInvite) ?? true
         feedReport = try container.decodeIfPresent(Bool.self, forKey: .feedReport) ?? true
+        // A sound this build doesn't know (a newer build's, downgraded) is iOS's own.
+        sound = (try? container.decodeIfPresent(String.self, forKey: .sound)).flatMap { $0 }.flatMap(NotificationSound.init(rawValue:)) ?? .system
     }
 }
 
@@ -672,6 +680,7 @@ extension NotificationSharedSettings {
     static func mirror(_ preferences: ConduitNotificationPreferences) {
         showChatNames = preferences.showChatNames
         showPreviews = preferences.showPreviews
+        notificationSoundName = preferences.sound.rawValue
     }
 }
 
@@ -1151,6 +1160,10 @@ final class PushNotificationService: ObservableObject {
         // one's (issue 3592), so a Generic picked before it stays Generic.
         // #3558's marker of a pick is read by nothing now.
         UserDefaults.standard.removeObject(forKey: "conduit.notifications.detailChosen")
+        // The sound is this iPhone's own pick, kept in the App Group: a
+        // pick the relay never took (offline, an older relay, no
+        // registration) survives a relaunch and goes with the next update.
+        preferences.sound = NotificationSound.picked
         NotificationSharedSettings.mirror(preferences)
         NotificationSharedSettings.appLanguage = AppLanguage.current.rawValue
         refreshEncryptionState()
@@ -2359,6 +2372,10 @@ final class PushNotificationService: ObservableObject {
         await setPreferences { $0.detail = detail }
     }
 
+    func setSound(_ sound: NotificationSound) async {
+        await setPreferences { $0.sound = sound }
+    }
+
     private func setPreferences(_ change: (inout ConduitNotificationPreferences) -> Void) async {
         change(&preferences)
         // Queued behind any update on its way: two quick switches never
@@ -3065,7 +3082,9 @@ final class PushNotificationService: ObservableObject {
                     || Self.resendsRoomInvite(relayCapabilities: relayMeta?.capabilities,
                                               relayKeepsRoomInvite: registration.relayKeepsRoomInvite)
                     || Self.resendsFeedReport(relayCapabilities: relayMeta?.capabilities,
-                                              relayKeepsFeedReport: registration.relayKeepsFeedReport) else { return }
+                                              relayKeepsFeedReport: registration.relayKeepsFeedReport)
+                    || Self.resendsSound(relayCapabilities: relayMeta?.capabilities,
+                                         relayKeepsSound: registration.relayKeepsSound) else { return }
             try await updateRegistration(deviceToken: deviceToken, resendWatchToken: resendsWatchToken)
         }
         registrationUpdate = update
@@ -3099,10 +3118,29 @@ final class PushNotificationService: ObservableObject {
         relayKeeps("feed_report", data)
     }
 
+    /// The relay plays picked notification sounds (0.32+,
+    /// `notification-sounds`) but its last answer didn't keep the pick: an
+    /// installation saved by an older relay, which dropped it. The
+    /// preferences go again, once.
+    nonisolated static func resendsSound(relayCapabilities: [String]?, relayKeepsSound: Bool?) -> Bool {
+        relayCapabilities?.contains(notificationSoundsRelayCapability) == true && relayKeepsSound != true
+    }
+
+    /// The relay's capability for `notification_sound`.
+    nonisolated static let notificationSoundsRelayCapability = "notification-sounds"
+
+    nonisolated static func relayKeepsSound(_ data: Data) -> Bool {
+        relayPreference("notification_sound", data) is String
+    }
+
     private nonisolated static func relayKeeps(_ key: String, _ data: Data) -> Bool {
+        relayPreference(key, data) is Bool
+    }
+
+    private nonisolated static func relayPreference(_ key: String, _ data: Data) -> Any? {
         let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         let preferences = (body?["installation"] as? [String: Any])?["preferences"] as? [String: Any]
-        return preferences?[key] is Bool
+        return preferences?[key]
     }
 
     /// A "Hermes wants to talk" notification Conduit posted itself (#449).
@@ -3746,7 +3784,12 @@ final class PushNotificationService: ObservableObject {
         registration?.locationToken = responseBody.installation.location != false ? locationToken : nil
         registration?.relayKeepsRoomInvite = Self.relayKeepsRoomInvite(data)
         registration?.relayKeepsFeedReport = Self.relayKeepsFeedReport(data)
-        preferences = registration!.preferences
+        registration?.relayKeepsSound = Self.relayKeepsSound(data)
+        // A relay before 0.32 leaves the sound out of its answer: the pick
+        // stays this iPhone's, and goes again once the relay keeps sounds.
+        var adopted = registration!.preferences
+        adopted.sound = preferences.sound
+        preferences = adopted
         persistRegistration()
         // A PushKit token that came while this was on its way goes next
         // (at first launch both arrive together), and so does a newer push
@@ -3793,6 +3836,7 @@ final class PushNotificationService: ObservableObject {
         self.registration?.preferences = sentPreferences
         self.registration?.relayKeepsRoomInvite = Self.relayKeepsRoomInvite(data)
         self.registration?.relayKeepsFeedReport = Self.relayKeepsFeedReport(data)
+        self.registration?.relayKeepsSound = Self.relayKeepsSound(data)
         if let token = body.deviceToken {
             self.registration?.deviceToken = token
             if token == self.deviceToken { clearTokenUpdateError() }
@@ -3942,6 +3986,8 @@ private struct StoredRegistration: Codable {
     var relayKeepsRoomInvite: Bool? = nil
     /// The same for the feed reports switch (relay 0.31+).
     var relayKeepsFeedReport: Bool? = nil
+    /// The same for the notification sound (relay 0.32+).
+    var relayKeepsSound: Bool? = nil
 }
 
 private struct RegistrationRequest: Encodable {

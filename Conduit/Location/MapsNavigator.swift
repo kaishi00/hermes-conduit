@@ -109,7 +109,7 @@ enum MapsNavigator {
         let content = UNMutableNotificationContent()
         content.title = AppLocalization.string("Directions to \(name)", table: .phone)
         content.body = AppLocalization.string("Tap to open Apple Maps.", table: .phone)
-        content.sound = .default
+        content.sound = NotificationSound.forPosted
         content.userInfo = [urlKey: url.absoluteString]
         // One at a time: a newer destination replaces the last.
         let request = UNNotificationRequest(identifier: notificationIdentifier, content: content, trigger: nil)

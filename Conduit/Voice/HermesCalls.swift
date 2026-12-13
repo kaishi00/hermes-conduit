@@ -1196,7 +1196,7 @@ enum HermesCallNotifications {
         content.title = missed ? HermesCallCopy.missedCallTitle(from: callerName) : HermesCallCopy.notificationTitle(from: callerName)
         content.body = HermesCallCopy.summary(kind: kind, title: HermesCallRequest.cleanedTitle(target.title),
                                               reason: HermesCallRequest.cleanedReason(reason), name: callerName)
-        content.sound = .default
+        content.sound = NotificationSound.forPosted
         content.categoryIdentifier = missed ? missedCategoryIdentifier : categoryIdentifier
         content.threadIdentifier = "hermes-call"
         var routing: [String: Any] = [
@@ -1236,7 +1236,7 @@ enum HermesCallNotifications {
     static func unreadableMissedCallRequest() -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = HermesCallCopy.missedCallTitle
-        content.sound = .default
+        content.sound = NotificationSound.forPosted
         content.threadIdentifier = "hermes-call"
         return UNNotificationRequest(identifier: "hermes-call-missed", content: content, trigger: nil)
     }

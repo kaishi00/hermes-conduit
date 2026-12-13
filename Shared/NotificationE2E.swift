@@ -608,6 +608,24 @@ enum NotificationSharedSettings {
         set { defaults?.set(newValue, forKey: showChatNamesKey) }
     }
 
+    private static let notificationSoundKey = "conduit.notifications.sound"
+
+    /// The sound Conduit's notifications play, by NotificationSound's raw
+    /// value ("default" for iOS's own), so the extension sets it on the
+    /// pushes it rewrites and the app on the ones it posts. Kept as a name:
+    /// the widgets and the location push extension compile this file
+    /// without NotificationSound.
+    static var notificationSoundName: String {
+        get { defaults?.string(forKey: notificationSoundKey) ?? "default" }
+        set {
+            if newValue == "default" {
+                defaults?.removeObject(forKey: notificationSoundKey)
+            } else {
+                defaults?.set(newValue, forKey: notificationSoundKey)
+            }
+        }
+    }
+
     private static let appLanguageKey = "conduit.notifications.appLanguage"
 
     /// The App Language ("system" or a localization identifier), so the

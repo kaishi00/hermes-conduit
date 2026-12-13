@@ -4,7 +4,8 @@
 //
 //  The iPhone's side of the ringtone for calls from Hermes (issue 2445,
 //  Shared/WatchVoice/HermesRingtones.swift): each tone's name in Settings,
-//  and the preview a pick plays.
+//  and the preview a pick plays, which Settings > Notifications' sound
+//  (NotificationSound, the same tones played once) plays too.
 //
 
 import AVFoundation
@@ -22,6 +23,13 @@ extension HermesRingtone {
         case .beacon: return AppLocalization.string("Beacon", table: .voice)
         case .orbit: return AppLocalization.string("Orbit", table: .voice)
         }
+    }
+}
+
+extension NotificationSound {
+    /// A notification sound is named as the ringtone it shortens.
+    var title: String {
+        HermesRingtone(rawValue: rawValue)?.title ?? rawValue
     }
 }
 
@@ -79,8 +87,14 @@ final class HermesRingtonePreview: NSObject {
     }
 
     func play(_ ringtone: HermesRingtone, voiceInUse: Bool) {
+        play(ringtone.bundledURL, voiceInUse: voiceInUse)
+    }
+
+    /// A tone's file in the bundle (a notification sound's too); nil, the
+    /// system's own sound, which an app can't play, only stops the last.
+    func play(_ url: URL?, voiceInUse: Bool) {
         stop()
-        guard !voiceInUse, !isPhoneCallInProgress, let url = ringtone.bundledURL, let player = try? AVAudioPlayer(contentsOf: url) else { return }
+        guard !voiceInUse, !isPhoneCallInProgress, let url, let player = try? AVAudioPlayer(contentsOf: url) else { return }
         // It still plays if the session can't be claimed, under whatever
         // category is already active.
         lease = try? coordinator.acquire(.standalonePlayback) { [weak self] in

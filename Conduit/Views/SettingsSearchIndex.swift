@@ -127,7 +127,7 @@ extension SettingsSearch {
         Card(page: .notifications, title: .key("This iPhone", .settings), within: [], rows: []),
         Card(page: .notifications, title: .key("Lock Screen", .settings), within: [], rows: []),
         Card(page: .notifications, title: .key("Badge", .settings), within: [], rows: [.key("App icon badge", .settings)]),
-        Card(page: .notifications, title: .key("Notify me when", .settings), within: [], rows: [.key("Show in notifications", .settings)]),
+        Card(page: .notifications, title: .key("Notify me when", .settings), within: [], rows: [.key("Notification sound", .settings), .key("Show in notifications", .settings)]),
         Card(page: .notifications, title: .key("Compatibility", .settings), within: [], rows: []),
         Card(page: .notifications, title: .key("Connect a Hermes profile", .settings), within: [], rows: []),
         Card(page: .notifications, title: .key("Verify pairing", .settings), within: [], rows: []),
