@@ -883,7 +883,11 @@ extension AppState {
             voiceBackgroundJobSupervisor.pendingSideChatTakesNoTurns = homeTakesNoTurns
             // The side chat the call already runs in goes on in the new mode
             // (Eric, 2026-12-13): before, each mode made a side chat of its own.
-            if !homeTakesNoTurns, let handedThread, handedThread != thread {
+            // Not one paused on an approval or a question: once the old mode
+            // lets go, the new one couldn't answer it, and every request
+            // would be refused.
+            if !homeTakesNoTurns, let handedThread, handedThread != thread,
+               !voiceBackgroundJobSupervisor.chatWaitsOnInput(handedThread) {
                 voiceBackgroundJobSupervisor.pendingSideChatContinuing = handedThread
             }
             // The run isn't the open chat, so the new mode can't read its

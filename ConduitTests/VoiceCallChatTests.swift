@@ -704,9 +704,11 @@ extension VoiceConversationControllerTests {
 
     /// A call started from a chat: attached first, then begun, as AppState does.
     func testAChatAnEarlierCallLeftPausedOnAnApprovalSaysSo() async {
-        let (supervisor, _) = makeAttachedCall()
+        let (supervisor, fake) = makeAttachedCall()
         let chat = VoiceThreadTarget(runtimeSessionID: "rt-chat", storedSessionID: "st-chat", title: "Build")
         XCTAssertNotNil(supervisor.startThreadTurn(request: "clean the logs").jobID)
+        // Hermes' events count once the turn is sent.
+        guard await waitForCallChat({ !fake.threadSubmissions.isEmpty }) else { return }
         XCTAssertFalse(supervisor.chatWaitsOnInput(chat))
         let approval = ApprovalActivity(
             sessionId: "rt-chat",
@@ -720,6 +722,7 @@ extension VoiceConversationControllerTests {
             error: nil
         )
         supervisor.observe(.approval(sessionId: "rt-chat", activity: approval))
+        XCTAssertEqual(supervisor.jobs.first?.status, .needsInput)
         supervisor.detachLiveThread()
         XCTAssertTrue(supervisor.chatWaitsOnInput(chat), "a next call there couldn't answer it, so it isn't gone on in")
     }
