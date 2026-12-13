@@ -2448,6 +2448,122 @@ final class BotModeTests: XCTestCase {
         XCTAssertNil(harness.appState.errorMessage)
     }
 
+    /// Issue 4354: while another chat opens, the chat on screen (A) is
+    /// hidden until the coming chat (B) replaces it, never drawn under B's
+    /// spinner, and B's own rows are what shows once it lands.
+    func testAnotherBotsChatOnItsWayHidesTheChatOnScreenUntilItLands() async {
+        let lookup = ControlledSuspension()
+        let harness = makeBotHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+            openSessionWithProfile: { _, _, _, profile in
+                let bot = profile ?? "default"
+                return SessionResumeResult(
+                    sessionId: "\(bot)-runtime",
+                    storedSessionId: "\(bot)-chat",
+                    messages: [ChatMessage(id: "b-reply", role: .assistant, content: "B's own reply", timestamp: "3")],
+                    snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                )
+            },
+            refreshContext: { _, _ in },
+            findBotChat: { _, profile in
+                await lookup.suspend()
+                return [BotChatLookupRow(id: "\(profile)-chat", title: "Bot Chat")]
+            }
+        ))
+        harness.appState.client = HermesClient(
+            connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+            profile: "default"
+        )
+        harness.appState.activeSessionId = "chat-a"
+        harness.appState.messages = [
+            ChatMessage(id: "a-question", role: .user, content: "A's question", timestamp: "1"),
+            ChatMessage(id: "a-reply", role: .assistant, content: "A's reply", timestamp: "2")
+        ]
+        XCTAssertFalse(harness.appState.chatScreenAwaitsAnotherChat)
+
+        let atlas = makeBot(name: "atlas")
+        let open = Task { @MainActor [appState = harness.appState] in
+            await appState.openBotChatOutcome(for: atlas)
+        }
+        await lookup.waitUntilSuspended()
+        XCTAssertTrue(harness.appState.chatScreenAwaitsAnotherChat, "A is hidden while Atlas's chat opens")
+        XCTAssertEqual(harness.appState.chatScreenOpening?.target, .botChat("atlas"))
+
+        lookup.resume()
+        let outcome = await open.value
+
+        XCTAssertEqual(outcome, .opened)
+        XCTAssertFalse(harness.appState.chatScreenAwaitsAnotherChat, "B's chat replaced A")
+        XCTAssertNil(harness.appState.chatScreenOpening)
+        XCTAssertEqual(harness.appState.activeBotChatProfile, "atlas")
+        let shown = harness.appState.chatRowsOnScreen.map(\.id)
+        XCTAssertTrue(shown.contains("b-reply"))
+        XCTAssertFalse(shown.contains("a-question") || shown.contains("a-reply"), "none of A's rows in B")
+    }
+
+    /// Issue 4354: Back from the coming chat's screen before it replaced
+    /// the chat it leaves stands its open down, so it can't land later and
+    /// push the screen back over the list with A on it. A shows again,
+    /// as it was; a navigation to the chat already on screen hides nothing.
+    func testBackStandsDownAChatOpenThatHasntReplacedTheChatOnScreen() async {
+        let lookup = ControlledSuspension()
+        var resumes = 0
+        let harness = makeBotHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+            openSessionWithProfile: { _, _, _, profile in
+                resumes += 1
+                let bot = profile ?? "default"
+                return SessionResumeResult(
+                    sessionId: "\(bot)-runtime",
+                    storedSessionId: "\(bot)-chat",
+                    messages: [],
+                    snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                )
+            },
+            refreshContext: { _, _ in },
+            findBotChat: { _, profile in
+                await lookup.suspend()
+                return [BotChatLookupRow(id: "\(profile)-chat", title: "Bot Chat")]
+            }
+        ))
+        harness.appState.client = HermesClient(
+            connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+            profile: "default"
+        )
+        harness.appState.activeSessionId = "chat-a"
+        harness.appState.messages = [ChatMessage(id: "a-reply", role: .assistant, content: "A's reply", timestamp: "1")]
+
+        // A link or push naming its chat: another chat is hidden behind it,
+        // the chat on screen isn't.
+        let toB = harness.appState.beginExplicitChatViewportTransition()
+        harness.appState.noteChatScreenOpening(.chat(["chat-b"]), generation: toB)
+        XCTAssertTrue(harness.appState.chatScreenAwaitsAnotherChat)
+        harness.appState.standDownChatOpenOnItsWay()
+        XCTAssertFalse(harness.appState.chatScreenAwaitsAnotherChat)
+        XCTAssertFalse(harness.appState.chatViewportTransitionIsCurrent(generation: toB), "the link's open is superseded")
+        let toA = harness.appState.beginExplicitChatViewportTransition()
+        harness.appState.noteChatScreenOpening(.chat(["chat-a"]), generation: toA)
+        XCTAssertFalse(harness.appState.chatScreenAwaitsAnotherChat, "a link to the chat on screen hides nothing")
+        harness.appState.finishChatViewportTransition(generation: toA)
+
+        // A Bot Chat on its way, its lookup still out, popped by Back.
+        harness.appState.showSidebar = false
+        let atlas = makeBot(name: "atlas")
+        let open = Task { @MainActor [appState = harness.appState] in
+            await appState.openBotChatOutcome(for: atlas)
+        }
+        await lookup.waitUntilSuspended()
+        XCTAssertTrue(harness.appState.chatScreenAwaitsAnotherChat)
+        harness.appState.standDownChatOpenOnItsWay()
+        XCTAssertFalse(harness.appState.chatScreenAwaitsAnotherChat, "A shows again under the list")
+        lookup.resume()
+        let outcome = await open.value
+
+        XCTAssertEqual(outcome, .superseded)
+        XCTAssertEqual(resumes, 0, "the stood-down open opens nothing")
+        XCTAssertEqual(harness.appState.activeSessionId, "chat-a")
+        XCTAssertEqual(harness.appState.chatRowsOnScreen.map(\.id), ["a-reply"])
+        XCTAssertNil(harness.appState.errorMessage, "standing down is no failure")
+    }
+
     /// A tap made while Conduit is still connecting (a cold launch's first
     /// seconds) waits for the connection under the chat's cover and then
     /// opens, rather than fail at once and pop the pushed screen back to

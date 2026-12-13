@@ -162,6 +162,18 @@ extension AppState {
         var expectedTranscriptRevision: UInt64?
     }
 
+    /// What the navigation that began transition `generation` opens: a
+    /// chat by its ids (a link, a push), or a bot's Bot Chat before Hermes'
+    /// lookup names it (issue 4354).
+    struct ChatScreenOpening: Equatable {
+        enum Target: Equatable {
+            case chat(Set<String>)
+            case botChat(String)
+        }
+        let generation: UInt64
+        let target: Target
+    }
+
     struct AutomaticSyncOperation {
         let id: UUID
         let previousTurnState: TurnState

@@ -227,6 +227,7 @@ extension AppState {
         let transition = viewportTransitionGeneration ?? beginExplicitChatViewportTransition()
         if beganTransition {
             botChatOnItsWay = BotChatOnItsWay(bot: bot.name, label: bot.displayLabel, transition: transition)
+            noteChatScreenOpening(.botChat(bot.name), generation: transition)
         }
         // The closure captures the box WEAKLY: a strong capture would form
         // a flight<->task retain cycle that outlives the map entry.
@@ -2503,6 +2504,14 @@ extension AppState {
             chatViewportTransitionIsCurrent(generation: $0.transition)
         } ?? false
         let transitionGeneration = beginExplicitChatViewportTransition()
+        // The chat it opens, by the ids the push or link gives: the chat
+        // view hides another until it's replaced, and Back stands it down
+        // (issue 4354). Not a room's (no chat view), nor a call's, which
+        // opens its chat for the call whatever the screen does.
+        if target.roomID == nil, target.call == nil {
+            let ids = Set([target.sessionId, target.durableSessionID].compactMap { $0 }.filter { !$0.isEmpty })
+            if !ids.isEmpty { noteChatScreenOpening(.chat(ids), generation: transitionGeneration) }
+        }
         notificationOpenAttemptStart = (id, chatNavigationGeneration)
         noteNotificationRouteAttempt(for: target, transition: transitionGeneration, heldWasCurrent: heldFailureWasCurrent)
         return (id, transitionGeneration)

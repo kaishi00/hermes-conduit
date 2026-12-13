@@ -3593,6 +3593,11 @@ final class AppState: ObservableObject {
     )?
 
     var chatViewportTransition: ChatViewportTransition?
+    /// The chat a navigation still on its way opens, where its route knows
+    /// it before the chat on screen is replaced: the chat view hides the
+    /// chat it leaves until then (`chatScreenAwaitsAnotherChat`, issue 4354).
+    /// Published, so the view redraws as it comes and goes.
+    @Published var chatScreenOpening: ChatScreenOpening?
     var activeNotificationOpenAttemptID: UUID?
     /// A notification route's latest attempt that ended still owning the
     /// open: its tap and `chatNavigationGeneration` then. A navigation since

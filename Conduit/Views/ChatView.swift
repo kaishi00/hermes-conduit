@@ -528,6 +528,10 @@ struct ChatView: View {
             targets: scroller.targets,
             disclosure: rowDisclosure
         )
+        // Another chat on its way (a link, a push, a bot's Bot Chat) hasn't
+        // replaced the one on screen yet: its rows stay hidden, in place, so
+        // an open that stands down shows them again where they were.
+        let awaitsAnotherChat = appState.chatScreenAwaitsAnotherChat
         VStack(spacing: 0) {
             // Message list
             sessionObservers(
@@ -538,16 +542,23 @@ struct ChatView: View {
                 )
             )
             // VoiceOver reads only a New Chat on its way while it is up.
-            .accessibilityHidden(appState.showsPendingNewChat)
+            .accessibilityHidden(appState.showsPendingNewChat || awaitsAnotherChat)
             // A New Chat on its way covers the transcript, as the empty chat
-            // it will be. The saved copy (#99) covers nothing: the
-            // transcript draws its rows as the chat's (`chatRowsOnScreen`),
-            // and Hermes' rows replace them by id in the same update, so the
-            // chat isn't laid out again when they land (#1533).
-            .opacity(appState.showsPendingNewChat ? 0 : 1)
+            // it will be, and so does another chat's open, until it replaces
+            // the chat it leaves: never that chat's rows under the coming
+            // chat's spinner (issue 4354). The saved copy (#99) covers
+            // nothing: the transcript draws its rows as the chat's
+            // (`chatRowsOnScreen`), and Hermes' rows replace them by id in
+            // the same update, so the chat isn't laid out again when they
+            // land (#1533).
+            .opacity(appState.showsPendingNewChat || awaitsAnotherChat ? 0 : 1)
             .overlay {
                 if appState.showsPendingNewChat {
                     PendingNewChatView()
+                } else if awaitsAnotherChat {
+                    ChatOpeningStatus(skipsGrace: appState.isOpeningNotificationSession)
+                        .padding(.top, 12)
+                        .frame(maxHeight: .infinity, alignment: .top)
                 }
             }
 
@@ -628,7 +639,9 @@ struct ChatView: View {
         }
         .overlay(alignment: .top) {
             // Not while the transcript's own opening line says it (#3152).
-            if appState.isOpeningNotificationSession, !transcriptModel.model.drawsOpeningLine {
+            // Nor while the chat left is hidden under that line (issue 4354).
+            if appState.isOpeningNotificationSession, !transcriptModel.model.drawsOpeningLine,
+               !appState.chatScreenAwaitsAnotherChat {
                 Label("Opening conversation…", systemImage: "arrow.down.message")
                     .scaledFont(.footnote.weight(.semibold))
                     .padding(.horizontal, 14)
