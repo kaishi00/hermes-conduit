@@ -62,6 +62,12 @@ final class ReplySpeedsTests: XCTestCase {
         let shown = ChatMessage(id: "15", role: .assistant, content: "Streamed", timestamp: "t2", rowId: 15)
         reloaded.lendNewestToStreamedReply(rowsOnScreen: [shown])
         XCTAssertNil(reloaded.unsaved, "a row that has the id shows its own speed")
+
+        var catchingUp = ReplySpeeds(chatID: "chat", response: ["replies": [
+            ["row_id": 15, "tokens_per_s": 61.2] as [String: Any],
+        ]])
+        catchingUp.lendNewestToStreamedReply(rowsOnScreen: [saved])
+        XCTAssertNil(catchingUp.unsaved, "an older saved reply never takes the newest turn's speed")
     }
 
     func testTheLabelKeepsADecimalOnlyUnderTen() {

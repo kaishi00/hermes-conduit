@@ -323,7 +323,11 @@ extension AppState {
     /// Chat of job reports), where a repeated report is new.
     func sameTurnReplyIndex(role: MessageRole, content: String) -> Int? {
         let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, let userIndex = messages.lastIndex(where: \.startsATurn) else { return nil }
+        // A turn another device started whose message isn't read in yet:
+        // the last user row is the turn before's, so nothing here is this
+        // turn's (AppState+OneChatTwoDevices.swift).
+        guard !text.isEmpty, turnElsewhereMessageReadID == nil,
+              let userIndex = messages.lastIndex(where: \.startsATurn) else { return nil }
         let turn = messages.index(after: userIndex)
         guard turn < messages.endIndex else { return nil }
         return messages[turn...].lastIndex {
@@ -458,6 +462,7 @@ extension AppState {
         if actingOnChatOnScreen,
            let rowID = (trimmedMessageID.flatMap { id in messages.last(where: { $0.id == id })?.id })
             ?? shownRowID.flatMap({ id in messages.contains { $0.id == id } ? id : nil })
+            ?? settledRowIndex.flatMap({ index in messages.indices.contains(index) ? messages[index].id : nil })
             ?? messages.last(where: { $0.role == .assistant })?.id {
             messageReadAloudController.adoptLiveReply(sessionID: sessionId, messageID: rowID)
         }
