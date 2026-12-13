@@ -27,6 +27,8 @@ struct ReplySpeeds: Equatable {
     /// The newest turn's speed while its reply isn't saved yet: the reply
     /// the chat still draws from the stream.
     var unsaved: Double?
+    /// The newest turn's reply row, when the plugin found it saved.
+    var newestRow: Int?
 
     /// The route for one chat, without its profile, which the request adds
     /// (`DashboardPath.withProfile`).
@@ -48,10 +50,21 @@ struct ReplySpeeds: Equatable {
             guard let rate = Self.nonBool(reply["tokens_per_s"])?.doubleValue, rate.isFinite, rate > 0 else { continue }
             if let row = Self.rowID(reply["row_id"]) {
                 byRow[row] = rate
+                if index == replies.count - 1 { newestRow = row }
             } else if index == replies.count - 1 {
                 unsaved = rate
             }
         }
+    }
+
+    /// The newest turn's reply is saved, but the chat still draws it from
+    /// the stream, under no row id until the chat reads its rows again: it
+    /// shows the newest turn's speed, as an unsaved reply does (issue 4401).
+    /// Not while a row on screen already has that id: it shows its own.
+    mutating func lendNewestToStreamedReply(rowsOnScreen: [ChatMessage]) {
+        guard unsaved == nil, let row = newestRow, let rate = byRow[row],
+              !rowsOnScreen.contains(where: { $0.rowId == row }) else { return }
+        unsaved = rate
     }
 
     /// Hermes' message id: a whole positive number, never a Bool.

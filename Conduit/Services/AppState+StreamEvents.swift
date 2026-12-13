@@ -144,8 +144,36 @@ extension AppState {
             if composerSessionIDsAreEquivalent(sessionId, activeSessionId) {
                 Task { await refreshContextUsage() }
             }
-        case .other:
-            break
+        case .other(let raw):
+            // Hermes moved the running turn to its fallback route: the
+            // chip shows the model now serving the reply, not the one the
+            // turn began on (issue 4432). Hermes' own copy stays unread.
+            if raw == Self.fallbackStatusKind { refreshRouteAfterFallback(sessionId: sessionId) }
+        }
+    }
+
+    /// `status.update`'s kind as Hermes switches a turn to a fallback model.
+    static let fallbackStatusKind = "fallback"
+
+    /// Reads the chat's runtime once Hermes reports a fallback, and the chat
+    /// on screen takes its model and provider: only while it is still the
+    /// same chat, on the same connection and dashboard, so a late answer
+    /// never repaints another chat. The next turn's own `session.info`
+    /// shows the main route again once Hermes restores it.
+    func refreshRouteAfterFallback(sessionId: String) {
+        guard composerSessionIDsAreEquivalent(sessionId, activeSessionId),
+              let client, isConnected else { return }
+        let profile = conversationIdentityProfile
+        let dashboard = activeDashboardID
+        let read = chatRouteRead ?? { client, id, profile in try await client.sessionRuntimeSnapshot(id, profile: profile) }
+        Task { @MainActor [weak self] in
+            guard let snapshot = try? await read(client, sessionId, profile),
+                  let self, client === self.client, self.isConnected, self.activeDashboardID == dashboard,
+                  self.composerSessionIDsAreEquivalent(sessionId, self.activeSessionId) else { return }
+            var next = self.runtime
+            if let model = snapshot.model { next.model = model }
+            if let provider = snapshot.provider { next.provider = provider }
+            self.setRuntime(next)
         }
     }
 

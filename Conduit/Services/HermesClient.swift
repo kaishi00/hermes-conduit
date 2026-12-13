@@ -3922,6 +3922,18 @@ final class HermesClient: ObservableObject {
         return object["running"]?.boolValue ?? object["info"]?.objectValue?["running"]?.boolValue
     }
 
+    /// The session's runtime as the authority's read-only `session.info`
+    /// reports it now (its model and provider included), for a route Hermes
+    /// changed mid-turn (a fallback, issue 4432). Nil on the dashboard's
+    /// gateway, whose `session.title` names no model. Never resumes the chat.
+    func sessionRuntimeSnapshot(_ sessionId: String, profile: String? = nil) async throws -> SessionRuntimeSnapshot? {
+        guard speaksSessionAuthority else { return nil }
+        guard let object = try await sessionMetadata(sessionId, profile: profile).objectValue else {
+            throw HermesError.invalidResponse
+        }
+        return SessionRuntimeSnapshot(object: object["info"]?.objectValue ?? object)
+    }
+
     private func sessionMetadata(_ sessionId: String, profile: String?) async throws -> AnyCodable {
         var params: [String: Any] = ["session_id": sessionId]
         if let profile, !profile.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

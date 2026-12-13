@@ -570,6 +570,9 @@ final class AppState: ObservableObject {
     }
     /// Reads a kept dashboard's bot roster through its client. Tests set it.
     var keptDashboardBotRosterReader: ((HermesClient) async throws -> BotRosterSnapshot)?
+    /// Tests' stand-in for the route read after a fallback
+    /// (`refreshRouteAfterFallback`); nil reads `session.info`.
+    var chatRouteRead: ((HermesClient, String, String?) async throws -> SessionRuntimeSnapshot?)?
     /// Reads the rooms a kept dashboard's Hermes hosts through its client.
     /// Tests set it.
     var keptDashboardRoomsReader: ((HermesClient) async throws -> [GroupRoom])?

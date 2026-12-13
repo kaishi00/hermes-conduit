@@ -248,8 +248,11 @@ extension AppState {
         let shownRowID = alreadyShown
             ? shownChat.interimRowID.flatMap { id in messages.contains { $0.id == id } ? id : nil }
             : nil
-        // Text already on screen as an interim row is not drawn again as the tail.
-        finalProjection = settlesSettledReply
+        // Text already on screen as an interim row is not drawn again as the
+        // tail, nor a reply this turn already shows as a row (issue 4430).
+        let showsTwin = turnFailure == nil && !hasPartials && shownRowID == nil
+            && sameTurnReplyIndex(role: .assistant, content: finalContent) != nil
+        finalProjection = settlesSettledReply || showsTwin
             ? ""
             : hasPartials || shownRowID != nil ? shownChat.streamingBuffer : finalContent
         let newlyPublishedCharacters = max(finalProjection.count - streamingText.count, 0)
@@ -263,6 +266,8 @@ extension AppState {
         let charactersToDrain = max(newlyPublishedCharacters, recentPublishBurst)
         if !finalProjection.isEmpty {
             streamingText = finalProjection
+        } else if showsTwin {
+            streamingText = ""
         }
         shownChat.pendingStreamingCompletion = PendingStreamingCompletion(
             sessionId: sessionId,
@@ -308,6 +313,20 @@ extension AppState {
                   let self,
                   self.activeSessionId == sessionId else { return }
             self.finalizePendingStreamingCompletion(cancelResponseHapticConclusion: false)
+        }
+    }
+
+    /// A row of the current turn (after its user message) that already
+    /// shows `content` in `role`, or nil. Never across turns: the same
+    /// answer to two questions is two replies. Nil in a chat with no user
+    /// message (a Bot Chat of job reports), where a repeated report is new.
+    func sameTurnReplyIndex(role: MessageRole, content: String) -> Int? {
+        let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, let userIndex = messages.lastIndex(where: { $0.role == .user }) else { return nil }
+        let turn = messages.index(after: userIndex)
+        guard turn < messages.endIndex else { return nil }
+        return messages[turn...].lastIndex {
+            $0.role == role && $0.content.trimmingCharacters(in: .whitespacesAndNewlines) == text
         }
     }
 
@@ -388,6 +407,13 @@ extension AppState {
                 messages[shownIndex].content = shownText
             }
             settledRowIndex = shownIndex
+        } else if !displayContent.isEmpty, !isDistinctFailedCompletion,
+                  let twinIndex = sameTurnReplyIndex(role: displayRole, content: displayContent) {
+            // The same reply is already a row of this turn, above the tool
+            // steps that ran after it (a persisted copy merged first, or an
+            // interim Hermes didn't name): settle onto it, never a second
+            // copy below the steps (issue 4430).
+            settledRowIndex = twinIndex
         } else if !displayContent.isEmpty,
                   (isDistinctFailedCompletion || messages.last?.role != displayRole || messages.last?.content != displayContent) {
             messages.append(ChatMessage(
