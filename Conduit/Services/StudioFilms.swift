@@ -296,7 +296,8 @@ struct StudioChatLine: Equatable {
 }
 
 /// A film's copy (`GET /studio/films/{film}`): what the phone's Studio shows.
-struct StudioFilm {
+/// Equatable so a read that brings back the same film changes nothing on screen.
+struct StudioFilm: Equatable {
     let id: String
     let title: String
     let computerName: String
