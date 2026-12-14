@@ -540,7 +540,7 @@ struct MainView: View {
             VoiceConversationSheet(
                 controller: appState.voiceConversationController,
                 backgroundJobs: appState.voiceBackgroundJobSupervisor,
-                profile: appState.activeProfile,
+                profile: appState.classicCallHeaderProfile,
                 chatTitle: appState.chatOnScreenSessionSummary?.title,
                 appState: appState,
                 onClose: appState.closeVoiceConversation,

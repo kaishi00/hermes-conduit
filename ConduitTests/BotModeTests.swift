@@ -3541,6 +3541,49 @@ final class BotModeTests: XCTestCase {
         )
     }
 
+    /// A call from a relaunched Bot Chat is the bot's (issue 4503): with only
+    /// the in-memory registry consulted, the call's chat named no profile,
+    /// so Local Live opened on the workspace (its voice), the screen named
+    /// the workspace and the call was saved as a workspace row of its own.
+    func testACallFromARelaunchedBotChatIsTheBots() async {
+        let harness = makeBotHarness(
+            configureDefaults: { defaults in
+                ChatResumeStore(defaults: defaults).setLastSession(
+                    .bot(botName: "atlas", label: "Scout", sessionID: "stored-1"),
+                    for: "default"
+                )
+            },
+            lifecycleOperations: ChatResumeLifecycleOperations(
+                openSessionWithProfile: { _, id, _, _ in
+                    SessionResumeResult(
+                        sessionId: id,
+                        storedSessionId: id,
+                        messages: [],
+                        snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                    )
+                },
+                refreshContext: { _, _ in }
+            )
+        )
+        XCTAssertEqual(harness.appState.activeSessionId, "stored-1")
+        harness.appState.clearBotChatRegistryForTesting()
+        XCTAssertNil(harness.appState.botConversationProfileForTesting("stored-1"), "control: the registry alone no longer knows the chat")
+
+        let thread = harness.appState.liveVoiceThreadForOpenChat()
+        XCTAssertEqual(thread?.profile, "atlas", "the call's chat is the bot's")
+        XCTAssertEqual(harness.appState.callSpeaker(for: thread), "atlas", "so the call speaks as the bot, Local Live's socket included")
+        XCTAssertEqual(
+            thread.flatMap { AppState.voiceCallChatProfile(for: $0, profile: "default") }, "atlas",
+            "and is kept with the Bot Chat in the bot's profile, not saved as a workspace row"
+        )
+
+        harness.appState.liveCallBot = harness.appState.callSpeaker(for: thread)
+        XCTAssertEqual(harness.appState.liveCallHeaderProfile, "atlas", "the call screen names the bot")
+        harness.appState.liveCallBot = nil
+        XCTAssertEqual(harness.appState.liveCallHeaderProfile, "default", "any other call names its own profile")
+        XCTAssertEqual(harness.appState.classicCallHeaderProfile, "atlas", "Classic voice in the Bot Chat names the bot too")
+    }
+
     /// A relaunched Bot Chat names its bot before the resume registers it
     /// again: the title read the saved reference's label while the composer
     /// and reply headers fell back to the workspace profile (issue 2025).
