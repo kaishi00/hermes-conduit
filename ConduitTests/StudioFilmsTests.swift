@@ -229,6 +229,19 @@ final class StudioFilmsTests: XCTestCase {
         stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": record])
         let film = try await stub.client().film("a1b2c3d4e5")
         XCTAssertTrue(film.onHost)
+        // its words name the host, running or not, never a computer
+        XCTAssertEqual(StudioWords.place(onHost: true, computerName: "Hermes host"), AppLocalization.string("Your Hermes host"))
+        XCTAssertEqual(StudioWords.place(onHost: false, computerName: "Asuka"), "Asuka")
+        XCTAssertEqual(StudioWords.place(onHost: false, computerName: ""), AppLocalization.string("Your computer"))
+        XCTAssertEqual(StudioWords.waiting(onHost: true), AppLocalization.string("Waiting for Studio on your Hermes host"))
+        XCTAssertEqual(StudioWords.waiting(onHost: false), AppLocalization.string("Waiting for Studio on your computer"))
+        XCTAssertEqual(StudioWords.home(film), AppLocalization.string("Studio’s engine on your Hermes host isn’t running right now. What you send waits until it starts."))
+        var running = filmRecord(online: true)
+        running["computer"] = "hermes-host"
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": running])
+        XCTAssertEqual(StudioWords.home(try await stub.client().film("a1b2c3d4e5")), AppLocalization.string("This film lives on your Hermes host, where its cuts are made, so what you send is done right away."))
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord(online: true)])
+        XCTAssertFalse(StudioWords.home(try await stub.client().film("a1b2c3d4e5")).contains("Hermes host"))
     }
 
     func testAFilmReadsItsCutsChangesShelfAndInbox() async throws {
