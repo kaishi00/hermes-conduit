@@ -368,6 +368,7 @@ class MacLibraries:
         self.parsed = {}      # install name -> (symbols, reexports)
         self.moved = {}       # install name -> symbols other libraries say moved from it
         self.exports = {}     # install name -> every symbol, re-exports followed
+        self.reached = {}     # install name -> the libraries its closure read
 
     @staticmethod
     def _read_file(path):
@@ -401,7 +402,7 @@ class MacLibraries:
             for name, library in documents.items():
                 if self.parsed.get(name) is None and name != install_name:
                     if name in self.parsed:
-                        self.exports.clear()  # it was cached as absent
+                        self._forget(name)  # it was cached as absent
                     self.parsed[name] = library
                 for moved_from, symbols in moved_symbols(library[0]).items():
                     known = self.moved.setdefault(moved_from, set())
@@ -422,6 +423,13 @@ class MacLibraries:
             framework = base[len("libswift"):]
             self._load(f"/System/Library/Frameworks/{framework}.framework/{framework}")
         return None
+
+    def _forget(self, name):
+        """Drop the closures that read ``name`` while it was cached as
+        absent; the rest still hold."""
+        for key in [key for key, reached in self.reached.items() if name in reached]:
+            self.exports.pop(key, None)
+            del self.reached[key]
 
     def _library(self, install_name):
         """(symbols, re-exports) for the library: its tbd, or else the
@@ -460,6 +468,7 @@ class MacLibraries:
             if walked == reached:
                 break
             reached = walked
+        self.reached[install_name] = set(reached)
         if self._library(install_name) is None:
             self.exports[install_name] = None
             return None
