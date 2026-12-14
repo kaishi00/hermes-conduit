@@ -12076,14 +12076,57 @@ phone, which runs none of this
 **Open gaps**
 - A chat's own window loads no plugins, so it has no pane tabs, and neither does a chat docked from another dashboard, whose frame is a chat window and takes the side panel's place: panes show beside the main window's own chats only. A chat window's composer carries no plugin pieces either: those show in the main window only.
 - Not drawn yet: `composer.microActions`, `composer.atCompletions`, `composer.modelPill`, `composer.contextMenu` and `host.sessions`. Quick Ask, rooms and chat windows don't answer `host.composer`. A file a plugin draws reads as a data URL, capped like any file Conduit reads, not a streaming route.
-- `ctx.files`, `ctx.preview` and `ctx.pet` refuse; `ctx.os` answers little. No hot reload: a changed file loads at the next refresh.
+- `ctx.files` and `ctx.preview` refuse; `ctx.os` answers little. `ctx.pet` puts a line in the floating pet's bubble (see Pets (petdex)). No hot reload: a changed file loads at the next refresh.
 - Checked in the demo build (Hermes' official Security Workbench and Memory Wiki, then the demo's own Tide Table) and from a development build against a real host (stages 1 and 2; stage 3's settings pages, bar items, panes, composer pieces, row marks, directives, tool media and `host.composer` in the demo build and tests only), not yet in the packaged app.
 - A single-palette dark theme under Light leaves the few rules Conduit writes for light only as they are. A plugin shortcut that lost every default to a held key has no key, and nothing lets the user give it one.
 - Review leftovers (desktop issue 1513): previewing Conduit's own look while a plugin theme is picked, shifted number keys, a plugin shortcut equal to a global hotkey the user set.
 - Conduit's kit has 120 of the 219 names Hermes' SDK exports; a plugin that imports another gets a stand-in that draws nothing. `desktop/test/hermesKit.test.ts` lists the rest: the places not drawn yet, Hermes Desktop's own screens, its marks and icon sets, color math, `useI18n`.
 - `composer.middleware` reads only a typed send: a voice message and a suggested reply go without it. A row mark sits inside the row's button, so it should be a mark, not a control: a button in it would open the chat too.
 
-**Checked:** 2026-12-10, #4302 with desktop#1557, desktop#1559, desktop#1560 and desktop#1562 (notifier issue 1409, stage 3: transcript directives, tool media and `host.composer`).
+**Checked:** 2026-12-14, #PHONEPR with desktop#1822 (`ctx.pet`; before that #4302, stage 3).
+
+## Pets (petdex)
+
+Hermes' pets: each bot's petdex pet, kept on its own profile (`display.pet`
+in its config.yaml) and read through Hermes' `pet.*` gateway calls, the ones
+Hermes Desktop uses. Conduit draws a bot's pet where the bot shows, posed by
+what it is doing: waiting when something needs you, reviewing while it
+thinks, running while it works, a wave when a turn ends and failed when it
+ends in an error. On the desktop the pet of the bot on screen floats over the
+window and its bubble answers that chat's approval or question; the phone
+shows small ones only.
+
+**Siblings:** the desktop's floating pet, its bubble (the chat's open ask,
+the Needs you count, a plugin's `ctx.pet` lines) and its size and place on
+this computer · the small pets by a bot's face: the desktop's sidebar, rooms
+and Work cards, the phone's chat working line (in the orb's place) and Bots
+Home portraits · the pickers: Settings, Appearance, Pets (the Settings bot's
+pet, the show-pets switch, Settings search's rows for both) and Edit Bot, Pet,
+on both apps · `ctx.pet` for Hermes Desktop plugins (see Hermes Desktop
+plugins) · the hidden `/pet`, `/hatch` and `/generate-pet` (Hermes refuses
+them for app chats) · Hermes' gallery, `pet.thumb` and `pet.select` (the
+plugin adds nothing; no notifier route)
+
+**Desktop app:** has it (desktop#1822): the floating pet and its bubble, small pets in the sidebar, rooms and on working Work cards, Settings, Appearance, Pets and Edit Bot's Pet, `ctx.pet` (`desktop/src/renderer/src/state/pets.ts`, `desktop/src/renderer/src/components/FloatingPet.tsx`).
+
+**Code**
+- Phone: `Conduit/Services/BotPets.swift` (the reads, by dashboard and profile, a sheet sent once per revision, the 2-minute recheck, the pose order, the gallery's order), `Conduit/Views/BotPetViews.swift` (the sprite, the small pet, the Pets card and the picker), the working line in `Conduit/Views/ChatActivityRows.swift` with `petProfile` from `Conduit/Views/ChatRowState.swift`, the portraits in `Conduit/Views/V2/V2BotsHome.swift`, Edit Bot's Pet in `Conduit/Views/BotEditorSheet.swift`, the card in `Conduit/Views/AuxiliaryViews.swift`
+- Desktop: `desktop/src/renderer/src/state/pets.ts`, `desktop/src/renderer/src/components/PetSprite.tsx`, `desktop/src/renderer/src/components/FloatingPet.tsx`, `desktop/src/renderer/src/components/FacePet.tsx`, `desktop/src/renderer/src/components/PetPicker.tsx`, `desktop/src/renderer/src/plugins/pet.ts`
+- Tests: `ConduitTests/BotPetsTests.swift`, `desktop/test/pets.test.ts`
+
+**Rulings**
+- All of it, in three stages (Eric, 2026-12-14): 1) the free pet on the desktop, the pickers, a pet per bot and a bubble you can act on, `ctx.pet`; 2) a pet popped out of the window by dragging it past the edge, one per bot, opening Quick Ask, a bot that speaks through its pet, the pet as a bot's moving picture; 3) pets in calls, a file dropped on a pet, roaming, hatching, rename, export and remove.
+- The phone gets a limited version: "it can't be a big sprite walking around a small screen" (Eric, 2026-12-14). So no pet floats over the phone's screen; small ones sit where the bot already shows, and move only while it works. No Dynamic Island or Live Activity pet unless Eric asks.
+- A bot's pet is its Hermes profile's, so a pick saves on the host at once and every app shows it. Whether pets show, and the floating pet's size and place, are this device's own.
+- The bubble shows the newest plugin line, unless an ask is open, which comes first.
+
+**Open gaps**
+- Stages 2 and 3, as listed in the rulings.
+- A far dashboard's bot (in a combined group's grid, or a chat from another dashboard) shows no pet: pets are read from the dashboard on screen.
+- The phone doesn't listen for Hermes' `pet.changed` (the desktop does): a pet picked elsewhere shows there within 2 minutes.
+- The phone's working line doesn't show a wave or failed pose at a turn's end; the desktop's floating pet does.
+
+**Checked:** 2026-12-14, #PHONEPR with desktop#1822 (stage 1).
 
 ## HTML written in replies
 

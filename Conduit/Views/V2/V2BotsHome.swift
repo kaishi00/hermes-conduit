@@ -1717,6 +1717,15 @@ struct BotPortraitCell<MenuContent: View>: View {
         withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { mergeReady = false }
     }
 
+    /// The pet's pose for what the portrait's status says.
+    private func petPose(_ status: BotPortraitStatus) -> PetPose {
+        switch status {
+        case .needsYou, .waitingOn: return .waiting
+        case .working, .agents, .helping, .replying, .inRooms: return .run
+        default: return .idle
+        }
+    }
+
     private func portrait(_ status: BotPortraitStatus) -> some View {
         let ringed = selection == .open || room == .member || mergeReady
         // 72 at the default Text Size (larger with one or two bots); the
@@ -1739,6 +1748,16 @@ struct BotPortraitCell<MenuContent: View>: View {
                 askerColor: askerColor(status)
             ))
             .scaleEffect(mergeReady ? 1.1 : 1)
+            .overlay(alignment: .topTrailing) {
+                // The bot's pet (petdex), small on the face's corner, moving
+                // only while the bot works. A far dashboard's bot in a
+                // combined grid has none yet: its pets are read from the
+                // dashboard on screen.
+                if dashboardBadge == nil || dashboardBadge == appState.activeDashboardID {
+                    BotPetMark(profile: bot.name, pose: petPose(status), height: max(22, portraitSize * 0.38), moving: animates)
+                        .offset(x: 6, y: -6)
+                }
+            }
             .overlay(alignment: .topLeading) {
                 // Pinned: first among the bots, as in Hermes Desktop.
                 if bot.isPinned {
