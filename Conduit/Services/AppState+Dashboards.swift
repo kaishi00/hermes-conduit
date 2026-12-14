@@ -889,6 +889,7 @@ extension AppState {
             removePulseWidget(dashboardID: previousDashboardID)
             removeUsageWidget(dashboardID: previousDashboardID)
             removeInboxWidget(dashboardID: previousDashboardID)
+            removeLivePagesWidget(dashboardID: previousDashboardID)
         }
         rememberDashboardURL(dashboard.normalizedURL)
         let crossedServer = prepareChatResumeForConnection(to: dashboard.normalizedURL, dashboardID: id, keepingLiveCall: keepsCall)

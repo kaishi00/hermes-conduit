@@ -14,6 +14,18 @@ The **Plan limits** widget (small and medium) shows the plan limits Hermes repor
 
 The **Inbox** widget (small, medium and large) shows the unread reports of your Inbox feeds that aren't muted, newest first, as the Inbox's All unread lists them, from every store the Inbox reads on the dashboard in use (the profile in use, All's other profiles, each bot's, at most eight): each report's feed, its title, how long ago it came, and a red mark when it's critical. Small shows the unread count and the newest report; medium shows three, large seven (one fewer each at accessibility text sizes). Tapping a report opens it in Conduit, marked read, on its dashboard and profile, as its push's tap does. It reads the plugin on its own about every 30 minutes and whenever a report's push arrives, and again when Conduit marks reports. Another combined dashboard's feeds aren't in it: the widget holds one pass, for the dashboard in use, as the Pulse widget does (plugin 0.258.0+).
 
+## Live Pages
+
+Add **Live Pages** from the Conduit widget gallery. Open Conduit on the dashboard and profile you want, then return to the Home Screen. Touch and hold the widget and choose **Edit Widget**. You can put several copies side by side with different settings.
+
+- **Pinned page** keeps one page in view. Leave it empty to follow the most recently updated page.
+- **List** shows up to three recent pages in medium and six in large when no page is pinned. Turn it off for a single page. Small always shows one page. Tap a title to open its interactive page in Conduit. Tap the header of a list to browse Live Pages.
+- **Description**, **Version** and **Date** control the details. Descriptions start hidden. **Color** sets the accent to blue, green, pink or purple.
+
+The widget shows the last listing Conduit read for the current dashboard and profile. Open Conduit to refresh, or pull down in Live Pages. The picker offers the 100 most recently updated pages. A pin outside that list stays unavailable until it returns or you choose another page. It never switches to a different profile’s page of the same name.
+
+The Home Screen can show page titles and any descriptions you enable. Interactive content, scripts and saved page data stay in the app and on the host. The widget gets no sign-in credentials and does not run page code.
+
 ## New Chat control
 
 On iOS 18 and later, the **New Chat** control opens Conduit on a fresh chat with the keyboard up, in the profile on screen. Add it in Control Center (touch and hold, **Add a Control**, search for Conduit), on the Lock Screen (**Customize**, then a control slot), or under Settings > Action Button > Controls. The **New Chat** shortcut does the same and can pick a profile: Settings > Action Button > Shortcut lists it under Conduit, and Siri and Shortcuts run it ("New chat in Conduit"; issue 2860).

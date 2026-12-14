@@ -66,7 +66,7 @@ struct V2PagesPage: View {
                 .padding(.bottom, 24)
             }
             .scrollDismissesKeyboard(.interactively)
-            .refreshable { await model.reload(appState.pageSources, client: appState.pagesClient(for:)) }
+            .refreshable { await model.reloadPages(appState.pageSources, in: appState) }
         }
         .navigationTitle(Text(AppLocalization.string("Live Pages")))
         .navigationBarTitleDisplayMode(.large)
@@ -113,7 +113,7 @@ struct PagesListContent: View {
         content
             .task(id: reading) {
                 guard !reading.sources.isEmpty else { return }
-                await model.reload(reading.sources, client: appState.pagesClient(for:))
+                await model.reloadPages(reading.sources, in: appState)
             }
             .onChange(of: appState.activeDashboardID) { _, _ in
                 // A confirmation still up is for the last dashboard's page.
@@ -131,7 +131,12 @@ struct PagesListContent: View {
             ) { row in
                 Button(AppLocalization.string("Delete"), role: .destructive) {
                     Task {
-                        if await model.delete(row, with: appState.pagesClient(for: row.source)) == false { deleteFailed = true }
+                        let visit = appState.dashboardSwitchGeneration
+                        let result = await model.delete(row, with: appState.pagesClient(for: row.source))
+                        if result == false { deleteFailed = true }
+                        if result == true, visit == appState.dashboardSwitchGeneration {
+                            appState.removeLivePageFromWidget(row)
+                        }
                     }
                 }
             } message: { _ in
@@ -159,7 +164,7 @@ struct PagesListContent: View {
                 Text(verbatim: message)
             } actions: {
                 Button("Try Again") {
-                    Task { await model.reload(listed, client: appState.pagesClient(for:)) }
+                    Task { await model.reloadPages(listed, in: appState) }
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 280)
@@ -489,7 +494,7 @@ struct PagesBrowser: View {
             .padding(.bottom, 24)
         }
         .scrollDismissesKeyboard(.interactively)
-        .refreshable { await model.reload(appState.pageSources, client: appState.pagesClient(for:)) }
+        .refreshable { await model.reloadPages(appState.pageSources, in: appState) }
         .navigationTitle(Text(AppLocalization.string("Live Pages")))
         .navigationBarTitleDisplayMode(.inline)
         .pageSearchable(text: $query, prompt: Text(AppLocalization.string("Search Live Pages", table: .chat)))

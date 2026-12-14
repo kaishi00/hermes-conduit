@@ -117,6 +117,7 @@ struct RootView: View {
             RoomInviteSheet(invite: invite)
                 .environmentObject(appState)
         }
+        .modifier(LivePagesWidgetHost(appState: appState))
         // A feed's report whose notification was tapped.
         .sheetAboveAll(item: $appState.presentedFeedReport, preferredColorScheme: appState.themePreference.colorScheme) { row in
             V2FeedReportSheet(appState: appState, row: row)
