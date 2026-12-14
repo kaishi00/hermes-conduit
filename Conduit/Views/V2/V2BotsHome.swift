@@ -51,14 +51,17 @@ struct V2ShortcutPill: View {
     }
 }
 
-/// Pulse, Artifacts, Inbox and Live Pages, under Bots Home's title. All are
-/// global: Pulse isn't any one bot's, and Artifacts and Live Pages list
-/// every bot's with the profile's own.
+/// Pulse, Artifacts, Inbox, Live Pages and Studio, under Bots Home's title.
+/// All are global: Pulse isn't any one bot's, Artifacts and Live Pages list
+/// every bot's with the profile's own, and a Studio film is the host's.
 struct BotsHomeShortcuts: View {
     /// Bots Home's held updates (`V2ShownUpdates`): hidden or covered,
     /// it doesn't redraw on AppState's publishes (audit 1722).
     @EnvironmentObject private var updates: V2ShownUpdates
     private var appState: AppState { updates.appState }
+    /// Studio's films, over Bots Home as Studio's own window is over the
+    /// computer's: a place of its own, closed when done.
+    @State private var showsStudio = false
 
     var body: some View {
         // Four pills don't fit every phone: they scroll sideways then,
@@ -71,6 +74,9 @@ struct BotsHomeShortcuts: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) { pills }
             }
+        }
+        .fullScreenCover(isPresented: $showsStudio) {
+            V2StudioScreen(appState: appState)
         }
     }
 
@@ -91,6 +97,17 @@ struct BotsHomeShortcuts: View {
         }
         if appState.offersPages {
             V2PagesButton(named: true)
+        }
+        if appState.supportsStudioFilms {
+            Button {
+                Haptics.selection()
+                showsStudio = true
+            } label: {
+                V2ShortcutPill(systemImage: "film.stack", title: AppLocalization.string("Studio"))
+            }
+            .buttonStyle(PressableButtonStyle())
+            .accessibilityLabel(AppLocalization.string("Studio"))
+            .accessibilityIdentifier("bots.studio")
         }
     }
 }

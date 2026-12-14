@@ -1,0 +1,961 @@
+//
+//  V2StudioViews.swift
+//  Conduit
+//
+//  Conduit Studio on the phone (stage 2 of Studio on iPhone): the films
+//  Conduit for desktop keeps a copy of on the host, opened from Bots Home.
+//  Lighter than Studio on the computer, which stays the film's home: watch
+//  a Cut and leave notes at a moment, look over Your changes and send them,
+//  approve or turn down what's on the Shelf. What the person does waits in
+//  the film's inbox on the host until Studio is open on that computer,
+//  which does it as its own window would and says how it went.
+//
+
+import AVKit
+import SwiftUI
+
+// MARK: - Models
+
+@MainActor
+final class StudioFilmsModel: ObservableObject {
+    enum Phase: Equatable {
+        case loading
+        case loaded
+        case failed(String)
+    }
+
+    @Published private(set) var films: [StudioFilmSummary] = []
+    @Published private(set) var phase: Phase = .loading
+
+    func reload(_ client: StudioFilmsClient) async {
+        do {
+            films = try await client.list()
+            phase = .loaded
+        } catch {
+            if films.isEmpty { phase = .failed(StudioWords.failure(error)) }
+        }
+    }
+}
+
+@MainActor
+final class StudioFilmModel: ObservableObject {
+    let id: String
+    @Published private(set) var film: StudioFilm?
+    /// Why the film couldn't be read; the next read that works clears it.
+    @Published private(set) var failure: String?
+    /// Why something the person did didn't go; kept until something they do goes.
+    @Published private(set) var actionFailure: String?
+    @Published private(set) var sending = false
+    /// Previews downloaded so far, by the film's file they are a copy of.
+    @Published private(set) var previews: [String: URL] = [:]
+    /// Previews whose download failed, offered again with Try again.
+    @Published private(set) var failedPreviews: Set<String> = []
+    /// The note being written on the Working Cut, kept here so it survives
+    /// a look at Your changes or the Shelf, with the Cut and the moment it
+    /// was begun on: a newer Cut arriving meanwhile doesn't move it.
+    @Published var note = ""
+    @Published var noteAt: Double?
+    @Published var noteCut: StudioCut?
+    private var downloads: [String: Task<URL?, Never>] = [:]
+    /// Who waits for each running download.
+    private var waiters: [String: Set<UUID>] = [:]
+    /// Film reads started, so only the newest one's answer is shown.
+    private var reads = 0
+    /// Times the page let its previews go: a download that finishes after that keeps nothing.
+    private var visits = 0
+    /// Previews the film lists that the host answered it no longer has.
+    @Published private(set) var missingPreviews: Set<String> = []
+
+    init(id: String) {
+        self.id = id
+    }
+
+    func reload(_ client: StudioFilmsClient) async {
+        // A read started earlier (the page's poll) that answers after a newer
+        // one (the read after an act) never puts the older film back.
+        reads += 1
+        let read = reads
+        do {
+            let film = try await client.film(id)
+            guard read == reads else { return }
+            self.film = film
+            failure = nil
+        } catch {
+            guard read == reads else { return }
+            failure = StudioWords.failure(error)
+        }
+    }
+
+    /// Sends what the person did into the film's inbox, then reads the film again; false when the host refused it.
+    func send(_ act: [String: Any], _ client: StudioFilmsClient) async -> Bool {
+        guard !sending else { return false }
+        sending = true
+        defer { sending = false }
+        do {
+            try await client.act(id, act, seen: film?.updatedStamp)
+        } catch {
+            actionFailure = StudioWords.failure(error)
+            return false
+        }
+        actionFailure = nil
+        Haptics.selection()
+        await reload(client)
+        return true
+    }
+
+    func withdraw(_ entry: StudioInboxEntry, _ client: StudioFilmsClient) async {
+        do {
+            // false: the computer took it first, so there was nothing left to take back
+            actionFailure = try await client.withdraw(id, entry: entry.id)
+                ? nil
+                : AppLocalization.string("That had already gone to Studio, so it couldn’t be taken back.")
+        } catch {
+            actionFailure = StudioWords.failure(error)
+        }
+        await reload(client)
+    }
+
+    /// The preview of `file`, downloaded once while Studio is open (a second
+    /// caller waits for the same download); nil when the host has none or it failed.
+    /// The download stops once every caller waiting on it has gone.
+    func preview(_ file: String, _ client: StudioFilmsClient) async -> URL? {
+        if let url = previews[file] { return url }
+        let visit = visits
+        let download: Task<URL?, Never>
+        if let running = downloads[file] {
+            download = running
+        } else {
+            // A preview the host no longer has is missing, not failed.
+            guard film?.previews.contains(file) == true else {
+                failedPreviews.remove(file)
+                return nil
+            }
+            failedPreviews.remove(file)
+            missingPreviews.remove(file)
+            let filmID = id
+            download = Task { @MainActor () -> URL? in
+                do {
+                    return try await client.preview(filmID, file: file)
+                } catch StudioFilmsClient.Failure.gone {
+                    // a download nobody waits for no longer speaks for this file
+                    if !Task.isCancelled { self.missingPreviews.insert(file) }
+                    return nil
+                } catch {
+                    // Stopped because nobody waits for it any more: not a failure.
+                    if !Task.isCancelled { self.failedPreviews.insert(file) }
+                    return nil
+                }
+            }
+            downloads[file] = download
+        }
+        let waiter = UUID()
+        waiters[file, default: []].insert(waiter)
+        let url = await withTaskCancellationHandler {
+            await download.value
+        } onCancel: {
+            Task { @MainActor in self.leave(file, waiter, download, cancelling: true) }
+        }
+        leave(file, waiter, download, cancelling: false)
+        if downloads[file] == download { downloads[file] = nil }
+        // The page let its previews go while this one came down: it isn't kept.
+        guard visit == visits else {
+            if let url { try? FileManager.default.removeItem(at: url) }
+            return nil
+        }
+        if let url { previews[file] = url }
+        return url
+    }
+
+    /// One caller stops waiting for `file`; the last one to go while it's
+    /// still running stops the download.
+    private func leave(_ file: String, _ waiter: UUID, _ download: Task<URL?, Never>, cancelling: Bool) {
+        guard waiters[file]?.remove(waiter) != nil else { return }
+        if waiters[file]?.isEmpty == true { waiters[file] = nil }
+        if cancelling, waiters[file] == nil, downloads[file] == download {
+            downloads[file] = nil
+            download.cancel()
+        }
+    }
+
+    /// Clears the note once it went into the film's inbox, unless the person
+    /// kept writing while it went (those words weren't sent).
+    func noteSent(_ sent: String) {
+        guard note.trimmingCharacters(in: .whitespacesAndNewlines) == sent else { return }
+        note = ""
+        noteAt = nil
+        noteCut = nil
+    }
+
+    /// The page closed: its downloads stop and its previews leave the phone.
+    func forgetPreviews() {
+        visits += 1
+        for download in downloads.values { download.cancel() }
+        downloads = [:]
+        waiters = [:]
+        for url in previews.values { try? FileManager.default.removeItem(at: url) }
+        previews = [:]
+    }
+}
+
+// MARK: - Words
+
+/// Studio's words on the phone, with the host's refusals said plainly.
+enum StudioWords {
+    static func failure(_ error: Error) -> String {
+        switch error {
+        case StudioFilmsClient.Failure.refused:
+            return AppLocalization.string("This Hermes keeps no films. Studio keeps them on your computer.")
+        case StudioFilmsClient.Failure.gone:
+            return AppLocalization.string("This film is no longer on your Hermes.")
+        case StudioFilmsClient.Failure.full(let detail):
+            return detail.flatMap { StudioFilmsClient.text($0) } ?? AppLocalization.string("Your Hermes can’t take more for this film right now.")
+        default:
+            return AppLocalization.string("Couldn’t reach your Hermes. Try again.")
+        }
+    }
+
+    /// Where the film lives, and whether what the phone sends is done now.
+    static func home(_ film: StudioFilm) -> String {
+        let computer = film.computerName.isEmpty ? AppLocalization.string("Your computer") : film.computerName
+        return film.online
+            ? String(format: AppLocalization.string("Studio is open on %@, so what you send is done right away."), computer)
+            : String(format: AppLocalization.string("Studio isn’t open on %@. What you send waits until it opens there."), computer)
+    }
+
+    /// What an inbox entry did, in a few words.
+    static func act(_ op: String) -> String {
+        switch op {
+        case "change": return AppLocalization.string("Note")
+        case "change-edit": return AppLocalization.string("Changed a note")
+        case "change-remove": return AppLocalization.string("Removed a note")
+        case "submit": return AppLocalization.string("Sent your changes")
+        case "approve-cut": return AppLocalization.string("Approved the Cut")
+        case "approve-asset": return AppLocalization.string("Approved a file")
+        case "decline-asset": return AppLocalization.string("Turned down a file")
+        case "add-own": return AppLocalization.string("Added a file")
+        default: return AppLocalization.string("Message")
+        }
+    }
+
+    /// A picture from the Shelf drawn at most `maxPixelSize` on its longer
+    /// side, never decoded whole (a small file can hold a huge picture).
+    static func picture(at url: URL, maxPixelSize: CGFloat) -> UIImage? {
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+              case .image(let image) = BoundedRemoteImage.decode(data, maxPixelSize: maxPixelSize) else { return nil }
+        return image
+    }
+
+    /// Seconds as a Cut's clock: 1:05.
+    static func clock(_ seconds: Double) -> String {
+        // out of a clock's range (a bad record) reads as the start, never a crash
+        let whole = seconds.isFinite && seconds > 0 && seconds < 1e9 ? Int(seconds.rounded(.down)) : 0
+        return String(format: "%d:%02d", whole / 60, whole % 60)
+    }
+}
+
+// MARK: - The films
+
+/// Studio's films, over Bots Home: the list, and each film pushed from it.
+struct V2StudioScreen: View {
+    @ObservedObject var appLanguage = AppLanguageStore.shared
+    let appState: AppState
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var model = StudioFilmsModel()
+    /// Taken once as Studio opens, so after a switch to another dashboard its
+    /// reads are refused rather than asking the new one for this one's films.
+    @State private var client: StudioFilmsClient
+
+    init(appState: AppState) {
+        self.appState = appState
+        _client = State(initialValue: appState.studioFilmsClient)
+    }
+
+    var body: some View {
+        NavigationStack {
+            content
+                .navigationTitle(AppLocalization.string("Studio"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(AppLocalization.string("Close")) { dismiss() }
+                    }
+                }
+                .navigationDestination(for: StudioFilmSummary.self) { film in
+                    V2StudioFilmPage(client: client, summary: film)
+                }
+        }
+        .task {
+            // what a download still finishing after the last close wrote goes too
+            try? FileManager.default.removeItem(at: AppState.studioPreviewsDirectory)
+            await model.reload(client)
+        }
+        .onDisappear {
+            try? FileManager.default.removeItem(at: AppState.studioPreviewsDirectory)
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch model.phase {
+        case .loading:
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .failed(let words):
+            StudioMessage(text: words) {
+                Task { await model.reload(client) }
+            }
+        case .loaded where model.films.isEmpty:
+            // a film the computer opens after this shows up on Refresh
+            StudioMessage(text: AppLocalization.string("Films you open in Conduit Studio on your computer show up here."),
+                          action: AppLocalization.string("Refresh")) {
+                Task { await model.reload(client) }
+            }
+        case .loaded:
+            List(model.films) { film in
+                NavigationLink(value: film) {
+                    StudioFilmRow(film: film)
+                }
+            }
+            .refreshable { await model.reload(client) }
+        }
+    }
+}
+
+private struct StudioFilmRow: View {
+    let film: StudioFilmSummary
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(verbatim: film.title)
+                .scaledFont(.body.weight(.semibold))
+                .lineLimit(2)
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(film.online ? Color.green : Color.secondary.opacity(0.5))
+                    .frame(width: 7, height: 7)
+                    .accessibilityHidden(true)
+                Text(verbatim: film.computerName.isEmpty ? AppLocalization.string("Your computer") : film.computerName)
+                if film.waiting > 0 {
+                    Text(verbatim: String(format: AppLocalization.string("Waiting: %lld"), film.waiting))
+                        .foregroundStyle(Color.conduitAccent)
+                }
+            }
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct StudioMessage: View {
+    let text: String
+    var action = AppLocalization.string("Try again")
+    let retry: (() -> Void)?
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "film.stack")
+                .scaledFont(.largeTitle)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(verbatim: text)
+                .scaledFont(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            if let retry {
+                Button(action, action: retry)
+                    .buttonStyle(.bordered)
+            }
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: - A film
+
+private enum StudioPlace: String, CaseIterable, Identifiable {
+    case watch, changes, shelf
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .watch: return AppLocalization.string("Watch")
+        case .changes: return AppLocalization.string("Your changes")
+        case .shelf: return AppLocalization.string("Shelf")
+        }
+    }
+}
+
+struct V2StudioFilmPage: View {
+    @ObservedObject var appLanguage = AppLanguageStore.shared
+    /// Studio's own, taken once as it opened (see V2StudioScreen).
+    let client: StudioFilmsClient
+    let summary: StudioFilmSummary
+    @StateObject private var model: StudioFilmModel
+    @State private var place = StudioPlace.watch
+
+    init(client: StudioFilmsClient, summary: StudioFilmSummary) {
+        self.client = client
+        self.summary = summary
+        _model = StateObject(wrappedValue: StudioFilmModel(id: summary.id))
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker(AppLocalization.string("Studio"), selection: $place) {
+                ForEach(StudioPlace.allCases) { place in
+                    Text(verbatim: place.title).tag(place)
+                }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            if let film = model.film {
+                Text(verbatim: StudioWords.home(film))
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 6)
+                ForEach([model.actionFailure, model.failure].compactMap { $0 }, id: \.self) { failure in
+                    Text(verbatim: failure)
+                        .scaledFont(.caption)
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 6)
+                }
+                switch place {
+                case .watch: StudioWatch(film: film, model: model, client: client)
+                case .changes: StudioChanges(film: film, model: model, client: client)
+                case .shelf: StudioShelf(film: film, model: model, client: client)
+                }
+            } else if let failure = model.failure {
+                StudioMessage(text: failure) {
+                    Task { await model.reload(client) }
+                }
+            } else {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .navigationTitle(model.film?.title ?? summary.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            // The film keeps changing while its computer works on it: read it again every little while.
+            while !Task.isCancelled {
+                await model.reload(client)
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+            }
+        }
+        // its previews go with the page, so opening the film again doesn't keep a second copy
+        .onDisappear { model.forgetPreviews() }
+    }
+}
+
+// MARK: - Watch
+
+private struct StudioWatch: View {
+    let film: StudioFilm
+    @ObservedObject var model: StudioFilmModel
+    let client: StudioFilmsClient
+    @State private var showsApproved = false
+    @State private var player: AVPlayer?
+    @State private var shownFile: String?
+    /// Counts Try again, so a failed download is asked for again.
+    @State private var attempt = 0
+    @FocusState private var writing: Bool
+
+    /// The Approved Cut when it's picked, or when it's the only Cut there is.
+    private var showingApproved: Bool {
+        guard film.approved != nil else { return false }
+        return film.working == nil || showsApproved
+    }
+
+    private var cut: StudioCut? {
+        showingApproved ? film.approved : film.working
+    }
+
+    /// What the player waits on: the Cut's file, whether the host has its
+    /// preview yet (it may come after Watch opens) and Try again.
+    private var loadKey: String {
+        guard let cut else { return "" }
+        return "\(cut.file)|\(film.previews.contains(cut.file))|\(attempt)"
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if film.approved != nil, film.working != nil {
+                    Picker(AppLocalization.string("Watch"), selection: $showsApproved) {
+                        Text(verbatim: AppLocalization.string("Working Cut")).tag(false)
+                        Text(verbatim: AppLocalization.string("Approved Cut")).tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                }
+                screen
+                if let cut, !showingApproved {
+                    noteBox(cut)
+                    approve(cut)
+                }
+            }
+            .padding(16)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .task(id: loadKey) { await load() }
+        .onDisappear { player?.pause() }
+    }
+
+    @ViewBuilder
+    private var screen: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12).fill(Color.black)
+            if let player, shownFile == cut?.file {
+                VideoPlayer(player: player)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            } else if let cut, model.failedPreviews.contains(cut.file) {
+                VStack(spacing: 10) {
+                    Text(verbatim: AppLocalization.string("Couldn’t reach your Hermes. Try again."))
+                        .scaledFont(.callout)
+                        .foregroundStyle(.white.opacity(0.75))
+                        .multilineTextAlignment(.center)
+                    Button(AppLocalization.string("Try again")) { attempt += 1 }
+                        .buttonStyle(.bordered)
+                        .tint(.white)
+                }
+                .padding()
+            } else if let cut, film.previews.contains(cut.file), !model.missingPreviews.contains(cut.file) {
+                ProgressView().tint(.white)
+            } else {
+                VStack(spacing: 10) {
+                    Text(verbatim: AppLocalization.string("No preview of this Cut yet."))
+                        .scaledFont(.callout)
+                        .foregroundStyle(.white.opacity(0.75))
+                        .multilineTextAlignment(.center)
+                    // listed, but the host had no file: it may come with the next one
+                    if let cut, model.missingPreviews.contains(cut.file) {
+                        Button(AppLocalization.string("Try again")) { attempt += 1 }
+                            .buttonStyle(.bordered)
+                            .tint(.white)
+                    }
+                }
+                .padding()
+            }
+        }
+        .aspectRatio(16 / 9, contentMode: .fit)
+    }
+
+    private func noteBox(_ cut: StudioCut) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TextField(AppLocalization.string("A note for this moment"), text: $model.note, axis: .vertical)
+                .lineLimit(1...5)
+                .focused($writing)
+                .textFieldStyle(.roundedBorder)
+                .onChange(of: writing) { _, now in
+                    // The moment, and the Cut, where it stood when the person began writing.
+                    if now, model.noteAt == nil {
+                        player?.pause()
+                        model.noteAt = currentSeconds
+                        model.noteCut = cut
+                    } else if !now, model.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        // nothing written: the next note takes its own moment
+                        model.noteAt = nil
+                        model.noteCut = nil
+                    }
+                }
+            HStack {
+                Text(verbatim: String(format: AppLocalization.string("Note at %@"),
+                                      StudioWords.clock(model.noteAt ?? currentSeconds)))
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button(AppLocalization.string("Add note")) {
+                    let words = model.note.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let on = model.noteCut ?? cut
+                    let at = model.noteAt ?? currentSeconds
+                    Task {
+                        if await model.send(StudioFilmsClient.noteOnCut(on, frame: on.frame(at: at), text: words), client) {
+                            model.noteSent(words)
+                            writing = false
+                        }
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(model.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.sending)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func approve(_ cut: StudioCut) -> some View {
+        if let approved = film.approved, approved.key != nil, approved.key == cut.key {
+            Label(AppLocalization.string("This Cut is approved."), systemImage: "checkmark.seal.fill")
+                .scaledFont(.callout)
+                .foregroundStyle(.green)
+        } else {
+            Button {
+                Task { await model.send(StudioFilmsClient.approveCut(cut), client) }
+            } label: {
+                Label(AppLocalization.string("Approve this Cut"), systemImage: "checkmark.seal")
+            }
+            .buttonStyle(.bordered)
+            .disabled(model.sending)
+        }
+    }
+
+    private var currentSeconds: Double {
+        let seconds = player?.currentTime().seconds ?? 0
+        return seconds.isFinite ? seconds : 0
+    }
+
+    private func load() async {
+        // The same Cut already playing keeps playing where it is.
+        if let cut, shownFile == cut.file, player != nil { return }
+        // Another Cut, or none: the one playing stops now, not once the next has come.
+        player?.pause()
+        player = nil
+        shownFile = nil
+        guard let cut else { return }
+        let key = loadKey
+        guard let url = await model.preview(cut.file, client), key == loadKey, !Task.isCancelled else { return }
+        player = AVPlayer(url: url)
+        shownFile = cut.file
+    }
+}
+
+// MARK: - Your changes
+
+private struct StudioChanges: View {
+    let film: StudioFilm
+    @ObservedObject var model: StudioFilmModel
+    let client: StudioFilmsClient
+
+    var body: some View {
+        List {
+            Section {
+                if film.drafts.isEmpty {
+                    Text(verbatim: AppLocalization.string("No changes waiting to be sent."))
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(film.drafts) { change in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(verbatim: change.text)
+                            if let line = place(change) {
+                                Text(verbatim: line)
+                                    .scaledFont(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .swipeActions {
+                            Button(AppLocalization.string("Remove"), role: .destructive) {
+                                Task { await model.send(StudioFilmsClient.removeChange(change.id), client) }
+                            }
+                        }
+                    }
+                    Button {
+                        Task { await model.send(StudioFilmsClient.submitAll(), client) }
+                    } label: {
+                        Label(AppLocalization.string("Send all"), systemImage: "paperplane.fill")
+                    }
+                    .disabled(model.sending)
+                }
+            } header: {
+                Text(verbatim: AppLocalization.string("Not sent yet"))
+            }
+            if !film.inbox.isEmpty {
+                Section {
+                    ForEach(Array(film.inbox.reversed())) { entry in
+                        StudioInboxRow(entry: entry) {
+                            Task { await model.withdraw(entry, client) }
+                        }
+                    }
+                } header: {
+                    Text(verbatim: AppLocalization.string("Sent from this phone"))
+                }
+            }
+        }
+        .refreshable { await model.reload(client) }
+    }
+
+    private func place(_ change: StudioChange) -> String? {
+        switch (change.seenIn, change.at) {
+        case let (seenIn?, at?): return "\(seenIn) · \(StudioWords.clock(at))"
+        case let (seenIn?, nil): return seenIn
+        case let (nil, at?): return StudioWords.clock(at)
+        default: return nil
+        }
+    }
+}
+
+private struct StudioInboxRow: View {
+    let entry: StudioInboxEntry
+    let withdraw: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: symbol)
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: StudioWords.act(entry.op))
+                    .scaledFont(.subheadline.weight(.semibold))
+                if let text = entry.text {
+                    Text(verbatim: text)
+                        .scaledFont(.subheadline)
+                        .lineLimit(3)
+                }
+                Text(verbatim: state)
+                    .scaledFont(.caption)
+                    .foregroundStyle(entry.state == .refused ? Color.red : Color.secondary)
+            }
+            Spacer(minLength: 0)
+            if entry.state == .waiting {
+                Button(AppLocalization.string("Withdraw"), action: withdraw)
+                    .buttonStyle(.borderless)
+                    .scaledFont(.caption)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var state: String {
+        switch entry.state {
+        case .waiting: return AppLocalization.string("Waiting for Studio on your computer")
+        case .applied: return AppLocalization.string("Done")
+        case .refused:
+            return entry.why.map { String(format: AppLocalization.string("Not done: %@"), $0) }
+                ?? AppLocalization.string("Not done")
+        }
+    }
+
+    private var symbol: String {
+        switch entry.state {
+        case .waiting: return "clock"
+        case .applied: return "checkmark.circle.fill"
+        case .refused: return "exclamationmark.circle.fill"
+        }
+    }
+
+    private var tint: Color {
+        switch entry.state {
+        case .waiting: return .secondary
+        case .applied: return .green
+        case .refused: return .red
+        }
+    }
+}
+
+// MARK: - Shelf
+
+private struct StudioShelf: View {
+    let film: StudioFilm
+    @ObservedObject var model: StudioFilmModel
+    let client: StudioFilmsClient
+    @State private var declining: StudioShelfItem?
+    @State private var why = ""
+    @State private var opened: StudioShelfItem?
+
+    private var items: [StudioShelfItem] {
+        film.shelf.filter { !$0.declined }
+    }
+
+    var body: some View {
+        List {
+            if items.isEmpty {
+                Text(verbatim: AppLocalization.string("Nothing on the Shelf yet."))
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(items) { item in
+                StudioShelfRow(item: item, film: film, model: model, client: client,
+                               open: { opened = item },
+                               approve: { Task { await model.send(StudioFilmsClient.approveAsset(item.id), client) } },
+                               decline: {
+                                   why = ""
+                                   declining = item
+                               })
+            }
+        }
+        .refreshable { await model.reload(client) }
+        .alert(AppLocalization.string("Turn this down?"), isPresented: Binding(
+            get: { declining != nil },
+            set: { if !$0 { declining = nil } }
+        )) {
+            TextField(AppLocalization.string("What should change (optional)"), text: $why)
+            Button(AppLocalization.string("Cancel"), role: .cancel) { declining = nil }
+            Button(AppLocalization.string("Turn down"), role: .destructive) {
+                if let item = declining {
+                    Task { await model.send(StudioFilmsClient.declineAsset(item.id, why: why), client) }
+                }
+                declining = nil
+            }
+        }
+        .sheet(item: $opened) { item in
+            StudioShelfPreview(item: item, model: model, client: client)
+        }
+    }
+}
+
+private struct StudioShelfRow: View {
+    let item: StudioShelfItem
+    let film: StudioFilm
+    @ObservedObject var model: StudioFilmModel
+    let client: StudioFilmsClient
+    let open: () -> Void
+    let approve: () -> Void
+    let decline: () -> Void
+    @State private var thumbnail: UIImage?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button(action: open) {
+                HStack(spacing: 12) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.15))
+                        if let thumbnail {
+                            Image(uiImage: thumbnail)
+                                .resizable()
+                                .scaledToFill()
+                        } else {
+                            Image(systemName: symbol)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(width: 64, height: 64)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: item.title)
+                            .scaledFont(.body.weight(.semibold))
+                            .foregroundStyle(Color.primary)
+                            .lineLimit(2)
+                        Text(verbatim: byline)
+                            .scaledFont(.caption)
+                            .foregroundStyle(.secondary)
+                        if !item.note.isEmpty {
+                            Text(verbatim: item.note)
+                                .scaledFont(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+            .buttonStyle(.plain)
+            if item.isOpen {
+                HStack {
+                    Button(AppLocalization.string("Approve"), action: approve)
+                        .buttonStyle(.borderedProminent)
+                    Button(AppLocalization.string("Turn down"), action: decline)
+                        .buttonStyle(.bordered)
+                    Spacer()
+                }
+                .disabled(model.sending)
+                .scaledFont(.subheadline)
+            } else if item.approved {
+                Label(AppLocalization.string("Approved"), systemImage: "checkmark.seal.fill")
+                    .scaledFont(.caption)
+                    .foregroundStyle(.green)
+            }
+        }
+        .padding(.vertical, 4)
+        .task(id: "\(item.file)|\(film.previews.contains(item.file))") {
+            guard item.kind == "image", let url = await model.preview(item.file, client), !Task.isCancelled else { return }
+            thumbnail = StudioWords.picture(at: url, maxPixelSize: 192)
+        }
+    }
+
+    private var byline: String {
+        let by = item.mine ? AppLocalization.string("Yours") : item.by
+        return "\(by) · v\(item.version)"
+    }
+
+    private var symbol: String {
+        switch item.kind {
+        case "video": return "film"
+        case "audio": return "waveform"
+        case "image": return "photo"
+        default: return "doc"
+        }
+    }
+}
+
+private struct StudioShelfPreview: View {
+    let item: StudioShelfItem
+    @ObservedObject var model: StudioFilmModel
+    let client: StudioFilmsClient
+    @Environment(\.dismiss) private var dismiss
+    @State private var url: URL?
+    @State private var image: UIImage?
+    @State private var player: AVPlayer?
+    @State private var tried = false
+    /// Counts Try again after a failed download.
+    @State private var attempt = 0
+
+    private var available: Bool {
+        model.film?.previews.contains(item.file) == true
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Color.black.ignoresSafeArea()
+                if let player {
+                    VideoPlayer(player: player)
+                } else if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                } else if tried, model.failedPreviews.contains(item.file) {
+                    VStack(spacing: 10) {
+                        Text(verbatim: AppLocalization.string("Couldn’t reach your Hermes. Try again."))
+                            .foregroundStyle(.white.opacity(0.75))
+                            .multilineTextAlignment(.center)
+                        Button(AppLocalization.string("Try again")) {
+                            tried = false
+                            attempt += 1
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.white)
+                    }
+                    .padding()
+                } else if tried {
+                    Text(verbatim: AppLocalization.string("No preview of this file yet."))
+                        .foregroundStyle(.white.opacity(0.75))
+                } else {
+                    ProgressView().tint(.white)
+                }
+            }
+            .navigationTitle(item.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(AppLocalization.string("Done")) { dismiss() }
+                }
+            }
+        }
+        // Comes back by itself when the host's preview appears or goes.
+        .task(id: "\(attempt)-\(available)") {
+            player?.pause()
+            player = nil
+            url = nil
+            image = nil
+            tried = false
+            url = await model.preview(item.file, client)
+            guard !Task.isCancelled else { return }
+            if let url, item.kind == "image" {
+                image = StudioWords.picture(at: url, maxPixelSize: 2048)
+            }
+            if let url, item.kind == "video" || item.kind == "audio" {
+                let player = AVPlayer(url: url)
+                self.player = player
+                player.play()
+            }
+            tried = true
+        }
+        .onDisappear { player?.pause() }
+    }
+}
