@@ -205,6 +205,9 @@ struct StudioNeed: Identifiable, Equatable {
 
     /// Whether the photo library can fill it: a still or a clip (a sound comes from Files).
     var pickable: Bool { kind == "image" || kind == "video" }
+
+    /// Whether the phone can fill it at all: Photos for a still or a clip, Files for a sound.
+    var fillable: Bool { pickable || kind == "audio" }
 }
 
 /// One of the Plan's pages (Start here first), as Studio keeps it.

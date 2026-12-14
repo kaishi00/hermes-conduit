@@ -1151,6 +1151,160 @@ final class NativeOAuthTests: XCTestCase {
         XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)?.refreshToken, "new-refresh")
     }
 
+    /// A file upload (Studio's film uploads) is a POST of the file itself
+    /// to the route, signed as a download is: refused once with a token the
+    /// server revoked, it renews and goes again with the new bearer.
+    @MainActor
+    func testAnUploadRefusedOnceRenewsAndGoesAgainWithTheNewBearer() async throws {
+        let (bridge, file, session, dashboardID) = try uploadFixture()
+        defer {
+            bridge.invalidate()
+            try? FileManager.default.removeItem(at: file)
+            KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID)
+        }
+        var uploads: [(method: String?, type: String?, bearer: String?)] = []
+        var refreshCalls = 0
+        NativeOAuthURLProtocolStub.handler = { request in
+            switch request.url?.path {
+            case "/auth/native/refresh":
+                refreshCalls += 1
+                return (200, [
+                    "access_token": "new-access", "refresh_token": "new-refresh",
+                    "expires_at": 4_000_000_100, "provider": "google", "user_id": "user",
+                ])
+            case "/api/plugins/conduit_push/studio/films/a1/upload":
+                uploads.append((request.httpMethod, request.value(forHTTPHeaderField: "Content-Type"),
+                                request.value(forHTTPHeaderField: "Authorization")))
+                return uploads.count == 1 ? (401, ["detail": "Unauthorized"]) : (200, ["ok": true, "kept": "own.mov"])
+            default:
+                throw URLError(.badURL)
+            }
+        }
+
+        let answer = try await bridge.uploadFile(
+            path: "/api/plugins/conduit_push/studio/films/a1/upload?name=own.mov", file: file, session: session
+        )
+
+        XCTAssertEqual(answer["kept"] as? String, "own.mov")
+        XCTAssertEqual(uploads.map(\.bearer), ["Bearer old-access", "Bearer new-access"])
+        XCTAssertEqual(uploads.map(\.method), ["POST", "POST"])
+        XCTAssertEqual(uploads.last?.type, "application/octet-stream")
+        XCTAssertEqual(refreshCalls, 1)
+        XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)?.refreshToken, "new-refresh")
+    }
+
+    /// Refused again after the renewal, the 401 is the route's own answer,
+    /// said with its words, and the renewed grant stays.
+    @MainActor
+    func testAnUploadRefusedAgainAfterARenewalIsTheRoutesAnswer() async throws {
+        let (bridge, file, session, dashboardID) = try uploadFixture()
+        defer {
+            bridge.invalidate()
+            try? FileManager.default.removeItem(at: file)
+            KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID)
+        }
+        var uploads = 0
+        NativeOAuthURLProtocolStub.handler = { request in
+            switch request.url?.path {
+            case "/auth/native/refresh":
+                return (200, [
+                    "access_token": "new-access", "refresh_token": "new-refresh",
+                    "expires_at": 4_000_000_100, "provider": "google", "user_id": "user",
+                ])
+            case "/api/plugins/conduit_push/studio/films/a1/upload":
+                uploads += 1
+                return (401, ["detail": "This film needs its own key"])
+            default:
+                throw URLError(.badURL)
+            }
+        }
+
+        do {
+            _ = try await bridge.uploadFile(
+                path: "/api/plugins/conduit_push/studio/films/a1/upload?name=own.mov", file: file, session: session
+            )
+            XCTFail("A refused upload must not read as sent")
+        } catch DashboardTicketBridgeError.http(let status, let detail) {
+            XCTAssertEqual(status, 401)
+            XCTAssertEqual(detail, "This film needs its own key")
+        } catch {
+            XCTFail("Expected the route's own 401, got \(error)")
+        }
+
+        XCTAssertEqual(uploads, 2)
+        XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)?.refreshToken, "new-refresh")
+    }
+
+    /// Sent again with the renewed sign-in and redirected to a sign-in page,
+    /// an upload reads as sign-in required, as a download does.
+    @MainActor
+    func testAnUploadSentToSignInAfterARenewalRequiresSignIn() async throws {
+        let (bridge, file, session, dashboardID) = try uploadFixture()
+        defer {
+            bridge.invalidate()
+            try? FileManager.default.removeItem(at: file)
+            KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID)
+        }
+        var uploads = 0
+        NativeOAuthURLProtocolStub.handler = { request in
+            switch request.url?.path {
+            case "/auth/native/refresh":
+                return (200, [
+                    "access_token": "new-access", "refresh_token": "new-refresh",
+                    "expires_at": 4_000_000_100, "provider": "google", "user_id": "user",
+                ])
+            case "/api/plugins/conduit_push/studio/films/a1/upload":
+                uploads += 1
+                return uploads == 1 ? (401, ["detail": "Unauthorized"]) : (302, [:])
+            default:
+                throw URLError(.badURL)
+            }
+        }
+        NativeOAuthURLProtocolStub.location = { request in
+            request.url?.path == "/api/plugins/conduit_push/studio/films/a1/upload"
+                && request.value(forHTTPHeaderField: "Authorization") == "Bearer new-access" ? "/login?next=%2F" : nil
+        }
+        defer { NativeOAuthURLProtocolStub.location = nil }
+
+        do {
+            _ = try await bridge.uploadFile(
+                path: "/api/plugins/conduit_push/studio/films/a1/upload?name=own.mov", file: file, session: session
+            )
+            XCTFail("An upload sent to a sign-in page must not read as sent")
+        } catch DashboardTicketBridgeError.signInRequired {
+        } catch {
+            XCTFail("Expected sign-in required, got \(error)")
+        }
+
+        XCTAssertEqual(uploads, 2)
+        XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)?.refreshToken, "new-refresh")
+    }
+
+    /// A bridge signed in with the old tokens, a small file to send, and a
+    /// session that answers from the stub.
+    @MainActor
+    private func uploadFixture() throws -> (DashboardTicketBridge, URL, URLSession, UUID) {
+        let dashboardID = UUID()
+        let initial = tokens()
+        KeychainHelper.saveNativeOAuthTokens(initial, dashboardID: dashboardID)
+        let session = NativeOAuthSession(tokens: initial, dashboardID: dashboardID, client: makeClient())
+        let bridge = DashboardTicketBridge(
+            baseURL: "https://hermes.example",
+            dashboardID: dashboardID,
+            requestAuthorizer: DashboardRequestAuthorizer(
+                baseURL: "https://hermes.example",
+                dashboardID: dashboardID,
+                cloudflareAccess: nil,
+                nativeSession: session
+            )
+        )
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("upload-\(UUID().uuidString).mov")
+        try Data("clip".utf8).write(to: file)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [NativeOAuthURLProtocolStub.self]
+        return (bridge, file, URLSession(configuration: configuration), dashboardID)
+    }
+
     /// A HEAD is sent again as a GET is, and refused again keeps the grant.
     @MainActor
     func testAHeadRefusedAgainAfterARenewalKeepsTheGrant() async throws {

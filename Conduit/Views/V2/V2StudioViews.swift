@@ -48,6 +48,8 @@ final class StudioFilmModel: ObservableObject {
     /// Why something the person did didn't go; kept until something they do goes.
     @Published private(set) var actionFailure: String?
     @Published private(set) var sending = false
+    /// A file of the person's own is on its way (the busy flag above covers every act).
+    @Published private(set) var uploading = false
     /// Previews downloaded so far, by the film's file they are a copy of.
     @Published private(set) var previews: [String: URL] = [:]
     /// Previews whose download failed, offered again with Try again.
@@ -117,7 +119,11 @@ final class StudioFilmModel: ObservableObject {
              from pick: @escaping () async throws -> StudioPick.File?) async -> Bool {
         guard !sending else { return false }
         sending = true
-        defer { sending = false }
+        uploading = true
+        defer {
+            sending = false
+            uploading = false
+        }
         let file: StudioPick.File
         do {
             guard let read = try await pick() else {
@@ -162,9 +168,12 @@ final class StudioFilmModel: ObservableObject {
         defer { sending = false }
         do {
             // false: the computer took it first, so there was nothing left to take back
-            actionFailure = try await client.withdraw(id, entry: entry.id)
-                ? nil
-                : AppLocalization.string("That had already gone to Studio, so it couldn’t be taken back.")
+            if try await client.withdraw(id, entry: entry.id) {
+                actionFailure = nil
+                Haptics.selection()
+            } else {
+                actionFailure = AppLocalization.string("That had already gone to Studio, so it couldn’t be taken back.")
+            }
         } catch {
             actionFailure = StudioWords.failure(error)
         }
@@ -176,17 +185,22 @@ final class StudioFilmModel: ObservableObject {
     /// The download stops once every caller waiting on it has gone.
     func preview(_ file: String, _ client: StudioFilmsClient) async -> URL? {
         if let url = previews[file] { return url }
+        // A preview the film stopped listing is neither missing nor failed,
+        // and a download still running for it answers for nothing now.
+        guard film?.previews.contains(file) == true else {
+            failedPreviews.remove(file)
+            missingPreviews.remove(file)
+            if let running = downloads[file] {
+                downloads[file] = nil
+                running.cancel()
+            }
+            return nil
+        }
         let visit = visits
         let download: Task<URL?, Never>
         if let running = downloads[file] {
             download = running
         } else {
-            // A preview the host no longer has is missing, not failed.
-            guard film?.previews.contains(file) == true else {
-                failedPreviews.remove(file)
-                missingPreviews.remove(file)
-                return nil
-            }
             failedPreviews.remove(file)
             missingPreviews.remove(file)
             let filmID = id
@@ -213,9 +227,12 @@ final class StudioFilmModel: ObservableObject {
             Task { @MainActor in self.leave(file, waiter, download, cancelling: true) }
         }
         leave(file, waiter, download, cancelling: false)
-        if downloads[file] == download { downloads[file] = nil }
-        // The page let its previews go while this one came down: it isn't kept.
-        guard visit == visits else {
+        // the handle stays while anyone still waits on it (a caller that went
+        // early isn't the last), so a newcomer joins rather than fetching again
+        if waiters[file] == nil, downloads[file] == download { downloads[file] = nil }
+        // The page let its previews go while this one came down, or the film
+        // stopped listing it meanwhile (its download was let go): it isn't kept.
+        guard visit == visits, film?.previews.contains(file) == true else {
             if let url { try? FileManager.default.removeItem(at: url) }
             return nil
         }
@@ -328,17 +345,19 @@ enum StudioWords {
     /// What a need asks for: a still, a clip or a sound.
     static func needKind(_ kind: String) -> String {
         switch kind {
+        case "image": return AppLocalization.string("A still")
         case "video": return AppLocalization.string("A clip")
         case "audio": return AppLocalization.string("A sound")
-        default: return AppLocalization.string("A still")
+        default: return AppLocalization.string("A file")
         }
     }
 
     static func needSymbol(_ kind: String) -> String {
         switch kind {
+        case "image": return "photo"
         case "video": return "film"
         case "audio": return "waveform"
-        default: return "photo"
+        default: return "doc"
         }
     }
 
@@ -511,7 +530,8 @@ private enum StudioPlace: String, CaseIterable, Identifiable {
         case .watch: return AppLocalization.string("Watch")
         case .changes: return AppLocalization.string("Your changes")
         case .shelf: return AppLocalization.string("Shelf")
-        case .plan: return AppLocalization.string("Plan")
+        // Studio's own word: the shared "Plan" is Pulse's (an intention, "Vorhaben")
+        case .plan: return AppLocalization.string("Plan@@studio")
         case .room: return AppLocalization.string("Room", table: .rooms)
         }
     }
@@ -796,6 +816,7 @@ private struct StudioChanges: View {
                             Button(AppLocalization.string("Remove"), role: .destructive) {
                                 Task { await model.send(StudioFilmsClient.removeChange(change.id), client) }
                             }
+                            .disabled(model.sending)
                         }
                     }
                     Button {
@@ -863,6 +884,17 @@ private struct StudioInboxRow: View {
             }
         }
         .padding(.vertical, 2)
+        // the words sent stay the person's: a page edit or note the computer
+        // turned down is copied back out whole, not lost behind three lines
+        .contextMenu {
+            if let text = entry.text {
+                Button {
+                    UIPasteboard.general.string = text
+                } label: {
+                    Label(AppLocalization.string("Copy"), systemImage: "doc.on.doc")
+                }
+            }
+        }
     }
 
     private var state: String {
@@ -1165,7 +1197,7 @@ private struct StudioAgentChat: View {
                                 .foregroundStyle(.secondary)
                         }
                         ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                            StudioChatBubble(line: line)
+                            StudioChatBubble(line: line, agent: agent?.name ?? "")
                                 .id(index)
                         }
                     }
@@ -1219,6 +1251,17 @@ private struct StudioAgentChat: View {
 
 private struct StudioChatBubble: View {
     let line: StudioChatLine
+    /// The agent this conversation is with, named for VoiceOver.
+    let agent: String
+
+    /// Who said it, for VoiceOver: the side and tint say it to the eye.
+    private var spoken: String {
+        switch line.by {
+        case "you": return String(format: AppLocalization.string("You: %@"), line.text)
+        case "studio": return String(format: AppLocalization.string("%@: %@"), AppLocalization.string("Studio"), line.text)
+        default: return agent.isEmpty ? line.text : String(format: AppLocalization.string("%@: %@"), agent, line.text)
+        }
+    }
 
     var body: some View {
         let mine = line.by == "you"
@@ -1235,31 +1278,51 @@ private struct StudioChatBubble: View {
                             in: RoundedRectangle(cornerRadius: 14))
             if !mine { Spacer(minLength: 40) }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: spoken))
     }
 }
 
 /// A file from the phone as Studio takes it: a picture in a format the film
-/// doesn't take (HEIC) is made a JPEG; a sound picked in Files is copied out
-/// of its folder first. The caller sends it, and `model.add` removes it.
+/// doesn't take (HEIC) is made a JPEG, judged by its bytes as the composer
+/// does; a sound picked in Files is copied out of its folder first. The
+/// caller sends it, and `model.add` removes it.
 enum StudioPick {
     typealias File = (url: URL, name: String)
 
     enum Refusal: Error { case tooLarge }
 
-    /// The stills a film takes as they are (Studio's NEED_FILE.image).
-    static let stills: Set<String> = ["png", "jpg", "jpeg", "webp", "gif"]
-
-    static func file(from item: PhotosPickerItem) async -> File? {
-        guard let picked = try? await item.loadTransferable(type: PickedMediaFile.self) else { return nil }
-        let ext = picked.url.pathExtension.lowercased()
-        guard UTType(filenameExtension: ext)?.conforms(to: .image) == true, !stills.contains(ext) else {
-            return (picked.url, picked.originalName)
+    static func file(from item: PhotosPickerItem) async throws -> File? {
+        let pickedType = item.supportedContentTypes.first
+        if let picked = try? await item.loadTransferable(type: PickedMediaFile.self) {
+            return still(picked.url, name: picked.originalName)
         }
-        defer { try? FileManager.default.removeItem(at: picked.url) }
-        let name = jpegName(picked.originalName)
-        guard let out = try? AttachmentStaging.destination(for: name),
-              AttachmentStaging.writeJPEG(from: picked.url, to: out) else { return nil }
-        return (out, name)
+        // Some stills only hand over their bytes, as the composer finds.
+        // A clip never takes this path: it would be held whole in memory.
+        guard pickedType?.conforms(to: .image) == true,
+              let data = try? await item.loadTransferable(type: Data.self), !data.isEmpty else { return nil }
+        guard data.count <= StudioFilmsClient.maxUploadBytes else { throw Refusal.tooLarge }
+        let name = AttachmentTypePolicy.filename(suggested: nil, type: pickedType)
+        guard let url = try? AttachmentStaging.destination(for: name),
+              (try? data.write(to: url, options: .atomic)) != nil else { return nil }
+        return still(url, name: name)
+    }
+
+    /// A staged file as the film takes it. The bytes decide, not the name:
+    /// a HEIC named .png is made a JPEG, and a PNG named .heic goes as .png.
+    /// A clip, a sound or anything that isn't a picture goes as it is.
+    static func still(_ url: URL, name: String) -> File? {
+        let named = UTType(filenameExtension: url.pathExtension)
+        if let named, named.conforms(to: .audiovisualContent) { return (url, name) }
+        guard let type = AttachmentStaging.imageType(at: url) else { return (url, name) }
+        guard AttachmentTypePolicy.needsJPEGTranscode(type) else {
+            return (url, AttachmentTypePolicy.pictureFilename(name, type: type))
+        }
+        defer { try? FileManager.default.removeItem(at: url) }
+        let jpeg = jpegName(name)
+        guard let out = try? AttachmentStaging.destination(for: jpeg),
+              AttachmentStaging.writeJPEG(from: url, to: out) else { return nil }
+        return (out, jpeg)
     }
 
     /// A file picked in Files, copied out of its folder away from the main
@@ -1316,6 +1379,12 @@ private struct StudioNeedRow: View {
             Text(verbatim: StudioWords.needByline(need, by: by))
                 .scaledFont(.caption)
                 .foregroundStyle(.secondary)
+            if !need.fillable {
+                // a kind this phone doesn't know (a newer Studio's) is given on the computer
+                Text(verbatim: AppLocalization.string("Add this one in Studio on your computer."))
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+            }
             HStack {
                 Button {
                     UIPasteboard.general.string = need.prompt
@@ -1330,7 +1399,7 @@ private struct StudioNeedRow: View {
                         Text(verbatim: AppLocalization.string("Add from Photos"))
                     }
                     .buttonStyle(.borderedProminent)
-                } else {
+                } else if need.kind == "audio" {
                     Button(AppLocalization.string("Add a sound…")) { importing = true }
                         .buttonStyle(.borderedProminent)
                 }
@@ -1348,7 +1417,7 @@ private struct StudioNeedRow: View {
         .onChange(of: picked) { _, item in
             guard let item else { return }
             picked = nil
-            Task { await model.add(need: need.id, client) { await StudioPick.file(from: item) } }
+            Task { await model.add(need: need.id, client) { try await StudioPick.file(from: item) } }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.audio]) { result in
             switch result {
@@ -1370,14 +1439,14 @@ private struct StudioAddOwn: View {
 
     var body: some View {
         PhotosPicker(selection: $picked, matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible) {
-            Label(model.sending ? AppLocalization.string("Sending…") : AppLocalization.string("Add your own…"),
+            Label(model.uploading ? AppLocalization.string("Sending…") : AppLocalization.string("Add your own…"),
                   systemImage: "plus")
         }
         .disabled(model.sending)
         .onChange(of: picked) { _, item in
             guard let item else { return }
             picked = nil
-            Task { await model.add(need: nil, client) { await StudioPick.file(from: item) } }
+            Task { await model.add(need: nil, client) { try await StudioPick.file(from: item) } }
         }
     }
 }
