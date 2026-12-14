@@ -114,7 +114,14 @@ extension WidgetLaunchLinkTests {
             XCTAssertEqual(HermesTurnCopy.locale(language).identifier,
                            WidgetLocalization.locale(language: language).identifier, language)
         }
-        XCTAssertNotEqual(HermesTurnCopy.locale("xx").identifier, "xx")
+        // Through the strings: a pinned language the bundle doesn't ship
+        // reads exactly as following the system does, words and digits.
+        XCTAssertEqual(HermesTurnCopy.tools(1_234, language: "xx"), HermesTurnCopy.tools(1_234, language: "system"))
+        XCTAssertEqual(HermesTurnCopy.context(42, language: "xx"), HermesTurnCopy.context(42, language: "system"))
+        // And its locale is a language the bundle ships.
+        let shipped = Set(Bundle.main.localizations.map { Locale.Language(identifier: $0).languageCode?.identifier })
+        XCTAssertTrue(shipped.contains(HermesTurnCopy.locale("xx").language.languageCode?.identifier),
+                      HermesTurnCopy.locale("xx").identifier)
     }
 
     /// The card's profile glow: `#rrggbb` parses, anything else falls back
