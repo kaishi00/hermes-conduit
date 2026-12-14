@@ -97,7 +97,7 @@ extension AppStateVoiceCapabilityTests {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let sync = PresentedScreensSync(defaults: defaults)
-        await sync.sync(scope: "host|default", profile: "default", installationID: "install-1") { _, _ in
+        await sync.sync(dashboard: "host", profile: "default", installationID: "install-1") { _, _ in
             ["ok": true, "prompts": [["id": "p1", "title": "Send?", "preview": "Hi", "action_label": "Send",
                                       "spoken_yes": ["send it"]]]]
         }
@@ -105,7 +105,7 @@ extension AppStateVoiceCapabilityTests {
 
         // A yes from before the panel appeared answers something else.
         let earlier = UUID()
-        sync.noteShown(prompt.id, userTurn: earlier)
+        sync.noteShown(prompt, userTurn: earlier)
         var confirmed = false
         let stale = await PresentVoiceTool.run(["action": "confirm", "id": prompt.id], sync: sync,
                                                lastUserTurn: { (earlier, "yes") }) { _, _ in confirmed = true }
@@ -140,13 +140,13 @@ extension AppStateVoiceCapabilityTests {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let sync = PresentedScreensSync(defaults: defaults)
-        await sync.sync(scope: "host|default", profile: "default", installationID: "install-1") { _, _ in
+        await sync.sync(dashboard: "host", profile: "default", installationID: "install-1") { _, _ in
             ["ok": true, "prompts": [["id": "p1", "title": "Send?", "preview": "Hi", "action_label": "Send",
                                       "spoken_yes": ["send it"]]]]
         }
         let prompt = try XCTUnwrap(sync.prompts.first)
         let earlier = UUID()
-        sync.noteShown(prompt.id, userTurn: earlier)
+        sync.noteShown(prompt, userTurn: earlier)
         var declined = false
 
         // Words with no no in them, or a no from before it appeared, decline nothing.
@@ -275,11 +275,11 @@ extension AppStateVoiceCapabilityTests {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let sync = PresentedScreensSync(defaults: defaults)
-        await sync.sync(scope: "host|default", profile: "default", installationID: "install-1") { _, _ in
+        await sync.sync(dashboard: "host", profile: "default", installationID: "install-1") { _, _ in
             ["ok": true, "prompts": [["id": "p1", "title": "Send?", "preview": "Hi", "action_label": "Send"]]]
         }
         let prompt = try XCTUnwrap(sync.prompts.first)
-        sync.noteShown(prompt.id, userTurn: UUID())
+        sync.noteShown(prompt, userTurn: UUID())
         var outcome: PresentedConfirmOutcome?
         let said = await PresentVoiceTool.run(["action": "decline", "id": prompt.id], sync: sync,
                                               lastUserTurn: { (UUID(), "No, not now") }) { _, answer in outcome = answer }
@@ -287,11 +287,11 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(outcome, .declined)
 
         // A no still on its way when the model called is waited for.
-        await sync.sync(scope: "host|default", profile: "default", installationID: "install-1") { _, _ in
+        await sync.sync(dashboard: "host", profile: "default", installationID: "install-1") { _, _ in
             ["ok": true, "prompts": [["id": "p2", "title": "Send?", "preview": "Hi", "action_label": "Send"]]]
         }
         let next = try XCTUnwrap(sync.prompts.first { $0.id == "p2" })
-        sync.noteShown(next.id, userTurn: UUID())
+        sync.noteShown(next, userTurn: UUID())
         var calls = 0
         outcome = nil
         let late = await PresentVoiceTool.run(["action": "decline", "id": next.id], sync: sync, lastUserTurn: {
@@ -313,7 +313,7 @@ extension AppStateVoiceCapabilityTests {
         let sync = PresentedScreensSync(defaults: defaults)
         let leaving = UUID(), staying = UUID()
         for dashboard in [leaving, staying] {
-            await sync.sync(scope: "\(dashboard.uuidString)|default", profile: "default", installationID: "install-1") { _, _ in
+            await sync.sync(dashboard: dashboard.uuidString, profile: "default", installationID: "install-1") { _, _ in
                 ["ok": true, "prompts": [["id": "p-\(dashboard.uuidString)", "title": "Share?", "preview": "",
                                           "action_label": "Share"]]]
             }
@@ -343,7 +343,7 @@ extension AppStateVoiceCapabilityTests {
         do {
             let bridge = Bridge()
             released = bridge
-            await sync.sync(scope: "host|default", profile: "default", installationID: "install-1") { _, _ in
+            await sync.sync(dashboard: "host", profile: "default", installationID: "install-1") { _, _ in
                 withExtendedLifetime(bridge) {}
                 return ["ok": true, "prompts": []]
             }
@@ -367,7 +367,7 @@ extension AppStateVoiceCapabilityTests {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         var sent: [String: Any] = [:]
-        await PresentedScreensSync(defaults: defaults).sync(scope: "host|default", profile: "default",
+        await PresentedScreensSync(defaults: defaults).sync(dashboard: "host", profile: "default",
                                                             installationID: "install-1") { _, body in
             sent = body
             return ["ok": true, "prompts": []]
@@ -409,13 +409,13 @@ extension AppStateVoiceCapabilityTests {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let sync = PresentedScreensSync(defaults: defaults)
-        await sync.sync(scope: "host|default", profile: "default", installationID: "install-1") { _, _ in
+        await sync.sync(dashboard: "host", profile: "default", installationID: "install-1") { _, _ in
             ["ok": true, "prompts": [["id": "w1", "title": "Start “Compare flights”?", "preview": "Compare them.",
                                       "action_label": "Start", "spoken_yes": ["start it"], "session_id": "room_abc",
                                       "room": ["id": "zoo-trip", "name": "Zoo trip", "work": true]]]]
         }
         let prompt = try XCTUnwrap(sync.prompts.first)
-        sync.noteShown(prompt.id, userTurn: UUID())
+        sync.noteShown(prompt, userTurn: UUID())
         var outcome: PresentedConfirmOutcome?
         let plain = await PresentVoiceTool.run(["action": "confirm", "id": prompt.id], sync: sync,
                                                lastUserTurn: { (UUID(), "yes") }) { _, answer in outcome = answer }
@@ -460,7 +460,7 @@ extension AppStateVoiceCapabilityTests {
             let prompts: [[String: Any]] = bodies.count == 1 ? listed : []
             return ["ok": true, "prompts": prompts]
         }
-        await sync.sync(scope: "host|default", profile: "default", installationID: "i", request: exchange)
+        await sync.sync(dashboard: "host", profile: "default", installationID: "i", request: exchange)
         let first = try XCTUnwrap(sync.prompts.first { $0.id == "p1" })
         let second = try XCTUnwrap(sync.prompts.first { $0.id == "p2" })
         let third = try XCTUnwrap(sync.prompts.first { $0.id == "p3" })
@@ -468,7 +468,7 @@ extension AppStateVoiceCapabilityTests {
         // Say instead with nothing typed sends no words (the host reads it as Don't share).
         sync.answer(second, outcome: .edit, via: .tap, editText: "   ")
         sync.answer(third, outcome: .edit, via: .tap, editText: String(repeating: "a", count: 2_500))
-        await sync.sync(scope: "host|default", profile: "default", installationID: "i", request: exchange)
+        await sync.sync(dashboard: "host", profile: "default", installationID: "i", request: exchange)
         let results = try XCTUnwrap(bodies.last?["results"] as? [[String: Any]])
         XCTAssertEqual(results.first { $0["id"] as? String == "p1" }?["edit_text"] as? String, "Only the afternoon.")
         XCTAssertEqual(results.first { $0["id"] as? String == "p1" }?["outcome"] as? String, "edit")
@@ -511,12 +511,12 @@ extension AppStateVoiceCapabilityTests {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let sync = PresentedScreensSync(defaults: defaults)
-        await sync.sync(scope: "host|default", profile: "default", installationID: "i") { _, _ in
+        await sync.sync(dashboard: "host", profile: "default", installationID: "i") { _, _ in
             ["ok": true, "prompts": [["id": "p2", "title": "Laifu's Hermes asks", "preview": "Tent?", "action_label": "Share",
                                       "link": ["id": "lnk_1", "name": "Laifu", "share": false]]]]
         }
         let listed = try XCTUnwrap(sync.prompts.first)
-        sync.noteShown(listed.id, userTurn: UUID())
+        sync.noteShown(listed, userTurn: UUID())
         var confirmed = false
         let refused = await PresentVoiceTool.run(["action": "confirm", "id": listed.id], sync: sync,
                                                  lastUserTurn: { (UUID(), "yes") }) { _, _ in confirmed = true }
@@ -529,7 +529,7 @@ extension AppStateVoiceCapabilityTests {
         // Say instead answers it with their words.
         var bodies: [[String: Any]] = []
         sync.answer(listed, outcome: .edit, via: .tap, editText: " Yes, it's in the garage. ")
-        await sync.sync(scope: "host|default", profile: "default", installationID: "i") { _, body in
+        await sync.sync(dashboard: "host", profile: "default", installationID: "i") { _, body in
             bodies.append(body)
             return ["ok": true, "prompts": []]
         }
@@ -576,10 +576,10 @@ extension AppStateVoiceCapabilityTests {
         }
         // Another trigger while an exchange is on its way: it coalesces.
         func syncAgain() async {
-            await sync.sync(scope: "host|default", profile: "default", installationID: "i", request: exchange)
+            await sync.sync(dashboard: "host", profile: "default", installationID: "i", request: exchange)
         }
 
-        let first = Task { await sync.sync(scope: "host|default", profile: "default", installationID: "i", request: exchange) }
+        let first = Task { await sync.sync(dashboard: "host", profile: "default", installationID: "i", request: exchange) }
         await waitForExchange(1)
         await syncAgain() // a tool started
         held.removeFirst().resume()
@@ -616,18 +616,18 @@ extension AppStateVoiceCapabilityTests {
         var cards: [[String: Any]] = [["id": "old", "title": "Before", "markdown": "| a |"]]
         let exchange: PresentedScreensSync.Request = { _, _ in ["ok": true, "prompts": [], "cards": cards] }
 
-        await sync.sync(scope: "host|default", profile: "default", installationID: "install-1", request: exchange)
+        await sync.sync(dashboard: "host", profile: "default", installationID: "install-1", request: exchange)
         XCTAssertEqual(handed, [], "a card from before this app's first exchange was for another conversation")
 
         cards.append(["id": "new", "title": "Forecast", "markdown": " | Mon | 20 | "])
         cards.append(["id": "empty", "title": "Nothing", "markdown": "  "])
-        await sync.sync(scope: "host|default", profile: "default", installationID: "install-1", request: exchange)
-        await sync.sync(scope: "host|default", profile: "default", installationID: "install-1", request: exchange)
+        await sync.sync(dashboard: "host", profile: "default", installationID: "install-1", request: exchange)
+        await sync.sync(dashboard: "host", profile: "default", installationID: "install-1", request: exchange)
         XCTAssertEqual(handed, [["new"]], "once, and never a card with nothing to show")
         XCTAssertEqual(PresentedCard(json: cards[1]), PresentedCard(id: "new", title: "Forecast", markdown: "| Mon | 20 |"))
 
         // Another host or profile starts over.
-        await sync.sync(scope: "host|bot", profile: "bot", installationID: "install-1", request: exchange)
+        await sync.sync(dashboard: "host", profile: "bot", installationID: "install-1", request: exchange)
         XCTAssertEqual(handed, [["new"]])
     }
 
@@ -703,5 +703,198 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(PcControlling.turnStarts(from: turn("a", true), to: turn("a", true)), 0)
         XCTAssertEqual(PcControlling.turnStarts(from: turn("a", true), to: turn("a", false)), 0)
         XCTAssertEqual(PcControlling.turnStarts(from: turn(nil, false), to: turn(nil, true)), 0)
+    }
+
+    /// Every profile's confirmations show whichever bot is on screen
+    /// (issue 4547): each profile's exchange replaces only its own, its
+    /// answers go back to its own profile, its cards stay off a call on
+    /// another, and a call answers only its own bot's.
+    func testEveryProfilesConfirmationsShowAndGoBackToTheirOwnProfile() async throws {
+        let suite = "present-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let sync = PresentedScreensSync(defaults: defaults)
+        var handed: [String] = []
+        sync.onCards = { cards in handed += cards.map(\.id) }
+        var listed: [String: [[String: Any]]] = [
+            "default": [["id": "a1", "title": "Send to Mei?", "action_label": "Send"]],
+            "code": [["id": "b1", "title": "Push the branch?", "action_label": "Push"]],
+        ]
+        var sent: [String: [[String: Any]]] = [:]
+        var paths: [String] = []
+        func exchange(_ profile: String) -> PresentedScreensSync.Request {
+            { path, body in
+                paths.append(path)
+                sent[profile] = body["results"] as? [[String: Any]] ?? []
+                return ["ok": true, "prompts": listed[profile] ?? [],
+                        "cards": [["id": "card-\(profile)-\(paths.count)", "title": "T", "markdown": "| a |"]]]
+            }
+        }
+        await sync.sync(dashboard: "host", profile: "default", installationID: "i", request: exchange("default"))
+        await sync.sync(dashboard: "host", profile: "code", installationID: "i", takesCards: { false },
+                        request: exchange("code"))
+        XCTAssertEqual(sync.prompts.map(\.id), ["a1", "b1"], "the other bot's waits beside this one's")
+        XCTAssertEqual(sync.prompts.map(\.profile), ["default", "code"])
+        XCTAssertTrue(paths.last?.contains("profile=code") == true, "asked of its own profile")
+
+        // The first profile's next exchange leaves the other's alone.
+        listed["default"] = []
+        await sync.sync(dashboard: "host", profile: "default", installationID: "i", request: exchange("default"))
+        XCTAssertEqual(sync.prompts.map(\.id), ["b1"])
+        XCTAssertEqual(handed, ["card-default-3"], "only the voice profile's cards, and none from before the app")
+
+        // A call on the main bot neither lists nor answers the other's.
+        let listing = await PresentVoiceTool.run(["action": "list"], sync: sync, profile: "default",
+                                                 lastUserTurn: { (UUID(), "") }) { _, _ in }
+        XCTAssertEqual(listing["confirmations"], "[]")
+        var spoken = false
+        let refused = await PresentVoiceTool.run(["action": "confirm", "id": "b1"], sync: sync, profile: "default",
+                                                 lastUserTurn: { (UUID(), "yes") }) { _, _ in spoken = true }
+        XCTAssertNotNil(refused["error"])
+        XCTAssertFalse(spoken)
+
+        // A tap answers it, and the answer goes to its own profile.
+        let other = try XCTUnwrap(sync.prompts.first)
+        sync.answer(other, outcome: .confirmed, via: .tap)
+        await sync.sync(dashboard: "host", profile: "default", installationID: "i", request: exchange("default"))
+        XCTAssertEqual(sent["default"]?.count, 0, "not the profile on screen's")
+        listed["code"] = []
+        await sync.sync(dashboard: "host", profile: "code", installationID: "i", takesCards: { false },
+                        request: exchange("code"))
+        XCTAssertEqual(sent["code"]?.first?["id"] as? String, "b1")
+        XCTAssertEqual(sent["code"]?.first?["outcome"] as? String, "confirmed")
+    }
+
+    /// A profile switch keeps every profile's confirmations; another
+    /// dashboard's leave, and so do a profile the dashboard no longer lists.
+    func testConfirmationsStayThroughAProfileSwitchButNotAnotherDashboard() async throws {
+        let suite = "present-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let sync = PresentedScreensSync(defaults: defaults)
+        for profile in ["default", "code"] {
+            await sync.sync(dashboard: "host", profile: profile, installationID: "i") { _, _ in
+                ["ok": true, "prompts": [["id": "p-\(profile)", "title": "OK?", "action_label": "OK"]]]
+            }
+        }
+        sync.leave(unlessFrom: "host")
+        XCTAssertEqual(sync.prompts.map(\.id), ["p-default", "p-code"])
+        sync.forget(profilesOtherThan: ["Default"])
+        XCTAssertEqual(sync.prompts.map(\.id), ["p-default"])
+        sync.leave(unlessFrom: "other-host")
+        XCTAssertTrue(sync.prompts.isEmpty)
+    }
+
+    /// Another dashboard's exchange for the same profile, asked for while
+    /// the first is on its way, runs on its own rather than coalescing into
+    /// the one it replaces.
+    func testAnotherDashboardsExchangeForTheSameProfileStillRuns() async throws {
+        let suite = "present-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let sync = PresentedScreensSync(defaults: defaults)
+        var held: CheckedContinuation<Void, Never>?
+        let first = Task {
+            await sync.sync(dashboard: "one", profile: "default", installationID: "i") { _, _ in
+                await withCheckedContinuation { held = $0 }
+                return ["ok": true, "prompts": [["id": "old", "title": "OK?", "action_label": "OK"]]]
+            }
+        }
+        while held == nil { await Task.yield() }
+        await sync.sync(dashboard: "two", profile: "default", installationID: "i") { _, _ in
+            ["ok": true, "prompts": [["id": "new", "title": "OK?", "action_label": "OK"]]]
+        }
+        held?.resume()
+        await first.value
+        XCTAssertEqual(sync.prompts.map(\.id), ["new"], "the first dashboard's late answer is dropped, the second's shows")
+    }
+
+    /// Two bots' confirmations with the same id are two confirmations: each
+    /// stays when the other's profile is exchanged, and answering one
+    /// answers only it, to its own profile.
+    func testTwoBotsConfirmationsWithOneIdStayApart() async throws {
+        let suite = "present-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let sync = PresentedScreensSync(defaults: defaults)
+        var sent: [String: [[String: Any]]] = [:]
+        func exchange(_ profile: String, title: String) -> PresentedScreensSync.Request {
+            { _, body in
+                sent[profile] = body["results"] as? [[String: Any]] ?? []
+                return ["ok": true, "prompts": [["id": "x", "title": title, "action_label": "OK"]]]
+            }
+        }
+        await sync.sync(dashboard: "host", profile: "default", installationID: "i", request: exchange("default", title: "A?"))
+        await sync.sync(dashboard: "host", profile: "code", installationID: "i", takesCards: { false },
+                        request: exchange("code", title: "B?"))
+        XCTAssertEqual(sync.prompts.map(\.title), ["A?", "B?"])
+        XCTAssertNotEqual(sync.prompts[0].panelKey, sync.prompts[1].panelKey)
+
+        let codes = try XCTUnwrap(sync.prompts.last)
+        sync.noteShown(codes, userTurn: UUID())
+        XCTAssertEqual(sync.userTurnWhenShown.count, 1, "noted for the code bot's alone")
+        sync.answer(codes, outcome: .declined, via: .tap)
+        XCTAssertEqual(sync.prompts.map(\.title), ["A?"], "the main bot's of the same id stays")
+
+        await sync.sync(dashboard: "host", profile: "default", installationID: "i", request: exchange("default", title: "A?"))
+        XCTAssertEqual(sent["default"]?.count, 0)
+        await sync.sync(dashboard: "host", profile: "code", installationID: "i", takesCards: { false },
+                        request: exchange("code", title: "B?"))
+        XCTAssertEqual(sent["code"]?.first?["outcome"] as? String, "declined")
+    }
+
+    /// An exchange whose profile went while it was on its way brings
+    /// nothing back.
+    func testALateExchangeForAProfileThatWentBringsNothingBack() async throws {
+        let suite = "present-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let sync = PresentedScreensSync(defaults: defaults)
+        var listed = true
+        await sync.sync(dashboard: "host", profile: "code", installationID: "i", takesCards: { false },
+                        isCurrent: { listed }) { _, _ in
+            listed = false
+            return ["ok": true, "prompts": [["id": "late", "title": "OK?", "action_label": "OK"]]]
+        }
+        XCTAssertTrue(sync.prompts.isEmpty)
+    }
+
+    /// A push's wake stops waiting for the confirmations' sweep at its
+    /// limit, and the sweep carries on.
+    func testAPushStopsWaitingForTheSweepAtItsLimit() async {
+        var finished = false
+        let slow = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            finished = true
+        }
+        let started = Date()
+        await AppState.wait(for: slow, until: started.addingTimeInterval(0.2))
+        XCTAssertFalse(finished, "the wait ended before the sweep")
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1.5)
+        await slow.value
+        XCTAssertTrue(finished)
+
+        let quick = Task { @MainActor in }
+        let again = Date()
+        await AppState.wait(for: quick, until: again.addingTimeInterval(5))
+        XCTAssertLessThan(Date().timeIntervalSince(again), 2, "a finished sweep ends the wait at once")
+    }
+
+    /// Classic's spoken yes answers the call's own bot's confirmation, even
+    /// when another bot's of the same id is listed ahead of it.
+    func testASpokenYesAnswersTheCallsOwnBotsConfirmationOfASharedId() async {
+        let state = AppState(defaults: makeScratchDefaults("PresentedScreensSpokenYes"), loadSavedConnection: false)
+        state.activeProfile = "default"
+        for (profile, title) in [("code", "B?"), ("default", "A?")] {
+            await state.presentedScreens.sync(dashboard: "host", profile: profile, installationID: "i",
+                                              takesCards: { false }) { _, _ in
+                ["ok": true, "prompts": [["id": "x", "title": title, "action_label": "OK"]]]
+            }
+        }
+        XCTAssertEqual(state.presentedScreens.prompts.map(\.profile), ["code", "default"])
+        XCTAssertEqual(state.spokenApprovalsWaiting().presented.map(\.title), ["A?"])
+        let answered = await state.answerWaitingBySpeech("yes")
+        XCTAssertTrue(answered)
+        XCTAssertEqual(state.presentedScreens.prompts.map(\.title), ["B?"], "the other bot's still waits for a tap")
     }
 }

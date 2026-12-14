@@ -20,7 +20,8 @@ extension AppState {
         // yes or no answers it.
         let cardOnly = phoneSync.prompts.filter { SpokenApprovals.answeredOnlyOnCard($0.change.kind) }.map(\.id)
         waiting.staleChanges = (phoneChangesWaitingAtLastWords ?? Set(waiting.phoneChanges)).union(cardOnly)
-        waiting.presented = presentedScreens.prompts.filter { !$0.isExpired() }
+        // Only the voice profile's: another bot's confirmation waits for a tap.
+        waiting.presented = presentedConfirmsForCall
         if let sessionId = activeSessionId, !sessionId.isEmpty {
             let open = chatOwnSessionIDs(for: sessionId)
             waiting.chatApprovals = messages.compactMap { message -> String? in
@@ -60,7 +61,8 @@ extension AppState {
             await phoneSync.answer(prompt, approve: approve)
             Task { await self.runPhoneSync(reason: .answered) }
         case .presented(let id):
-            guard let prompt = presentedScreens.prompts.first(where: { $0.id == id && !$0.isExpired() }) else { return false }
+            // The call's own bot's, as counted: another bot's may share the id.
+            guard let prompt = presentedConfirmsForCall.first(where: { $0.id == id && !$0.isExpired() }) else { return false }
             presentedScreens.answer(prompt, outcome: approve ? .confirmed : .declined, via: .voice)
             // Reported (and Maps opened) in the background, as with the phone's changes.
             Task { await self.reportPresentedAnswer(prompt, outcome: approve ? .confirmed : .declined) }

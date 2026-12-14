@@ -320,14 +320,35 @@ extension AppState {
     func handlePhoneChangesPush(_ userInfo: [AnyHashable: Any]) async -> PhoneSyncEngine.Outcome? {
         guard Self.isPhoneChangesPush(userInfo) else { return nil }
         // The same wake carries confirmations Hermes asks to present,
-        // exchanged alongside the phone sync rather than ahead of it.
-        async let presented: Void = syncPresentedScreens()
+        // exchanged alongside the phone sync rather than ahead of it. A
+        // background wake has about 30 seconds to report: no profile's
+        // exchange starts past 15, and the wake waits for them until 25.
+        // One still running then (a slow host) carries on unwaited.
+        let woke = Date()
+        let presented = Task { await syncPresentedScreens(everyProfile: true, deadline: woke.addingTimeInterval(15)) }
         // Every wake sends the status, so the host's conduit_phone `fresh`
         // sees a new reading even when nothing changed (issue 888).
         phoneSync.sendStatusOnNextPass()
         let outcome = await runPhoneSync(reason: .push)
-        await presented
+        await Self.wait(for: presented, until: woke.addingTimeInterval(25))
         return outcome
+    }
+
+    /// Waits for `work` until `limit`, whichever comes first; past it the
+    /// work carries on, unwaited.
+    static func wait(for work: Task<Void, Never>, until limit: Date) async {
+        let gate = PushWaitGate()
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            Task { @MainActor in
+                await work.value
+                gate.pass(continuation)
+            }
+            Task { @MainActor in
+                let seconds = max(0, limit.timeIntervalSinceNow)
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                gate.pass(continuation)
+            }
+        }
     }
 
     nonisolated static func isPhoneChangesPush(_ userInfo: [AnyHashable: Any]) -> Bool {
@@ -419,5 +440,17 @@ private final class PhoneRefreshRun: @unchecked Sendable {
             return self.task
         }
         task?.cancel()
+    }
+}
+
+/// Lets the first of the work and the limit end a push's wait.
+@MainActor
+private final class PushWaitGate {
+    private var passed = false
+
+    func pass(_ continuation: CheckedContinuation<Void, Never>) {
+        guard !passed else { return }
+        passed = true
+        continuation.resume()
     }
 }

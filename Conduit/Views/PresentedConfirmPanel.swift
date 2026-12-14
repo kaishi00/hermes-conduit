@@ -13,6 +13,8 @@
 //  an answer to share. Run work's ask (your agent starts work for a room)
 //  offers Change it, Don't start and Start. A computer's ask (Control from
 //  Hermes: may a bot control your computer?) offers Don't Allow and Allow.
+//  Another bot's confirmation names that bot, and over a call it isn't
+//  answered out loud (issue 4547).
 //
 
 import SwiftUI
@@ -26,6 +28,10 @@ struct PresentedConfirmOverlay: View {
     var onEdit: ((PresentedConfirm) -> Void)?
     /// A room's or a Link's ask answered with what to say instead.
     var onSayInstead: ((PresentedConfirm, String) -> Void)?
+    /// The bot that asked, when it isn't the one on screen (issue 4547).
+    var otherBot: (PresentedConfirm) -> String? = { _ in nil }
+    /// Whether the call can answer it out loud: only its own bot's.
+    var answersAloud: (PresentedConfirm) -> Bool = { _ in true }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -34,21 +40,22 @@ struct PresentedConfirmOverlay: View {
             if let prompt = sync.current {
                 PresentedConfirmPanel(
                     prompt: prompt,
-                    inCall: inCall,
+                    inCall: inCall && answersAloud(prompt),
                     onAnswer: { onAnswer(prompt, $0) },
                     // Directions have nothing to edit; a room's or a Link's ask says what to say instead here,
                     // never in a hidden chat.
                     onEdit: prompt.maps == nil && !prompt.isAsk && prompt.computer == nil
                         ? onEdit.map { edit in { () -> Void in edit(prompt) } } : nil,
-                    onSayInstead: prompt.isAsk ? onSayInstead.map { say in { text in say(prompt, text) } } : nil
+                    onSayInstead: prompt.isAsk ? onSayInstead.map { say in { text in say(prompt, text) } } : nil,
+                    otherBot: otherBot(prompt)
                 )
-                .id(prompt.id)
+                .id(prompt.panelKey)
                 .transition(.conduitSlide(edge: .bottom, reduceMotion: reduceMotion))
             }
         }
-        .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: sync.current?.id)
+        .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: sync.current?.panelKey)
         // Leaves when its time runs out, not at the next exchange.
-        .task(id: sync.current?.id) {
+        .task(id: sync.current?.panelKey) {
             guard let expires = sync.current?.expiresAt else { return }
             let wait = expires.timeIntervalSinceNow
             if wait > 0 {
@@ -65,6 +72,8 @@ struct PresentedConfirmPanel: View {
     let onAnswer: (PresentedConfirmOutcome) -> Void
     let onEdit: (() -> Void)?
     var onSayInstead: ((String) -> Void)?
+    /// Another bot's confirmation, shown over this one's screen: its name.
+    var otherBot: String?
 
     @State private var sayingInstead = false
     /// The preview's own height, so its box is only as tall as its text
@@ -86,8 +95,20 @@ struct PresentedConfirmPanel: View {
         return AppLocalization.string("Or just say yes", table: .chat)
     }
 
-    /// Who asks: a room's agent, a linked person's Hermes, or Hermes.
+    /// Who asks: a room's agent, a linked person's Hermes, or Hermes; and
+    /// another bot's, by that bot's name.
     private var asker: String {
+        let bot = otherBot?.isEmpty == false ? otherBot : nil
+        guard let source = sourceAsker else {
+            if let bot { return AppLocalization.string("\(bot) asks") }
+            return AppLocalization.string("Hermes asks", table: .chat)
+        }
+        if let bot { return "\(bot) · \(source)" }
+        return source
+    }
+
+    /// A room's, a Link's or the computer's ask, said as such.
+    private var sourceAsker: String? {
         if prompt.computer != nil { return AppLocalization.string("Control from Hermes", table: .chat) }
         if let name = prompt.room?.name, !name.isEmpty {
             return AppLocalization.string("Asked in \(name)", table: .chat)
@@ -96,7 +117,7 @@ struct PresentedConfirmPanel: View {
             return link.name.isEmpty ? AppLocalization.string("A linked person's Hermes asks", table: .chat)
                 : AppLocalization.string("\(link.name)'s Hermes asks", table: .chat)
         }
-        return AppLocalization.string("Hermes asks", table: .chat)
+        return nil
     }
 
     /// A Link's question has nothing to share: it's not answered.
@@ -188,7 +209,8 @@ struct PresentedConfirmPanel: View {
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
         .onAppear {
-            if prompt.isAsk || prompt.computer != nil {
+            // Another bot's confirmation says which bot asks, as its label does.
+            if prompt.isAsk || prompt.computer != nil || otherBot?.isEmpty == false {
                 AccessibilityNotification.Announcement("\(asker). \(prompt.title)").post()
             } else {
                 AccessibilityNotification.Announcement(AppLocalization.string("Hermes asks: \(prompt.title)")).post()

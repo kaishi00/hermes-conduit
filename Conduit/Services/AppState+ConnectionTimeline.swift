@@ -267,7 +267,7 @@ extension AppState {
             activateLocationSharing()
             LocationSharingController.shared.appBecameActive()
             Task { await runPhoneSync(reason: .foreground) }
-            Task { await syncPresentedScreens() }
+            Task { await syncPresentedScreens(everyProfile: true) }
             // An invite that came while Conduit was away, its push missed,
             // and a room that started meanwhile.
             Task { await refreshLinkedRoomsOnForeground() }
