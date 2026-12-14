@@ -33,6 +33,28 @@ private final class StudioStub {
     }
 }
 
+@MainActor
+private final class SlowDownload {
+    var started = 0
+    var stopped = false
+
+    func client() -> StudioFilmsClient {
+        StudioFilmsClient(
+            request: { _, _, _ in [:] },
+            download: { [unowned self] _, _, _ in
+                self.started += 1
+                do {
+                    try await Task.sleep(nanoseconds: 60_000_000_000)
+                } catch {
+                    self.stopped = true
+                    throw error
+                }
+                return URL(fileURLWithPath: "/tmp/never")
+            }
+        )
+    }
+}
+
 private let base = "/api/plugins/conduit_push/studio/films"
 
 private func filmRecord(online: Bool = false) -> [String: Any] {
@@ -157,5 +179,31 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertEqual(stub.downloads.last?.path, "\(base)/a1b2c3d4e5/preview?f=posters%2Fscenes%2Fa%20b.mp4.jpg")
         XCTAssertEqual(stub.downloads.last?.filename, "a b.mp4.jpg")
         XCTAssertEqual(stub.downloads.last?.maxBytes, StudioFilmsClient.maxPreviewBytes)
+    }
+
+    func testAPreviewDownloadStopsOnceNobodyWaitsForIt() async throws {
+        let stub = StudioStub()
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        await model.reload(stub.client())
+        let slow = SlowDownload()
+        let client = slow.client()
+        let first = Task { await model.preview("cuts/working-3f.mp4", client) }
+        let second = Task { await model.preview("cuts/working-3f.mp4", client) }
+        while slow.started == 0 { await Task.yield() }
+        for _ in 0..<20 { await Task.yield() }
+        // One of two callers going leaves the download running for the other.
+        first.cancel()
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertFalse(slow.stopped)
+        second.cancel()
+        let firstURL = await first.value
+        let secondURL = await second.value
+        XCTAssertNil(firstURL)
+        XCTAssertNil(secondURL)
+        XCTAssertTrue(slow.stopped)
+        XCTAssertEqual(slow.started, 1)
+        // Stopped because nobody watched it, which isn't a failed preview.
+        XCTAssertTrue(model.failedPreviews.isEmpty)
     }
 }

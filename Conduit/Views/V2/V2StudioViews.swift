@@ -54,6 +54,8 @@ final class StudioFilmModel: ObservableObject {
     @Published var noteAt: Double?
     @Published var noteCut: StudioCut?
     private var downloads: [String: Task<URL?, Never>] = [:]
+    /// Who waits for each running download.
+    private var waiters: [String: Set<UUID>] = [:]
 
     init(id: String) {
         self.id = id
@@ -95,31 +97,55 @@ final class StudioFilmModel: ObservableObject {
 
     /// The preview of `file`, downloaded once while Studio is open (a second
     /// caller waits for the same download); nil when the host has none or it failed.
+    /// The download stops once every caller waiting on it has gone.
     func preview(_ file: String, _ client: StudioFilmsClient) async -> URL? {
         if let url = previews[file] { return url }
-        if let running = downloads[file] { return await running.value }
-        // A preview the host no longer has is missing, not failed.
-        guard film?.previews.contains(file) == true else {
-            failedPreviews.remove(file)
-            return nil
-        }
-        failedPreviews.remove(file)
-        let filmID = id
-        let download = Task { @MainActor () -> URL? in
-            do {
-                return try await client.preview(filmID, file: file)
-            } catch StudioFilmsClient.Failure.gone {
-                return nil
-            } catch {
-                self.failedPreviews.insert(file)
+        let download: Task<URL?, Never>
+        if let running = downloads[file] {
+            download = running
+        } else {
+            // A preview the host no longer has is missing, not failed.
+            guard film?.previews.contains(file) == true else {
+                failedPreviews.remove(file)
                 return nil
             }
+            failedPreviews.remove(file)
+            let filmID = id
+            download = Task { @MainActor () -> URL? in
+                do {
+                    return try await client.preview(filmID, file: file)
+                } catch StudioFilmsClient.Failure.gone {
+                    return nil
+                } catch {
+                    // Stopped because nobody waits for it any more: not a failure.
+                    if !Task.isCancelled { self.failedPreviews.insert(file) }
+                    return nil
+                }
+            }
+            downloads[file] = download
         }
-        downloads[file] = download
-        let url = await download.value
-        downloads[file] = nil
+        let waiter = UUID()
+        waiters[file, default: []].insert(waiter)
+        let url = await withTaskCancellationHandler {
+            await download.value
+        } onCancel: {
+            Task { @MainActor in self.leave(file, waiter, download, cancelling: true) }
+        }
+        leave(file, waiter, download, cancelling: false)
+        if downloads[file] == download { downloads[file] = nil }
         if let url { previews[file] = url }
         return url
+    }
+
+    /// One caller stops waiting for `file`; the last one to go while it's
+    /// still running stops the download.
+    private func leave(_ file: String, _ waiter: UUID, _ download: Task<URL?, Never>, cancelling: Bool) {
+        guard waiters[file]?.remove(waiter) != nil else { return }
+        if waiters[file]?.isEmpty == true { waiters[file] = nil }
+        if cancelling, waiters[file] == nil, downloads[file] == download {
+            downloads[file] = nil
+            download.cancel()
+        }
     }
 
     /// Clears the note once it went into the film's inbox.
@@ -784,6 +810,10 @@ private struct StudioShelfPreview: View {
     /// Counts Try again after a failed download.
     @State private var attempt = 0
 
+    private var available: Bool {
+        model.film?.previews.contains(item.file) == true
+    }
+
     var body: some View {
         NavigationStack {
             ZStack {
@@ -822,8 +852,14 @@ private struct StudioShelfPreview: View {
                 }
             }
         }
-        .task(id: attempt) {
+        // Comes back by itself when the host's preview appears or goes.
+        .task(id: "\(attempt)-\(available)") {
+            player?.pause()
+            player = nil
+            url = nil
+            tried = false
             url = await model.preview(item.file, client)
+            guard !Task.isCancelled else { return }
             if let url, item.kind == "video" || item.kind == "audio" {
                 let player = AVPlayer(url: url)
                 self.player = player
