@@ -3224,6 +3224,8 @@ struct ComposerBar: View {
         dictation.cancel()
         ReturnKeyTextView.cancelPendingPaste()
         isShowingFullEditor = false
+        // A quote's comment sheet edits a quote of the chat it opened in.
+        editingQuote = nil
         // A send from the sheet kept focus for the chat it was in, not the
         // one loading now.
         focusesAfterFullEditor = false

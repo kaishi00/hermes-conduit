@@ -318,6 +318,11 @@ extension ComposerDraftStoreTests {
             "A passage is found in the reply it came from, line breaks as drawn"
         )
         XCTAssertNil(AppState.quotedReplyMessageID(quote: "not in any", quotedIn: "u1", in: transcript))
+        let marked = [row("a1", .assistant, "**Keep** your `secrets` safe."), row("u1", .user, "Q")]
+        XCTAssertEqual(
+            AppState.quotedReplyMessageID(quote: "Keep your secrets", quotedIn: "u1", in: marked), "a1",
+            "A selection reads the drawn words, without Markdown's marks"
+        )
     }
 
     @MainActor

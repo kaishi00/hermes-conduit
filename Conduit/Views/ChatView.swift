@@ -2299,7 +2299,7 @@ struct SteerMessageContent: View, Equatable {
         }
         .textSelection(.enabled)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(AppLocalization.string("Steered: \(parts?.message ?? reply?.message ?? message.content)", table: .chat))
+        .accessibilityLabel(AppLocalization.string("Steered: \(QuotedMessage.ownWords(of: message.content))", table: .chat))
     }
 }
 

@@ -121,11 +121,17 @@ extension AppState {
         if let whole = earlier.last(where: { $0.role == .assistant && ChatQuote.blockquote($0.content) == quoted }) {
             return whole.id
         }
-        let passage = PinnedReply.folded(quote, limit: .max)
+        let passage = passageFolded(quote)
         guard !passage.isEmpty else { return nil }
         return earlier.last {
-            $0.role == .assistant && PinnedReply.folded($0.content, limit: .max).contains(passage)
+            $0.role == .assistant && passageFolded($0.content).contains(passage)
         }?.id
+    }
+
+    /// Words as a selection reads them: whitespace folded and Markdown's
+    /// emphasis and code marks left out, which the drawn text doesn't show.
+    static func passageFolded(_ text: String) -> String {
+        PinnedReply.folded(String(text.filter { !"*_`~".contains($0) }), limit: .max)
     }
 
     /// The newest reply, when no message was sent after it: the turn /retry
