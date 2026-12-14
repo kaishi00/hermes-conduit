@@ -8,9 +8,12 @@
 //
 
 import ImageIO
+import os
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
+
+private let imagePasteLogger = Logger(subsystem: "com.milim.relay", category: "ImagePaste")
 
 struct PastedImage: Equatable {
     let data: Data
@@ -477,26 +480,36 @@ final class ImagePasteTextView: ReturnKeyTextView {
         )
     }
 
-    private func imageTypeIdentifier(for provider: NSItemProvider) -> String? {
-        if let registeredImageType = provider.registeredTypeIdentifiers.first(where: { identifier in
-            UTType(identifier)?.conforms(to: .image) == true
-        }) {
-            return registeredImageType
+    /// The image types a provider registers, in the provider's own order
+    /// (highest fidelity first, so a GIF listed before a PNG keeps its
+    /// animation); the next is asked only when one gives no data. Types
+    /// that are not images, and repeats, are dropped.
+    static func orderedImageTypeIdentifiers(_ identifiers: [String]) -> [String] {
+        var seen = Set<String>()
+        return identifiers.filter { identifier in
+            UTType(identifier)?.conforms(to: .image) == true && seen.insert(identifier).inserted
         }
+    }
+
+    private func imageTypeIdentifiers(for provider: NSItemProvider) -> [String] {
+        var types = Self.orderedImageTypeIdentifiers(provider.registeredTypeIdentifiers)
 
         // Some system providers expose an image representation through their
         // conformance query without listing a concrete image UTI that we can
         // resolve locally. Ask the provider for the abstract image type so
-        // loadDataRepresentation can perform the necessary coercion.
-        if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-            return UTType.image.identifier
+        // loadDataRepresentation can perform the necessary coercion. With
+        // concrete types listed, `public.image` would only ask the same
+        // loader again, so it is added for those only when none is listed.
+        if types.isEmpty,
+           provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+            types.append(UTType.image.identifier)
         }
 
-        return nil
+        return types
     }
 
     private func canLoadImageProvider(_ provider: NSItemProvider) -> Bool {
-        imageTypeIdentifier(for: provider) != nil
+        !imageTypeIdentifiers(for: provider).isEmpty
             || provider.canLoadObject(ofClass: UIImage.self)
     }
 
@@ -597,31 +610,89 @@ final class ImagePasteTextView: ReturnKeyTextView {
             return
         }
 
-        let pasteEditorIdentity = editorIdentity
-        if let imageType = imageTypeIdentifier(for: provider) {
-            provider.loadDataRepresentation(forTypeIdentifier: imageType) { [weak self] data, error in
-                guard let data, !data.isEmpty else {
-                    if provider.canLoadObject(ofClass: UIImage.self) {
-                        self?.loadImageObject(
-                            from: provider,
-                            fallbackError: error,
-                            editorIdentity: pasteEditorIdentity
-                        )
-                    } else {
-                        self?.reportImageLoadFailure(error, editorIdentity: pasteEditorIdentity)
-                    }
-                    return
-                }
-                self?.deliverImageData(
-                    data,
-                    typeIdentifier: imageType,
-                    editorIdentity: pasteEditorIdentity
-                )
-            }
+        loadPastedImage(from: provider, editorIdentity: editorIdentity)
+    }
+
+    /// Loads the picture a provider holds. A provider whose types UTType
+    /// does not resolve as images (a screenshot copy can list only
+    /// `com.apple.uikit.image`) has each registered type's data tried and
+    /// kept when `UIImage` can decode it: data that decodes is a picture
+    /// whatever its identifier says. The image object is the last resort.
+    func loadPastedImage(from provider: NSItemProvider, editorIdentity pasteEditorIdentity: UUID?) {
+        let imageTypes = imageTypeIdentifiers(for: provider)
+        if !imageTypes.isEmpty {
+            loadImageData(from: provider, types: imageTypes, editorIdentity: pasteEditorIdentity)
+            return
+        }
+
+        let registered = provider.registeredTypeIdentifiers
+        if !registered.isEmpty {
+            loadImageData(
+                from: provider,
+                types: registered,
+                decodesData: true,
+                editorIdentity: pasteEditorIdentity
+            )
             return
         }
 
         loadImageObject(from: provider, editorIdentity: pasteEditorIdentity)
+    }
+
+    /// Types only, never contents: what a copy offered, for a device run
+    /// to read when a paste fails (#4560).
+    private func logImageLoadFailure(_ provider: NSItemProvider, error: Error?) {
+        let providerTypes = provider.registeredTypeIdentifiers.joined(separator: ", ")
+        let pasteboardTypes = UIPasteboard.general.types.joined(separator: ", ")
+        let errorType = error.map { "\(($0 as NSError).domain) \(($0 as NSError).code)" } ?? "none"
+        imagePasteLogger.error(
+            "Image paste failed. Provider types: [\(providerTypes, privacy: .public)] Pasteboard types: [\(pasteboardTypes, privacy: .public)] Error: \(errorType, privacy: .public)"
+        )
+    }
+
+    /// Tries each image type's data in turn; the next type is asked when one
+    /// has no data, and the image object is the last resort. The first
+    /// error is kept: it names the real failure, where the image object's
+    /// "Could not coerce an item to class UIImage" does not (#4560).
+    private func loadImageData(
+        from provider: NSItemProvider,
+        types: [String],
+        decodesData: Bool = false,
+        firstError: Error? = nil,
+        editorIdentity pasteEditorIdentity: UUID?
+    ) {
+        guard let imageType = types.first else {
+            if provider.canLoadObject(ofClass: UIImage.self) {
+                loadImageObject(
+                    from: provider,
+                    fallbackError: firstError,
+                    editorIdentity: pasteEditorIdentity
+                )
+            } else {
+                logImageLoadFailure(provider, error: firstError)
+                reportImageLoadFailure(firstError, editorIdentity: pasteEditorIdentity)
+            }
+            return
+        }
+        provider.loadDataRepresentation(forTypeIdentifier: imageType) { [weak self] data, error in
+            // Under `decodesData` the type says nothing about the bytes, so
+            // they count only when UIImage can read them.
+            guard let data, !data.isEmpty, !decodesData || UIImage(data: data) != nil else {
+                self?.loadImageData(
+                    from: provider,
+                    types: Array(types.dropFirst()),
+                    decodesData: decodesData,
+                    firstError: firstError ?? error,
+                    editorIdentity: pasteEditorIdentity
+                )
+                return
+            }
+            self?.deliverImageData(
+                data,
+                typeIdentifier: decodesData ? UTType.image.identifier : imageType,
+                editorIdentity: pasteEditorIdentity
+            )
+        }
     }
 
     private func loadImageObject(
@@ -638,8 +709,9 @@ final class ImagePasteTextView: ReturnKeyTextView {
             guard let image = object as? UIImage,
                   let data = ProviderPicture.pngData(image),
                   !data.isEmpty else {
+                self?.logImageLoadFailure(provider, error: fallbackError ?? error)
                 self?.reportImageLoadFailure(
-                    error ?? fallbackError,
+                    fallbackError ?? error,
                     editorIdentity: pasteEditorIdentity
                 )
                 return
