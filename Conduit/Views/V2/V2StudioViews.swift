@@ -233,8 +233,10 @@ final class StudioFilmModel: ObservableObject {
         // The page let its previews go while this one came down, or the film
         // stopped listing it meanwhile (its download was let go): it isn't kept.
         guard visit == visits, film?.previews.contains(file) == true else {
-            // another waiter on this download may have kept the same file: it goes from the cache too
+            // another waiter on this download may have kept the same file: it goes from the cache
+            // too, and nobody joins a download whose file is gone
             if let url, previews[file] == url { previews[file] = nil }
+            if downloads[file] == download { downloads[file] = nil }
             if let url { try? FileManager.default.removeItem(at: url) }
             return nil
         }
