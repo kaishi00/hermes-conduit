@@ -82,14 +82,16 @@ enum ReviewChanges {
     }
 
     /// The kept review a card shows: one whose summary the card's text
-    /// holds, nearest the card's time (the newest without one); else, with
-    /// no summary to go by, the nearest within two minutes.
+    /// holds, nearest the card's time and within ten minutes of it (the
+    /// newest, for a card with no time); else the nearest within two minutes.
     static func match(_ reviews: [KeptReview], summary: String, at date: Date?) -> KeptReview? {
         let text = squashed(summary)
         func distance(_ review: KeptReview) -> TimeInterval { date.map { abs(review.at.timeIntervalSince($0)) } ?? 0 }
         func nearest(_ list: [KeptReview]) -> KeptReview? { list.min { distance($0) < distance($1) } }
         let said = reviews.filter { !$0.summary.isEmpty && text.contains(squashed($0.summary)) }
-        if !said.isEmpty { return date == nil ? said.max { $0.at < $1.at } : nearest(said) }
+        // "Memory updated" repeats: a card whose own review is gone takes no other one ten minutes away.
+        if date == nil, let newest = said.max(by: { $0.at < $1.at }) { return newest }
+        if let near = nearest(said), distance(near) <= 600 { return near }
         guard date != nil, let near = nearest(reviews), distance(near) <= 120 else { return nil }
         return near
     }

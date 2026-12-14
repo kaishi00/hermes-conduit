@@ -36,6 +36,8 @@ final class ReviewChangesTests: XCTestCase {
         XCTAssertEqual(ReviewChanges.match(kept, summary: "Memória atualizada", at: Date(timeIntervalSince1970: 290))?.id, "300")
         XCTAssertNil(ReviewChanges.match(kept, summary: "Memória atualizada", at: Date(timeIntervalSince1970: 900)))
         XCTAssertNil(ReviewChanges.match(kept, summary: "Memória atualizada", at: nil))
+        // A card whose own review has gone takes no other with the same words.
+        XCTAssertNil(ReviewChanges.match(kept, summary: "Memory updated", at: Date(timeIntervalSince1970: 300 + 86_400)))
     }
 
     func testASkillOpensInItsOwnFolder() {
