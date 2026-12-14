@@ -4297,6 +4297,9 @@ final class AppState: ObservableObject {
     /// The last call attached to a chat, which a reconnect in the same chat
     /// goes on as (#556) instead of starting a second call.
     var lastChatCall: (recorder: VoiceTranscriptRecorder, chatID: String, startedAt: Date, endedAt: Date)?
+    /// Calls begun so far, so a hang-up's late lookup can tell a newer call
+    /// has begun since.
+    var voiceCallStarts = 0
     /// The call kept with its chat whose transcript is open (#556).
     @Published var chatCallTranscript: VoiceChatCall?
     /// The call card tap whose fetch may still set the transcript.

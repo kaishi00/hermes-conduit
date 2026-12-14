@@ -537,6 +537,7 @@ extension AppState {
             ) ? last : nil
         }
         lastChatCall = nil
+        voiceCallStarts += 1
         let recorder = VoiceTranscriptRecorder(
             engine: engine,
             profile: profile,
@@ -751,6 +752,9 @@ extension AppState {
         } else {
             endBackgroundTask = {}
         }
+        // A call begun since this hang-up is the one a call again goes on
+        // as: this one's late lookup doesn't put itself back in its place.
+        let startsAtHangUp = voiceCallStarts
         Task { [weak self] in
             defer { endBackgroundTask() }
             // The call's chat has no stored id on the device (a Bot Chat
@@ -770,7 +774,20 @@ extension AppState {
                 // A call again within the window goes on in this row, as one
                 // whose stored id the device knew at hang-up does; not once a
                 // newer call has begun or been kept.
-                if let self, self.lastChatCall == nil, self.voiceCallRecorder == nil {
+                // The id is remembered for the chat's runtime id too, so the
+                // next call's start finds it (`voiceCallChatID`) and matches.
+                if let self, self.voiceCallStarts == startsAtHangUp, self.lastChatCall == nil, self.voiceCallRecorder == nil {
+                    // In the call's own dashboard's index, never another's.
+                    let index: ConversationIdentityIndex?
+                    if let owner = callDashboard?.owner, !self.ownsDashboardRuntime(owner) {
+                        index = self.runtime(for: owner.dashboardID)?.conversationIdentityIndex
+                    } else {
+                        index = self.conversationIdentityIndex
+                    }
+                    index?.recordAuthoritative(
+                        runtimeID: attachment.thread.runtimeSessionID, durableID: stored,
+                        profile: attachment.thread.profile ?? recorder.profile, source: .activeList
+                    )
                     self.lastChatCall = (recorder, stored, attachment.startedAt, attachment.endedAt ?? Date())
                 }
             }

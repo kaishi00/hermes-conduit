@@ -603,6 +603,8 @@ final class CallSideChatTests: XCTestCase {
         // as one whose stored id the device knew at hang-up does.
         XCTAssertEqual(appState.lastChatCall?.chatID, "st-new")
         XCTAssertTrue(appState.lastChatCall?.recorder === recorder)
+        // The next call's start finds the id too, so it matches that row.
+        XCTAssertEqual(appState.voiceCallChatID(for: chat, profile: "default"), "st-new")
     }
 
     /// Issue 4475: the hang-up asks the call's own client, taken as the call
