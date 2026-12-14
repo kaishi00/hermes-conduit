@@ -413,10 +413,14 @@ struct V2StudioScreen: View {
     /// Taken once as Studio opens, so after a switch to another dashboard its
     /// reads are refused rather than asking the new one for this one's films.
     @State private var client: StudioFilmsClient
+    /// The dashboard the films were read from, taken with the client: a bot's film chat opens there, even after a
+    /// switch behind Studio (a notification for another dashboard).
+    @State private var dashboardID: UUID?
 
     init(appState: AppState) {
         self.appState = appState
         _client = State(initialValue: appState.studioFilmsClient)
+        _dashboardID = State(initialValue: appState.activeDashboardID)
     }
 
     var body: some View {
@@ -433,7 +437,7 @@ struct V2StudioScreen: View {
                     V2StudioFilmPage(client: client, summary: film) { session, profile in
                         // the chat opens in Conduit's chats, on the bot's profile, once Studio is out of the way
                         dismiss()
-                        appState.openAppLink(.session(id: session, profile: profile))
+                        appState.openAppLink(.session(id: session, profile: profile, dashboard: dashboardID?.uuidString))
                     }
                 }
         }
@@ -556,7 +560,7 @@ struct V2StudioFilmPage: View {
     @State private var place = StudioPlace.watch
 
     init(client: StudioFilmsClient, summary: StudioFilmSummary,
-         openChat: @escaping (_ session: String, _ profile: String?) -> Void = { _, _ in }) {
+         openChat: @escaping (_ session: String, _ profile: String?) -> Void) {
         self.client = client
         self.summary = summary
         self.openChat = openChat
@@ -1163,7 +1167,10 @@ private struct StudioRoom: View {
                     }
                     switch agent.talk {
                     case .stream:
-                        Button(AppLocalization.string("Talk")) { talking = agent }
+                        Button(AppLocalization.string("Talk")) {
+                            Haptics.light()
+                            talking = agent
+                        }
                             .buttonStyle(.bordered)
                             .scaledFont(.subheadline)
                     case .docked(let chatName, let session, let profile):
