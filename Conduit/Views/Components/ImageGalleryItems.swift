@@ -129,8 +129,7 @@ enum ChatImageGallery {
         for message in messages {
             switch message.role {
             case .user:
-                let reply = ReplyQuoteEnvelope.parse(message.content)
-                let text = reply?.message ?? message.content
+                let text = QuotedMessage.message(of: message.content)
                 if VoiceMessage.parse(text) == nil {
                     items += markdownItems(text, resolver: resolver, recognizesGatewayMedia: false)
                 }

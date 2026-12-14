@@ -24,9 +24,23 @@ extension AppState {
         composerIsEnabled
     }
 
-    /// Selected transcript text goes into the draft as a `>` quote.
-    func quoteIntoComposer(_ selectedText: String) {
+    /// Text selected in a reply attaches as a quote chip, after any already
+    /// there, its passage marked in the reply while it waits (desktop issue
+    /// 1672). Text selected anywhere else in the chat (your own message, a
+    /// note) goes into the draft as a `>` quote.
+    func quoteIntoComposer(_ selectedText: String, inMessage messageID: String? = nil) {
         guard canQuoteIntoComposer() else { return }
+        guard selectedText.contains(where: { !$0.isWhitespace }) else { return }
+        if let messageID, messages.contains(where: { $0.id == messageID && $0.role == .assistant }) {
+            let reference = ComposerReplyReference(
+                authorName: conversationAgentIdentity.name,
+                text: selectedText.trimmingCharacters(in: .whitespacesAndNewlines),
+                messageID: messageID,
+                isPassage: true
+            )
+            composerQuoteRequest = ComposerQuoteRequest(content: .reply(reference))
+            return
+        }
         let quote = ChatQuote.blockquote(selectedText)
         guard !quote.isEmpty else { return }
         composerQuoteRequest = ComposerQuoteRequest(content: .text(quote))
@@ -50,7 +64,8 @@ extension AppState {
         guard message.content.contains(where: { !$0.isWhitespace }) else { return }
         let reference = ComposerReplyReference(
             authorName: conversationAgentIdentity.name,
-            text: message.content
+            text: message.content,
+            messageID: message.id
         )
         composerQuoteRequest = ComposerQuoteRequest(content: .reply(reference))
     }
@@ -91,18 +106,35 @@ extension AppState {
         }?.id
     }
 
-    /// The newest reply before `messageID` whose words are `quote`. The
-    /// envelope carries only the words, so a reply is found by them, as
+    /// The newest reply before `messageID` whose words are `quote`, or,
+    /// failing that, the newest that holds it (a passage selected in it).
+    /// The envelope carries only the words, so a reply is found by them, as
     /// a Markdown quote compares them (trailing spaces and blank edges
-    /// dropped).
+    /// dropped); a passage is looked for with whitespace folded, since a
+    /// selection spans lines as drawn.
     static func quotedReplyMessageID(quote: String, quotedIn messageID: String, in transcript: [ChatMessage]) -> String? {
         let quoted = ChatQuote.blockquote(quote)
         guard !quoted.isEmpty else { return nil }
         // A waiting message isn't in the transcript yet: it comes last.
         let index = transcript.firstIndex { $0.id == messageID } ?? transcript.endIndex
-        return transcript[..<index].last {
-            $0.role == .assistant && ChatQuote.blockquote($0.content) == quoted
+        let earlier = transcript[..<index]
+        if let whole = earlier.last(where: { $0.role == .assistant && ChatQuote.blockquote($0.content) == quoted }) {
+            return whole.id
+        }
+        let passage = passageFolded(quote)
+        // A word or two is in too many replies to say which one it came from.
+        guard passage.count >= PinnedPassageMatch.minimumLineLength else { return nil }
+        return earlier.last {
+            $0.role == .assistant && passageFolded($0.content).contains(passage)
         }?.id
+    }
+
+    /// Words as a selection reads them: whitespace folded, a link's text
+    /// without its address, and Markdown's emphasis and code marks left
+    /// out, which the drawn text doesn't show.
+    static func passageFolded(_ text: String) -> String {
+        let linkText = text.replacingOccurrences(of: #"!?\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+        return PinnedReply.folded(String(linkText.filter { !"*_`~".contains($0) }), limit: .max)
     }
 
     /// The newest reply, when no message was sent after it: the turn /retry

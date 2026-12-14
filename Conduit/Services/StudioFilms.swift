@@ -47,8 +47,13 @@ struct StudioCut: Equatable {
         self.file = file
         key = StudioFilmsClient.text(raw["key"])
         frames = (raw["frames"] as? NSNumber)?.intValue ?? 0
-        let fps = (raw["fps"] as? NSNumber)?.doubleValue ?? 0
-        self.fps = fps > 0 ? fps : 30
+        self.fps = StudioCut.rate((raw["fps"] as? NSNumber)?.doubleValue) ?? 30
+    }
+
+    /// A frame rate a film can have (1 to 1000 a second), else nil.
+    static func rate(_ fps: Double?) -> Double? {
+        guard let fps, fps.isFinite, fps >= 1, fps <= 1000 else { return nil }
+        return fps
     }
 
     var seconds: Double { Double(frames) / fps }
@@ -56,8 +61,10 @@ struct StudioCut: Equatable {
     /// The frame shown at `seconds` into the Cut.
     func frame(at seconds: Double) -> Int {
         guard seconds.isFinite else { return 0 }
-        let frame = Int((max(0, seconds) * fps).rounded(.down))
-        return frames > 0 ? min(frame, frames - 1) : frame
+        // clamped before it's a whole number, so no time converts out of range
+        let frame = (max(0, seconds) * fps).rounded(.down)
+        let last = frames > 0 ? Double(frames - 1) : Double(Int32.max)
+        return Int(min(frame, last))
     }
 }
 
@@ -81,8 +88,12 @@ struct StudioChange: Identifiable, Equatable {
         seenIn = StudioFilmsClient.text(raw["seenIn"])
             ?? ((raw["asset"] as? [String: Any]).flatMap { StudioFilmsClient.text($0["title"]) })
         if let frames = raw["cutFrames"] as? [NSNumber], let first = frames.first {
-            let fps = (raw["fps"] as? NSNumber)?.doubleValue ?? 0
-            at = fps > 0 ? first.doubleValue / fps : nil
+            let frame = first.doubleValue
+            if let fps = StudioCut.rate((raw["fps"] as? NSNumber)?.doubleValue), frame.isFinite, frame >= 0 {
+                at = frame / fps
+            } else {
+                at = nil
+            }
         } else {
             at = nil
         }

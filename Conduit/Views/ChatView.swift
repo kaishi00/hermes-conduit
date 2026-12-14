@@ -2063,7 +2063,7 @@ struct UserMessageCopyButton: View {
     }
 
     static func copyText(for message: ChatMessage) -> String {
-        let text = ReplyQuoteEnvelope.parse(message.content)?.message ?? message.content
+        let text = QuotedMessage.ownWords(of: message.content)
         // A voice message copies what was said.
         return VoiceMessage.parse(text)?.transcript ?? text
     }
@@ -2234,7 +2234,7 @@ struct ContentRefusedMessageContent: View, Equatable {
     }
 
     var body: some View {
-        let words = ReplyQuoteEnvelope.parse(message.content)?.message ?? message.content
+        let words = QuotedMessage.ownWords(of: message.content)
         VStack(alignment: .leading, spacing: 8) {
             if words.contains(where: { !$0.isWhitespace }) {
                 MarkdownText(source: words)
@@ -2281,6 +2281,7 @@ struct SteerMessageContent: View, Equatable {
 
     var body: some View {
         let reply = ReplyQuoteEnvelope.parse(message.content)
+        let parts = QuotedPartsEnvelope.parse(message.content)
         // Markdown draws in UIKit text views, which give SwiftUI no text
         // baseline: top-align the icon in a box one body line tall.
         HStack(alignment: .top, spacing: 8) {
@@ -2289,7 +2290,12 @@ struct SteerMessageContent: View, Equatable {
                 .foregroundStyle(.conduitAura)
                 .frame(height: bodyLineHeight)
                 .accessibilityHidden(true)
-            if let reply {
+            if let parts {
+                VStack(alignment: .leading, spacing: 8) {
+                    QuotedPartsCards(parts: parts.parts, onAccentSurface: false, quotedIn: message.id)
+                    MarkdownText(source: parts.message)
+                }
+            } else if let reply {
                 VStack(alignment: .leading, spacing: 8) {
                     ReplyReferenceQuoteCard(quote: reply.quote, onAccentSurface: false, quotedIn: message.id)
                     MarkdownText(source: reply.message)
@@ -2310,7 +2316,7 @@ struct SteerMessageContent: View, Equatable {
         }
         .textSelection(.enabled)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(AppLocalization.string("Steered: \(reply?.message ?? message.content)", table: .chat))
+        .accessibilityLabel(AppLocalization.string("Steered: \(QuotedMessage.ownWords(of: message.content))", table: .chat))
     }
 }
 
@@ -2357,12 +2363,17 @@ struct UserMessageContent: View, Equatable {
     var body: some View {
         // A message that quoted a whole reply (#385) shows a compact
         // "Replying to" card instead of the full quote.
-        let reply = ReplyQuoteEnvelope.parse(message.content)
-        let text = reply?.message ?? message.content
+        // Several quotes, or one with a comment (desktop issue 1672), show
+        // a numbered card for each.
+        let parts = QuotedPartsEnvelope.parse(message.content)
+        let reply = parts == nil ? ReplyQuoteEnvelope.parse(message.content) : nil
+        let text = parts?.message ?? reply?.message ?? message.content
         // A voice message: the recording, then what was said.
         let voice = VoiceMessage.parse(text)
         VStack(alignment: .leading, spacing: 9) {
-            if let reply {
+            if let parts {
+                QuotedPartsCards(parts: parts.parts, quotedIn: message.id)
+            } else if let reply {
                 ReplyReferenceQuoteCard(quote: reply.quote, quotedIn: message.id)
             }
 
@@ -3678,10 +3689,11 @@ private struct ReviewSummaryCard: View {
     @State private var changes: [ReviewChange]?
     @State private var askedForChanges = false
     @State private var openedChange: ReviewChange?
+    @Environment(\.chatRowState) private var rowState
 
     private var details: [String] { activity.details?.filter { !$0.isEmpty } ?? [] }
     /// A card opens when it has details, or when its host may keep what it changed.
-    private var opens: Bool { !details.isEmpty || appState.listsReviewChanges }
+    private var opens: Bool { !details.isEmpty || rowState.reviewChanges }
     /// Hermes' fixed summaries in the app's language, at draw time
     /// (`appLanguage` re-renders this on a change).
     private var summary: String { MessageNormalizer.localizedReviewSummary(activity.summary) }
@@ -3774,9 +3786,13 @@ private struct ReviewSummaryCard: View {
     }
 
     private func readChanges() {
-        guard !askedForChanges, appState.listsReviewChanges else { return }
-        askedForChanges = true
+        guard !askedForChanges, rowState.reviewChanges else { return }
         let date = MessageTimestampFormatter.date(from: timestamp)
+        // A time that doesn't read can't bound the match: the line shows alone
+        // rather than another review's changes. A card with no time at all
+        // takes the newest with its words (ReviewChanges.match).
+        if date == nil, !timestamp.trimmingCharacters(in: .whitespaces).isEmpty { return }
+        askedForChanges = true
         Task { @MainActor in
             let found = await appState.loadReviewChanges(summary: activity.summary, at: date)
             withAnimation(ConduitMotion.response) { changes = found }

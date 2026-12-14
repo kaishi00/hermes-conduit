@@ -56,16 +56,27 @@ final class StudioFilmModel: ObservableObject {
     private var downloads: [String: Task<URL?, Never>] = [:]
     /// Who waits for each running download.
     private var waiters: [String: Set<UUID>] = [:]
+    /// Film reads started, so only the newest one's answer is shown.
+    private var reads = 0
+    /// Previews the film lists that the host answered it no longer has.
+    @Published private(set) var missingPreviews: Set<String> = []
 
     init(id: String) {
         self.id = id
     }
 
     func reload(_ client: StudioFilmsClient) async {
+        // A read started earlier (the page's poll) that answers after a newer
+        // one (the read after an act) never puts the older film back.
+        reads += 1
+        let read = reads
         do {
-            film = try await client.film(id)
+            let film = try await client.film(id)
+            guard read == reads else { return }
+            self.film = film
             failure = nil
         } catch {
+            guard read == reads else { return }
             failure = StudioWords.failure(error)
         }
     }
@@ -87,12 +98,15 @@ final class StudioFilmModel: ObservableObject {
     }
 
     func withdraw(_ entry: StudioInboxEntry, _ client: StudioFilmsClient) async {
+        var refused: String?
         do {
             _ = try await client.withdraw(id, entry: entry.id)
         } catch {
-            failure = StudioWords.failure(error)
+            refused = StudioWords.failure(error)
         }
         await reload(client)
+        // a read that went fine doesn't hide why taking it back didn't
+        if let refused { failure = refused }
     }
 
     /// The preview of `file`, downloaded once while Studio is open (a second
@@ -110,11 +124,13 @@ final class StudioFilmModel: ObservableObject {
                 return nil
             }
             failedPreviews.remove(file)
+            missingPreviews.remove(file)
             let filmID = id
             download = Task { @MainActor () -> URL? in
                 do {
                     return try await client.preview(filmID, file: file)
                 } catch StudioFilmsClient.Failure.gone {
+                    self.missingPreviews.insert(file)
                     return nil
                 } catch {
                     // Stopped because nobody waits for it any more: not a failure.
@@ -148,11 +164,22 @@ final class StudioFilmModel: ObservableObject {
         }
     }
 
-    /// Clears the note once it went into the film's inbox.
-    func noteSent() {
+    /// Clears the note once it went into the film's inbox, unless the person
+    /// kept writing while it went (those words weren't sent).
+    func noteSent(_ sent: String) {
+        guard note.trimmingCharacters(in: .whitespacesAndNewlines) == sent else { return }
         note = ""
         noteAt = nil
         noteCut = nil
+    }
+
+    /// The page closed: its downloads stop and its previews leave the phone.
+    func forgetPreviews() {
+        for download in downloads.values { download.cancel() }
+        downloads = [:]
+        waiters = [:]
+        for url in previews.values { try? FileManager.default.removeItem(at: url) }
+        previews = [:]
     }
 }
 
@@ -178,7 +205,7 @@ enum StudioWords {
         let computer = film.computerName.isEmpty ? AppLocalization.string("Your computer") : film.computerName
         return film.online
             ? String(format: AppLocalization.string("Studio is open on %@, so what you send is done right away."), computer)
-            : String(format: AppLocalization.string("%@ is off. What you send waits until Studio opens there."), computer)
+            : String(format: AppLocalization.string("Studio isn’t open on %@. What you send waits until it opens there."), computer)
     }
 
     /// What an inbox entry did, in a few words.
@@ -198,7 +225,8 @@ enum StudioWords {
 
     /// Seconds as a Cut's clock: 1:05.
     static func clock(_ seconds: Double) -> String {
-        let whole = seconds.isFinite ? max(0, Int(seconds.rounded(.down))) : 0
+        // out of a clock's range (a bad record) reads as the start, never a crash
+        let whole = seconds.isFinite && seconds < 1e9 ? max(0, Int(seconds.rounded(.down))) : 0
         return String(format: "%d:%02d", whole / 60, whole % 60)
     }
 }
@@ -211,6 +239,14 @@ struct V2StudioScreen: View {
     let appState: AppState
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model = StudioFilmsModel()
+    /// Taken once as Studio opens, so after a switch to another dashboard its
+    /// reads are refused rather than asking the new one for this one's films.
+    @State private var client: StudioFilmsClient
+
+    init(appState: AppState) {
+        self.appState = appState
+        _client = State(initialValue: appState.studioFilmsClient)
+    }
 
     var body: some View {
         NavigationStack {
@@ -223,11 +259,11 @@ struct V2StudioScreen: View {
                     }
                 }
                 .navigationDestination(for: StudioFilmSummary.self) { film in
-                    V2StudioFilmPage(appState: appState, summary: film)
+                    V2StudioFilmPage(client: client, summary: film)
                 }
         }
         .task {
-            await model.reload(appState.studioFilmsClient)
+            await model.reload(client)
         }
         .onDisappear {
             try? FileManager.default.removeItem(at: AppState.studioPreviewsDirectory)
@@ -242,17 +278,21 @@ struct V2StudioScreen: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .failed(let words):
             StudioMessage(text: words) {
-                Task { await model.reload(appState.studioFilmsClient) }
+                Task { await model.reload(client) }
             }
         case .loaded where model.films.isEmpty:
-            StudioMessage(text: AppLocalization.string("Films you open in Conduit Studio on your computer show up here."), retry: nil)
+            // a film the computer opens after this shows up on Refresh
+            StudioMessage(text: AppLocalization.string("Films you open in Conduit Studio on your computer show up here."),
+                          action: AppLocalization.string("Refresh")) {
+                Task { await model.reload(client) }
+            }
         case .loaded:
             List(model.films) { film in
                 NavigationLink(value: film) {
                     StudioFilmRow(film: film)
                 }
             }
-            .refreshable { await model.reload(appState.studioFilmsClient) }
+            .refreshable { await model.reload(client) }
         }
     }
 }
@@ -286,6 +326,7 @@ private struct StudioFilmRow: View {
 
 private struct StudioMessage: View {
     let text: String
+    var action = AppLocalization.string("Try again")
     let retry: (() -> Void)?
 
     var body: some View {
@@ -299,7 +340,7 @@ private struct StudioMessage: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             if let retry {
-                Button(AppLocalization.string("Try again"), action: retry)
+                Button(action, action: retry)
                     .buttonStyle(.bordered)
             }
         }
@@ -326,18 +367,17 @@ private enum StudioPlace: String, CaseIterable, Identifiable {
 
 struct V2StudioFilmPage: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
-    let appState: AppState
+    /// Studio's own, taken once as it opened (see V2StudioScreen).
+    let client: StudioFilmsClient
     let summary: StudioFilmSummary
     @StateObject private var model: StudioFilmModel
     @State private var place = StudioPlace.watch
 
-    init(appState: AppState, summary: StudioFilmSummary) {
-        self.appState = appState
+    init(client: StudioFilmsClient, summary: StudioFilmSummary) {
+        self.client = client
         self.summary = summary
         _model = StateObject(wrappedValue: StudioFilmModel(id: summary.id))
     }
-
-    private var client: StudioFilmsClient { appState.studioFilmsClient }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -387,6 +427,8 @@ struct V2StudioFilmPage: View {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
             }
         }
+        // its previews go with the page, so opening the film again doesn't keep a second copy
+        .onDisappear { model.forgetPreviews() }
     }
 }
 
@@ -455,14 +497,22 @@ private struct StudioWatch: View {
                         .tint(.white)
                 }
                 .padding()
-            } else if let cut, film.previews.contains(cut.file) {
+            } else if let cut, film.previews.contains(cut.file), !model.missingPreviews.contains(cut.file) {
                 ProgressView().tint(.white)
             } else {
-                Text(verbatim: AppLocalization.string("No preview of this Cut yet."))
-                    .scaledFont(.callout)
-                    .foregroundStyle(.white.opacity(0.75))
-                    .multilineTextAlignment(.center)
-                    .padding()
+                VStack(spacing: 10) {
+                    Text(verbatim: AppLocalization.string("No preview of this Cut yet."))
+                        .scaledFont(.callout)
+                        .foregroundStyle(.white.opacity(0.75))
+                        .multilineTextAlignment(.center)
+                    // listed, but the host had no file: it may come with the next one
+                    if let cut, model.missingPreviews.contains(cut.file) {
+                        Button(AppLocalization.string("Try again")) { attempt += 1 }
+                            .buttonStyle(.bordered)
+                            .tint(.white)
+                    }
+                }
+                .padding()
             }
         }
         .aspectRatio(16 / 9, contentMode: .fit)
@@ -480,6 +530,10 @@ private struct StudioWatch: View {
                         player?.pause()
                         model.noteAt = currentSeconds
                         model.noteCut = cut
+                    } else if !now, model.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        // nothing written: the next note takes its own moment
+                        model.noteAt = nil
+                        model.noteCut = nil
                     }
                 }
             HStack {
@@ -494,7 +548,7 @@ private struct StudioWatch: View {
                     let at = model.noteAt ?? currentSeconds
                     Task {
                         if await model.send(StudioFilmsClient.noteOnCut(on, frame: on.frame(at: at), text: words), client) {
-                            model.noteSent()
+                            model.noteSent(words)
                             writing = false
                         }
                     }

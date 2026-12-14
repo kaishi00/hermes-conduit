@@ -153,6 +153,20 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertEqual(act["now"] as? Bool, false)
     }
 
+    func testARecordsOutlandishRatesAndTimesNeverCrash() throws {
+        // a rate no film has falls back to 30 a second, and huge times stay in range
+        let fast = try XCTUnwrap(StudioCut(["file": "cuts/a.mp4", "frames": 240, "fps": 1e20]))
+        XCTAssertEqual(fast.fps, 30)
+        XCTAssertEqual(fast.frame(at: 1), 30)
+        let open = try XCTUnwrap(StudioCut(["file": "cuts/a.mp4", "fps": 24]))
+        XCTAssertEqual(open.frame(at: 1), 24)
+        XCTAssertEqual(open.frame(at: 1e300), Int(Int32.max))
+        let slow: [String: Any] = ["id": "c1", "kind": "change", "text": "x", "status": "draft", "cutFrames": [1], "fps": 1e-20]
+        XCTAssertNil(try XCTUnwrap(StudioChange(slow)).at)
+        XCTAssertEqual(StudioWords.clock(1e20), "0:00")
+        XCTAssertEqual(StudioWords.clock(65), "1:05")
+    }
+
     func testTurningDownTrimsTheReasonAndLeavesAnEmptyOneOut() {
         XCTAssertNil(StudioFilmsClient.declineAsset("s1", why: "  ")["why"])
         XCTAssertEqual(StudioFilmsClient.declineAsset("s1", why: " Too bright ")["why"] as? String, "Too bright")
