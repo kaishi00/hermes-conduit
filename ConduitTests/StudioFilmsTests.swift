@@ -215,6 +215,22 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertEqual(films.first?.waiting, 2)
     }
 
+    func testAFilmMadeOnTheHermesHostSaysItLivesThere() async throws {
+        let stub = StudioStub()
+        let rows: [[String: Any]] = [
+            ["id": "a1b2c3d4e5", "title": "Duel", "computer": "pc-1", "computer_name": "Asuka"],
+            ["id": "f6e5d4c3b2", "title": "Opening", "computer": "hermes-host", "computer_name": "Hermes host", "online": true],
+        ]
+        stub.answers["GET \(base)"] = .success(["ok": true, "films": rows])
+        let films = try await stub.client().list()
+        XCTAssertEqual(films.map(\.onHost), [false, true])
+        var record = filmRecord()
+        record["computer"] = "hermes-host"
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": record])
+        let film = try await stub.client().film("a1b2c3d4e5")
+        XCTAssertTrue(film.onHost)
+    }
+
     func testAFilmReadsItsCutsChangesShelfAndInbox() async throws {
         let stub = StudioStub()
         stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
