@@ -21,7 +21,149 @@ struct SidebarView: View {
         set { selectedTabRaw = newValue.rawValue }
     }
     @State private var showProfilePicker = false
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                // The drawer is a sheet over the drifting chat; only the
+                // persistent column is a main surface of its own.
+                ConduitBackdrop(drifts: presentation == .persistent)
+
+                VStack(spacing: 16) {
+                    ConduitGlassGroup(spacing: 12) {
+                        SidebarHeaderRow(
+                            showProfilePicker: $showProfilePicker,
+                            onRequestSettings: onRequestSettings,
+                            presentation: presentation
+                        )
+                    }
+                    .dynamicTypeSize(...DynamicTypeSize.pinnedChromeCap)
+                    // As V2's top bars: the header row clear of what iOS
+                    // stands in the window's top corners (iPadOS's window
+                    // controls beside the persistent column, a Duo's
+                    // clock). Read inside the column's 14 pt, so only a
+                    // corner reaching past it pads the row.
+                    .cornerClearingHorizontalPadding(0)
+
+                    ConduitGlassGroup(spacing: 8) {
+                        SidebarTabRow(selectedTabRaw: $selectedTabRaw)
+                    }
+                    .dynamicTypeSize(...DynamicTypeSize.pinnedChromeCap)
+
+                    Group {
+                        switch selectedTab {
+                        case .sessions:
+                            SessionList()
+                        case .bots:
+                            BotRosterHost(appState: appState)
+                        case .cron:
+                            CronList()
+                        case .kanban:
+                            SidebarKanbanView(appState: appState)
+                        }
+                    }
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 10)
+            }
+            // The persistent column sits on the window's leading side: the
+            // trailing safe area isn't its own (#1765).
+            .modifier(PersistentColumnContent(isPersistent: presentation == .persistent))
+            .toolbar(.hidden, for: .navigationBar)
+        }
+        .sheet(isPresented: $showProfilePicker) {
+            ProfilePickerSheet()
+                .foldAwareDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                .environmentObject(appState)
+        }
+        .onAppear {
+            // Explicitly migrate removed raw values such as Capabilities.
+            selectedTabRaw = SidebarTab.migrated(rawValue: selectedTabRaw).rawValue
+        }
+    }
+}
+
+/// The sidebar header's row, as the one named type inside its glass group,
+/// so the container's `Content` is this struct and not the inline stack
+/// (issue 4539).
+private struct SidebarHeaderRow: View {
+    @EnvironmentObject var appState: AppState
     @Environment(\.dismiss) private var dismiss
+    @Binding var showProfilePicker: Bool
+    let onRequestSettings: () -> Void
+    let presentation: SidebarPresentation
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button {
+                Haptics.selection()
+                showProfilePicker = true
+            } label: {
+                HStack(spacing: 7) {
+                    ProfileAvatarView(
+                        profile: appState.activeProfile,
+                        displayName: appState.profileDisplayName(appState.activeProfile),
+                        url: appState.profileAvatarURL(for: appState.activeProfile),
+                        size: 28
+                    )
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Workspace")
+                            .scaledFont(.caption2)
+                            .foregroundStyle(.secondary)
+                        Text(appState.profileDisplayName(appState.activeProfile))
+                            .scaledFont(.subheadline.weight(.semibold))
+                            .lineLimit(2)
+                    }
+                    Image(systemName: "chevron.up.chevron.down")
+                        .scaledFont(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 4)
+                .frame(minHeight: 48)
+            }
+            .disabled(appState.isProfileSwitching)
+            .conduitGlassControl(cornerRadius: 18, tint: .conduitAccent.opacity(0.08))
+            .accessibilityIdentifier("sidebar.workspace")
+
+            Spacer(minLength: 0)
+
+            Button {
+                Haptics.selection()
+                onRequestSettings()
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 16, weight: .medium))
+                    .frame(width: 44, height: 44)
+            }
+            .conduitGlassControl(cornerRadius: 18)
+            .accessibilityLabel("Settings")
+
+            if presentation == .drawer {
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 15, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                }
+                .conduitGlassControl(cornerRadius: 18)
+                .accessibilityLabel("Close sessions")
+            }
+        }
+    }
+}
+
+/// The sidebar's tab bar with its glass surface, as the one named type
+/// inside its glass group (issue 4539).
+private struct SidebarTabRow: View {
+    @Binding var selectedTabRaw: String
+
+    private var selectedTab: SidebarTab {
+        SidebarTab.migrated(rawValue: selectedTabRaw)
+    }
 
     private func tabBar(iconOnly: Bool) -> some View {
         EqualWidthHStack(spacing: 6) {
@@ -61,124 +203,14 @@ struct SidebarView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                // The drawer is a sheet over the drifting chat; only the
-                // persistent column is a main surface of its own.
-                ConduitBackdrop(drifts: presentation == .persistent)
-
-                VStack(spacing: 16) {
-                    ConduitGlassGroup(spacing: 12) {
-                        HStack(spacing: 10) {
-                            Button {
-                                Haptics.selection()
-                                showProfilePicker = true
-                            } label: {
-                                HStack(spacing: 7) {
-                                    ProfileAvatarView(
-                                        profile: appState.activeProfile,
-                                        displayName: appState.profileDisplayName(appState.activeProfile),
-                                        url: appState.profileAvatarURL(for: appState.activeProfile),
-                                        size: 28
-                                    )
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text("Workspace")
-                                            .scaledFont(.caption2)
-                                            .foregroundStyle(.secondary)
-                                        Text(appState.profileDisplayName(appState.activeProfile))
-                                            .scaledFont(.subheadline.weight(.semibold))
-                                            .lineLimit(2)
-                                    }
-                                    Image(systemName: "chevron.up.chevron.down")
-                                        .scaledFont(.caption2.weight(.semibold))
-                                        .foregroundStyle(.secondary)
-                                }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 4)
-                                .frame(minHeight: 48)
-                            }
-                            .disabled(appState.isProfileSwitching)
-                            .conduitGlassControl(cornerRadius: 18, tint: .conduitAccent.opacity(0.08))
-                            .accessibilityIdentifier("sidebar.workspace")
-
-                            Spacer(minLength: 0)
-
-                            Button {
-                                Haptics.selection()
-                                onRequestSettings()
-                            } label: {
-                                Image(systemName: "gearshape")
-                                    .font(.system(size: 16, weight: .medium))
-                                    .frame(width: 44, height: 44)
-                            }
-                            .conduitGlassControl(cornerRadius: 18)
-                            .accessibilityLabel("Settings")
-
-                            if presentation == .drawer {
-                                Button {
-                                    dismiss()
-                                } label: {
-                                    Image(systemName: "xmark")
-                                        .font(.system(size: 15, weight: .semibold))
-                                        .frame(width: 44, height: 44)
-                                }
-                                .conduitGlassControl(cornerRadius: 18)
-                                .accessibilityLabel("Close sessions")
-                            }
-                        }
-                    }
-                    .dynamicTypeSize(...DynamicTypeSize.pinnedChromeCap)
-                    // As V2's top bars: the header row clear of what iOS
-                    // stands in the window's top corners (iPadOS's window
-                    // controls beside the persistent column, a Duo's
-                    // clock). Read inside the column's 14 pt, so only a
-                    // corner reaching past it pads the row.
-                    .cornerClearingHorizontalPadding(0)
-
-                    ConduitGlassGroup(spacing: 8) {
-                        // Every tab drops to its icon together once the
-                        // names no longer fit their quarters (large text).
-                        ViewThatFits(in: .horizontal) {
-                            tabBar(iconOnly: false)
-                            tabBar(iconOnly: true)
-                        }
-                        .padding(4)
-                        .conduitGlassSurface(cornerRadius: 20, tint: .conduitAccent.opacity(0.05))
-                    }
-                    .dynamicTypeSize(...DynamicTypeSize.pinnedChromeCap)
-
-                    Group {
-                        switch selectedTab {
-                        case .sessions:
-                            SessionList()
-                        case .bots:
-                            BotRosterHost(appState: appState)
-                        case .cron:
-                            CronList()
-                        case .kanban:
-                            SidebarKanbanView(appState: appState)
-                        }
-                    }
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 10)
-            }
-            // The persistent column sits on the window's leading side: the
-            // trailing safe area isn't its own (#1765).
-            .modifier(PersistentColumnContent(isPersistent: presentation == .persistent))
-            .toolbar(.hidden, for: .navigationBar)
+        // Every tab drops to its icon together once the
+        // names no longer fit their quarters (large text).
+        ViewThatFits(in: .horizontal) {
+            tabBar(iconOnly: false)
+            tabBar(iconOnly: true)
         }
-        .sheet(isPresented: $showProfilePicker) {
-            ProfilePickerSheet()
-                .foldAwareDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .environmentObject(appState)
-        }
-        .onAppear {
-            // Explicitly migrate removed raw values such as Capabilities.
-            selectedTabRaw = SidebarTab.migrated(rawValue: selectedTabRaw).rawValue
-        }
+        .padding(4)
+        .conduitGlassSurface(cornerRadius: 20, tint: .conduitAccent.opacity(0.05))
     }
 }
 
