@@ -31,8 +31,15 @@ final class GPTLiveSession {
         case stopped
     }
 
-    /// How long GPT-Live has, after the answer, to start the session.
+    /// How long GPT-Live has, after the answer, to start the session. A
+    /// WebRTC connection still negotiating then gets this long again, once:
+    /// on cellular through a VPN, ICE alone can take 12 s (issue 4487).
     nonisolated static let startTimeout: Duration = .seconds(15)
+    /// The least time session.started has once WebRTC connects: the
+    /// session can only start over a connected peer, so a connection that
+    /// came up late isn't failed a moment later (issue 4487, connected at
+    /// 11.6 s and failed at 15 s).
+    nonisolated static let startAfterConnect: Duration = .seconds(10)
     /// How long a call may stay in WebRTC's temporary `.disconnected`
     /// state before it counts as lost and is reconnected as a new session.
     /// A network handoff that changed the phone's address (a cell handoff
@@ -66,6 +73,12 @@ final class GPTLiveSession {
     private var answeredAt: Date?
     /// WebRTC's connection came up for this call (traced once).
     private var peerConnected = false
+    /// When the start watchdog fails the call, unless session.started
+    /// comes first.
+    private var startDeadline: ContinuousClock.Instant?
+    /// The start window was already lengthened once for a WebRTC
+    /// connection still negotiating.
+    private var startWaitExtended = false
     /// The event set the call speaks: the GA events on the API key or on
     /// Codex's GA endpoint, else the frameless ones (issue 2236).
     private(set) var dialect: GPTLiveProtocol.Dialect = .frameless
@@ -102,6 +115,7 @@ final class GPTLiveSession {
     /// the controller keeps what the user says until it's ready.
     private let holdsAudio: Bool
     private let startTimeout: Duration
+    private let startAfterConnect: Duration
     private let reconnectGrace: Duration
     private var peer: GPTLivePeer?
     /// Kept across peers so a mute set before the call connects (a muted
@@ -124,6 +138,7 @@ final class GPTLiveSession {
         makePeer: @escaping @MainActor () -> GPTLivePeer = { WebRTCGPTLivePeer() },
         holdsAudio: Bool = false,
         startTimeout: Duration = GPTLiveSession.startTimeout,
+        startAfterConnect: Duration = GPTLiveSession.startAfterConnect,
         reconnectGrace: Duration = GPTLiveSession.reconnectGrace,
         waitForUserQuiet: @escaping @MainActor () async throws -> Void = {
             try await Task.sleep(for: GPTLiveProtocol.TurnAssembler.userQuietInterval)
@@ -138,6 +153,7 @@ final class GPTLiveSession {
         self.makePeer = makePeer
         self.holdsAudio = holdsAudio
         self.startTimeout = startTimeout
+        self.startAfterConnect = startAfterConnect
         self.reconnectGrace = reconnectGrace
         self.waitForUserQuiet = waitForUserQuiet
     }
@@ -156,6 +172,8 @@ final class GPTLiveSession {
         answered = false
         answeredAt = nil
         peerConnected = false
+        startDeadline = nil
+        startWaitExtended = false
         dialect = .frameless
         isLastFailureTerminal = false
         turns = GPTLiveProtocol.TurnAssembler(keepsUserTurnAcrossAssistantSpeech: true)
@@ -182,6 +200,11 @@ final class GPTLiveSession {
             guard let self, let peer, self.peer === peer, !self.peerConnected else { return }
             self.peerConnected = true
             self.onTrace?("WebRTC connected")
+            // A connection that came up late still gets its time to start.
+            if self.state == .connecting, let deadline = self.startDeadline {
+                let floor = ContinuousClock.now + self.startAfterConnect
+                if floor > deadline { self.armStartWatchdog(peer, until: floor) }
+            }
         }
         peer.onAudioPaused = { [weak self, weak peer] paused in
             guard let self, let peer, self.peer === peer, self.state == .ready || self.state == .connecting else { return }
@@ -305,14 +328,35 @@ final class GPTLiveSession {
             fail(UserFacingError.message(for: error))
             return
         }
-        let timeout = startTimeout
+        var deadline = ContinuousClock.now + startTimeout
+        // Connected before the answer was applied: still its full time after.
+        if peerConnected { deadline = max(deadline, ContinuousClock.now + startAfterConnect) }
+        armStartWatchdog(peer, until: deadline)
+    }
+
+    /// Fails the call at `deadline` unless session.started comes first.
+    private func armStartWatchdog(_ peer: GPTLivePeer, until deadline: ContinuousClock.Instant) {
+        startDeadline = deadline
+        startWatchdog?.cancel()
         startWatchdog = Task { [weak self] in
-            do { try await Task.sleep(for: timeout) } catch { return }
-            guard let self, self.isCurrent(peer), self.state == .connecting else { return }
-            gptLiveLogger.error("GPT-Live never reported session.started")
-            self.onTrace?("No session.started in time")
-            self.fail(Self.notStartedMessage(voice: self.voice, billing: self.billing))
+            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+            self?.startDeadlinePassed(peer)
         }
+    }
+
+    private func startDeadlinePassed(_ peer: GPTLivePeer) {
+        guard isCurrent(peer), state == .connecting else { return }
+        // WebRTC still negotiating, as on cellular through a VPN: one more
+        // window for it to connect (issue 4487).
+        if !peerConnected, !startWaitExtended {
+            startWaitExtended = true
+            onTrace?("WebRTC still connecting, waiting longer")
+            armStartWatchdog(peer, until: ContinuousClock.now + startTimeout)
+            return
+        }
+        gptLiveLogger.error("GPT-Live never reported session.started")
+        onTrace?(peerConnected ? "No session.started in time" : "No WebRTC connection in time")
+        fail(Self.notStartedMessage(voice: voice, billing: billing))
     }
 
     /// Whether an error from session creation is a terminal host/account
@@ -465,6 +509,7 @@ final class GPTLiveSession {
                 onTrace?("session.started")
                 startWatchdog?.cancel()
                 startWatchdog = nil
+                startDeadline = nil
                 state = .ready
             }
         case .error(let code, let message):
@@ -539,6 +584,7 @@ final class GPTLiveSession {
         connectTask = nil
         startWatchdog?.cancel()
         startWatchdog = nil
+        startDeadline = nil
         reconnectWatchdog?.cancel()
         reconnectWatchdog = nil
         assistantQuietTask?.cancel()

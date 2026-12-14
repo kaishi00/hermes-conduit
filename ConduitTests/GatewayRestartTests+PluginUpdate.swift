@@ -1820,6 +1820,22 @@ extension GatewayRestartTests {
         XCTAssertTrue(host.calls.contains("POST \(NotifierPluginUpdater.installPath)"))
     }
 
+    /// Notifier issues 1379 and 1514: a plugin host or Hermes Desktop pulls
+    /// only, and Hermes' own update there can't be followed, so a failed pull
+    /// ends with the job's words instead of running Hermes' update from here.
+    func testAPullOnlyHostsFailedPullShowsTheJobsWords() async {
+        let host = PluginHost()
+        let detail = "Plugin 'conduit_push' was not found under /root/.hermes/profiles/gamer/plugins."
+        host.selfUpdateJobs = [["id": "j1", "step": "failed", "failed_step": "downloading", "pull_only": true,
+                                "detail": detail]]
+        var updater = host.updater()
+        updater.onHost = true
+        let outcome = await updater.run { _ in }
+        XCTAssertEqual(outcome, .failed(detail: detail))
+        XCTAssertFalse(host.calls.contains("POST \(NotifierPluginUpdater.updatePath)"))
+        XCTAssertFalse(host.calls.contains("POST \(NotifierPluginUpdater.installPath)"))
+    }
+
     func testConduitStopsFollowingALongHostUpdateWithoutCallingItFailed() async {
         let host = PluginHost()
         host.selfUpdateJobs = [["id": "j1", "step": "waiting_for_chats", "running_chats": 1]]

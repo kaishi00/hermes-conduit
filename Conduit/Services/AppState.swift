@@ -3488,7 +3488,7 @@ final class AppState: ObservableObject {
     var chatUsageForTesting: (@MainActor (VoiceThreadTarget) async -> SessionUsageReadout?)?
     /// Test-only seam: answers the live-row read that names a call's chat
     /// when the device has no stored id for it (`hostStoredChatID`).
-    var hostStoredChatIDForTesting: (@MainActor (VoiceThreadTarget) async -> String?)?
+    var hostStoredChatIDForTesting: (@MainActor (VoiceThreadTarget, HermesClient?) async -> String?)?
 
     // MARK: - Cron
 
@@ -4262,7 +4262,7 @@ final class AppState: ObservableObject {
     /// The dashboard the recorded call is on, and its bridge when it had
     /// one. Switching selects the next dashboard before it closes the call,
     /// so the call's saves never go by the selection.
-    var voiceCallDashboard: (id: String, owner: DashboardRuntimeOwner?)?
+    var voiceCallDashboard: (id: String, owner: DashboardRuntimeOwner?, client: HermesClient?)?
     /// The chat the recorded call is attached to, linked to its row once saved.
     var voiceCallAttachment: VoiceCallAttachment?
     lazy var voiceCallChatLinks = VoiceCallChatLinks.load(from: defaults)
@@ -4297,6 +4297,9 @@ final class AppState: ObservableObject {
     /// The last call attached to a chat, which a reconnect in the same chat
     /// goes on as (#556) instead of starting a second call.
     var lastChatCall: (recorder: VoiceTranscriptRecorder, chatID: String, startedAt: Date, endedAt: Date)?
+    /// Calls begun so far, so a hang-up's late lookup can tell a newer call
+    /// has begun since.
+    var voiceCallStarts = 0
     /// The call kept with its chat whose transcript is open (#556).
     @Published var chatCallTranscript: VoiceChatCall?
     /// The call card tap whose fetch may still set the transcript.
