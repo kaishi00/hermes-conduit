@@ -550,6 +550,9 @@ final class GPTLiveConversationController: ObservableObject {
     /// The model's last words: unlike `lastModelOutputAt`, never set by a
     /// send of Conduit's.
     private var lastModelWordsAt: Date?
+    /// When the model last said words: not a delegation, which moves
+    /// `lastModelWordsAt` too but puts nothing in the recap (#4574).
+    private var lastModelSpokeAt: Date?
     private var lastModelTurnEndedAt: Date?
     /// Something to send only while nobody speaks.
     private struct PendingSend {
@@ -720,6 +723,7 @@ final class GPTLiveConversationController: ObservableObject {
         lastUserSpeechAt = nil
         lastModelOutputAt = nil
         lastModelWordsAt = nil
+        lastModelSpokeAt = nil
         lastModelTurnEndedAt = nil
         delegatedEntries = []
         sendClaimTask?.cancel()
@@ -1492,7 +1496,10 @@ final class GPTLiveConversationController: ObservableObject {
             guard self.session === target, self.endRequestedAt == nil else { return }
             target?.setMicrophoneEnabled(!self.isMicrophoneMuted)
             guard !cancelled else { return }
-            _ = self.appendContext(Self.openingRecoveredNote(line), channel: .commentary, delegationID: nil)
+            // Taken in part, the session is dying: the next one is told.
+            if !self.appendContextWhole(Self.openingRecoveredNote(line), channel: .commentary) {
+                self.openingLineCutByDrop = line
+            }
             self.openingLineHeard = (line, self.now())
             self.clearOpeningHold()
             self.flushPendingContextIfIdle()
@@ -1528,9 +1535,10 @@ final class GPTLiveConversationController: ObservableObject {
     }
 
     /// Whether the user or the model was heard after `date`: the model's
-    /// words, not an update sent for it to say.
+    /// words, not an update sent for it to say or a delegation, which put
+    /// nothing in the recap.
     private func anyoneSpoke(since date: Date) -> Bool {
-        [lastUserSpeechAt, lastModelWordsAt].contains { ($0 ?? .distantPast) > date }
+        [lastUserSpeechAt, lastModelSpokeAt].contains { ($0 ?? .distantPast) > date }
     }
 
     var isHoldingForOpeningForTesting: Bool { openingHeldUntil != nil }
@@ -1644,6 +1652,7 @@ final class GPTLiveConversationController: ObservableObject {
             modelTurnActive = true
             lastModelOutputAt = now()
             lastModelWordsAt = lastModelOutputAt
+            lastModelSpokeAt = lastModelOutputAt
             // The model's turn already holds Conduit's sends back.
             clearOpeningHold()
             // Only the change: an unchanged phase would still publish.
@@ -1726,7 +1735,10 @@ final class GPTLiveConversationController: ObservableObject {
                     noteSendClaim(in: finished)
                 }
                 // A turn whose words come only here was still said.
-                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { lastModelWordsAt = now() }
+                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    lastModelWordsAt = now()
+                    lastModelSpokeAt = lastModelWordsAt
+                }
                 openAssistantEntry = nil
                 assistantTurnEntries = []
                 if endRequestedAt == nil { phase = restingPhase }

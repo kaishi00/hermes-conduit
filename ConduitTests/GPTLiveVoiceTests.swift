@@ -2096,6 +2096,29 @@ extension VoiceConversationControllerTests {
         await settle(10)
         XCTAssertFalse(fifth.appended.contains { $0.text.hasPrefix(Self.lineNotePrefix) })
         spoke.stop()
+
+        // A delegation with no words after the line puts nothing in the
+        // recap: the next session is still told (GLM on #4574).
+        let sixth = FakeGPTLiveSessionControl()
+        let seventh = FakeGPTLiveSessionControl()
+        let acted = makeDroppingGPTController([sixth, seventh], speakLine: { said.append($0) }, clock: { current })
+        await acted.start()
+        sixth.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        acted.checkOpening()
+        current += GPTLiveConversationController.openingRecoveryDelay
+        acted.checkOpening()
+        await settle(10)
+        current += 1
+        sixth.onEvent?(.delegation(id: "del_after_line", text: ""))
+        await settle(10)
+        current += 1
+        sixth.onStateChange?(.dropped)
+        await settle(until: { seventh.started == 1 })
+        seventh.becomeReady()
+        await settle(10)
+        XCTAssertEqual(seventh.appended.filter { $0.text.hasPrefix(Self.lineNotePrefix) }.count, 1)
+        acted.stop()
     }
 
     /// Review of #4517 (#4525): the line's note refused by one session, or
