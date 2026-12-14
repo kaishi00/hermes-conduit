@@ -212,6 +212,11 @@ final class BotPets: ObservableObject {
     @Published private(set) var sheets: [String: PetSheet?] = [:]
     private var readAt: [String: Date] = [:]
     private var reading: [String: Task<Bool, Never>] = [:]
+    /// Bumped by a fresh read: an older read's answer, still on its way,
+    /// then writes nothing.
+    private var generation: [String: Int] = [:]
+    /// Keys whose last read failed and that haven't been read since.
+    @Published private(set) var failed: Set<String> = []
     /// Dashboards whose Hermes has no `pet.*` (older than pets).
     private var unsupported: Set<String> = []
 
@@ -237,6 +242,13 @@ final class BotPets: ObservableObject {
         sheets[Self.key(dashboard: current().dashboard, profile: profile)] != nil
     }
 
+    /// Whether the bot's pet was read, or its read failed: either way the
+    /// picker stops waiting (its gallery reads on its own).
+    func isSettled(_ profile: String) -> Bool {
+        let key = Self.key(dashboard: current().dashboard, profile: profile)
+        return sheets[key] != nil || failed.contains(key)
+    }
+
     /// Keeps the bot's pet read while the view that calls it shows: now,
     /// then on each recheck, until the view's task is cancelled.
     func follow(_ profile: String) async {
@@ -256,8 +268,8 @@ final class BotPets: ObservableObject {
 
     /// Reads a bot's pet: the cheap `pet.info.meta` first, then the sheet
     /// only when its revision isn't the one held. A read already going is
-    /// joined; `fresh` (after a pick) waits for it, then reads again, so an
-    /// answer from before the pick never stands.
+    /// joined; `fresh` (after a pick) reads again at once, and an older read
+    /// still going writes nothing, so an answer from before the pick never stands.
     func read(_ profile: String, fresh: Bool = false) async {
         let now = current()
         guard let client = now.client else { return }
@@ -270,7 +282,9 @@ final class BotPets: ObservableObject {
             await going.value
             return
         }
-        let task = Task { await self.readNow(profile, key: key, client: client, dashboard: now.dashboard) }
+        if fresh { generation[key, default: 0] += 1 }
+        let gen = generation[key, default: 0]
+        let task = Task { await self.readNow(profile, key: key, client: client, dashboard: now.dashboard, gen: gen) }
         reading[key] = task
         let read = await task.value
         if reading[key] == task { reading[key] = nil }
@@ -278,42 +292,51 @@ final class BotPets: ObservableObject {
         // pet doesn't stay up for the 2-minute recheck.
         if fresh, !read {
             try? await Task.sleep(for: .seconds(2))
-            _ = await readNow(profile, key: key, client: client, dashboard: now.dashboard)
+            _ = await readNow(profile, key: key, client: client, dashboard: now.dashboard, gen: gen)
         }
     }
 
-    /// Whether Hermes answered.
+    /// Whether Hermes answered. A read a fresher one overtook writes nothing.
     @discardableResult
-    private func readNow(_ profile: String, key: String, client: HermesClient, dashboard: String) async -> Bool {
+    private func readNow(_ profile: String, key: String, client: HermesClient, dashboard: String, gen: Int) async -> Bool {
         readAt[key] = Date()
+        func keep(_ sheet: PetSheet?) {
+            guard generation[key, default: 0] == gen else { return }
+            sheets[key] = .some(sheet)
+            if failed.contains(key) { failed.remove(key) }
+        }
         do {
             let meta = try await client.pet("pet.info.meta", profile: profile)
             guard meta["enabled"]?.boolValue == true else {
-                sheets[key] = .some(nil)
+                keep(nil)
                 return true
             }
             let held = sheets[key] ?? nil
             let slug = meta["slug"]?.stringValue ?? ""
             // The same sheet: nothing to fetch.
-            if let held, held.slug == slug, held.revision == meta["spritesheetRevision"]?.stringValue { return true }
+            if let held, held.slug == slug, held.revision == meta["spritesheetRevision"]?.stringValue {
+                if generation[key, default: 0] == gen, failed.contains(key) { failed.remove(key) }
+                return true
+            }
             var params: [String: Any] = [:]
             if let held, held.slug == slug { params["knownRevision"] = held.revision }
             let info = try await client.pet("pet.info", profile: profile, params: params)
             if info["enabled"]?.boolValue != true {
-                sheets[key] = .some(nil)
+                keep(nil)
             } else if info["spritesheetUnchanged"]?.boolValue == true, let held {
-                sheets[key] = PetSheet.from(info, image: held.image)
+                keep(PetSheet.from(info, image: held.image))
             } else {
-                sheets[key] = .some(PetSheet.from(info))
+                keep(PetSheet.from(info))
             }
             return true
         } catch let error as RpcError where error.code == HermesClient.methodNotFoundCode {
             unsupported.insert(dashboard)
-            sheets[key] = .some(nil)
+            keep(nil)
             return true
         } catch {
             // Kept as it was; the next want reads again.
             readAt[key] = nil
+            if generation[key, default: 0] == gen, !failed.contains(key) { failed.insert(key) }
             return false
         }
     }
