@@ -461,10 +461,7 @@ struct V2StudioScreen: View {
         .task {
             // what a download still finishing after the last close wrote goes too, off the main thread; a film's
             // page lets its own previews go when it closes (forgetPreviews), so pushing one keeps them
-            let previews = AppState.studioPreviewsDirectory
-            await Task.detached(priority: .utility) {
-                try? FileManager.default.removeItem(at: previews)
-            }.value
+            await AppState.clearStudioPreviews()
             await model.reload(client)
         }
     }

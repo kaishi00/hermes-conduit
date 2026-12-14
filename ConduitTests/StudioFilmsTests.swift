@@ -216,6 +216,25 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertEqual(films.first?.waiting, 2)
     }
 
+    func testOpeningStudioClearsOldPreviewsButNeverOnesDownloadedAfter() async throws {
+        let fm = FileManager.default
+        let root = AppState.studioPreviewsDirectory
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        try Data("old".utf8).write(to: root.appendingPathComponent("old.jpg"))
+        await AppState.clearStudioPreviews()
+        // a download after the folder was moved aside lands in a fresh one, out of that clearing's reach
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let fresh = root.appendingPathComponent("fresh.jpg")
+        try Data("new".utf8).write(to: fresh)
+        let leftovers = try fm.contentsOfDirectory(at: fm.temporaryDirectory, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix(AppState.studioPreviewsGonePrefix) }
+        XCTAssertEqual(leftovers, [])
+        XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("old.jpg").path))
+        XCTAssertTrue(fm.fileExists(atPath: fresh.path))
+        await AppState.clearStudioPreviews()
+        XCTAssertFalse(fm.fileExists(atPath: root.path))
+    }
+
     func testAFilmMadeOnTheHermesHostSaysItLivesThere() async throws {
         let stub = StudioStub()
         let rows: [[String: Any]] = [
