@@ -59,7 +59,8 @@ extension DashboardTicketBridge {
         }
     }
 
-    private func fileDownloadRequest(path: String) async throws -> URLRequest {
+    /// A signed request for `path` sent without the page (the native token or the dashboard's cookies); uploads use it too.
+    func fileDownloadRequest(path: String) async throws -> URLRequest {
         guard !isInvalidated else { throw DashboardTicketBridgeError.notReady }
         if let nativeOAuthSession {
             return try await nativeOAuthSession.authorizedRequest(path: path)
@@ -201,7 +202,7 @@ extension DashboardTicketBridge {
 
     /// A cancelled caller hears cancellation; a network failure is status 0,
     /// as the page's fetch reports it. Anything else passes through.
-    private nonisolated static func mappedTransportError(_ error: Error) -> Error {
+    nonisolated static func mappedTransportError(_ error: Error) -> Error {
         if error is CancellationError || Task.isCancelled { return CancellationError() }
         guard let urlError = error as? URLError else { return error }
         if urlError.code == .cancelled { return CancellationError() }

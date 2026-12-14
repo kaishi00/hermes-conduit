@@ -168,6 +168,45 @@ struct StudioInboxEntry: Identifiable, Equatable {
     }
 }
 
+/// A file an agent asked the person to make elsewhere (Studio's For you):
+/// the agent leaves a prompt to copy, and the file the person gives fills it.
+struct StudioNeed: Identifiable, Equatable {
+    let id: String
+    /// What to make, as the agent would prompt a generator.
+    let prompt: String
+    /// `image`, `video` or `audio`.
+    let kind: String
+    /// The picture's shape, e.g. 16:9 or 1920×1080; "" when the agent named none.
+    let shape: String
+    let seconds: Double?
+    let note: String
+    /// The agent that asked, by its id in the film.
+    let by: String
+    /// The generator the prompt is written for, e.g. Midjourney; "" when none.
+    let tool: String
+    let created: Date?
+    /// Given a file, or said not needed: no longer asked.
+    let open: Bool
+
+    init?(_ raw: [String: Any]) {
+        guard let id = raw["id"] as? String, let prompt = StudioFilmsClient.text(raw["prompt"]) else { return nil }
+        self.id = id
+        self.prompt = prompt
+        kind = raw["kind"] as? String ?? "image"
+        shape = StudioFilmsClient.text(raw["shape"]) ?? ""
+        let seconds = (raw["seconds"] as? NSNumber)?.doubleValue
+        self.seconds = seconds.flatMap { $0.isFinite && $0 > 0 && $0 < 1e6 ? $0 : nil }
+        note = StudioFilmsClient.text(raw["note"]) ?? ""
+        by = StudioFilmsClient.text(raw["by"]) ?? ""
+        tool = StudioFilmsClient.text(raw["tool"]) ?? ""
+        created = PagesClient.date(raw["created"])
+        open = StudioFilmsClient.text(raw["filled"]) == nil && !(raw["dropped"] as? Bool ?? false)
+    }
+
+    /// Whether the photo library can fill it: a still or a clip (a sound comes from Files).
+    var pickable: Bool { kind == "image" || kind == "video" }
+}
+
 /// A film's copy (`GET /studio/films/{film}`): what the phone's Studio shows.
 struct StudioFilm {
     let id: String
@@ -184,6 +223,10 @@ struct StudioFilm {
     let inbox: [StudioInboxEntry]
     /// The files the host keeps a preview of.
     let previews: Set<String>
+    /// What the agents asked the person to make, still open, oldest first.
+    let needs: [StudioNeed]
+    /// The film's agents' names, by id.
+    let agentNames: [String: String]
 
     init?(_ raw: [String: Any]) {
         guard let id = raw["id"] as? String, StudioFilmsClient.isFilmID(id) else { return nil }
@@ -201,6 +244,18 @@ struct StudioFilm {
             .sorted { ($0.created ?? .distantPast) > ($1.created ?? .distantPast) }
         inbox = ((raw["inbox"] as? [[String: Any]]) ?? []).compactMap(StudioInboxEntry.init)
         previews = Set(((raw["previews"] as? [String: Any]) ?? [:]).keys)
+        needs = ((view["needs"] as? [[String: Any]]) ?? []).compactMap(StudioNeed.init).filter(\.open)
+            .sorted { ($0.created ?? .distantPast) < ($1.created ?? .distantPast) }
+        var names: [String: String] = [:]
+        for agent in (view["agents"] as? [[String: Any]]) ?? [] {
+            if let id = agent["id"] as? String, let name = StudioFilmsClient.text(agent["name"]) { names[id] = name }
+        }
+        agentNames = names
+    }
+
+    /// The name of the agent `id`, else the id as Studio sent it.
+    func agentName(_ id: String) -> String {
+        agentNames[id] ?? id
     }
 
     /// Your changes not sent yet, oldest first, as Studio lists them.
@@ -226,6 +281,10 @@ struct StudioFilmsClient {
     typealias Request = @MainActor (_ path: String, _ method: String, _ body: [String: Any]?) async throws -> [String: Any]
     /// Downloads a dashboard path into a file of its own; the caller removes it.
     typealias Download = @MainActor (_ path: String, _ filename: String, _ maxBytes: Int) async throws -> URL
+    /// Sends a file on disk whole as a POST's body, answered with JSON.
+    typealias Upload = @MainActor (_ path: String, _ file: URL) async throws -> [String: Any]
+    /// The largest file the host takes from the phone (studio_store.py's MAX_BLOB_BYTES).
+    static let maxUploadBytes = 1024 * 1024 * 1024
 
     enum Failure: Error, Equatable {
         case malformed
@@ -239,6 +298,7 @@ struct StudioFilmsClient {
 
     let request: Request
     let download: Download
+    var upload: Upload = { _, _ in throw DashboardTicketBridgeError.notReady }
 
     @MainActor
     func list() async throws -> [StudioFilmSummary] {
@@ -288,11 +348,29 @@ struct StudioFilmsClient {
         }
     }
 
+    /// A file of the person's own for the film's Shelf, as theirs (for the
+    /// need `need` when it fills one): it waits in the inbox for the computer.
+    @MainActor
+    @discardableResult
+    func add(_ id: String, file: URL, name: String, need: String?) async throws -> StudioInboxEntry? {
+        guard let encodedName = DashboardPath.encodedQueryComponent(name) else { throw Failure.malformed }
+        var path = route(id, "upload") + "?name=" + encodedName
+        if let need, let encoded = DashboardPath.encodedQueryComponent(need) { path += "&need=" + encoded }
+        let answer = try await refusals { try await upload(path, file) }
+        guard Self.isOK(answer) else { throw Failure.malformed }
+        return (answer["entry"] as? [String: Any]).flatMap(StudioInboxEntry.init)
+    }
+
     /// The request, with the host's refusals told apart from other failures.
     @MainActor
     private func send(_ path: String, _ method: String, _ body: [String: Any]? = nil) async throws -> [String: Any] {
+        try await refusals { try await request(path, method, body) }
+    }
+
+    @MainActor
+    private func refusals(_ go: @MainActor () async throws -> [String: Any]) async throws -> [String: Any] {
         do {
-            return try await request(path, method, body)
+            return try await go()
         } catch DashboardTicketBridgeError.http(let status, _) where status == 404 || status == 410 {
             throw Failure.gone
         } catch DashboardTicketBridgeError.http(let status, let detail) where status == 403 {
