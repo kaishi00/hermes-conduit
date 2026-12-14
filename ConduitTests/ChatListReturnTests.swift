@@ -387,6 +387,63 @@ final class ChatListReturnTests: XCTestCase {
         XCTAssertFalse(appState.chatListHoldsChatOnScreen)
     }
 
+    /// Issue 4405 (Muse's review): a folder's create, another profile's
+    /// switch before one, and a Bot Chat open the shell has placed but not
+    /// ended each keep the hold past its bound.
+    func testEveryOpenStillOnItsWayKeepsTheHold() {
+        let (appState, replied) = chatWithAReplyUnderTheList()
+        var now = Date()
+        appState.chatReadStateNow = { now }
+        appState.dismissSidebarDrawer(opening: true)
+        now = now.addingTimeInterval(AppState.chatListHoldSeconds + 1)
+
+        appState.newSessionCreationsInFlight = 1
+        XCTAssertFalse(appState.chatListHoldExpired(for: "open"), "a folder's create on its way")
+        appState.newSessionCreationsInFlight = 0
+        appState.chatListSwitchingOpens = 1
+        XCTAssertFalse(appState.chatListHoldExpired(for: "open"), "another profile's switch before its create")
+        appState.chatListSwitchingOpens = 0
+        appState.botChatMarks["atlas"] = (taps: 1, pushed: true)
+        XCTAssertNil(appState.botChatOpening, "the shell placed it")
+        XCTAssertFalse(appState.chatListHoldExpired(for: "open"), "its open hasn't ended")
+        appState.observeChatReadState()
+        XCTAssertTrue(appState.isSessionUnread(replied))
+
+        appState.botChatMarks["atlas"] = nil
+        XCTAssertTrue(appState.chatListHoldExpired(for: "open"))
+    }
+
+    /// Issue 4405 (Muse's review): an open that settles late hands back
+    /// only the hold it closed the list with, never a newer open's.
+    func testALateFailedOpenLeavesANewerOpensHold() {
+        let (appState, _) = chatWithAReplyUnderTheList()
+        appState.dismissSidebarDrawer(opening: true)
+        let older = appState.chatListHoldID
+        appState.showSidebar = true
+        appState.dismissSidebarDrawer(opening: true)
+        let newer = appState.chatListHoldID
+        XCTAssertNotEqual(older, newer)
+
+        appState.releaseChatListHold(hold: older)
+        XCTAssertEqual(appState.chatListClosedForOpen, "open", "the older open's late cleanup leaves the newer hold")
+        appState.releaseChatListHold(hold: newer)
+        XCTAssertNil(appState.chatListClosedForOpen)
+    }
+
+    /// Issue 4405 (Muse's review): a Bot Chat open's late end leaves a hold
+    /// a newer, ordinary open made since.
+    func testABotChatsLateEndLeavesANewerOrdinaryHold() {
+        let (appState, _) = chatWithAReplyUnderTheList()
+        appState.beginOpeningBotChat("atlas")
+        XCTAssertEqual(appState.chatListHoldOwner, "atlas")
+        appState.showSidebar = true
+        appState.dismissSidebarDrawer(opening: true)
+        XCTAssertNil(appState.chatListHoldOwner)
+
+        appState.endOpeningBotChat("atlas")
+        XCTAssertEqual(appState.chatListClosedForOpen, "open", "atlas doesn't own the newer hold")
+    }
+
     /// Issue 4405: a New Chat in a folder for the profile in use whose
     /// create starts nothing hands the chat under the list back at once.
     func testAFailedNewChatInAFolderHandsTheChatUnderTheListBack() async {

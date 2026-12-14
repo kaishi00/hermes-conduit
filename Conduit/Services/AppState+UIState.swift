@@ -82,6 +82,7 @@ extension AppState {
         chatListClosedForOpen = opening ? activeSessionId : nil
         chatListClosedForOpenUntil = opening ? chatReadStateNow().addingTimeInterval(Self.chatListHoldSeconds) : nil
         chatListHoldOwner = nil
+        if opening { chatListHoldID &+= 1 }
         showSidebar = false
     }
 

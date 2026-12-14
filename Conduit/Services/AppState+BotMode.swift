@@ -2127,6 +2127,8 @@ extension AppState {
         botsListNotice = nil
         botChatOpening = nil
         botChatMarks.removeAll()
+        // No open is left to hand back the chat under the list.
+        chatListClosedForOpen = nil
         botChatLatestMark = nil
         botChatMarkedComing = nil
         botChatOnItsWay = nil
