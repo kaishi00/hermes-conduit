@@ -21,7 +21,7 @@ extension AppState {
         let cardOnly = phoneSync.prompts.filter { SpokenApprovals.answeredOnlyOnCard($0.change.kind) }.map(\.id)
         waiting.staleChanges = (phoneChangesWaitingAtLastWords ?? Set(waiting.phoneChanges)).union(cardOnly)
         // Only the voice profile's: another bot's confirmation waits for a tap.
-        waiting.presented = presentedScreens.prompts(from: voiceCallProfile)
+        waiting.presented = presentedConfirmsForCall
         if let sessionId = activeSessionId, !sessionId.isEmpty {
             let open = chatOwnSessionIDs(for: sessionId)
             waiting.chatApprovals = messages.compactMap { message -> String? in

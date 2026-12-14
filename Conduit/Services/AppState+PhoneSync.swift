@@ -321,7 +321,7 @@ extension AppState {
         guard Self.isPhoneChangesPush(userInfo) else { return nil }
         // The same wake carries confirmations Hermes asks to present,
         // exchanged alongside the phone sync rather than ahead of it.
-        async let presented: Void = syncPresentedScreens(everyProfile: true)
+        async let presented: Void = syncPresentedScreens(everyProfile: true, deadline: Date().addingTimeInterval(20))
         // Every wake sends the status, so the host's conduit_phone `fresh`
         // sees a new reading even when nothing changed (issue 888).
         phoneSync.sendStatusOnNextPass()

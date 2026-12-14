@@ -20,13 +20,15 @@ extension AppState {
     /// push) every profile the dashboard lists after it: a confirmation
     /// another bot asked for shows whichever bot is on screen, as its push
     /// names no profile the phone can read before the exchange (issue 4547).
-    func syncPresentedScreens(everyProfile: Bool = false) async {
+    /// `deadline`: no profile's exchange starts after it (a background
+    /// push's wake has about 30 seconds to report back).
+    func syncPresentedScreens(everyProfile: Bool = false, deadline: Date? = nil) async {
         let voice = voiceCallProfile
         var profiles = [voice]
         if everyProfile {
             profiles += needsYouProfiles.filter { !Self.profilesMatch($0, voice) }
         }
-        await syncPresentedScreens(profiles: profiles, forgettingUnlisted: everyProfile)
+        await syncPresentedScreens(profiles: profiles, forgettingUnlisted: everyProfile, deadline: deadline)
     }
 
     /// Exchanges with one profile: the one a confirmation was answered for.
@@ -42,7 +44,7 @@ extension AppState {
         return activeDashboardID?.uuidString ?? baseUrl
     }
 
-    private func syncPresentedScreens(profiles: [String], forgettingUnlisted: Bool) async {
+    private func syncPresentedScreens(profiles: [String], forgettingUnlisted: Bool, deadline: Date? = nil) async {
         guard notifierPlugin.reports(PresentedScreensSync.capability),
               let dashboard = presentedScreensDashboard,
               let bridge = dashboardTicketBridge else { return }
@@ -52,15 +54,22 @@ extension AppState {
             presentedScreens.forget(profilesOtherThan: self.profiles)
         }
         for profile in profiles {
+            if let deadline, Date() >= deadline { break }
             await presentedScreens.sync(
                 dashboard: dashboard, profile: profile, installationID: agentSettings.installationID,
                 // Asked as the answer lands: a call started on another
                 // profile meanwhile never gets this one's cards.
                 takesCards: { [weak self] in
                     guard let self else { return false }
-                    return Self.profilesMatch(profile, self.voiceCallProfile)
+                    // A call on another dashboard takes none of this one's.
+                    return self.callDashboardOffScreen == nil && Self.profilesMatch(profile, self.voiceCallProfile)
                 },
-                isCurrent: { [weak self] in bridge === self?.dashboardTicketBridge }
+                // The same dashboard, still listing the profile: an answer
+                // landing after the profile went brings nothing back.
+                isCurrent: { [weak self] in
+                    guard let self, bridge === self.dashboardTicketBridge else { return false }
+                    return self.profiles.isEmpty || self.profiles.contains { Self.profilesMatch($0, profile) }
+                }
             ) { [weak self] path, body in
                 guard let self, bridge === self.dashboardTicketBridge else {
                     throw DashboardTicketBridgeError.notReady
@@ -217,7 +226,14 @@ extension AppState {
     /// Whether a call can answer the confirmation out loud: only one its own
     /// bot asked for, as its model is told only about those.
     func presentedConfirmAnswersAloud(_ prompt: PresentedConfirm) -> Bool {
-        prompt.profile.isEmpty || Self.profilesMatch(prompt.profile, voiceCallProfile)
+        callDashboardOffScreen == nil && (prompt.profile.isEmpty || Self.profilesMatch(prompt.profile, voiceCallProfile))
+    }
+
+    /// The confirmations a call may hear about and answer: its own bot's,
+    /// and none while it runs on another dashboard than the one on screen,
+    /// whose confirmations these are.
+    var presentedConfirmsForCall: [PresentedConfirm] {
+        callDashboardOffScreen == nil ? presentedScreens.prompts(from: voiceCallProfile) : []
     }
 
     /// The user's answer; reported to the host right away.
@@ -239,17 +255,18 @@ extension AppState {
     func editPresentedConfirm(_ prompt: PresentedConfirm) async {
         presentedScreens.answer(prompt, outcome: .edit, via: .tap)
         Task { await syncPresentedScreens(profile: prompt.profile) }
-        if let session = prompt.sessionID {
-            // Another bot's confirmation: its chat is in its own profile.
-            if !prompt.profile.isEmpty, !Self.profilesMatch(prompt.profile, activeProfile) {
-                await switchProfile(to: prompt.profile)
-                guard Self.profilesMatch(prompt.profile, activeProfile) else {
-                    if errorMessage == nil {
-                        errorMessage = AppLocalization.string("Couldn't open the chat to edit it. Hermes knows you want changes.", table: .chat)
-                    }
-                    return
+        // Another bot's confirmation: its chat and composer are in its own
+        // profile, with or without a chat to open.
+        if !prompt.profile.isEmpty, !Self.profilesMatch(prompt.profile, activeProfile) {
+            await switchProfile(to: prompt.profile)
+            guard Self.profilesMatch(prompt.profile, activeProfile) else {
+                if errorMessage == nil {
+                    errorMessage = AppLocalization.string("Couldn't open the chat to edit it. Hermes knows you want changes.", table: .chat)
                 }
+                return
             }
+        }
+        if let session = prompt.sessionID {
             dismissSidebarDrawer(opening: session != activeSessionId)
             guard await openSession(session) else {
                 // Hermes already knows; say why the draft didn't appear.
@@ -296,7 +313,12 @@ extension AppState {
     }
 
     func callPresentVoiceTool(_ arguments: [String: Any]) async -> [String: String] {
-        await PresentVoiceTool.run(
+        // A call on another dashboard: these confirmations aren't its host's.
+        if callDashboardOffScreen != nil {
+            return (arguments["action"] as? String ?? "list") == "list"
+                ? ["confirmations": "[]"] : ["error": "No confirmation with that id is waiting. List them again."]
+        }
+        return await PresentVoiceTool.run(
             arguments, sync: presentedScreens, profile: voiceCallProfile,
             lastUserTurn: { [weak self] in self?.liveCallLastUserTurn() ?? (nil, "") }
         ) { prompt, outcome in
@@ -327,7 +349,8 @@ extension AppState {
                 let turn = self.liveCallLastUserTurn().id
                 for prompt in fresh { self.presentedScreens.noteShown(prompt.id, userTurn: turn) }
                 let callProfile = self.voiceCallProfile
-                let own = fresh.filter { Self.profilesMatch($0.profile, callProfile) }
+                let own = self.callDashboardOffScreen != nil ? []
+                    : fresh.filter { Self.profilesMatch($0.profile, callProfile) }
                 guard !own.isEmpty, supervisor.hostToolsMode == mode,
                       self.isQwenLiveActive || self.isGeminiLiveActive || self.isGPTLiveActive || self.isGrokLiveActive || self.isLocalLiveActive else { return }
                 for prompt in own { supervisor.notePhoneChange(PresentVoiceTool.note(for: prompt)) }
