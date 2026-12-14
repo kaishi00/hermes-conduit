@@ -482,6 +482,9 @@ final class GPTLiveConversationController: ObservableObject {
     private var openingLineCutByDrop: String?
     /// The line being said, with the microphone off meanwhile.
     private var openingRecoveryTask: Task<Void, Never>?
+    /// The words that task says, as they were when it began: a drop during
+    /// them quotes these, not the call's waiting question as it is by then.
+    private var openingRecoverySaid: String?
     private var openingTask: Task<Void, Never>?
     /// Whether this call's trace already has the first words each side
     /// said (#1611).
@@ -787,7 +790,8 @@ final class GPTLiveConversationController: ObservableObject {
     /// same call, given the conversation so far, as Grok Live's does.
     private func connectionDropped() {
         // Conduit's line cut off with the session: the new one hears of it.
-        if openingRecoveryTask != nil, let line = openingRecoveryLine() { openingLineCutByDrop = line }
+        if openingRecoveryTask != nil, let line = openingRecoverySaid { openingLineCutByDrop = line }
+        // Retiring the session lets go of the opening hold too.
         retireSession()
         guard endRequestedAt == nil else {
             // Saying goodbye: nothing is left to reconnect for.
@@ -806,8 +810,8 @@ final class GPTLiveConversationController: ObservableObject {
         // delegations still run with the next finished turn.
         cardSpeechTarget = nil
         sawUserTranscript = false
-        // The greeting is once per call: its fallback ended with this session.
-        clearOpeningHold(waitingForTheLine: false)
+        // The greeting is once per call: its fallback ended with this session
+        // (retireSession let go of its hold).
         phase = .reconnecting
         trace("Reconnecting as a new GPT-Live session")
         playDropCue()
@@ -961,9 +965,11 @@ final class GPTLiveConversationController: ObservableObject {
             hasUserSpoken = true
         }
         sendRejoinNote(words.map(Self.rejoinNote(saidMeanwhile:)) ?? Self.rejoinNote)
-        if let line = openingLineCutByDrop {
+        // Kept until a session takes it: one closing under this append
+        // hears of it with the next rejoin.
+        if let line = openingLineCutByDrop,
+           appendContext(Self.openingRecoveredNote(line), channel: .commentary, delegationID: nil) {
             openingLineCutByDrop = nil
-            _ = appendContext(Self.openingRecoveredNote(line), channel: .commentary, delegationID: nil)
         }
         if (words != nil || heardSpeech), deferredJobNoticeCheck, endRequestedAt == nil {
             deferredJobNoticeCheck = false
@@ -1417,6 +1423,7 @@ final class GPTLiveConversationController: ObservableObject {
         target?.setMicrophoneEnabled(false)
         let speak = speakLine
         let generation = openingRecoveryGeneration
+        openingRecoverySaid = line
         openingRecoveryTask = Task { [weak self] in
             await speak(line)
             guard let self else { return }
@@ -1424,7 +1431,10 @@ final class GPTLiveConversationController: ObservableObject {
             // the microphone come back, so it never hears the line's tail,
             // and only then does the line stop counting as under way.
             let cancelled = Task.isCancelled
-            if self.openingRecoveryGeneration == generation { self.openingRecoveryTask = nil }
+            if self.openingRecoveryGeneration == generation {
+                self.openingRecoveryTask = nil
+                self.openingRecoverySaid = nil
+            }
             guard self.session === target, self.endRequestedAt == nil else { return }
             target?.setMicrophoneEnabled(!self.isMicrophoneMuted)
             guard !cancelled else { return }
@@ -1456,6 +1466,7 @@ final class GPTLiveConversationController: ObservableObject {
             recovery.cancel()
             if !waitingForTheLine {
                 openingRecoveryTask = nil
+                openingRecoverySaid = nil
                 openingRecoveryGeneration &+= 1
             }
         }

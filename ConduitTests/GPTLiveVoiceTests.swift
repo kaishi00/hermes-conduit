@@ -1871,7 +1871,12 @@ extension VoiceConversationControllerTests {
         await settle(10)
         XCTAssertEqual(second.speakable.map(\.text), [GPTLiveConversationController.rejoinNote])
         XCTAssertEqual(second.appended.filter { $0.text.hasPrefix("[Background only. You didn't speak") }.map(\.channel),
-                       [.commentary], "Told once, after the rejoin note")
+                       [.commentary], "Told once")
+        let rejoinAt = second.appended.firstIndex { $0.text == GPTLiveConversationController.rejoinNote }
+        let lineAt = second.appended.firstIndex { $0.text.hasPrefix("[Background only. You didn't speak") }
+        XCTAssertNotNil(rejoinAt)
+        XCTAssertLessThan(rejoinAt ?? .max, lineAt ?? .min, "After the rejoin note")
+        XCTAssertTrue(second.appended.contains { $0.text.contains("The deploy finished.") }, "The line that was said")
         controller.stop()
     }
 
