@@ -27,6 +27,20 @@ struct ComposerBarGate: View, Equatable {
     }
 }
 
+/// What the composer's glass container holds, as one named type. The
+/// container's generic `Content` is this struct, not the composer's long
+/// modifier chain, so resolving the container's type metadata stops at a
+/// single nominal type (issue 4539). The body is `composerContent` unchanged;
+/// `bar` is the live composer, so its state, environment and focus reads are
+/// the same ones.
+private struct ComposerGlassContent: View {
+    let bar: ComposerBar
+
+    var body: some View {
+        bar.composerContent
+    }
+}
+
 /// The chat's composer, mounted through ComposerBarGate.
 struct ComposerBar: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
@@ -591,7 +605,7 @@ struct ComposerBar: View {
         Group {
             if #available(iOS 26.0, *) {
                 GlassEffectContainer(spacing: 16) {
-                    composerContent
+                    ComposerGlassContent(bar: self)
                 }
             } else {
                 composerContent
@@ -872,7 +886,7 @@ struct ComposerBar: View {
         }
     }
 
-    private var composerContent: some View {
+    fileprivate var composerContent: some View {
         VStack(spacing: 0) {
             if showsStateNotice {
                 stateNotice
