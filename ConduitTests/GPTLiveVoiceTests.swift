@@ -2119,6 +2119,31 @@ extension VoiceConversationControllerTests {
         await settle(10)
         XCTAssertEqual(seventh.appended.filter { $0.text.hasPrefix(Self.lineNotePrefix) }.count, 1)
         acted.stop()
+
+        // The first session took the note only in part, then the user
+        // answered: the next session isn't told the old line (Greptile on #4575).
+        let eighth = FakeGPTLiveSessionControl()
+        let ninth = FakeGPTLiveSessionControl()
+        let prefix = Self.lineNotePrefix
+        eighth.piecesTaken = { text, generated in text.hasPrefix(prefix) ? 0 : generated }
+        let answered = makeDroppingGPTController([eighth, ninth], speakLine: { said.append($0) }, clock: { current })
+        await answered.start()
+        eighth.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        answered.checkOpening()
+        current += GPTLiveConversationController.openingRecoveryDelay
+        answered.checkOpening()
+        await settle(10)
+        current += 1
+        eighth.onEvent?(.inputTranscript("Thanks, what changed?"))
+        await settle(10)
+        current += 1
+        eighth.onStateChange?(.dropped)
+        await settle(until: { ninth.started == 1 })
+        ninth.becomeReady()
+        await settle(10)
+        XCTAssertFalse(ninth.appended.contains { $0.text.hasPrefix(Self.lineNotePrefix) })
+        answered.stop()
     }
 
     /// Review of #4517 (#4525): the line's note refused by one session, or

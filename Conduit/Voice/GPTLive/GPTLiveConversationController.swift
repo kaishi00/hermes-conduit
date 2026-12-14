@@ -811,7 +811,10 @@ final class GPTLiveConversationController: ObservableObject {
             openingLineHeard = (line, now())
         } else if let heard = openingLineHeard {
             if anyoneSpoke(since: heard.at) {
+                // Spoken past: the recap has the call from there, so a note
+                // an earlier session took only in part isn't owed either.
                 openingLineHeard = nil
+                openingLineCutByDrop = nil
             } else {
                 openingLineCutByDrop = heard.line
             }
@@ -1496,10 +1499,9 @@ final class GPTLiveConversationController: ObservableObject {
             guard self.session === target, self.endRequestedAt == nil else { return }
             target?.setMicrophoneEnabled(!self.isMicrophoneMuted)
             guard !cancelled else { return }
-            // Taken in part, the session is dying: the next one is told.
-            if !self.appendContextWhole(Self.openingRecoveredNote(line), channel: .commentary) {
-                self.openingLineCutByDrop = line
-            }
+            // Taken in part, the session is dying: the heard line is told
+            // to the next one, unless someone speaks first.
+            self.appendContext(Self.openingRecoveredNote(line), channel: .commentary, delegationID: nil)
             self.openingLineHeard = (line, self.now())
             self.clearOpeningHold()
             self.flushPendingContextIfIdle()
