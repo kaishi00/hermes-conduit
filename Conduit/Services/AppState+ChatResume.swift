@@ -264,7 +264,13 @@ extension AppState {
         case .chat(let ids):
             guard let open = activeSessionId else { return true }
             var onScreen: Set<String> = [open]
-            for row in sessions + cronSessions where row.nestingIDs.contains(open) {
+            // A far chat open in place is listed by its own dashboard, so a
+            // link naming it by another of its ids still finds it.
+            var rows = sessions + cronSessions
+            if let far = farChat, far.dashboardID != dashboardIDOnScreen {
+                rows += runtime(for: far.dashboardID)?.sessions ?? []
+            }
+            for row in rows where row.nestingIDs.contains(open) {
                 onScreen.formUnion(row.nestingIDs)
             }
             return onScreen.isDisjoint(with: ids)

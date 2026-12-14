@@ -341,7 +341,9 @@ struct ChatView: View {
             // Under a laptop's crease, the card the turn waits on comes
             // first, under the crease, with Approve and Deny in reach
             // (mockup D); the docks and the composer keep to the bottom.
-            if cardInDeckID != nil {
+            // Hidden with the transcript while another chat opens (issue
+            // 4354): its Approve would answer the chat being left.
+            if cardInDeckID != nil, !appState.chatScreenAwaitsAnotherChat {
                 foldDeckCard
             }
             // In a Bot Chat's deck, its running workstreams, a chip each
