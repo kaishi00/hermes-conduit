@@ -82,6 +82,27 @@ private final class SentUpload {
     var file: URL?
 }
 
+/// An upload held until the test lets it go.
+@MainActor
+private final class HeldUpload {
+    var started = false
+    var release = false
+    var sent: [URL] = []
+
+    func client() -> StudioFilmsClient {
+        StudioFilmsClient(
+            request: { _, _, _ in ["ok": true, "film": filmRecord()] },
+            download: { _, filename, _ in URL(fileURLWithPath: "/tmp/\(filename)") },
+            upload: { [self] _, file in
+                started = true
+                sent.append(file)
+                while !release { await Task.yield() }
+                return ["ok": true]
+            }
+        )
+    }
+}
+
 private let base = "/api/plugins/conduit_push/studio/films"
 
 private func filmRecord(online: Bool = false) -> [String: Any] {
@@ -301,6 +322,45 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertEqual(sent.path, "\(base)/a1b2c3d4e5/upload?name=Neon%20poster%20%26%20co.jpg&need=n2")
         _ = try await client.add("a1b2c3d4e5", file: file, name: "own.mov", need: nil)
         XCTAssertEqual(sent.path, "\(base)/a1b2c3d4e5/upload?name=own.mov")
+    }
+
+    func testAPickMadeWhileAFileGoesIsNeverReadAndTheSentCopyIsRemoved() async throws {
+        let held = HeldUpload()
+        let client = held.client()
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        let first = FileManager.default.temporaryDirectory.appendingPathComponent("studio-\(UUID().uuidString).jpg")
+        try Data("still".utf8).write(to: first)
+        let going = Task { await model.add(need: "n2", client) { (first, "poster.jpg") } }
+        while !held.started { await Task.yield() }
+        XCTAssertTrue(model.sending)
+        // The film is busy from before the file is read, so a second pick isn't read at all.
+        var read = false
+        let second = await model.add(need: nil, client) {
+            read = true
+            return nil
+        }
+        XCTAssertFalse(second)
+        XCTAssertFalse(read)
+        held.release = true
+        let sent = await going.value
+        XCTAssertTrue(sent)
+        XCTAssertEqual(held.sent, [first])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: first.path))
+        XCTAssertFalse(model.sending)
+        XCTAssertNil(model.actionFailure)
+    }
+
+    func testAPickThatCantBeReadOrIsTooLargeSaysSo() async {
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        let client = HeldUpload().client()
+        let unread = await model.add(need: nil, client) { nil }
+        XCTAssertFalse(unread)
+        XCTAssertEqual(model.actionFailure, AppLocalization.string("That file couldn’t be read."))
+        let large = await model.add(need: nil, client) { throw StudioPick.Refusal.tooLarge }
+        XCTAssertFalse(large)
+        XCTAssertEqual(model.actionFailure,
+                       AppLocalization.string("That file is too large to send to the film (1 GB at most)."))
+        XCTAssertFalse(model.sending)
     }
 
     func testAPhotoInAFormatTheFilmDoesntTakeGoesAsAJPEG() {

@@ -106,19 +106,36 @@ final class StudioFilmModel: ObservableObject {
     }
 
     /// Sends a file of the person's own (for `need` when it fills one) to the
-    /// film, then removes the phone's copy; false when it didn't go.
-    func add(_ file: URL, name: String, need: String?, _ client: StudioFilmsClient) async -> Bool {
-        defer { try? FileManager.default.removeItem(at: file) }
+    /// film, then removes the phone's copy; false when it didn't go. The
+    /// film is busy from before the file is read, so a pick made meanwhile
+    /// can't slip in and be dropped: the pickers are off until it's done.
+    func add(need: String?, _ client: StudioFilmsClient,
+             from pick: @escaping () async throws -> StudioPick.File?) async -> Bool {
         guard !sending else { return false }
-        let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        sending = true
+        defer { sending = false }
+        let file: StudioPick.File
+        do {
+            guard let read = try await pick() else {
+                couldNotRead()
+                return false
+            }
+            file = read
+        } catch StudioPick.Refusal.tooLarge {
+            actionFailure = AppLocalization.string("That file is too large to send to the film (1 GB at most).")
+            return false
+        } catch {
+            couldNotRead()
+            return false
+        }
+        defer { try? FileManager.default.removeItem(at: file.url) }
+        let size = (try? file.url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
         guard size <= StudioFilmsClient.maxUploadBytes else {
             actionFailure = AppLocalization.string("That file is too large to send to the film (1 GB at most).")
             return false
         }
-        sending = true
-        defer { sending = false }
         do {
-            try await client.add(id, file: file, name: name, need: need)
+            try await client.add(id, file: file.url, name: file.name, need: need)
         } catch {
             actionFailure = StudioWords.failure(error)
             return false
@@ -877,10 +894,14 @@ private struct StudioShelf: View {
 /// doesn't take (HEIC) is made a JPEG; a sound picked in Files is copied out
 /// of its folder first. The caller sends it, and `model.add` removes it.
 enum StudioPick {
+    typealias File = (url: URL, name: String)
+
+    enum Refusal: Error { case tooLarge }
+
     /// The stills a film takes as they are (Studio's NEED_FILE.image).
     static let stills: Set<String> = ["png", "jpg", "jpeg", "webp", "gif"]
 
-    static func file(from item: PhotosPickerItem) async -> (url: URL, name: String)? {
+    static func file(from item: PhotosPickerItem) async -> File? {
         guard let picked = try? await item.loadTransferable(type: PickedMediaFile.self) else { return nil }
         let ext = picked.url.pathExtension.lowercased()
         guard UTType(filenameExtension: ext)?.conforms(to: .image) == true, !stills.contains(ext) else {
@@ -893,13 +914,19 @@ enum StudioPick {
         return (out, name)
     }
 
-    static func file(fromFiles url: URL) -> (url: URL, name: String)? {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let name = url.lastPathComponent
-        guard let out = try? AttachmentStaging.destination(for: name),
-              (try? FileManager.default.copyItem(at: url, to: out)) != nil else { return nil }
-        return (out, name)
+    /// A file picked in Files, copied out of its folder away from the main
+    /// thread; one past what a film takes is refused before it's copied.
+    static func file(fromFiles url: URL) async throws -> File? {
+        try await Task.detached(priority: .userInitiated) { () throws -> File? in
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+            guard size <= StudioFilmsClient.maxUploadBytes else { throw Refusal.tooLarge }
+            let name = url.lastPathComponent
+            guard let out = try? AttachmentStaging.destination(for: name),
+                  (try? FileManager.default.copyItem(at: url, to: out)) != nil else { return nil }
+            return (out, name)
+        }.value
     }
 
     /// `IMG_0001.HEIC` as the JPEG it's sent as.
@@ -972,21 +999,11 @@ private struct StudioNeedRow: View {
         .onChange(of: picked) { _, item in
             guard let item else { return }
             picked = nil
-            Task {
-                guard let file = await StudioPick.file(from: item) else {
-                    model.couldNotRead()
-                    return
-                }
-                await model.add(file.url, name: file.name, need: need.id, client)
-            }
+            Task { await model.add(need: need.id, client) { await StudioPick.file(from: item) } }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.audio]) { result in
             guard case .success(let url) = result else { return }
-            guard let file = StudioPick.file(fromFiles: url) else {
-                model.couldNotRead()
-                return
-            }
-            Task { await model.add(file.url, name: file.name, need: need.id, client) }
+            Task { await model.add(need: need.id, client) { try await StudioPick.file(fromFiles: url) } }
         }
     }
 }
@@ -1006,13 +1023,7 @@ private struct StudioAddOwn: View {
         .onChange(of: picked) { _, item in
             guard let item else { return }
             picked = nil
-            Task {
-                guard let file = await StudioPick.file(from: item) else {
-                    model.couldNotRead()
-                    return
-                }
-                await model.add(file.url, name: file.name, need: nil, client)
-            }
+            Task { await model.add(need: nil, client) { await StudioPick.file(from: item) } }
         }
     }
 }
