@@ -45,7 +45,15 @@ final class StudioFilmModel: ObservableObject {
     @Published private(set) var sending = false
     /// Previews downloaded so far, by the film's file they are a copy of.
     @Published private(set) var previews: [String: URL] = [:]
-    private var fetching: Set<String> = []
+    /// Previews whose download failed, offered again with Try again.
+    @Published private(set) var failedPreviews: Set<String> = []
+    /// The note being written on the Working Cut, kept here so it survives
+    /// a look at Your changes or the Shelf, with the Cut and the moment it
+    /// was begun on: a newer Cut arriving meanwhile doesn't move it.
+    @Published var note = ""
+    @Published var noteAt: Double?
+    @Published var noteCut: StudioCut?
+    private var downloads: [String: Task<URL?, Never>] = [:]
 
     init(id: String) {
         self.id = id
@@ -85,15 +93,31 @@ final class StudioFilmModel: ObservableObject {
         await reload(client)
     }
 
-    /// The preview of `file`, downloaded once while Studio is open; nil while it comes or when the host has none.
+    /// The preview of `file`, downloaded once while Studio is open (a second
+    /// caller waits for the same download); nil when the host has none or it failed.
     func preview(_ file: String, _ client: StudioFilmsClient) async -> URL? {
         if let url = previews[file] { return url }
-        guard film?.previews.contains(file) == true, !fetching.contains(file) else { return nil }
-        fetching.insert(file)
-        defer { fetching.remove(file) }
-        guard let url = try? await client.preview(id, file: file) else { return nil }
-        previews[file] = url
+        if let running = downloads[file] { return await running.value }
+        guard film?.previews.contains(file) == true else { return nil }
+        failedPreviews.remove(file)
+        let filmID = id
+        let download = Task { @MainActor in try? await client.preview(filmID, file: file) }
+        downloads[file] = download
+        let url = await download.value
+        downloads[file] = nil
+        if let url {
+            previews[file] = url
+        } else {
+            failedPreviews.insert(file)
+        }
         return url
+    }
+
+    /// Clears the note once it went into the film's inbox.
+    func noteSent() {
+        note = ""
+        noteAt = nil
+        noteCut = nil
     }
 }
 
@@ -340,12 +364,19 @@ private struct StudioWatch: View {
     @State private var showsApproved = false
     @State private var player: AVPlayer?
     @State private var shownFile: String?
-    @State private var note = ""
-    @State private var noteAt: Double?
+    /// Counts Try again, so a failed download is asked for again.
+    @State private var attempt = 0
     @FocusState private var writing: Bool
 
     private var cut: StudioCut? {
         showsApproved ? film.approved : film.working
+    }
+
+    /// What the player waits on: the Cut's file, whether the host has its
+    /// preview yet (it may come after Watch opens) and Try again.
+    private var loadKey: String {
+        guard let cut else { return "" }
+        return "\(cut.file)|\(film.previews.contains(cut.file))|\(attempt)"
     }
 
     var body: some View {
@@ -367,7 +398,7 @@ private struct StudioWatch: View {
             .padding(16)
         }
         .scrollDismissesKeyboard(.interactively)
-        .task(id: cut?.file) { await load() }
+        .task(id: loadKey) { await load() }
         .onDisappear { player?.pause() }
     }
 
@@ -378,6 +409,17 @@ private struct StudioWatch: View {
             if let player, shownFile == cut?.file {
                 VideoPlayer(player: player)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
+            } else if let cut, model.failedPreviews.contains(cut.file) {
+                VStack(spacing: 10) {
+                    Text(verbatim: AppLocalization.string("Couldn’t reach your Hermes. Try again."))
+                        .scaledFont(.callout)
+                        .foregroundStyle(.white.opacity(0.75))
+                        .multilineTextAlignment(.center)
+                    Button(AppLocalization.string("Try again")) { attempt += 1 }
+                        .buttonStyle(.bordered)
+                        .tint(.white)
+                }
+                .padding()
             } else if let cut, film.previews.contains(cut.file) {
                 ProgressView().tint(.white)
             } else {
@@ -393,35 +435,37 @@ private struct StudioWatch: View {
 
     private func noteBox(_ cut: StudioCut) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField(AppLocalization.string("A note for this moment"), text: $note, axis: .vertical)
+            TextField(AppLocalization.string("A note for this moment"), text: $model.note, axis: .vertical)
                 .lineLimit(1...5)
                 .focused($writing)
                 .textFieldStyle(.roundedBorder)
                 .onChange(of: writing) { _, now in
-                    // The moment is where the Cut stood when the person began writing.
-                    if now, noteAt == nil {
+                    // The moment, and the Cut, where it stood when the person began writing.
+                    if now, model.noteAt == nil {
                         player?.pause()
-                        noteAt = currentSeconds
+                        model.noteAt = currentSeconds
+                        model.noteCut = cut
                     }
                 }
             HStack {
-                Text(verbatim: String(format: AppLocalization.string("Note at %@"), StudioWords.clock(noteAt ?? currentSeconds)))
+                Text(verbatim: String(format: AppLocalization.string("Note at %@"),
+                                      StudioWords.clock(model.noteAt ?? currentSeconds)))
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button(AppLocalization.string("Add note")) {
-                    let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let at = noteAt ?? currentSeconds
+                    let words = model.note.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let on = model.noteCut ?? cut
+                    let at = model.noteAt ?? currentSeconds
                     Task {
-                        if await model.send(StudioFilmsClient.noteOnCut(cut, frame: cut.frame(at: at), text: words), client) {
-                            note = ""
-                            noteAt = nil
+                        if await model.send(StudioFilmsClient.noteOnCut(on, frame: on.frame(at: at), text: words), client) {
+                            model.noteSent()
                             writing = false
                         }
                     }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.sending)
+                .disabled(model.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.sending)
             }
         }
     }
@@ -449,13 +493,16 @@ private struct StudioWatch: View {
     }
 
     private func load() async {
-        player?.pause()
         guard let cut else {
+            player?.pause()
             player = nil
             shownFile = nil
             return
         }
+        // The same Cut already playing keeps playing where it is.
+        if shownFile == cut.file, player != nil { return }
         guard let url = await model.preview(cut.file, client) else { return }
+        player?.pause()
         player = AVPlayer(url: url)
         shownFile = cut.file
     }
