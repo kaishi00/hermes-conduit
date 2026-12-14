@@ -307,7 +307,11 @@ enum StudioWords {
         var parts: [String] = []
         if !need.shape.isEmpty { parts.append(need.shape) }
         if let seconds = need.seconds {
-            parts.append(String(format: AppLocalization.string("%@ seconds"), seconds.formatted(.number.precision(.fractionLength(0...1)).locale(AppLocalization.formattingLocale))))
+            // Foundation's unit words, so 1 reads "1 second" and each language gets its plural forms.
+            let measure = Measurement(value: seconds, unit: UnitDuration.seconds)
+            parts.append(measure.formatted(.measurement(width: .wide, usage: .asProvided,
+                                                        numberFormatStyle: .number.precision(.fractionLength(0...1)))
+                .locale(AppLocalization.formattingLocale)))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -931,8 +935,9 @@ enum StudioPick {
 
     /// `IMG_0001.HEIC` as the JPEG it's sent as.
     static func jpegName(_ original: String) -> String {
+        // ".heic" has no stem (NSString reads a leading dot as part of the name).
         let base = (original as NSString).deletingPathExtension
-        return (base.isEmpty ? "Photo" : base) + ".jpg"
+        return (base.isEmpty || base.hasPrefix(".") ? "Photo" : base) + ".jpg"
     }
 }
 
@@ -1002,8 +1007,13 @@ private struct StudioNeedRow: View {
             Task { await model.add(need: need.id, client) { await StudioPick.file(from: item) } }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.audio]) { result in
-            guard case .success(let url) = result else { return }
-            Task { await model.add(need: need.id, client) { try await StudioPick.file(fromFiles: url) } }
+            switch result {
+            case .success(let url):
+                Task { await model.add(need: need.id, client) { try await StudioPick.file(fromFiles: url) } }
+            case .failure(let error):
+                // Closing Files without a pick says nothing; anything else is said.
+                if (error as? CocoaError)?.code != .userCancelled { model.couldNotRead() }
+            }
         }
     }
 }

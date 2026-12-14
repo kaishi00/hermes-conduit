@@ -366,6 +366,7 @@ final class StudioFilmsTests: XCTestCase {
     func testAPhotoInAFormatTheFilmDoesntTakeGoesAsAJPEG() {
         XCTAssertEqual(StudioPick.jpegName("IMG_0001.HEIC"), "IMG_0001.jpg")
         XCTAssertEqual(StudioPick.jpegName(".heic"), "Photo.jpg")
+        XCTAssertEqual(StudioPick.jpegName(""), "Photo.jpg")
         XCTAssertTrue(StudioPick.stills.contains("jpeg"))
         XCTAssertFalse(StudioPick.stills.contains("heic"))
     }
