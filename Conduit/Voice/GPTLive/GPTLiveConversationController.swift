@@ -1397,7 +1397,9 @@ final class GPTLiveConversationController: ObservableObject {
         openingAskedAgain = true
         openingAskedAgainAt = current
         openingRequestedAt = current
-        openingHeldUntil = current.addingTimeInterval(Self.openingRecoveryDelay + 1)
+        // Two seconds past the line's time, as the first session's hold
+        // gives it, so a late check still reaches it.
+        openingHeldUntil = current.addingTimeInterval(Self.openingRecoveryDelay + 2)
         trace("Line still to say after the drop: waiting for it again")
         watchOpening()
     }
