@@ -12,7 +12,9 @@
 //
 
 import AVKit
+import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 // MARK: - Models
 
@@ -101,6 +103,52 @@ final class StudioFilmModel: ObservableObject {
         Haptics.selection()
         await reload(client)
         return true
+    }
+
+    /// Sends a file of the person's own (for `need` when it fills one) to the
+    /// film, then removes the phone's copy; false when it didn't go. The
+    /// film is busy from before the file is read, so a pick made meanwhile
+    /// can't slip in and be dropped: the pickers are off until it's done.
+    func add(need: String?, _ client: StudioFilmsClient,
+             from pick: @escaping () async throws -> StudioPick.File?) async -> Bool {
+        guard !sending else { return false }
+        sending = true
+        defer { sending = false }
+        let file: StudioPick.File
+        do {
+            guard let read = try await pick() else {
+                couldNotRead()
+                return false
+            }
+            file = read
+        } catch StudioPick.Refusal.tooLarge {
+            actionFailure = AppLocalization.string("That file is too large to send to the film (1 GB at most).")
+            return false
+        } catch {
+            couldNotRead()
+            return false
+        }
+        defer { try? FileManager.default.removeItem(at: file.url) }
+        let size = (try? file.url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        guard size <= StudioFilmsClient.maxUploadBytes else {
+            actionFailure = AppLocalization.string("That file is too large to send to the film (1 GB at most).")
+            return false
+        }
+        do {
+            try await client.add(id, file: file.url, name: file.name, need: need)
+        } catch {
+            actionFailure = StudioWords.failure(error)
+            return false
+        }
+        actionFailure = nil
+        Haptics.selection()
+        await reload(client)
+        return true
+    }
+
+    /// A picked file the phone couldn't read, said where action failures are.
+    func couldNotRead() {
+        actionFailure = AppLocalization.string("That file couldn’t be read.")
     }
 
     func withdraw(_ entry: StudioInboxEntry, _ client: StudioFilmsClient) async {
@@ -240,6 +288,44 @@ enum StudioWords {
         case "add-own": return AppLocalization.string("Added a file")
         default: return AppLocalization.string("Message")
         }
+    }
+
+    /// What a need asks for: a still, a clip or a sound.
+    static func needKind(_ kind: String) -> String {
+        switch kind {
+        case "video": return AppLocalization.string("A clip")
+        case "audio": return AppLocalization.string("A sound")
+        default: return AppLocalization.string("A still")
+        }
+    }
+
+    static func needSymbol(_ kind: String) -> String {
+        switch kind {
+        case "video": return "film"
+        case "audio": return "waveform"
+        default: return "photo"
+        }
+    }
+
+    /// The shape and length a need asks for (16:9 · 4 s), nil when it names neither.
+    static func needShape(_ need: StudioNeed) -> String? {
+        var parts: [String] = []
+        if !need.shape.isEmpty { parts.append(need.shape) }
+        if let seconds = need.seconds {
+            // Foundation's unit words, so 1 reads "1 second" and each language gets its plural forms.
+            let measure = Measurement(value: seconds, unit: UnitDuration.seconds)
+            parts.append(measure.formatted(.measurement(width: .wide, usage: .asProvided,
+                                                        numberFormatStyle: .number.precision(.fractionLength(0...1)))
+                .locale(AppLocalization.formattingLocale)))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// Who asked, and the generator the prompt is written for.
+    static func needByline(_ need: StudioNeed, by: String) -> String {
+        let asked = String(format: AppLocalization.string("Asked by %@"), by)
+        guard !need.tool.isEmpty else { return asked }
+        return asked + " · " + String(format: AppLocalization.string("Written for %@"), need.tool)
     }
 
     /// A picture from the Shelf drawn at most `maxPixelSize` on its longer
@@ -771,6 +857,16 @@ private struct StudioShelf: View {
 
     var body: some View {
         List {
+            if !film.needs.isEmpty {
+                Section(AppLocalization.string("For you")) {
+                    ForEach(film.needs) { need in
+                        StudioNeedRow(need: need, by: film.agentName(need.by), model: model, client: client)
+                    }
+                }
+            }
+            Section {
+                StudioAddOwn(model: model, client: client)
+            }
             if items.isEmpty {
                 Text(verbatim: AppLocalization.string("Nothing on the Shelf yet."))
                     .foregroundStyle(.secondary)
@@ -801,6 +897,150 @@ private struct StudioShelf: View {
         }
         .sheet(item: $opened) { item in
             StudioShelfPreview(item: item, model: model, client: client)
+        }
+    }
+}
+
+/// A file from the phone as Studio takes it: a picture in a format the film
+/// doesn't take (HEIC) is made a JPEG; a sound picked in Files is copied out
+/// of its folder first. The caller sends it, and `model.add` removes it.
+enum StudioPick {
+    typealias File = (url: URL, name: String)
+
+    enum Refusal: Error { case tooLarge }
+
+    /// The stills a film takes as they are (Studio's NEED_FILE.image).
+    static let stills: Set<String> = ["png", "jpg", "jpeg", "webp", "gif"]
+
+    static func file(from item: PhotosPickerItem) async -> File? {
+        guard let picked = try? await item.loadTransferable(type: PickedMediaFile.self) else { return nil }
+        let ext = picked.url.pathExtension.lowercased()
+        guard UTType(filenameExtension: ext)?.conforms(to: .image) == true, !stills.contains(ext) else {
+            return (picked.url, picked.originalName)
+        }
+        defer { try? FileManager.default.removeItem(at: picked.url) }
+        let name = jpegName(picked.originalName)
+        guard let out = try? AttachmentStaging.destination(for: name),
+              AttachmentStaging.writeJPEG(from: picked.url, to: out) else { return nil }
+        return (out, name)
+    }
+
+    /// A file picked in Files, copied out of its folder away from the main
+    /// thread; one past what a film takes is refused before it's copied.
+    static func file(fromFiles url: URL) async throws -> File? {
+        try await Task.detached(priority: .userInitiated) { () throws -> File? in
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+            guard size <= StudioFilmsClient.maxUploadBytes else { throw Refusal.tooLarge }
+            let name = url.lastPathComponent
+            guard let out = try? AttachmentStaging.destination(for: name),
+                  (try? FileManager.default.copyItem(at: url, to: out)) != nil else { return nil }
+            return (out, name)
+        }.value
+    }
+
+    /// `IMG_0001.HEIC` as the JPEG it's sent as.
+    static func jpegName(_ original: String) -> String {
+        // ".heic" has no stem (NSString reads a leading dot as part of the name).
+        let base = (original as NSString).deletingPathExtension
+        return (base.isEmpty || base.hasPrefix(".") ? "Photo" : base) + ".jpg"
+    }
+}
+
+/// Something an agent asked the person to make: the prompt to copy, and the
+/// file that fills it, from Photos (or Files for a sound).
+private struct StudioNeedRow: View {
+    let need: StudioNeed
+    let by: String
+    @ObservedObject var model: StudioFilmModel
+    let client: StudioFilmsClient
+    @State private var picked: PhotosPickerItem?
+    @State private var importing = false
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(StudioWords.needKind(need.kind), systemImage: StudioWords.needSymbol(need.kind))
+                .scaledFont(.subheadline.weight(.semibold))
+            if let shape = StudioWords.needShape(need) {
+                Text(verbatim: shape)
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Text(verbatim: need.prompt)
+                .scaledFont(.callout)
+                .textSelection(.enabled)
+            if !need.note.isEmpty {
+                Text(verbatim: need.note)
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Text(verbatim: StudioWords.needByline(need, by: by))
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
+            HStack {
+                Button {
+                    UIPasteboard.general.string = need.prompt
+                    copied = true
+                } label: {
+                    Text(verbatim: copied ? AppLocalization.string("Copied") : AppLocalization.string("Copy prompt"))
+                }
+                .buttonStyle(.bordered)
+                if need.pickable {
+                    PhotosPicker(selection: $picked, matching: need.kind == "video" ? .videos : .images,
+                                 preferredItemEncoding: .compatible) {
+                        Text(verbatim: AppLocalization.string("Add from Photos"))
+                    }
+                    .buttonStyle(.borderedProminent)
+                } else {
+                    Button(AppLocalization.string("Add a sound…")) { importing = true }
+                        .buttonStyle(.borderedProminent)
+                }
+                Spacer(minLength: 0)
+            }
+            .disabled(model.sending)
+            .scaledFont(.subheadline)
+        }
+        .padding(.vertical, 4)
+        .task(id: copied) {
+            guard copied else { return }
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            copied = false
+        }
+        .onChange(of: picked) { _, item in
+            guard let item else { return }
+            picked = nil
+            Task { await model.add(need: need.id, client) { await StudioPick.file(from: item) } }
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.audio]) { result in
+            switch result {
+            case .success(let url):
+                Task { await model.add(need: need.id, client) { try await StudioPick.file(fromFiles: url) } }
+            case .failure(let error):
+                // Closing Files without a pick says nothing; anything else is said.
+                if (error as? CocoaError)?.code != .userCancelled { model.couldNotRead() }
+            }
+        }
+    }
+}
+
+/// The person's own stills and clips, from Photos, for the Shelf.
+private struct StudioAddOwn: View {
+    @ObservedObject var model: StudioFilmModel
+    let client: StudioFilmsClient
+    @State private var picked: PhotosPickerItem?
+
+    var body: some View {
+        PhotosPicker(selection: $picked, matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible) {
+            Label(model.sending ? AppLocalization.string("Sending…") : AppLocalization.string("Add your own…"),
+                  systemImage: "plus")
+        }
+        .disabled(model.sending)
+        .onChange(of: picked) { _, item in
+            guard let item else { return }
+            picked = nil
+            Task { await model.add(need: nil, client) { await StudioPick.file(from: item) } }
         }
     }
 }

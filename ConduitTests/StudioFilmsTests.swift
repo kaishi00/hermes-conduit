@@ -75,6 +75,34 @@ private final class LateDownload {
     }
 }
 
+/// What the last upload sent.
+@MainActor
+private final class SentUpload {
+    var path: String?
+    var file: URL?
+}
+
+/// An upload held until the test lets it go.
+@MainActor
+private final class HeldUpload {
+    var started = false
+    var release = false
+    var sent: [URL] = []
+
+    func client() -> StudioFilmsClient {
+        StudioFilmsClient(
+            request: { _, _, _ in ["ok": true, "film": filmRecord()] },
+            download: { _, filename, _ in URL(fileURLWithPath: "/tmp/\(filename)") },
+            upload: { [self] _, file in
+                started = true
+                sent.append(file)
+                while !release { await Task.yield() }
+                return ["ok": true]
+            }
+        )
+    }
+}
+
 /// A host whose first film read answers only when told to, after any later one.
 @MainActor
 private final class HeldFilmRead {
@@ -132,7 +160,16 @@ private func filmRecord(online: Bool = false) -> [String: Any] {
          "version": 1, "approved": false, "declined": true, "created": 40],
     ]
     let cuts: [String: Any] = ["working": working, "approved": approved]
-    let view: [String: Any] = ["title": "Vending machine duel", "cuts": cuts, "changes": changes, "shelf": shelf]
+    let needs: [[String: Any]] = [
+        ["id": "n2", "slot": "poster", "prompt": "A neon vending machine at dusk", "kind": "image", "shape": "16:9",
+         "by": "nahida", "tool": "Midjourney", "created": 20],
+        ["id": "n1", "slot": "hum", "prompt": "Low fridge hum", "kind": "audio", "seconds": 4, "by": "ghost", "created": 10],
+        ["id": "n0", "slot": "done", "prompt": "Given already", "kind": "image", "by": "nahida", "created": 5, "filled": "s1"],
+        ["id": "n3", "slot": "skip", "prompt": "Not needed", "kind": "video", "by": "nahida", "created": 6, "dropped": true],
+    ]
+    let agents: [[String: Any]] = [["id": "nahida", "name": "Nahida", "kind": "hermes"]]
+    let view: [String: Any] = ["title": "Vending machine duel", "cuts": cuts, "changes": changes, "shelf": shelf,
+                               "needs": needs, "agents": agents]
     let preview: [String: Any] = ["name": "x.mp4", "bytes": 10, "mime": "video/mp4", "at": 1]
     let waiting: [String: Any] = ["op": "change", "text": "Too dark"]
     let refused: [String: Any] = ["op": "approve-cut"]
@@ -287,6 +324,90 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertEqual(slow.started, 1)
         // Stopped because nobody watched it, which isn't a failed preview.
         XCTAssertTrue(model.failedPreviews.isEmpty)
+    }
+
+    func testOnlyOpenAsksShowOldestFirstWithTheAgentsName() throws {
+        let film = try XCTUnwrap(StudioFilm(filmRecord()))
+        XCTAssertEqual(film.needs.map(\.id), ["n1", "n2"])
+        XCTAssertEqual(film.agentName("nahida"), "Nahida")
+        // an agent the film no longer lists still says who asked
+        XCTAssertEqual(film.agentName("ghost"), "ghost")
+        let still = try XCTUnwrap(film.needs.last)
+        XCTAssertTrue(still.pickable)
+        XCTAssertEqual(StudioWords.needByline(still, by: "Nahida"),
+                       String(format: AppLocalization.string("Asked by %@"), "Nahida") + " · "
+                       + String(format: AppLocalization.string("Written for %@"), "Midjourney"))
+        let sound = try XCTUnwrap(film.needs.first)
+        XCTAssertFalse(sound.pickable)
+        XCTAssertNil(StudioWords.needShape(StudioNeed(["id": "x", "prompt": "p"])!))
+        XCTAssertNil(StudioNeed(["id": "x", "prompt": "p", "seconds": 1e300])?.seconds)
+    }
+
+    func testAFileGoesUpUnderItsNameForTheAskItFills() async throws {
+        let sent = SentUpload()
+        let client = StudioFilmsClient(
+            request: { _, _, _ in [:] },
+            download: { _, filename, _ in URL(fileURLWithPath: "/tmp/\(filename)") },
+            upload: { path, file in
+                sent.path = path
+                sent.file = file
+                return ["ok": true, "entry": ["id": "e9", "at": 1_765_000_009, "act": ["op": "add-own"], "state": "waiting"]]
+            }
+        )
+        let file = URL(fileURLWithPath: "/tmp/poster.jpg")
+        let entry = try await client.add("a1b2c3d4e5", file: file, name: "Neon poster & co.jpg", need: "n2")
+        XCTAssertEqual(entry?.id, "e9")
+        XCTAssertEqual(sent.file, file)
+        XCTAssertEqual(sent.path, "\(base)/a1b2c3d4e5/upload?name=Neon%20poster%20%26%20co.jpg&need=n2")
+        _ = try await client.add("a1b2c3d4e5", file: file, name: "own.mov", need: nil)
+        XCTAssertEqual(sent.path, "\(base)/a1b2c3d4e5/upload?name=own.mov")
+    }
+
+    func testAPickMadeWhileAFileGoesIsNeverReadAndTheSentCopyIsRemoved() async throws {
+        let held = HeldUpload()
+        let client = held.client()
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        let first = FileManager.default.temporaryDirectory.appendingPathComponent("studio-\(UUID().uuidString).jpg")
+        try Data("still".utf8).write(to: first)
+        let going = Task { await model.add(need: "n2", client) { (first, "poster.jpg") } }
+        while !held.started { await Task.yield() }
+        XCTAssertTrue(model.sending)
+        // The film is busy from before the file is read, so a second pick isn't read at all.
+        var read = false
+        let second = await model.add(need: nil, client) {
+            read = true
+            return nil
+        }
+        XCTAssertFalse(second)
+        XCTAssertFalse(read)
+        held.release = true
+        let sent = await going.value
+        XCTAssertTrue(sent)
+        XCTAssertEqual(held.sent, [first])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: first.path))
+        XCTAssertFalse(model.sending)
+        XCTAssertNil(model.actionFailure)
+    }
+
+    func testAPickThatCantBeReadOrIsTooLargeSaysSo() async {
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        let client = HeldUpload().client()
+        let unread = await model.add(need: nil, client) { nil }
+        XCTAssertFalse(unread)
+        XCTAssertEqual(model.actionFailure, AppLocalization.string("That file couldn’t be read."))
+        let large = await model.add(need: nil, client) { throw StudioPick.Refusal.tooLarge }
+        XCTAssertFalse(large)
+        XCTAssertEqual(model.actionFailure,
+                       AppLocalization.string("That file is too large to send to the film (1 GB at most)."))
+        XCTAssertFalse(model.sending)
+    }
+
+    func testAPhotoInAFormatTheFilmDoesntTakeGoesAsAJPEG() {
+        XCTAssertEqual(StudioPick.jpegName("IMG_0001.HEIC"), "IMG_0001.jpg")
+        XCTAssertEqual(StudioPick.jpegName(".heic"), "Photo.jpg")
+        XCTAssertEqual(StudioPick.jpegName(""), "Photo.jpg")
+        XCTAssertTrue(StudioPick.stills.contains("jpeg"))
+        XCTAssertFalse(StudioPick.stills.contains("heic"))
     }
 
     func testAFailedActionStaysSaidThroughALaterRead() async throws {

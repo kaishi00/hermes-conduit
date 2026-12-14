@@ -39,6 +39,9 @@ extension AppState {
                 let root = Self.studioPreviewsDirectory
                 try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
                 return try await bridge().downloadFile(path: path, filename: filename, into: root, maxBytes: maxBytes).file
+            },
+            upload: { path, file in
+                try await bridge().uploadFile(path: path, file: file)
             }
         )
     }
