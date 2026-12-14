@@ -53,6 +53,10 @@ extension ChatTextSelectionTests {
             ChatQuote.removingQuotedLines(from: numbered), "Ask @editor\n\nThanks",
             "A numbered quote's first line is a quote too; its comment is the user's own"
         )
+        XCTAssertEqual(
+            ChatQuote.removingQuotedLines(from: numbered.replacingOccurrences(of: "\n", with: "\r\n")),
+            "Ask @editor\n\nThanks", "a pasted CRLF envelope reads the same"
+        )
         XCTAssertEqual(ChatQuote.removingQuotedLines(from: "> quoted\r\nmine\r\nalso mine"), "mine\nalso mine")
     }
 

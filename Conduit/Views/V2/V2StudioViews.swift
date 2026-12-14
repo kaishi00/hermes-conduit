@@ -152,6 +152,10 @@ final class StudioFilmModel: ObservableObject {
     }
 
     func withdraw(_ entry: StudioInboxEntry, _ client: StudioFilmsClient) async {
+        // one act at a time: a second tap never races the first withdraw
+        guard !sending else { return }
+        sending = true
+        defer { sending = false }
         do {
             // false: the computer took it first, so there was nothing left to take back
             actionFailure = try await client.withdraw(id, entry: entry.id)
@@ -176,6 +180,7 @@ final class StudioFilmModel: ObservableObject {
             // A preview the host no longer has is missing, not failed.
             guard film?.previews.contains(file) == true else {
                 failedPreviews.remove(file)
+                missingPreviews.remove(file)
                 return nil
             }
             failedPreviews.remove(file)
@@ -506,7 +511,8 @@ struct V2StudioFilmPage: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 6)
-                ForEach([model.actionFailure, model.failure].compactMap { $0 }, id: \.self) { failure in
+                // the same words from an act and a read show once
+                ForEach([model.actionFailure, model.failure == model.actionFailure ? nil : model.failure].compactMap { $0 }, id: \.self) { failure in
                     Text(verbatim: failure)
                         .scaledFont(.caption)
                         .foregroundStyle(.red)
@@ -757,6 +763,7 @@ private struct StudioChanges: View {
                         StudioInboxRow(entry: entry) {
                             Task { await model.withdraw(entry, client) }
                         }
+                        .disabled(model.sending)
                     }
                 } header: {
                     Text(verbatim: AppLocalization.string("Sent from this phone"))
@@ -1102,7 +1109,8 @@ private struct StudioShelfRow: View {
             }
         }
         .padding(.vertical, 4)
-        .task(id: "\(item.file)|\(film.previews.contains(item.file))") {
+        // a preview the sheet fetched again after a failed thumbnail shows here too
+        .task(id: "\(item.file)|\(film.previews.contains(item.file))|\(model.previews[item.file] != nil)") {
             guard item.kind == "image", let url = await model.preview(item.file, client), !Task.isCancelled else { return }
             thumbnail = StudioWords.picture(at: url, maxPixelSize: 192)
         }
@@ -1163,8 +1171,19 @@ private struct StudioShelfPreview: View {
                     }
                     .padding()
                 } else if tried {
-                    Text(verbatim: AppLocalization.string("No preview of this file yet."))
-                        .foregroundStyle(.white.opacity(0.75))
+                    VStack(spacing: 10) {
+                        Text(verbatim: AppLocalization.string("No preview of this file yet."))
+                            .foregroundStyle(.white.opacity(0.75))
+                        // listed, but the host had no file: it may come with the next one
+                        if model.missingPreviews.contains(item.file) {
+                            Button(AppLocalization.string("Try again")) {
+                                tried = false
+                                attempt += 1
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(.white)
+                        }
+                    }
                 } else {
                     ProgressView().tint(.white)
                 }
