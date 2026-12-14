@@ -103,6 +103,9 @@ final class FakeGPTLiveSessionControl: GPTLiveSessionControlling {
     /// When set, the next append reports this many pieces taken (a
     /// multi-piece append the peer cut short), then clears.
     var nextPiecesSentOverride: Int?
+    /// When set, how many of an append's generated pieces the peer takes,
+    /// by its text: 0 refuses it (not recorded, as `failAppends`).
+    var piecesTaken: ((_ text: String, _ generated: Int) -> Int)?
     private(set) var started = 0
     private(set) var stopped = 0
     private(set) var appended: [(text: String, channel: GPTLiveProtocol.Channel, delegationID: String?)] = []
@@ -120,8 +123,14 @@ final class FakeGPTLiveSessionControl: GPTLiveSessionControlling {
 
     func appendContextReceipt(_ text: String, channel: GPTLiveProtocol.Channel, delegationID: String?) -> (delivered: Bool, pieces: Int) {
         guard !failAppends else { return (false, 0) }
-        appended.append((text, channel, delegationID))
         let generated = GPTLiveProtocol.contextAppendMessages(text, channel: channel, delegationID: delegationID, dialect: dialect).count
+        if let piecesTaken {
+            let taken = min(piecesTaken(text, generated), generated)
+            guard taken > 0 else { return (false, 0) }
+            appended.append((text, channel, delegationID))
+            return (true, taken)
+        }
+        appended.append((text, channel, delegationID))
         guard let override = nextPiecesSentOverride else { return (true, generated) }
         nextPiecesSentOverride = nil
         return (override > 0, min(override, generated))
@@ -1935,6 +1944,189 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(second.appended.contains { $0.text.contains("The deploy finished.") }, "The line that was said")
         XCTAssertFalse(second.appended.contains { $0.text.contains("Something newer.") }, "Not a line that wasn't said")
         controller.stop()
+    }
+
+    /// A call from Hermes whose sessions are `sessions`, one per connection,
+    /// for the drop tests of its opening line.
+    private func makeDroppingGPTController(
+        _ sessions: [FakeGPTLiveSessionControl],
+        recoveryLine: String = "The deploy finished.",
+        speakLine: @escaping @MainActor (String) async -> Void,
+        clock: @escaping () -> Date
+    ) -> GPTLiveConversationController {
+        var left = sessions
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        let client = FakeGPTLiveClient()
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in left.removeFirst() },
+            availability: { try await client.availability() },
+            briefing: { "[rules]" },
+            openingPrompt: { "[why]" },
+            openingRecoveryLine: { recoveryLine },
+            speakLine: speakLine,
+            supervisor: supervisor,
+            requestPermission: { true },
+            now: clock,
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
+            reconnectDelay: { _ in }
+        )
+        controller.playDropCue = {}
+        controller.makeGapInput = { FakeGeminiLiveInput() }
+        sessions.forEach { $0.briefingApplied = true }
+        return controller
+    }
+
+    private static let lineNotePrefix = "[Background only. You didn't speak"
+
+    /// Issue 4572: a drop after the opening was asked for, before Conduit's
+    /// line began, doesn't forfeit the line: the rejoined session gets the
+    /// wait again, and Conduit says it if the model stays silent there too.
+    func testGPTLiveLineStillToSayAtADropIsSaidAfterTheRejoin() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        var said: [String] = []
+        let first = FakeGPTLiveSessionControl()
+        let second = FakeGPTLiveSessionControl()
+        let controller = makeDroppingGPTController([first, second], speakLine: { said.append($0) }, clock: { current })
+        await controller.start()
+        first.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        controller.checkOpening()
+        XCTAssertEqual(first.speakable.map(\.text), ["[why]", "[why]"])
+        current += GPTLiveConversationController.openingRecoveryDelay - 1
+        controller.checkOpening()
+        first.onStateChange?(.dropped)
+        await settle(until: { second.started == 1 })
+        XCTAssertTrue(said.isEmpty, "Dropped before the line began")
+        second.becomeReady()
+        await settle(10)
+        XCTAssertEqual(second.speakable.map(\.text), [GPTLiveConversationController.rejoinNote], "Never greeted again")
+        XCTAssertTrue(controller.isHoldingForOpeningForTesting, "The rejoin note gets the second ask's wait")
+        current += GPTLiveConversationController.openingRecoveryDelay - 1
+        controller.checkOpening()
+        XCTAssertTrue(said.isEmpty, "The model still has time to speak after the rejoin note")
+        current += 1
+        controller.checkOpening()
+        await settle(10)
+        XCTAssertEqual(said, ["The deploy finished."])
+        XCTAssertEqual(second.appended.filter { $0.text.hasPrefix(Self.lineNotePrefix) }.count, 1)
+        XCTAssertFalse(first.appended.contains { $0.text.hasPrefix(Self.lineNotePrefix) })
+        XCTAssertTrue(LiveCallTrace.shared.steps.contains { $0.hasSuffix("Line still to say after the drop: waiting for it again") })
+        controller.stop()
+
+        // The model answers the rejoin note: no line from Conduit.
+        said = []
+        let third = FakeGPTLiveSessionControl()
+        let fourth = FakeGPTLiveSessionControl()
+        let answered = makeDroppingGPTController([third, fourth], speakLine: { said.append($0) }, clock: { current })
+        await answered.start()
+        third.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        answered.checkOpening()
+        third.onStateChange?(.dropped)
+        await settle(until: { fourth.started == 1 })
+        fourth.becomeReady()
+        await settle(10)
+        fourth.onEvent?(.outputTranscript("I'm here: the deploy finished."))
+        current += GPTLiveConversationController.openingRecoveryDelay + 1
+        answered.checkOpening()
+        await settle(5)
+        XCTAssertTrue(said.isEmpty)
+        XCTAssertFalse(answered.isHoldingForOpeningForTesting)
+        answered.stop()
+    }
+
+    /// Review of #4517 (#4525): Conduit's line said whole, then a drop before
+    /// anyone spoke: the new session is told the user heard it, since the
+    /// line isn't in its recap. Once someone has spoken, it isn't.
+    func testGPTLiveLineHeardJustBeforeADropIsToldToTheNewSession() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        var said: [String] = []
+        let first = FakeGPTLiveSessionControl()
+        let second = FakeGPTLiveSessionControl()
+        let controller = makeDroppingGPTController([first, second], speakLine: { said.append($0) }, clock: { current })
+        await controller.start()
+        first.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        controller.checkOpening()
+        current += GPTLiveConversationController.openingRecoveryDelay
+        controller.checkOpening()
+        await settle(10)
+        XCTAssertEqual(said, ["The deploy finished."])
+        XCTAssertEqual(first.appended.filter { $0.text.hasPrefix(Self.lineNotePrefix) }.count, 1)
+        current += 1
+        first.onStateChange?(.dropped)
+        await settle(until: { second.started == 1 })
+        second.becomeReady()
+        await settle(10)
+        let rejoinAt = second.appended.firstIndex { $0.text == GPTLiveConversationController.rejoinNote }
+        let lineAt = second.appended.firstIndex { $0.text.hasPrefix(Self.lineNotePrefix) }
+        XCTAssertNotNil(lineAt, "Told the line was heard")
+        XCTAssertLessThan(rejoinAt ?? .max, lineAt ?? .min, "After the rejoin note")
+        XCTAssertEqual(said.count, 1, "Not said again")
+        XCTAssertFalse(controller.isHoldingForOpeningForTesting)
+        controller.stop()
+
+        // The model spoke after the line: the recap has the call from there.
+        said = []
+        let third = FakeGPTLiveSessionControl()
+        let fourth = FakeGPTLiveSessionControl()
+        let spoke = makeDroppingGPTController([third, fourth], speakLine: { said.append($0) }, clock: { current })
+        await spoke.start()
+        third.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        spoke.checkOpening()
+        current += GPTLiveConversationController.openingRecoveryDelay
+        spoke.checkOpening()
+        await settle(10)
+        current += 1
+        third.onEvent?(.outputTranscript("Anything else?"))
+        current += 1
+        third.onStateChange?(.dropped)
+        await settle(until: { fourth.started == 1 })
+        fourth.becomeReady()
+        await settle(10)
+        XCTAssertFalse(fourth.appended.contains { $0.text.hasPrefix(Self.lineNotePrefix) })
+        spoke.stop()
+    }
+
+    /// Review of #4517 (#4525): the line's note refused by one session, or
+    /// taken only in part, is kept and told to the next, once, after its
+    /// rejoin note.
+    func testGPTLiveLineNoteARejoinDidntTakeWholeGoesToTheNextSession() async {
+        for partly in [false, true] {
+            var current = Date(timeIntervalSince1970: 1_000)
+            let first = FakeGPTLiveSessionControl()
+            let second = FakeGPTLiveSessionControl()
+            let third = FakeGPTLiveSessionControl()
+            // Long enough to go in several pieces.
+            let line = "The deploy finished. " + String(repeating: "Every check passed on the first try. ", count: 20)
+            let controller = makeDroppingGPTController(
+                [first, second, third], recoveryLine: line,
+                speakLine: { _ in first.onStateChange?(.dropped) }, clock: { current })
+            second.piecesTaken = { text, generated in
+                text.hasPrefix(Self.lineNotePrefix) ? (partly ? 1 : 0) : generated
+            }
+            await controller.start()
+            first.becomeReady()
+            current += GPTLiveConversationController.openingFallbackDelay
+            controller.checkOpening()
+            current += GPTLiveConversationController.openingRecoveryDelay
+            controller.checkOpening()
+            await settle(until: { second.started == 1 })
+            second.becomeReady()
+            await settle(10)
+            XCTAssertEqual(second.speakable.map(\.text), [GPTLiveConversationController.rejoinNote])
+            XCTAssertEqual(second.appended.filter { $0.text.hasPrefix(Self.lineNotePrefix) }.count, partly ? 1 : 0)
+            second.onStateChange?(.dropped)
+            await settle(until: { third.started == 1 })
+            third.becomeReady()
+            await settle(10)
+            let rejoinAt = third.appended.firstIndex { $0.text == GPTLiveConversationController.rejoinNote }
+            let notes = third.appended.enumerated().filter { $0.element.text.hasPrefix(Self.lineNotePrefix) }
+            XCTAssertEqual(notes.count, 1, partly ? "Taken in part: told again" : "Refused: told to the next")
+            XCTAssertLessThan(rejoinAt ?? .max, notes.first?.offset ?? .min, "After its rejoin note")
+            controller.stop()
+        }
     }
 
     func testGPTLiveGreetingHoldEndsWhenTheUserSpeaksOrItRunsOut() async {
