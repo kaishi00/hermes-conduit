@@ -62,8 +62,8 @@ extension TranscriptLayoutTests {
 
     func testActionsCompareByOwnerOrReply() {
         let owner = NSObject(), other = NSObject()
-        XCTAssertEqual(ChatQuoteAction(owner: owner) { _ in }, ChatQuoteAction(owner: owner, isAvailable: { false }) { _ in })
-        XCTAssertNotEqual(ChatQuoteAction(owner: owner) { _ in }, ChatQuoteAction(owner: other) { _ in })
+        XCTAssertEqual(ChatQuoteAction(owner: owner) { _, _ in }, ChatQuoteAction(owner: owner, isAvailable: { false }) { _, _ in })
+        XCTAssertNotEqual(ChatQuoteAction(owner: owner) { _, _ in }, ChatQuoteAction(owner: other) { _, _ in })
         XCTAssertEqual(QuotedReplyJumpAction(owner: owner) { _, _ in true }, QuotedReplyJumpAction(owner: owner) { _, _ in false })
         XCTAssertNotEqual(QuotedReplyJumpAction(owner: owner) { _, _ in true }, QuotedReplyJumpAction(owner: other) { _, _ in true })
         XCTAssertEqual(ChatPinReplyAction(messageID: "m", isPinned: { true }, toggle: {}),

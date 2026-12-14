@@ -2063,7 +2063,7 @@ struct UserMessageCopyButton: View {
     }
 
     static func copyText(for message: ChatMessage) -> String {
-        let text = ReplyQuoteEnvelope.parse(message.content)?.message ?? message.content
+        let text = QuotedMessage.ownWords(of: message.content)
         // A voice message copies what was said.
         return VoiceMessage.parse(text)?.transcript ?? text
     }
@@ -2234,7 +2234,7 @@ struct ContentRefusedMessageContent: View, Equatable {
     }
 
     var body: some View {
-        let words = ReplyQuoteEnvelope.parse(message.content)?.message ?? message.content
+        let words = QuotedMessage.ownWords(of: message.content)
         VStack(alignment: .leading, spacing: 8) {
             if words.contains(where: { !$0.isWhitespace }) {
                 MarkdownText(source: words)
@@ -2281,6 +2281,7 @@ struct SteerMessageContent: View, Equatable {
 
     var body: some View {
         let reply = ReplyQuoteEnvelope.parse(message.content)
+        let parts = QuotedPartsEnvelope.parse(message.content)
         // Markdown draws in UIKit text views, which give SwiftUI no text
         // baseline: top-align the icon in a box one body line tall.
         HStack(alignment: .top, spacing: 8) {
@@ -2289,7 +2290,12 @@ struct SteerMessageContent: View, Equatable {
                 .foregroundStyle(.conduitAura)
                 .frame(height: bodyLineHeight)
                 .accessibilityHidden(true)
-            if let reply {
+            if let parts {
+                VStack(alignment: .leading, spacing: 8) {
+                    QuotedPartsCards(parts: parts.parts, onAccentSurface: false, quotedIn: message.id)
+                    MarkdownText(source: parts.message)
+                }
+            } else if let reply {
                 VStack(alignment: .leading, spacing: 8) {
                     ReplyReferenceQuoteCard(quote: reply.quote, onAccentSurface: false, quotedIn: message.id)
                     MarkdownText(source: reply.message)
@@ -2310,7 +2316,7 @@ struct SteerMessageContent: View, Equatable {
         }
         .textSelection(.enabled)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(AppLocalization.string("Steered: \(reply?.message ?? message.content)", table: .chat))
+        .accessibilityLabel(AppLocalization.string("Steered: \(QuotedMessage.ownWords(of: message.content))", table: .chat))
     }
 }
 
@@ -2357,12 +2363,17 @@ struct UserMessageContent: View, Equatable {
     var body: some View {
         // A message that quoted a whole reply (#385) shows a compact
         // "Replying to" card instead of the full quote.
-        let reply = ReplyQuoteEnvelope.parse(message.content)
-        let text = reply?.message ?? message.content
+        // Several quotes, or one with a comment (desktop issue 1672), show
+        // a numbered card for each.
+        let parts = QuotedPartsEnvelope.parse(message.content)
+        let reply = parts == nil ? ReplyQuoteEnvelope.parse(message.content) : nil
+        let text = parts?.message ?? reply?.message ?? message.content
         // A voice message: the recording, then what was said.
         let voice = VoiceMessage.parse(text)
         VStack(alignment: .leading, spacing: 9) {
-            if let reply {
+            if let parts {
+                QuotedPartsCards(parts: parts.parts, quotedIn: message.id)
+            } else if let reply {
                 ReplyReferenceQuoteCard(quote: reply.quote, quotedIn: message.id)
             }
 

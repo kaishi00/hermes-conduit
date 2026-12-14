@@ -56,6 +56,10 @@ struct ComposerBar: View {
     /// A whole reply attached with its Quote button (#385); it rides along
     /// with the next message.
     @State private var replyReference: ComposerReplyReference?
+    /// The quote whose comment sheet is open (desktop issue 1672).
+    @State private var editingQuote: ComposerQuoteEditTarget?
+    /// This composer, to the quote marks it publishes in the transcript.
+    @State private var quoteMarksOwner = UUID()
     @State private var showAttachmentMenu = false
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showDocumentPicker = false
@@ -368,7 +372,13 @@ struct ComposerBar: View {
     }
 
     private var hasText: Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasQuoteComment
+    }
+
+    /// A comment on a quote is words to send, with nothing typed under the
+    /// quotes (desktop issue 1672).
+    private var hasQuoteComment: Bool {
+        replyReference?.quotes.contains(where: \.hasComment) ?? false
     }
 
     /// The only sanctioned way to replace composer content programmatically.
@@ -896,7 +906,7 @@ struct ComposerBar: View {
             }
 
             if let replyReference {
-                replyReferenceChip(replyReference)
+                quoteChips(replyReference)
                     .padding(.horizontal, 10)
                     .padding(.top, 8)
             }
@@ -1002,6 +1012,36 @@ struct ComposerBar: View {
         .sheet(item: $repairContext) { context in
             ConnectionRepairSetupSheet(context: context)
                 .environmentObject(appState)
+        }
+        .sheet(item: $editingQuote) { target in
+            if let quotes = replyReference?.quotes, quotes.indices.contains(target.index) {
+                ComposerQuoteCommentSheet(
+                    number: target.index + 1,
+                    quote: quotes[target.index],
+                    onSave: { comment in
+                        replyReference = replyReference?.commenting(comment, at: target.index)
+                    },
+                    onRemove: {
+                        withAnimation(reduceMotion ? nil : ConduitMotion.response) {
+                            replyReference = replyReference?.removingQuote(at: target.index)
+                        }
+                    }
+                )
+            }
+        }
+        // The passages quoted here are marked in their replies, and a
+        // mark's tap opens its comment (desktop issue 1672).
+        .onAppear { publishQuoteMarks() }
+        .onChange(of: replyReference) { _, _ in publishQuoteMarks() }
+        .onDisappear {
+            ComposerQuoteMarks.publish(owner: quoteMarksOwner, reference: nil, open: { _ in })
+        }
+    }
+
+    private func publishQuoteMarks() {
+        ComposerQuoteMarks.publish(owner: quoteMarksOwner, reference: replyReference) { number in
+            guard let count = replyReference?.quotes.count, number >= 1, number <= count else { return }
+            editingQuote = ComposerQuoteEditTarget(index: number - 1)
         }
     }
 
@@ -1135,7 +1175,7 @@ struct ComposerBar: View {
                         pasteErrorNotice(composerErrorMessage)
                     }
                     if let replyReference {
-                        replyReferenceChip(replyReference)
+                        quoteChips(replyReference)
                             .padding(.horizontal, 12)
                             .padding(.top, 6)
                     }
@@ -2083,7 +2123,7 @@ struct ComposerBar: View {
         // hidden chat (issue 4354); the words stay in the field.
         guard !(writesToChatOnScreen && appState.chatScreenAwaitsAnotherChat) else { return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty || !attachments.isEmpty || pendingScreenshot != nil else { return }
+        guard !trimmed.isEmpty || !attachments.isEmpty || pendingScreenshot != nil || hasQuoteComment else { return }
         if chat.composerWaitsForChat {
             queueUntilChatIsReady(trimmed)
             return
@@ -2841,10 +2881,14 @@ struct ComposerBar: View {
             isShowingSlashSuggestions = false
             announcement = AppLocalization.string("Quoted in your message")
         case .reply(let reference):
+            // Quotes add up, numbered in order (desktop issue 1672).
+            let combined = replyReference.map { $0.adding(reference) } ?? reference
             withAnimation(reduceMotion ? nil : ConduitMotion.response) {
-                replyReference = reference
+                replyReference = combined
             }
-            announcement = AppLocalization.string("Replying to \(reference.authorName)")
+            announcement = combined.quotes.count > 1
+                ? AppLocalization.string("Quote \(String(combined.quotes.count)) added")
+                : AppLocalization.string("Replying to \(reference.authorName)")
         }
         Haptics.selection()
         isFocused = true
@@ -2859,24 +2903,107 @@ struct ComposerBar: View {
         )
     }
 
+    /// The quotes waiting to go: one as the "Replying to" chip, several as
+    /// numbered chips in a row, each a tap away from its comment.
+    @ViewBuilder
+    private func quoteChips(_ reference: ComposerReplyReference) -> some View {
+        if reference.quotes.count == 1 {
+            replyReferenceChip(reference)
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(Array(reference.quotes.enumerated()), id: \.offset) { index, quote in
+                        quoteChip(quote, index: index)
+                    }
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(AppLocalization.string("Quotes"))
+            .transition(.conduitSlide(edge: .bottom, reduceMotion: reduceMotion))
+        }
+    }
+
+    private func quoteChip(_ quote: ComposerQuote, index: Int) -> some View {
+        HStack(spacing: 4) {
+            Button {
+                Haptics.selection()
+                editingQuote = ComposerQuoteEditTarget(index: index)
+            } label: {
+                HStack(spacing: 6) {
+                    QuoteNumberBadge(number: index + 1)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(quote.excerpt)
+                            .scaledFont(.caption)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        if quote.hasComment {
+                            Text(quote.comment)
+                                .scaledFont(.caption2)
+                                .italic()
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(AppLocalization.string("Quote \(String(index + 1)): \(quote.excerpt)"))
+            .accessibilityHint(AppLocalization.string("Add or change its comment"))
+            Button {
+                Haptics.selection()
+                withAnimation(reduceMotion ? nil : ConduitMotion.response) {
+                    replyReference = replyReference?.removingQuote(at: index)
+                }
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .scaledFont(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 32, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(AppLocalization.string("Remove quote \(String(index + 1))"))
+        }
+        .padding(.leading, 10)
+        .frame(maxWidth: 240, alignment: .leading)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
     private func replyReferenceChip(_ reference: ComposerReplyReference) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "quote.bubble")
                 .scaledFont(.footnote.weight(.semibold))
                 .foregroundStyle(Color.conduitAccent)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(AppLocalization.string("Replying to \(reference.authorName)"))
-                    .scaledFont(.caption.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Text(reference.excerpt)
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+            Button {
+                Haptics.selection()
+                editingQuote = ComposerQuoteEditTarget(index: 0)
+            } label: {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(AppLocalization.string("Replying to \(reference.authorName)"))
+                        .scaledFont(.caption.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(reference.excerpt)
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    if reference.quotes[0].hasComment {
+                        Text(reference.quotes[0].comment)
+                            .scaledFont(.caption2)
+                            .italic()
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
-            .accessibilityHint(AppLocalization.string("Sent with your next message"))
+            .accessibilityHint(AppLocalization.string("Sent with your next message. Add or change its comment."))
             Spacer(minLength: 0)
             Button {
                 Haptics.selection()
@@ -3097,6 +3224,8 @@ struct ComposerBar: View {
         dictation.cancel()
         ReturnKeyTextView.cancelPendingPaste()
         isShowingFullEditor = false
+        // A quote's comment sheet edits a quote of the chat it opened in.
+        editingQuote = nil
         // A send from the sheet kept focus for the chat it was in, not the
         // one loading now.
         focusesAfterFullEditor = false

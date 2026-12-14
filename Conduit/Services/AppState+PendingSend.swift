@@ -162,7 +162,9 @@ extension AppState {
     @discardableResult
     func sendWhenConnected(_ text: String, replyReference: ComposerReplyReference?) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard composerWaitsForChat, !trimmed.isEmpty, Self.parseSlashCommand(trimmed) == nil,
+        // A comment on a quote is words to send (desktop issue 1672).
+        let commented = replyReference?.quotes.contains(where: \.hasComment) ?? false
+        guard composerWaitsForChat, !trimmed.isEmpty || commented, Self.parseSlashCommand(trimmed) == nil,
               let dashboardID = composerOwnerDashboardID else { return false }
         let pending: PendingComposerSend
         if let waiting = pendingComposerSendOnScreen {

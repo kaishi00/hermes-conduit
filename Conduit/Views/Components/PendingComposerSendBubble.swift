@@ -50,7 +50,7 @@ struct PendingComposerSendBubble: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(pending.draftText))
+            .accessibilityLabel(Text(QuotedMessage.ownWords(of: pending.outboundText)))
             .accessibilityHint(Text(pending.replyText ?? ""))
             .accessibilityValue(Text("Sends when connected"))
             .accessibilityAction(named: Text("Edit")) {

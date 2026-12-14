@@ -825,6 +825,16 @@ extension AppState {
             }
             return true
         }
+        // An /undo's or /retry's words go back in the composer; a message
+        // that quoted replies gets its quotes back as chips, comments and
+        // all, as Edit and resend's does.
+        func giveWordsBack() {
+            if QuotedMessage.parse(text) != nil {
+                putRewoundTextBack(text, key: editDraftKey, dashboardID: editDashboardID, authorName: editAuthorName)
+            } else {
+                prefillComposer(text)
+            }
+        }
         // Hermes' files line goes under whichever note the /undo ends with.
         func withFilesLine(_ note: String) -> String {
             filesLine.map { "\(note)\n\n\($0)" } ?? note
@@ -849,7 +859,7 @@ extension AppState {
                     : AppLocalization.string("Took the message back, but the chat couldn't reload. Open it again to see the change. The message is in the composer.")),
                 context: current
             )
-            if !text.isEmpty, editing == nil { prefillComposer(text) }
+            if !text.isEmpty, editing == nil { giveWordsBack() }
             return true
         }
         if editing != nil {
@@ -869,7 +879,7 @@ extension AppState {
                 AppLocalization.string("Took back your last message. It's in the composer to edit."),
                 context: current
             )
-            prefillComposer(text)
+            giveWordsBack()
             return true
         }
         if retry {
@@ -899,7 +909,7 @@ extension AppState {
                 : AppLocalization.string("The oldest is in the composer to edit. Messages taken back: \(turnCount)")),
             context: current
         )
-        prefillComposer(text)
+        giveWordsBack()
         return true
     }
 
@@ -1064,14 +1074,12 @@ extension AppState {
     }
 
     /// Words taken back in `key`'s draft, ahead of whatever is typed
-    /// there, a quoted reply as its "Replying to" chip. The composer puts
-    /// them in its field when that chat is on screen, else into the chat's
-    /// stored draft, as for a send that didn't go.
+    /// there, its quotes as their chips, comments and all. The composer
+    /// puts them in its field when that chat is on screen, else into the
+    /// chat's stored draft, as for a send that didn't go.
     func putRewoundTextBack(_ text: String, key: ComposerDraftKey, dashboardID: UUID?, authorName: String) {
-        let reply = ReplyQuoteEnvelope.parse(text)
-        let replyReference = reply.map {
-            ComposerReplyReference(authorName: authorName, text: $0.quote)
-        }
+        let reply = ComposerReplyReference.restoring(text, authorName: authorName)
+        let replyReference = reply?.reference
         guard let dashboardID else {
             // Restore requests and stored drafts belong to a saved
             // dashboard. A chat is only open on one; without it (tests,
