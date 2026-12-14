@@ -79,7 +79,7 @@ final class PetSheet: @unchecked Sendable {
     /// Hermes does.
     func row(for pose: PetPose) -> (row: Int, frames: Int) {
         func index(_ pose: PetPose) -> Int? {
-            pose.rowNames.lazy.compactMap { rows.firstIndex(of: $0) }.first
+            pose.rowNames.lazy.compactMap { self.rows.firstIndex(of: $0) }.first
         }
         func count(_ pose: PetPose) -> Int { framesByState[pose.rawValue] ?? framesPerState }
         if let row = index(pose), count(pose) > 0 { return (row, count(pose)) }
