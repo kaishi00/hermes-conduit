@@ -239,7 +239,7 @@ enum StudioWords {
     /// Seconds as a Cut's clock: 1:05.
     static func clock(_ seconds: Double) -> String {
         // out of a clock's range (a bad record) reads as the start, never a crash
-        let whole = seconds.isFinite && seconds < 1e9 ? max(0, Int(seconds.rounded(.down))) : 0
+        let whole = seconds.isFinite && seconds > 0 && seconds < 1e9 ? Int(seconds.rounded(.down)) : 0
         return String(format: "%d:%02d", whole / 60, whole % 60)
     }
 }

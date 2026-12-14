@@ -161,9 +161,15 @@ final class StudioFilmsTests: XCTestCase {
         let open = try XCTUnwrap(StudioCut(["file": "cuts/a.mp4", "fps": 24]))
         XCTAssertEqual(open.frame(at: 1), 24)
         XCTAssertEqual(open.frame(at: 1e300), Int(Int32.max))
+        // a huge known length still clamps to its own last frame
+        let long = try XCTUnwrap(StudioCut(["file": "cuts/a.mp4", "frames": Int.max, "fps": 24]))
+        XCTAssertEqual(long.frame(at: 1), 24)
+        XCTAssertEqual(long.frame(at: 1e18), Int.max - 1)
         let slow: [String: Any] = ["id": "c1", "kind": "change", "text": "x", "status": "draft", "cutFrames": [1], "fps": 1e-20]
         XCTAssertNil(try XCTUnwrap(StudioChange(slow)).at)
         XCTAssertEqual(StudioWords.clock(1e20), "0:00")
+        XCTAssertEqual(StudioWords.clock(-1e20), "0:00")
+        XCTAssertEqual(StudioWords.clock(-5), "0:00")
         XCTAssertEqual(StudioWords.clock(65), "1:05")
     }
 
