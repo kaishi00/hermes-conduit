@@ -239,9 +239,11 @@ final class StudioFilmsTests: XCTestCase {
         var running = filmRecord(online: true)
         running["computer"] = "hermes-host"
         stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": running])
-        XCTAssertEqual(StudioWords.home(try await stub.client().film("a1b2c3d4e5")), AppLocalization.string("This film lives on your Hermes host, where its cuts are made, so what you send is done right away."))
+        let runningFilm = try await stub.client().film("a1b2c3d4e5")
+        XCTAssertEqual(StudioWords.home(runningFilm), AppLocalization.string("This film lives on your Hermes host, where its cuts are made, so what you send is done right away."))
         stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord(online: true)])
-        XCTAssertFalse(StudioWords.home(try await stub.client().film("a1b2c3d4e5")).contains("Hermes host"))
+        let pcFilm = try await stub.client().film("a1b2c3d4e5")
+        XCTAssertFalse(StudioWords.home(pcFilm).contains("Hermes host"))
     }
 
     func testAFilmReadsItsCutsChangesShelfAndInbox() async throws {
