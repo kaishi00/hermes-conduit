@@ -307,6 +307,20 @@ extension ComposerDraftStoreTests {
     }
 
     @MainActor
+    func testAPassageCardFindsTheReplyThatHoldsIt() {
+        let transcript = [
+            row("a1", .assistant, "First answer.\nIt has a passage\nover two lines, and more."),
+            row("a2", .assistant, "Other answer"),
+            row("u1", .user, "Q")
+        ]
+        XCTAssertEqual(
+            AppState.quotedReplyMessageID(quote: "a passage over two lines", quotedIn: "u1", in: transcript), "a1",
+            "A passage is found in the reply it came from, line breaks as drawn"
+        )
+        XCTAssertNil(AppState.quotedReplyMessageID(quote: "not in any", quotedIn: "u1", in: transcript))
+    }
+
+    @MainActor
     func testRetryAsksFirstOnlyWhenTheLatestTurnRanSteps() {
         let quiet = [row("u1", .user, "hi"), row("t1", .tool, ""), row("a1", .assistant, "x"), row("u2", .user, "again"), row("a2", .assistant, "y")]
         XCTAssertFalse(AppState.latestTurnRanTools(in: quiet), "Steps in an earlier turn don't count")
@@ -425,6 +439,27 @@ extension ComposerDraftStoreTests {
         ])
         XCTAssertEqual(parsed.message, "Thanks!\n\nAnd more.")
         XCTAssertEqual(QuotedMessage.message(of: sent), "Thanks!\n\nAnd more.")
+    }
+
+    func testCopyAndARefusedRowKeepTheComments() {
+        let sent = ComposerReplyReference.outboundText("Thanks!\n\nAnd more.", hasAttachments: false, replyingTo: threeQuotes)
+        XCTAssertEqual(
+            QuotedMessage.ownWords(of: sent),
+            "Why this one?\n\nLine one\n\nLine two after a gap\n\nThanks!\n\nAnd more."
+        )
+        let onlyComment = QuotedPartsEnvelope.outboundText([ComposerQuote(authorName: "H", text: "q", comment: "Why?")], message: "")
+        XCTAssertEqual(QuotedMessage.ownWords(of: onlyComment), "Why?", "A message that is only a comment still has words to copy")
+        XCTAssertEqual(QuotedMessage.ownWords(of: "plain"), "plain")
+    }
+
+    func testAQuoteAddedAgainKeepsBothComments() {
+        let here = ComposerReplyReference(quotes: [ComposerQuote(authorName: "H", text: "q", comment: "")])!
+        let incoming = ComposerReplyReference(quotes: [ComposerQuote(authorName: "H", text: "q", comment: "Why?")])!
+        XCTAssertEqual(here.adding(incoming).quotes.map(\.comment), ["Why?"])
+        let commented = ComposerReplyReference(quotes: [ComposerQuote(authorName: "H", text: "q", comment: "Mine")])!
+        XCTAssertEqual(commented.adding(incoming).quotes.map(\.comment), ["Mine\n\nWhy?"])
+        XCTAssertEqual(incoming.adding(incoming).quotes.map(\.comment), ["Why?"])
+        XCTAssertEqual(commented.adding(here).quotes.map(\.comment), ["Mine"])
     }
 
     func testQuotesPastNineKeepTheirComments() throws {

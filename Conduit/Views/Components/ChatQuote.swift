@@ -264,6 +264,16 @@ enum QuotedMessage {
     static func message(of content: String) -> String {
         parse(content)?.message ?? content
     }
+
+    /// Everything the user wrote: each quote's comment, in order, then the
+    /// message. What Copy takes and a refused row shows, so a message that
+    /// is only comments still has words.
+    static func ownWords(of content: String) -> String {
+        guard let parsed = parse(content) else { return content }
+        let comments = parsed.parts.map(\.comment).filter { $0.contains(where: { !$0.isWhitespace }) }
+        return (comments + [parsed.message]).filter { $0.contains(where: { !$0.isWhitespace }) }
+            .joined(separator: "\n\n")
+    }
 }
 
 /// One quote waiting in the composer: a whole reply (its Quote button) or a
@@ -345,11 +355,21 @@ struct ComposerReplyReference: Equatable {
     var excerpt: String { quotes[0].excerpt }
 
     /// The quotes with `other`'s added after them; one already here isn't
-    /// added twice.
+    /// added twice, and keeps both comments.
     func adding(_ other: ComposerReplyReference) -> ComposerReplyReference {
         var combined = quotes
-        for quote in other.quotes where !combined.contains(where: { $0.text == quote.text && $0.messageID == quote.messageID }) {
-            combined.append(quote)
+        for quote in other.quotes {
+            guard let index = combined.firstIndex(where: { $0.text == quote.text && $0.messageID == quote.messageID }) else {
+                combined.append(quote)
+                continue
+            }
+            let here = combined[index].comment.trimmingCharacters(in: .whitespacesAndNewlines)
+            let incoming = quote.comment.trimmingCharacters(in: .whitespacesAndNewlines)
+            if here.isEmpty {
+                combined[index].comment = quote.comment
+            } else if !incoming.isEmpty && incoming != here {
+                combined[index].comment = combined[index].comment + "\n\n" + quote.comment
+            }
         }
         return ComposerReplyReference(quotes: combined, threadID: threadID) ?? self
     }

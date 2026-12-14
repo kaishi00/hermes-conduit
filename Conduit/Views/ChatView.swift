@@ -2046,7 +2046,7 @@ struct UserMessageCopyButton: View {
     }
 
     static func copyText(for message: ChatMessage) -> String {
-        let text = QuotedMessage.message(of: message.content)
+        let text = QuotedMessage.ownWords(of: message.content)
         // A voice message copies what was said.
         return VoiceMessage.parse(text)?.transcript ?? text
     }
@@ -2217,7 +2217,7 @@ struct ContentRefusedMessageContent: View, Equatable {
     }
 
     var body: some View {
-        let words = QuotedMessage.message(of: message.content)
+        let words = QuotedMessage.ownWords(of: message.content)
         VStack(alignment: .leading, spacing: 8) {
             if words.contains(where: { !$0.isWhitespace }) {
                 MarkdownText(source: words)

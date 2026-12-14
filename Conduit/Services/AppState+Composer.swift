@@ -106,17 +106,25 @@ extension AppState {
         }?.id
     }
 
-    /// The newest reply before `messageID` whose words are `quote`. The
-    /// envelope carries only the words, so a reply is found by them, as
+    /// The newest reply before `messageID` whose words are `quote`, or,
+    /// failing that, the newest that holds it (a passage selected in it).
+    /// The envelope carries only the words, so a reply is found by them, as
     /// a Markdown quote compares them (trailing spaces and blank edges
-    /// dropped).
+    /// dropped); a passage is looked for with whitespace folded, since a
+    /// selection spans lines as drawn.
     static func quotedReplyMessageID(quote: String, quotedIn messageID: String, in transcript: [ChatMessage]) -> String? {
         let quoted = ChatQuote.blockquote(quote)
         guard !quoted.isEmpty else { return nil }
         // A waiting message isn't in the transcript yet: it comes last.
         let index = transcript.firstIndex { $0.id == messageID } ?? transcript.endIndex
-        return transcript[..<index].last {
-            $0.role == .assistant && ChatQuote.blockquote($0.content) == quoted
+        let earlier = transcript[..<index]
+        if let whole = earlier.last(where: { $0.role == .assistant && ChatQuote.blockquote($0.content) == quoted }) {
+            return whole.id
+        }
+        let passage = PinnedReply.folded(quote, limit: .max)
+        guard !passage.isEmpty else { return nil }
+        return earlier.last {
+            $0.role == .assistant && PinnedReply.folded($0.content, limit: .max).contains(passage)
         }?.id
     }
 
