@@ -809,6 +809,94 @@ final class ComposerPasteTextViewTests: XCTestCase {
         await fulfillment(of: [callback], timeout: 5.0)
     }
 
+    func testImageTypesAreTriedPNGJPEGHEICThenGenericThenOthers() {
+        let ordered = ImagePasteTextView.orderedImageTypeIdentifiers([
+            UTType.tiff.identifier,
+            UTType.image.identifier,
+            UTType.heic.identifier,
+            UTType.pdf.identifier,
+            UTType.jpeg.identifier,
+            UTType.png.identifier,
+            UTType.png.identifier,
+            UTType.gif.identifier
+        ])
+
+        XCTAssertEqual(ordered, [
+            UTType.png.identifier,
+            UTType.jpeg.identifier,
+            UTType.heic.identifier,
+            UTType.image.identifier,
+            UTType.tiff.identifier,
+            UTType.gif.identifier
+        ])
+    }
+
+    /// #4560: a provider that lists a type with no readable data first (as a
+    /// copied screenshot can) still pastes from the next image type.
+    func testPasteItemProvidersTriesTheNextImageTypeWhenTheFirstHasNoData() async {
+        let view = ImagePasteTextView()
+        let expectedData = Data([0xFF, 0xD8, 0xFF, 0xD9])
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(
+            forTypeIdentifier: UTType.png.identifier,
+            visibility: .all
+        ) { completion in
+            completion(nil, NSError(domain: "ComposerPasteTextViewTests", code: 3))
+            return nil
+        }
+        provider.registerDataRepresentation(
+            forTypeIdentifier: UTType.jpeg.identifier,
+            visibility: .all
+        ) { completion in
+            completion(expectedData, nil)
+            return nil
+        }
+
+        let callback = expectation(description: "second image type callback")
+        view.onPastedImage = { pastedImage in
+            XCTAssertEqual(pastedImage.data, expectedData)
+            XCTAssertEqual(pastedImage.typeIdentifier, UTType.jpeg.identifier)
+            callback.fulfill()
+        }
+        view.onPastedImageError = { message in
+            XCTFail("The second image type should paste, got: \(message)")
+        }
+
+        view.paste(itemProviders: [provider])
+
+        await fulfillment(of: [callback], timeout: 5.0)
+    }
+
+    /// #4560: when no image type has data, the banner names the data's own
+    /// failure, not the image object's "Could not coerce an item".
+    func testPasteItemProvidersReportsTheFirstDataErrorWhenEveryTypeFails() async {
+        let view = ImagePasteTextView()
+        let provider = NSItemProvider()
+        for (type, code) in [(UTType.png, 4), (UTType.jpeg, 5)] {
+            provider.registerDataRepresentation(
+                forTypeIdentifier: type.identifier,
+                visibility: .all
+            ) { completion in
+                completion(nil, NSError(
+                    domain: "ComposerPasteTextViewTests",
+                    code: code,
+                    userInfo: [NSLocalizedDescriptionKey: "Type \(code) has no data."]
+                ))
+                return nil
+            }
+        }
+
+        let callback = expectation(description: "pasted image error callback")
+        view.onPastedImageError = { message in
+            XCTAssertTrue(message.contains("Type 4 has no data."), message)
+            callback.fulfill()
+        }
+
+        view.paste(itemProviders: [provider])
+
+        await fulfillment(of: [callback], timeout: 5.0)
+    }
+
     func testPasteItemProvidersFallsBackToUIImageWhenImageDataFails() async {
         let view = ImagePasteTextView()
         let expectedImage = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { rendererContext in

@@ -477,26 +477,48 @@ final class ImagePasteTextView: ReturnKeyTextView {
         )
     }
 
-    private func imageTypeIdentifier(for provider: NSItemProvider) -> String? {
-        if let registeredImageType = provider.registeredTypeIdentifiers.first(where: { identifier in
-            UTType(identifier)?.conforms(to: .image) == true
-        }) {
-            return registeredImageType
+    /// The image types a provider registers, in the order their data is
+    /// tried: PNG, JPEG, HEIC/HEIF, the abstract `public.image` (decoded and
+    /// re-encoded as PNG on delivery), then any other image type. A provider
+    /// lists its types in its own order (a copied screenshot can put a type
+    /// first that has no readable data); only the first one used to be tried.
+    static func orderedImageTypeIdentifiers(_ identifiers: [String]) -> [String] {
+        func rank(_ identifier: String) -> Int {
+            switch identifier {
+            case UTType.png.identifier: return 0
+            case UTType.jpeg.identifier: return 1
+            case UTType.heic.identifier, UTType.heif.identifier: return 2
+            case UTType.image.identifier: return 3
+            default: return 4
+            }
         }
+        var seen = Set<String>()
+        let images = identifiers.filter { identifier in
+            UTType(identifier)?.conforms(to: .image) == true && seen.insert(identifier).inserted
+        }
+        // Stable: equal ranks keep the provider's own order.
+        return images.enumerated()
+            .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
+            .map { $0.element }
+    }
+
+    private func imageTypeIdentifiers(for provider: NSItemProvider) -> [String] {
+        var types = Self.orderedImageTypeIdentifiers(provider.registeredTypeIdentifiers)
 
         // Some system providers expose an image representation through their
         // conformance query without listing a concrete image UTI that we can
         // resolve locally. Ask the provider for the abstract image type so
         // loadDataRepresentation can perform the necessary coercion.
-        if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-            return UTType.image.identifier
+        if !types.contains(UTType.image.identifier),
+           provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+            types.append(UTType.image.identifier)
         }
 
-        return nil
+        return types
     }
 
     private func canLoadImageProvider(_ provider: NSItemProvider) -> Bool {
-        imageTypeIdentifier(for: provider) != nil
+        !imageTypeIdentifiers(for: provider).isEmpty
             || provider.canLoadObject(ofClass: UIImage.self)
     }
 
@@ -598,30 +620,53 @@ final class ImagePasteTextView: ReturnKeyTextView {
         }
 
         let pasteEditorIdentity = editorIdentity
-        if let imageType = imageTypeIdentifier(for: provider) {
-            provider.loadDataRepresentation(forTypeIdentifier: imageType) { [weak self] data, error in
-                guard let data, !data.isEmpty else {
-                    if provider.canLoadObject(ofClass: UIImage.self) {
-                        self?.loadImageObject(
-                            from: provider,
-                            fallbackError: error,
-                            editorIdentity: pasteEditorIdentity
-                        )
-                    } else {
-                        self?.reportImageLoadFailure(error, editorIdentity: pasteEditorIdentity)
-                    }
-                    return
-                }
-                self?.deliverImageData(
-                    data,
-                    typeIdentifier: imageType,
-                    editorIdentity: pasteEditorIdentity
-                )
-            }
+        let imageTypes = imageTypeIdentifiers(for: provider)
+        if !imageTypes.isEmpty {
+            loadImageData(from: provider, types: imageTypes, editorIdentity: pasteEditorIdentity)
             return
         }
 
         loadImageObject(from: provider, editorIdentity: pasteEditorIdentity)
+    }
+
+    /// Tries each image type's data in turn; the next type is asked when one
+    /// has no data, and the image object is the last resort. The first
+    /// error is kept: it names the real failure, where the image object's
+    /// "Could not coerce an item to class UIImage" does not (#4560).
+    private func loadImageData(
+        from provider: NSItemProvider,
+        types: [String],
+        firstError: Error? = nil,
+        editorIdentity pasteEditorIdentity: UUID?
+    ) {
+        guard let imageType = types.first else {
+            if provider.canLoadObject(ofClass: UIImage.self) {
+                loadImageObject(
+                    from: provider,
+                    fallbackError: firstError,
+                    editorIdentity: pasteEditorIdentity
+                )
+            } else {
+                reportImageLoadFailure(firstError, editorIdentity: pasteEditorIdentity)
+            }
+            return
+        }
+        provider.loadDataRepresentation(forTypeIdentifier: imageType) { [weak self] data, error in
+            guard let data, !data.isEmpty else {
+                self?.loadImageData(
+                    from: provider,
+                    types: Array(types.dropFirst()),
+                    firstError: firstError ?? error,
+                    editorIdentity: pasteEditorIdentity
+                )
+                return
+            }
+            self?.deliverImageData(
+                data,
+                typeIdentifier: imageType,
+                editorIdentity: pasteEditorIdentity
+            )
+        }
     }
 
     private func loadImageObject(
@@ -639,7 +684,7 @@ final class ImagePasteTextView: ReturnKeyTextView {
                   let data = ProviderPicture.pngData(image),
                   !data.isEmpty else {
                 self?.reportImageLoadFailure(
-                    error ?? fallbackError,
+                    fallbackError ?? error,
                     editorIdentity: pasteEditorIdentity
                 )
                 return
