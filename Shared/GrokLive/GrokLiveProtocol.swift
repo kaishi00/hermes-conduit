@@ -79,8 +79,12 @@ enum GrokLiveProtocol {
             "instructions": instructions,
             // Fast replies: this is a conversation, the work goes to Hermes.
             "reasoning": ["effort": "none"],
+            // xAI's own threshold misses speech at arm's length on the
+            // speaker when the mic has no voice processing (issue 4480);
+            // 0.5, as Qwen Live sends.
             "turn_detection": [
                 "type": "server_vad",
+                "threshold": 0.5,
                 "silence_duration_ms": 700,
                 "prefix_padding_ms": 300,
             ] as [String: Any],
