@@ -3613,16 +3613,24 @@ final class BotModeTests: XCTestCase {
 
         let thread = harness.appState.liveVoiceThreadForOpenChat()
         XCTAssertEqual(thread?.profile, "atlas", "the call's chat is the bot's")
-        XCTAssertEqual(harness.appState.callSpeaker(for: thread), "atlas", "so the call speaks as the bot, Local Live's socket included")
+        XCTAssertEqual(harness.appState.callSpeaker(for: thread), "atlas", "so the call speaks as the bot (the profile Local Live's socket names)")
         XCTAssertEqual(
             thread.flatMap { AppState.voiceCallChatProfile(for: $0, profile: "default") }, "atlas",
-            "and is kept with the Bot Chat in the bot's profile, not saved as a workspace row"
+            "and its save names the bot's profile, where the Bot Chat is kept, not the workspace"
         )
 
-        harness.appState.liveCallBot = harness.appState.callSpeaker(for: thread)
+        // A call started there, through the real start.
+        harness.appState.voiceBackgroundJobSupervisor.attachLiveThread(thread)
+        harness.appState.beginVoiceCallRecordingForTesting(engine: .localLive, turns: [])
+        XCTAssertEqual(harness.appState.liveCallSpeaker, "atlas", "the start makes the bot the call's speaker")
         XCTAssertEqual(harness.appState.liveCallHeaderProfile, "atlas", "the call screen names the bot")
-        harness.appState.liveCallBot = nil
-        XCTAssertEqual(harness.appState.liveCallHeaderProfile, "default", "any other call names its own profile")
+        // The bot couldn't start the mode: the call falls back to the
+        // workspace's voice but is still in the bot's chat.
+        harness.appState.liveCallSpeaker = nil
+        XCTAssertEqual(harness.appState.liveCallHeaderProfile, "atlas", "a start that fell back still names the bot")
+        harness.appState.finishVoiceCallRecording()
+        harness.appState.voiceBackgroundJobSupervisor.detachLiveThread()
+        XCTAssertEqual(harness.appState.liveCallHeaderProfile, "default", "with no Bot Chat call, the header names the call's profile")
         XCTAssertEqual(harness.appState.classicCallHeaderProfile, "atlas", "Classic voice in the Bot Chat names the bot too")
     }
 
