@@ -172,7 +172,7 @@ private func filmRecord(online: Bool = false) -> [String: Any] {
         ["id": "n3", "slot": "skip", "prompt": "Not needed", "kind": "video", "by": "nahida", "created": 6, "dropped": true],
     ]
     let agents: [[String: Any]] = [
-        ["id": "nahida", "name": "Nahida", "kind": "hermes", "chat": "s1", "chatName": "Duel · Studio", "state": "working",
+        ["id": "nahida", "name": "Nahida", "kind": "hermes", "chat": "s1", "chatName": "Duel · Studio", "profile": "nahida", "state": "working",
          "status": "Cutting the chase"],
         ["id": "cx", "name": "Codex", "kind": "codex", "state": "idle"],
         ["id": "cc", "name": "Claude Code", "kind": "claude-code", "sessionId": "studio-claude-1"],
@@ -361,13 +361,14 @@ final class StudioFilmsTests: XCTestCase {
     func testTheRoomTalksWithEachAgentTheWayStudioDoes() throws {
         let film = try XCTUnwrap(StudioFilm(filmRecord()))
         let talk = Dictionary(uniqueKeysWithValues: film.agents.map { ($0.id, $0.talk) })
-        XCTAssertEqual(talk["nahida"], .docked(chatName: "Duel · Studio"))
+        // the Room opens a bot's film chat on the bot's own profile
+        XCTAssertEqual(talk["nahida"], .docked(chatName: "Duel · Studio", session: "s1", profile: "nahida"))
         XCTAssertEqual(talk["cx"], .stream)
         XCTAssertEqual(talk["cc"], .stream)
         XCTAssertEqual(talk["mcp"], StudioAgent.Talk.toolsOnly)
         XCTAssertEqual(talk["bot"], StudioAgent.Talk.toolsOnly)
         // a bot's chat Studio named without a title is the film's
-        XCTAssertEqual(StudioAgent.talk(["kind": "hermes", "chat": "s2"], film: "Duel"), .docked(chatName: "Duel · Studio"))
+        XCTAssertEqual(StudioAgent.talk(["kind": "hermes", "chat": "s2"], film: "Duel"), .docked(chatName: "Duel · Studio", session: "s2", profile: nil))
         XCTAssertEqual(film.agents.first?.status, "Cutting the chase")
         // an empty line is dropped
         XCTAssertEqual(film.chats["cx"]?.map(\.text), ["Warmer", "On it"])

@@ -235,8 +235,9 @@ struct StudioPage: Identifiable, Equatable {
 /// An agent working on the film, and how the Room talks with it.
 struct StudioAgent: Identifiable, Equatable {
     enum Talk: Equatable {
-        /// A Hermes bot's chat for the film, in Conduit's chats.
-        case docked(chatName: String)
+        /// A Hermes bot's chat for the film, in Conduit's chats: its session
+        /// and the bot's profile, which the Room opens it on.
+        case docked(chatName: String, session: String, profile: String?)
         /// A conversation Studio runs itself (Codex, or a Claude Code Studio started), shown whole in the Room.
         case stream
         /// It reaches Studio over its tools only.
@@ -265,8 +266,9 @@ struct StudioAgent: Identifiable, Equatable {
     static func talk(_ raw: [String: Any], film: String) -> Talk {
         switch raw["kind"] as? String {
         case "hermes":
-            guard StudioFilmsClient.text(raw["chat"]) != nil else { return .toolsOnly }
-            return .docked(chatName: StudioFilmsClient.text(raw["chatName"]) ?? "\(film.prefix(80)) · Studio")
+            guard let session = StudioFilmsClient.text(raw["chat"]) else { return .toolsOnly }
+            return .docked(chatName: StudioFilmsClient.text(raw["chatName"]) ?? "\(film.prefix(80)) · Studio",
+                           session: session, profile: StudioFilmsClient.text(raw["profile"]))
         case "codex":
             return .stream
         case "claude-code":

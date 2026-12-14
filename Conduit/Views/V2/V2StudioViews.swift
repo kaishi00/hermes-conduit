@@ -430,7 +430,11 @@ struct V2StudioScreen: View {
                     }
                 }
                 .navigationDestination(for: StudioFilmSummary.self) { film in
-                    V2StudioFilmPage(client: client, summary: film)
+                    V2StudioFilmPage(client: client, summary: film) { session, profile in
+                        // the chat opens in Conduit's chats, on the bot's profile, once Studio is out of the way
+                        dismiss()
+                        appState.openAppLink(.session(id: session, profile: profile))
+                    }
                 }
         }
         .task {
@@ -546,12 +550,16 @@ struct V2StudioFilmPage: View {
     /// Studio's own, taken once as it opened (see V2StudioScreen).
     let client: StudioFilmsClient
     let summary: StudioFilmSummary
+    /// Opens a bot's film chat from the Room (V2StudioScreen closes Studio for it).
+    let openChat: (_ session: String, _ profile: String?) -> Void
     @StateObject private var model: StudioFilmModel
     @State private var place = StudioPlace.watch
 
-    init(client: StudioFilmsClient, summary: StudioFilmSummary) {
+    init(client: StudioFilmsClient, summary: StudioFilmSummary,
+         openChat: @escaping (_ session: String, _ profile: String?) -> Void = { _, _ in }) {
         self.client = client
         self.summary = summary
+        self.openChat = openChat
         _model = StateObject(wrappedValue: StudioFilmModel(id: summary.id))
     }
 
@@ -598,7 +606,7 @@ struct V2StudioFilmPage: View {
                 case .changes: StudioChanges(film: film, model: model, client: client)
                 case .shelf: StudioShelf(film: film, model: model, client: client)
                 case .plan: StudioPlan(film: film, model: model, client: client)
-                case .room: StudioRoom(film: film, model: model, client: client)
+                case .room: StudioRoom(film: film, model: model, client: client, openChat: openChat)
                 }
             } else if let failure = model.failure {
                 StudioMessage(text: failure) {
@@ -1127,6 +1135,8 @@ private struct StudioRoom: View {
     let film: StudioFilm
     @ObservedObject var model: StudioFilmModel
     let client: StudioFilmsClient
+    /// Opens a bot's film chat in Conduit's chats (Studio closes for it).
+    let openChat: (_ session: String, _ profile: String?) -> Void
     @State private var talking: StudioAgent?
 
     var body: some View {
@@ -1156,11 +1166,18 @@ private struct StudioRoom: View {
                         Button(AppLocalization.string("Talk")) { talking = agent }
                             .buttonStyle(.bordered)
                             .scaledFont(.subheadline)
-                    case .docked(let chatName):
-                        Text(verbatim: String(format: AppLocalization.string("Talk with %1$@ in the chat “%2$@” in your chats."),
-                                              agent.name, chatName))
-                            .scaledFont(.caption)
-                            .foregroundStyle(.secondary)
+                    case .docked(let chatName, let session, let profile):
+                        Button {
+                            Haptics.light()
+                            openChat(session, profile)
+                        } label: {
+                            Label(String(format: AppLocalization.string("Open %@"), chatName),
+                                  systemImage: "bubble.left.and.bubble.right")
+                        }
+                        .buttonStyle(.bordered)
+                        .scaledFont(.subheadline)
+                        .accessibilityHint(String(format: AppLocalization.string("Talk with %1$@ in the chat “%2$@” in your chats."),
+                                                  agent.name, chatName))
                     case .toolsOnly:
                         EmptyView()
                     }
