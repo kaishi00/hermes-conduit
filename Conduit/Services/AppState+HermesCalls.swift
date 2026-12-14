@@ -450,10 +450,10 @@ extension AppState {
             return false
         }
         // The Talk button (no CallKit answer) holds the presence here, its
-        // chat opened on the call's dashboard; a CallKit answer did already.
-        if hermesCallPresenceTask == nil {
-            beginHermesCallPresenceAtAnswer(dashboardID: activeDashboardID, profile: activeProfile)
-        }
+        // chat opened on the call's dashboard. A CallKit answer did already:
+        // the same profile keeps that hold, and an old hold for another
+        // profile gives way to this call's.
+        beginHermesCallPresenceAtAnswer(dashboardID: activeDashboardID, profile: activeProfile)
         // An ended call's jobs go back before this one notes anything.
         handBackEndedCallJobsNow()
         // The call tells the user how the job went; no voice conversation
@@ -576,7 +576,7 @@ extension AppState {
     func beginHermesCallPresence() {
         let served: @MainActor () -> Bool = { [weak self] in
             guard let self else { return false }
-            return HermesCallPresencePlan.plan(plugin: self.onCallRuntime { self.notifierPlugin.state }, callDashboardID: nil, activeDashboardID: nil) != .skip
+            return HermesCallPresencePlan.sends(plugin: self.onCallRuntime { self.notifierPlugin.state })
         }
         guard served() else { return }
         // On the call's own dashboard, which another may cover meanwhile.
@@ -593,7 +593,7 @@ extension AppState {
         let dashboardID = dashboardID ?? activeDashboardID
         let served: @MainActor () -> Bool = { [weak self] in
             guard let self else { return false }
-            return HermesCallPresencePlan.plan(plugin: self.pluginState(ofDashboard: dashboardID), callDashboardID: dashboardID, activeDashboardID: nil) != .skip
+            return HermesCallPresencePlan.sends(plugin: self.pluginState(ofDashboard: dashboardID))
         }
         guard served() else {
             HermesCallTrace.shared.note("Presence not sent: the host's plugin has no call presence")
@@ -603,8 +603,9 @@ extension AppState {
             guard let bridge = self?.dashboardBridge(forDashboard: dashboardID) else { throw DashboardTicketBridgeError.notReady }
             return try await bridge.requestJSON(path: path, method: method, body: body)
         })
-        let profile = profile.flatMap { $0.isEmpty ? nil : $0 } ?? activeProfile
-        HermesCallTrace.shared.note("Presence sent at answer")
+        // The push's raw name ("Default", other case) is the profile's id.
+        let profile = notificationProfileID(profile) ?? activeProfile
+        HermesCallTrace.shared.note("Presence asked at answer")
         startHermesCallPresence(profile: profile, client: client, served: served)
     }
 
@@ -624,7 +625,7 @@ extension AppState {
 
     private func startHermesCallPresence(profile: String, client: HermesCallsClient, served: @escaping @MainActor () -> Bool) {
         // The same call reconnecting keeps the presence it has.
-        if hermesCallPresenceTask != nil, hermesCallPresenceProfile == profile { return }
+        if hermesCallPresenceTask != nil, let held = hermesCallPresenceProfile, profilesMatch(held, profile) { return }
         endHermesCallPresence()
         hermesCallPresenceProfile = profile
         // A call started right after the last one hung up: its "away" lands
@@ -633,13 +634,21 @@ extension AppState {
         hermesCallPresenceClient = client
         hermesCallPresenceTask = Task { [weak self] in
             await release?.value
+            var failures = 0
             while !Task.isCancelled {
+                var landed = true
                 do {
                     try await client.setPresence(profile: profile, seconds: Self.hermesCallPresenceSeconds)
                 } catch {
+                    landed = false
                     hermesCallsStateLogger.notice("Call presence not set: \(LogRedaction.message(error), privacy: .public)")
                 }
-                do { try await Task.sleep(for: Self.hermesCallPresenceRenewal) } catch { return }
+                // A send that failed (a cold launch's bridge isn't ready at
+                // the answer) is asked again soon, not at the next renewal.
+                failures = landed ? 0 : failures + 1
+                let pause = landed ? nil : HermesCallPresenceRetry.wait(afterFailures: failures)
+                do { try await Task.sleep(for: pause ?? Self.hermesCallPresenceRenewal) } catch { return }
+                if pause == nil { failures = 0 }
                 // A call that ended some other way lets go too; so does a
                 // host now known not to serve it. An answered call's voice
                 // may still be opening.
@@ -889,6 +898,10 @@ extension AppState {
         if !active {
             isNativeHermesCallMuted = false
             setNativeHermesCallAnswered(false)
+            // A Classic or CallKit hang-up: no live engine's finish will let
+            // the hold go, and voice isn't running, so it goes now, not at
+            // its next renewal.
+            if hermesCallbackEngine == nil && !isVoiceInUse { endHermesCallPresence() }
         }
         guard isNativeHermesCallActive != active else { return }
         if active { releaseLaunchDashboardChoice(for: "a call from Hermes") }
@@ -1058,22 +1071,33 @@ extension AppState {
 /// unless the call's own plugin is known not to serve it (desktop#1237): a
 /// report not read yet counts as served, and a plugin older than the route
 /// answers 404.
-enum HermesCallPresencePlan: Equatable {
-    case send(dashboardID: UUID?)
-    case skip
-
+enum HermesCallPresencePlan {
     static let capability = "hermes-call-presence"
 
-    /// `plugin` is the call's dashboard's report; the dashboard is the
-    /// call's own, else the active one.
-    static func plan(plugin: NotifierPluginStatus.State, callDashboardID: UUID?, activeDashboardID: UUID?) -> HermesCallPresencePlan {
+    /// `plugin` is the call's own dashboard's report (the caller reads it
+    /// from that dashboard's runtime, which also routes the send).
+    static func sends(plugin: NotifierPluginStatus.State) -> Bool {
         switch plugin {
         case .predatesCapabilities:
-            return .skip
-        case .reported(_, let capabilities) where !capabilities.contains(capability):
-            return .skip
-        case .reported, .unknown:
-            return .send(dashboardID: callDashboardID ?? activeDashboardID)
+            return false
+        case .reported(_, let capabilities):
+            return capabilities.contains(capability)
+        case .unknown:
+            return true
         }
+    }
+}
+
+/// How a presence send that failed is tried again (a cold launch's bridge
+/// isn't ready at the answer): every 2 s, at most 10 times, so the retries
+/// end inside the 30 s renewal.
+enum HermesCallPresenceRetry {
+    static let interval: Duration = .seconds(2)
+    static let maxRetries = 10
+
+    /// How long to wait before retry number `failures` (1 after the first
+    /// failed send); nil once the retries are used up.
+    static func wait(afterFailures failures: Int) -> Duration? {
+        failures >= 1 && failures <= maxRetries ? interval : nil
     }
 }

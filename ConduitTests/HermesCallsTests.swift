@@ -2334,29 +2334,37 @@ private final class HermesRingSettleStubProtocol: URLProtocol {
 // host in every voice mode, with the plugin's report not read yet too.
 extension VoiceConversationControllerTests {
     func testPresencePlanSendsWhenPluginReportsTheRoute() {
-        let call = UUID()
         let state = NotifierPluginStatus.State.reported(version: "0.200", capabilities: ["hermes-calls", "hermes-call-presence"])
-        XCTAssertEqual(HermesCallPresencePlan.plan(plugin: state, callDashboardID: call, activeDashboardID: nil), .send(dashboardID: call))
+        XCTAssertTrue(HermesCallPresencePlan.sends(plugin: state))
     }
 
     func testPresencePlanSendsWhileThePluginReportIsNotReadYet() {
         // Reset on every connect and dashboard switch: Classic, which sends
         // once at answer, would otherwise never send.
-        let call = UUID()
-        XCTAssertEqual(HermesCallPresencePlan.plan(plugin: .unknown, callDashboardID: call, activeDashboardID: nil), .send(dashboardID: call))
+        XCTAssertTrue(HermesCallPresencePlan.sends(plugin: .unknown))
     }
 
     func testPresencePlanSkipsAPluginKnownNotToServeIt() {
-        let call = UUID()
-        XCTAssertEqual(HermesCallPresencePlan.plan(plugin: .predatesCapabilities, callDashboardID: call, activeDashboardID: nil), .skip)
+        XCTAssertFalse(HermesCallPresencePlan.sends(plugin: .predatesCapabilities))
         let older = NotifierPluginStatus.State.reported(version: "0.13", capabilities: ["hermes-calls"])
-        XCTAssertEqual(HermesCallPresencePlan.plan(plugin: older, callDashboardID: call, activeDashboardID: nil), .skip)
+        XCTAssertFalse(HermesCallPresencePlan.sends(plugin: older))
     }
 
-    func testPresencePlanNamesTheCallsDashboardNotTheActiveOne() {
-        let call = UUID()
-        let active = UUID()
-        XCTAssertEqual(HermesCallPresencePlan.plan(plugin: .unknown, callDashboardID: call, activeDashboardID: active), .send(dashboardID: call))
-        XCTAssertEqual(HermesCallPresencePlan.plan(plugin: .unknown, callDashboardID: nil, activeDashboardID: active), .send(dashboardID: active))
+    func testAFailedPresenceSendIsRetriedEveryTwoSecondsThenLeftToTheRenewal() {
+        // A cold launch's bridge isn't ready at the answer: the base waited
+        // the whole 30 s renewal before asking again.
+        XCTAssertEqual(HermesCallPresenceRetry.wait(afterFailures: 1), .seconds(2))
+        XCTAssertEqual(HermesCallPresenceRetry.wait(afterFailures: HermesCallPresenceRetry.maxRetries), .seconds(2))
+        XCTAssertNil(HermesCallPresenceRetry.wait(afterFailures: HermesCallPresenceRetry.maxRetries + 1))
+        XCTAssertNil(HermesCallPresenceRetry.wait(afterFailures: 0))
+        // All the retries end inside one renewal.
+        XCTAssertLessThan(HermesCallPresenceRetry.interval * HermesCallPresenceRetry.maxRetries, AppState.hermesCallPresenceRenewal)
+    }
+
+    func testAnAnswerWaitsForItsRingSettleOnlyWhenAWatchMayHaveAnsweredFirst() {
+        // A phone-only user's stalled relay would hold voice back up to 10 s.
+        XCTAssertFalse(HermesRingSettleWait.awaitsSettle(watchSessionActivated: true, watchPaired: false))
+        XCTAssertTrue(HermesRingSettleWait.awaitsSettle(watchSessionActivated: true, watchPaired: true))
+        XCTAssertTrue(HermesRingSettleWait.awaitsSettle(watchSessionActivated: false, watchPaired: false))
     }
 }
