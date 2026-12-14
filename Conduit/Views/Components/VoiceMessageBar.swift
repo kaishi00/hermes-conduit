@@ -333,7 +333,8 @@ struct VoiceMessageLockPlacement {
 struct VoiceMessageLockPlacementKey: PreferenceKey {
     static let defaultValue: VoiceMessageLockPlacement? = nil
     static func reduce(value: inout VoiceMessageLockPlacement?, nextValue: () -> VoiceMessageLockPlacement?) {
-        value = nextValue() ?? value
+        // One mic draws the lock: the first that says where it is.
+        value = value ?? nextValue()
     }
 }
 
@@ -343,6 +344,12 @@ extension View {
     /// edge (iOS 26's `safeAreaBar`) takes no touch outside its own
     /// bounds, so a Pause drawn from the mic, above the composer, couldn't
     /// be tapped there.
+    ///
+    /// It draws the one shared recorder's state with no check of whose chat
+    /// it is: a recording not yet sent is dropped when the chat on screen
+    /// changes (`ComposerBar`'s activeSessionId handler, `leaveChat`), and
+    /// one whose Send is on its way shows no Pause. Recordings kept per
+    /// chat would need the placement to name its chat.
     func voiceMessageLockAccessoryHost(recorder: VoiceMessageRecorder) -> some View {
         overlayPreferenceValue(VoiceMessageLockPlacementKey.self) { placement in
             GeometryReader { proxy in
