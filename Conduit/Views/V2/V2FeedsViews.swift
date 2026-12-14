@@ -805,6 +805,9 @@ struct V2FeedReportsPage: View {
         Haptics.selection()
         let shown = reports
         let feed = feedRow?.feed.id
+        // The page its marks were sent from: another dashboard's page since
+        // (a switch while they went) shares no rows with these marks.
+        let markedOn = readingKey
         let marks = Dictionary(grouping: shown, by: \.source).compactMap { source, rows -> (FeedSource, FeedsClient, Date)? in
             guard let first = rows.first, let newest = rows.map(\.report.at).max() else { return nil }
             return (source, appState.feedsClient(for: first), newest)
@@ -821,7 +824,9 @@ struct V2FeedReportsPage: View {
         }
         // On the rows shown first: a store whose read fails next keeps them,
         // read as marked rather than as they were.
-        loaded = FeedReportsReread.applyingMarks(marked, feed: feed, to: loaded)
+        if readingKey == markedOn {
+            loaded = FeedReportsReread.applyingMarks(marked, feed: feed, to: loaded)
+        }
         if failed {
             appState.showNotice(AppLocalization.string("Couldn't update the read state."),
                                 systemImage: "exclamationmark.triangle.fill")
