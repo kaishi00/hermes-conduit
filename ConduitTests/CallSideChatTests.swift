@@ -589,7 +589,7 @@ final class CallSideChatTests: XCTestCase {
 
     func testAKeptChatWithNoStoredIDIsNamedByHermesLiveRowAtHangUp() async {
         let appState = makeAppState()
-        appState.hostStoredChatIDForTesting = { $0.runtimeSessionID == "rt-new" ? "st-new" : nil }
+        appState.hostStoredChatIDForTesting = { thread, _ in thread.runtimeSessionID == "rt-new" ? "st-new" : nil }
         let chat = VoiceThreadTarget(runtimeSessionID: "rt-new", storedSessionID: nil, title: "Márta", profile: "marta")
         appState.voiceBackgroundJobSupervisor.attachLiveThread(chat)
         appState.beginVoiceCallRecordingForTesting(engine: .localLive, turns: [])
@@ -599,5 +599,32 @@ final class CallSideChatTests: XCTestCase {
         for _ in 0..<50 where recorder?.chatID == nil { await Task.yield() }
         XCTAssertEqual(recorder?.chatID, "st-new")
         XCTAssertEqual(recorder?.chatProfile, "marta", "saved in the bot's profile, where the chat is")
+        // Issue 4475: a call again within the window goes on in that row,
+        // as one whose stored id the device knew at hang-up does.
+        XCTAssertEqual(appState.lastChatCall?.chatID, "st-new")
+        XCTAssertTrue(appState.lastChatCall?.recorder === recorder)
+    }
+
+    /// Issue 4475: the hang-up asks the call's own client, taken as the call
+    /// began, for its chat's stored id, not whatever is on screen by then.
+    func testTheHangUpAsksTheCallsOwnClientForItsChatsStoredID() async {
+        let appState = makeAppState()
+        let callClient = HermesClient(connection: HermesConnection(baseUrl: "https://call.example", ticket: "t"), profile: "default")
+        appState.client = callClient
+        appState.isConnected = true
+        var asked: HermesClient?
+        appState.hostStoredChatIDForTesting = { _, client in
+            asked = client
+            return "st-new"
+        }
+        let chat = VoiceThreadTarget(runtimeSessionID: "rt-new", storedSessionID: nil, title: "Márta", profile: "marta")
+        appState.voiceBackgroundJobSupervisor.attachLiveThread(chat)
+        appState.beginVoiceCallRecordingForTesting(engine: .localLive, turns: [])
+        let recorder = appState.voiceCallRecorder
+        appState.client = HermesClient(connection: HermesConnection(baseUrl: "https://other.example", ticket: "t"), profile: "default")
+        appState.finishVoiceCallRecording()
+        for _ in 0..<50 where recorder?.chatID == nil { await Task.yield() }
+        XCTAssertEqual(recorder?.chatID, "st-new")
+        XCTAssertTrue(asked === callClient, "the call's own client")
     }
 }
