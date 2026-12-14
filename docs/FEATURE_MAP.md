@@ -10601,7 +10601,7 @@ language (done)
 **Open gaps**
 - CarPlay's Thinking artwork and the Watch don't draw orbs yet.
 
-**Checked:** 2026-12-02, #3760 (the hold-still clause scoped to the rows it covers); 2026-12-02, #3757 (a sheet over Bots Home holds its work rows' orbs still); 2026-12-02, #3751 (a running workstream's marks draw the orb); 2026-11-30, #3575 (the call sibling now points at A call's level bars); 2026-11-29, #3545 (the orb, where it's drawn, the loading row; the Chats tab's Running glyph and words, the overview header recorded; still in Low Power Mode and heat; a step waiting on the person keeps the ProgressView and the pill's symbol)
+**Checked:** 2026-12-14, #4586 (issue 4584: an orb 48 pt or smaller draws at most 30 frames a second, a larger one at the display's rate; `ThinkingOrb.frameInterval(side:)`, pinned in ConduitOrbTests); 2026-12-02, #3760 (the hold-still clause scoped to the rows it covers); 2026-12-02, #3757 (a sheet over Bots Home holds its work rows' orbs still); 2026-12-02, #3751 (a running workstream's marks draw the orb); 2026-11-30, #3575 (the call sibling now points at A call's level bars); 2026-11-29, #3545 (the orb, where it's drawn, the loading row; the Chats tab's Running glyph and words, the overview header recorded; still in Low Power Mode and heat; a step waiting on the person keeps the ProgressView and the pill's symbol)
 
 ## Steps in a turn
 
@@ -12288,7 +12288,7 @@ CarPlay (not applicable: their own looks)
 - Sync across devices (issue 3792 asked for it): picks stay on each device on both apps for now; pictures would need a copy of their own on each device.
 - Gradient angle: the phone draws it in unit space, so on a tall window a 45° gradient leans steeper than the desktop's CSS one.
 
-**Checked:** 2026-12-13, #4494 (review leftovers of #4491: the Checked line names what the tap test covers, the sliders with a picture set listed under Open gaps); 2026-12-13, #4491 (a tester again couldn't change the picture after setting one; current code passes on iOS 26.5 and 27.2 simulators, build 296 predates #4058; the tap test with a picture set covers Choose Picture…, the kind control and Remove); 2026-12-09, #4247 (issue 4071: the missing tap test with a picture set is recorded as a gap; no code change); 2026-12-05, #4058 (a picture's preview no longer takes the taps of the card around it); 2026-12-04, #3929 (added: per-bot or Everywhere window background on the phone, issue 3792 and desktop#1265).
+**Checked:** 2026-12-14, #4586 (issue 4582: a picture not in memory is read off the main actor at the screen's size; the dimmed ground shows until it lands, and a copy that can't be decoded is remembered as unreadable until it's replaced or removed); 2026-12-13, #4494 (review leftovers of #4491: the Checked line names what the tap test covers, the sliders with a picture set listed under Open gaps); 2026-12-13, #4491 (a tester again couldn't change the picture after setting one; current code passes on iOS 26.5 and 27.2 simulators, build 296 predates #4058; the tap test with a picture set covers Choose Picture…, the kind control and Remove); 2026-12-09, #4247 (issue 4071: the missing tap test with a picture set is recorded as a gap; no code change); 2026-12-05, #4058 (a picture's preview no longer takes the taps of the card around it); 2026-12-04, #3929 (added: per-bot or Everywhere window background on the phone, issue 3792 and desktop#1265).
 ## Profile names
 
 What Conduit calls a profile, and where it is renamed. A bot is a Hermes

@@ -1327,7 +1327,9 @@ private struct SettingsHome: View {
         let rows = groups.flatMap { group in group.rows.map { [group.title, $0.id, $0.title, $0.detail].joined(separator: "\u{1F}") } }
         let key = [
             "\(appLanguage.selection)", appState.activeDashboardID?.uuidString ?? "", appState.activeProfile,
-            "\((schema?["fields"] as? [String: Any])?.count ?? -1)",
+            // The turn the schema was kept under: a new answer, even one
+            // with as many fields, builds the index again.
+            schema == nil ? "-" : "\(appState.keptAnswerTurn(AppState.KeptRoute.configSchema, profile: appState.activeProfile))",
         ] + rows
         return searchIndexCache.index(for: key.joined(separator: "\u{1E}")) { searchResults(groups, schema: schema.map(ProfileConfigSchema.init(json:))) }
     }

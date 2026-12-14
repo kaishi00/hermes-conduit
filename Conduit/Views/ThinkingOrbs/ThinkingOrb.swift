@@ -92,6 +92,14 @@ struct ThinkingOrb: View {
 
     /// The largest orb, in points, that draws at most 30 frames a second.
     static let cappedSide: Double = 48
+    /// The fastest a capped orb draws: 30 frames a second.
+    static let cappedInterval: Double = 1.0 / 30
+
+    /// The timeline's minimum interval for an orb `side` points across:
+    /// capped for a small one, the display's rate (nil) for a larger one.
+    static func frameInterval(side: Double) -> Double? {
+        side <= cappedSide ? cappedInterval : nil
+    }
 
     var body: some View {
         let preset = resolvePreset(state, size)
@@ -107,7 +115,7 @@ struct ThinkingOrb: View {
                 // too slowly for more than 30 frames a second to show, so it
                 // runs the engine at most that often, not at the display's
                 // 120 (issue 4584); a large one keeps every frame.
-                TimelineView(.animation(minimumInterval: side <= Self.cappedSide ? 1.0 / 30 : nil, paused: paused)) { timeline in
+                TimelineView(.animation(minimumInterval: Self.frameInterval(side: side), paused: paused)) { timeline in
                     // One shared clock, so several orbs on screen stay in
                     // phase exactly as they do on the web.
                     let t = timeline.date.timeIntervalSinceReferenceDate * effSpeed

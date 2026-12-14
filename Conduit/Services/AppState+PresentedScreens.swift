@@ -86,6 +86,8 @@ extension AppState {
     static let presentedScreensAtOnce = 4
 
     private func exchangePresentedScreens(profile: String, dashboard: String, bridge: DashboardTicketBridge) async {
+        // Queued before a dashboard switch: it would clear the new one's cards.
+        guard bridge === dashboardTicketBridge else { return }
         await presentedScreens.sync(
             dashboard: dashboard, profile: profile, installationID: agentSettings.installationID,
             // Asked as the answer lands: a call started on another
