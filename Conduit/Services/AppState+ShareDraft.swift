@@ -62,10 +62,11 @@ extension AppState {
     /// the user put off, is skipped.
     func pickUpSharedDrafts(now: Date = Date()) {
         guard sharedDraftLaunch == nil, !isDeliveringSharedDraft, sharedDraftChoice == nil,
-              !showLogin, !isVoiceCallInProgress,
+              isSceneActive, !showLogin, !isVoiceCallInProgress,
               let inbox = shareDraftInbox,
               !savedDashboardRegistry.dashboards.isEmpty else { return }
         let inComposer = Set(composerRestoreRequests.compactMap(\.sharedDraftID))
+        setAsideSharedDraftThatStoppedConduit(in: inbox)
         guard let next = inbox.pending(now: now).first(where: {
             !inComposer.contains($0.envelope.id) && !postponedSharedDraftIDs.contains($0.envelope.id)
         }) else { return }
@@ -129,6 +130,7 @@ extension AppState {
 
     private func removeSharedDraft(_ id: UUID) {
         shareDraftInbox?.remove(id: id)
+        sharedDraftOpeningEnded(id)
         UNUserNotificationCenter.current().removeDeliveredNotifications(
             withIdentifiers: [ShareDraftInbox.notificationIdentifierPrefix + id.uuidString]
         )
@@ -168,15 +170,67 @@ extension AppState {
             return
         }
         cancelChatResumeRestoration()
+        // Marked before the launch starts: if Conduit stops before the
+        // draft reaches the composer, the next run sets it aside.
+        noteSharedDraftOpening(envelope.id)
         // The same link already on its way (a shortcut's New Chat) goes on
         // as that launch, with its own finish and focus: the draft stays in
         // the inbox for the next pick-up rather than take that finish over
         // (#2867's review, issue 2870).
-        guard receiveLaunch(link, origin: .widget) else { return }
+        guard receiveLaunch(link, origin: .widget) else {
+            sharedDraftOpeningEnded(envelope.id)
+            return
+        }
         // Recorded after receive: a launch for the same link that receive
         // supersedes isn't this one.
         sharedDraftLaunch = SharedDraftLaunch(envelopeID: envelope.id, link: link)
         if showsPendingNewChat { revealChatForWidgetLaunch() }
+    }
+
+    // MARK: A draft that stopped Conduit
+
+    /// Where the draft being opened is marked, with the run that opened it,
+    /// in the app's own defaults, so the mark outlives a killed process.
+    static let sharedDraftOpeningKey = "shareDraft.opening"
+
+    /// Marks the draft as opening in this run, until it reaches the
+    /// composer, is sent, or is left in the inbox cleanly.
+    func noteSharedDraftOpening(_ id: UUID) {
+        defaults.set(["draft": id.uuidString, "run": sharedDraftRunID.uuidString], forKey: Self.sharedDraftOpeningKey)
+    }
+
+    /// The draft is no longer opening: the mark goes, if it is this one's.
+    func sharedDraftOpeningEnded(_ id: UUID) {
+        guard let mark = defaults.dictionary(forKey: Self.sharedDraftOpeningKey) as? [String: String],
+              mark["draft"] == id.uuidString else { return }
+        defaults.removeObject(forKey: Self.sharedDraftOpeningKey)
+    }
+
+    /// Going to the background: whatever this run was opening is left
+    /// cleanly (still being copied, or waiting for its composer), so iOS
+    /// ending the suspended app doesn't make it look like the cause.
+    func endThisRunsSharedDraftOpening() {
+        guard let mark = defaults.dictionary(forKey: Self.sharedDraftOpeningKey) as? [String: String],
+              mark["run"] == sharedDraftRunID.uuidString else { return }
+        defaults.removeObject(forKey: Self.sharedDraftOpeningKey)
+    }
+
+    /// A draft an earlier run was opening when it stopped (the app hung and
+    /// iOS killed it, or it crashed) isn't opened again: it could stop
+    /// Conduit at every launch, which is what issue 4482 did on 2.6.0. It
+    /// leaves the inbox and the user is told, so they can share it again.
+    /// Nothing is sent and nothing lands in a composer.
+    func setAsideSharedDraftThatStoppedConduit(in inbox: ShareDraftInbox) {
+        guard let mark = defaults.dictionary(forKey: Self.sharedDraftOpeningKey) as? [String: String] else { return }
+        guard mark["run"] != sharedDraftRunID.uuidString else { return }
+        defaults.removeObject(forKey: Self.sharedDraftOpeningKey)
+        guard let id = mark["draft"].flatMap(UUID.init(uuidString:)), inbox.pending(id: id) != nil else { return }
+        removeSharedDraft(id)
+        let message = AppLocalization.string("Conduit stopped while opening what you shared from another app, so it let that go. Share it again if you still need it.")
+        errorMessage = message
+        // The composer shows errorMessage only while it's locked, and the
+        // V2 lists cover it, so a notice says it too.
+        if V2ShellPreference.isOn { showNotice(message, systemImage: "exclamationmark.circle") }
     }
 
     // MARK: Delivering
@@ -190,17 +244,26 @@ extension AppState {
     func sharedDraftLaunchEnded(_ link: WidgetLaunchLink, outcome: WidgetLaunchOutcome?) {
         guard let launch = sharedDraftLaunch, launch.link == link else { return }
         sharedDraftLaunch = nil
-        guard let outcome else { return }
+        guard let outcome else {
+            // Superseded: it waits in the inbox, left cleanly.
+            sharedDraftOpeningEnded(launch.envelopeID)
+            return
+        }
         // The finish that follows is this draft's.
         sharedDraftLaunchOwnsFinish = true
-        guard let dashboardID = activeDashboardID else { return }
+        guard let dashboardID = activeDashboardID else {
+            sharedDraftOpeningEnded(launch.envelopeID)
+            return
+        }
         let opened = outcome == .handled
         isDeliveringSharedDraft = true
         Task { @MainActor [weak self] in
             guard let self else { return }
             let delivered = await self.deliverSharedDraft(launch.envelopeID, openedItsChat: opened, dashboardID: dashboardID)
             self.isDeliveringSharedDraft = false
-            if delivered { self.pickUpSharedDrafts() }
+            // Delivered, the mark stays until the composer takes it
+            // (removeSharedDraft); otherwise it waits, left cleanly.
+            if delivered { self.pickUpSharedDrafts() } else { self.sharedDraftOpeningEnded(launch.envelopeID) }
         }
     }
 

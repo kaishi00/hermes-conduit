@@ -652,6 +652,10 @@ final class AppState: ObservableObject {
     /// Drafts the user put off choosing a dashboard for: not asked about
     /// again until Conduit next comes to the front.
     var postponedSharedDraftIDs: Set<UUID> = []
+    /// This run, for the mark a shared draft carries while it opens: a mark
+    /// from another run means that run stopped before the draft reached the
+    /// composer (issue 4482).
+    let sharedDraftRunID = UUID()
     // MARK: New chat links (AppState+NewChatLink.swift)
     /// A `conduit://new` link's launch, and what it carries (issue 3389).
     var newChatLinkLaunch: NewChatLinkLaunch?
