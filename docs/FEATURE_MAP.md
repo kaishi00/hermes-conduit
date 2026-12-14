@@ -6304,7 +6304,7 @@ desktop, "Not run on this computer" when it was refused · the phone's step
 row for the same chat ("On your computer", "Not run on your computer", the
 same wordings read) · Control from Hermes (its downloaded cua-driver is what
 Hermes' `computer_use` drives here, over `device.exec`; its bar shows who while
-a bot does, and its Stop ends that and every chat's permission) · the
+a bot does, and its Stop ends that and the permission of every bot on the screen lately) · the
 desktop's README · the plugin's `conduit_user_computer` turn line and
 description (say `computer_use` with `device="user"` reaches the same computer,
 notifier #1532; the tools, prompt and routing are otherwise Hermes' own) · the Watch and CarPlay (not
@@ -6320,16 +6320,17 @@ applicable: the phone doesn't run commands)
 **Rulings**
 - Off by default; only the bots ticked, each on its own dashboard; each chat asks first, and its Allow in This Chat lasts until Stop, an untick, turning it off, a restart or twelve hours (Eric 2026-12-13, picked "Off by default, ask once per chat", over Hermes Desktop's on-by-default with no card). Hermes' own command approvals still judge each command before it's sent.
 - The app is the authority: a command runs only under a grant it minted for that dashboard, bot and chat; another install's request, a grant from another chat and an expired one are refused. A request whose Hermes names no bot (1.0.0, as Eric's was at the first live test, 12-13) is refused, never judged by the bot on screen, and the refusal tells the bot to update Hermes on the server (desktop#1736).
-- Stop, an untick or turning it off takes the grants back, ends the commands running for those bots and closes their asks; a background job a command left running keeps running, as Hermes Desktop's does.
+- Stop, an untick or turning it off takes the grants back, ends the commands running for those bots and closes their asks; a background job a command left running keeps running, as Hermes Desktop's does. Settings' Stop and turning Run on this computer off reach every bot; the screen bar's Stop, the phone's Stop and Control turned off reach only the bots on the screen now or in the last ten minutes (the bar's linger and the driver's idle end), through either route: a bot Control from Hermes drove loses its Run on this computer grant too, and another bot's approved command goes on (desktop issue 1819, desktop#1821).
+- A command ends when the dashboard socket it came over closes: Hermes never sends it again on the next socket and tells the bot it didn't run, so one left running would run twice beside the retry (desktop issue 1815, desktop#1821). The chat's grant stays for the reconnect.
 - Nothing about the computer leaves the app while it's off: a Hermes hears only the install id and Off.
-- The screen has two routes, one driver: a chat this socket is attached to uses Hermes' `computer_use` with `device="user"` (stage 2, desktop#1739); chats it isn't attached to (the phone, scheduled jobs, Bot Chat) keep Control from Hermes (`conduit_user_computer`), which Hermes' device route can't reach. Both show the same bar, and one Stop ends both.
+- The screen has two routes, one driver: a chat this socket is attached to uses Hermes' `computer_use` with `device="user"` (stage 2, desktop#1739); chats it isn't attached to (the phone, scheduled jobs, Bot Chat) keep Control from Hermes (`conduit_user_computer`), which Hermes' device route can't reach. Both show the same bar, and one Stop ends both (for the bots on the screen).
 
 **Open gaps**
 - On Hermes 1.0.0 to 1.0.2, which reads no `off_profiles`, an unticked bot is still offered `device="user"` and refused when it uses it.
 - On Linux, screenshots Hermes takes through `cua-driver` on this path can show the control bar (Control from Hermes keeps it out of its own captures; this path's captures run inside the command).
 - The phone's mark is untested on a device: the live test (12-13, Asuka against Eric's Hermes once updated to 1.0.3: the ask, commands, a file read, the screen with the bar, Stop) ran on the desktop.
 
-**Checked:** 2026-12-13, #4492 (stage 3: the phone's step row says where a step ran); 2026-12-13, #4485 (stage 2 with desktop#1739)
+**Checked:** 2026-12-14, #4585 (Stop's scope and a closed socket's commands, desktop#1821); 2026-12-13, #4492 (stage 3: the phone's step row says where a step ran); 2026-12-13, #4485 (stage 2 with desktop#1739)
 
 ## Composer Return key
 
