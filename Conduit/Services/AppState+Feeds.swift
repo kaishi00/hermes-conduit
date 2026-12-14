@@ -134,7 +134,7 @@ extension AppState {
     func resetFeedsForDashboardLeave() {
         presentedFeedReport = nil
         FeedsVoiceTool.listed = [:]
-        feedsList.reset()
+        feedsList.leave()
     }
 
     /// The dashboard's own address, for the address a feed's senders post to.

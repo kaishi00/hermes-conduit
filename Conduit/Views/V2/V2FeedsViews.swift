@@ -484,14 +484,13 @@ struct V2FeedReportsPage: View {
     /// Read states shown while a read was on its way (a report opened from a
     /// push, a swipe and its rollback): the read's copies take them.
     @State private var shownDuringLoad: [(row: FeedReportRow, read: Bool)] = []
-    /// The read the rows on screen answer (the dashboard and filters): a
-    /// store whose read fails keeps its rows and next page only for the
-    /// same read, never another filter's or dashboard's.
-    @State private var loadedFor: FeedReportsReread.Key?
-    /// Each store's next page as the last finished read (and Load More
-    /// since) left it: `cursors` empties while a read is on its way, so a
-    /// second read starting meanwhile still keeps a failed store's.
-    @State private var loadedCursors: [FeedSource: String] = [:]
+    /// The read the rows on screen answer (the dashboard and filters) and
+    /// each store's next page as the last finished read (and Load More
+    /// since) left it: a store whose read fails keeps its rows and next page
+    /// only for the same read, never another filter's or dashboard's, and
+    /// `cursors` empties while a read is on its way, so a second read
+    /// starting meanwhile still keeps a failed store's.
+    @State private var kept = FeedReportsReread.Kept()
 
     /// The feed as the list has it now (a rename shows at once).
     private var feedRow: FeedRow? {
@@ -524,14 +523,25 @@ struct V2FeedReportsPage: View {
     }
 
     private struct Reading: Equatable {
-        let dashboard: UUID?
-        let severity: FeedSeverity?
-        let unreadOnly: Bool
+        /// The dashboard and filters, as a read's kept rows are keyed, so a
+        /// filter added to one reaches the other.
+        let key: FeedReportsReread.Key
         /// Each feed's newest report the counts know of where this page
         /// reads: one filed while the page is open (its push refreshes the
         /// counts), on any host whatever its clock, or the counts' first read
         /// after a switch, reads the page again. Marking one read doesn't.
         let latest: [String: Date]
+    }
+
+    private var readingKey: FeedReportsReread.Key {
+        FeedReportsReread.Key(dashboard: appState.activeDashboardID, severity: severity, unreadOnly: unreadOnly)
+    }
+
+    /// A row kept from a store whose read failed that All unread no longer
+    /// shows: its feed muted since.
+    private func mutedSince(_ row: FeedReportRow) -> Bool {
+        guard scope == .allUnread else { return false }
+        return model.rows.contains { $0.source == row.source && $0.feed.id == row.report.feedID && $0.feed.muted }
     }
 
     private var latest: [String: Date] {
@@ -546,7 +556,7 @@ struct V2FeedReportsPage: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { menu }
             }
-            .task(id: Reading(dashboard: appState.activeDashboardID, severity: severity, unreadOnly: unreadOnly, latest: latest)) {
+            .task(id: Reading(key: readingKey, latest: latest)) {
                 await load()
             }
             .onChange(of: isListed, initial: true) { _, listed in
@@ -685,7 +695,7 @@ struct V2FeedReportsPage: View {
         let reading = generation
         // Closing with its list: nothing read from the store in use now.
         guard isListed else { return }
-        let key = FeedReportsReread.Key(dashboard: appState.activeDashboardID, severity: severity, unreadOnly: unreadOnly)
+        let key = readingKey
         // The cursors were the last read's (another filter's, maybe): no next
         // page until this read brings its own, or keeps a failed store's.
         cursors = [:]
@@ -708,9 +718,7 @@ struct V2FeedReportsPage: View {
             }
         }
         guard reading == generation else { return }
-        let same = loadedFor == key
-        loadedFor = key
-        let reread = FeedReportsReread.merge(shown: same ? loaded : [], cursors: same ? loadedCursors : [:], answers: answers)
+        let reread = kept.finish(key, shown: loaded, answers: answers, dropsKept: mutedSince)
         var read = reread.rows
         let nextCursors = reread.cursors
         for (other, shownRead) in shownDuringLoad {
@@ -719,7 +727,8 @@ struct V2FeedReportsPage: View {
         // Kept for a next page: one shown for a report on it stands there too.
         loaded = read.sorted { $0.report.at > $1.report.at }
         cursors = nextCursors
-        loadedCursors = nextCursors
+        // A kept next page whose Load More failed offers Try Again again.
+        moreFailed = reread.moreFailed
         phase = failure.map { .failed(FeedsListModel.describe($0)) } ?? .loaded
         if let failure, !loaded.isEmpty {
             appState.showNotice(FeedsListModel.describe(failure), systemImage: "exclamationmark.triangle.fill")
@@ -753,10 +762,11 @@ struct V2FeedReportsPage: View {
                 }
                 loaded = (loaded + more).sorted { $0.report.at > $1.report.at }
                 cursors[source] = page.next
-                loadedCursors[source] = page.next
+                kept.pageRead(source, next: page.next)
             } catch {
                 guard reading == generation, !(error is CancellationError) else { return }
                 moreFailed = true
+                kept.pageFailed(source)
                 appState.showNotice(FeedsListModel.describe(error), systemImage: "exclamationmark.triangle.fill")
                 return
             }
@@ -795,18 +805,23 @@ struct V2FeedReportsPage: View {
         Haptics.selection()
         let shown = reports
         let feed = feedRow?.feed.id
-        let marks = Dictionary(grouping: shown, by: \.source).compactMap { _, rows -> (FeedsClient, Date)? in
+        let marks = Dictionary(grouping: shown, by: \.source).compactMap { source, rows -> (FeedSource, FeedsClient, Date)? in
             guard let first = rows.first, let newest = rows.map(\.report.at).max() else { return nil }
-            return (appState.feedsClient(for: first), newest)
+            return (source, appState.feedsClient(for: first), newest)
         }
         var failed = false
-        for (client, newest) in marks {
+        var marked: [(source: FeedSource, upTo: Date)] = []
+        for (source, client, newest) in marks {
             do {
                 try await client.readAll(feed: feed, upTo: newest, unmuted: feed == nil)
+                marked.append((source, newest))
             } catch {
                 failed = true
             }
         }
+        // On the rows shown first: a store whose read fails next keeps them,
+        // read as marked rather than as they were.
+        loaded = FeedReportsReread.applyingMarks(marked, feed: feed, to: loaded)
         if failed {
             appState.showNotice(AppLocalization.string("Couldn't update the read state."),
                                 systemImage: "exclamationmark.triangle.fill")
@@ -1194,7 +1209,11 @@ struct V2FeedSettingsForm: View {
         _model = ObservedObject(wrappedValue: model)
         self.row = row
         self.close = close
-        _listing = State(initialValue: FeedSettingsListing(listedOnce: listedAtOpen, openedOn: model.dashboard ?? appState.activeDashboardID))
+        _listing = State(initialValue: FeedSettingsListing(
+            listedOnce: listedAtOpen,
+            openedOn: model.dashboard ?? appState.activeDashboardID,
+            openedAtLeaves: model.leaves
+        ))
         _name = State(initialValue: row.feed.name)
         _group = State(initialValue: row.feed.group)
         _keepDays = State(initialValue: row.feed.keepDays)
@@ -1319,7 +1338,7 @@ struct V2FeedSettingsForm: View {
         // for a feed tapped on the list that went before the form first
         // showed; New Feed's settings wait for the list to read the feed,
         // but not past a dashboard switch.
-        .onChange(of: FeedSettingsListing.Seen(listed: isListed, dashboard: model.dashboard), initial: true) { _, seen in
+        .onChange(of: FeedSettingsListing.Seen(listed: isListed, dashboard: model.dashboard, leaves: model.leaves), initial: true) { _, seen in
             if listing.closes(seen) { close() }
         }
         .toolbar {
