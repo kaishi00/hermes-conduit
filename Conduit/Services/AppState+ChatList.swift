@@ -163,6 +163,8 @@ extension AppState {
             // A switch ends a call (but a live call that goes on across it): say so here, where the tap was.
             guard !isCallEndingProfileSwitch else {
                 showSessionMutationNotice(AppLocalization.string("End the call to open a chat in another profile."))
+                // Nothing opens: the chat the list closed over shows again now.
+                releaseChatListHold()
                 return
             }
             Task { @MainActor [weak self] in await self?.routeLinkedSession(session.id, toProfile: owner) }

@@ -305,14 +305,14 @@ extension AppState {
             startNewChat()
             return
         }
+        let refusal = AppLocalization.string("End the call to open a chat in another profile.")
         guard !isCallEndingProfileSwitch else {
-            showSessionMutationNotice(AppLocalization.string("End the call to open a chat in another profile."))
+            showSessionMutationNotice(refusal)
             // Nothing opens: the chat the list closed over shows again now,
             // not at the hold's bound (issue 4405).
             releaseChatListHold()
             return
         }
-        let refusal = AppLocalization.string("End the call to open a chat in another profile.")
         let seen = chatViewportTransitionGeneration, hold = chatListHoldID
         chatListSwitchingOpens += 1
         Task { @MainActor [weak self] in
