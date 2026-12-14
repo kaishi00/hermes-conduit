@@ -82,8 +82,9 @@ final class StudioFilmModel: ObservableObject {
         do {
             let film = try await client.film(id)
             guard read == reads else { return }
-            self.film = film
-            failure = nil
+            // the page's poll reads the film every 15 s: an unchanged one changes nothing on screen
+            if film != self.film { self.film = film }
+            if failure != nil { failure = nil }
         } catch {
             guard read == reads else { return }
             failure = StudioWords.failure(error)
@@ -442,12 +443,13 @@ struct V2StudioScreen: View {
                 }
         }
         .task {
-            // what a download still finishing after the last close wrote goes too
-            try? FileManager.default.removeItem(at: AppState.studioPreviewsDirectory)
+            // what a download still finishing after the last close wrote goes too, off the main thread; a film's
+            // page lets its own previews go when it closes (forgetPreviews), so pushing one keeps them
+            let previews = AppState.studioPreviewsDirectory
+            await Task.detached(priority: .utility) {
+                try? FileManager.default.removeItem(at: previews)
+            }.value
             await model.reload(client)
-        }
-        .onDisappear {
-            try? FileManager.default.removeItem(at: AppState.studioPreviewsDirectory)
         }
     }
 
@@ -1546,7 +1548,12 @@ private struct StudioShelfRow: View {
         // a preview the sheet fetched again after a failed thumbnail shows here too
         .task(id: "\(item.file)|\(film.previews.contains(item.file))|\(model.previews[item.file] != nil)") {
             guard item.kind == "image", let url = await model.preview(item.file, client), !Task.isCancelled else { return }
-            thumbnail = StudioWords.picture(at: url, maxPixelSize: 192)
+            // read and decoded off the main thread, so a scroll through the Shelf never waits on it
+            let picture = await Task.detached(priority: .utility) {
+                StudioWords.picture(at: url, maxPixelSize: 192)
+            }.value
+            guard !Task.isCancelled else { return }
+            thumbnail = picture
         }
     }
 
@@ -1640,7 +1647,12 @@ private struct StudioShelfPreview: View {
             url = await model.preview(item.file, client)
             guard !Task.isCancelled else { return }
             if let url, item.kind == "image" {
-                image = StudioWords.picture(at: url, maxPixelSize: 2048)
+                // a 2048 px decode, off the main thread: the sheet is up and answering before the picture lands
+                let picture = await Task.detached(priority: .userInitiated) {
+                    StudioWords.picture(at: url, maxPixelSize: 2048)
+                }.value
+                guard !Task.isCancelled else { return }
+                image = picture
             }
             if let url, item.kind == "video" || item.kind == "audio" {
                 let player = AVPlayer(url: url)
