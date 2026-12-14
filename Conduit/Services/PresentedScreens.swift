@@ -213,6 +213,11 @@ struct PresentedConfirm: Identifiable, Equatable {
     /// Whether it has something to confirm: a Link's question doesn't.
     var canConfirm: Bool { link?.share ?? true }
 
+    /// The same confirmation: its id from the same profile.
+    func isSame(as other: PresentedConfirm) -> Bool {
+        id == other.id && PresentedScreensSync.sameProfile(profile, other.profile)
+    }
+
     init?(json: Any) {
         guard let entry = json as? [String: Any],
               let id = entry["id"] as? String, !id.isEmpty,
@@ -775,10 +780,15 @@ final class PresentedScreensSync: ObservableObject {
             }
         // This profile's list replaces its own, in place, so the one on
         // screen stays first; the other profiles' stay as they were.
+        // A prompt is its profile's id: another profile's with the same id
+        // is another confirmation.
         let listedIDs = Set(listed.map(\.id))
         var kept = prompts.filter { !Self.sameProfile($0.profile, profile) || listedIDs.contains($0.id) }
-        kept = kept.map { prompt in listed.first { $0.id == prompt.id } ?? prompt }
-        let keptIDs = Set(kept.map(\.id))
+        kept = kept.map { prompt in
+            guard Self.sameProfile(prompt.profile, profile) else { return prompt }
+            return listed.first { $0.id == prompt.id } ?? prompt
+        }
+        let keptIDs = Set(kept.filter { Self.sameProfile($0.profile, profile) }.map(\.id))
         prompts = kept + listed.filter { !keptIDs.contains($0.id) }
         let stillListed = Set(prompts.map(\.id))
         userTurnWhenShown = userTurnWhenShown.filter { stillListed.contains($0.key) }
@@ -808,10 +818,10 @@ final class PresentedScreensSync: ObservableObject {
     func answer(_ prompt: PresentedConfirm, outcome: PresentedConfirmOutcome, via source: PresentedConfirmAnswerSource,
                 editText: String? = nil) {
         // The first answer wins: a second tap lands on a panel already gone.
-        guard let dashboard, prompts.contains(where: { $0.id == prompt.id }) else { return }
+        guard let dashboard, prompts.contains(where: { $0.isSame(as: prompt) }) else { return }
         // Nothing to confirm (a Link's question): never sent as a Share.
         if outcome == .confirmed, !prompt.canConfirm { return }
-        prompts.removeAll { $0.id == prompt.id }
+        prompts.removeAll { $0.isSame(as: prompt) }
         let scope = Self.scope(dashboard: dashboard, profile: prompt.profile)
         var list = results(for: scope).filter { ($0["id"] as? String) != prompt.id }
         var result: [String: Any] = ["id": prompt.id, "outcome": outcome.rawValue, "via": source.rawValue]
@@ -1004,7 +1014,7 @@ enum PresentVoiceTool {
     }
 
     private static func stillWaiting(_ prompt: PresentedConfirm, sync: PresentedScreensSync) -> Bool {
-        sync.prompts.contains { $0.id == prompt.id && !$0.isExpired() }
+        sync.prompts.contains { $0.isSame(as: prompt) && !$0.isExpired() }
     }
 
     /// Whether the user's last turn, said after `prompt` appeared, answers
