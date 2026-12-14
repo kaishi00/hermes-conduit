@@ -115,9 +115,63 @@ extension ShareDraftTests {
         XCTAssertEqual(inbox.pending().map(\.envelope.id), [envelope.id], "kept until the composer has it")
         appState.pickUpSharedDrafts()
         XCTAssertNil(appState.sharedDraftLaunch, "a draft already on its way to the composer isn't opened again")
+        XCTAssertNotNil(openingMark(appState), "marked as opening until the composer has it")
         appState.consumeComposerRestoreRequest(request.id)
         XCTAssertTrue(inbox.pending().isEmpty, "the draft left the inbox")
+        XCTAssertNil(openingMark(appState), "the composer has it: the mark goes")
         try? FileManager.default.removeItem(at: staged)
+    }
+
+    private func openingMark(_ appState: AppState) -> [String: String]? {
+        appState.defaults.dictionary(forKey: AppState.sharedDraftOpeningKey) as? [String: String]
+    }
+
+    @MainActor
+    func testADraftAnEarlierRunWasOpeningIsSetAsideNotOpenedAgain() async throws {
+        let appState = try makeAppState(active: home, dashboards: [home])
+        let stuck = try share(workspace: WidgetWorkspaceID(dashboardID: home.id, profile: "default"), createdAt: Date().addingTimeInterval(-60))
+        let next = try share(workspace: WidgetWorkspaceID(dashboardID: home.id, profile: "default"))
+        // An earlier run was opening it when iOS killed it (issue 4482).
+        appState.defaults.set(["draft": stuck.id.uuidString, "run": UUID().uuidString], forKey: AppState.sharedDraftOpeningKey)
+
+        appState.pickUpSharedDrafts()
+
+        XCTAssertEqual(inbox.pending().map(\.envelope.id), [next.id], "the draft that stopped Conduit is let go")
+        XCTAssertEqual(appState.sharedDraftLaunch?.envelopeID, next.id, "the next draft opens as usual")
+        XCTAssertEqual(appState.errorMessage, AppLocalization.string("Conduit stopped while opening what you shared from another app, so it let that go. Share it again if you still need it."))
+        XCTAssertEqual(openingMark(appState)?["draft"], next.id.uuidString)
+        XCTAssertEqual(openingMark(appState)?["run"], appState.sharedDraftRunID.uuidString)
+        guard await waitForDelivery(appState) else { return }
+        XCTAssertEqual(appState.composerRestoreRequests.last?.sharedDraftID, next.id)
+    }
+
+    @MainActor
+    func testThisRunsOwnOpeningMarkDoesNotSetTheDraftAside() throws {
+        let appState = try makeAppState(active: home, dashboards: [home])
+        appState.isConnected = false
+        appState.isConnecting = true
+        let envelope = try share(workspace: WidgetWorkspaceID(dashboardID: home.id, profile: "default"))
+        appState.pickUpSharedDrafts()
+        XCTAssertEqual(appState.sharedDraftLaunch?.envelopeID, envelope.id)
+
+        appState.pickUpSharedDrafts()
+
+        XCTAssertEqual(appState.sharedDraftLaunch?.envelopeID, envelope.id)
+        XCTAssertEqual(inbox.pending().map(\.envelope.id), [envelope.id])
+        XCTAssertNil(appState.errorMessage)
+    }
+
+    @MainActor
+    func testAMarkForADraftAlreadyGoneIsClearedQuietly() throws {
+        let appState = try makeAppState(active: home, dashboards: [home])
+        appState.defaults.set(["draft": UUID().uuidString, "run": UUID().uuidString], forKey: AppState.sharedDraftOpeningKey)
+        let envelope = try share(workspace: WidgetWorkspaceID(dashboardID: home.id, profile: "default"))
+
+        appState.pickUpSharedDrafts()
+
+        XCTAssertEqual(appState.sharedDraftLaunch?.envelopeID, envelope.id)
+        XCTAssertNil(appState.errorMessage)
+        XCTAssertEqual(openingMark(appState)?["draft"], envelope.id.uuidString)
     }
 
     @MainActor
@@ -372,6 +426,7 @@ extension ShareDraftTests {
         XCTAssertFalse(appState.sharedDraftLaunchOwnsFinish, "the widget's own finish keeps its words")
         XCTAssertTrue(appState.composerRestoreRequests.isEmpty, "not put in a chat it wasn't for")
         XCTAssertEqual(inbox.pending().map(\.envelope.id), [envelope.id])
+        XCTAssertNil(openingMark(appState), "left for next time cleanly, so it isn't set aside")
     }
 
     @MainActor
@@ -513,6 +568,7 @@ extension ShareDraftTests {
         XCTAssertFalse(appState.isDeliveringSharedDraft)
         XCTAssertTrue(appState.composerRestoreRequests.isEmpty)
         XCTAssertEqual(inbox.pending().map(\.envelope.id), [envelope.id], "picked up next time")
+        XCTAssertNil(openingMark(appState), "left cleanly, so it isn't set aside next time")
     }
 
     @MainActor

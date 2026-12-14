@@ -464,7 +464,8 @@ extension AppState {
             // signs in as before.
             dropKeptDashboardRuntimesAfterGrace()
             // A shared draft whose chat was still opening waits on disk for
-            // the next time Conduit is on screen.
+            // the next time Conduit is on screen, left cleanly.
+            if let launch = sharedDraftLaunch { sharedDraftOpeningEnded(launch.envelopeID) }
             sharedDraftLaunch = nil
             publishShareDraftSettings()
             widgetReloadDebouncer?.flushNow()
