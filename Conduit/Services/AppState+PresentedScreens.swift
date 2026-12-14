@@ -51,11 +51,15 @@ extension AppState {
         if forgettingUnlisted, !self.profiles.isEmpty {
             presentedScreens.forget(profilesOtherThan: self.profiles)
         }
-        let voice = voiceCallProfile
         for profile in profiles {
             await presentedScreens.sync(
                 dashboard: dashboard, profile: profile, installationID: agentSettings.installationID,
-                takesCards: Self.profilesMatch(profile, voice),
+                // Asked as the answer lands: a call started on another
+                // profile meanwhile never gets this one's cards.
+                takesCards: { [weak self] in
+                    guard let self else { return false }
+                    return Self.profilesMatch(profile, self.voiceCallProfile)
+                },
                 isCurrent: { [weak self] in bridge === self?.dashboardTicketBridge }
             ) { [weak self] path, body in
                 guard let self, bridge === self.dashboardTicketBridge else {

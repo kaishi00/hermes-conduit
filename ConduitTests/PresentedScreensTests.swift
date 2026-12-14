@@ -731,7 +731,7 @@ extension AppStateVoiceCapabilityTests {
             }
         }
         await sync.sync(dashboard: "host", profile: "default", installationID: "i", request: exchange("default"))
-        await sync.sync(dashboard: "host", profile: "code", installationID: "i", takesCards: false,
+        await sync.sync(dashboard: "host", profile: "code", installationID: "i", takesCards: { false },
                         request: exchange("code"))
         XCTAssertEqual(sync.prompts.map(\.id), ["a1", "b1"], "the other bot's waits beside this one's")
         XCTAssertEqual(sync.prompts.map(\.profile), ["default", "code"])
@@ -759,7 +759,7 @@ extension AppStateVoiceCapabilityTests {
         await sync.sync(dashboard: "host", profile: "default", installationID: "i", request: exchange("default"))
         XCTAssertEqual(sent["default"]?.count, 0, "not the profile on screen's")
         listed["code"] = []
-        await sync.sync(dashboard: "host", profile: "code", installationID: "i", takesCards: false,
+        await sync.sync(dashboard: "host", profile: "code", installationID: "i", takesCards: { false },
                         request: exchange("code"))
         XCTAssertEqual(sent["code"]?.first?["id"] as? String, "b1")
         XCTAssertEqual(sent["code"]?.first?["outcome"] as? String, "confirmed")
@@ -783,5 +783,29 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(sync.prompts.map(\.id), ["p-default"])
         sync.leave(unlessFrom: "other-host")
         XCTAssertTrue(sync.prompts.isEmpty)
+    }
+
+    /// Another dashboard's exchange for the same profile, asked for while
+    /// the first is on its way, runs on its own rather than coalescing into
+    /// the one it replaces.
+    func testAnotherDashboardsExchangeForTheSameProfileStillRuns() async throws {
+        let suite = "present-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let sync = PresentedScreensSync(defaults: defaults)
+        var held: CheckedContinuation<Void, Never>?
+        let first = Task {
+            await sync.sync(dashboard: "one", profile: "default", installationID: "i") { _, _ in
+                await withCheckedContinuation { held = $0 }
+                return ["ok": true, "prompts": [["id": "old", "title": "OK?", "action_label": "OK"]]]
+            }
+        }
+        while held == nil { await Task.yield() }
+        await sync.sync(dashboard: "two", profile: "default", installationID: "i") { _, _ in
+            ["ok": true, "prompts": [["id": "new", "title": "OK?", "action_label": "OK"]]]
+        }
+        held?.resume()
+        await first.value
+        XCTAssertEqual(sync.prompts.map(\.id), ["new"], "the first dashboard's late answer is dropped, the second's shows")
     }
 }

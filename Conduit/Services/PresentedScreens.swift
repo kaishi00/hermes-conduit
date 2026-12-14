@@ -646,16 +646,17 @@ final class PresentedScreensSync: ObservableObject {
     private let defaults: UserDefaults
     /// The dashboard whose confirmations these are: its id, or its URL.
     private var dashboard: String?
-    /// The profiles with an exchange on its way, and those asked for again
-    /// meanwhile.
+    /// The dashboards' profiles (by scope) with an exchange on its way, and
+    /// those asked for again meanwhile: another dashboard's round for the
+    /// same profile runs on its own.
     private var syncing: Set<String> = []
     private var syncAgain: Set<String> = []
-    /// Each profile's newest caller's request, so a coalesced round uses
-    /// the current host rather than the first caller's.
+    /// Each scope's newest caller's request, so a coalesced round uses the
+    /// current host rather than the first caller's.
     private var latest: [String: Pending] = [:]
     private struct Pending {
         let installationID: String
-        let takesCards: Bool
+        let takesCards: @MainActor () -> Bool
         let isCurrent: @MainActor () -> Bool
         let request: Request
     }
@@ -700,8 +701,11 @@ final class PresentedScreensSync: ObservableObject {
     }
 
     /// Exchanges with one of the dashboard's profiles. `takesCards`: this is
-    /// the profile voice runs on, whose conduit_show cards are handed on.
-    func sync(dashboard: String, profile: String, installationID: String, takesCards: Bool = true,
+    /// the profile voice runs on, whose conduit_show cards are handed on,
+    /// asked as the answer lands (a switch meanwhile may start a call on
+    /// another).
+    func sync(dashboard: String, profile: String, installationID: String,
+              takesCards: @escaping @MainActor () -> Bool = { true },
               isCurrent: @escaping @MainActor () -> Bool = { true }, request: @escaping Request) async {
         if self.dashboard != dashboard {
             // Another host: its confirmations aren't this one's.
@@ -711,24 +715,25 @@ final class PresentedScreensSync: ObservableObject {
             cardsProfile = nil
             seenCardIDs = nil
         }
-        latest[profile] = Pending(installationID: installationID, takesCards: takesCards,
-                                  isCurrent: isCurrent, request: request)
-        if syncing.contains(profile) {
-            syncAgain.insert(profile)
+        let key = Self.scope(dashboard: dashboard, profile: profile)
+        latest[key] = Pending(installationID: installationID, takesCards: takesCards,
+                              isCurrent: isCurrent, request: request)
+        if syncing.contains(key) {
+            syncAgain.insert(key)
             return
         }
-        syncing.insert(profile)
+        syncing.insert(key)
         // The request holds the dashboard bridge: not kept past the sync.
-        defer { syncing.remove(profile); latest[profile] = nil }
+        defer { syncing.remove(key); latest[key] = nil }
         // Every round answers a call that came meanwhile (an answer to send,
         // a tool that finished), and that call has already returned: none is
         // dropped. Rounds never ask for more themselves, so this ends.
         repeat {
-            syncAgain.remove(profile)
-            guard let current = self.dashboard, current == dashboard, let next = latest[profile] else { return }
+            syncAgain.remove(key)
+            guard let current = self.dashboard, current == dashboard, let next = latest[key] else { return }
             await syncOnce(dashboard: current, profile: profile, installationID: next.installationID,
                            takesCards: next.takesCards, isCurrent: next.isCurrent, request: next.request)
-        } while syncAgain.contains(profile)
+        } while syncAgain.contains(key)
     }
 
     /// Notes the user's last call turn as a confirmation goes on screen.
@@ -737,7 +742,8 @@ final class PresentedScreensSync: ObservableObject {
         userTurnWhenShown[promptID] = userTurn
     }
 
-    private func syncOnce(dashboard: String, profile: String, installationID: String, takesCards: Bool,
+    private func syncOnce(dashboard: String, profile: String, installationID: String,
+                          takesCards: @MainActor () -> Bool,
                           isCurrent: @MainActor () -> Bool, request: Request) async {
         let scope = Self.scope(dashboard: dashboard, profile: profile)
         let answers = results(for: scope)
@@ -776,7 +782,7 @@ final class PresentedScreensSync: ObservableObject {
         prompts = kept + listed.filter { !keptIDs.contains($0.id) }
         let stillListed = Set(prompts.map(\.id))
         userTurnWhenShown = userTurnWhenShown.filter { stillListed.contains($0.key) }
-        if takesCards { takeCards(response["cards"], profile: profile) }
+        if takesCards() { takeCards(response["cards"], profile: profile) }
     }
 
     private func takeCards(_ json: Any?, profile: String) {
