@@ -185,6 +185,9 @@ final class StudioFilmsTests: XCTestCase {
         let long = try XCTUnwrap(StudioCut(["file": "cuts/a.mp4", "frames": Int.max, "fps": 24]))
         XCTAssertEqual(long.frame(at: 1), 24)
         XCTAssertEqual(long.frame(at: 1e18), Int.max - 1)
+        // past 2^53 a Double can't hold every whole number: the frame asked for still comes back
+        let precise = try XCTUnwrap(StudioCut(["file": "cuts/a.mp4", "frames": 9_007_199_254_740_994, "fps": 1]))
+        XCTAssertEqual(precise.frame(at: 9_007_199_254_740_992), 9_007_199_254_740_992)
         let slow: [String: Any] = ["id": "c1", "kind": "change", "text": "x", "status": "draft", "cutFrames": [1], "fps": 1e-20]
         XCTAssertNil(try XCTUnwrap(StudioChange(slow)).at)
         XCTAssertEqual(StudioWords.clock(1e20), "0:00")

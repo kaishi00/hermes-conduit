@@ -64,8 +64,9 @@ struct StudioCut: Equatable {
         // clamped before it's a whole number, so no time converts out of range
         let frame = (max(0, seconds) * fps).rounded(.down)
         let last = frames > 0 ? frames - 1 : Int(Int32.max)
-        // compared before converting: a frame at or past the last is the last
-        return frame < Double(last) ? Int(frame) : last
+        // converted only when it fits, then compared as whole numbers, so no rounding of `last` moves it
+        guard let index = Int(exactly: frame) else { return last }
+        return min(index, last)
     }
 }
 
