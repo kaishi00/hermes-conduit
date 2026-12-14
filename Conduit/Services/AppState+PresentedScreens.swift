@@ -159,8 +159,8 @@ extension AppState {
     /// in the chat on screen: that Go confirmation opens Maps without a tap.
     func noteMapsNavigateExpected(_ promptID: String) {
         // Stored before the tool returned: fetch it now, from the chat's
-        // profile.
-        let profile = activeProfile
+        // profile (a Bot Chat's bot, not the workspace's).
+        let profile = activeConversationProfileScope
         mapsNavigateExpected = (promptID, profile, Date().addingTimeInterval(120))
         Task { [weak self] in await self?.syncPresentedScreens(profile: profile) }
     }
@@ -181,11 +181,8 @@ extension AppState {
     private func openExpectedPresentedMaps() async {
         guard UIApplication.shared.applicationState == .active,
               let expected = mapsNavigateExpected, expected.until > Date(),
-              let prompt = presentedScreens.prompts.first(where: {
-                  // Its own bot's: another's may share the id.
-                  $0.id == expected.promptID && Self.profilesMatch($0.profile, expected.profile)
-                      && $0.maps != nil && !$0.isExpired()
-              }),
+              let prompt = Self.expectedMapsPrompt(in: presentedScreens.prompts, id: expected.promptID,
+                                                   profile: expected.profile),
               // Only from the chat the user is looking at.
               let session = prompt.sessionID, session == activeSessionId else { return }
         mapsNavigateExpected = nil
@@ -194,6 +191,15 @@ extension AppState {
         // Maps opens. The expectation is spent, so that round opens nothing.
         Task { [weak self] in await self?.syncPresentedScreens(profile: prompt.profile) }
         await openPresentedMaps(prompt)
+    }
+
+    /// The Go confirmation expected from a chat: its own bot's, as another
+    /// bot's may share the id.
+    nonisolated static func expectedMapsPrompt(in prompts: [PresentedConfirm], id: String,
+                                               profile: String, at now: Date = Date()) -> PresentedConfirm? {
+        prompts.first {
+            $0.id == id && profilesMatch($0.profile, profile) && $0.maps != nil && !$0.isExpired(at: now)
+        }
     }
 
     /// Opens Apple Maps for a confirmed Go confirmation.
@@ -261,8 +267,10 @@ extension AppState {
         // Another bot's confirmation: its chat and composer are in its own
         // profile, with or without a chat to open.
         if !prompt.profile.isEmpty, !Self.profilesMatch(prompt.profile, activeProfile) {
+            // Another dashboard picked meanwhile keeps its own draft.
+            let dashboard = presentedScreensDashboard
             await switchProfile(to: prompt.profile)
-            guard Self.profilesMatch(prompt.profile, activeProfile) else {
+            guard Self.profilesMatch(prompt.profile, activeProfile), presentedScreensDashboard == dashboard else {
                 if errorMessage == nil {
                     errorMessage = AppLocalization.string("Couldn't open the chat to edit it. Hermes knows you want changes.", table: .chat)
                 }

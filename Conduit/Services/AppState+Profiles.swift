@@ -520,6 +520,11 @@ extension AppState {
                 : orderedProfiles(names + ["default"])
             profiles = nextProfiles
             persistKnownProfiles(nextProfiles)
+            // A bot that went takes its confirmations with it; a list of
+            // only blank names says nothing about which went.
+            if names.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+                presentedScreens.forget(profilesOtherThan: nextProfiles)
+            }
             if !names.isEmpty, let dashboardID {
                 retainWidgetProfiles(Set(nextProfiles), dashboardID: dashboardID)
             }

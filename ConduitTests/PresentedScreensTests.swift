@@ -897,4 +897,43 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertTrue(answered)
         XCTAssertEqual(state.presentedScreens.prompts.map(\.title), ["B?"], "the other bot's still waits for a tap")
     }
+
+    /// A call running on another dashboard hears, lists and answers none of
+    /// the one on screen's confirmations, even of a profile named the same.
+    func testACallOnAnotherDashboardTakesNoneOfThisOnesConfirmations() async {
+        let state = AppState(defaults: makeScratchDefaults("PresentedScreensOffScreenCall"), loadSavedConnection: false)
+        state.activeProfile = "default"
+        await state.presentedScreens.sync(dashboard: "host", profile: "default", installationID: "i",
+                                          takesCards: { false }) { _, _ in
+            ["ok": true, "prompts": [["id": "x", "title": "A?", "action_label": "OK"]]]
+        }
+        XCTAssertEqual(state.presentedConfirmsForCall.map(\.id), ["x"], "a call here takes it")
+
+        state.liveCallProfile = "default"
+        state.liveCallDashboardID = UUID()
+        state.minimisedLiveVoice = .gptLive
+        XCTAssertNotNil(state.callDashboardOffScreen)
+        XCTAssertTrue(state.presentedConfirmsForCall.isEmpty)
+        XCTAssertTrue(state.spokenApprovalsWaiting().presented.isEmpty)
+        XCTAssertFalse(state.presentedConfirmAnswersAloud(state.presentedScreens.prompts[0]))
+        let listing = await state.callPresentVoiceTool(["action": "list"])
+        XCTAssertEqual(listing["confirmations"], "[]")
+        let refused = await state.callPresentVoiceTool(["action": "confirm", "id": "x"])
+        XCTAssertNotNil(refused["error"])
+        XCTAssertEqual(state.presentedScreens.prompts.map(\.id), ["x"], "still waits for a tap")
+        state.minimisedLiveVoice = nil
+    }
+
+    /// The Go confirmation a chat expects is its own bot's, not another's
+    /// listed first under the same id.
+    func testTheExpectedMapsConfirmationIsTheChatsOwnBots() throws {
+        var code = try XCTUnwrap(PresentedConfirm(json: ["id": "x", "title": "Go?", "maps": ["to": "Paris"]]))
+        code.profile = "code"
+        var main = try XCTUnwrap(PresentedConfirm(json: ["id": "x", "title": "Go?", "maps": ["to": "Rome"]]))
+        main.profile = "default"
+        let plain = try XCTUnwrap(PresentedConfirm(json: ["id": "y", "title": "Send?", "action_label": "Send"]))
+        XCTAssertEqual(AppState.expectedMapsPrompt(in: [code, main], id: "x", profile: "Default")?.maps?.to, "Rome")
+        XCTAssertNil(AppState.expectedMapsPrompt(in: [code], id: "x", profile: "default"))
+        XCTAssertNil(AppState.expectedMapsPrompt(in: [plain], id: "y", profile: ""), "only a Go confirmation")
+    }
 }
