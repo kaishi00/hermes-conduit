@@ -49,6 +49,20 @@ extension AppState {
         liveCallSpeaker ?? voiceCallProfile
     }
 
+    /// The profile a live call's screen names under its chat: the bot of
+    /// the Bot Chat (or workstream) it started in, else the call's profile.
+    /// A bot that couldn't start the mode still names the call: it runs in
+    /// that bot's chat (issue 4503).
+    var liveCallHeaderProfile: String {
+        liveCallBot ?? voiceCallProfile
+    }
+
+    /// Classic voice's: the bot whose open chat it talks in, as its voice
+    /// does (issue 2768), else the profile on screen.
+    var classicCallHeaderProfile: String {
+        Self.readAloudSpeaker(openChatReadAloudSpeaker, activeProfile: activeProfile) ?? activeProfile
+    }
+
     /// The call's settings, with the voice the bot it speaks as picked for
     /// itself where it has one (its own Voice settings), else the call
     /// profile's pick: the user's switches (memory, persona, look-ups,

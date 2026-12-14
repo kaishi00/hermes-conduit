@@ -259,7 +259,7 @@ struct LiveVoiceCallSheet: View {
                                 jobs: jobs,
                                 // The mode menu under the title names the engine.
                                 engine: modeSwitch == nil ? title : "",
-                                profile: appState.profileDisplayName(appState.voiceCallProfile),
+                                profile: appState.profileDisplayName(appState.liveCallHeaderProfile),
                                 onOpenChat: openAttachedChat
                             )
                         } else {
