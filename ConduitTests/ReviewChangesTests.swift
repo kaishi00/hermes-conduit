@@ -1,0 +1,47 @@
+import XCTest
+@testable import Conduit
+
+/// What a self-improvement review changed, as the plugin keeps it (desktop issue 1757).
+final class ReviewChangesTests: XCTestCase {
+    func testRouteAsksForEveryIdOnTheProfile() {
+        XCTAssertEqual(ReviewChanges.route(sessionIDs: ["a", "b", "a"], profile: "work"),
+                       "/api/plugins/conduit_push/review-changes?session_id=a&session_id=b&profile=work")
+        XCTAssertEqual(ReviewChanges.route(sessionIDs: ["a"], profile: "default"),
+                       "/api/plugins/conduit_push/review-changes?session_id=a")
+    }
+
+    func testParseKeepsOnlyChangesItKnows() {
+        let reviews = ReviewChanges.parse(["reviews": [
+            ["id": "r", "at": 5.0, "summary": "Memory updated", "changes": [
+                ["area": "memory", "action": "added", "text": "x", "path": "/h/memories/MEMORY.md"],
+                ["area": "odd", "action": "added"],
+                ["area": "skill", "action": "changed"],
+            ]],
+            ["id": "empty", "at": 6.0, "changes": []],
+        ]])
+        XCTAssertEqual(reviews.count, 1)
+        XCTAssertEqual(reviews[0].changes.map(\.area), [.memory])
+        XCTAssertEqual(reviews[0].changes[0].openFolder, "/h/memories")
+    }
+
+    func testMatchFindsTheCardsReviewByItsWordsNearestItsTime() {
+        func review(_ at: Double, _ summary: String) -> KeptReview {
+            KeptReview(id: "\(Int(at))", at: Date(timeIntervalSince1970: at), summary: summary,
+                       changes: [ReviewChange(id: 0, area: .memory, action: .added)])
+        }
+        let kept = [review(300, "Memory updated"), review(200, "Skill 'x' patched"), review(100, "Memory updated")]
+        XCTAssertEqual(ReviewChanges.match(kept, summary: "Memory updated", at: Date(timeIntervalSince1970: 110))?.id, "100")
+        XCTAssertEqual(ReviewChanges.match(kept, summary: "Memory updated", at: nil)?.id, "300")
+        XCTAssertEqual(ReviewChanges.match(kept, summary: "Revisão: Skill 'x'  patched", at: nil)?.id, "200")
+        XCTAssertEqual(ReviewChanges.match(kept, summary: "Memória atualizada", at: Date(timeIntervalSince1970: 290))?.id, "300")
+        XCTAssertNil(ReviewChanges.match(kept, summary: "Memória atualizada", at: Date(timeIntervalSince1970: 900)))
+        XCTAssertNil(ReviewChanges.match(kept, summary: "Memória atualizada", at: nil))
+    }
+
+    func testASkillOpensInItsOwnFolder() {
+        let change = ReviewChange(id: 0, area: .skill, action: .changed, name: "d", file: "references/ci.md",
+                                  path: "/s/d/references/ci.md", folder: "/s/d")
+        XCTAssertEqual(change.openFolder, "/s/d")
+        XCTAssertNil(ReviewChange(id: 1, area: .skill, action: .removed, name: "gone").openFolder)
+    }
+}

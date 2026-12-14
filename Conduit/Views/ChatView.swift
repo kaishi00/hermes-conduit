@@ -3656,8 +3656,15 @@ private struct ReviewSummaryCard: View {
     private var appState: AppState { rowActions.required }
     @Environment(\.chatRowDisclosure) private var disclosure
     @State private var expanded = false
+    /// What the review changed, as the host kept it (desktop issue 1757),
+    /// read when the card first opens; nil until then or when it kept none.
+    @State private var changes: [ReviewChange]?
+    @State private var askedForChanges = false
+    @State private var openedChange: ReviewChange?
 
     private var details: [String] { activity.details?.filter { !$0.isEmpty } ?? [] }
+    /// A card opens when it has details, or when its host may keep what it changed.
+    private var opens: Bool { !details.isEmpty || appState.listsReviewChanges }
     /// Hermes' fixed summaries in the app's language, at draw time
     /// (`appLanguage` re-renders this on a change).
     private var summary: String { MessageNormalizer.localizedReviewSummary(activity.summary) }
@@ -3665,9 +3672,10 @@ private struct ReviewSummaryCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Button {
-                guard !details.isEmpty else { return }
+                guard opens else { return }
                 disclosure?.willToggle(nil, to: !expanded)
                 withAnimation(ConduitMotion.response) { expanded.toggle() }
+                if expanded { readChanges() }
             } label: {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .center, spacing: 10) {
@@ -3681,7 +3689,7 @@ private struct ReviewSummaryCard: View {
                                 .tracking(0.6)
                                 .foregroundStyle(.secondary)
                         }
-                        if !details.isEmpty {
+                        if opens {
                             Image(systemName: expanded ? "chevron.up" : "chevron.down")
                                 .scaledFont(.caption.weight(.semibold))
                                 .conduitFixedGlyph()
@@ -3699,8 +3707,8 @@ private struct ReviewSummaryCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(details.isEmpty)
-            .accessibilityLabel(details.isEmpty ? summary : (expanded ? AppLocalization.string("Collapse review details", table: .chat) : AppLocalization.string("Expand review details", table: .chat)))
+            .disabled(!opens)
+            .accessibilityLabel(!opens ? summary : (expanded ? AppLocalization.string("Collapse review details", table: .chat) : AppLocalization.string("Expand review details", table: .chat)))
 
             if expanded, !details.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
@@ -3714,6 +3722,12 @@ private struct ReviewSummaryCard: View {
                 }
                 .padding(.top, 2)
                 .transition(.rowFoldSwap)
+            }
+
+            if expanded, let changes, !changes.isEmpty {
+                ReviewChangesList(changes: changes) { openedChange = $0 }
+                    .padding(.top, 2)
+                    .transition(.rowFoldSwap)
             }
 
             if let fullSessionId = activity.fullSessionId, !fullSessionId.isEmpty {
@@ -3735,6 +3749,22 @@ private struct ReviewSummaryCard: View {
         .overlay {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(Color.conduitAura.opacity(0.18), lineWidth: 1)
+        }
+        .sheet(item: $openedChange) { change in
+            ReviewChangeFileSheet(change: change, profile: appState.reviewChangesProfile)
+                .environmentObject(appState)
+        }
+    }
+
+    private func readChanges() {
+        guard !askedForChanges, appState.listsReviewChanges else { return }
+        askedForChanges = true
+        let date = MessageTimestampFormatter.date(from: timestamp)
+        Task { @MainActor in
+            let found = await appState.loadReviewChanges(summary: activity.summary, at: date)
+            withAnimation(ConduitMotion.response) { changes = found }
+            // Nothing kept: asked again the next time the card opens.
+            if found == nil { askedForChanges = false }
         }
     }
 }
