@@ -323,6 +323,11 @@ extension ComposerDraftStoreTests {
             AppState.quotedReplyMessageID(quote: "Keep your secrets", quotedIn: "u1", in: marked), "a1",
             "A selection reads the drawn words, without Markdown's marks"
         )
+        let linked = [row("a1", .assistant, "Read [the guide](https://example.com) now."), row("u1", .user, "Q")]
+        XCTAssertEqual(
+            AppState.quotedReplyMessageID(quote: "Read the guide now", quotedIn: "u1", in: linked), "a1",
+            "A link reads as its text"
+        )
     }
 
     @MainActor

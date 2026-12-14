@@ -128,10 +128,12 @@ extension AppState {
         }?.id
     }
 
-    /// Words as a selection reads them: whitespace folded and Markdown's
-    /// emphasis and code marks left out, which the drawn text doesn't show.
+    /// Words as a selection reads them: whitespace folded, a link's text
+    /// without its address, and Markdown's emphasis and code marks left
+    /// out, which the drawn text doesn't show.
     static func passageFolded(_ text: String) -> String {
-        PinnedReply.folded(String(text.filter { !"*_`~".contains($0) }), limit: .max)
+        let linkText = text.replacingOccurrences(of: #"!?\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+        return PinnedReply.folded(String(linkText.filter { !"*_`~".contains($0) }), limit: .max)
     }
 
     /// The newest reply, when no message was sent after it: the turn /retry
