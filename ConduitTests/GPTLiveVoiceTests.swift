@@ -1797,6 +1797,84 @@ extension VoiceConversationControllerTests {
         mid.stop()
     }
 
+    /// Review of #4462 (issue 4464): muting the speaker cancels Conduit's
+    /// line, but its voice may still be stopping, so an unmute meanwhile
+    /// keeps the microphone off until the line has returned.
+    func testGPTLiveLineCancelledMidwayKeepsTheMicrophoneOffUntilItsVoiceStops() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        var call: GPTLiveConversationController!
+        var session: FakeGPTLiveSessionControl!
+        var micAfterUnmute: Bool?
+        let (controller, made, _, _) = makeGPTController(
+            openingPrompt: "[why]", openingRecoveryLine: "The deploy finished.",
+            speakLine: { _ in
+                call.setSpeakerMuted(true)
+                call.setMicrophoneMuted(true)
+                call.setMicrophoneMuted(false)
+                micAfterUnmute = session.microphoneEnabled
+            },
+            clock: { current })
+        call = controller
+        session = made
+        await controller.start()
+        session.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        controller.checkOpening()
+        current += GPTLiveConversationController.openingRecoveryDelay
+        controller.checkOpening()
+        await settle(10)
+        XCTAssertEqual(micAfterUnmute, false, "Still speaking: the unmute waits for the line's voice to stop")
+        XCTAssertEqual(session.microphoneEnabled, true, "Stopped: the microphone is back")
+        controller.stop()
+    }
+
+    /// Review of #4462 (issue 4464): a connection dropped while Conduit says
+    /// its line tells the new session, after the rejoin note, what the user
+    /// may have heard.
+    func testGPTLiveLineCutOffByADropIsToldToTheNewSession() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let first = FakeGPTLiveSessionControl()
+        let second = FakeGPTLiveSessionControl()
+        var sessions = [first, second]
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        let client = FakeGPTLiveClient()
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in sessions.removeFirst() },
+            availability: { try await client.availability() },
+            briefing: { "[rules]" },
+            openingPrompt: { "[why]" },
+            openingRecoveryLine: { "The deploy finished." },
+            speakLine: { _ in
+                // The connection drops mid-line.
+                first.onStateChange?(.dropped)
+            },
+            supervisor: supervisor,
+            requestPermission: { true },
+            now: { current },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
+            reconnectDelay: { _ in }
+        )
+        controller.playDropCue = {}
+        controller.makeGapInput = { FakeGeminiLiveInput() }
+        first.briefingApplied = true
+        await controller.start()
+        first.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        controller.checkOpening()
+        current += GPTLiveConversationController.openingRecoveryDelay
+        controller.checkOpening()
+        await settle(until: { second.started == 1 })
+        XCTAssertFalse(first.appended.contains { $0.text.hasPrefix("[Background only. You didn't speak") },
+                       "The dropped session isn't told")
+        second.briefingApplied = true
+        second.becomeReady()
+        await settle(10)
+        XCTAssertEqual(second.speakable.map(\.text), [GPTLiveConversationController.rejoinNote])
+        XCTAssertEqual(second.appended.filter { $0.text.hasPrefix("[Background only. You didn't speak") }.map(\.channel),
+                       [.commentary], "Told once, after the rejoin note")
+        controller.stop()
+    }
+
     func testGPTLiveGreetingHoldEndsWhenTheUserSpeaksOrItRunsOut() async {
         var current = Date(timeIntervalSince1970: 1_000)
         let (controller, session, _, _) = makeGPTController(openingPrompt: "[greet]", clock: { current })
