@@ -573,10 +573,12 @@ extension AppState {
     /// what the start asks of the screen.
     func applyToolStart(name: String, input: String?, eventToolID: String?, streamSessionId: String) {
         if actingOnChatOnScreen, name.lowercased() == "conduit_present" {
-            // The tool may wait for the answer: show it once stored.
+            // The tool may wait for the answer: show it once stored, from
+            // the chat's own profile (a Bot Chat's bot).
+            let profile = activeConversationProfileScope
             Task {
                 try? await Task.sleep(for: .seconds(1))
-                await syncPresentedScreens(profile: activeProfile)
+                await syncPresentedScreens(profile: profile)
             }
         }
         if name.lowercased() == "clarify" { return }
