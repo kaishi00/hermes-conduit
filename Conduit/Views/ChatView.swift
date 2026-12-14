@@ -3759,8 +3759,12 @@ private struct ReviewSummaryCard: View {
 
     private func readChanges() {
         guard !askedForChanges, rowState.reviewChanges else { return }
-        askedForChanges = true
         let date = MessageTimestampFormatter.date(from: timestamp)
+        // A time that doesn't read can't bound the match: the line shows alone
+        // rather than another review's changes. A card with no time at all
+        // takes the newest with its words (ReviewChanges.match).
+        if date == nil, !timestamp.trimmingCharacters(in: .whitespaces).isEmpty { return }
+        askedForChanges = true
         Task { @MainActor in
             let found = await appState.loadReviewChanges(summary: activity.summary, at: date)
             withAnimation(ConduitMotion.response) { changes = found }
