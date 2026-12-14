@@ -14127,8 +14127,11 @@ app: partly, from Bots Home's Studio pill (#4535): the host's films, Watch
 (drafts, Send all, what the phone sent and how it went, Withdraw) and the
 Shelf (Approve, Turn down), with For you on the Shelf (the agents' open
 asks: Copy prompt, fill one from Photos or a sound from Files) and Add your
-own from Photos (#4542); the Plan and the Room are a gap · not needed: the
-Watch and CarPlay
+own from Photos (#4542), the Plan (read a page, Edit and Save, refused when
+the page changed since it was opened) and the Room (each agent's state and
+what it's doing; a conversation Studio runs, Codex or a Claude Code it
+started, read whole with a line to send; a bot's film chat named, not opened
+from there) (#PRNUM) · not needed: the Watch and CarPlay
 
 **Desktop app:** has it: it is a desktop feature (desktop#1579).
 
@@ -14138,7 +14141,7 @@ Watch and CarPlay
 - Agents: `desktop/src/main/studio/server.ts` (the MCP tools, `studio_plan` included, and the window's files, on 127.0.0.1 behind a key), `desktop/resources/studio-mcp.js` (the stdio bridge an MCP client starts with Conduit's own executable, on Windows with Node when installed, else `desktop/resources/studio-mcp.cmd`, since the Codex app's Work chats drop a config's env: `desktop/src/main/studio/bridgeLaunch.ts`), `desktop/src/main/studio/reach.ts` (whether a poke reaches a Claude Code session)
 - Hermes bots: `notifier/studio_tool.py`, `notifier/studio_store.py` (one queue per host, in a conduit-studio folder in the Hermes home itself, not a profile's, shared by every profile), `notifier/dashboard/api/studio.py` (`/studio/next`, `/studio/result`, `/studio/blob`, `/studio/computer`, `/studio/note` for a note in the Bot Chat through `bot_chat_note` in `notifier/cron_bot_chat.py`; capability `studio`), `desktop/src/main/studio/hermes.ts` (the relay, the bots' pokes), `desktop/src/main/connection.ts` (upload, studioFile)
 - Films on the host: `FilmStore` in `notifier/studio_store.py` (each film's record, previews and inbox in conduit-studio/films in the Hermes home itself; one computer per film; previews at most 256 MB each and 4 GB across all films, the film updated longest ago giving up its previews first), the `/studio/films` routes in `notifier/dashboard/api/studio.py` (capability `studio-films`; 403 on a hosted Hermes; `/studio/next` names films with something waiting), `desktop/src/main/studio/mirror.ts` (`FilmMirror`: the record without this computer's paths, `previewWants`, the inbox done once with mirror.json in `.conduit-studio`), `proxyOf` in `desktop/src/main/studio/media.ts` (small copies in the proxies folder of `.conduit-studio`), `notifier/tests/test_studio_films.py`, `notifier/tests/test_studio_films_api.py`, `desktop/test/studioMirror.test.ts`
-- The phone: `Conduit/Services/StudioFilms.swift` (`StudioFilmsClient`, the film's copy as the host answers it, what the phone sends as Studio's window says it), `Conduit/Services/AppState+StudioFilms.swift`, `Conduit/Views/V2/V2StudioViews.swift` (the films, Watch, Your changes, Shelf with For you and Add your own; previews downloaded while Studio is open; `StudioPick` makes a HEIC photo a JPEG), `Conduit/Services/DashboardFileUpload.swift` (a file sent whole as a POST's body, from disk, for `/studio/films/{film}/upload`), the pill in `Conduit/Views/V2/V2BotsHome.swift`, `ConduitTests/StudioFilmsTests.swift`
+- The phone: `Conduit/Services/StudioFilms.swift` (`StudioFilmsClient`, the film's copy as the host answers it, what the phone sends as Studio's window says it), `Conduit/Services/AppState+StudioFilms.swift`, `Conduit/Views/V2/V2StudioViews.swift` (the films, Watch, Your changes, Shelf with For you and Add your own, Plan, Room; previews downloaded while Studio is open; `StudioPick` makes a HEIC photo a JPEG), `Conduit/Services/DashboardFileUpload.swift` (a file sent whole as a POST's body, from disk, for `/studio/films/{film}/upload`), the pill in `Conduit/Views/V2/V2BotsHome.swift`, `ConduitTests/StudioFilmsTests.swift`
 - Render commands: `desktop/src/main/studio/commands.ts` (a scene's command, its trust prompt, a render that goes quiet for 10 minutes stopped); the person's answers in Conduit's data folder, by production folder, never in the production folder, `desktop/test/studioCommands.test.ts`
 - Operations: `desktop/src/main/studio/compose.ts` (frame maps for speed, reverse, freeze and remap; flip, crop, transform, shake, dip and layers drawn per frame over the scene's base picture), `desktop/src/main/studio/edits.ts` (checks for ops, sounds and `set`, shared by agents and the window), the sounds' mix in `desktop/src/main/studio/media.ts`, `desktop/test/studioCompose.test.ts`
 - Rhythm: `desktop/src/main/studio/beats.ts` (onset curve, tempo, beats by dynamic programming, hits; kept in the beats folder of `.conduit-studio`), `studio_rhythm` and the lane's frames in `desktop/src/main/studio/production.ts`, `desktop/test/studioBeats.test.ts`
@@ -14200,7 +14203,7 @@ Watch and CarPlay
 
 **Open gaps**
 - A Hermes bot can't write scenes in code yet (its dev server is on its host); it works in clips and the plan.
-- Conduit Studio on iPhone: the phone's Plan pages and Room (stage 2, after #4542) and films whose home is the Hermes host, with Studio's engine running there (stage 3), aren't built yet. A film's copy reaches the host once Studio has had it open since desktop#1786.
+- Conduit Studio on iPhone: the phone's Room names a bot's film chat but doesn't open it (the chat may be another profile's or dashboard's) (#PRNUM); films whose home is the Hermes host, with Studio's engine running there (stage 3), aren't built yet. A film's copy reaches the host once Studio has had it open since desktop#1786.
 - A production a bot starts goes in `Videos/Conduit Studio`; that folder isn't a setting yet.
 - A chat's own window has no Studio tab (it loads no side panel extras); the tab shows only a production that is open.
 - Studio doesn't transcribe; agents write transcripts.

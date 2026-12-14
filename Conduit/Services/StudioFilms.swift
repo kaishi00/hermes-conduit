@@ -207,6 +207,84 @@ struct StudioNeed: Identifiable, Equatable {
     var pickable: Bool { kind == "image" || kind == "video" }
 }
 
+/// One of the Plan's pages (Start here first), as Studio keeps it.
+struct StudioPage: Identifiable, Equatable {
+    var id: String { name }
+    let name: String
+    let text: String
+    let edited: Date?
+    /// Who wrote the newest version: an agent's name, `you`, or "edited in the folder".
+    let by: String
+
+    init?(_ raw: [String: Any]) {
+        guard let name = StudioFilmsClient.text(raw["name"]) else { return nil }
+        self.name = name
+        text = raw["text"] as? String ?? ""
+        edited = PagesClient.date(raw["edited"])
+        by = StudioFilmsClient.text(raw["by"]) ?? ""
+    }
+}
+
+/// An agent working on the film, and how the Room talks with it.
+struct StudioAgent: Identifiable, Equatable {
+    enum Talk: Equatable {
+        /// A Hermes bot's chat for the film, in Conduit's chats.
+        case docked(chatName: String)
+        /// A conversation Studio runs itself (Codex, or a Claude Code Studio started), shown whole in the Room.
+        case stream
+        /// It reaches Studio over its tools only.
+        case toolsOnly
+    }
+
+    let id: String
+    let name: String
+    /// `working`, `idle`, `waiting` or `gone`.
+    let state: String
+    /// What it says it's doing, "" when nothing.
+    let status: String
+    let talk: Talk
+
+    init?(_ raw: [String: Any], film: String) {
+        guard let id = raw["id"] as? String, let name = StudioFilmsClient.text(raw["name"]) else { return nil }
+        self.id = id
+        self.name = name
+        state = raw["state"] as? String ?? "idle"
+        status = StudioFilmsClient.text(raw["status"]) ?? ""
+        talk = Self.talk(raw, film: film)
+    }
+
+    /// Studio's roomTalk: a Hermes bot with a chat is docked; Codex, or a
+    /// Claude Code whose session Studio started, is a stream.
+    static func talk(_ raw: [String: Any], film: String) -> Talk {
+        switch raw["kind"] as? String {
+        case "hermes":
+            guard StudioFilmsClient.text(raw["chat"]) != nil else { return .toolsOnly }
+            return .docked(chatName: StudioFilmsClient.text(raw["chatName"]) ?? "\(film.prefix(80)) · Studio")
+        case "codex":
+            return .stream
+        case "claude-code":
+            return (raw["sessionId"] as? String)?.hasPrefix("studio-claude-") == true ? .stream : .toolsOnly
+        default:
+            return .toolsOnly
+        }
+    }
+}
+
+/// A line of the Room's conversation with an agent Studio runs.
+struct StudioChatLine: Equatable {
+    /// `you`, `agent` or `studio` (Studio's own word on what happened).
+    let by: String
+    let text: String
+    let at: Date?
+
+    init?(_ raw: [String: Any]) {
+        guard let text = raw["text"] as? String, !text.isEmpty else { return nil }
+        by = raw["by"] as? String ?? "agent"
+        self.text = text
+        at = PagesClient.date(raw["t"])
+    }
+}
+
 /// A film's copy (`GET /studio/films/{film}`): what the phone's Studio shows.
 struct StudioFilm {
     let id: String
@@ -227,6 +305,12 @@ struct StudioFilm {
     let needs: [StudioNeed]
     /// The film's agents' names, by id.
     let agentNames: [String: String]
+    /// The film's agents, as the Room lists them.
+    let agents: [StudioAgent]
+    /// The Room's conversation with each agent Studio runs, by agent id, oldest first.
+    let chats: [String: [StudioChatLine]]
+    /// The Plan's pages, Start here first.
+    let pages: [StudioPage]
 
     init?(_ raw: [String: Any]) {
         guard let id = raw["id"] as? String, StudioFilmsClient.isFilmID(id) else { return nil }
@@ -251,6 +335,14 @@ struct StudioFilm {
             if let id = agent["id"] as? String, let name = StudioFilmsClient.text(agent["name"]) { names[id] = name }
         }
         agentNames = names
+        let filmTitle = title
+        agents = ((view["agents"] as? [[String: Any]]) ?? []).compactMap { StudioAgent($0, film: filmTitle) }
+        var lines: [String: [StudioChatLine]] = [:]
+        for (agent, raw) in (view["chats"] as? [String: Any]) ?? [:] {
+            lines[agent] = ((raw as? [[String: Any]]) ?? []).compactMap(StudioChatLine.init)
+        }
+        chats = lines
+        pages = ((view["pages"] as? [[String: Any]]) ?? []).compactMap(StudioPage.init)
     }
 
     /// The name of the agent `id`, else the id as Studio sent it.
@@ -433,6 +525,17 @@ struct StudioFilmsClient {
 
     static func approveAsset(_ id: String) -> [String: Any] {
         ["op": "approve-asset", "id": id]
+    }
+
+    /// The person's edit of a Plan page; `base` is the text they opened, so
+    /// Studio refuses it when the page changed since.
+    static func savePage(_ page: StudioPage, text: String) -> [String: Any] {
+        ["op": "page-save", "name": page.name, "text": text, "base": page.text]
+    }
+
+    /// The person's words to an agent Studio runs, in the Room.
+    static func say(_ agent: StudioAgent, text: String) -> [String: Any] {
+        ["op": "chat-say", "agent": agent.id, "text": String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(8000))]
     }
 
     static func declineAsset(_ id: String, why: String) -> [String: Any] {

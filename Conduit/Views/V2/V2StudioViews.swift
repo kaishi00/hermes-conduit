@@ -268,6 +268,29 @@ enum StudioWords {
         }
     }
 
+    /// Who wrote a page's newest version.
+    static func pageBy(_ by: String) -> String {
+        by == "you" ? AppLocalization.string("You wrote the newest version")
+            : String(format: AppLocalization.string("Newest version by %@"), by)
+    }
+
+    /// The most of a page the phone sends back changed: its text and the
+    /// text it was opened as both go in one act, which the host keeps under 64 KB.
+    static let maxEditableBytes = 28 * 1024
+
+    static func editable(_ page: StudioPage) -> Bool {
+        page.text.utf8.count <= maxEditableBytes
+    }
+
+    static func agentState(_ state: String) -> String {
+        switch state {
+        case "working": return AppLocalization.string("Working")
+        case "waiting": return AppLocalization.string("Waiting on you")
+        case "gone": return AppLocalization.string("Left", table: .rooms)
+        default: return AppLocalization.string("Idle")
+        }
+    }
+
     /// What a need asks for: a still, a clip or a sound.
     static func needKind(_ kind: String) -> String {
         switch kind {
@@ -441,7 +464,7 @@ private struct StudioMessage: View {
 // MARK: - A film
 
 private enum StudioPlace: String, CaseIterable, Identifiable {
-    case watch, changes, shelf
+    case watch, changes, shelf, plan, room
 
     var id: String { rawValue }
 
@@ -450,6 +473,8 @@ private enum StudioPlace: String, CaseIterable, Identifiable {
         case .watch: return AppLocalization.string("Watch")
         case .changes: return AppLocalization.string("Your changes")
         case .shelf: return AppLocalization.string("Shelf")
+        case .plan: return AppLocalization.string("Plan")
+        case .room: return AppLocalization.string("Room", table: .rooms)
         }
     }
 }
@@ -470,13 +495,25 @@ struct V2StudioFilmPage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker(AppLocalization.string("Studio"), selection: $place) {
-                ForEach(StudioPlace.allCases) { place in
-                    Text(verbatim: place.title).tag(place)
+            // five places don't fit a segmented control's width with their names whole
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(StudioPlace.allCases) { place in
+                        let chosen = self.place == place
+                        Button { self.place = place } label: {
+                            Text(verbatim: place.title)
+                                .scaledFont(.subheadline.weight(chosen ? .semibold : .regular))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(chosen ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.1),
+                                            in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(chosen ? .isSelected : [])
+                    }
                 }
+                .padding(.horizontal, 16)
             }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 16)
             .padding(.vertical, 8)
             if let film = model.film {
                 Text(verbatim: StudioWords.home(film))
@@ -497,6 +534,8 @@ struct V2StudioFilmPage: View {
                 case .watch: StudioWatch(film: film, model: model, client: client)
                 case .changes: StudioChanges(film: film, model: model, client: client)
                 case .shelf: StudioShelf(film: film, model: model, client: client)
+                case .plan: StudioPlan(film: film, model: model, client: client)
+                case .room: StudioRoom(film: film, model: model, client: client)
                 }
             } else if let failure = model.failure {
                 StudioMessage(text: failure) {
@@ -869,6 +908,286 @@ private struct StudioShelf: View {
         }
         .sheet(item: $opened) { item in
             StudioShelfPreview(item: item, model: model, client: client)
+        }
+    }
+}
+
+// MARK: - Plan
+
+private struct StudioPlan: View {
+    let film: StudioFilm
+    @ObservedObject var model: StudioFilmModel
+    let client: StudioFilmsClient
+    @State private var opened: StudioPage?
+
+    var body: some View {
+        List {
+            if film.pages.isEmpty {
+                Text(verbatim: AppLocalization.string("The Plan has no pages yet."))
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(film.pages) { page in
+                Button { opened = page } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: page.name)
+                            .scaledFont(.body.weight(.semibold))
+                        if !page.by.isEmpty {
+                            Text(verbatim: StudioWords.pageBy(page.by))
+                                .scaledFont(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .refreshable { await model.reload(client) }
+        .sheet(item: $opened) { page in
+            StudioPageSheet(name: page.name, model: model, client: client)
+        }
+    }
+}
+
+/// A Plan page to read, and to change in place.
+private struct StudioPageSheet: View {
+    let name: String
+    @ObservedObject var model: StudioFilmModel
+    let client: StudioFilmsClient
+    @Environment(\.dismiss) private var dismiss
+    /// The page as it was when editing began, the base Studio checks the save against.
+    @State private var editing: StudioPage?
+    @State private var draft = ""
+
+    /// The page as the film has it now.
+    private var page: StudioPage? {
+        model.film?.pages.first { $0.name == name }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if editing != nil {
+                    TextEditor(text: $draft)
+                        .scaledFont(.body)
+                        .padding(.horizontal, 12)
+                } else if let page {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 10) {
+                            if !StudioWords.editable(page) {
+                                Text(verbatim: AppLocalization.string("This page is too long to change on the phone."))
+                                    .scaledFont(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Text(verbatim: page.text)
+                                .scaledFont(.body)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(16)
+                    }
+                } else {
+                    Text(verbatim: AppLocalization.string("That page is no longer in the film."))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle(name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if let editing {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(AppLocalization.string("Cancel")) { self.editing = nil }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(AppLocalization.string("Save")) {
+                            let text = draft
+                            Task {
+                                if await model.send(StudioFilmsClient.savePage(editing, text: text), client) {
+                                    self.editing = nil
+                                }
+                            }
+                        }
+                        .disabled(model.sending || draft == editing.text)
+                    }
+                } else {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(AppLocalization.string("Done")) { dismiss() }
+                    }
+                    if let page, StudioWords.editable(page) {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button(AppLocalization.string("Edit")) {
+                                draft = page.text
+                                editing = page
+                            }
+                        }
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if let failure = model.actionFailure {
+                    Text(verbatim: failure)
+                        .scaledFont(.caption)
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(.bar)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Room
+
+private struct StudioRoom: View {
+    let film: StudioFilm
+    @ObservedObject var model: StudioFilmModel
+    let client: StudioFilmsClient
+    @State private var talking: StudioAgent?
+
+    var body: some View {
+        List {
+            if film.agents.isEmpty {
+                Text(verbatim: AppLocalization.string("No agent has joined this film yet."))
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(film.agents) { agent in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(verbatim: agent.name)
+                            .scaledFont(.body.weight(.semibold))
+                        Spacer(minLength: 0)
+                        Text(verbatim: StudioWords.agentState(agent.state))
+                            .scaledFont(.caption)
+                            .foregroundStyle(agent.state == "working" ? Color.accentColor : Color.secondary)
+                    }
+                    if !agent.status.isEmpty {
+                        Text(verbatim: agent.status)
+                            .scaledFont(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                    switch agent.talk {
+                    case .stream:
+                        Button(AppLocalization.string("Talk")) { talking = agent }
+                            .buttonStyle(.bordered)
+                            .scaledFont(.subheadline)
+                    case .docked(let chatName):
+                        Text(verbatim: String(format: AppLocalization.string("Talk with %1$@ in the chat “%2$@” in your chats."),
+                                              agent.name, chatName))
+                            .scaledFont(.caption)
+                            .foregroundStyle(.secondary)
+                    case .toolsOnly:
+                        EmptyView()
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+        }
+        .refreshable { await model.reload(client) }
+        .sheet(item: $talking) { agent in
+            StudioAgentChat(agentID: agent.id, model: model, client: client)
+        }
+    }
+}
+
+/// The Room's conversation with an agent Studio runs, and a line to it.
+private struct StudioAgentChat: View {
+    let agentID: String
+    @ObservedObject var model: StudioFilmModel
+    let client: StudioFilmsClient
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+
+    private var agent: StudioAgent? {
+        model.film?.agents.first { $0.id == agentID }
+    }
+
+    private var lines: [StudioChatLine] {
+        model.film?.chats[agentID] ?? []
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollViewReader { reader in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        if lines.isEmpty {
+                            Text(verbatim: AppLocalization.string("Nothing said yet."))
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                            StudioChatBubble(line: line)
+                                .id(index)
+                        }
+                    }
+                    .padding(16)
+                }
+                .onAppear { reader.scrollTo(lines.count - 1, anchor: .bottom) }
+                .onChange(of: lines.count) { _, count in
+                    withAnimation { reader.scrollTo(count - 1, anchor: .bottom) }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 6) {
+                    if let failure = model.actionFailure {
+                        Text(verbatim: failure)
+                            .scaledFont(.caption)
+                            .foregroundStyle(.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    HStack(alignment: .bottom) {
+                        TextField(AppLocalization.string("Message"), text: $text, axis: .vertical)
+                            .lineLimit(1...5)
+                            .textFieldStyle(.roundedBorder)
+                        Button(AppLocalization.string("Send")) {
+                            guard let agent else { return }
+                            let said = text
+                            Task {
+                                if await model.send(StudioFilmsClient.say(agent, text: said), client),
+                                   text == said {
+                                    text = ""
+                                }
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(model.sending || agent == nil
+                                  || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+                .padding(12)
+                .background(.bar)
+            }
+            .navigationTitle(agent?.name ?? "")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(AppLocalization.string("Done")) { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+private struct StudioChatBubble: View {
+    let line: StudioChatLine
+
+    var body: some View {
+        let mine = line.by == "you"
+        HStack {
+            if mine { Spacer(minLength: 40) }
+            Text(verbatim: line.text)
+                .scaledFont(line.by == "studio" ? .caption : .body)
+                .foregroundStyle(line.by == "studio" ? .secondary : .primary)
+                .textSelection(.enabled)
+                .padding(.horizontal, line.by == "studio" ? 0 : 12)
+                .padding(.vertical, line.by == "studio" ? 0 : 8)
+                .background(line.by == "studio" ? Color.clear
+                            : mine ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.12),
+                            in: RoundedRectangle(cornerRadius: 14))
+            if !mine { Spacer(minLength: 40) }
         }
     }
 }
