@@ -90,6 +90,9 @@ struct ThinkingOrb: View {
         }
     }
 
+    /// The largest orb, in points, that draws at most 30 frames a second.
+    static let cappedSide: Double = 48
+
     var body: some View {
         let preset = resolvePreset(state, size)
         let effSpeed = preset.speed * speed
@@ -100,7 +103,11 @@ struct ThinkingOrb: View {
                 // one static, deterministic frame — same instant as the web
                 canvas(preset: preset, t: OrbSpec.reducedMotionT * effSpeed)
             } else {
-                TimelineView(.animation(paused: paused)) { timeline in
+                // Conduit: a small orb (a pill's, a working line's) morphs
+                // too slowly for more than 30 frames a second to show, so it
+                // runs the engine at most that often, not at the display's
+                // 120 (issue 4584); a large one keeps every frame.
+                TimelineView(.animation(minimumInterval: side <= Self.cappedSide ? 1.0 / 30 : nil, paused: paused)) { timeline in
                     // One shared clock, so several orbs on screen stay in
                     // phase exactly as they do on the web.
                     let t = timeline.date.timeIntervalSinceReferenceDate * effSpeed
