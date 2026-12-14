@@ -49,7 +49,7 @@ struct BotPetMark: View {
 
     var body: some View {
         Group {
-            if shown, let sheet = pets.sheet(for: profile) {
+            if shown, let sheet = pets.pet(for: profile) {
                 PetSpriteView(sheet: sheet, pose: pose, height: height, moving: moving && pose != .idle)
             }
         }
@@ -90,7 +90,7 @@ struct BotPetPicker: View {
     @State private var error: String?
 
     var body: some View {
-        let sheet = pets.sheet(for: profile)
+        let sheet = pets.pet(for: profile)
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 if let sheet {
@@ -202,7 +202,7 @@ private struct PetGallerySheet: View {
             }
             .navigationTitle(AppLocalization.string("Pets", table: .bots))
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $query)
+            .searchable(text: $query, prompt: AppLocalization.string("Search pets", table: .bots))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(AppLocalization.string("Cancel")) { dismiss() }

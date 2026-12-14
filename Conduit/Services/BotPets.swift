@@ -227,7 +227,7 @@ final class BotPets: ObservableObject {
     }
 
     /// The bot's pet on the dashboard on screen, if it has one and it's been read.
-    func sheet(for profile: String) -> PetSheet? {
+    func pet(for profile: String) -> PetSheet? {
         guard let held = sheets[Self.key(dashboard: current().dashboard, profile: profile)] else { return nil }
         return held
     }

@@ -518,7 +518,7 @@ struct ChatWorkingLine: View {
                 HStack(spacing: 6) {
                     // The bot's pet (petdex), when it has one, in the orb's
                     // place: running at work, reviewing while it thinks.
-                    if petsShown, let profile = rowState.petProfile, pets.sheet(for: profile) != nil {
+                    if petsShown, let profile = rowState.petProfile, pets.pet(for: profile) != nil {
                         BotPetMark(profile: profile, pose: petPose, height: 24)
                     } else {
                         ConduitOrb(state: orbState)
