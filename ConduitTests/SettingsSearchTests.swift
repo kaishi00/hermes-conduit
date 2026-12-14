@@ -30,6 +30,24 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(SettingsSearch.search(results, query: "   ").map(\.label), [])
     }
 
+    /// The index is built once for what it's made of: a keystroke reuses it,
+    /// another key builds it again, and it finds what the list does (issue 4581).
+    func testTheIndexIsBuiltOnceForTheSameInputs() {
+        let cache = SettingsSearch.IndexCache()
+        var builds = 0
+        let build = { () -> [SettingsSearch.Result] in
+            builds += 1
+            return [self.result("Push to talk", place: ["Voice", "Conversation"]), self.result("Réglages avancés", place: ["Advanced"])]
+        }
+        let first = cache.index(for: "en|dash|default", build: build)
+        XCTAssertEqual(SettingsSearch.search(first, query: "talk").map(\.label), ["Push to talk"])
+        let again = cache.index(for: "en|dash|default", build: build)
+        XCTAssertEqual(SettingsSearch.search(again, query: "reglages").map(\.label), ["Réglages avancés"])
+        XCTAssertEqual(builds, 1, "the same inputs: not built again")
+        _ = cache.index(for: "fr|dash|default", build: build)
+        XCTAssertEqual(builds, 2, "another language: built again")
+    }
+
     func testLabelsStartingWithTheQueryComeFirst() {
         let results = [
             result("Ask before sending to Hermes", words: ["wake"]),
