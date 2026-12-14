@@ -432,12 +432,14 @@ struct V2PulsePage: View {
             titleVisibility: .visible,
             presenting: restCard
         ) { card in
-            ForEach(PulseRest.choices(night: page?.night, brief: page?.briefTime)) { rest in
+            ForEach(appState.pulseRestChoices(night: page?.night, brief: page?.briefTime)) { rest in
                 Button(rest.title) { dismiss(card, true, until: rest) }
             }
             // No Done on it (a whole report): the only way off the screen for good.
             if appState.canPutPulseCardAwayForGood(card) {
-                Button(AppLocalization.string("Don't bring it back", table: .pulse)) { dismiss(card, true) }
+                Button(AppLocalization.string("Skip") + " · " + AppLocalization.string("Don't bring it back", table: .pulse)) {
+                    dismiss(card, true)
+                }
             }
         } message: { card in
             // With Don't bring it back in the menu, "then" is only the times'.
@@ -1305,7 +1307,8 @@ struct V2PulsePage: View {
         expandedWhy = []
     }
 
-    private func showUndo(_ action: PulseUndo.Action, card: Int, back: Date? = nil, visit: UUID) {
+    private func showUndo(_ action: PulseUndo.Action, card: Int, back: Date? = nil, rest: PulseRest? = nil,
+                          visit: UUID) {
         // The page was left before the plugin answered: no bar comes back
         // later, in this visit or the next.
         guard isOnScreen(in: visit) else { return }
@@ -1316,7 +1319,8 @@ struct V2PulsePage: View {
         } else if action == .dismissed {
             message = AppLocalization.string("Moved to Done and cleared. Pulse learned nothing from it.", table: .pulse)
             // Put off until a time: the one the plugin set, as the cleared row says it.
-            if let back { message = PulseRest.returning(back).undoMessage }
+            // +30 minutes says what was chosen: its time can fall after midnight.
+            if let back { message = PulseRest.undoMessage(chosen: rest, back: back) }
         }
         // Called after the plugin answers: read the setting at animation time.
         withAnimation(ConduitMotion.ease(reduceMotion: UIAccessibility.isReduceMotionEnabled)) { undo = PulseUndo(card: card, action: action, message: message) }
@@ -2420,7 +2424,7 @@ struct V2PulsePage: View {
     }
 
     /// Not now (or Put back): off the list into Done and cleared, nothing
-    /// learned, until later today, tomorrow or next week when asked; the
+    /// learned, for 30 minutes or until later today, tomorrow or next week when asked; the
     /// card moves at once.
     private func dismiss(_ card: PulseCard, _ dismissed: Bool, until: PulseRest? = nil) {
         finishingCards.insert(card.id)
@@ -2441,7 +2445,7 @@ struct V2PulsePage: View {
                     if focusedCard == card.id, dismissed { focusedCard = nil; voiceOverCard = nil }
                     if !dismissed { unfold(card) }
                 }
-                if dismissed { showUndo(.dismissed, card: card.id, back: answer.restUntil, visit: visit) }
+                if dismissed { showUndo(.dismissed, card: card.id, back: answer.restUntil, rest: until, visit: visit) }
                 errorMessage = nil
             } catch {
                 guard appState.pulseDashboardID == dashboard else { return }
