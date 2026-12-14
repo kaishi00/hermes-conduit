@@ -453,7 +453,7 @@ extension AppState {
         // chat opened on the call's dashboard. A CallKit answer did already:
         // the same profile keeps that hold, and an old hold for another
         // profile gives way to this call's.
-        beginHermesCallPresenceAtAnswer(dashboardID: activeDashboardID, profile: activeProfile)
+        beginHermesCallPresenceAtAnswer(dashboardID: activeDashboardID, profile: activeBotChatProfile ?? activeProfile)
         // An ended call's jobs go back before this one notes anything.
         handBackEndedCallJobsNow()
         // The call tells the user how the job went; no voice conversation
