@@ -410,6 +410,23 @@ class MacLaunchTests(unittest.TestCase):
         fresh = check_weak_imports.MacLibraries(SDK, read=files.get)
         self.assertEqual(fresh.symbols("/usr/lib/libA.dylib"), {"_a", "_b", "_d", "_e"})
 
+    def test_a_library_found_late_drops_only_the_closures_that_read_it(self):
+        # #4510: when libB, cached as absent, turns up in libD's tbd, the
+        # closure that read libB is made again and libF's, which never
+        # reached libB, is kept.
+        files = {
+            SDK + "/usr/lib/libA.tbd": self._doc("libA", "_a", ["libB"]),
+            SDK + "/usr/lib/libD.tbd": self._doc("libD", "_d") + self._doc("libB", "_b"),
+            SDK + "/usr/lib/libF.tbd": self._doc("libF", "_f"),
+        }
+        mac = check_weak_imports.MacLibraries(SDK, read=files.get)
+        self.assertEqual(mac.symbols("/usr/lib/libA.dylib"), {"_a"})
+        kept = mac.symbols("/usr/lib/libF.dylib")
+        mac.symbols("/usr/lib/libD.dylib")  # registers libB
+        self.assertNotIn("/usr/lib/libA.dylib", mac.exports)
+        self.assertIs(mac.exports["/usr/lib/libF.dylib"], kept)
+        self.assertEqual(mac.symbols("/usr/lib/libA.dylib"), {"_a", "_b"})
+
     def test_a_library_known_by_a_later_loads_moved_names_needs_no_weak_link(self):
         # #4443: loads [B, C], where only C lists B's moved names.
         files = {SDK + "/usr/lib/libC.tbd": self._doc(
