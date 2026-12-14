@@ -8,9 +8,12 @@
 //
 
 import ImageIO
+import os
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
+
+private let imagePasteLogger = Logger(subsystem: "com.milim.relay", category: "ImagePaste")
 
 struct PastedImage: Equatable {
     let data: Data
@@ -619,14 +622,44 @@ final class ImagePasteTextView: ReturnKeyTextView {
             return
         }
 
-        let pasteEditorIdentity = editorIdentity
+        loadPastedImage(from: provider, editorIdentity: editorIdentity)
+    }
+
+    /// Loads the picture a provider holds. A provider whose types UTType
+    /// does not resolve as images (a screenshot copy can list only
+    /// `com.apple.uikit.image`) has each registered type's data tried and
+    /// kept when `UIImage` can decode it: data that decodes is a picture
+    /// whatever its identifier says. The image object is the last resort.
+    func loadPastedImage(from provider: NSItemProvider, editorIdentity pasteEditorIdentity: UUID?) {
         let imageTypes = imageTypeIdentifiers(for: provider)
         if !imageTypes.isEmpty {
             loadImageData(from: provider, types: imageTypes, editorIdentity: pasteEditorIdentity)
             return
         }
 
+        let registered = provider.registeredTypeIdentifiers
+        if !registered.isEmpty {
+            loadImageData(
+                from: provider,
+                types: registered,
+                decodesData: true,
+                editorIdentity: pasteEditorIdentity
+            )
+            return
+        }
+
         loadImageObject(from: provider, editorIdentity: pasteEditorIdentity)
+    }
+
+    /// Types only, never contents: what a copy offered, for a device run
+    /// to read when a paste fails (#4560).
+    private func logImageLoadFailure(_ provider: NSItemProvider, error: Error?) {
+        let providerTypes = provider.registeredTypeIdentifiers.joined(separator: ", ")
+        let pasteboardTypes = UIPasteboard.general.types.joined(separator: ", ")
+        let errorType = error.map { String(describing: type(of: $0)) } ?? "none"
+        imagePasteLogger.error(
+            "Image paste failed. Provider types: [\(providerTypes, privacy: .public)] Pasteboard types: [\(pasteboardTypes, privacy: .public)] Error: \(errorType, privacy: .public)"
+        )
     }
 
     /// Tries each image type's data in turn; the next type is asked when one
@@ -636,6 +669,7 @@ final class ImagePasteTextView: ReturnKeyTextView {
     private func loadImageData(
         from provider: NSItemProvider,
         types: [String],
+        decodesData: Bool = false,
         firstError: Error? = nil,
         editorIdentity pasteEditorIdentity: UUID?
     ) {
@@ -647,15 +681,19 @@ final class ImagePasteTextView: ReturnKeyTextView {
                     editorIdentity: pasteEditorIdentity
                 )
             } else {
+                logImageLoadFailure(provider, error: firstError)
                 reportImageLoadFailure(firstError, editorIdentity: pasteEditorIdentity)
             }
             return
         }
         provider.loadDataRepresentation(forTypeIdentifier: imageType) { [weak self] data, error in
-            guard let data, !data.isEmpty else {
+            // Under `decodesData` the type says nothing about the bytes, so
+            // they count only when UIImage can read them.
+            guard let data, !data.isEmpty, !decodesData || UIImage(data: data) != nil else {
                 self?.loadImageData(
                     from: provider,
                     types: Array(types.dropFirst()),
+                    decodesData: decodesData,
                     firstError: firstError ?? error,
                     editorIdentity: pasteEditorIdentity
                 )
@@ -663,7 +701,7 @@ final class ImagePasteTextView: ReturnKeyTextView {
             }
             self?.deliverImageData(
                 data,
-                typeIdentifier: imageType,
+                typeIdentifier: decodesData ? UTType.image.identifier : imageType,
                 editorIdentity: pasteEditorIdentity
             )
         }
@@ -683,6 +721,7 @@ final class ImagePasteTextView: ReturnKeyTextView {
             guard let image = object as? UIImage,
                   let data = ProviderPicture.pngData(image),
                   !data.isEmpty else {
+                self?.logImageLoadFailure(provider, error: fallbackError ?? error)
                 self?.reportImageLoadFailure(
                     fallbackError ?? error,
                     editorIdentity: pasteEditorIdentity

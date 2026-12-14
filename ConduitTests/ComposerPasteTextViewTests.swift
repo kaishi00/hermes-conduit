@@ -897,6 +897,47 @@ final class ComposerPasteTextViewTests: XCTestCase {
         await fulfillment(of: [callback], timeout: 5.0)
     }
 
+    /// #4560: a provider whose only type UTType can't resolve as an image
+    /// (a copied screenshot may list just `com.apple.uikit.image`) is still
+    /// a picture when its data decodes; non-decodable types are skipped.
+    func testProviderWithOnlyUnresolvedTypesPastesDataThatDecodes() async {
+        let view = ImagePasteTextView()
+        let pngData = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).pngData { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(
+            forTypeIdentifier: "com.example.conduit.not-bytes",
+            visibility: .all
+        ) { completion in
+            completion(Data("not an image".utf8), nil)
+            return nil
+        }
+        provider.registerDataRepresentation(
+            forTypeIdentifier: "com.example.conduit.screenshot",
+            visibility: .all
+        ) { completion in
+            completion(pngData, nil)
+            return nil
+        }
+
+        let callback = expectation(description: "decoded data pasted")
+        view.onPastedImage = { pastedImage in
+            XCTAssertFalse(pastedImage.data.isEmpty)
+            XCTAssertNotNil(UIImage(data: pastedImage.data))
+            XCTAssertEqual(pastedImage.typeIdentifier, UTType.png.identifier)
+            callback.fulfill()
+        }
+        view.onPastedImageError = { message in
+            XCTFail("Decodable data should paste, got: \(message)")
+        }
+
+        view.loadPastedImage(from: provider, editorIdentity: view.editorIdentity)
+
+        await fulfillment(of: [callback], timeout: 5.0)
+    }
+
     func testPasteItemProvidersFallsBackToUIImageWhenImageDataFails() async {
         let view = ImagePasteTextView()
         let expectedImage = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { rendererContext in
