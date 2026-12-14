@@ -181,11 +181,8 @@ extension AppState {
     private func openExpectedPresentedMaps() async {
         guard UIApplication.shared.applicationState == .active,
               let expected = mapsNavigateExpected, expected.until > Date(),
-              let prompt = presentedScreens.prompts.first(where: {
-                  // Its own bot's: another's may share the id.
-                  $0.id == expected.promptID && Self.profilesMatch($0.profile, expected.profile)
-                      && $0.maps != nil && !$0.isExpired()
-              }),
+              let prompt = Self.expectedMapsPrompt(in: presentedScreens.prompts, id: expected.promptID,
+                                                   profile: expected.profile),
               // Only from the chat the user is looking at.
               let session = prompt.sessionID, session == activeSessionId else { return }
         mapsNavigateExpected = nil
@@ -194,6 +191,15 @@ extension AppState {
         // Maps opens. The expectation is spent, so that round opens nothing.
         Task { [weak self] in await self?.syncPresentedScreens(profile: prompt.profile) }
         await openPresentedMaps(prompt)
+    }
+
+    /// The Go confirmation expected from a chat: its own bot's, as another
+    /// bot's may share the id.
+    nonisolated static func expectedMapsPrompt(in prompts: [PresentedConfirm], id: String,
+                                               profile: String, at now: Date = Date()) -> PresentedConfirm? {
+        prompts.first {
+            $0.id == id && profilesMatch($0.profile, profile) && $0.maps != nil && !$0.isExpired(at: now)
+        }
     }
 
     /// Opens Apple Maps for a confirmed Go confirmation.
