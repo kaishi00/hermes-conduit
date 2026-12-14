@@ -82,6 +82,66 @@ private final class SentUpload {
     var file: URL?
 }
 
+/// An upload held until the test lets it go.
+@MainActor
+private final class HeldUpload {
+    var started = false
+    var release = false
+    var sent: [URL] = []
+
+    func client() -> StudioFilmsClient {
+        StudioFilmsClient(
+            request: { _, _, _ in ["ok": true, "film": filmRecord()] },
+            download: { _, filename, _ in URL(fileURLWithPath: "/tmp/\(filename)") },
+            upload: { [self] _, file in
+                started = true
+                sent.append(file)
+                while !release { await Task.yield() }
+                return ["ok": true]
+            }
+        )
+    }
+}
+
+/// A host whose first film read answers only when told to, after any later one.
+@MainActor
+private final class HeldFilmRead {
+    var calls = 0
+    var release = false
+
+    func client() -> StudioFilmsClient {
+        StudioFilmsClient(
+            request: { [unowned self] _, _, _ in
+                self.calls += 1
+                if self.calls == 1 {
+                    while !self.release { await Task.yield() }
+                    return ["ok": true, "film": filmRecord(online: false)]
+                }
+                return ["ok": true, "film": filmRecord(online: true)]
+            },
+            download: { _, filename, _ in URL(fileURLWithPath: "/tmp/\(filename)") }
+        )
+    }
+}
+
+/// A host that takes a while to answer a withdraw.
+@MainActor
+private final class SlowWithdraw {
+    var deletes = 0
+
+    func client() -> StudioFilmsClient {
+        StudioFilmsClient(
+            request: { [unowned self] _, method, _ in
+                guard method == "DELETE" else { return ["ok": true, "film": filmRecord()] }
+                self.deletes += 1
+                for _ in 0..<50 { await Task.yield() }
+                return ["ok": true, "withdrawn": true]
+            },
+            download: { _, filename, _ in URL(fileURLWithPath: "/tmp/\(filename)") }
+        )
+    }
+}
+
 private let base = "/api/plugins/conduit_push/studio/films"
 
 private func filmRecord(online: Bool = false) -> [String: Any] {
@@ -350,11 +410,107 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertEqual(sent.path, "\(base)/a1b2c3d4e5/upload?name=own.mov")
     }
 
+    func testAPickMadeWhileAFileGoesIsNeverReadAndTheSentCopyIsRemoved() async throws {
+        let held = HeldUpload()
+        let client = held.client()
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        let first = FileManager.default.temporaryDirectory.appendingPathComponent("studio-\(UUID().uuidString).jpg")
+        try Data("still".utf8).write(to: first)
+        let going = Task { await model.add(need: "n2", client) { (first, "poster.jpg") } }
+        while !held.started { await Task.yield() }
+        XCTAssertTrue(model.sending)
+        // The film is busy from before the file is read, so a second pick isn't read at all.
+        var read = false
+        let second = await model.add(need: nil, client) {
+            read = true
+            return nil
+        }
+        XCTAssertFalse(second)
+        XCTAssertFalse(read)
+        held.release = true
+        let sent = await going.value
+        XCTAssertTrue(sent)
+        XCTAssertEqual(held.sent, [first])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: first.path))
+        XCTAssertFalse(model.sending)
+        XCTAssertNil(model.actionFailure)
+    }
+
+    func testAPickThatCantBeReadOrIsTooLargeSaysSo() async {
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        let client = HeldUpload().client()
+        let unread = await model.add(need: nil, client) { nil }
+        XCTAssertFalse(unread)
+        XCTAssertEqual(model.actionFailure, AppLocalization.string("That file couldn’t be read."))
+        let large = await model.add(need: nil, client) { throw StudioPick.Refusal.tooLarge }
+        XCTAssertFalse(large)
+        XCTAssertEqual(model.actionFailure,
+                       AppLocalization.string("That file is too large to send to the film (1 GB at most)."))
+        XCTAssertFalse(model.sending)
+    }
+
     func testAPhotoInAFormatTheFilmDoesntTakeGoesAsAJPEG() {
         XCTAssertEqual(StudioPick.jpegName("IMG_0001.HEIC"), "IMG_0001.jpg")
         XCTAssertEqual(StudioPick.jpegName(".heic"), "Photo.jpg")
+        XCTAssertEqual(StudioPick.jpegName(""), "Photo.jpg")
         XCTAssertTrue(StudioPick.stills.contains("jpeg"))
         XCTAssertFalse(StudioPick.stills.contains("heic"))
+    }
+
+    func testAFailedActionStaysSaidThroughALaterRead() async throws {
+        let stub = StudioStub()
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
+        stub.answers["POST \(base)/a1b2c3d4e5/act"] = .failure(DashboardTicketBridgeError.http(status: 409, detail: "busy"))
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        let client = stub.client()
+        await model.reload(client)
+        let sent = await model.send(["op": "change", "text": "Warmer"], client)
+        XCTAssertFalse(sent)
+        let said = try XCTUnwrap(model.actionFailure)
+        // the page's poll reads the film fine: the action's failure is still shown
+        await model.reload(client)
+        XCTAssertNil(model.failure)
+        XCTAssertEqual(model.actionFailure, said)
+    }
+
+    func testAWithdrawTheComputerBeatSaysSo() async throws {
+        let stub = StudioStub()
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
+        stub.answers["DELETE \(base)/a1b2c3d4e5/inbox/e1"] = .success(["ok": true, "withdrawn": false])
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        let client = stub.client()
+        await model.reload(client)
+        let entry = try XCTUnwrap(model.film?.inbox.first { $0.id == "e1" })
+        await model.withdraw(entry, client)
+        XCTAssertEqual(model.actionFailure, AppLocalization.string("That had already gone to Studio, so it couldn’t be taken back."))
+    }
+
+    func testASecondWithdrawWhileTheFirstGoesIsIgnored() async throws {
+        let slow = SlowWithdraw()
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        let client = slow.client()
+        await model.reload(client)
+        let entry = try XCTUnwrap(model.film?.inbox.first { $0.id == "e1" })
+        let first = Task { await model.withdraw(entry, client) }
+        while slow.deletes == 0 { await Task.yield() }
+        // the second tap lands while the first is still on its way
+        await model.withdraw(entry, client)
+        await first.value
+        XCTAssertEqual(slow.deletes, 1)
+        XCTAssertNil(model.actionFailure)
+    }
+
+    func testAnOlderReadAnsweringLastNeverPutsTheOlderFilmBack() async {
+        let held = HeldFilmRead()
+        let client = held.client()
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        let older = Task { await model.reload(client) }
+        while held.calls == 0 { await Task.yield() }
+        await model.reload(client)
+        XCTAssertEqual(model.film?.online, true)
+        held.release = true
+        await older.value
+        XCTAssertEqual(model.film?.online, true)
     }
 
     func testAPreviewThatArrivesAfterThePageClosedIsNotKept() async throws {

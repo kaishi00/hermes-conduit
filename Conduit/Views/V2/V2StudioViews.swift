@@ -106,19 +106,36 @@ final class StudioFilmModel: ObservableObject {
     }
 
     /// Sends a file of the person's own (for `need` when it fills one) to the
-    /// film, then removes the phone's copy; false when it didn't go.
-    func add(_ file: URL, name: String, need: String?, _ client: StudioFilmsClient) async -> Bool {
-        defer { try? FileManager.default.removeItem(at: file) }
+    /// film, then removes the phone's copy; false when it didn't go. The
+    /// film is busy from before the file is read, so a pick made meanwhile
+    /// can't slip in and be dropped: the pickers are off until it's done.
+    func add(need: String?, _ client: StudioFilmsClient,
+             from pick: @escaping () async throws -> StudioPick.File?) async -> Bool {
         guard !sending else { return false }
-        let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        sending = true
+        defer { sending = false }
+        let file: StudioPick.File
+        do {
+            guard let read = try await pick() else {
+                couldNotRead()
+                return false
+            }
+            file = read
+        } catch StudioPick.Refusal.tooLarge {
+            actionFailure = AppLocalization.string("That file is too large to send to the film (1 GB at most).")
+            return false
+        } catch {
+            couldNotRead()
+            return false
+        }
+        defer { try? FileManager.default.removeItem(at: file.url) }
+        let size = (try? file.url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
         guard size <= StudioFilmsClient.maxUploadBytes else {
             actionFailure = AppLocalization.string("That file is too large to send to the film (1 GB at most).")
             return false
         }
-        sending = true
-        defer { sending = false }
         do {
-            try await client.add(id, file: file, name: name, need: need)
+            try await client.add(id, file: file.url, name: file.name, need: need)
         } catch {
             actionFailure = StudioWords.failure(error)
             return false
@@ -135,6 +152,10 @@ final class StudioFilmModel: ObservableObject {
     }
 
     func withdraw(_ entry: StudioInboxEntry, _ client: StudioFilmsClient) async {
+        // one act at a time: a second tap never races the first withdraw
+        guard !sending else { return }
+        sending = true
+        defer { sending = false }
         do {
             // false: the computer took it first, so there was nothing left to take back
             actionFailure = try await client.withdraw(id, entry: entry.id)
@@ -159,6 +180,7 @@ final class StudioFilmModel: ObservableObject {
             // A preview the host no longer has is missing, not failed.
             guard film?.previews.contains(file) == true else {
                 failedPreviews.remove(file)
+                missingPreviews.remove(file)
                 return nil
             }
             failedPreviews.remove(file)
@@ -313,7 +335,11 @@ enum StudioWords {
         var parts: [String] = []
         if !need.shape.isEmpty { parts.append(need.shape) }
         if let seconds = need.seconds {
-            parts.append(String(format: AppLocalization.string("%@ seconds"), seconds.formatted(.number.precision(.fractionLength(0...1)).locale(AppLocalization.formattingLocale))))
+            // Foundation's unit words, so 1 reads "1 second" and each language gets its plural forms.
+            let measure = Measurement(value: seconds, unit: UnitDuration.seconds)
+            parts.append(measure.formatted(.measurement(width: .wide, usage: .asProvided,
+                                                        numberFormatStyle: .number.precision(.fractionLength(0...1)))
+                .locale(AppLocalization.formattingLocale)))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -522,7 +548,8 @@ struct V2StudioFilmPage: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 6)
-                ForEach([model.actionFailure, model.failure].compactMap { $0 }, id: \.self) { failure in
+                // the same words from an act and a read show once
+                ForEach([model.actionFailure, model.failure == model.actionFailure ? nil : model.failure].compactMap { $0 }, id: \.self) { failure in
                     Text(verbatim: failure)
                         .scaledFont(.caption)
                         .foregroundStyle(.red)
@@ -775,6 +802,7 @@ private struct StudioChanges: View {
                         StudioInboxRow(entry: entry) {
                             Task { await model.withdraw(entry, client) }
                         }
+                        .disabled(model.sending)
                     }
                 } header: {
                     Text(verbatim: AppLocalization.string("Sent from this phone"))
@@ -1196,10 +1224,14 @@ private struct StudioChatBubble: View {
 /// doesn't take (HEIC) is made a JPEG; a sound picked in Files is copied out
 /// of its folder first. The caller sends it, and `model.add` removes it.
 enum StudioPick {
+    typealias File = (url: URL, name: String)
+
+    enum Refusal: Error { case tooLarge }
+
     /// The stills a film takes as they are (Studio's NEED_FILE.image).
     static let stills: Set<String> = ["png", "jpg", "jpeg", "webp", "gif"]
 
-    static func file(from item: PhotosPickerItem) async -> (url: URL, name: String)? {
+    static func file(from item: PhotosPickerItem) async -> File? {
         guard let picked = try? await item.loadTransferable(type: PickedMediaFile.self) else { return nil }
         let ext = picked.url.pathExtension.lowercased()
         guard UTType(filenameExtension: ext)?.conforms(to: .image) == true, !stills.contains(ext) else {
@@ -1212,19 +1244,26 @@ enum StudioPick {
         return (out, name)
     }
 
-    static func file(fromFiles url: URL) -> (url: URL, name: String)? {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let name = url.lastPathComponent
-        guard let out = try? AttachmentStaging.destination(for: name),
-              (try? FileManager.default.copyItem(at: url, to: out)) != nil else { return nil }
-        return (out, name)
+    /// A file picked in Files, copied out of its folder away from the main
+    /// thread; one past what a film takes is refused before it's copied.
+    static func file(fromFiles url: URL) async throws -> File? {
+        try await Task.detached(priority: .userInitiated) { () throws -> File? in
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+            guard size <= StudioFilmsClient.maxUploadBytes else { throw Refusal.tooLarge }
+            let name = url.lastPathComponent
+            guard let out = try? AttachmentStaging.destination(for: name),
+                  (try? FileManager.default.copyItem(at: url, to: out)) != nil else { return nil }
+            return (out, name)
+        }.value
     }
 
     /// `IMG_0001.HEIC` as the JPEG it's sent as.
     static func jpegName(_ original: String) -> String {
+        // ".heic" has no stem (NSString reads a leading dot as part of the name).
         let base = (original as NSString).deletingPathExtension
-        return (base.isEmpty ? "Photo" : base) + ".jpg"
+        return (base.isEmpty || base.hasPrefix(".") ? "Photo" : base) + ".jpg"
     }
 }
 
@@ -1291,21 +1330,16 @@ private struct StudioNeedRow: View {
         .onChange(of: picked) { _, item in
             guard let item else { return }
             picked = nil
-            Task {
-                guard let file = await StudioPick.file(from: item) else {
-                    model.couldNotRead()
-                    return
-                }
-                await model.add(file.url, name: file.name, need: need.id, client)
-            }
+            Task { await model.add(need: need.id, client) { await StudioPick.file(from: item) } }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.audio]) { result in
-            guard case .success(let url) = result else { return }
-            guard let file = StudioPick.file(fromFiles: url) else {
-                model.couldNotRead()
-                return
+            switch result {
+            case .success(let url):
+                Task { await model.add(need: need.id, client) { try await StudioPick.file(fromFiles: url) } }
+            case .failure(let error):
+                // Closing Files without a pick says nothing; anything else is said.
+                if (error as? CocoaError)?.code != .userCancelled { model.couldNotRead() }
             }
-            Task { await model.add(file.url, name: file.name, need: need.id, client) }
         }
     }
 }
@@ -1325,13 +1359,7 @@ private struct StudioAddOwn: View {
         .onChange(of: picked) { _, item in
             guard let item else { return }
             picked = nil
-            Task {
-                guard let file = await StudioPick.file(from: item) else {
-                    model.couldNotRead()
-                    return
-                }
-                await model.add(file.url, name: file.name, need: nil, client)
-            }
+            Task { await model.add(need: nil, client) { await StudioPick.file(from: item) } }
         }
     }
 }
@@ -1400,7 +1428,8 @@ private struct StudioShelfRow: View {
             }
         }
         .padding(.vertical, 4)
-        .task(id: "\(item.file)|\(film.previews.contains(item.file))") {
+        // a preview the sheet fetched again after a failed thumbnail shows here too
+        .task(id: "\(item.file)|\(film.previews.contains(item.file))|\(model.previews[item.file] != nil)") {
             guard item.kind == "image", let url = await model.preview(item.file, client), !Task.isCancelled else { return }
             thumbnail = StudioWords.picture(at: url, maxPixelSize: 192)
         }
@@ -1461,8 +1490,19 @@ private struct StudioShelfPreview: View {
                     }
                     .padding()
                 } else if tried {
-                    Text(verbatim: AppLocalization.string("No preview of this file yet."))
-                        .foregroundStyle(.white.opacity(0.75))
+                    VStack(spacing: 10) {
+                        Text(verbatim: AppLocalization.string("No preview of this file yet."))
+                            .foregroundStyle(.white.opacity(0.75))
+                        // listed, but the host had no file: it may come with the next one
+                        if model.missingPreviews.contains(item.file) {
+                            Button(AppLocalization.string("Try again")) {
+                                tried = false
+                                attempt += 1
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(.white)
+                        }
+                    }
                 } else {
                     ProgressView().tint(.white)
                 }
