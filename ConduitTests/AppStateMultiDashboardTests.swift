@@ -2592,8 +2592,10 @@ extension AppStateMultiDashboardTests {
         farRow.storedSessionId = "far-stored"
         kept.runtime.sessions = [farRow, macSession("far-other")]
         appState.sessions = [macSession("screen-chat")]
-        appState.farChat = FarChatOwner(dashboardID: vps.id, profile: "default")
+        // The chat id first: setting it notes the chat on screen's dashboard
+        // (the one in scope, the Mac's), which would clear a far owner set before.
         appState.activeSessionId = "far-runtime"
+        appState.farChat = FarChatOwner(dashboardID: vps.id, profile: "default")
 
         let toStored = appState.beginExplicitChatViewportTransition()
         appState.noteChatScreenOpening(.chat(["far-stored"]), generation: toStored, dashboardID: vps.id)
