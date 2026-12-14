@@ -480,9 +480,9 @@ final class GPTLiveConversationController: ObservableObject {
     /// Conduit's line, when the connection dropped while it was being said:
     /// the new session is told it was (partly) heard with the rejoin note.
     private var openingLineCutByDrop: String?
-    /// Conduit's line, said whole to a session nobody has spoken in since:
-    /// a drop before anyone speaks tells the new session it was heard, as
-    /// the line isn't in the recap (#4525).
+    /// Conduit's line, said whole or cut off by a drop, and when: until
+    /// someone speaks after it, each drop tells the new session it was heard,
+    /// as the line isn't in the recap (#4525).
     private var openingLineHeard: (line: String, at: Date)?
     /// The call's line was still to say when the connection dropped (the
     /// model silent, the line not begun): the rejoined session waits for it
@@ -799,14 +799,19 @@ final class GPTLiveConversationController: ObservableObject {
     /// no new offer on an answered call, so a new session opens for the
     /// same call, given the conversation so far, as Grok Live's does.
     private func connectionDropped() {
-        // Conduit's line cut off with the session, or said whole with nobody
-        // speaking since: the new one hears of it (#4525).
+        // Conduit's line cut off with the session, or said with nobody
+        // speaking since, this drop or an earlier one's: the new session
+        // hears of it (#4525).
         if openingRecoveryTask != nil, let line = openingRecoverySaid {
             openingLineCutByDrop = line
-        } else if let heard = openingLineHeard, !anyoneSpoke(since: heard.at) {
-            openingLineCutByDrop = heard.line
+            openingLineHeard = (line, now())
+        } else if let heard = openingLineHeard {
+            if anyoneSpoke(since: heard.at) {
+                openingLineHeard = nil
+            } else {
+                openingLineCutByDrop = heard.line
+            }
         }
-        openingLineHeard = nil
         // The line still to say, with nobody heard yet: the new session
         // waits for it again (issue 4572).
         if openingHeldUntil != nil, recoveryPending, lastModelOutputAt == nil, lastUserSpeechAt == nil {
@@ -1520,9 +1525,10 @@ final class GPTLiveConversationController: ObservableObject {
         }
     }
 
-    /// Whether the user or the model was heard after `date`.
+    /// Whether the user or the model was heard after `date`: the model's
+    /// words, not an update sent for it to say.
     private func anyoneSpoke(since date: Date) -> Bool {
-        [lastUserSpeechAt, lastModelOutputAt].contains { ($0 ?? .distantPast) > date }
+        [lastUserSpeechAt, lastModelWordsAt].contains { ($0 ?? .distantPast) > date }
     }
 
     var isHoldingForOpeningForTesting: Bool { openingHeldUntil != nil }

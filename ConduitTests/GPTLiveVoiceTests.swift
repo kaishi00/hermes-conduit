@@ -2044,7 +2044,8 @@ extension VoiceConversationControllerTests {
         var said: [String] = []
         let first = FakeGPTLiveSessionControl()
         let second = FakeGPTLiveSessionControl()
-        let controller = makeDroppingGPTController([first, second], speakLine: { said.append($0) }, clock: { current })
+        let third = FakeGPTLiveSessionControl()
+        let controller = makeDroppingGPTController([first, second, third], speakLine: { said.append($0) }, clock: { current })
         await controller.start()
         first.becomeReady()
         current += GPTLiveConversationController.openingFallbackDelay
@@ -2065,28 +2066,35 @@ extension VoiceConversationControllerTests {
         XCTAssertLessThan(rejoinAt ?? .max, lineAt ?? .min, "After the rejoin note")
         XCTAssertEqual(said.count, 1, "Not said again")
         XCTAssertFalse(controller.isHoldingForOpeningForTesting)
+        // Dropped again, still before anyone spoke: the next session is told too.
+        current += 1
+        second.onStateChange?(.dropped)
+        await settle(until: { third.started == 1 })
+        third.becomeReady()
+        await settle(10)
+        XCTAssertEqual(third.appended.filter { $0.text.hasPrefix(Self.lineNotePrefix) }.count, 1, "Each new session is told")
         controller.stop()
 
         // The model spoke after the line: the recap has the call from there.
         said = []
-        let third = FakeGPTLiveSessionControl()
         let fourth = FakeGPTLiveSessionControl()
-        let spoke = makeDroppingGPTController([third, fourth], speakLine: { said.append($0) }, clock: { current })
+        let fifth = FakeGPTLiveSessionControl()
+        let spoke = makeDroppingGPTController([fourth, fifth], speakLine: { said.append($0) }, clock: { current })
         await spoke.start()
-        third.becomeReady()
+        fourth.becomeReady()
         current += GPTLiveConversationController.openingFallbackDelay
         spoke.checkOpening()
         current += GPTLiveConversationController.openingRecoveryDelay
         spoke.checkOpening()
         await settle(10)
         current += 1
-        third.onEvent?(.outputTranscript("Anything else?"))
+        fourth.onEvent?(.outputTranscript("Anything else?"))
         current += 1
-        third.onStateChange?(.dropped)
-        await settle(until: { fourth.started == 1 })
-        fourth.becomeReady()
+        fourth.onStateChange?(.dropped)
+        await settle(until: { fifth.started == 1 })
+        fifth.becomeReady()
         await settle(10)
-        XCTAssertFalse(fourth.appended.contains { $0.text.hasPrefix(Self.lineNotePrefix) })
+        XCTAssertFalse(fifth.appended.contains { $0.text.hasPrefix(Self.lineNotePrefix) })
         spoke.stop()
     }
 
