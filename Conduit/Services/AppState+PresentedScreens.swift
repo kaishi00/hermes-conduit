@@ -21,7 +21,8 @@ extension AppState {
     /// another bot asked for shows whichever bot is on screen, as its push
     /// names no profile the phone can read before the exchange (issue 4547).
     /// `deadline`: no profile's exchange starts after it (a background
-    /// push's wake has about 30 seconds to report back).
+    /// push's wake has about 30 seconds to report back, and stops waiting
+    /// for one still running before then).
     func syncPresentedScreens(everyProfile: Bool = false, deadline: Date? = nil) async {
         let voice = voiceCallProfile
         var profiles = [voice]
