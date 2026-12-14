@@ -1112,9 +1112,10 @@ extension AppState {
     func forgetDrafts(ofDashboard id: UUID) {
         composerDraftStore.removeDrafts(forDashboard: id)
         // A shared draft on its way to a composer dropped here is left
-        // cleanly: its mark goes, so it isn't set aside next run.
-        if composerRestoreRequests.contains(where: { $0.dashboardID == id && $0.sharedDraftID != nil }) {
-            endThisRunsSharedDraftOpening()
+        // cleanly: its own mark goes (never another draft's), so it isn't
+        // set aside next run.
+        for request in composerRestoreRequests where request.dashboardID == id {
+            if let sharedDraftID = request.sharedDraftID { sharedDraftOpeningEnded(sharedDraftID) }
         }
         composerRestoreRequests.removeAll { $0.dashboardID == id }
         forgetRoomDrafts(dashboardID: id)
