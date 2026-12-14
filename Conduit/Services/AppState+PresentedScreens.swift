@@ -155,12 +155,20 @@ extension AppState {
         )
     }
 
+    /// The profile the chat on screen runs on, which its conduit_present
+    /// and conduit_maps store their confirmations under: a Bot Chat's bot
+    /// (by every authority, the roster and the chat's durable reference
+    /// included), else the workspace's.
+    var presentedConfirmChatProfile: String {
+        activeBotChatProfile ?? activeProfile
+    }
+
     /// Hermes was seen asking to open Apple Maps (`conduit_maps` navigate)
     /// in the chat on screen: that Go confirmation opens Maps without a tap.
     func noteMapsNavigateExpected(_ promptID: String) {
         // Stored before the tool returned: fetch it now, from the chat's
         // profile (a Bot Chat's bot, not the workspace's).
-        let profile = activeConversationProfileScope
+        let profile = presentedConfirmChatProfile
         mapsNavigateExpected = (promptID, profile, Date().addingTimeInterval(120))
         Task { [weak self] in await self?.syncPresentedScreens(profile: profile) }
     }
