@@ -998,6 +998,12 @@ final class GPTLiveConversationController: ObservableObject {
             hasUserSpoken = true
         }
         sendRejoinNote(words.map(Self.rejoinNote(saidMeanwhile:)) ?? Self.rejoinNote)
+        // The user spoke while it reconnected: past the line, as speech on a
+        // session is, so no session is told to wait for them (Muse on #4575).
+        if words != nil || heardSpeech {
+            openingLineHeard = nil
+            openingLineCutByDrop = nil
+        }
         // Kept until a session takes all of it: one closing under this
         // append hears of it with the next rejoin (#4525).
         if let line = openingLineCutByDrop,

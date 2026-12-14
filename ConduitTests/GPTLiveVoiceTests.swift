@@ -1978,6 +1978,14 @@ extension VoiceConversationControllerTests {
 
     private static let lineNotePrefix = "[Background only. You didn't speak"
 
+    /// Half a second of 16 kHz PCM16 loud enough to count as speech.
+    private static func speechChunk() -> Data {
+        let count = Int(LiveCallGapRecorder.sampleRate * 0.5)
+        var samples = [Int16](repeating: 0, count: count)
+        for index in samples.indices where index % 2 == 0 { samples[index] = 8_000 }
+        return samples.withUnsafeBufferPointer { Data(buffer: $0) }
+    }
+
     /// Issue 4572: a drop after the opening was asked for, before Conduit's
     /// line began, doesn't forfeit the line: the rejoined session gets the
     /// wait again, and Conduit says it if the model stays silent there too.
@@ -2144,6 +2152,41 @@ extension VoiceConversationControllerTests {
         await settle(10)
         XCTAssertFalse(ninth.appended.contains { $0.text.hasPrefix(Self.lineNotePrefix) })
         answered.stop()
+
+        // The user spoke while it reconnected: the said-meanwhile note
+        // carries the call on, and no session is told to wait for them,
+        // this one or the next (Muse on #4575).
+        let tenth = FakeGPTLiveSessionControl()
+        let eleventh = FakeGPTLiveSessionControl()
+        let twelfth = FakeGPTLiveSessionControl()
+        let gapInput = FakeGeminiLiveInput()
+        let transcriber = FakeLiveCallGapTranscriber()
+        transcriber.words = "What changed?"
+        let meanwhile = makeDroppingGPTController([tenth, eleventh, twelfth], speakLine: { said.append($0) }, clock: { current })
+        meanwhile.makeGapInput = { gapInput }
+        meanwhile.gapTranscriber = transcriber
+        await meanwhile.start()
+        tenth.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        meanwhile.checkOpening()
+        current += GPTLiveConversationController.openingRecoveryDelay
+        meanwhile.checkOpening()
+        await settle(10)
+        current += 1
+        tenth.onStateChange?(.dropped)
+        gapInput.onChunk?(Self.speechChunk())
+        await settle(until: { eleventh.started == 1 })
+        eleventh.becomeReady()
+        await settle(until: { !eleventh.speakable.isEmpty })
+        XCTAssertEqual(eleventh.speakable.map(\.text), [GPTLiveConversationController.rejoinNote(saidMeanwhile: "What changed?")])
+        XCTAssertFalse(eleventh.appended.contains { $0.text.hasPrefix(Self.lineNotePrefix) })
+        current += 1
+        eleventh.onStateChange?(.dropped)
+        await settle(until: { twelfth.started == 1 })
+        twelfth.becomeReady()
+        await settle(10)
+        XCTAssertFalse(twelfth.appended.contains { $0.text.hasPrefix(Self.lineNotePrefix) })
+        meanwhile.stop()
     }
 
     /// Review of #4517 (#4525): the line's note refused by one session, or
