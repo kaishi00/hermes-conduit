@@ -480,6 +480,14 @@ final class GPTLiveConversationController: ObservableObject {
     /// Conduit's line, when the connection dropped while it was being said:
     /// the new session is told it was (partly) heard with the rejoin note.
     private var openingLineCutByDrop: String?
+    /// Conduit's line, said whole or cut off by a drop, and when: until
+    /// someone speaks after it, each drop tells the new session it was heard,
+    /// as the line isn't in the recap (#4525).
+    private var openingLineHeard: (line: String, at: Date)?
+    /// The call's line was still to say when the connection dropped (the
+    /// model silent, the line not begun): the rejoined session waits for it
+    /// again, so the drop doesn't forfeit it (issue 4572).
+    private var openingLineOwedAtDrop = false
     /// The line being said, with the microphone off meanwhile.
     private var openingRecoveryTask: Task<Void, Never>?
     /// The words that task says, as they were when it began: a drop during
@@ -542,6 +550,9 @@ final class GPTLiveConversationController: ObservableObject {
     /// The model's last words: unlike `lastModelOutputAt`, never set by a
     /// send of Conduit's.
     private var lastModelWordsAt: Date?
+    /// When the model last said words: not a delegation, which moves
+    /// `lastModelWordsAt` too but puts nothing in the recap (#4574).
+    private var lastModelSpokeAt: Date?
     private var lastModelTurnEndedAt: Date?
     /// Something to send only while nobody speaks.
     private struct PendingSend {
@@ -692,6 +703,8 @@ final class GPTLiveConversationController: ObservableObject {
         openingAskedAgainAt = nil
         openingRecovered = false
         openingLineCutByDrop = nil
+        openingLineHeard = nil
+        openingLineOwedAtDrop = false
         tracedModelSpeech = false
         tracedUserSpeech = false
         preUserAppendCounts = [:]
@@ -710,6 +723,7 @@ final class GPTLiveConversationController: ObservableObject {
         lastUserSpeechAt = nil
         lastModelOutputAt = nil
         lastModelWordsAt = nil
+        lastModelSpokeAt = nil
         lastModelTurnEndedAt = nil
         delegatedEntries = []
         sendClaimTask?.cancel()
@@ -789,8 +803,27 @@ final class GPTLiveConversationController: ObservableObject {
     /// no new offer on an answered call, so a new session opens for the
     /// same call, given the conversation so far, as Grok Live's does.
     private func connectionDropped() {
-        // Conduit's line cut off with the session: the new one hears of it.
-        if openingRecoveryTask != nil, let line = openingRecoverySaid { openingLineCutByDrop = line }
+        // Conduit's line cut off with the session, or said with nobody
+        // speaking since, this drop or an earlier one's: the new session
+        // hears of it (#4525).
+        if openingRecoveryTask != nil, let line = openingRecoverySaid {
+            openingLineCutByDrop = line
+            openingLineHeard = (line, now())
+        } else if let heard = openingLineHeard {
+            if anyoneSpoke(since: heard.at) {
+                // Spoken past: the recap has the call from there, so a note
+                // an earlier session took only in part isn't owed either.
+                openingLineHeard = nil
+                openingLineCutByDrop = nil
+            } else {
+                openingLineCutByDrop = heard.line
+            }
+        }
+        // The line still to say, with nobody heard yet: the new session
+        // waits for it again (issue 4572).
+        if openingHeldUntil != nil, recoveryPending, lastModelOutputAt == nil, lastUserSpeechAt == nil {
+            openingLineOwedAtDrop = true
+        }
         // Retiring the session lets go of the opening hold too.
         retireSession()
         guard endRequestedAt == nil else {
@@ -965,11 +998,25 @@ final class GPTLiveConversationController: ObservableObject {
             hasUserSpoken = true
         }
         sendRejoinNote(words.map(Self.rejoinNote(saidMeanwhile:)) ?? Self.rejoinNote)
-        // Kept until a session takes it: one closing under this append
-        // hears of it with the next rejoin.
-        if let line = openingLineCutByDrop,
-           appendContext(Self.openingRecoveredNote(line), channel: .commentary, delegationID: nil) {
+        // The user spoke while it reconnected: past the line, as speech on a
+        // session is, so no session is told to wait for them (Muse on #4575).
+        if words != nil || heardSpeech {
+            openingLineHeard = nil
             openingLineCutByDrop = nil
+        }
+        // Kept until a session takes all of it: one closing under this
+        // append hears of it with the next rejoin (#4525).
+        if let line = openingLineCutByDrop,
+           appendContextWhole(Self.openingRecoveredNote(line), channel: .commentary) {
+            openingLineCutByDrop = nil
+        }
+        if openingLineOwedAtDrop {
+            openingLineOwedAtDrop = false
+            // The user spoke meanwhile: the model answers them instead.
+            if words == nil, !heardSpeech, endRequestedAt == nil, recoveryPending,
+               lastModelOutputAt == nil, lastUserSpeechAt == nil {
+                waitForTheLineAgain()
+            }
         }
         if (words != nil || heardSpeech), deferredJobNoticeCheck, endRequestedAt == nil {
             deferredJobNoticeCheck = false
@@ -1351,6 +1398,27 @@ final class GPTLiveConversationController: ObservableObject {
         let current = now()
         openingRequestedAt = current
         openingHeldUntil = current.addingTimeInterval(Self.openingHold)
+        watchOpening()
+    }
+
+    /// Issue 4572: the call's line was still to say when the connection
+    /// dropped. The rejoined session gets the second ask's wait again, with
+    /// the rejoin note as the ask: the model speaking first ends it, and if
+    /// it stays silent Conduit says the line, as on the first session.
+    private func waitForTheLineAgain() {
+        let current = now()
+        openingAskedAgain = true
+        openingAskedAgainAt = current
+        openingRequestedAt = current
+        // Two seconds past the line's time, a second more than the first
+        // session's hold: this watch starts fresh, so a 500 ms check that
+        // lands late still falls inside the hold.
+        openingHeldUntil = current.addingTimeInterval(Self.openingRecoveryDelay + 2)
+        trace("Line still to say after the drop: waiting for it again")
+        watchOpening()
+    }
+
+    private func watchOpening() {
         openingTask?.cancel()
         openingTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -1438,7 +1506,10 @@ final class GPTLiveConversationController: ObservableObject {
             guard self.session === target, self.endRequestedAt == nil else { return }
             target?.setMicrophoneEnabled(!self.isMicrophoneMuted)
             guard !cancelled else { return }
-            _ = self.appendContext(Self.openingRecoveredNote(line), channel: .commentary, delegationID: nil)
+            // Taken in part, the session is dying: the heard line is told
+            // to the next one, unless someone speaks first.
+            self.appendContext(Self.openingRecoveredNote(line), channel: .commentary, delegationID: nil)
+            self.openingLineHeard = (line, self.now())
             self.clearOpeningHold()
             self.flushPendingContextIfIdle()
             self.scheduleIdleFlush()
@@ -1470,6 +1541,13 @@ final class GPTLiveConversationController: ObservableObject {
                 openingRecoveryGeneration &+= 1
             }
         }
+    }
+
+    /// Whether the user or the model was heard after `date`: the model's
+    /// words, not an update sent for it to say or a delegation, which put
+    /// nothing in the recap.
+    private func anyoneSpoke(since date: Date) -> Bool {
+        [lastUserSpeechAt, lastModelSpokeAt].contains { ($0 ?? .distantPast) > date }
     }
 
     var isHoldingForOpeningForTesting: Bool { openingHeldUntil != nil }
@@ -1583,6 +1661,10 @@ final class GPTLiveConversationController: ObservableObject {
             modelTurnActive = true
             lastModelOutputAt = now()
             lastModelWordsAt = lastModelOutputAt
+            // An empty delta isn't speech: the recap gets nothing from it.
+            if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                lastModelSpokeAt = lastModelOutputAt
+            }
             // The model's turn already holds Conduit's sends back.
             clearOpeningHold()
             // Only the change: an unchanged phase would still publish.
@@ -1665,7 +1747,10 @@ final class GPTLiveConversationController: ObservableObject {
                     noteSendClaim(in: finished)
                 }
                 // A turn whose words come only here was still said.
-                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { lastModelWordsAt = now() }
+                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    lastModelWordsAt = now()
+                    lastModelSpokeAt = lastModelWordsAt
+                }
                 openAssistantEntry = nil
                 assistantTurnEntries = []
                 if endRequestedAt == nil { phase = restingPhase }
@@ -2321,7 +2406,20 @@ final class GPTLiveConversationController: ObservableObject {
     /// session.
     @discardableResult
     private func appendContext(_ text: String, channel: GPTLiveProtocol.Channel, delegationID: String?, to target: GPTLiveSessionControlling? = nil) -> Bool {
-        guard let target = target ?? session else { return false }
+        appendContextReceipt(text, channel: channel, delegationID: delegationID, to: target).delivered
+    }
+
+    /// Whether the session took every piece of `text`, not only the first:
+    /// a note that must reach the model whole is kept until one does (#4525).
+    private func appendContextWhole(_ text: String, channel: GPTLiveProtocol.Channel) -> Bool {
+        guard let target = session else { return false }
+        let generated = GPTLiveProtocol.contextAppendMessages(text, channel: channel, delegationID: nil, dialect: target.dialect).count
+        let receipt = appendContextReceipt(text, channel: channel, delegationID: nil, to: target)
+        return receipt.delivered && receipt.pieces >= generated
+    }
+
+    private func appendContextReceipt(_ text: String, channel: GPTLiveProtocol.Channel, delegationID: String?, to target: GPTLiveSessionControlling? = nil) -> (delivered: Bool, pieces: Int) {
+        guard let target = target ?? session else { return (false, 0) }
         let onDelegation = delegationID.flatMap { $0.hasPrefix(Self.conduitDelegationPrefix) ? nil : $0 }
         // The pieces the data channel took, not the ones generated: an append cut
         // short mid-loop sent fewer than it was asked to (#4096).
@@ -2329,7 +2427,7 @@ final class GPTLiveConversationController: ObservableObject {
         if receipt.delivered, receipt.pieces > 0, !tracedUserSpeech {
             preUserAppendCounts[Self.wireChannelName(for: channel, dialect: target.dialect), default: 0] += receipt.pieces
         }
-        return receipt.delivered
+        return receipt
     }
 
     /// Whether Conduit may add a turn of its own now: connected, the model

@@ -680,8 +680,10 @@ struct PulseSettingsPage: View {
                     Text("Pulse can ask Conduit to watch for a few kinds of shop near you, like a florist before an anniversary or a shop you said you'd stop at. Conduit searches Apple Maps on this iPhone and tells your gateway the shop's name, when you came near it, how close, how accurate that was and how fast you were moving, never where the shop is. Only while Conduit shares your precise location in the background. Turning this off deletes the shops your gateway kept.")
                         .scaledFont(.caption)
                         .foregroundStyle(.secondary)
-                    if walking, state.whereReady, !location.watchesSpots {
-                        Text("This iPhone isn't watching shops: in Settings > Location, share in the background at Precise, and allow Conduit's location Always, with Precise Location on.")
+                    if walking, state.whereReady, let block = location.spotBlock {
+                        // Say which condition fails: sharing in the background
+                        // works at Area too, so "it works" doesn't mean Precise.
+                        Text(verbatim: block.message)
                             .scaledFont(.caption)
                             .foregroundStyle(.orange)
                     } else if walking, state.whereReady, location.places.count >= PulseSpotWatcher.conditionLimit {
@@ -1495,6 +1497,21 @@ struct PulseMemoryList: View {
                 Haptics.error()
             }
             await load()
+        }
+    }
+}
+
+/// The line Settings > Pulse shows for the condition that stops this iPhone
+/// watching shops.
+extension LocationSpotBlock {
+    var message: String {
+        switch self {
+        case .notSharing:
+            return AppLocalization.string("This iPhone isn't watching shops: in Settings > Location, share in the background at Precise, and allow Conduit's location Always, with Precise Location on.")
+        case .detailNotPrecise:
+            return AppLocalization.string("This iPhone isn't watching shops: in Settings > Location, set Detail to Precise under In the background.")
+        case .iOSAccess:
+            return AppLocalization.string("This iPhone isn't watching shops: in the iOS Settings app, allow Conduit's location Always, with Precise Location on.")
         }
     }
 }

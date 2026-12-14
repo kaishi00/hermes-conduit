@@ -7,6 +7,7 @@
 //  film's inbox, over a request stub that records what it was asked.
 //
 
+import Combine
 import ImageIO
 import UIKit
 import UniformTypeIdentifiers
@@ -344,6 +345,25 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertEqual(stub.downloads.last?.path, "\(base)/a1b2c3d4e5/preview?f=posters%2Fscenes%2Fa%20b.mp4.jpg")
         XCTAssertEqual(stub.downloads.last?.filename, "a b.mp4.jpg")
         XCTAssertEqual(stub.downloads.last?.maxBytes, StudioFilmsClient.maxPreviewBytes)
+    }
+
+    func testThePagesPollChangesNothingOnScreenWhenTheFilmIsTheSame() async throws {
+        let stub = StudioStub()
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        await model.reload(stub.client())
+        var changes = 0
+        let watching = model.objectWillChange.sink { changes += 1 }
+        await model.reload(stub.client())
+        XCTAssertEqual(changes, 0)
+        // a film that did change is shown
+        var record = filmRecord()
+        record["title"] = "Duel, again"
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": record])
+        await model.reload(stub.client())
+        XCTAssertGreaterThan(changes, 0)
+        XCTAssertEqual(model.film?.title, "Duel, again")
+        watching.cancel()
     }
 
     func testAPreviewDownloadStopsOnceNobodyWaitsForIt() async throws {
