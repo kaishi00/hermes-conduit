@@ -1,0 +1,161 @@
+//
+//  StudioFilmsTests.swift
+//  Conduit
+//
+//  Conduit Studio on the phone (StudioFilmsClient): the film routes, the
+//  film's copy as the host answers it, and what the phone sends into the
+//  film's inbox, over a request stub that records what it was asked.
+//
+
+import XCTest
+@testable import Conduit
+
+@MainActor
+private final class StudioStub {
+    var answers: [String: Result<[String: Any], Error>] = [:]
+    private(set) var requests: [(path: String, method: String, body: [String: Any]?)] = []
+    private(set) var downloads: [(path: String, filename: String, maxBytes: Int)] = []
+
+    func client() -> StudioFilmsClient {
+        StudioFilmsClient(
+            request: { [unowned self] path, method, body in
+                self.requests.append((path, method, body))
+                guard let answer = self.answers["\(method) \(path)"] else {
+                    throw DashboardTicketBridgeError.http(status: 404, detail: "Not found")
+                }
+                return try answer.get()
+            },
+            download: { [unowned self] path, filename, maxBytes in
+                self.downloads.append((path, filename, maxBytes))
+                return URL(fileURLWithPath: "/tmp/\(filename)")
+            }
+        )
+    }
+}
+
+private let base = "/api/plugins/conduit_push/studio/films"
+
+private func filmRecord(online: Bool = false) -> [String: Any] {
+    let working: [String: Any] = ["key": "w3f", "file": "cuts/working-3f.mp4", "frames": 240, "fps": 24]
+    let approved: [String: Any] = ["key": "w2a", "file": "cuts/approved-2a.mp4", "frames": 200, "fps": 24]
+    let changes: [[String: Any]] = [
+        ["id": "c2", "kind": "change", "text": "Hold longer", "status": "draft", "created": 20,
+         "seenIn": "Working Cut", "cutFrames": [48, 48], "fps": 24],
+        ["id": "c1", "kind": "change", "text": "Warmer light", "status": "draft", "created": 10],
+        ["id": "c0", "kind": "change", "text": "Sent already", "status": "sent", "created": 5],
+    ]
+    let shelf: [[String: Any]] = [
+        ["id": "s1", "title": "Poster", "kind": "image", "file": "shelf/poster.png", "by": "Nahida",
+         "version": 2, "approved": false, "created": 30, "note": "Dusk"],
+        ["id": "s2", "title": "Old take", "kind": "video", "file": "shelf/old.mp4", "by": "Nahida",
+         "version": 1, "approved": false, "declined": true, "created": 40],
+    ]
+    let cuts: [String: Any] = ["working": working, "approved": approved]
+    let view: [String: Any] = ["title": "Vending machine duel", "cuts": cuts, "changes": changes, "shelf": shelf]
+    let preview: [String: Any] = ["name": "x.mp4", "bytes": 10, "mime": "video/mp4", "at": 1]
+    let waiting: [String: Any] = ["op": "change", "text": "Too dark"]
+    let refused: [String: Any] = ["op": "approve-cut"]
+    let inbox: [[String: Any]] = [
+        ["id": "e1", "at": 1_765_000_001, "act": waiting, "state": "waiting"],
+        ["id": "e2", "at": 1_765_000_002, "act": refused, "state": "refused", "why": "The Cut changed"],
+    ]
+    return [
+        "id": "a1b2c3d4e5", "title": "Vending machine duel", "computer": "pc-1", "computer_name": "Asuka",
+        "online": online, "updated": 1_765_000_000.5, "view": view,
+        "previews": ["cuts/working-3f.mp4": preview], "inbox": inbox,
+    ]
+}
+
+@MainActor
+final class StudioFilmsTests: XCTestCase {
+    func testTheListReadsEachFilmAndSkipsBadIDs() async throws {
+        let stub = StudioStub()
+        let rows: [[String: Any]] = [
+            ["id": "a1b2c3d4e5", "title": "Duel", "computer_name": "Asuka", "online": true, "updated": 10, "waiting": 2],
+            ["id": "../x", "title": "Bad"],
+        ]
+        stub.answers["GET \(base)"] = .success(["ok": true, "films": rows])
+        let films = try await stub.client().list()
+        XCTAssertEqual(films.map(\.id), ["a1b2c3d4e5"])
+        XCTAssertEqual(films.first?.computerName, "Asuka")
+        XCTAssertEqual(films.first?.online, true)
+        XCTAssertEqual(films.first?.waiting, 2)
+    }
+
+    func testAFilmReadsItsCutsChangesShelfAndInbox() async throws {
+        let stub = StudioStub()
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
+        let film = try await stub.client().film("a1b2c3d4e5")
+        XCTAssertEqual(film.title, "Vending machine duel")
+        XCTAssertEqual(film.working?.key, "w3f")
+        XCTAssertEqual(film.working?.seconds, 10)
+        XCTAssertEqual(film.approved?.file, "cuts/approved-2a.mp4")
+        // Drafts only, oldest first, as Studio lists Your changes.
+        XCTAssertEqual(film.drafts.map(\.id), ["c1", "c2"])
+        XCTAssertEqual(film.drafts.last?.at, 2)
+        XCTAssertEqual(film.drafts.last?.seenIn, "Working Cut")
+        // Newest first; a turned-down file stays in the record for the view to leave out.
+        XCTAssertEqual(film.shelf.map(\.id), ["s2", "s1"])
+        XCTAssertEqual(film.shelf.last?.isOpen, true)
+        XCTAssertEqual(film.inbox.map(\.state), [.waiting, .refused])
+        XCTAssertEqual(film.inbox.last?.why, "The Cut changed")
+        XCTAssertEqual(film.previews, ["cuts/working-3f.mp4"])
+        XCTAssertEqual(film.updatedStamp, 1_765_000_000.5)
+    }
+
+    func testAnActGoesToTheFilmsInboxWithTheRecordItWasMadeOn() async throws {
+        let stub = StudioStub()
+        let sent: [String: Any] = ["id": "e3", "at": 1, "act": ["op": "submit"], "state": "waiting"]
+        stub.answers["POST \(base)/a1b2c3d4e5/act"] = .success(["ok": true, "entry": sent])
+        let entry = try await stub.client().act("a1b2c3d4e5", StudioFilmsClient.submitAll(), seen: 12.5)
+        XCTAssertEqual(entry?.id, "e3")
+        let body = try XCTUnwrap(stub.requests.last?.body)
+        XCTAssertEqual(body["seen"] as? Double, 12.5)
+        let act = try XCTUnwrap(body["act"] as? [String: Any])
+        XCTAssertEqual(act["op"] as? String, "submit")
+        XCTAssertTrue(act["ids"] is NSNull)
+        XCTAssertTrue(act["to"] is NSNull)
+    }
+
+    func testANoteOnTheCutNamesTheVersionAndTheFrame() throws {
+        let cut = try XCTUnwrap(StudioCut(["key": "w3f", "file": "cuts/working-3f.mp4", "frames": 240, "fps": 24]))
+        XCTAssertEqual(cut.frame(at: 2.5), 60)
+        XCTAssertEqual(cut.frame(at: 99), 239)
+        XCTAssertEqual(cut.frame(at: .nan), 0)
+        let act = StudioFilmsClient.noteOnCut(cut, frame: 60, text: "Hold longer")
+        XCTAssertEqual(act["op"] as? String, "change")
+        XCTAssertEqual(act["where"] as? String, "cut")
+        XCTAssertEqual(act["cut"] as? String, "working")
+        XCTAssertEqual(act["cutKey"] as? String, "w3f")
+        XCTAssertEqual(act["frame"] as? Int, 60)
+        XCTAssertEqual(act["now"] as? Bool, false)
+    }
+
+    func testTurningDownTrimsTheReasonAndLeavesAnEmptyOneOut() {
+        XCTAssertNil(StudioFilmsClient.declineAsset("s1", why: "  ")["why"])
+        XCTAssertEqual(StudioFilmsClient.declineAsset("s1", why: " Too bright ")["why"] as? String, "Too bright")
+        XCTAssertEqual(StudioFilmsClient.approveAsset("s1")["op"] as? String, "approve-asset")
+    }
+
+    func testAHostThatKeepsNoFilmsIsRefusedNotBroken() async {
+        let stub = StudioStub()
+        stub.answers["GET \(base)"] = .failure(DashboardTicketBridgeError.http(status: 403, detail: "hosted"))
+        do {
+            _ = try await stub.client().list()
+            XCTFail("expected a refusal")
+        } catch {
+            XCTAssertEqual(error as? StudioFilmsClient.Failure, .refused("hosted"))
+        }
+    }
+
+    func testWithdrawAndPreviewUseTheFilmsRoutes() async throws {
+        let stub = StudioStub()
+        stub.answers["DELETE \(base)/a1b2c3d4e5/inbox/e1"] = .success(["ok": true, "withdrawn": true])
+        let withdrawn = try await stub.client().withdraw("a1b2c3d4e5", entry: "e1")
+        XCTAssertTrue(withdrawn)
+        _ = try await stub.client().preview("a1b2c3d4e5", file: "posters/scenes/a b.mp4.jpg")
+        XCTAssertEqual(stub.downloads.last?.path, "\(base)/a1b2c3d4e5/preview?f=posters%2Fscenes%2Fa%20b.mp4.jpg")
+        XCTAssertEqual(stub.downloads.last?.filename, "a b.mp4.jpg")
+        XCTAssertEqual(stub.downloads.last?.maxBytes, StudioFilmsClient.maxPreviewBytes)
+    }
+}

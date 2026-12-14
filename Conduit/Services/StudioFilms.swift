@@ -1,0 +1,353 @@
+import Foundation
+
+// Conduit Studio on the phone (stage 2 of Studio on iPhone). A film lives
+// where its footage is made, on the person's computer or their own Hermes
+// host, never on a service outside their machines (Eric, 2026-12-14).
+// Conduit for desktop keeps a copy of each film on the host (the notifier's
+// `/studio/films` routes, capability `studio-films`): the film's record as
+// Studio shows it, small previews and an inbox. The phone reads the copy,
+// plays the previews and writes what the person does into the inbox; the
+// computer does each entry once, the next time Studio is open there, and
+// the host says how it went.
+
+/// A film in the list (`GET /studio/films`).
+struct StudioFilmSummary: Identifiable, Equatable, Hashable {
+    let id: String
+    let title: String
+    /// The computer the film lives on, by the name Studio gave it; "" when unknown.
+    let computerName: String
+    /// Whether that computer's Studio is open now, so what the phone sends is done at once.
+    let online: Bool
+    let updated: Date?
+    /// What the phone sent that the computer hasn't done yet.
+    let waiting: Int
+
+    init?(_ raw: [String: Any]) {
+        guard let id = raw["id"] as? String, StudioFilmsClient.isFilmID(id) else { return nil }
+        self.id = id
+        title = StudioFilmsClient.text(raw["title"]) ?? id
+        computerName = StudioFilmsClient.text(raw["computer_name"]) ?? ""
+        online = raw["online"] as? Bool ?? false
+        updated = PagesClient.date(raw["updated"])
+        waiting = (raw["waiting"] as? NSNumber)?.intValue ?? 0
+    }
+}
+
+/// One of the film's two Cuts, as its preview plays it.
+struct StudioCut: Equatable {
+    /// Studio's key for this version of the Cut: a note names the version it was written on.
+    let key: String?
+    /// The Cut's file in the film, which its preview is kept under.
+    let file: String
+    let frames: Int
+    let fps: Double
+
+    init?(_ raw: Any?) {
+        guard let raw = raw as? [String: Any], let file = StudioFilmsClient.text(raw["file"]) else { return nil }
+        self.file = file
+        key = StudioFilmsClient.text(raw["key"])
+        frames = (raw["frames"] as? NSNumber)?.intValue ?? 0
+        let fps = (raw["fps"] as? NSNumber)?.doubleValue ?? 0
+        self.fps = fps > 0 ? fps : 30
+    }
+
+    var seconds: Double { Double(frames) / fps }
+
+    /// The frame shown at `seconds` into the Cut.
+    func frame(at seconds: Double) -> Int {
+        guard seconds.isFinite else { return 0 }
+        let frame = Int((max(0, seconds) * fps).rounded(.down))
+        return frames > 0 ? min(frame, frames - 1) : frame
+    }
+}
+
+/// A change the person wrote in Studio (Your changes).
+struct StudioChange: Identifiable, Equatable {
+    let id: String
+    let text: String
+    /// `draft` (written, not sent yet), `kept`, `parked` or `sent`.
+    let status: String
+    /// Where it was written: "Working Cut", a shot, the Shelf.
+    let seenIn: String?
+    /// Seconds into the Cut it points at, when it points at one.
+    let at: Double?
+    let created: Date?
+
+    init?(_ raw: [String: Any]) {
+        guard let id = raw["id"] as? String, let text = StudioFilmsClient.text(raw["text"]) else { return nil }
+        self.id = id
+        self.text = text
+        status = raw["status"] as? String ?? "draft"
+        seenIn = StudioFilmsClient.text(raw["seenIn"])
+            ?? ((raw["asset"] as? [String: Any]).flatMap { StudioFilmsClient.text($0["title"]) })
+        if let frames = raw["cutFrames"] as? [NSNumber], let first = frames.first {
+            let fps = (raw["fps"] as? NSNumber)?.doubleValue ?? 0
+            at = fps > 0 ? first.doubleValue / fps : nil
+        } else {
+            at = nil
+        }
+        created = PagesClient.date(raw["created"])
+    }
+
+    var isDraft: Bool { status == "draft" }
+}
+
+/// A file on the film's Shelf.
+struct StudioShelfItem: Identifiable, Equatable {
+    let id: String
+    let title: String
+    /// `image`, `video`, `audio` or another kind Studio named.
+    let kind: String
+    let note: String
+    /// Who made it: an agent's name, or the person's own.
+    let by: String
+    let version: Int
+    let approved: Bool
+    let declined: Bool
+    let mine: Bool
+    /// The file in the film, which its preview is kept under.
+    let file: String
+    let created: Date?
+
+    init?(_ raw: [String: Any]) {
+        guard let id = raw["id"] as? String, let file = StudioFilmsClient.text(raw["file"]) else { return nil }
+        self.id = id
+        self.file = file
+        title = StudioFilmsClient.text(raw["title"]) ?? (file as NSString).lastPathComponent
+        kind = raw["kind"] as? String ?? ""
+        note = StudioFilmsClient.text(raw["note"]) ?? ""
+        by = StudioFilmsClient.text(raw["by"]) ?? ""
+        version = (raw["version"] as? NSNumber)?.intValue ?? 1
+        approved = raw["approved"] as? Bool ?? false
+        declined = raw["declined"] as? Bool ?? false
+        mine = raw["mine"] as? Bool ?? false
+        created = PagesClient.date(raw["created"])
+    }
+
+    /// Waiting for the person's answer.
+    var isOpen: Bool { !approved && !declined }
+}
+
+/// Something the phone sent, as the film's inbox keeps it.
+struct StudioInboxEntry: Identifiable, Equatable {
+    enum State: String {
+        case waiting, applied, refused
+    }
+
+    let id: String
+    let op: String
+    /// The words sent, when it carried any.
+    let text: String?
+    let state: State
+    /// Why the computer refused it.
+    let why: String?
+    let at: Date?
+
+    init?(_ raw: [String: Any]) {
+        guard let id = raw["id"] as? String, let act = raw["act"] as? [String: Any],
+              let op = act["op"] as? String else { return nil }
+        self.id = id
+        self.op = op
+        text = StudioFilmsClient.text(act["text"]) ?? StudioFilmsClient.text(act["why"])
+        state = State(rawValue: raw["state"] as? String ?? "") ?? .waiting
+        why = StudioFilmsClient.text(raw["why"])
+        at = PagesClient.date(raw["at"])
+    }
+}
+
+/// A film's copy (`GET /studio/films/{film}`): what the phone's Studio shows.
+struct StudioFilm {
+    let id: String
+    let title: String
+    let computerName: String
+    let online: Bool
+    /// The record's time as the host keeps it, sent back with each act as
+    /// `seen`, so the computer can tell one made on an older picture.
+    let updatedStamp: Double?
+    let working: StudioCut?
+    let approved: StudioCut?
+    let changes: [StudioChange]
+    let shelf: [StudioShelfItem]
+    let inbox: [StudioInboxEntry]
+    /// The files the host keeps a preview of.
+    let previews: Set<String>
+
+    init?(_ raw: [String: Any]) {
+        guard let id = raw["id"] as? String, StudioFilmsClient.isFilmID(id) else { return nil }
+        self.id = id
+        let view = raw["view"] as? [String: Any] ?? [:]
+        title = StudioFilmsClient.text(raw["title"]) ?? StudioFilmsClient.text(view["title"]) ?? id
+        computerName = StudioFilmsClient.text(raw["computer_name"]) ?? ""
+        online = raw["online"] as? Bool ?? false
+        updatedStamp = (raw["updated"] as? NSNumber)?.doubleValue
+        let cuts = view["cuts"] as? [String: Any] ?? [:]
+        working = StudioCut(cuts["working"])
+        approved = StudioCut(cuts["approved"])
+        changes = ((view["changes"] as? [[String: Any]]) ?? []).compactMap(StudioChange.init)
+        shelf = ((view["shelf"] as? [[String: Any]]) ?? []).compactMap(StudioShelfItem.init)
+            .sorted { ($0.created ?? .distantPast) > ($1.created ?? .distantPast) }
+        inbox = ((raw["inbox"] as? [[String: Any]]) ?? []).compactMap(StudioInboxEntry.init)
+        previews = Set(((raw["previews"] as? [String: Any]) ?? [:]).keys)
+    }
+
+    /// Your changes not sent yet, oldest first, as Studio lists them.
+    var drafts: [StudioChange] {
+        changes.filter(\.isDraft).sorted { ($0.created ?? .distantPast) < ($1.created ?? .distantPast) }
+    }
+
+    /// The poster kept for a render file (`posters/<file>.jpg`).
+    static func posterKey(_ file: String) -> String {
+        "posters/\(file).jpg"
+    }
+}
+
+/// The notifier's film routes, for the dashboard on screen. A film is the
+/// host's, not a profile's, so these carry no profile; only the host's
+/// owner reaches them.
+struct StudioFilmsClient {
+    static let capability = "studio-films"
+    static let path = "/api/plugins/conduit_push/studio/films"
+    /// The largest preview the host keeps (studio_store.py's MAX_PREVIEW_BYTES).
+    static let maxPreviewBytes = 256 * 1024 * 1024
+
+    typealias Request = @MainActor (_ path: String, _ method: String, _ body: [String: Any]?) async throws -> [String: Any]
+    /// Downloads a dashboard path into a file of its own; the caller removes it.
+    typealias Download = @MainActor (_ path: String, _ filename: String, _ maxBytes: Int) async throws -> URL
+
+    enum Failure: Error, Equatable {
+        case malformed
+        /// The film or the preview is gone from the host (404).
+        case gone
+        /// This Hermes keeps no films (a hosted one), or the phone isn't its owner (403).
+        case refused(String?)
+        /// The film's inbox is full, or the act too large (409, 413).
+        case full(String?)
+    }
+
+    let request: Request
+    let download: Download
+
+    @MainActor
+    func list() async throws -> [StudioFilmSummary] {
+        let answer = try await send(Self.path, "GET")
+        guard Self.isOK(answer), let rows = answer["films"] as? [[String: Any]] else { throw Failure.malformed }
+        return rows.compactMap(StudioFilmSummary.init)
+    }
+
+    @MainActor
+    func film(_ id: String) async throws -> StudioFilm {
+        let answer = try await send(route(id), "GET")
+        guard Self.isOK(answer), let film = StudioFilm(answer["film"] as? [String: Any] ?? [:]) else {
+            throw Failure.malformed
+        }
+        return film
+    }
+
+    /// Sends what the person did, as Studio's own window says it (`op` and its fields), into the film's inbox.
+    @MainActor
+    @discardableResult
+    func act(_ id: String, _ act: [String: Any], seen: Double?) async throws -> StudioInboxEntry? {
+        var body: [String: Any] = ["act": act]
+        if let seen { body["seen"] = seen }
+        let answer = try await send(route(id, "act"), "POST", body)
+        guard Self.isOK(answer) else { throw Failure.malformed }
+        return (answer["entry"] as? [String: Any]).flatMap(StudioInboxEntry.init)
+    }
+
+    /// Takes back an entry the computer hasn't done yet; false when it already has.
+    @MainActor
+    func withdraw(_ id: String, entry: String) async throws -> Bool {
+        let answer = try await send(route(id, "inbox", entry), "DELETE")
+        guard Self.isOK(answer) else { throw Failure.malformed }
+        return answer["withdrawn"] as? Bool ?? false
+    }
+
+    /// The preview of the film's file `file`, downloaded into a file of its own.
+    @MainActor
+    func preview(_ id: String, file: String) async throws -> URL {
+        guard let encoded = DashboardPath.encodedQueryComponent(file) else { throw Failure.malformed }
+        let name = (file as NSString).lastPathComponent
+        do {
+            return try await download(route(id, "preview") + "?f=" + encoded, name.isEmpty ? "preview" : name,
+                                      Self.maxPreviewBytes)
+        } catch DashboardTicketBridgeError.http(let status, _) where status == 404 {
+            throw Failure.gone
+        }
+    }
+
+    /// The request, with the host's refusals told apart from other failures.
+    @MainActor
+    private func send(_ path: String, _ method: String, _ body: [String: Any]? = nil) async throws -> [String: Any] {
+        do {
+            return try await request(path, method, body)
+        } catch DashboardTicketBridgeError.http(let status, _) where status == 404 || status == 410 {
+            throw Failure.gone
+        } catch DashboardTicketBridgeError.http(let status, let detail) where status == 403 {
+            throw Failure.refused(detail)
+        } catch DashboardTicketBridgeError.http(let status, let detail) where status == 409 || status == 413 {
+            throw Failure.full(detail)
+        }
+    }
+
+    /// `/studio/films`, or a film's route under it.
+    func route(_ id: String, _ parts: String...) -> String {
+        var path = Self.path
+        for part in [id] + parts {
+            path += "/" + (part.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(["/"])) ?? part)
+        }
+        return path
+    }
+
+    private static func isOK(_ answer: [String: Any]) -> Bool {
+        answer["ok"] as? Bool ?? true
+    }
+
+    /// The host's film ids (studio_store.py's ID_RE).
+    static func isFilmID(_ id: String) -> Bool {
+        id.range(of: #"^[A-Za-z0-9_-]{8,64}$"#, options: .regularExpression) != nil
+    }
+
+    /// A string with something in it, trimmed.
+    static func text(_ raw: Any?) -> String? {
+        guard let text = (raw as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
+            return nil
+        }
+        return text
+    }
+
+    // MARK: - What the phone sends, as Studio's window says it
+
+    /// A note on the Working Cut at `frame`, among Your changes until sent.
+    static func noteOnCut(_ cut: StudioCut, frame: Int, text: String) -> [String: Any] {
+        var act: [String: Any] = ["op": "change", "where": "cut", "cut": "working", "frame": frame,
+                                  "kind": "change", "text": text, "now": false]
+        if let key = cut.key { act["cutKey"] = key }
+        return act
+    }
+
+    /// Sends every change not sent yet to the agents working on the film.
+    static func submitAll() -> [String: Any] {
+        ["op": "submit", "ids": NSNull(), "to": NSNull()]
+    }
+
+    static func removeChange(_ id: String) -> [String: Any] {
+        ["op": "change-remove", "id": id]
+    }
+
+    static func approveCut(_ cut: StudioCut) -> [String: Any] {
+        var act: [String: Any] = ["op": "approve-cut"]
+        if let key = cut.key { act["key"] = key }
+        return act
+    }
+
+    static func approveAsset(_ id: String) -> [String: Any] {
+        ["op": "approve-asset", "id": id]
+    }
+
+    static func declineAsset(_ id: String, why: String) -> [String: Any] {
+        var act: [String: Any] = ["op": "decline-asset", "id": id]
+        let why = why.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !why.isEmpty { act["why"] = String(why.prefix(2000)) }
+        return act
+    }
+}
