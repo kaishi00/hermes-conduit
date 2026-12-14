@@ -220,7 +220,7 @@ struct StudioFilmsClient {
         case gone
         /// This Hermes keeps no films (a hosted one), or the phone isn't its owner (403).
         case refused(String?)
-        /// The film's inbox is full, or the act too large (409, 413).
+        /// The film's inbox is full, the act too large or another computer has the film (409, 413, 429).
         case full(String?)
     }
 
@@ -284,7 +284,7 @@ struct StudioFilmsClient {
             throw Failure.gone
         } catch DashboardTicketBridgeError.http(let status, let detail) where status == 403 {
             throw Failure.refused(detail)
-        } catch DashboardTicketBridgeError.http(let status, let detail) where status == 409 || status == 413 {
+        } catch DashboardTicketBridgeError.http(let status, let detail) where status == 409 || status == 413 || status == 429 {
             throw Failure.full(detail)
         }
     }
