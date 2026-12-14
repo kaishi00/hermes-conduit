@@ -359,7 +359,11 @@ struct ComposerReplyReference: Equatable {
     func adding(_ other: ComposerReplyReference) -> ComposerReplyReference {
         var combined = quotes
         for quote in other.quotes {
-            guard let index = combined.firstIndex(where: { $0.text == quote.text && $0.messageID == quote.messageID }) else {
+            // A quote given back by Edit and resend or /undo has no reply id:
+            // it's the same as one quoted again from its reply.
+            guard let index = combined.firstIndex(where: {
+                $0.text == quote.text && ($0.messageID == quote.messageID || $0.messageID == nil || quote.messageID == nil)
+            }) else {
                 combined.append(quote)
                 continue
             }

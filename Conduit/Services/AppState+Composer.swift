@@ -122,7 +122,8 @@ extension AppState {
             return whole.id
         }
         let passage = passageFolded(quote)
-        guard !passage.isEmpty else { return nil }
+        // A word or two is in too many replies to say which one it came from.
+        guard passage.count >= PinnedPassageMatch.minimumLineLength else { return nil }
         return earlier.last {
             $0.role == .assistant && passageFolded($0.content).contains(passage)
         }?.id

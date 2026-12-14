@@ -121,7 +121,8 @@ private final class QuoteMarkBadge: UIButton {
         configuration.cornerStyle = .capsule
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 1, leading: 5, bottom: 1, trailing: 5)
         var title = AttributedString(String(number))
-        title.font = UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .bold)
+        // Scales with the text size, as the chips' numbers do.
+        title.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(for: UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .bold))
         configuration.attributedTitle = title
         self.configuration = configuration
         accessibilityLabel = AppLocalization.string("Quote \(String(number))")

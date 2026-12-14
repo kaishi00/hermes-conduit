@@ -318,6 +318,8 @@ extension ComposerDraftStoreTests {
             "A passage is found in the reply it came from, line breaks as drawn"
         )
         XCTAssertNil(AppState.quotedReplyMessageID(quote: "not in any", quotedIn: "u1", in: transcript))
+        XCTAssertNil(AppState.quotedReplyMessageID(quote: "ok", quotedIn: "u1", in: [row("a1", .assistant, "It is ok."), row("u1", .user, "Q")]),
+                     "A passage under four characters is too common to find its reply by")
         let marked = [row("a1", .assistant, "**Keep** your `secrets` safe."), row("u1", .user, "Q")]
         XCTAssertEqual(
             AppState.quotedReplyMessageID(quote: "Keep your secrets", quotedIn: "u1", in: marked), "a1",
@@ -470,6 +472,10 @@ extension ComposerDraftStoreTests {
         XCTAssertEqual(commented.adding(incoming).quotes.map(\.comment), ["Mine\n\nWhy?"])
         XCTAssertEqual(incoming.adding(incoming).quotes.map(\.comment), ["Why?"])
         XCTAssertEqual(commented.adding(here).quotes.map(\.comment), ["Mine"])
+        let fromReply = ComposerReplyReference(quotes: [ComposerQuote(authorName: "H", text: "q", messageID: "a1", isPassage: true)])!
+        XCTAssertEqual(fromReply.adding(incoming).quotes.count, 1, "A quote given back matches one quoted again from its reply")
+        let otherReply = ComposerReplyReference(quotes: [ComposerQuote(authorName: "H", text: "q", messageID: "a2", isPassage: true)])!
+        XCTAssertEqual(fromReply.adding(otherReply).quotes.count, 2)
     }
 
     func testQuotesPastNineKeepTheirComments() throws {
