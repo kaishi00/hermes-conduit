@@ -1987,6 +1987,7 @@ extension VoiceConversationControllerTests {
         let first = FakeGPTLiveSessionControl()
         let second = FakeGPTLiveSessionControl()
         let controller = makeDroppingGPTController([first, second], speakLine: { said.append($0) }, clock: { current })
+        controller.traceName = "GPT-Live"
         await controller.start()
         first.becomeReady()
         current += GPTLiveConversationController.openingFallbackDelay
@@ -2103,8 +2104,9 @@ extension VoiceConversationControllerTests {
             let controller = makeDroppingGPTController(
                 [first, second, third], recoveryLine: line,
                 speakLine: { _ in first.onStateChange?(.dropped) }, clock: { current })
+            let prefix = Self.lineNotePrefix
             second.piecesTaken = { text, generated in
-                text.hasPrefix(Self.lineNotePrefix) ? (partly ? 1 : 0) : generated
+                text.hasPrefix(prefix) ? (partly ? 1 : 0) : generated
             }
             await controller.start()
             first.becomeReady()
