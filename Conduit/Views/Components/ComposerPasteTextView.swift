@@ -644,7 +644,7 @@ final class ImagePasteTextView: ReturnKeyTextView {
     private func logImageLoadFailure(_ provider: NSItemProvider, error: Error?) {
         let providerTypes = provider.registeredTypeIdentifiers.joined(separator: ", ")
         let pasteboardTypes = UIPasteboard.general.types.joined(separator: ", ")
-        let errorType = error.map { String(describing: type(of: $0)) } ?? "none"
+        let errorType = error.map { "\(($0 as NSError).domain) \(($0 as NSError).code)" } ?? "none"
         imagePasteLogger.error(
             "Image paste failed. Provider types: [\(providerTypes, privacy: .public)] Pasteboard types: [\(pasteboardTypes, privacy: .public)] Error: \(errorType, privacy: .public)"
         )
