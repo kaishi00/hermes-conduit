@@ -61,6 +61,8 @@ final class StudioFilmModel: ObservableObject {
     private var waiters: [String: Set<UUID>] = [:]
     /// Film reads started, so only the newest one's answer is shown.
     private var reads = 0
+    /// Times the page let its previews go: a download that finishes after that keeps nothing.
+    private var visits = 0
     /// Previews the film lists that the host answered it no longer has.
     @Published private(set) var missingPreviews: Set<String> = []
 
@@ -118,6 +120,7 @@ final class StudioFilmModel: ObservableObject {
     /// The download stops once every caller waiting on it has gone.
     func preview(_ file: String, _ client: StudioFilmsClient) async -> URL? {
         if let url = previews[file] { return url }
+        let visit = visits
         let download: Task<URL?, Never>
         if let running = downloads[file] {
             download = running
@@ -154,6 +157,11 @@ final class StudioFilmModel: ObservableObject {
         }
         leave(file, waiter, download, cancelling: false)
         if downloads[file] == download { downloads[file] = nil }
+        // The page let its previews go while this one came down: it isn't kept.
+        guard visit == visits else {
+            if let url { try? FileManager.default.removeItem(at: url) }
+            return nil
+        }
         if let url { previews[file] = url }
         return url
     }
@@ -180,6 +188,7 @@ final class StudioFilmModel: ObservableObject {
 
     /// The page closed: its downloads stop and its previews leave the phone.
     func forgetPreviews() {
+        visits += 1
         for download in downloads.values { download.cancel() }
         downloads = [:]
         waiters = [:]
@@ -276,6 +285,8 @@ struct V2StudioScreen: View {
                 }
         }
         .task {
+            // what a download still finishing after the last close wrote goes too
+            try? FileManager.default.removeItem(at: AppState.studioPreviewsDirectory)
             await model.reload(client)
         }
         .onDisappear {

@@ -55,6 +55,26 @@ private final class SlowDownload {
     }
 }
 
+/// A download that finishes when told to, whether or not anyone still waits.
+@MainActor
+private final class LateDownload {
+    var started = false
+    var finish = false
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("late-\(UUID().uuidString).mp4")
+
+    func client() -> StudioFilmsClient {
+        StudioFilmsClient(
+            request: { _, _, _ in [:] },
+            download: { [unowned self] _, _, _ in
+                self.started = true
+                while !self.finish { await Task.yield() }
+                try Data("x".utf8).write(to: self.file)
+                return self.file
+            }
+        )
+    }
+}
+
 private let base = "/api/plugins/conduit_push/studio/films"
 
 private func filmRecord(online: Bool = false) -> [String: Any] {
@@ -225,5 +245,31 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertEqual(slow.started, 1)
         // Stopped because nobody watched it, which isn't a failed preview.
         XCTAssertTrue(model.failedPreviews.isEmpty)
+    }
+
+    func testAPreviewThatArrivesAfterThePageClosedIsNotKept() async throws {
+        let stub = StudioStub()
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        await model.reload(stub.client())
+        let late = LateDownload()
+        let client = late.client()
+        let shown = Task { await model.preview("cuts/working-3f.mp4", client) }
+        while !late.started { await Task.yield() }
+        // The page closes, then the download finishes anyway.
+        model.forgetPreviews()
+        late.finish = true
+        let url = await shown.value
+        XCTAssertNil(url)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: late.file.path))
+        // Opening it again downloads afresh rather than handing back a removed file.
+        late.finish = false
+        late.started = false
+        let again = Task { await model.preview("cuts/working-3f.mp4", client) }
+        while !late.started { await Task.yield() }
+        late.finish = true
+        let fresh = await again.value
+        XCTAssertEqual(fresh, late.file)
+        try? FileManager.default.removeItem(at: late.file)
     }
 }
