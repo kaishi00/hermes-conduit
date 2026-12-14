@@ -54,7 +54,8 @@ enum ChatQuote {
     static func removingQuotedLines(from text: String) -> String {
         // A numbered quote's first line (`1. > …`) is a quote too: the
         // envelope's quotes come out first, comments and message stay.
-        QuotedMessage.ownWords(of: text).replacingOccurrences(of: "\r\n", with: "\n")
+        // Line endings first, so a pasted CRLF envelope parses too.
+        QuotedMessage.ownWords(of: text.replacingOccurrences(of: "\r\n", with: "\n"))
             .components(separatedBy: .newlines)
             .filter { !$0.drop(while: { $0 == " " || $0 == "\t" }).hasPrefix(">") }
             .joined(separator: "\n")
