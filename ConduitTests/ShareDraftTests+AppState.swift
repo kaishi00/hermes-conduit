@@ -171,11 +171,14 @@ extension ShareDraftTests {
         let envelope = try share(workspace: WidgetWorkspaceID(dashboardID: home.id, profile: "default"))
         appState.pickUpSharedDrafts()
         XCTAssertEqual(appState.sharedDraftLaunch?.envelopeID, envelope.id)
+        // The launch let go without ending, so the next pickup reaches the
+        // set-aside check with this run's own mark in place.
+        appState.sharedDraftLaunch = nil
+        appState.widgetLaunchCoordinator.supersede()
 
         appState.pickUpSharedDrafts()
 
-        XCTAssertEqual(appState.sharedDraftLaunch?.envelopeID, envelope.id)
-        XCTAssertEqual(inbox.pending().map(\.envelope.id), [envelope.id])
+        XCTAssertEqual(inbox.pending().map(\.envelope.id), [envelope.id], "this run's own mark never sets its draft aside")
         XCTAssertNil(appState.errorMessage)
     }
 
@@ -486,6 +489,7 @@ extension ShareDraftTests {
         XCTAssertNil(appState.sharedDraftLaunch)
         XCTAssertTrue(appState.composerRestoreRequests.isEmpty)
         XCTAssertEqual(inbox.pending().map(\.envelope.id), [other.id])
+        XCTAssertNil(openingMark(appState), "left cleanly, so the draft kept for Work isn't set aside next run")
     }
 
     @MainActor

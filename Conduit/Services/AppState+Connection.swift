@@ -1110,8 +1110,11 @@ extension AppState {
         // Its turns' Lock Screen progress has nothing left to follow.
         liveTurnActivitiesEndDashboard(activeDashboardID?.uuidString, false)
         // Drafts shared for this dashboard belong to the signed-out user,
-        // including one whose chat was opening.
+        // including one whose chat was opening. Whatever this run was
+        // opening is left cleanly, so a draft kept for another dashboard
+        // isn't set aside next run (#4514's review).
         sharedDraftLaunch = nil
+        endThisRunsSharedDraftOpening()
         if let activeDashboardID { discardSharedDrafts(forDashboard: activeDashboardID) }
         widgetLaunchCoordinator.supersede()
         cancelExplicitSessionOpen()

@@ -1111,6 +1111,12 @@ extension AppState {
     /// move to another server. The other dashboards' stay.
     func forgetDrafts(ofDashboard id: UUID) {
         composerDraftStore.removeDrafts(forDashboard: id)
+        // A shared draft on its way to a composer dropped here is left
+        // cleanly: its own mark goes (never another draft's), so it isn't
+        // set aside next run.
+        for request in composerRestoreRequests where request.dashboardID == id {
+            if let sharedDraftID = request.sharedDraftID { sharedDraftOpeningEnded(sharedDraftID) }
+        }
         composerRestoreRequests.removeAll { $0.dashboardID == id }
         forgetRoomDrafts(dashboardID: id)
         forgetKeptVoiceMessages(ofDashboard: id)
