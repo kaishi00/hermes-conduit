@@ -192,7 +192,7 @@ extension AppState {
         ))
         catalog.append(boolDescriptor(
             key: "voice.live.save_calls", section: "Live voice", title: "Save live calls",
-            description: "Saves each live voice call (Gemini Live, Qwen Live, GPT-Live, Grok Live, Local Live) to Hermes' chat history. Off means calls aren't kept.",
+            description: "Saves each live voice call (Gemini Live, Qwen Live, GPT-Live, Grok Live, Local Live) to Hermes' chat history; the save also hands a chat that called, or a long chat's side-chat call, what the user said after its last request. Off means no transcript is kept and that chat gets no recap after hang-up, though requests and answers sent during the call still go through.",
             tier: .ask, displayTitle: { AppLocalization.string("Save live calls") },
             read: { self.voiceCallSavingEnabled },
             write: { self.setVoiceCallSavingEnabled($0) }
