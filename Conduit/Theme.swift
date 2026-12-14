@@ -411,14 +411,11 @@ private struct PressableButtonLabel: View {
 
 /// A timeline that ticks on a timer at `interval`, or not at all while
 /// `paused`. For motion that runs at a few frames a second or less (the
-/// backdrop's drift, a call's running time). As an `.animation` timeline
-/// with a 0.1 s `minimumInterval`, Gridania's traces showed SwiftUI's
-/// display link driving the backdrop's 10 fps drift and drawing it about 60
-/// times a second, about 135
-/// wakeups a second and 5-6% CPU with the display server near 15%, for the
-/// two minutes after each return to the app until the idle pause (the
-/// battery report of 2026-12-10). On a timer it draws only on its ticks.
-/// The always-on display's low-frequency mode gets no ticks.
+/// backdrop's drift, a call's running time). It draws only on its ticks, and
+/// the always-on display's low-frequency mode gets none. Measured on Gridania
+/// (2026-12-14), an `.animation(minimumInterval: 0.1)` timeline also drew the
+/// drift only about every 100 ms, so this schedule didn't change the drift's
+/// cost: that is the work of each draw, ten a second.
 struct ConduitTickSchedule: TimelineSchedule {
     let interval: TimeInterval
     var paused = false
