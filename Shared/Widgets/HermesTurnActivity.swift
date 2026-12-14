@@ -326,7 +326,10 @@ enum HermesTurnCopy {
         return String(localized: "Context \(value)", bundle: WidgetLocalization.bundle(language: language), locale: locale(language))
     }
 
+    /// The widgets' rule (WidgetLocalization.locale): the language the
+    /// words resolved to, so a device language Conduit doesn't ship, or a
+    /// pinned one no longer shipped, keeps numbers beside its words.
     static func locale(_ language: String) -> Locale {
-        language == "system" || language.isEmpty ? .current : Locale(identifier: language)
+        WidgetLocalization.locale(language: language)
     }
 }

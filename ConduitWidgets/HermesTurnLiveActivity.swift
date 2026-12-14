@@ -291,6 +291,8 @@ private struct HermesTurnElapsed: View {
         .multilineTextAlignment(.trailing)
         .lineLimit(1)
         .minimumScaleFactor(0.75)
+        // The timer's digits in the language the card's words are in.
+        .environment(\.locale, HermesTurnCopy.locale(attributes.language))
     }
 }
 
