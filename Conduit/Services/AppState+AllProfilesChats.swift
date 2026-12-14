@@ -229,6 +229,8 @@ extension AppState {
     func openOtherProfileChat(_ id: String, inProfile profile: String) {
         guard !isCallEndingProfileSwitch else {
             showSessionMutationNotice(AppLocalization.string("End the call to open a chat in another profile."))
+            // Nothing opens: the chat the list closed over shows again now.
+            releaseChatListHold()
             return
         }
         Task { await routeLinkedSession(id, toProfile: profile) }
@@ -239,11 +241,18 @@ extension AppState {
     /// 1761). A switch ends a call, so none while one is up, but a live call that goes on across it (all-live stage 2).
     func createNewSession(cwd: String, inProfile profile: String) {
         guard !Self.profilesMatch(profile, activeProfile) else {
-            Task { await self.createNewSession(cwd: cwd) }
+            let hold = chatListHoldID
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if await self.createNewSession(cwd: cwd) == nil { self.releaseChatListHold(hold: hold) }
+            }
             return
         }
         guard !isCallEndingProfileSwitch else {
             showSessionMutationNotice(AppLocalization.string("End the call to open a chat in another profile."))
+            // Nothing opens: the chat the list closed over shows again now,
+            // not at the hold's bound (issue 4405).
+            releaseChatListHold()
             return
         }
         let seen = chatViewportTransitionGeneration
@@ -259,20 +268,34 @@ extension AppState {
         inProfile profile: String,
         navigationSeenAt: UInt64? = nil
     ) async {
+        // A nil create (failed, or a newer navigation replaced it) hands
+        // back only the hold it closed the list with.
+        let hold = chatListHoldID
         guard !Self.profilesMatch(profile, activeProfile) else {
-            await createNewSession(cwd: cwd)
-            return
-        }
-        guard !isCallEndingProfileSwitch else {
-            showSessionMutationNotice(AppLocalization.string("End the call to open a chat in another profile."))
+            if await createNewSession(cwd: cwd) == nil { releaseChatListHold(hold: hold) }
             return
         }
         let refusal = AppLocalization.string("End the call to open a chat in another profile.")
+        guard !isCallEndingProfileSwitch else {
+            showSessionMutationNotice(refusal)
+            // Nothing opens: the chat the list closed over shows again now,
+            // not at the hold's bound (issue 4405).
+            releaseChatListHold()
+            return
+        }
         let seen = navigationSeenAt ?? chatViewportTransitionGeneration
+        // The switch and the create are one open on its way.
+        chatListSwitchingOpens += 1
+        defer { chatListSwitchingOpens -= 1 }
         // Only a switch that went through: one a newer navigation or a
         // call superseded starts nothing.
-        guard await switchProfile(to: profile, reusing: nil, refusingCallsWith: refusal, navigationSeenAt: seen) else { return }
-        await createNewSession(cwd: cwd)
+        guard await switchProfile(to: profile, reusing: nil, refusingCallsWith: refusal, navigationSeenAt: seen) else {
+            // Refused (a call): the chat under the list shows again. A newer
+            // navigation that superseded it owns what shows next.
+            if chatViewportTransitionGeneration == seen { releaseChatListHold(hold: hold) }
+            return
+        }
+        if await createNewSession(cwd: cwd) == nil { releaseChatListHold(hold: hold) }
     }
 
     /// New Chat from All's menu: here, or in `profile` after a switch to
@@ -282,17 +305,25 @@ extension AppState {
             startNewChat()
             return
         }
+        let refusal = AppLocalization.string("End the call to open a chat in another profile.")
         guard !isCallEndingProfileSwitch else {
-            showSessionMutationNotice(AppLocalization.string("End the call to open a chat in another profile."))
+            showSessionMutationNotice(refusal)
+            // Nothing opens: the chat the list closed over shows again now,
+            // not at the hold's bound (issue 4405).
+            releaseChatListHold()
             return
         }
-        let refusal = AppLocalization.string("End the call to open a chat in another profile.")
-        let seen = chatViewportTransitionGeneration
+        let seen = chatViewportTransitionGeneration, hold = chatListHoldID
+        chatListSwitchingOpens += 1
         Task { @MainActor [weak self] in
             guard let self else { return }
+            defer { self.chatListSwitchingOpens -= 1 }
             // As createNewSession(cwd:inProfile:): a superseded switch
             // starts nothing.
-            guard await self.switchProfile(to: profile, reusing: nil, refusingCallsWith: refusal, navigationSeenAt: seen) else { return }
+            guard await self.switchProfile(to: profile, reusing: nil, refusingCallsWith: refusal, navigationSeenAt: seen) else {
+                if self.chatViewportTransitionGeneration == seen { self.releaseChatListHold(hold: hold) }
+                return
+            }
             self.startNewChat()
         }
     }

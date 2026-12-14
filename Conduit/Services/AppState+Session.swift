@@ -904,11 +904,12 @@ extension AppState {
         guard !showsPendingNewChat, !isStartingNewChat else { return }
         if canStartNewChatNow {
             isStartingNewChat = true
+            let hold = chatListHoldID
             Task {
                 // Only the chat this New Chat created, while it's open.
                 guard let created = await createNewSessionMarkingStart() else {
                     // Nothing opens: the chat the list closed over shows again.
-                    releaseChatListHold()
+                    releaseChatListHold(hold: hold)
                     return
                 }
                 if activeSessionId == created { focusNewChatComposer() }

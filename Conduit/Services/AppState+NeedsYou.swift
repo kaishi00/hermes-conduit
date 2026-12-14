@@ -608,7 +608,10 @@ extension AppState {
             errorMessage = nil
             pendingNeedsYouReveal = reveal
             dismissSidebarDrawer(opening: true)
-            let viewport = chatViewportTransitionGeneration, roomEpoch = groupRoomEpoch
+            // This open's own hold, even when the list was already down and
+            // another open's hold is still on the chat under it.
+            if chatListClosedForOpen != nil { chatListHoldID &+= 1 }
+            let viewport = chatViewportTransitionGeneration, roomEpoch = groupRoomEpoch, hold = chatListHoldID
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 guard self.chatViewportTransitionGeneration == viewport,
@@ -622,6 +625,10 @@ extension AppState {
                     if let reveal, self.pendingNeedsYouReveal?.opening == reveal.opening {
                         self.pendingNeedsYouReveal = nil
                     }
+                    // Nothing opened: the chat the list closed over shows
+                    // again now, not at the hold's bound (issue 4405), unless
+                    // a newer open closed the list again since.
+                    self.releaseChatListHold(hold: hold)
                     if self.errorMessage == nil {
                         self.showChatOpenFailure(unavailable, sessionIDs: Self.notificationRouteChatIDs(target))
                     }
@@ -633,6 +640,8 @@ extension AppState {
                     if let reveal, self.pendingNeedsYouReveal?.opening == reveal.opening {
                         self.pendingNeedsYouReveal = nil
                     }
+                    // A newer navigation that superseded it owns what shows next.
+                    if outcome != .superseded { self.releaseChatListHold(hold: hold) }
                     if outcome == .retry {
                         self.publishNotificationRouteFailure(for: target)
                     }

@@ -81,6 +81,8 @@ extension AppState {
         guard showSidebar else { return }
         chatListClosedForOpen = opening ? activeSessionId : nil
         chatListClosedForOpenUntil = opening ? chatReadStateNow().addingTimeInterval(Self.chatListHoldSeconds) : nil
+        chatListHoldOwner = nil
+        if opening { chatListHoldID &+= 1 }
         showSidebar = false
     }
 
@@ -97,6 +99,8 @@ extension AppState {
         botChatOpenRequests &+= 1
         botChatMarkedComing = label.map { BotChatMarkedComing(bot: name, label: $0) }
         dismissSidebarDrawer(opening: true)
+        // The newest Bot Chat open owns the hold on the chat under the list.
+        if chatListClosedForOpen != nil { chatListHoldOwner = name }
     }
 
     func endOpeningBotChat(_ name: String) {
@@ -114,8 +118,8 @@ extension AppState {
         botChatMarks[name] = nil
         // What the chat shows from now on is seen, once nothing covers it:
         // a Bot Chat that didn't open leaves the chat the list closed over
-        // on screen again (issue 4390).
-        releaseChatListHold()
+        // on screen again (issue 4390), unless a newer open holds it.
+        releaseChatListHold(owner: name)
         noteActiveChatSeen(respectingMarks: true)
         updateChatOnScreen()
     }
