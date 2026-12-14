@@ -575,6 +575,26 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertEqual(fetched, 1)
     }
 
+    func testAPreviewThatArrivesAfterTheFilmDroppedItIsNotKept() async throws {
+        let stub = StudioStub()
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        await model.reload(stub.client())
+        let late = LateDownload()
+        let shown = Task { await model.preview("cuts/working-3f.mp4", late.client()) }
+        while !late.started { await Task.yield() }
+        // the film stops listing it, then the download finishes anyway
+        var unlisted = filmRecord()
+        unlisted["previews"] = [String: Any]()
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": unlisted])
+        await model.reload(stub.client())
+        late.finish = true
+        let url = await shown.value
+        XCTAssertNil(url)
+        XCTAssertTrue(model.previews.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: late.file.path))
+    }
+
     func testADownloadStillGoingForAPreviewTheFilmDroppedIsStoppedNotJoined() async throws {
         let stub = StudioStub()
         stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])

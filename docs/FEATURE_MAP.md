@@ -14133,8 +14133,8 @@ the page changed since it was opened; a page naming the computer's folders,
 hidden in the host's copy, is read only, desktop#1794) and the Room (each agent's state and
 what it's doing; a conversation Studio runs, Codex or a Claude Code it
 started, read whole with a line to send; a bot's film chat named, not opened
-from there) (#4543); what the person sent stays theirs to copy back out of
-Sent from this phone, a still is judged by its bytes, and an ask of a kind
+from there) (#4543); the words of a note or page edit sent from the phone can
+be copied back out of Sent from this phone, a still is judged by its bytes, and an ask of a kind
 the phone doesn't know is shown to be given on the computer (#4545) · not needed: the Watch and CarPlay
 
 **Desktop app:** has it: it is a desktop feature (desktop#1579).
