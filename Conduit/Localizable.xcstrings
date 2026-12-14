@@ -162886,6 +162886,88 @@
         }
       }
     },
+    "This iPhone isn't watching shops: in Settings > Location, set Detail to Precise under In the background." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses iPhone achtet nicht auf Geschäfte: Stelle unter Einstellungen > Standort bei „Im Hintergrund“ die Genauigkeit auf „Genau“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este iPhone no está atento a tiendas: en Ajustes > Ubicación, en «En segundo plano», pon Detalle en Precisa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet iPhone ne surveille aucun commerce : dans Réglages > Position, sous « En arrière-plan », réglez Détail sur Précise."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone ini tidak memperhatikan toko: di Pengaturan > Lokasi, di bagian Di latar belakang, atur Detail ke Akurat."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo iPhone non tiene d'occhio i negozi: in Impostazioni > Posizione, sotto In background, imposta Dettaglio su Precisa."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このiPhoneはお店を見張っていません：設定 > 位置情報の「バックグラウンドで」で、詳細度を「正確」にしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 iPhone은 가게를 지켜보고 있지 않아요. 설정 > 위치의 '백그라운드에서'에서 상세도를 '정확한 위치'로 설정해 주세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten iPhone nie wypatruje sklepów: w Ustawieniach > Lokalizacja, w sekcji W tle, ustaw Dokładność na Dokładna."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este iPhone não está de olho em lojas: em Ajustes > Localização, em Em segundo plano, defina Detalhe como Precisa."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот iPhone не следит за магазинами: в Настройках > Геопозиция, в разделе «В фоне», выберите точность «Точная»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone dükkanları izlemiyor: Ayarlar > Konum'da Arka planda bölümünde Ayrıntı'yı Kesin yap."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 iPhone 没有在留意店铺：请在“设置 > 位置”的“在后台”下，将详细程度设为“精确”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這支 iPhone 沒有在留意店家：請在「設定 > 位置」的「在背景」下，將詳細程度設為「精確」。"
+          }
+        }
+      }
+    },
     "This iPhone isn't watching shops: in Settings > Location, share in the background at Precise, and allow Conduit's location Always, with Precise Location on." : {
       "localizations" : {
         "de" : {
@@ -162964,6 +163046,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這支 iPhone 沒有在留意店家：請在「設定 > 位置」中以「精確」在背景分享，並將 Conduit 的位置權限設為「永遠」，同時開啟「精確位置」。"
+          }
+        }
+      }
+    },
+    "This iPhone isn't watching shops: in the iOS Settings app, allow Conduit's location Always, with Precise Location on." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses iPhone achtet nicht auf Geschäfte: Erlaube in der App „Einstellungen“ Conduit den Standortzugriff „Immer“ mit aktiviertem „Genauer Standort“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este iPhone no está atento a tiendas: en la app Ajustes, permite la ubicación de Conduit «Siempre», con «Ubicación exacta» activada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet iPhone ne surveille aucun commerce : dans l'app Réglages, autorisez la position de Conduit « Toujours », avec « Position exacte » activée."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone ini tidak memperhatikan toko: di app Pengaturan, izinkan lokasi Conduit \"Selalu\" dengan \"Lokasi Akurat\" aktif."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo iPhone non tiene d'occhio i negozi: nell'app Impostazioni, consenti a Conduit la posizione \"Sempre\", con \"Posizione esatta\" attiva."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このiPhoneはお店を見張っていません：設定アプリで、Conduitの位置情報を「常に」にして「正確な位置情報」をオンにしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 iPhone은 가게를 지켜보고 있지 않아요. 설정 앱에서 Conduit의 위치 접근을 '항상'으로 하고 '정확한 위치'를 켜 주세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten iPhone nie wypatruje sklepów: w aplikacji Ustawienia zezwól Conduit na lokalizację „Zawsze” z włączoną „Dokładną lokalizacją”."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este iPhone não está de olho em lojas: no app Ajustes, permita a localização do Conduit \"Sempre\", com \"Localização Exata\" ativada."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот iPhone не следит за магазинами: в приложении «Настройки» разрешите Conduit доступ к геопозиции «Всегда» с включённой «Точной геопозицией»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone dükkanları izlemiyor: Ayarlar uygulamasında Conduit'in konum iznini \"Her Zaman\" yapıp \"Kesin Konum\"u aç."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 iPhone 没有在留意店铺：请在“设置”App 中将 Conduit 的位置权限设为“始终”，并打开“精确位置”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這支 iPhone 沒有在留意店家：請在「設定」App 中將 Conduit 的位置權限設為「永遠」，並開啟「精確位置」。"
           }
         }
       }
