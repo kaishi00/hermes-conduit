@@ -98,18 +98,27 @@ final class StudioFilmModel: ObservableObject {
     func preview(_ file: String, _ client: StudioFilmsClient) async -> URL? {
         if let url = previews[file] { return url }
         if let running = downloads[file] { return await running.value }
-        guard film?.previews.contains(file) == true else { return nil }
+        // A preview the host no longer has is missing, not failed.
+        guard film?.previews.contains(file) == true else {
+            failedPreviews.remove(file)
+            return nil
+        }
         failedPreviews.remove(file)
         let filmID = id
-        let download = Task { @MainActor in try? await client.preview(filmID, file: file) }
+        let download = Task { @MainActor () -> URL? in
+            do {
+                return try await client.preview(filmID, file: file)
+            } catch StudioFilmsClient.Failure.gone {
+                return nil
+            } catch {
+                self.failedPreviews.insert(file)
+                return nil
+            }
+        }
         downloads[file] = download
         let url = await download.value
         downloads[file] = nil
-        if let url {
-            previews[file] = url
-        } else {
-            failedPreviews.insert(file)
-        }
+        if let url { previews[file] = url }
         return url
     }
 
@@ -493,16 +502,15 @@ private struct StudioWatch: View {
     }
 
     private func load() async {
-        guard let cut else {
-            player?.pause()
-            player = nil
-            shownFile = nil
-            return
-        }
         // The same Cut already playing keeps playing where it is.
-        if shownFile == cut.file, player != nil { return }
-        guard let url = await model.preview(cut.file, client) else { return }
+        if let cut, shownFile == cut.file, player != nil { return }
+        // Another Cut, or none: the one playing stops now, not once the next has come.
         player?.pause()
+        player = nil
+        shownFile = nil
+        guard let cut else { return }
+        let key = loadKey
+        guard let url = await model.preview(cut.file, client), key == loadKey, !Task.isCancelled else { return }
         player = AVPlayer(url: url)
         shownFile = cut.file
     }
@@ -744,7 +752,7 @@ private struct StudioShelfRow: View {
             }
         }
         .padding(.vertical, 4)
-        .task(id: item.file) {
+        .task(id: "\(item.file)|\(film.previews.contains(item.file))") {
             guard item.kind == "image", let url = await model.preview(item.file, client) else { return }
             thumbnail = UIImage(contentsOfFile: url.path)
         }
@@ -773,6 +781,8 @@ private struct StudioShelfPreview: View {
     @State private var url: URL?
     @State private var player: AVPlayer?
     @State private var tried = false
+    /// Counts Try again after a failed download.
+    @State private var attempt = 0
 
     var body: some View {
         NavigationStack {
@@ -784,6 +794,19 @@ private struct StudioShelfPreview: View {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFit()
+                } else if tried, model.failedPreviews.contains(item.file) {
+                    VStack(spacing: 10) {
+                        Text(verbatim: AppLocalization.string("Couldn’t reach your Hermes. Try again."))
+                            .foregroundStyle(.white.opacity(0.75))
+                            .multilineTextAlignment(.center)
+                        Button(AppLocalization.string("Try again")) {
+                            tried = false
+                            attempt += 1
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.white)
+                    }
+                    .padding()
                 } else if tried {
                     Text(verbatim: AppLocalization.string("No preview of this file yet."))
                         .foregroundStyle(.white.opacity(0.75))
@@ -799,7 +822,7 @@ private struct StudioShelfPreview: View {
                 }
             }
         }
-        .task {
+        .task(id: attempt) {
             url = await model.preview(item.file, client)
             if let url, item.kind == "video" || item.kind == "audio" {
                 let player = AVPlayer(url: url)

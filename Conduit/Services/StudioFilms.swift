@@ -179,7 +179,7 @@ struct StudioFilm {
         title = StudioFilmsClient.text(raw["title"]) ?? StudioFilmsClient.text(view["title"]) ?? id
         computerName = StudioFilmsClient.text(raw["computer_name"]) ?? ""
         online = raw["online"] as? Bool ?? false
-        updatedStamp = (raw["updated"] as? NSNumber)?.doubleValue
+        updatedStamp = PagesClient.date(raw["updated"])?.timeIntervalSince1970
         let cuts = view["cuts"] as? [String: Any] ?? [:]
         working = StudioCut(cuts["working"])
         approved = StudioCut(cuts["approved"])
