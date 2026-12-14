@@ -41,9 +41,9 @@ enum PetPose: String, CaseIterable, Sendable {
     }
 }
 
-/// A bot's pet, its sheet decoded once. Compares by instance: a new read
-/// of the same revision keeps the one already held.
-final class PetSheet: Equatable, @unchecked Sendable {
+/// A bot's pet, its sheet decoded once: a new read of the same revision
+/// keeps the one already held.
+final class PetSheet: @unchecked Sendable {
     /// The rows of a petdex/Codex sheet, top to bottom, when Hermes doesn't name them.
     static let defaultRows = ["idle", "running-right", "running-left", "waving", "jumping", "failed", "waiting", "running", "review"]
 
@@ -73,8 +73,6 @@ final class PetSheet: Equatable, @unchecked Sendable {
         self.framesByState = framesByState
         self.loopSeconds = max(0.2, loopSeconds)
     }
-
-    static func == (lhs: PetSheet, rhs: PetSheet) -> Bool { lhs === rhs }
 
     /// The sheet row and its frame count for a pose. A pose the sheet has
     /// no frames for (an older 8-row sheet has no `waiting`) plays idle, as
