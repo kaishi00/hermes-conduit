@@ -1889,6 +1889,7 @@ extension VoiceConversationControllerTests {
         let first = FakeGPTLiveSessionControl()
         let second = FakeGPTLiveSessionControl()
         var sessions = [first, second]
+        var recoveryLine = "The deploy finished."
         let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
         let client = FakeGPTLiveClient()
         let controller = GPTLiveConversationController(
@@ -1896,9 +1897,11 @@ extension VoiceConversationControllerTests {
             availability: { try await client.availability() },
             briefing: { "[rules]" },
             openingPrompt: { "[why]" },
-            openingRecoveryLine: { "The deploy finished." },
+            openingRecoveryLine: { recoveryLine },
             speakLine: { _ in
-                // The connection drops mid-line.
+                // A newer line is ready by the time the connection drops
+                // mid-line: the new session hears of the one that was said.
+                recoveryLine = "Something newer."
                 first.onStateChange?(.dropped)
             },
             supervisor: supervisor,
@@ -1924,7 +1927,13 @@ extension VoiceConversationControllerTests {
         await settle(10)
         XCTAssertEqual(second.speakable.map(\.text), [GPTLiveConversationController.rejoinNote])
         XCTAssertEqual(second.appended.filter { $0.text.hasPrefix("[Background only. You didn't speak") }.map(\.channel),
-                       [.commentary], "Told once, after the rejoin note")
+                       [.commentary], "Told once")
+        let rejoinAt = second.appended.firstIndex { $0.text == GPTLiveConversationController.rejoinNote }
+        let lineAt = second.appended.firstIndex { $0.text.hasPrefix("[Background only. You didn't speak") }
+        XCTAssertNotNil(rejoinAt)
+        XCTAssertLessThan(rejoinAt ?? .max, lineAt ?? .min, "After the rejoin note")
+        XCTAssertTrue(second.appended.contains { $0.text.contains("The deploy finished.") }, "The line that was said")
+        XCTAssertFalse(second.appended.contains { $0.text.contains("Something newer.") }, "Not a line that wasn't said")
         controller.stop()
     }
 
