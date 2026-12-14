@@ -809,25 +809,23 @@ final class ComposerPasteTextViewTests: XCTestCase {
         await fulfillment(of: [callback], timeout: 5.0)
     }
 
-    func testImageTypesAreTriedPNGJPEGHEICThenGenericThenOthers() {
+    func testImageTypesKeepTheProvidersOrder() {
         let ordered = ImagePasteTextView.orderedImageTypeIdentifiers([
+            UTType.gif.identifier,
             UTType.tiff.identifier,
-            UTType.image.identifier,
-            UTType.heic.identifier,
             UTType.pdf.identifier,
-            UTType.jpeg.identifier,
             UTType.png.identifier,
-            UTType.png.identifier,
-            UTType.gif.identifier
+            UTType.gif.identifier,
+            UTType.image.identifier,
+            UTType.jpeg.identifier
         ])
 
         XCTAssertEqual(ordered, [
-            UTType.png.identifier,
-            UTType.jpeg.identifier,
-            UTType.heic.identifier,
-            UTType.image.identifier,
+            UTType.gif.identifier,
             UTType.tiff.identifier,
-            UTType.gif.identifier
+            UTType.png.identifier,
+            UTType.image.identifier,
+            UTType.jpeg.identifier
         ])
     }
 

@@ -480,29 +480,15 @@ final class ImagePasteTextView: ReturnKeyTextView {
         )
     }
 
-    /// The image types a provider registers, in the order their data is
-    /// tried: PNG, JPEG, HEIC/HEIF, the abstract `public.image` (decoded and
-    /// re-encoded as PNG on delivery), then any other image type. A provider
-    /// lists its types in its own order (a copied screenshot can put a type
-    /// first that has no readable data); only the first one used to be tried.
+    /// The image types a provider registers, in the provider's own order
+    /// (highest fidelity first, so a GIF listed before a PNG keeps its
+    /// animation); the next is asked only when one gives no data. Types
+    /// that are not images, and repeats, are dropped.
     static func orderedImageTypeIdentifiers(_ identifiers: [String]) -> [String] {
-        func rank(_ identifier: String) -> Int {
-            switch identifier {
-            case UTType.png.identifier: return 0
-            case UTType.jpeg.identifier: return 1
-            case UTType.heic.identifier, UTType.heif.identifier: return 2
-            case UTType.image.identifier: return 3
-            default: return 4
-            }
-        }
         var seen = Set<String>()
-        let images = identifiers.filter { identifier in
+        return identifiers.filter { identifier in
             UTType(identifier)?.conforms(to: .image) == true && seen.insert(identifier).inserted
         }
-        // Stable: equal ranks keep the provider's own order.
-        return images.enumerated()
-            .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
-            .map { $0.element }
     }
 
     private func imageTypeIdentifiers(for provider: NSItemProvider) -> [String] {
