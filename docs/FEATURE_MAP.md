@@ -8144,7 +8144,7 @@ share sheet)
 - A picture as an image object, and its PNG: `Shared/ShareDraft/ProviderPicture.swift` (loadImage, pngData), used by the share sheet, paste and drop
 - The sheet: `ConduitShareExtension/ShareDraftModel.swift` (collect, save, ShareDraftProblem.message), `ConduitShareExtension/ShareDraftSheet.swift` (the What should Hermes do? section, title and symbol for an action)
 - The choice: `Shared/ShareDraft/ShareDraftEnvelope.swift` (ShareDraftAction, the envelope's `action`)
-- Pickup and the send: `Conduit/Services/AppState+ShareDraft.swift` (deliverSharedDraft, sharedDraftPrompt, launchSharedDraft: recorded only when receiveLaunch started the launch; noteSharedDraftOpening, sharedDraftOpeningEnded and setAsideSharedDraftThatStoppedConduit, with `AppState.sharedDraftRunID`), tests in `ConduitTests/ShareDraftTests+AppState.swift`
+- Pickup and the send: `Conduit/Services/AppState+ShareDraft.swift` (deliverSharedDraft, sharedDraftPrompt, launchSharedDraft: recorded only when receiveLaunch started the launch; noteSharedDraftOpening, sharedDraftOpeningEnded, endThisRunsSharedDraftOpening (going to the background, a draft still being copied included) and setAsideSharedDraftThatStoppedConduit; drafts are picked up only on screen, with `AppState.sharedDraftRunID`), tests in `ConduitTests/ShareDraftTests+AppState.swift`
 - Paste: `Conduit/Views/Components/ComposerPasteTextView.swift` (canLoadImageProvider, loadImageObject)
 - Drop: `Conduit/Views/Components/AttachmentDrop.swift` (stage, stageImageObject), `Conduit/Views/Components/ReturnKeyTextView.swift` (fieldDrop)
 - Tests: `ConduitTests/ShareDraftTests.swift`

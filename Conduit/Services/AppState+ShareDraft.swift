@@ -62,7 +62,7 @@ extension AppState {
     /// the user put off, is skipped.
     func pickUpSharedDrafts(now: Date = Date()) {
         guard sharedDraftLaunch == nil, !isDeliveringSharedDraft, sharedDraftChoice == nil,
-              !showLogin, !isVoiceCallInProgress,
+              isSceneActive, !showLogin, !isVoiceCallInProgress,
               let inbox = shareDraftInbox,
               !savedDashboardRegistry.dashboards.isEmpty else { return }
         let inComposer = Set(composerRestoreRequests.compactMap(\.sharedDraftID))
@@ -203,6 +203,15 @@ extension AppState {
     func sharedDraftOpeningEnded(_ id: UUID) {
         guard let mark = defaults.dictionary(forKey: Self.sharedDraftOpeningKey) as? [String: String],
               mark["draft"] == id.uuidString else { return }
+        defaults.removeObject(forKey: Self.sharedDraftOpeningKey)
+    }
+
+    /// Going to the background: whatever this run was opening is left
+    /// cleanly (still being copied, or waiting for its composer), so iOS
+    /// ending the suspended app doesn't make it look like the cause.
+    func endThisRunsSharedDraftOpening() {
+        guard let mark = defaults.dictionary(forKey: Self.sharedDraftOpeningKey) as? [String: String],
+              mark["run"] == sharedDraftRunID.uuidString else { return }
         defaults.removeObject(forKey: Self.sharedDraftOpeningKey)
     }
 

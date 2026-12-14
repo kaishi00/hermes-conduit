@@ -146,6 +146,23 @@ extension ShareDraftTests {
     }
 
     @MainActor
+    func testGoingToTheBackgroundMidDeliveryClearsTheMarkAndOpensNothingMore() async throws {
+        let appState = try makeAppState(active: home, dashboards: [home])
+        let first = try share(workspace: WidgetWorkspaceID(dashboardID: home.id, profile: "default"), createdAt: Date().addingTimeInterval(-60))
+        _ = try share(workspace: WidgetWorkspaceID(dashboardID: home.id, profile: "default"))
+        appState.pickUpSharedDrafts()
+        XCTAssertEqual(appState.sharedDraftLaunch?.envelopeID, first.id)
+        guard await waitUntil({ appState.isDeliveringSharedDraft || appState.sharedDraftLaunch == nil }, "the launch did not end") else { return }
+
+        _ = appState.handleScenePhase(.background)
+        XCTAssertNil(openingMark(appState), "left cleanly, so iOS ending the suspended app sets nothing aside")
+
+        guard await waitForDelivery(appState) else { return }
+        XCTAssertNil(appState.sharedDraftLaunch, "the next draft waits until Conduit is on screen")
+        XCTAssertNil(openingMark(appState))
+    }
+
+    @MainActor
     func testThisRunsOwnOpeningMarkDoesNotSetTheDraftAside() throws {
         let appState = try makeAppState(active: home, dashboards: [home])
         appState.isConnected = false
