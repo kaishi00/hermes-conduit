@@ -41,7 +41,6 @@ struct ComposerVoiceMessageButton: View {
     static let slideToLockDistance: CGFloat = 60
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.voiceMessageLockDrawnByHost) private var lockDrawnByHost
     /// When the press that may become a held recording began.
     @State private var pressBegan: Date?
     /// The finger slid far enough away that letting go throws the held
@@ -119,17 +118,12 @@ struct ComposerVoiceMessageButton: View {
             .macTooltip(label)
             // Above the button, outside its press: the lock to slide to
             // while held, then a locked recording's Pause/Resume, which
-            // works even while its Send waits for the chat. The chat's
-            // screen draws them itself, outside its edge bar, which takes
-            // no touch above the composer; elsewhere (a chat beside) the
-            // button does.
-            .overlay(alignment: .top) {
-                if !lockDrawnByHost {
-                    V2VoiceMessageLockAccessory(recorder: recorder, lockProgress: lockProgress)
-                }
-            }
+            // works even while its Send waits for the chat. The view
+            // holding the composer draws them where the button says it is
+            // (`voiceMessageLockAccessoryHost`): drawn from here, inside
+            // the chat's edge bar, Pause took no touch above the composer.
             .anchorPreference(key: VoiceMessageLockPlacementKey.self, value: .bounds) { bounds in
-                lockDrawnByHost ? VoiceMessageLockPlacement(micBounds: bounds, lockProgress: lockProgress) : nil
+                VoiceMessageLockPlacement(micBounds: bounds, lockProgress: lockProgress)
             }
     }
 

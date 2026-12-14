@@ -323,7 +323,8 @@ struct V2VoiceMessageLockAccessory: View {
 
 /// Where the composer's voice message mic is, and how far its held finger
 /// has slid toward the lock, for a host that draws the lock and Pause above
-/// the mic itself (`voiceMessageLockAccessoryHost`).
+/// the mic itself (`voiceMessageLockAccessoryHost`): every view that holds
+/// a `ComposerBar` hosts them.
 struct VoiceMessageLockPlacement {
     let micBounds: Anchor<CGRect>
     let lockProgress: CGFloat
@@ -336,19 +337,6 @@ struct VoiceMessageLockPlacementKey: PreferenceKey {
     }
 }
 
-private struct VoiceMessageLockDrawnByHostKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
-extension EnvironmentValues {
-    /// The chat's screen draws the mic's lock and Pause above it, outside
-    /// the composer's bar: the mic only says where it is.
-    var voiceMessageLockDrawnByHost: Bool {
-        get { self[VoiceMessageLockDrawnByHostKey.self] }
-        set { self[VoiceMessageLockDrawnByHostKey.self] = newValue }
-    }
-}
-
 extension View {
     /// Draws the composer mic's lock and Pause/Resume above it from here,
     /// over the whole chat, rather than from the mic. A bar at the screen's
@@ -356,21 +344,20 @@ extension View {
     /// bounds, so a Pause drawn from the mic, above the composer, couldn't
     /// be tapped there.
     func voiceMessageLockAccessoryHost(recorder: VoiceMessageRecorder) -> some View {
-        environment(\.voiceMessageLockDrawnByHost, true)
-            .overlayPreferenceValue(VoiceMessageLockPlacementKey.self) { placement in
-                GeometryReader { proxy in
-                    if let placement {
-                        let mic = proxy[placement.micBounds]
-                        // As from the mic: its top, the accessory offsetting itself up.
-                        Color.clear
-                            .frame(width: mic.width, height: mic.height)
-                            .allowsHitTesting(false)
-                            .overlay(alignment: .top) {
-                                V2VoiceMessageLockAccessory(recorder: recorder, lockProgress: placement.lockProgress)
-                            }
-                            .position(x: mic.midX, y: mic.midY)
-                    }
+        overlayPreferenceValue(VoiceMessageLockPlacementKey.self) { placement in
+            GeometryReader { proxy in
+                if let placement {
+                    let mic = proxy[placement.micBounds]
+                    // As from the mic: its top, the accessory offsetting itself up.
+                    Color.clear
+                        .frame(width: mic.width, height: mic.height)
+                        .allowsHitTesting(false)
+                        .overlay(alignment: .top) {
+                            V2VoiceMessageLockAccessory(recorder: recorder, lockProgress: placement.lockProgress)
+                        }
+                        .position(x: mic.midX, y: mic.midY)
                 }
             }
+        }
     }
 }

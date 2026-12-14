@@ -116,6 +116,8 @@ private struct V2BesideChatPaneContent: View, Equatable {
                 ComposerBar(appState: appState, chat: KeptComposerChat(chat, appState: appState))
                     .id(KeptChatComposerIdentity(dashboardID: chat.dashboardID, profile: chat.profile, sessionIDs: chat.sessionIDs))
             }
+            // Its mic's lock and Pause, above its composer.
+            .voiceMessageLockAccessoryHost(recorder: VoiceMessageRecorder.shared)
         }
     }
 }
