@@ -12083,7 +12083,7 @@ phone, which runs none of this
 - Conduit's kit has 120 of the 219 names Hermes' SDK exports; a plugin that imports another gets a stand-in that draws nothing. `desktop/test/hermesKit.test.ts` lists the rest: the places not drawn yet, Hermes Desktop's own screens, its marks and icon sets, color math, `useI18n`.
 - `composer.middleware` reads only a typed send: a voice message and a suggested reply go without it. A row mark sits inside the row's button, so it should be a mark, not a control: a button in it would open the chat too.
 
-**Checked:** 2026-12-14, #PHONEPR with desktop#1822 (`ctx.pet`; before that #4302, stage 3).
+**Checked:** 2026-12-14, #4589 with desktop#1822 (`ctx.pet`; before that #4302, stage 3).
 
 ## Pets (petdex)
 
@@ -12126,7 +12126,7 @@ plugin adds nothing; no notifier route)
 - The phone doesn't listen for Hermes' `pet.changed` (the desktop does): a pet picked elsewhere shows there within 2 minutes.
 - The phone's working line doesn't show a wave or failed pose at a turn's end; the desktop's floating pet does.
 
-**Checked:** 2026-12-14, #PHONEPR with desktop#1822 (stage 1).
+**Checked:** 2026-12-14, #4589 with desktop#1822 (stage 1).
 
 ## HTML written in replies
 
