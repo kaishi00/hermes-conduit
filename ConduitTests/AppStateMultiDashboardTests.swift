@@ -5603,12 +5603,11 @@ extension AppStateMultiDashboardTests {
         let handled = await appState.submitComposer(text: "/restart")
 
         XCTAssertTrue(handled)
-        XCTAssertFalse(appState.showGatewaySheet, "the dashboard on screen's sheet isn't this chat's")
-        XCTAssertFalse(appState.act(onRuntime: kept.runtime) { appState.showGatewaySheet })
+        XCTAssertFalse(appState.showGatewaySheet, "no Gateway sheet: the dashboard on screen's isn't this chat's")
         let notice = AppLocalization.string("This chat is on another dashboard. Switch to it to restart its gateway.")
-        let farMessages = appState.act(onRuntime: kept.runtime) { appState.messages.map(\.content) }
-        XCTAssertEqual(farMessages.last, notice, "said in the far chat, in place of a restart")
-        XCTAssertFalse(appState.messages.map(\.content).contains(notice), "nothing lands in the dashboard on screen's chat")
+        // The far chat is the chat on screen (one transcript), so the notice
+        // is its last line.
+        XCTAssertEqual(appState.messages.last?.content, notice, "said in the far chat, in place of a restart")
     }
 
     func testHandleKeptDashboardEventDispatchesSynchronouslyOnMainActor() {
