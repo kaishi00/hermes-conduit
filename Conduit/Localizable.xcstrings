@@ -52174,84 +52174,84 @@
         }
       }
     },
-    "Each call's transcript is saved to your Hermes server's history and shows under Voice in Sessions, where you can read it or resume the call. Needs an up-to-date Hermes notifier plugin. Shared by every live voice mode. Applies to the next conversation." : {
+    "Each call's transcript is saved to your Hermes server's history and shows under Voice in Sessions, where you can read it or resume the call. When a chat called you, or a call from a long chat ran in a side chat, the save also hands that chat what you said after its last request. Off: no transcript is saved and the chat gets no recap after you hang up, though requests and answers sent during the call still go through. Needs an up-to-date Hermes notifier plugin. Shared by every live voice mode. Applies to the next conversation." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das Transkript jedes Anrufs wird im Verlauf deines Hermes-Servers gespeichert und erscheint in „Sitzungen“ unter „Sprachmodus“, wo du es lesen oder den Anruf fortsetzen kannst. Erfordert ein aktuelles Hermes-Notifier-Plug-in. Gilt gemeinsam für alle Live-Sprachmodi. Gilt ab der nächsten Unterhaltung."
+            "value" : "Das Transkript jedes Anrufs wird im Verlauf deines Hermes-Servers gespeichert und erscheint in „Sitzungen“ unter „Sprachmodus“, wo du es lesen oder den Anruf fortsetzen kannst. Hat dich ein Chat angerufen oder lief ein Anruf aus einem langen Chat in einem Nebenchat, gibt das Speichern diesem Chat außerdem weiter, was du nach seiner letzten Anfrage gesagt hast. Aus: Es wird kein Transkript gespeichert und der Chat bekommt nach dem Auflegen keine Zusammenfassung; Anfragen und Antworten, die während des Anrufs gesendet wurden, kommen trotzdem an. Erfordert ein aktuelles Hermes-Notifier-Plug-in. Gilt gemeinsam für alle Live-Sprachmodi. Gilt ab der nächsten Unterhaltung."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La transcripción de cada llamada se guarda en el historial de tu servidor Hermes y aparece en Voz, dentro de Sesiones, donde puedes leerla o reanudar la llamada. Requiere un plugin de notificaciones de Hermes actualizado. Se comparte con todos los modos de voz en vivo. Se aplica a la próxima conversación."
+            "value" : "La transcripción de cada llamada se guarda en el historial de tu servidor Hermes y aparece en Voz, dentro de Sesiones, donde puedes leerla o reanudar la llamada. Si un chat te llamó, o una llamada desde un chat largo se hizo en un chat aparte, al guardarla también se le pasa a ese chat lo que dijiste después de su última petición. Desactivado: no se guarda la transcripción y el chat no recibe un resumen al colgar, aunque las peticiones y respuestas enviadas durante la llamada sí llegan. Requiere un plugin de notificaciones de Hermes actualizado. Se comparte con todos los modos de voz en vivo. Se aplica a la próxima conversación."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La transcription de chaque appel est enregistrée dans l'historique de votre serveur Hermes et s'affiche sous Voix dans Sessions, où vous pouvez la lire ou reprendre l'appel. Nécessite un plugin de notification Hermes à jour. Partagé par tous les modes vocaux en direct. S'applique à la prochaine conversation."
+            "value" : "La transcription de chaque appel est enregistrée dans l'historique de votre serveur Hermes et s'affiche sous Voix dans Sessions, où vous pouvez la lire ou reprendre l'appel. Si une conversation vous a appelé, ou si un appel lancé depuis une longue conversation s'est déroulé dans une conversation annexe, l'enregistrement transmet aussi à cette conversation ce que vous avez dit après sa dernière demande. Désactivé : aucune transcription n'est enregistrée et la conversation ne reçoit aucun récapitulatif après l'appel, mais les demandes et réponses envoyées pendant l'appel passent quand même. Nécessite un plugin de notification Hermes à jour. Partagé par tous les modes vocaux en direct. S'applique à la prochaine conversation."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Transkrip setiap panggilan disimpan ke riwayat server Hermes Anda dan muncul di bawah Suara di Sesi, tempat Anda dapat membacanya atau melanjutkan panggilan. Memerlukan plugin notifier Hermes versi terbaru. Digunakan bersama oleh semua mode Live Voice. Berlaku mulai percakapan berikutnya."
+            "value" : "Transkrip setiap panggilan disimpan ke riwayat server Hermes Anda dan muncul di bawah Suara di Sesi, tempat Anda dapat membacanya atau melanjutkan panggilan. Jika sebuah chat menelepon Anda, atau panggilan dari chat panjang berjalan di chat sampingan, penyimpanan juga meneruskan ke chat itu apa yang Anda katakan setelah permintaan terakhirnya. Nonaktif: tidak ada transkrip yang disimpan dan chat tidak mendapat ringkasan setelah Anda menutup panggilan, meski permintaan dan jawaban yang dikirim selama panggilan tetap terkirim. Memerlukan plugin notifier Hermes versi terbaru. Digunakan bersama oleh semua mode Live Voice. Berlaku mulai percakapan berikutnya."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La trascrizione di ogni chiamata viene salvata nella cronologia del tuo server Hermes e appare in Voce, in Sessioni, dove puoi leggerla o riprendere la chiamata. Richiede un plugin di notifica di Hermes aggiornato. Impostazione condivisa da tutte le modalità Voce live. Vale dalla prossima conversazione."
+            "value" : "La trascrizione di ogni chiamata viene salvata nella cronologia del tuo server Hermes e appare in Voce, in Sessioni, dove puoi leggerla o riprendere la chiamata. Se una chat ti ha chiamato, o una chiamata da una chat lunga si è svolta in una chat a parte, il salvataggio passa anche a quella chat ciò che hai detto dopo la sua ultima richiesta. Disattivato: non viene salvata nessuna trascrizione e la chat non riceve un riepilogo quando riagganci, ma le richieste e le risposte inviate durante la chiamata arrivano comunque. Richiede un plugin di notifica di Hermes aggiornato. Impostazione condivisa da tutte le modalità Voce live. Vale dalla prossima conversazione."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "各通話の文字起こしはHermesサーバの履歴に保存され、「セッション」の「音声」に表示されます。そこで内容を読んだり、通話を再開したりできます。最新のHermes通知プラグインが必要です。すべてのライブ音声モードで共通の設定です。次回の会話から適用されます。"
+            "value" : "各通話の文字起こしはHermesサーバの履歴に保存され、「セッション」の「音声」に表示されます。そこで内容を読んだり、通話を再開したりできます。チャットからかかってきた通話や、長いチャットから始めて別チャットで進んだ通話では、保存時に最後のリクエスト以降に話した内容もそのチャットに渡されます。オフにすると文字起こしは保存されず、通話を切った後にチャットへ要約も届きません。通話中に送ったリクエストや回答は届きます。最新のHermes通知プラグインが必要です。すべてのライブ音声モードで共通の設定です。次回の会話から適用されます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "각 통화의 대화 내용은 Hermes 서버의 기록에 저장되고 ‘세션’의 ‘음성’ 아래에 표시돼요. 거기서 내용을 읽거나 통화를 재개할 수 있어요. 최신 Hermes 알림 플러그인이 필요해요. 모든 라이브 음성 모드에 공통으로 적용돼요. 다음 대화부터 적용돼요."
+            "value" : "각 통화의 대화 내용은 Hermes 서버의 기록에 저장되고 ‘세션’의 ‘음성’ 아래에 표시돼요. 거기서 내용을 읽거나 통화를 재개할 수 있어요. 채팅이 전화를 걸었거나 긴 채팅에서 시작한 통화가 별도 채팅에서 진행됐다면, 저장할 때 마지막 요청 이후에 말한 내용도 그 채팅에 전달돼요. 끄면 대화 내용이 저장되지 않고 통화를 끊은 뒤 채팅에 요약도 가지 않아요. 통화 중에 보낸 요청과 답변은 그대로 전달돼요. 최신 Hermes 알림 플러그인이 필요해요. 모든 라이브 음성 모드에 공통으로 적용돼요. 다음 대화부터 적용돼요."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Transkrypcja każdego połączenia jest zapisywana w historii Twojego serwera Hermes i pojawia się w sekcji Głos w Sesjach, gdzie możesz ją przeczytać lub wznowić połączenie. Wymaga aktualnej wtyczki powiadomień Hermes. Wspólne dla wszystkich trybów głosowych Live. Obowiązuje od następnej rozmowy."
+            "value" : "Transkrypcja każdego połączenia jest zapisywana w historii Twojego serwera Hermes i pojawia się w sekcji Głos w Sesjach, gdzie możesz ją przeczytać lub wznowić połączenie. Jeśli zadzwonił do Ciebie czat albo połączenie z długiego czatu toczyło się w czacie pobocznym, zapis przekazuje temu czatowi także to, co powiedziałeś po jego ostatniej prośbie. Wyłączone: transkrypcja nie jest zapisywana, a czat nie dostaje podsumowania po rozłączeniu, choć prośby i odpowiedzi wysłane w trakcie połączenia nadal docierają. Wymaga aktualnej wtyczki powiadomień Hermes. Wspólne dla wszystkich trybów głosowych Live. Obowiązuje od następnej rozmowy."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A transcrição de cada chamada é salva no histórico do seu servidor Hermes e aparece em Voz, nas Sessões, onde você pode lê-la ou retomar a chamada. Requer um plugin notificador do Hermes atualizado. Compartilhado por todos os modos de voz ao vivo. Vale a partir da próxima conversa."
+            "value" : "A transcrição de cada chamada é salva no histórico do seu servidor Hermes e aparece em Voz, nas Sessões, onde você pode lê-la ou retomar a chamada. Se um chat ligou para você, ou uma chamada de um chat longo rodou num chat paralelo, ao salvar o chat também recebe o que você disse depois do último pedido dele. Desativado: nenhuma transcrição é salva e o chat não recebe um resumo quando você desliga, mas pedidos e respostas enviados durante a chamada ainda chegam. Requer um plugin notificador do Hermes atualizado. Compartilhado por todos os modos de voz ao vivo. Vale a partir da próxima conversa."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Расшифровка каждого звонка сохраняется в истории вашего сервера Hermes и отображается в разделе «Голос» в «Сеансах», где её можно прочитать или продолжить звонок. Нужна актуальная версия плагина уведомлений Hermes. Общая настройка для всех Live-режимов. Действует со следующего разговора."
+            "value" : "Расшифровка каждого звонка сохраняется в истории вашего сервера Hermes и отображается в разделе «Голос» в «Сеансах», где её можно прочитать или продолжить звонок. Если звонил чат или звонок из длинного чата шёл в побочном чате, при сохранении этот чат также получает то, что вы сказали после его последнего запроса. Выключено: расшифровка не сохраняется, и чат не получает сводку после звонка, но запросы и ответы, отправленные во время звонка, всё равно доходят. Нужна актуальная версия плагина уведомлений Hermes. Общая настройка для всех Live-режимов. Действует со следующего разговора."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Her aramanın transkripti Hermes sunucunuzun geçmişine kaydedilir ve Oturumlar'da Ses altında görünür; orada okuyabilir veya aramayı sürdürebilirsiniz. Güncel bir Hermes bildirim eklentisi gerekir. Tüm canlı ses modları için ortaktır. Sonraki konuşmada geçerli olur."
+            "value" : "Her aramanın transkripti Hermes sunucunuzun geçmişine kaydedilir ve Oturumlar'da Ses altında görünür; orada okuyabilir veya aramayı sürdürebilirsiniz. Bir sohbet sizi aradıysa veya uzun bir sohbetten başlayan arama yan sohbette sürdüyse, kayıt o sohbete son isteğinden sonra söylediklerinizi de iletir. Kapalı: transkript kaydedilmez ve kapattıktan sonra sohbete özet gitmez; arama sırasında gönderilen istekler ve yanıtlar yine de iletilir. Güncel bir Hermes bildirim eklentisi gerekir. Tüm canlı ses modları için ortaktır. Sonraki konuşmada geçerli olur."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每次通话的转写会保存到你的 Hermes 服务器历史记录中，并显示在“会话”的“语音”下，你可以在那里阅读或继续通话。需要最新的 Hermes 通知插件。所有实时语音模式共用此设置。将在下一次对话中生效。"
+            "value" : "每次通话的转写会保存到你的 Hermes 服务器历史记录中，并显示在“会话”的“语音”下，你可以在那里阅读或继续通话。如果是某个对话打给你的，或从长对话发起的通话在旁支对话中进行，保存时还会把你在它最后一个请求之后说的话交给该对话。关闭后：不保存转写，挂断后对话也收不到回顾；通话中发出的请求和回答仍会送达。需要最新的 Hermes 通知插件。所有实时语音模式共用此设置。将在下一次对话中生效。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每次通話的逐字稿都會儲存到你 Hermes 伺服器的記錄中，並顯示在「工作階段」的「語音」下，你可以在那裡閱讀或繼續通話。需要最新的 Hermes 通知外掛程式。所有即時語音模式共用此設定。下次對話起生效。"
+            "value" : "每次通話的逐字稿都會儲存到你 Hermes 伺服器的記錄中，並顯示在「工作階段」的「語音」下，你可以在那裡閱讀或繼續通話。如果是某個對話打給你的，或從長對話發起的通話在旁支對話中進行，儲存時還會把你在它最後一個請求之後說的話交給該對話。關閉後：不儲存逐字稿，掛斷後對話也收不到回顧；通話中送出的請求和回答仍會送達。需要最新的 Hermes 通知外掛程式。所有即時語音模式共用此設定。下次對話起生效。"
           }
         }
       }
