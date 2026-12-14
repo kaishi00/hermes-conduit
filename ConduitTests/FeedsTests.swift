@@ -313,30 +313,44 @@ final class FeedsTests: XCTestCase {
         XCTAssertTrue(created.listedOnce)
         XCTAssertTrue(created.closes(Seen(listed: false, dashboard: opened)))
 
-        // A new feed the list never read: a switch (reset's nil, then the
-        // next dashboard) closes it.
+        // A new feed the list never read: a leave closes it, whether or not
+        // the next dashboard's list reads (issue 4437: one with no feeds
+        // never gets a dashboard), and so does another dashboard read.
         var neverRead = FeedSettingsListing(listedOnce: false, openedOn: opened)
         XCTAssertFalse(neverRead.closes(Seen(listed: false, dashboard: opened)))
-        XCTAssertTrue(neverRead.closes(Seen(listed: false, dashboard: nil)))
+        XCTAssertFalse(neverRead.closes(Seen(listed: false, dashboard: nil)), "a refresh's reset isn't a leave")
+        XCTAssertTrue(neverRead.closes(Seen(listed: false, dashboard: nil, leaves: 1)))
         var switched = FeedSettingsListing(listedOnce: false, openedOn: opened)
         XCTAssertTrue(switched.closes(Seen(listed: false, dashboard: UUID())))
 
         // New Feed before the Inbox's first read: opened on the dashboard
         // on screen, the list's nil waits for its first read...
-        var early = FeedSettingsListing(listedOnce: false, openedOn: opened)
-        XCTAssertFalse(early.closes(Seen(listed: false, dashboard: nil)))
-        XCTAssertFalse(early.closes(Seen(listed: false, dashboard: opened)))
-        // ...and a reset after it, or another dashboard, closes it.
-        XCTAssertTrue(early.closes(Seen(listed: false, dashboard: nil)))
-        var earlySwitched = FeedSettingsListing(listedOnce: false, openedOn: opened)
-        XCTAssertFalse(earlySwitched.closes(Seen(listed: false, dashboard: nil)))
-        XCTAssertTrue(earlySwitched.closes(Seen(listed: false, dashboard: UUID())))
+        var early = FeedSettingsListing(listedOnce: false, openedOn: opened, openedAtLeaves: 3)
+        XCTAssertFalse(early.closes(Seen(listed: false, dashboard: nil, leaves: 3)))
+        XCTAssertFalse(early.closes(Seen(listed: false, dashboard: opened, leaves: 3)))
+        // ...and a leave after it, or another dashboard, closes it.
+        XCTAssertTrue(early.closes(Seen(listed: false, dashboard: nil, leaves: 4)))
+        var earlySwitched = FeedSettingsListing(listedOnce: false, openedOn: opened, openedAtLeaves: 3)
+        XCTAssertFalse(earlySwitched.closes(Seen(listed: false, dashboard: nil, leaves: 3)))
+        XCTAssertTrue(earlySwitched.closes(Seen(listed: false, dashboard: UUID(), leaves: 3)))
 
         // No dashboard at all: only the listing counts.
         var none = FeedSettingsListing(listedOnce: false, openedOn: nil)
         XCTAssertFalse(none.closes(Seen(listed: false, dashboard: opened)))
         XCTAssertFalse(none.closes(Seen(listed: true, dashboard: opened)))
         XCTAssertTrue(none.closes(Seen(listed: false, dashboard: opened)))
+    }
+
+    /// Issue 4437: a dashboard leave counts one on the list, so a feed's
+    /// settings opened before it close even when the next dashboard keeps
+    /// no feeds; a refresh that finds no stores resets without one.
+    func testADashboardLeaveCountsOneAndARefreshResetDoesNot() async {
+        let appState = AppState(defaults: makeScratchDefaults("FeedsLeave"), loadSavedConnection: false)
+        let before = appState.feedsList.leaves
+        appState.resetFeedsForDashboardLeave()
+        XCTAssertEqual(appState.feedsList.leaves, before + 1)
+        appState.feedsList.reset()
+        XCTAssertEqual(appState.feedsList.leaves, before + 1, "a plain reset isn't a leave")
     }
 
     /// The model's dashboard goes with a leave, so open settings see it.
@@ -383,6 +397,76 @@ final class FeedsTests: XCTestCase {
         let nothingShown = FeedReportsReread.merge(shown: [], cursors: [:], answers: [.failed(far)])
         XCTAssertTrue(nothingShown.rows.isEmpty)
         XCTAssertTrue(nothingShown.cursors.isEmpty)
+    }
+
+    /// Issue 4455: what the last finished read left is kept apart from the
+    /// view's cursors, so a read that starts while another is on its way
+    /// (the cursors emptied) and fails keeps the store's next page; a kept
+    /// next page after a failed Load More offers Try Again again; a kept
+    /// row from a feed muted since goes; another filter keeps nothing.
+    func testKeptReadsSurviveOverlapsAndOfferTheFailedPageAgain() throws {
+        let here = FeedSource(profile: "default")
+        let far = FeedSource(profile: "default", dashboardID: UUID())
+        func row(_ source: FeedSource, _ id: String, at: Double) throws -> FeedReportRow {
+            FeedReportRow(source: source, report: try XCTUnwrap(FeedReport(report(id, at: at))))
+        }
+        let key = FeedReportsReread.Key(dashboard: nil, severity: nil, unreadOnly: false)
+        var kept = FeedReportsReread.Kept()
+        let first = try [row(here, "r_0000000000000009", at: 90), row(far, "r_0000000000000008", at: 80)]
+        let read = kept.finish(key, shown: [], answers: [
+            .read(here, [first[0]], next: "90:r_9"), .read(far, [first[1]], next: "80:r_8")
+        ])
+        XCTAssertEqual(read.cursors, [here: "90:r_9", far: "80:r_8"])
+        XCTAssertFalse(read.moreFailed)
+
+        // Load More from far fails; a read starts (the view's cursors empty),
+        // a second one starts before it ends and fails for far: the first
+        // never finishes, the second keeps far's rows, page and Try Again.
+        kept.pageFailed(far)
+        let overlapped = kept.finish(key, shown: read.rows, answers: [.read(here, [first[0]], next: nil), .failed(far)])
+        XCTAssertEqual(overlapped.cursors, [far: "80:r_8"])
+        XCTAssertTrue(overlapped.moreFailed, "far's last row may be on screen already: Try Again stays")
+        XCTAssertEqual(Set(overlapped.rows.map(\.report.id)), ["r_0000000000000009", "r_0000000000000008"])
+
+        // far reads fine next: its own page, no Try Again.
+        let back = kept.finish(key, shown: overlapped.rows, answers: [.read(far, [first[1]], next: "80:r_8")])
+        XCTAssertFalse(back.moreFailed)
+        kept.pageRead(far, next: nil)
+        XCTAssertTrue(kept.cursors.isEmpty, "far has no more")
+
+        // A kept row whose feed is muted since goes.
+        let muted = kept.finish(key, shown: back.rows, answers: [.failed(far)], dropsKept: { $0.source == far })
+        XCTAssertTrue(muted.rows.isEmpty)
+
+        // Another filter keeps nothing.
+        let other = FeedReportsReread.Key(dashboard: nil, severity: .critical, unreadOnly: false)
+        let filtered = kept.finish(other, shown: back.rows, answers: [.failed(far)])
+        XCTAssertTrue(filtered.rows.isEmpty)
+        XCTAssertFalse(filtered.moreFailed)
+    }
+
+    /// Issue 4455: Mark All as Read's successful marks go on the rows shown,
+    /// up to each store's newest and on a feed's page that feed's only, so a
+    /// failed read right after keeps them read.
+    func testMarkAllReadMarksTheRowsAFailedReadKeeps() throws {
+        let here = FeedSource(profile: "default")
+        let far = FeedSource(profile: "default", dashboardID: UUID())
+        func row(_ source: FeedSource, _ id: String, at: Double) throws -> FeedReportRow {
+            FeedReportRow(source: source, report: try XCTUnwrap(FeedReport(report(id, at: at))))
+        }
+        let rows = try [row(here, "r_0000000000000009", at: 90), row(here, "r_0000000000000011", at: 110),
+                        row(far, "r_0000000000000008", at: 80)]
+        let marked = FeedReportsReread.applyingMarks([(here, Date(timeIntervalSince1970: 100))], feed: nil, to: rows)
+        XCTAssertEqual(marked.map(\.report.read), [true, false, false], "up to the newest marked, that store's only")
+        let feed = rows[0].report.feedID
+        let otherFeed = FeedReportsReread.applyingMarks([(here, Date(timeIntervalSince1970: 200))], feed: feed + "x", to: rows)
+        XCTAssertEqual(otherFeed.map(\.report.read), [false, false, false], "a feed's page marks that feed's only")
+
+        var kept = FeedReportsReread.Kept()
+        let key = FeedReportsReread.Key(dashboard: nil, severity: nil, unreadOnly: false)
+        _ = kept.finish(key, shown: [], answers: [.read(here, Array(rows.prefix(2)), next: nil)])
+        let after = kept.finish(key, shown: marked, answers: [.failed(here)])
+        XCTAssertEqual(after.rows.first { $0.report.id == "r_0000000000000009" }?.report.read, true)
     }
 
     /// A folder's page stays once its last feed moves out (its name,
