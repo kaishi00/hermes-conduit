@@ -2577,6 +2577,35 @@ extension AppStateMultiDashboardTests {
     /// its own runtime, with a chat under the same id on the dashboard on
     /// screen. Only the far chat goes: the screen's keeps its row, its YOLO
     /// override, its star, its place in the Archived list and its call.
+    /// Issue 4458: a link naming the far chat open in place by its stored
+    /// id is the chat on screen, so nothing hides while it opens; another
+    /// chat of that dashboard is still another chat.
+    func testALinkToTheFarChatOnScreenByItsStoredIdHidesNothing() throws {
+        let (appState, _, vps) = heldSwitchFixture()
+        let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "held")
+        let farHeld = HeldDashboardRequests(baseURL: vps.normalizedURL)
+        addTeardownBlock { @MainActor in farHeld.releaseAll() }
+        let kept = KeptDashboardRuntime(client: HermesClient(connection: connection, profile: "default"),
+                                        bridge: farHeld.bridge, connection: connection, keptAt: Date())
+        appState.keptDashboardRuntimes[vps.id] = kept
+        var farRow = macSession("far-runtime")
+        farRow.storedSessionId = "far-stored"
+        kept.runtime.sessions = [farRow, macSession("far-other")]
+        appState.sessions = [macSession("screen-chat")]
+        appState.farChat = FarChatOwner(dashboardID: vps.id, profile: "default")
+        appState.activeSessionId = "far-runtime"
+
+        let toStored = appState.beginExplicitChatViewportTransition()
+        appState.noteChatScreenOpening(.chat(["far-stored"]), generation: toStored, dashboardID: vps.id)
+        XCTAssertFalse(appState.chatScreenAwaitsAnotherChat, "the far chat on screen, by its stored id")
+        appState.finishChatViewportTransition(generation: toStored)
+
+        let toOther = appState.beginExplicitChatViewportTransition()
+        appState.noteChatScreenOpening(.chat(["far-other"]), generation: toOther, dashboardID: vps.id)
+        XCTAssertTrue(appState.chatScreenAwaitsAnotherChat, "another of its dashboard's chats")
+        appState.finishChatViewportTransition(generation: toOther)
+    }
+
     func testAFarChatsDeleteLeavesTheScreensChatUnderItsIdAlone() async throws {
         let (appState, held, vps) = heldSwitchFixture()
         // No dashboard id on its bridge: one reads a WebKit store of its own first.

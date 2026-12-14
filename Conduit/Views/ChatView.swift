@@ -341,8 +341,25 @@ struct ChatView: View {
             // Under a laptop's crease, the card the turn waits on comes
             // first, under the crease, with Approve and Deny in reach
             // (mockup D); the docks and the composer keep to the bottom.
+            // Hidden with the transcript while another chat opens (issue
+            // 4354): its Approve would answer the chat being left. Kept in
+            // place, collapsed, so an answer half typed into it is still
+            // there when an open that stands down shows it again. Disabled
+            // and out of focus meanwhile, so Return in its field can't send
+            // an answer to the chat being left either.
             if cardInDeckID != nil {
+                let awaitsAnotherChat = appState.chatScreenAwaitsAnotherChat
                 foldDeckCard
+                    .frame(height: awaitsAnotherChat ? 0 : nil, alignment: .top)
+                    .clipped()
+                    .opacity(awaitsAnotherChat ? 0 : 1)
+                    .disabled(awaitsAnotherChat)
+                    .allowsHitTesting(!awaitsAnotherChat)
+                    .accessibilityHidden(awaitsAnotherChat)
+                    .onChange(of: awaitsAnotherChat) { _, hidden in
+                        guard hidden else { return }
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
             }
             // In a Bot Chat's deck, its running workstreams, a chip each
             // (mockup E1); not out of the deck, where the title's work

@@ -2568,6 +2568,48 @@ final class BotModeTests: XCTestCase {
         XCTAssertNil(harness.appState.errorMessage, "standing down is no failure")
     }
 
+    /// Issue 4458: another combined dashboard's chat is another chat, even
+    /// under the id on screen; an open that already replaced
+    /// the chat isn't stood down by Back; and the voice message refusal
+    /// names the chat on its way.
+    func testAnotherDashboardsChatOpeningHidesTheChatAndSaysWhyVoiceWaits() async {
+        let harness = makeBotHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+            openSessionWithProfile: { _, _, _, _ in
+                SessionResumeResult(sessionId: "chat-a", storedSessionId: nil, messages: [],
+                                    snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)]))
+            },
+            refreshContext: { _, _ in },
+            findBotChat: { _, _ in [] }
+        ))
+        harness.appState.client = HermesClient(
+            connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+            profile: "default"
+        )
+        harness.appState.activeSessionId = "chat-a"
+
+        let sameChat = harness.appState.beginExplicitChatViewportTransition()
+        harness.appState.noteChatScreenOpening(.chat(["chat-a"]), generation: sameChat)
+        XCTAssertFalse(harness.appState.chatScreenAwaitsAnotherChat, "the chat on screen")
+        harness.appState.finishChatViewportTransition(generation: sameChat)
+
+        let elsewhere = harness.appState.beginExplicitChatViewportTransition()
+        harness.appState.noteChatScreenOpening(.chat(["chat-a"]), generation: elsewhere, dashboardID: UUID())
+        XCTAssertTrue(harness.appState.chatScreenAwaitsAnotherChat, "the same id on another combined dashboard")
+        XCTAssertEqual(
+            harness.appState.voiceMessageUnavailableReason,
+            AppLocalization.string("Voice messages send once the chat you opened is on screen.", table: .voice)
+        )
+
+        harness.appState.markChatViewportReplacement()
+        XCTAssertFalse(harness.appState.chatScreenAwaitsAnotherChat)
+        harness.appState.standDownChatOpenOnItsWay()
+        XCTAssertTrue(
+            harness.appState.chatViewportTransitionIsCurrent(generation: elsewhere),
+            "an open that replaced the chat lands under the list"
+        )
+        harness.appState.finishChatViewportTransition(generation: elsewhere)
+    }
+
     /// A tap made while Conduit is still connecting (a cold launch's first
     /// seconds) waits for the connection under the chat's cover and then
     /// opens, rather than fail at once and pop the pushed screen back to

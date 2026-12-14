@@ -22,6 +22,11 @@ extension AppState {
         case .steer, .interrupt, .queue, .stop:
             return AppLocalization.string("Voice messages send once the reply has finished.", table: .voice)
         case .unavailable:
+            // Another chat on its way hasn't replaced the one on screen
+            // (issue 4354): the hidden chat takes nothing, connected or not.
+            if chatScreenAwaitsAnotherChat {
+                return AppLocalization.string("Voice messages send once the chat you opened is on screen.", table: .voice)
+            }
             return AppLocalization.string("Voice messages send once Conduit is connected to the chat.", table: .voice)
         }
     }

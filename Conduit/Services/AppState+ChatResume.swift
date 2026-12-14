@@ -257,14 +257,22 @@ extension AppState {
         guard let opening = chatScreenOpening, let transition = chatViewportTransition,
               transition.generation == opening.generation, !transition.hasReplacement else { return false }
         // Another combined dashboard's chat is another chat, whatever its
-        // id or its bot's name.
-        if let dashboardID = opening.dashboardID, let onScreen = chatOnScreenDashboardID,
-           dashboardID != onScreen { return true }
+        // id or its bot's name. One named while the screen's dashboard is
+        // unknown (an unsaved server's chat) counts as another chat too.
+        if let dashboardID = opening.dashboardID, dashboardID != chatOnScreenDashboardID { return true }
         switch opening.target {
         case .chat(let ids):
             guard let open = activeSessionId else { return true }
             var onScreen: Set<String> = [open]
-            for row in sessions + cronSessions where row.nestingIDs.contains(open) {
+            // A far chat open in place is listed by its own dashboard, so a
+            // link naming it by another of its ids still finds it. A profile
+            // hand-off empties that list until the next read; a link in that
+            // window hides the chat until the open re-seeds it.
+            var rows = sessions + cronSessions
+            if let far = farChat, far.dashboardID != dashboardIDOnScreen {
+                rows += runtime(for: far.dashboardID)?.sessions ?? []
+            }
+            for row in rows where row.nestingIDs.contains(open) {
                 onScreen.formUnion(row.nestingIDs)
             }
             return onScreen.isDisjoint(with: ids)
