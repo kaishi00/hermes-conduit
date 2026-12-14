@@ -6304,7 +6304,7 @@ desktop, "Not run on this computer" when it was refused · the phone's step
 row for the same chat ("On your computer", "Not run on your computer", the
 same wordings read) · Control from Hermes (its downloaded cua-driver is what
 Hermes' `computer_use` drives here, over `device.exec`; its bar shows who while
-a bot does, and its Stop ends that and every chat's permission) · the
+a bot does, and its Stop ends that and the permission of every bot that used the screen) · the
 desktop's README · the plugin's `conduit_user_computer` turn line and
 description (say `computer_use` with `device="user"` reaches the same computer,
 notifier #1532; the tools, prompt and routing are otherwise Hermes' own) · the Watch and CarPlay (not
