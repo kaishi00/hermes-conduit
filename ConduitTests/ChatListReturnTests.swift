@@ -348,6 +348,57 @@ final class ChatListReturnTests: XCTestCase {
         XCTAssertNil(appState.chatListClosedForOpen)
     }
 
+    /// Issue 4405: the newest Bot Chat open owns the hold on the chat under
+    /// the list, so an older open's late end can't hand it back while the
+    /// newer one is on its way; the newer one's end does.
+    func testOnlyTheNewestBotChatOpenHandsTheChatUnderTheListBack() {
+        let (appState, replied) = chatWithAReplyUnderTheList()
+        appState.beginOpeningBotChat("atlas")
+        appState.showSidebar = true
+        appState.beginOpeningBotChat("bolt")
+        XCTAssertEqual(appState.chatListHoldOwner, "bolt")
+
+        appState.endOpeningBotChat("atlas")
+        XCTAssertEqual(appState.chatListClosedForOpen, "open", "atlas's late end leaves bolt's hold")
+        XCTAssertTrue(appState.isSessionUnread(replied))
+
+        appState.endOpeningBotChat("bolt")
+        XCTAssertNil(appState.chatListClosedForOpen, "bolt opened nothing: the chat shows again")
+        XCTAssertNil(appState.chatListHoldOwner)
+    }
+
+    /// Issue 4405: a New Chat still on its way past the hold's bound keeps
+    /// the chat under the list unread; once it ends, the bound counts.
+    func testANewChatSlowerThanTheBoundKeepsTheHold() {
+        let (appState, replied) = chatWithAReplyUnderTheList()
+        var now = Date()
+        appState.chatReadStateNow = { now }
+        appState.dismissSidebarDrawer(opening: true)
+        appState.isStartingNewChat = true
+        now = now.addingTimeInterval(AppState.chatListHoldSeconds + 1)
+
+        XCTAssertFalse(appState.chatListHoldExpired(for: "open"), "the New Chat hasn't failed, only taken long")
+        XCTAssertTrue(appState.chatListHoldsChatOnScreen)
+        appState.observeChatReadState()
+        XCTAssertTrue(appState.isSessionUnread(replied))
+
+        appState.isStartingNewChat = false
+        XCTAssertTrue(appState.chatListHoldExpired(for: "open"))
+        XCTAssertFalse(appState.chatListHoldsChatOnScreen)
+    }
+
+    /// Issue 4405: a New Chat in a folder for the profile in use whose
+    /// create starts nothing hands the chat under the list back at once.
+    func testAFailedNewChatInAFolderHandsTheChatUnderTheListBack() async {
+        let (appState, _) = chatWithAReplyUnderTheList()
+        appState.dismissSidebarDrawer(opening: true)
+        XCTAssertEqual(appState.chatListClosedForOpen, "open")
+
+        await appState.createNewSessionSwitchingIfNeeded(cwd: "/tmp/project", inProfile: appState.activeProfile)
+
+        XCTAssertNil(appState.chatListClosedForOpen)
+    }
+
     /// Conduit leaving the screen with the list up doesn't read the chat
     /// under it either; closing the list later, for nothing else, does.
     func testLeavingTheAppWithTheListUpLeavesTheReplyUnderItUnread() {

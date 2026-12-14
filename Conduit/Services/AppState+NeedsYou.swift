@@ -622,6 +622,9 @@ extension AppState {
                     if let reveal, self.pendingNeedsYouReveal?.opening == reveal.opening {
                         self.pendingNeedsYouReveal = nil
                     }
+                    // Nothing opened: the chat the list closed over shows
+                    // again now, not at the hold's bound (issue 4405).
+                    self.releaseChatListHold()
                     if self.errorMessage == nil {
                         self.showChatOpenFailure(unavailable, sessionIDs: Self.notificationRouteChatIDs(target))
                     }
@@ -633,6 +636,7 @@ extension AppState {
                     if let reveal, self.pendingNeedsYouReveal?.opening == reveal.opening {
                         self.pendingNeedsYouReveal = nil
                     }
+                    self.releaseChatListHold()
                     if outcome == .retry {
                         self.publishNotificationRouteFailure(for: target)
                     }

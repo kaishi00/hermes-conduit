@@ -3588,30 +3588,46 @@ final class AppState: ObservableObject {
     /// shows again, or the open has had chatListHoldSeconds to land
     /// (issue 4390).
     var chatListClosedForOpen: String? {
-        didSet { if chatListClosedForOpen == nil { chatListClosedForOpenUntil = nil } }
+        didSet {
+            if chatListClosedForOpen == nil {
+                chatListClosedForOpenUntil = nil
+                chatListHoldOwner = nil
+            }
+        }
     }
     var chatListClosedForOpenUntil: Date?
+    /// The Bot Chat open that holds the chat the list closed over, when one
+    /// does (beginOpeningBotChat): only its own end hands the chat back, so
+    /// an older open's late cleanup can't release a newer open's hold
+    /// (issue 4405). Nil for any other open, whose end releases it.
+    var chatListHoldOwner: String?
     static let chatListHoldSeconds: TimeInterval = 20
+    /// A New Chat or a Bot Chat still on its way keeps the hold past its
+    /// chatListHoldSeconds: it hasn't failed, only taken long (issue 4405).
+    var chatListHoldOpenPending: Bool { isStartingNewChat || botChatOpening != nil }
     /// Whether the chat on screen is still the one the list closed over for
     /// an open on its way.
     var chatListHoldsChatOnScreen: Bool {
         guard let held = chatListClosedForOpen, held == activeSessionId,
               let until = chatListClosedForOpenUntil else { return false }
-        return until > chatReadStateNow()
+        return until > chatReadStateNow() || chatListHoldOpenPending
     }
     /// The open the list closed for won't land (it failed, or nothing was
-    /// started): the chat it closed over shows again.
-    func releaseChatListHold() {
+    /// started): the chat it closed over shows again. `owner`: a Bot Chat
+    /// open's, which releases only a hold it owns or one no open owns.
+    func releaseChatListHold(owner: String? = nil) {
         guard chatListClosedForOpen == activeSessionId else { return }
+        if let held = chatListHoldOwner, held != owner { return }
         chatListClosedForOpen = nil
         // It shows from here on, so leaving it counts again (noteChatLeft).
         if chatLeftForList == activeSessionId { chatLeftForList = nil }
     }
     /// The open the list closed over this chat for has had its
-    /// chatListHoldSeconds: the chat counts as showing again.
+    /// chatListHoldSeconds, and none is still on its way: the chat counts as
+    /// showing again.
     func chatListHoldExpired(for sessionID: String) -> Bool {
         guard chatListClosedForOpen == sessionID, let until = chatListClosedForOpenUntil else { return false }
-        return until <= chatReadStateNow()
+        return until <= chatReadStateNow() && !chatListHoldOpenPending
     }
     var activeAutomaticChatResumeWork: ChatResumeAutomaticWorkToken?
     var chatViewportSnapshotProvider: (
