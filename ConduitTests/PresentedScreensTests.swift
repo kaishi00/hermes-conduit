@@ -936,4 +936,18 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertNil(AppState.expectedMapsPrompt(in: [code], id: "x", profile: "default"))
         XCTAssertNil(AppState.expectedMapsPrompt(in: [plain], id: "y", profile: ""), "only a Go confirmation")
     }
+
+    /// A Bot Chat's conduit_present and conduit_maps are its bot's: the
+    /// expected Go confirmation keeps that profile, not the workspace's.
+    func testABotChatsMapsOpenExpectsItsBotsConfirmation() {
+        let state = AppState(defaults: makeScratchDefaults("PresentedScreensBotChatMaps"), loadSavedConnection: false)
+        state.activeProfile = "default"
+        XCTAssertEqual(state.presentedConfirmChatProfile, "default")
+        state.botChatSessionProfiles["bot-chat"] = "code"
+        state.activeSessionId = "bot-chat"
+        XCTAssertEqual(state.presentedConfirmChatProfile, "code")
+        state.noteMapsNavigateExpected("p1")
+        XCTAssertEqual(state.mapsNavigateExpected?.promptID, "p1")
+        XCTAssertEqual(state.mapsNavigateExpected?.profile, "code")
+    }
 }

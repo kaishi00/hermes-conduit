@@ -575,7 +575,7 @@ extension AppState {
         if actingOnChatOnScreen, name.lowercased() == "conduit_present" {
             // The tool may wait for the answer: show it once stored, from
             // the chat's own profile (a Bot Chat's bot).
-            let profile = activeConversationProfileScope
+            let profile = presentedConfirmChatProfile
             Task {
                 try? await Task.sleep(for: .seconds(1))
                 await syncPresentedScreens(profile: profile)
@@ -651,7 +651,7 @@ extension AppState {
             // A confirmation Hermes just asked for shows without waiting on the push.
             // The chat's own profile: a Bot Chat's bot, else the workspace's.
             if name.lowercased() == "conduit_present" {
-                let profile = activeConversationProfileScope
+                let profile = presentedConfirmChatProfile
                 Task { await syncPresentedScreens(profile: profile) }
             }
             // Hermes asked to open Apple Maps from the chat on screen.

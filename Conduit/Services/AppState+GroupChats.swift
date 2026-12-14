@@ -19,7 +19,7 @@ extension AppState {
     /// inside a Bot Chat, else the workspace profile. The mention middleware
     /// excludes that bot — it is the listener, never a mention target
     /// (upstream `focusedMentionProfile`).
-    var activeConversationProfileScope: String {
+    private var activeConversationProfileScope: String {
         if let sessionId = activeSessionId,
            let botProfile = botChatSessionProfiles[sessionId]?
                .trimmingCharacters(in: .whitespacesAndNewlines),
