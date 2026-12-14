@@ -54,33 +54,59 @@ extension AppState {
         if forgettingUnlisted, !self.profiles.isEmpty {
             presentedScreens.forget(profilesOtherThan: self.profiles)
         }
-        for profile in profiles {
-            if let deadline, Date() >= deadline { break }
-            await presentedScreens.sync(
-                dashboard: dashboard, profile: profile, installationID: agentSettings.installationID,
-                // Asked as the answer lands: a call started on another
-                // profile meanwhile never gets this one's cards.
-                takesCards: { [weak self] in
-                    guard let self else { return false }
-                    // A call on another dashboard takes none of this one's.
-                    return self.callDashboardOffScreen == nil && Self.profilesMatch(profile, self.voiceCallProfile)
-                },
-                // The same dashboard, still listing the profile: an answer
-                // landing after the profile went brings nothing back.
-                isCurrent: { [weak self] in
-                    guard let self, bridge === self.dashboardTicketBridge else { return false }
-                    return self.profiles.isEmpty || self.profiles.contains { Self.profilesMatch($0, profile) }
-                }
-            ) { [weak self] path, body in
-                guard let self, bridge === self.dashboardTicketBridge else {
-                    throw DashboardTicketBridgeError.notReady
-                }
-                return try await bridge.requestJSON(path: path, method: "POST", body: body)
-            }
-            // Another dashboard since: the rest aren't its profiles.
-            guard bridge === dashboardTicketBridge else { return }
+        // The first profile (the voice profile's) goes alone, so its
+        // confirmations come first on screen as they did; each other
+        // profile's exchange is its own scope, so the rest run side by side,
+        // a few at a time: N profiles cost about two round trips, not N, and
+        // a push's wake reaches them all before its deadline (issue 4579).
+        let started = { deadline.map { Date() < $0 } ?? true }
+        if let first = profiles.first, started() {
+            await exchangePresentedScreens(profile: first, dashboard: dashboard, bridge: bridge)
         }
+        await withTaskGroup(of: Void.self) { group in
+            var running = 0
+            for profile in profiles.dropFirst() {
+                if running >= Self.presentedScreensAtOnce {
+                    await group.next()
+                    running -= 1
+                }
+                // Another dashboard since: the rest aren't its profiles.
+                guard started(), bridge === dashboardTicketBridge else { break }
+                group.addTask { @MainActor [weak self] in
+                    await self?.exchangePresentedScreens(profile: profile, dashboard: dashboard, bridge: bridge)
+                }
+                running += 1
+            }
+        }
+        guard bridge === dashboardTicketBridge else { return }
         await openExpectedPresentedMaps()
+    }
+
+    /// How many profiles' exchanges run at once.
+    static let presentedScreensAtOnce = 4
+
+    private func exchangePresentedScreens(profile: String, dashboard: String, bridge: DashboardTicketBridge) async {
+        await presentedScreens.sync(
+            dashboard: dashboard, profile: profile, installationID: agentSettings.installationID,
+            // Asked as the answer lands: a call started on another
+            // profile meanwhile never gets this one's cards.
+            takesCards: { [weak self] in
+                guard let self else { return false }
+                // A call on another dashboard takes none of this one's.
+                return self.callDashboardOffScreen == nil && Self.profilesMatch(profile, self.voiceCallProfile)
+            },
+            // The same dashboard, still listing the profile: an answer
+            // landing after the profile went brings nothing back.
+            isCurrent: { [weak self] in
+                guard let self, bridge === self.dashboardTicketBridge else { return false }
+                return self.profiles.isEmpty || self.profiles.contains { Self.profilesMatch($0, profile) }
+            }
+        ) { [weak self] path, body in
+            guard let self, bridge === self.dashboardTicketBridge else {
+                throw DashboardTicketBridgeError.notReady
+            }
+            return try await bridge.requestJSON(path: path, method: "POST", body: body)
+        }
     }
 
     /// Whether a voice conversation is up that can show Hermes' cards.
