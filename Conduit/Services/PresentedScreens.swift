@@ -218,6 +218,12 @@ struct PresentedConfirm: Identifiable, Equatable {
         id == other.id && PresentedScreensSync.sameProfile(profile, other.profile)
     }
 
+    /// Its panel's identity: the profile and the id, so a panel's typed
+    /// text and timer never carry over to another profile's of the same id.
+    var panelKey: String {
+        "\(profile.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())|\(id)"
+    }
+
     init?(json: Any) {
         guard let entry = json as? [String: Any],
               let id = entry["id"] as? String, !id.isEmpty,

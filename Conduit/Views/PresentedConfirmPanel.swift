@@ -49,13 +49,13 @@ struct PresentedConfirmOverlay: View {
                     onSayInstead: prompt.isAsk ? onSayInstead.map { say in { text in say(prompt, text) } } : nil,
                     otherBot: otherBot(prompt)
                 )
-                .id(prompt.id)
+                .id(prompt.panelKey)
                 .transition(.conduitSlide(edge: .bottom, reduceMotion: reduceMotion))
             }
         }
-        .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: sync.current?.id)
+        .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: sync.current?.panelKey)
         // Leaves when its time runs out, not at the next exchange.
-        .task(id: sync.current?.id) {
+        .task(id: sync.current?.panelKey) {
             guard let expires = sync.current?.expiresAt else { return }
             let wait = expires.timeIntervalSinceNow
             if wait > 0 {
@@ -95,8 +95,20 @@ struct PresentedConfirmPanel: View {
         return AppLocalization.string("Or just say yes", table: .chat)
     }
 
-    /// Who asks: a room's agent, a linked person's Hermes, or Hermes.
+    /// Who asks: a room's agent, a linked person's Hermes, or Hermes; and
+    /// another bot's, by that bot's name.
     private var asker: String {
+        let bot = otherBot?.isEmpty == false ? otherBot : nil
+        guard let source = sourceAsker else {
+            if let bot { return AppLocalization.string("\(bot) asks") }
+            return AppLocalization.string("Hermes asks", table: .chat)
+        }
+        if let bot { return "\(bot) · \(source)" }
+        return source
+    }
+
+    /// A room's, a Link's or the computer's ask, said as such.
+    private var sourceAsker: String? {
         if prompt.computer != nil { return AppLocalization.string("Control from Hermes", table: .chat) }
         if let name = prompt.room?.name, !name.isEmpty {
             return AppLocalization.string("Asked in \(name)", table: .chat)
@@ -105,10 +117,7 @@ struct PresentedConfirmPanel: View {
             return link.name.isEmpty ? AppLocalization.string("A linked person's Hermes asks", table: .chat)
                 : AppLocalization.string("\(link.name)'s Hermes asks", table: .chat)
         }
-        if let otherBot, !otherBot.isEmpty {
-            return AppLocalization.string("\(otherBot) asks")
-        }
-        return AppLocalization.string("Hermes asks", table: .chat)
+        return nil
     }
 
     /// A Link's question has nothing to share: it's not answered.
