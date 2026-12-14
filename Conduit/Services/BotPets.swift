@@ -211,7 +211,7 @@ final class BotPets: ObservableObject {
     /// A key that isn't here hasn't been read; nil, read and no pet.
     @Published private(set) var sheets: [String: PetSheet?] = [:]
     private var readAt: [String: Date] = [:]
-    private var reading: [String: Task<Void, Never>] = [:]
+    private var reading: [String: Task<Bool, Never>] = [:]
     /// Dashboards whose Hermes has no `pet.*` (older than pets).
     private var unsupported: Set<String> = []
 
@@ -260,31 +260,42 @@ final class BotPets: ObservableObject {
     /// answer from before the pick never stands.
     func read(_ profile: String, fresh: Bool = false) async {
         let now = current()
-        guard let client = now.client, !unsupported.contains(now.dashboard) else { return }
+        guard let client = now.client else { return }
+        noteClient(client, dashboard: now.dashboard)
+        guard !unsupported.contains(now.dashboard) else { return }
         let key = Self.key(dashboard: now.dashboard, profile: profile)
-        if let going = reading[key] {
+        // After a pick, a read that may have started before it doesn't count:
+        // this one asks Hermes again whatever else is going.
+        if !fresh, let going = reading[key] {
             await going.value
-            guard fresh else { return }
-            if let again = reading[key] { await again.value; return }
+            return
         }
         let task = Task { await self.readNow(profile, key: key, client: client, dashboard: now.dashboard) }
         reading[key] = task
-        await task.value
+        let read = await task.value
         if reading[key] == task { reading[key] = nil }
+        // A pick saved but not read back yet: once more shortly, so the old
+        // pet doesn't stay up for the 2-minute recheck.
+        if fresh, !read {
+            try? await Task.sleep(for: .seconds(2))
+            _ = await readNow(profile, key: key, client: client, dashboard: now.dashboard)
+        }
     }
 
-    private func readNow(_ profile: String, key: String, client: HermesClient, dashboard: String) async {
+    /// Whether Hermes answered.
+    @discardableResult
+    private func readNow(_ profile: String, key: String, client: HermesClient, dashboard: String) async -> Bool {
         readAt[key] = Date()
         do {
             let meta = try await client.pet("pet.info.meta", profile: profile)
             guard meta["enabled"]?.boolValue == true else {
                 sheets[key] = .some(nil)
-                return
+                return true
             }
             let held = sheets[key] ?? nil
             let slug = meta["slug"]?.stringValue ?? ""
             // The same sheet: nothing to fetch.
-            if let held, held.slug == slug, held.revision == meta["spritesheetRevision"]?.stringValue { return }
+            if let held, held.slug == slug, held.revision == meta["spritesheetRevision"]?.stringValue { return true }
             var params: [String: Any] = [:]
             if let held, held.slug == slug { params["knownRevision"] = held.revision }
             let info = try await client.pet("pet.info", profile: profile, params: params)
@@ -295,13 +306,27 @@ final class BotPets: ObservableObject {
             } else {
                 sheets[key] = .some(PetSheet.from(info))
             }
+            return true
         } catch let error as RpcError where error.code == HermesClient.methodNotFoundCode {
             unsupported.insert(dashboard)
             sheets[key] = .some(nil)
+            return true
         } catch {
             // Kept as it was; the next want reads again.
             readAt[key] = nil
+            return false
         }
+    }
+
+    /// The client each dashboard was last read on: a new one (a reconnect,
+    /// perhaps to an updated Hermes) asks again whether it has pets.
+    private var clients: [String: ObjectIdentifier] = [:]
+
+    private func noteClient(_ client: HermesClient, dashboard: String) {
+        let id = ObjectIdentifier(client)
+        guard clients[dashboard] != id else { return }
+        clients[dashboard] = id
+        unsupported.remove(dashboard)
     }
 
     /// Whether the dashboard on screen's Hermes has pets at all.

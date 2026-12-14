@@ -519,7 +519,7 @@ struct ChatWorkingLine: View {
                     // The bot's pet (petdex), when it has one, in the orb's
                     // place: running at work, reviewing while it thinks.
                     if petsShown, let profile = rowState.petProfile, pets.pet(for: profile) != nil {
-                        BotPetMark(profile: profile, pose: petPose, height: 24)
+                        BotPetMark(profile: profile, pose: petPose, height: 24, follows: false)
                     } else {
                         ConduitOrb(state: orbState)
                     }
@@ -533,7 +533,8 @@ struct ChatWorkingLine: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .task(id: rowState.petProfile) {
+        // On the switch too, so turning pets on reads the pet and off stops.
+        .task(id: petsShown ? rowState.petProfile : nil) {
             guard petsShown, let profile = rowState.petProfile else { return }
             await pets.follow(profile)
         }

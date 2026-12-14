@@ -7,13 +7,13 @@ import UIKit
 /// `pet.info`'s answer read into a sheet, and the gallery's order.
 @MainActor
 final class BotPetsTests: XCTestCase {
-    private func sheetImage(width: Int = 8 * 4, height: Int = 9 * 4) -> CGImage {
+    private func sheetImage(width: Int = 8 * 4, height: Int = 9 * 4) throws -> CGImage {
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: width, height: height),
                                                format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }())
-        return renderer.image { context in
+        return try XCTUnwrap(renderer.image { context in
             UIColor.orange.setFill()
             context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-        }.cgImage!
+        }.cgImage)
     }
 
     func testPoseOrder() {
@@ -24,8 +24,8 @@ final class BotPetsTests: XCTestCase {
         XCTAssertEqual(PetPose.of(needsYou: false, running: false), .idle)
     }
 
-    func testRowsFollowTheSheetAndFallBackToIdle() {
-        let full = PetSheet(slug: "ember", displayName: "Ember", revision: "1", image: sheetImage(),
+    func testRowsFollowTheSheetAndFallBackToIdle() throws {
+        let full = PetSheet(slug: "ember", displayName: "Ember", revision: "1", image: try sheetImage(),
                             frameWidth: 4, frameHeight: 4, rows: [], framesPerState: 6,
                             framesByState: ["waiting": 4], loopSeconds: 1.1)
         XCTAssertEqual(full.row(for: .idle).row, 0)
@@ -35,7 +35,7 @@ final class BotPetsTests: XCTestCase {
         XCTAssertEqual(full.row(for: .waiting).frames, 4)
         XCTAssertEqual(full.row(for: .wave).row, 3)
 
-        let older = PetSheet(slug: "old", displayName: "Old", revision: "1", image: sheetImage(),
+        let older = PetSheet(slug: "old", displayName: "Old", revision: "1", image: try sheetImage(),
                              frameWidth: 4, frameHeight: 4,
                              rows: ["idle", "running-right", "running-left", "waving", "jumping", "failed", "running", "review"],
                              framesPerState: 6, framesByState: [:], loopSeconds: 1.1)
@@ -45,7 +45,7 @@ final class BotPetsTests: XCTestCase {
     }
 
     func testInfoAnswerReadsIntoASheet() throws {
-        let png = try XCTUnwrap(UIImage(cgImage: sheetImage()).pngData())
+        let png = try XCTUnwrap(UIImage(cgImage: try sheetImage()).pngData())
         let answer: [String: AnyCodable] = [
             "enabled": .bool(true), "slug": .string("ember"), "displayName": .string("Ember"),
             "spritesheetBase64": .string(png.base64EncodedString()), "spritesheetRevision": .string("abc"),

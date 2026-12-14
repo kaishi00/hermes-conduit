@@ -2956,6 +2956,14 @@ private struct BotsHomeItemRow<Menu: View>: View {
                     .offset(x: 3, y: 3)
             }
         }
+        .overlay(alignment: .topTrailing) {
+            // The bot's pet (petdex), as on the grid's portraits; a far
+            // section's bot has none, its pets aren't read.
+            if farSection == nil {
+                BotPetMark(profile: bot.name, pose: PetPose(status), height: 20, moving: animates)
+                    .offset(x: 5, y: -5)
+            }
+        }
     }
 }
 

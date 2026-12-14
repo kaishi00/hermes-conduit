@@ -44,6 +44,8 @@ struct BotPetMark: View {
     var pose: PetPose = .idle
     var height: CGFloat = 22
     var moving = true
+    /// Off where the view around it already follows the pet (the working line).
+    var follows = true
     @ObservedObject private var pets = BotPets.shared
     @AppStorage(BotPets.shownKey) private var shown = true
 
@@ -53,8 +55,8 @@ struct BotPetMark: View {
                 PetSpriteView(sheet: sheet, pose: pose, height: height, moving: moving && pose != .idle)
             }
         }
-        .task(id: "\(profile)\u{1F}\(shown)") {
-            guard shown else { return }
+        .task(id: "\(profile)\u{1F}\(shown)\u{1F}\(follows)") {
+            guard shown, follows else { return }
             await pets.follow(profile)
         }
     }
@@ -112,8 +114,8 @@ struct BotPetPicker: View {
             }
             if pets.served {
                 HStack(spacing: 10) {
-                    Button(sheet == nil ? AppLocalization.string("Choose a Pet…", table: .bots)
-                                        : AppLocalization.string("Change Pet…", table: .bots)) {
+                    Button(sheet == nil && pets.isRead(profile) ? AppLocalization.string("Choose a Pet…", table: .bots)
+                                                                : AppLocalization.string("Change Pet…", table: .bots)) {
                         Haptics.light()
                         choosing = true
                     }
@@ -126,7 +128,7 @@ struct BotPetPicker: View {
                         .buttonStyle(.bordered)
                     }
                 }
-                .disabled(working)
+                .disabled(working || !pets.isRead(profile))
             }
             if let error {
                 Text(error)
@@ -175,7 +177,7 @@ private struct PetGallerySheet: View {
                         ContentUnavailableView(
                             AppLocalization.string("No Pets Yet", table: .bots),
                             systemImage: "pawprint",
-                            description: Text(AppLocalization.string("This Hermes can’t reach the pet gallery and has none installed.", table: .bots))
+                            description: Text(AppLocalization.string("This Hermes has no pets to pick from.", table: .bots))
                         )
                     } else {
                         ScrollView {
@@ -227,8 +229,10 @@ private struct PetGalleryCell: View {
     let action: () -> Void
     @State private var picture: UIImage?
 
-    /// Read once per pet while the app runs.
+    /// Read once per pet while the app runs, by dashboard, bot and pet:
+    /// a profile's own pets (a hatched one) can share a slug with another's.
     @MainActor private static var pictures: [String: UIImage] = [:]
+    private var pictureKey: String { "\(BotPets.key(dashboard: BotPets.shared.current().dashboard, profile: profile))\n\(pet.slug)" }
 
     var body: some View {
         Button(action: action) {
@@ -260,13 +264,14 @@ private struct PetGalleryCell: View {
         .buttonStyle(.plain)
         .accessibilityLabel(Text(verbatim: pet.displayName))
         .accessibilityAddTraits(isActive ? .isSelected : [])
-        .task(id: pet.slug) {
-            if let kept = Self.pictures[pet.slug] {
+        .task(id: pictureKey) {
+            let key = pictureKey
+            if let kept = Self.pictures[key] {
                 picture = kept
                 return
             }
             if let read = await BotPets.shared.thumb(profile, pet: pet) {
-                Self.pictures[pet.slug] = read
+                Self.pictures[key] = read
                 picture = read
             }
         }

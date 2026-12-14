@@ -1213,6 +1213,17 @@ enum BotDragPayload {
     }
 }
 
+extension PetPose {
+    /// A bot's pet's pose for what its Bots Home status says (grid and list).
+    init(_ status: BotPortraitStatus) {
+        switch status {
+        case .needsYou, .waitingOn: self = .waiting
+        case .working, .agents, .helping, .replying, .inRooms: self = .run
+        case .idle: self = .idle
+        }
+    }
+}
+
 /// What a bot's status line on Bots Home says: what needs the user first,
 /// then what's working, else nothing. It never names the policy: that's a
 /// setting, in Edit Bot.
@@ -1717,15 +1728,6 @@ struct BotPortraitCell<MenuContent: View>: View {
         withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { mergeReady = false }
     }
 
-    /// The pet's pose for what the portrait's status says.
-    private func petPose(_ status: BotPortraitStatus) -> PetPose {
-        switch status {
-        case .needsYou, .waitingOn: return .waiting
-        case .working, .agents, .helping, .replying, .inRooms: return .run
-        default: return .idle
-        }
-    }
-
     private func portrait(_ status: BotPortraitStatus) -> some View {
         let ringed = selection == .open || room == .member || mergeReady
         // 72 at the default Text Size (larger with one or two bots); the
@@ -1754,7 +1756,7 @@ struct BotPortraitCell<MenuContent: View>: View {
                 // combined grid has none yet: its pets are read from the
                 // dashboard on screen.
                 if dashboardBadge == nil || dashboardBadge == appState.activeDashboardID {
-                    BotPetMark(profile: bot.name, pose: petPose(status), height: max(22, portraitSize * 0.38), moving: animates)
+                    BotPetMark(profile: bot.name, pose: PetPose(status), height: max(22, portraitSize * 0.38), moving: animates)
                         .offset(x: 6, y: -6)
                 }
             }
