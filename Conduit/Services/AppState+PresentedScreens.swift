@@ -158,10 +158,10 @@ extension AppState {
     /// Hermes was seen asking to open Apple Maps (`conduit_maps` navigate)
     /// in the chat on screen: that Go confirmation opens Maps without a tap.
     func noteMapsNavigateExpected(_ promptID: String) {
-        mapsNavigateExpected = (promptID, Date().addingTimeInterval(120))
         // Stored before the tool returned: fetch it now, from the chat's
         // profile.
         let profile = activeProfile
+        mapsNavigateExpected = (promptID, profile, Date().addingTimeInterval(120))
         Task { [weak self] in await self?.syncPresentedScreens(profile: profile) }
     }
 
@@ -182,7 +182,9 @@ extension AppState {
         guard UIApplication.shared.applicationState == .active,
               let expected = mapsNavigateExpected, expected.until > Date(),
               let prompt = presentedScreens.prompts.first(where: {
-                  $0.id == expected.promptID && $0.maps != nil && !$0.isExpired()
+                  // Its own bot's: another's may share the id.
+                  $0.id == expected.promptID && Self.profilesMatch($0.profile, expected.profile)
+                      && $0.maps != nil && !$0.isExpired()
               }),
               // Only from the chat the user is looking at.
               let session = prompt.sessionID, session == activeSessionId else { return }

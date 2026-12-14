@@ -5142,8 +5142,9 @@ final class AppState: ObservableObject {
     /// join it instead of replacing it.
     var classicVoiceCardParts: [PresentedCard] = []
     /// The Go confirmation for Apple Maps that opens without a tap, and
-    /// until when: Hermes was just seen asking for it in the chat on screen.
-    var mapsNavigateExpected: (promptID: String, until: Date)?
+    /// until when: Hermes was just seen asking for it in the chat on screen,
+    /// on that chat's profile.
+    var mapsNavigateExpected: (promptID: String, profile: String, until: Date)?
 
     lazy var chatTakeoverClient = ChatTakeoverClient(request: { [weak self] path, method, body in
         guard let bridge = self?.dashboardTicketBridge else { throw DashboardTicketBridgeError.notReady }

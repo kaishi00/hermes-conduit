@@ -879,4 +879,22 @@ extension AppStateVoiceCapabilityTests {
         await AppState.wait(for: quick, until: again.addingTimeInterval(5))
         XCTAssertLessThan(Date().timeIntervalSince(again), 2, "a finished sweep ends the wait at once")
     }
+
+    /// Classic's spoken yes answers the call's own bot's confirmation, even
+    /// when another bot's of the same id is listed ahead of it.
+    func testASpokenYesAnswersTheCallsOwnBotsConfirmationOfASharedId() async {
+        let state = AppState(defaults: makeScratchDefaults("PresentedScreensSpokenYes"), loadSavedConnection: false)
+        state.activeProfile = "default"
+        for (profile, title) in [("code", "B?"), ("default", "A?")] {
+            await state.presentedScreens.sync(dashboard: "host", profile: profile, installationID: "i",
+                                              takesCards: { false }) { _, _ in
+                ["ok": true, "prompts": [["id": "x", "title": title, "action_label": "OK"]]]
+            }
+        }
+        XCTAssertEqual(state.presentedScreens.prompts.map(\.profile), ["code", "default"])
+        XCTAssertEqual(state.spokenApprovalsWaiting().presented.map(\.title), ["A?"])
+        let answered = await state.answerWaitingBySpeech("yes")
+        XCTAssertTrue(answered)
+        XCTAssertEqual(state.presentedScreens.prompts.map(\.title), ["B?"], "the other bot's still waits for a tap")
+    }
 }

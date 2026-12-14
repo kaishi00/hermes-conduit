@@ -61,7 +61,8 @@ extension AppState {
             await phoneSync.answer(prompt, approve: approve)
             Task { await self.runPhoneSync(reason: .answered) }
         case .presented(let id):
-            guard let prompt = presentedScreens.prompts.first(where: { $0.id == id && !$0.isExpired() }) else { return false }
+            // The call's own bot's, as counted: another bot's may share the id.
+            guard let prompt = presentedConfirmsForCall.first(where: { $0.id == id && !$0.isExpired() }) else { return false }
             presentedScreens.answer(prompt, outcome: approve ? .confirmed : .declined, via: .voice)
             // Reported (and Maps opened) in the background, as with the phone's changes.
             Task { await self.reportPresentedAnswer(prompt, outcome: approve ? .confirmed : .declined) }
