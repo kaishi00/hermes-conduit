@@ -7,6 +7,9 @@
 //  film's inbox, over a request stub that records what it was asked.
 //
 
+import ImageIO
+import UIKit
+import UniformTypeIdentifiers
 import XCTest
 @testable import Conduit
 
@@ -124,17 +127,18 @@ private final class HeldFilmRead {
     }
 }
 
-/// A host that takes a while to answer a withdraw.
+/// A host that answers a withdraw only when the test lets it.
 @MainActor
 private final class SlowWithdraw {
     var deletes = 0
+    var release = false
 
     func client() -> StudioFilmsClient {
         StudioFilmsClient(
             request: { [unowned self] _, method, _ in
                 guard method == "DELETE" else { return ["ok": true, "film": filmRecord()] }
                 self.deletes += 1
-                for _ in 0..<50 { await Task.yield() }
+                while !self.release { await Task.yield() }
                 return ["ok": true, "withdrawn": true]
             },
             download: { _, filename, _ in URL(fileURLWithPath: "/tmp/\(filename)") }
@@ -443,9 +447,19 @@ final class StudioFilmsTests: XCTestCase {
         let model = StudioFilmModel(id: "a1b2c3d4e5")
         let first = FileManager.default.temporaryDirectory.appendingPathComponent("studio-\(UUID().uuidString).jpg")
         try Data("still".utf8).write(to: first)
-        let going = Task { await model.add(need: "n2", client) { (first, "poster.jpg") } }
-        while !held.started { await Task.yield() }
+        // The first pick is still being read (a large file coming out of Photos).
+        var picking = false
+        var picked = false
+        let going = Task {
+            await model.add(need: "n2", client) {
+                picking = true
+                while !picked { await Task.yield() }
+                return (first, "poster.jpg")
+            }
+        }
+        while !picking { await Task.yield() }
         XCTAssertTrue(model.sending)
+        XCTAssertTrue(model.uploading)
         // The film is busy from before the file is read, so a second pick isn't read at all.
         var read = false
         let second = await model.add(need: nil, client) {
@@ -454,12 +468,15 @@ final class StudioFilmsTests: XCTestCase {
         }
         XCTAssertFalse(second)
         XCTAssertFalse(read)
+        picked = true
+        while !held.started { await Task.yield() }
         held.release = true
         let sent = await going.value
         XCTAssertTrue(sent)
         XCTAssertEqual(held.sent, [first])
         XCTAssertFalse(FileManager.default.fileExists(atPath: first.path))
         XCTAssertFalse(model.sending)
+        XCTAssertFalse(model.uploading)
         XCTAssertNil(model.actionFailure)
     }
 
@@ -480,8 +497,106 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertEqual(StudioPick.jpegName("IMG_0001.HEIC"), "IMG_0001.jpg")
         XCTAssertEqual(StudioPick.jpegName(".heic"), "Photo.jpg")
         XCTAssertEqual(StudioPick.jpegName(""), "Photo.jpg")
-        XCTAssertTrue(StudioPick.stills.contains("jpeg"))
-        XCTAssertFalse(StudioPick.stills.contains("heic"))
+    }
+
+    func testAStillsBytesDecideHowItGoesNotItsName() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("studio-pick-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let png = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).image { context in
+            UIColor.orange.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+        }.pngData())
+        // a PNG under a HEIC's name goes as it is, named for what it holds
+        let misnamed = folder.appendingPathComponent("IMG_0002.HEIC")
+        try png.write(to: misnamed)
+        let still = try XCTUnwrap(StudioPick.still(misnamed, name: "IMG_0002.HEIC"))
+        XCTAssertEqual(still.url, misnamed)
+        XCTAssertEqual(still.name, "IMG_0002.png")
+        // a TIFF named .png is a format the film doesn't take: it's made a JPEG
+        let tiff = folder.appendingPathComponent("scan.png")
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(png as CFData, nil))
+        let target = try XCTUnwrap(CGImageDestinationCreateWithURL(tiff as CFURL, UTType.tiff.identifier as CFString, 1, nil))
+        CGImageDestinationAddImageFromSource(target, source, 0, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(target))
+        let made = try XCTUnwrap(StudioPick.still(tiff, name: "scan.png"))
+        XCTAssertEqual(made.name, "scan.jpg")
+        XCTAssertEqual(AttachmentStaging.imageType(at: made.url), .jpeg)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: tiff.path))
+        try? FileManager.default.removeItem(at: made.url)
+        // a clip goes as it is, never opened as a picture
+        let clip = folder.appendingPathComponent("take.mov")
+        try Data("clip".utf8).write(to: clip)
+        let kept = try XCTUnwrap(StudioPick.still(clip, name: "take.mov"))
+        XCTAssertEqual(kept.url, clip)
+        XCTAssertEqual(kept.name, "take.mov")
+    }
+
+    func testANeedOfAKindThePhoneDoesntKnowIsGivenOnTheComputer() throws {
+        let newer = try XCTUnwrap(StudioNeed(["id": "n9", "prompt": "A 3D turntable", "kind": "model"]))
+        XCTAssertFalse(newer.pickable)
+        XCTAssertFalse(newer.fillable)
+        XCTAssertEqual(StudioWords.needKind(newer.kind), AppLocalization.string("A file"))
+        XCTAssertEqual(StudioWords.needSymbol(newer.kind), "doc")
+        let sound = try XCTUnwrap(StudioNeed(["id": "n1", "prompt": "Hum", "kind": "audio"]))
+        XCTAssertTrue(sound.fillable)
+        // a need that names no kind is a still, as Studio reads it
+        let plain = try XCTUnwrap(StudioNeed(["id": "n2", "prompt": "Poster"]))
+        XCTAssertTrue(plain.pickable)
+        XCTAssertEqual(StudioWords.needKind(plain.kind), AppLocalization.string("A still"))
+    }
+
+    func testAPreviewTheFilmStopsListingLosesItsMarkAndIsNotFetched() async throws {
+        let stub = StudioStub()
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        await model.reload(stub.client())
+        var fetched = 0
+        let gone = StudioFilmsClient(
+            request: { _, _, _ in [:] },
+            download: { _, _, _ in
+                fetched += 1
+                throw DashboardTicketBridgeError.http(status: 404, detail: "gone")
+            }
+        )
+        let missing = await model.preview("cuts/working-3f.mp4", gone)
+        XCTAssertNil(missing)
+        XCTAssertEqual(model.missingPreviews, ["cuts/working-3f.mp4"])
+        XCTAssertEqual(fetched, 1)
+        // the film's next record no longer lists that preview
+        var unlisted = filmRecord()
+        unlisted["previews"] = [String: Any]()
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": unlisted])
+        await model.reload(stub.client())
+        let again = await model.preview("cuts/working-3f.mp4", gone)
+        XCTAssertNil(again)
+        XCTAssertTrue(model.missingPreviews.isEmpty)
+        XCTAssertTrue(model.failedPreviews.isEmpty)
+        XCTAssertEqual(fetched, 1)
+    }
+
+    func testADownloadStillGoingForAPreviewTheFilmDroppedIsStoppedNotJoined() async throws {
+        let stub = StudioStub()
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        await model.reload(stub.client())
+        let slow = SlowDownload()
+        let client = slow.client()
+        let watching = Task { await model.preview("cuts/working-3f.mp4", client) }
+        while slow.started == 0 { await Task.yield() }
+        var unlisted = filmRecord()
+        unlisted["previews"] = [String: Any]()
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": unlisted])
+        await model.reload(stub.client())
+        // the page asks again for the Cut it shows: nothing to wait for
+        let joined = await model.preview("cuts/working-3f.mp4", client)
+        XCTAssertNil(joined)
+        let first = await watching.value
+        XCTAssertNil(first)
+        XCTAssertTrue(slow.stopped)
+        XCTAssertEqual(slow.started, 1)
+        XCTAssertTrue(model.missingPreviews.isEmpty)
+        XCTAssertTrue(model.failedPreviews.isEmpty)
     }
 
     func testAFailedActionStaysSaidThroughALaterRead() async throws {
@@ -522,6 +637,7 @@ final class StudioFilmsTests: XCTestCase {
         while slow.deletes == 0 { await Task.yield() }
         // the second tap lands while the first is still on its way
         await model.withdraw(entry, client)
+        slow.release = true
         await first.value
         XCTAssertEqual(slow.deletes, 1)
         XCTAssertNil(model.actionFailure)
