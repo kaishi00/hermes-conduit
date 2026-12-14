@@ -647,7 +647,11 @@ extension AppState {
             // Hermes just read or asked to change Conduit's settings.
             if name.lowercased() == "conduit_settings" { Task { await syncAgentSettings() } }
             // A confirmation Hermes just asked for shows without waiting on the push.
-            if name.lowercased() == "conduit_present" { Task { await syncPresentedScreens(profile: activeProfile) } }
+            // The chat's own profile: a Bot Chat's bot, else the workspace's.
+            if name.lowercased() == "conduit_present" {
+                let profile = activeConversationProfileScope
+                Task { await syncPresentedScreens(profile: profile) }
+            }
             // Hermes asked to open Apple Maps from the chat on screen.
             // Only a result seen for the first time: a replay after a
             // reconnect finds its card already complete. The newest card

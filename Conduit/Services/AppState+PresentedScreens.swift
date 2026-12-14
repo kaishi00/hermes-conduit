@@ -159,8 +159,8 @@ extension AppState {
     /// in the chat on screen: that Go confirmation opens Maps without a tap.
     func noteMapsNavigateExpected(_ promptID: String) {
         // Stored before the tool returned: fetch it now, from the chat's
-        // profile.
-        let profile = activeProfile
+        // profile (a Bot Chat's bot, not the workspace's).
+        let profile = activeConversationProfileScope
         mapsNavigateExpected = (promptID, profile, Date().addingTimeInterval(120))
         Task { [weak self] in await self?.syncPresentedScreens(profile: profile) }
     }
@@ -261,8 +261,10 @@ extension AppState {
         // Another bot's confirmation: its chat and composer are in its own
         // profile, with or without a chat to open.
         if !prompt.profile.isEmpty, !Self.profilesMatch(prompt.profile, activeProfile) {
+            // Another dashboard picked meanwhile keeps its own draft.
+            let dashboard = presentedScreensDashboard
             await switchProfile(to: prompt.profile)
-            guard Self.profilesMatch(prompt.profile, activeProfile) else {
+            guard Self.profilesMatch(prompt.profile, activeProfile), presentedScreensDashboard == dashboard else {
                 if errorMessage == nil {
                     errorMessage = AppLocalization.string("Couldn't open the chat to edit it. Hermes knows you want changes.", table: .chat)
                 }
