@@ -1156,7 +1156,8 @@ final class PushNotificationService: ObservableObject {
                 saved.relayURL = configuredRelayURL.absoluteString
             }
             registration = saved
-            // didSet doesn't run in init.
+            // `registration`'s didSet doesn't run in init (a plain stored
+            // property; `preferences`, @Published, does mirror, see above).
             relayHasLocationToken = saved.locationToken != nil
             preferences = saved.preferences
             if needsRelayStamp { persistRegistration() }
