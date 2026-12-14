@@ -1137,6 +1137,11 @@ final class PushNotificationService: ObservableObject {
         self.now = now
         self.keptTaps = keptTaps
         self.date = date
+        // Read before a stored registration's preferences are assigned:
+        // `preferences` is @Published, and its didSet (the App Group mirror)
+        // runs for that assignment, which would write the registration's
+        // sound over this iPhone's pick (#4500).
+        let pickedSound = NotificationSound.picked
         if let data = KeychainHelper.loadPushRegistration(),
            var saved = try? JSONDecoder().decode(StoredRegistration.self, from: data) {
             // Registrations saved before the relay was recorded don't say
@@ -1151,7 +1156,8 @@ final class PushNotificationService: ObservableObject {
                 saved.relayURL = configuredRelayURL.absoluteString
             }
             registration = saved
-            // didSet doesn't run in init.
+            // `registration`'s didSet doesn't run in init (a plain stored
+            // property; `preferences`, @Published, does mirror, see above).
             relayHasLocationToken = saved.locationToken != nil
             preferences = saved.preferences
             if needsRelayStamp { persistRegistration() }
@@ -1163,7 +1169,7 @@ final class PushNotificationService: ObservableObject {
         // The sound is this iPhone's own pick, kept in the App Group: a
         // pick the relay never took (offline, an older relay, no
         // registration) survives a relaunch and goes with the next update.
-        preferences.sound = NotificationSound.picked
+        preferences.sound = pickedSound
         NotificationSharedSettings.mirror(preferences)
         NotificationSharedSettings.appLanguage = AppLanguage.current.rawValue
         refreshEncryptionState()

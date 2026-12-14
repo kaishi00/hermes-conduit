@@ -464,8 +464,11 @@ extension AppState {
             // signs in as before.
             dropKeptDashboardRuntimesAfterGrace()
             // A shared draft whose chat was still opening waits on disk for
-            // the next time Conduit is on screen.
+            // the next time Conduit is on screen, left cleanly: so does one
+            // still being copied or waiting for its composer, whatever iOS
+            // does with the suspended app (#4514's review).
             sharedDraftLaunch = nil
+            endThisRunsSharedDraftOpening()
             publishShareDraftSettings()
             widgetReloadDebouncer?.flushNow()
             widgetLaunchCoordinator.supersede()

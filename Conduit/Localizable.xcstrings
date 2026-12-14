@@ -31564,6 +31564,94 @@
         }
       }
     },
+    "Conduit stopped while opening what you shared from another app, so it let that go. Share it again if you still need it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit wurde beim Öffnen deiner Freigabe aus einer anderen App beendet und hat sie deshalb verworfen. Teile sie erneut, wenn du sie noch brauchst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit stopped while opening what you shared from another app, so it let that go. Share it again if you still need it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit se detuvo al abrir lo que compartiste desde otra app, así que lo descartó. Vuelve a compartirlo si aún lo necesitas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit s’est arrêté en ouvrant ce que vous avez partagé depuis une autre app, il l’a donc laissé de côté. Partagez-le à nouveau si vous en avez encore besoin."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit berhenti saat membuka yang kamu bagikan dari app lain, jadi itu dilepaskan. Bagikan lagi jika masih kamu perlukan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit si è interrotto aprendo ciò che hai condiviso da un’altra app, quindi l’ha scartato. Condividilo di nuovo se ti serve ancora."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別のアプリから共有した内容を開く途中で Conduit が停止したため、その内容は破棄されました。必要な場合はもう一度共有してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 앱에서 공유한 항목을 여는 중에 Conduit가 멈춰서 해당 항목을 버렸습니다. 아직 필요하면 다시 공유하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit zatrzymał się podczas otwierania tego, co udostępniono z innej aplikacji, więc to odrzucił. Udostępnij ponownie, jeśli nadal tego potrzebujesz."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Conduit parou ao abrir o que você compartilhou de outro app, então descartou. Compartilhe de novo se ainda precisar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit остановился, открывая то, чем вы поделились из другого приложения, поэтому отбросил это. Поделитесь снова, если это ещё нужно."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit, başka bir uygulamadan paylaştığın içeriği açarken durdu, bu yüzden onu bıraktı. Hâlâ gerekiyorsa yeniden paylaş."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 在打开你从其他 App 分享的内容时停止了运行，因此已舍弃该内容。如仍需要，请重新分享。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 在開啟你從其他 App 分享的內容時停止運作，因此已捨棄該內容。如仍需要，請重新分享。"
+          }
+        }
+      }
+    },
     "Conduit stops sending health data. Deleting removes what this iPhone sent from the host; Hermes can no longer read it." : {
       "localizations" : {
         "de" : {

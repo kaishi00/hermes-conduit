@@ -71,7 +71,9 @@ extension HermesVoiceGatewayTimeoutTests {
         let session = try XCTUnwrap(update["session"] as? [String: Any])
         XCTAssertEqual(session["instructions"] as? String, "be brief")
         XCTAssertEqual(session["voice"] as? String, "eve")
-        XCTAssertEqual((session["turn_detection"] as? [String: Any])?["type"] as? String, "server_vad")
+        let turnDetection = try XCTUnwrap(session["turn_detection"] as? [String: Any])
+        XCTAssertEqual(turnDetection["type"] as? String, "server_vad")
+        XCTAssertEqual(turnDetection["threshold"] as? Double, 0.5, "speech at arm's length on the speaker starts a turn (issue 4480)")
         let input = try XCTUnwrap((session["audio"] as? [String: Any])?["input"] as? [String: Any])
         XCTAssertEqual((input["format"] as? [String: Any])?["rate"] as? Int, 24_000)
 

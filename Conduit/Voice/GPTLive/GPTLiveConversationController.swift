@@ -473,8 +473,18 @@ final class GPTLiveConversationController: ObservableObject {
     private var openingAskedAgainAt: Date?
     /// Conduit said the call's line itself (once a call).
     private var openingRecovered = false
+    /// Counts recovery lines let go of whole (a new call, a dropped
+    /// connection), so a cancelled line that returns late doesn't clear a
+    /// newer one's task.
+    private var openingRecoveryGeneration = 0
+    /// Conduit's line, when the connection dropped while it was being said:
+    /// the new session is told it was (partly) heard with the rejoin note.
+    private var openingLineCutByDrop: String?
     /// The line being said, with the microphone off meanwhile.
     private var openingRecoveryTask: Task<Void, Never>?
+    /// The words that task says, as they were when it began: a drop during
+    /// them quotes these, not the call's waiting question as it is by then.
+    private var openingRecoverySaid: String?
     private var openingTask: Task<Void, Never>?
     /// Whether this call's trace already has the first words each side
     /// said (#1611).
@@ -677,10 +687,11 @@ final class GPTLiveConversationController: ObservableObject {
         billing = nil
         limitNote = nil
         hasSentOpening = false
-        clearOpeningHold()
+        clearOpeningHold(waitingForTheLine: false)
         openingAskedAgain = false
         openingAskedAgainAt = nil
         openingRecovered = false
+        openingLineCutByDrop = nil
         tracedModelSpeech = false
         tracedUserSpeech = false
         preUserAppendCounts = [:]
@@ -778,6 +789,9 @@ final class GPTLiveConversationController: ObservableObject {
     /// no new offer on an answered call, so a new session opens for the
     /// same call, given the conversation so far, as Grok Live's does.
     private func connectionDropped() {
+        // Conduit's line cut off with the session: the new one hears of it.
+        if openingRecoveryTask != nil, let line = openingRecoverySaid { openingLineCutByDrop = line }
+        // Retiring the session lets go of the opening hold too.
         retireSession()
         guard endRequestedAt == nil else {
             // Saying goodbye: nothing is left to reconnect for.
@@ -796,8 +810,8 @@ final class GPTLiveConversationController: ObservableObject {
         // delegations still run with the next finished turn.
         cardSpeechTarget = nil
         sawUserTranscript = false
-        // The greeting is once per call: its fallback ended with this session.
-        clearOpeningHold()
+        // The greeting is once per call: its fallback ended with this session
+        // (retireSession let go of its hold).
         phase = .reconnecting
         trace("Reconnecting as a new GPT-Live session")
         playDropCue()
@@ -951,6 +965,12 @@ final class GPTLiveConversationController: ObservableObject {
             hasUserSpoken = true
         }
         sendRejoinNote(words.map(Self.rejoinNote(saidMeanwhile:)) ?? Self.rejoinNote)
+        // Kept until a session takes it: one closing under this append
+        // hears of it with the next rejoin.
+        if let line = openingLineCutByDrop,
+           appendContext(Self.openingRecoveredNote(line), channel: .commentary, delegationID: nil) {
+            openingLineCutByDrop = nil
+        }
         if (words != nil || heardSpeech), deferredJobNoticeCheck, endRequestedAt == nil {
             deferredJobNoticeCheck = false
             deliverPendingJobUpdates()
@@ -1005,7 +1025,7 @@ final class GPTLiveConversationController: ObservableObject {
         sendClaimTask?.cancel()
         sendClaimTask = nil
         sendClaim = nil
-        clearOpeningHold()
+        clearOpeningHold(waitingForTheLine: false)
         callLimitTask?.cancel()
         callLimitTask = nil
         endTask?.cancel()
@@ -1402,13 +1422,19 @@ final class GPTLiveConversationController: ObservableObject {
         let target = session
         target?.setMicrophoneEnabled(false)
         let speak = speakLine
+        let generation = openingRecoveryGeneration
+        openingRecoverySaid = line
         openingRecoveryTask = Task { [weak self] in
             await speak(line)
             guard let self else { return }
             // The voice has stopped by now, cut short or not: only then does
-            // the microphone come back, so it never hears the line's tail.
+            // the microphone come back, so it never hears the line's tail,
+            // and only then does the line stop counting as under way.
             let cancelled = Task.isCancelled
-            if !cancelled { self.openingRecoveryTask = nil }
+            if self.openingRecoveryGeneration == generation {
+                self.openingRecoveryTask = nil
+                self.openingRecoverySaid = nil
+            }
             guard self.session === target, self.endRequestedAt == nil else { return }
             target?.setMicrophoneEnabled(!self.isMicrophoneMuted)
             guard !cancelled else { return }
@@ -1425,7 +1451,11 @@ final class GPTLiveConversationController: ObservableObject {
         return "[Background only. You didn't speak when the call connected, so Conduit told the user this itself: \"\(quoted)\". It may have been cut short. Don't repeat it or apologize. Wait for the user, then answer what they say, using what you know about why Hermes called; if they ask, say it again.]"
     }
 
-    private func clearOpeningHold() {
+    /// `waitingForTheLine`: Conduit's line, if it's being said, counts as
+    /// under way until its voice has stopped (the task clears it then), so
+    /// an unmute meanwhile doesn't open the microphone on its tail. A new
+    /// call or a dropped session lets go of it at once.
+    private func clearOpeningHold(waitingForTheLine: Bool = true) {
         openingTask?.cancel()
         openingTask = nil
         openingHeldUntil = nil
@@ -1434,7 +1464,11 @@ final class GPTLiveConversationController: ObservableObject {
             // Someone spoke, or the call ended or changed: the line stops,
             // and the task brings the microphone back once it has.
             recovery.cancel()
-            openingRecoveryTask = nil
+            if !waitingForTheLine {
+                openingRecoveryTask = nil
+                openingRecoverySaid = nil
+                openingRecoveryGeneration &+= 1
+            }
         }
     }
 
@@ -2442,7 +2476,7 @@ final class GPTLiveConversationController: ObservableObject {
         retireAutomaticMemory()
         callLimitTask?.cancel()
         callLimitTask = nil
-        clearOpeningHold()
+        clearOpeningHold(waitingForTheLine: false)
         guard let old = session else { return }
         session = nil
         voiceNote = nil

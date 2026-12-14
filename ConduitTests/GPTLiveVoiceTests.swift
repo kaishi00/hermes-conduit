@@ -325,11 +325,64 @@ extension HermesVoiceGatewayTimeoutTests {
     private func makeGPTSession(
         client: FakeGPTLiveClient,
         startTimeout: Duration = .seconds(60),
+        startAfterConnect: Duration = GPTLiveSession.startAfterConnect,
         reconnectGrace: Duration = .seconds(60)
     ) -> (GPTLiveSession, FakeGPTLivePeer) {
         let peer = FakeGPTLivePeer()
-        let session = GPTLiveSession(client: client, makePeer: { peer }, startTimeout: startTimeout, reconnectGrace: reconnectGrace)
+        let session = GPTLiveSession(client: client, makePeer: { peer }, startTimeout: startTimeout,
+                                     startAfterConnect: startAfterConnect, reconnectGrace: reconnectGrace)
         return (session, peer)
+    }
+
+    /// Issue 4487: on 5G through Tailscale WebRTC connected 11.6 s after the
+    /// answer and the call failed 3.5 s later. A connection that comes up
+    /// late still gets its time for session.started.
+    func testGPTLiveSessionGivesALateConnectionItsTimeToStart() async throws {
+        let (session, peer) = makeGPTSession(client: FakeGPTLiveClient(), startTimeout: .milliseconds(400),
+                                             startAfterConnect: .seconds(60))
+        var steps: [String] = []
+        session.onTrace = { steps.append($0) }
+        session.start()
+        await settle(until: { !peer.acceptedAnswers.isEmpty })
+        try await Task.sleep(for: .milliseconds(100))
+        peer.onConnected?()
+        // Past the first deadline: the late connection moved it.
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(session.state, .connecting)
+        peer.deliver(["type": "session.started"])
+        XCTAssertEqual(session.state, .ready)
+        XCTAssertFalse(steps.contains("WebRTC still connecting, waiting longer"))
+        session.stop()
+    }
+
+    func testGPTLiveSessionWaitsOnceMoreForAConnectionStillNegotiating() async throws {
+        let (session, peer) = makeGPTSession(client: FakeGPTLiveClient(), startTimeout: .milliseconds(300),
+                                             startAfterConnect: .seconds(60))
+        var steps: [String] = []
+        session.onTrace = { steps.append($0) }
+        session.start()
+        await settle(until: { !peer.acceptedAnswers.isEmpty })
+        // Past the first window with no connection: still waiting.
+        try await Task.sleep(for: .milliseconds(450))
+        XCTAssertEqual(session.state, .connecting)
+        XCTAssertEqual(steps.last, "WebRTC still connecting, waiting longer")
+        peer.onConnected?()
+        peer.deliver(["type": "session.started"])
+        XCTAssertEqual(session.state, .ready)
+        session.stop()
+    }
+
+    func testGPTLiveSessionConnectedButNeverStartedFailsAfterItsTime() async {
+        let (session, peer) = makeGPTSession(client: FakeGPTLiveClient(), startTimeout: .milliseconds(10),
+                                             startAfterConnect: .milliseconds(30))
+        var steps: [String] = []
+        session.onTrace = { steps.append($0) }
+        session.start()
+        await settle(until: { !peer.acceptedAnswers.isEmpty })
+        peer.onConnected?()
+        await settle(until: { session.state != .connecting })
+        XCTAssertEqual(steps.last, "No session.started in time")
+        guard case .failed = session.state else { return XCTFail("Expected failed, got \(session.state)") }
     }
 
     func testGPTLiveVoiceIsSentOnlyWhenChosenAndPassedThroughTheSession() async throws {
@@ -677,7 +730,7 @@ extension HermesVoiceGatewayTimeoutTests {
         late.onTrace = { lateSteps.append($0) }
         late.start()
         await settle(until: { late.state != .connecting })
-        XCTAssertEqual(lateSteps.last, "No session.started in time")
+        XCTAssertEqual(Array(lateSteps.suffix(2)), ["WebRTC still connecting, waiting longer", "No WebRTC connection in time"])
 
         let (dropped, droppedPeer) = makeGPTSession(client: FakeGPTLiveClient(), reconnectGrace: .milliseconds(10))
         var droppedSteps: [String] = []
@@ -1795,6 +1848,93 @@ extension VoiceConversationControllerTests {
                        "The user didn't hear it, so the model isn't told they did")
         XCTAssertFalse(mid.isHoldingForOpeningForTesting)
         mid.stop()
+    }
+
+    /// Review of #4462 (issue 4464): muting the speaker cancels Conduit's
+    /// line, but its voice may still be stopping, so an unmute meanwhile
+    /// keeps the microphone off until the line has returned.
+    func testGPTLiveLineCancelledMidwayKeepsTheMicrophoneOffUntilItsVoiceStops() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        var call: GPTLiveConversationController!
+        var session: FakeGPTLiveSessionControl!
+        var micAfterUnmute: Bool?
+        let (controller, made, _, _) = makeGPTController(
+            openingPrompt: "[why]", openingRecoveryLine: "The deploy finished.",
+            speakLine: { _ in
+                call.setSpeakerMuted(true)
+                call.setMicrophoneMuted(true)
+                call.setMicrophoneMuted(false)
+                micAfterUnmute = session.microphoneEnabled
+            },
+            clock: { current })
+        call = controller
+        session = made
+        await controller.start()
+        session.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        controller.checkOpening()
+        current += GPTLiveConversationController.openingRecoveryDelay
+        controller.checkOpening()
+        await settle(10)
+        XCTAssertEqual(micAfterUnmute, false, "Still speaking: the unmute waits for the line's voice to stop")
+        XCTAssertEqual(session.microphoneEnabled, true, "Stopped: the microphone is back")
+        controller.stop()
+    }
+
+    /// Review of #4462 (issue 4464): a connection dropped while Conduit says
+    /// its line tells the new session, after the rejoin note, what the user
+    /// may have heard.
+    func testGPTLiveLineCutOffByADropIsToldToTheNewSession() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let first = FakeGPTLiveSessionControl()
+        let second = FakeGPTLiveSessionControl()
+        var sessions = [first, second]
+        var recoveryLine = "The deploy finished."
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        let client = FakeGPTLiveClient()
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in sessions.removeFirst() },
+            availability: { try await client.availability() },
+            briefing: { "[rules]" },
+            openingPrompt: { "[why]" },
+            openingRecoveryLine: { recoveryLine },
+            speakLine: { _ in
+                // A newer line is ready by the time the connection drops
+                // mid-line: the new session hears of the one that was said.
+                recoveryLine = "Something newer."
+                first.onStateChange?(.dropped)
+            },
+            supervisor: supervisor,
+            requestPermission: { true },
+            now: { current },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
+            reconnectDelay: { _ in }
+        )
+        controller.playDropCue = {}
+        controller.makeGapInput = { FakeGeminiLiveInput() }
+        first.briefingApplied = true
+        await controller.start()
+        first.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        controller.checkOpening()
+        current += GPTLiveConversationController.openingRecoveryDelay
+        controller.checkOpening()
+        await settle(until: { second.started == 1 })
+        XCTAssertFalse(first.appended.contains { $0.text.hasPrefix("[Background only. You didn't speak") },
+                       "The dropped session isn't told")
+        second.briefingApplied = true
+        second.becomeReady()
+        await settle(10)
+        XCTAssertEqual(second.speakable.map(\.text), [GPTLiveConversationController.rejoinNote])
+        XCTAssertEqual(second.appended.filter { $0.text.hasPrefix("[Background only. You didn't speak") }.map(\.channel),
+                       [.commentary], "Told once")
+        let rejoinAt = second.appended.firstIndex { $0.text == GPTLiveConversationController.rejoinNote }
+        let lineAt = second.appended.firstIndex { $0.text.hasPrefix("[Background only. You didn't speak") }
+        XCTAssertNotNil(rejoinAt)
+        XCTAssertLessThan(rejoinAt ?? .max, lineAt ?? .min, "After the rejoin note")
+        XCTAssertTrue(second.appended.contains { $0.text.contains("The deploy finished.") }, "The line that was said")
+        XCTAssertFalse(second.appended.contains { $0.text.contains("Something newer.") }, "Not a line that wasn't said")
+        controller.stop()
     }
 
     func testGPTLiveGreetingHoldEndsWhenTheUserSpeaksOrItRunsOut() async {

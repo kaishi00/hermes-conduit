@@ -104,6 +104,45 @@ extension SidebarLayoutTests {
         XCTAssertEqual(V2SessionFilter(rawValue: "dashboard.not-a-uuid"), .all)
     }
 
+    /// Issue 4364: Filter › Dashboards narrows the list to the chosen
+    /// dashboards' rows, alone and after a source or status filter; a row
+    /// with no dashboard of its own is the screen's.
+    func testV2DashboardFiltersNarrowTheRowsToTheChosenDashboards() {
+        let mac = UUID(), vps = UUID()
+        func onVPS(_ row: SessionSummary) -> SessionSummary {
+            var row = row
+            row.combinedDashboardID = vps
+            return row
+        }
+        let rows = [
+            filterRow("mac-chat", source: .chat, at: 500),
+            onVPS(filterRow("vps-chat", source: .chat, at: 400)),
+            onVPS(filterRow("vps-telegram", source: .telegram, at: 300)),
+            filterRow("mac-telegram", source: .telegram, at: 200)
+        ]
+        func ids(_ rows: [SessionSummary]) -> [String] { rows.map(\.id) }
+
+        XCTAssertEqual(ids(V2ChatsView.rows(rows, onDashboards: [], screen: mac)), ids(rows), "none chosen keeps every row")
+        XCTAssertEqual(ids(V2ChatsView.rows(rows, onDashboards: [vps], screen: mac)), ["vps-chat", "vps-telegram"])
+        XCTAssertEqual(ids(V2ChatsView.rows(rows, onDashboards: [mac], screen: mac)), ["mac-chat", "mac-telegram"],
+                       "the screen's own rows carry no dashboard")
+        XCTAssertEqual(ids(V2ChatsView.rows(rows, onDashboards: [mac, vps], screen: mac)), ids(rows))
+        XCTAssertEqual(ids(V2ChatsView.rows(rows, onDashboards: [mac], screen: nil)), [],
+                       "with no dashboard on screen, a row of none is no chosen one's")
+
+        // After a source filter, and after a status filter.
+        let chats = V2FilterSelection(filters: [.source(.chat)]).rows(
+            everything: rows, sessions: rows, cronSessions: [], category: \.source,
+            hasStatus: { _, _ in false }
+        )
+        XCTAssertEqual(ids(V2ChatsView.rows(chats, onDashboards: [vps], screen: mac)), ["vps-chat"])
+        let unread = V2FilterSelection(filters: [.unread]).rows(
+            everything: rows, sessions: rows, cronSessions: [], category: \.source,
+            hasStatus: { filter, session in filter == .unread && session.id.hasSuffix("telegram") }
+        )
+        XCTAssertEqual(ids(V2ChatsView.rows(unread, onDashboards: [mac], screen: mac)), ["mac-telegram"])
+    }
+
     func testV2FiltersTwoSourcesListEither() {
         XCTAssertEqual(
             filterIDs(V2FilterSelection(filters: [.source(.chat), .source(.telegram)])),
