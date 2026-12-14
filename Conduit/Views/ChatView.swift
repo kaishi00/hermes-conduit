@@ -591,6 +591,9 @@ struct ChatView: View {
                 bottomBar
             }
         }
+        // The composer mic's lock and Pause, above the composer: drawn out
+        // here, where they take touches, rather than inside the edge bar.
+        .voiceMessageLockAccessoryHost(recorder: VoiceMessageRecorder.shared)
         // Outside the bar, on the chat's whole area, where the bar is
         // anchored: inside it the area shrinks as the deck grows, and the
         // deck found no room under the crease and took itself down.

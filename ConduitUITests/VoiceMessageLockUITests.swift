@@ -68,7 +68,9 @@ final class VoiceMessageLockUITests: XCTestCase {
         let recordingTime = recordingSeconds()
         XCTAssertGreaterThanOrEqual(recordingTime, 2, "still recording hands-free")
 
-        // Pause: the time stops.
+        // Pause: the time stops. It takes the touch, though it sits above
+        // the composer, outside the chat's edge bar.
+        XCTAssertTrue(pause.isHittable, "Pause takes a touch above the composer")
         pause.tap()
         let resume = app.buttons["Resume recording"]
         XCTAssertTrue(resume.waitForExistence(timeout: 5))

@@ -118,9 +118,12 @@ struct ComposerVoiceMessageButton: View {
             .macTooltip(label)
             // Above the button, outside its press: the lock to slide to
             // while held, then a locked recording's Pause/Resume, which
-            // works even while its Send waits for the chat.
-            .overlay(alignment: .top) {
-                V2VoiceMessageLockAccessory(recorder: recorder, lockProgress: lockProgress)
+            // works even while its Send waits for the chat. The view
+            // holding the composer draws them where the button says it is
+            // (`voiceMessageLockAccessoryHost`): drawn from here, inside
+            // the chat's edge bar, Pause took no touch above the composer.
+            .anchorPreference(key: VoiceMessageLockPlacementKey.self, value: .bounds) { bounds in
+                VoiceMessageLockPlacement(micBounds: bounds, lockProgress: lockProgress)
             }
     }
 
