@@ -497,8 +497,10 @@ final class ImagePasteTextView: ReturnKeyTextView {
         // Some system providers expose an image representation through their
         // conformance query without listing a concrete image UTI that we can
         // resolve locally. Ask the provider for the abstract image type so
-        // loadDataRepresentation can perform the necessary coercion.
-        if !types.contains(UTType.image.identifier),
+        // loadDataRepresentation can perform the necessary coercion. With
+        // concrete types listed, `public.image` would only ask the same
+        // loader again, so it is added for those only when none is listed.
+        if types.isEmpty,
            provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
             types.append(UTType.image.identifier)
         }

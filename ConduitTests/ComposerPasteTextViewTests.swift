@@ -884,9 +884,21 @@ final class ComposerPasteTextViewTests: XCTestCase {
             }
         }
 
+        // The image object fails with its own, different error; the data
+        // error must still be the one shown.
+        provider.registerObject(ofClass: UIImage.self, visibility: .all) { completion in
+            completion(nil, NSError(
+                domain: "ComposerPasteTextViewTests",
+                code: 6,
+                userInfo: [NSLocalizedDescriptionKey: "The image object has no image."]
+            ))
+            return nil
+        }
+
         let callback = expectation(description: "pasted image error callback")
         view.onPastedImageError = { message in
             XCTAssertTrue(message.contains("Type 4 has no data."), message)
+            XCTAssertFalse(message.contains("The image object has no image."), message)
             callback.fulfill()
         }
 
