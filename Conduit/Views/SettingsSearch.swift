@@ -65,11 +65,12 @@ enum SettingsSearch {
         fileprivate let haystacks: [String]
 
         init(_ results: [Result]) {
+            let folded = results.map { SettingsSearch.folded($0.label) }
             self.results = results
-            labels = results.map { SettingsSearch.folded($0.label) }
+            labels = folded
             haystacks = results.indices.map { index in
                 let result = results[index]
-                return ([labels[index]] + result.place.map(SettingsSearch.folded) + result.words.map(SettingsSearch.folded))
+                return ([folded[index]] + result.place.map(SettingsSearch.folded) + result.words.map(SettingsSearch.folded))
                     .joined(separator: "\n")
             }
         }
