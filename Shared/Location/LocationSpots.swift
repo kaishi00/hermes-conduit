@@ -15,6 +15,29 @@ import CoreLocation
 import CryptoKit
 import Foundation
 
+/// What stops this iPhone from watching shops for Pulse, the first of its
+/// conditions that fails (nil: none, it may watch). Settings > Pulse names
+/// the one that fails: sharing in the background at Area still shares, so
+/// "sharing works" says nothing about Detail being Precise (issue 4561).
+enum LocationSpotBlock: Equatable {
+    /// Not bound to a host, the config can't be read, background sharing is
+    /// off or it is paused.
+    case notSharing
+    /// Background sharing's Detail is Places only or Area (the default).
+    case detailNotPrecise
+    /// iOS allows less than Always, or Precise Location is off for Conduit.
+    case iOSAccess
+
+    static func blocker(bound: Bool, configReadable: Bool, sharesInBackground: Bool,
+                        backgroundDetail: LocationPrecision, authorization: CLAuthorizationStatus,
+                        approximate: Bool) -> LocationSpotBlock? {
+        guard bound, configReadable, sharesInBackground else { return .notSharing }
+        guard backgroundDetail == .precise else { return .detailNotPrecise }
+        guard authorization == .authorizedAlways, !approximate else { return .iOSAccess }
+        return nil
+    }
+}
+
 /// A kind of shop to watch, from the host's reply.
 struct LocationSpotWatch: Codable, Equatable {
     /// The host's id ("0.c12"): which profile's watch, and for what.

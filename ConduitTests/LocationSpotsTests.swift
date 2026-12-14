@@ -129,6 +129,42 @@ extension NotificationE2ETests {
         XCTAssertTrue(unsent.isEmpty)
     }
 
+    // MARK: What stops shops being watched
+
+    private func spotBlock(bound: Bool = true, readable: Bool = true, shares: Bool = true,
+                           detail: LocationPrecision = .precise, authorization: CLAuthorizationStatus = .authorizedAlways,
+                           approximate: Bool = false) -> LocationSpotBlock? {
+        LocationSpotBlock.blocker(bound: bound, configReadable: readable, sharesInBackground: shares,
+                                  backgroundDetail: detail, authorization: authorization, approximate: approximate)
+    }
+
+    func testShopsAreWatchedWhenEveryConditionHolds() {
+        XCTAssertNil(spotBlock())
+    }
+
+    func testBackgroundSharingAtAreaIsNamedAsTheDetailNotTheIOSAccess() {
+        // Issue 4561: Always and Precise Location are on and sharing works, at the default Area.
+        XCTAssertEqual(spotBlock(detail: .area), .detailNotPrecise)
+        XCTAssertEqual(spotBlock(detail: .places), .detailNotPrecise)
+    }
+
+    func testIOSAccessIsNamedWhenNotAlwaysOrPreciseLocationIsOff() {
+        XCTAssertEqual(spotBlock(authorization: .authorizedWhenInUse), .iOSAccess)
+        XCTAssertEqual(spotBlock(authorization: .denied), .iOSAccess)
+        XCTAssertEqual(spotBlock(authorization: .notDetermined), .iOSAccess)
+        XCTAssertEqual(spotBlock(approximate: true), .iOSAccess)
+    }
+
+    func testNoSharingIsNamedBeforeDetailAndIOSAccess() {
+        XCTAssertEqual(spotBlock(bound: false), .notSharing)
+        XCTAssertEqual(spotBlock(readable: false), .notSharing)
+        // Background sharing off or paused.
+        XCTAssertEqual(spotBlock(shares: false), .notSharing)
+        XCTAssertEqual(spotBlock(shares: false, detail: .area, authorization: .denied, approximate: true), .notSharing)
+        // Detail is named before iOS's access.
+        XCTAssertEqual(spotBlock(detail: .area, authorization: .authorizedWhenInUse), .detailNotPrecise)
+    }
+
     // MARK: The watcher
 
     @MainActor

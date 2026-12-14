@@ -459,9 +459,16 @@ final class LocationSharingController: ObservableObject {
     /// Whether this iPhone may watch shops for Pulse: background sharing at
     /// Precise (a shop's name and how far the phone was from it say as much
     /// as a precise fix), with Always and precise location, not paused.
-    var watchesSpots: Bool {
-        config.binding != nil && !configUnreadable && settings.backgroundPrecision == .precise
-            && settings.shares(.place, at: now()) && fixes.authorizationStatus == .authorizedAlways && !fixes.isApproximate
+    var watchesSpots: Bool { spotBlock == nil }
+
+    /// The first condition of `watchesSpots` that fails, for Settings > Pulse
+    /// to say which.
+    var spotBlock: LocationSpotBlock? {
+        LocationSpotBlock.blocker(
+            bound: config.binding != nil, configReadable: !configUnreadable,
+            sharesInBackground: settings.shares(.place, at: now()),
+            backgroundDetail: settings.backgroundPrecision,
+            authorization: fixes.authorizationStatus, approximate: fixes.isApproximate)
     }
 
     // MARK: Layer 1: talking to Hermes
