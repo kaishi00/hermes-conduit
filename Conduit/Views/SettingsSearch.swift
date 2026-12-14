@@ -80,6 +80,19 @@ enum SettingsSearch {
     /// keystroke, or a publish while the field is open, searches the one
     /// built, as nothing it reads changes between keystrokes (issue 4581).
     /// A class, so the view's body can fill it without an update.
+    /// The kept config schema in a few characters, for the index's key:
+    /// it changes with any field, label or choice, and only then. Read
+    /// from the same copy the index is built from, so the two can't
+    /// disagree while a new answer is still being written (issue 4581's
+    /// review).
+    static func schemaFingerprint(_ schema: [String: Any]?) -> String {
+        guard let schema else { return "-" }
+        guard let data = try? JSONSerialization.data(withJSONObject: schema, options: [.sortedKeys]) else { return "?" }
+        var hasher = Hasher()
+        hasher.combine(data)
+        return "\(data.count):\(hasher.finalize())"
+    }
+
     final class IndexCache {
         private var key: String?
         private var index: Index?

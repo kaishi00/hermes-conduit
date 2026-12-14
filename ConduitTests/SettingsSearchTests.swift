@@ -48,6 +48,17 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(builds, 2, "another language: built again")
     }
 
+    // Issue 4581's review: a schema with as many fields but another choice
+    // gets another key; the same schema read again keeps its key.
+    func testTheSchemaKeyFollowsWhatTheSchemaSays() {
+        let honcho: [String: Any] = ["fields": ["memory.provider": ["label": "Memory provider", "options": ["honcho"]]]]
+        let other: [String: Any] = ["fields": ["memory.provider": ["label": "Memory provider", "options": ["other-provider"]]]]
+        let again: [String: Any] = ["fields": ["memory.provider": ["options": ["honcho"], "label": "Memory provider"]]]
+        XCTAssertNotEqual(SettingsSearch.schemaFingerprint(honcho), SettingsSearch.schemaFingerprint(other))
+        XCTAssertEqual(SettingsSearch.schemaFingerprint(honcho), SettingsSearch.schemaFingerprint(again))
+        XCTAssertEqual(SettingsSearch.schemaFingerprint(nil), "-")
+    }
+
     func testLabelsStartingWithTheQueryComeFirst() {
         let results = [
             result("Ask before sending to Hermes", words: ["wake"]),
