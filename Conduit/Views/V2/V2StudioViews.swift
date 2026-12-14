@@ -862,7 +862,8 @@ private struct StudioShelfRow: View {
             }
         }
         .padding(.vertical, 4)
-        .task(id: "\(item.file)|\(film.previews.contains(item.file))") {
+        // a preview the sheet fetched again after a failed thumbnail shows here too
+        .task(id: "\(item.file)|\(film.previews.contains(item.file))|\(model.previews[item.file] != nil)") {
             guard item.kind == "image", let url = await model.preview(item.file, client), !Task.isCancelled else { return }
             thumbnail = StudioWords.picture(at: url, maxPixelSize: 192)
         }

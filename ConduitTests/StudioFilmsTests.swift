@@ -75,6 +75,27 @@ private final class LateDownload {
     }
 }
 
+/// A host whose first film read answers only when told to, after any later one.
+@MainActor
+private final class HeldFilmRead {
+    var calls = 0
+    var release = false
+
+    func client() -> StudioFilmsClient {
+        StudioFilmsClient(
+            request: { [unowned self] _, _, _ in
+                self.calls += 1
+                if self.calls == 1 {
+                    while !self.release { await Task.yield() }
+                    return ["ok": true, "film": filmRecord(online: false)]
+                }
+                return ["ok": true, "film": filmRecord(online: true)]
+            },
+            download: { _, filename, _ in URL(fileURLWithPath: "/tmp/\(filename)") }
+        )
+    }
+}
+
 private let base = "/api/plugins/conduit_push/studio/films"
 
 private func filmRecord(online: Bool = false) -> [String: Any] {
@@ -248,6 +269,47 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertEqual(slow.started, 1)
         // Stopped because nobody watched it, which isn't a failed preview.
         XCTAssertTrue(model.failedPreviews.isEmpty)
+    }
+
+    func testAFailedActionStaysSaidThroughALaterRead() async throws {
+        let stub = StudioStub()
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
+        stub.answers["POST \(base)/a1b2c3d4e5/act"] = .failure(DashboardTicketBridgeError.http(status: 409, detail: "busy"))
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        let client = stub.client()
+        await model.reload(client)
+        let sent = await model.send(["op": "change", "text": "Warmer"], client)
+        XCTAssertFalse(sent)
+        let said = try XCTUnwrap(model.actionFailure)
+        // the page's poll reads the film fine: the action's failure is still shown
+        await model.reload(client)
+        XCTAssertNil(model.failure)
+        XCTAssertEqual(model.actionFailure, said)
+    }
+
+    func testAWithdrawTheComputerBeatSaysSo() async throws {
+        let stub = StudioStub()
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
+        stub.answers["DELETE \(base)/a1b2c3d4e5/inbox/e1"] = .success(["ok": true, "withdrawn": false])
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        let client = stub.client()
+        await model.reload(client)
+        let entry = try XCTUnwrap(model.film?.inbox.first { $0.id == "e1" })
+        await model.withdraw(entry, client)
+        XCTAssertEqual(model.actionFailure, AppLocalization.string("That had already gone to Studio, so it couldn’t be taken back."))
+    }
+
+    func testAnOlderReadAnsweringLastNeverPutsTheOlderFilmBack() async {
+        let held = HeldFilmRead()
+        let client = held.client()
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        let older = Task { await model.reload(client) }
+        while held.calls == 0 { await Task.yield() }
+        await model.reload(client)
+        XCTAssertEqual(model.film?.online, true)
+        held.release = true
+        await older.value
+        XCTAssertEqual(model.film?.online, true)
     }
 
     func testAPreviewThatArrivesAfterThePageClosedIsNotKept() async throws {
