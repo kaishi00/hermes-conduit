@@ -2042,6 +2042,26 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(said.isEmpty)
         XCTAssertFalse(answered.isHoldingForOpeningForTesting)
         answered.stop()
+
+        // A check that lands a second and a half past the line's time still
+        // finds the rejoined hold: it ends 2 s past, not 1 s (#4575).
+        said = []
+        let fifth = FakeGPTLiveSessionControl()
+        let sixth = FakeGPTLiveSessionControl()
+        let late = makeDroppingGPTController([fifth, sixth], speakLine: { said.append($0) }, clock: { current })
+        await late.start()
+        fifth.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        late.checkOpening()
+        fifth.onStateChange?(.dropped)
+        await settle(until: { sixth.started == 1 })
+        sixth.becomeReady()
+        await settle(10)
+        current += GPTLiveConversationController.openingRecoveryDelay + 1.5
+        late.checkOpening()
+        await settle(10)
+        XCTAssertEqual(said, ["The deploy finished."])
+        late.stop()
     }
 
     /// Review of #4517 (#4525): Conduit's line said whole, then a drop before
@@ -2127,6 +2147,29 @@ extension VoiceConversationControllerTests {
         await settle(10)
         XCTAssertEqual(seventh.appended.filter { $0.text.hasPrefix(Self.lineNotePrefix) }.count, 1)
         acted.stop()
+
+        // An empty output fragment after the line puts nothing in the recap
+        // either: the next session is still told (Muse on #4575).
+        let blankFirst = FakeGPTLiveSessionControl()
+        let blankNext = FakeGPTLiveSessionControl()
+        let blank = makeDroppingGPTController([blankFirst, blankNext], speakLine: { said.append($0) }, clock: { current })
+        await blank.start()
+        blankFirst.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        blank.checkOpening()
+        current += GPTLiveConversationController.openingRecoveryDelay
+        blank.checkOpening()
+        await settle(10)
+        current += 1
+        blankFirst.onEvent?(.outputTranscript("  "))
+        await settle(10)
+        current += 1
+        blankFirst.onStateChange?(.dropped)
+        await settle(until: { blankNext.started == 1 })
+        blankNext.becomeReady()
+        await settle(10)
+        XCTAssertEqual(blankNext.appended.filter { $0.text.hasPrefix(Self.lineNotePrefix) }.count, 1)
+        blank.stop()
 
         // The first session took the note only in part, then the user
         // answered: the next session isn't told the old line (Greptile on #4575).
