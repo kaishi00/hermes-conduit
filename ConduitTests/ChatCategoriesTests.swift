@@ -183,6 +183,44 @@ final class ChatCategoriesTests: XCTestCase {
         )
     }
 
+    /// Issue 4364: filing another combined dashboard's pinned chat unpins it
+    /// on its host and says so. With its kept connection gone the unpin is
+    /// refused: the filing stands, the chat stays pinned, and no move is
+    /// claimed.
+    @MainActor
+    func testFilingAFarPinnedChatUnpinsItOnItsHostAndSaysSo() {
+        let suite = "ChatCategoriesTests.\(UUID().uuidString)"
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let (appState, _, vps) = combinedFixture(suite)
+        var far = chat("p", on: vps.id)
+        far.isPinned = true
+        XCTAssertTrue(appState.isSessionPinned(far))
+
+        appState.fileChat(far, under: "Work")
+        XCTAssertEqual(appState.chatCategory(far), "Work", "filed on its own dashboard")
+        XCTAssertTrue(appState.isSessionPinned(far), "its host's pin can't change without its connection")
+        XCTAssertEqual(appState.pinSyncNotice?.message, AppLocalization.string("Reconnect to Hermes to change this conversation."))
+
+        let farHeld = HeldDashboardRequests(baseURL: vps.normalizedURL)
+        addTeardownBlock { @MainActor in farHeld.shutdown() }
+        let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "held")
+        appState.keptDashboardRuntimes[vps.id] = KeptDashboardRuntime(
+            client: HermesClient(connection: connection, profile: "default"),
+            bridge: farHeld.bridge,
+            connection: connection,
+            keptAt: Date()
+        )
+        appState.pinSyncNotice = nil
+        appState.fileChat(far, under: "Home")
+        XCTAssertEqual(appState.chatCategory(far), "Home")
+        XCTAssertFalse(appState.isSessionPinned(far), "unpinned at once, its write on its way to its host")
+        let title = "p", category = "Home"
+        XCTAssertEqual(
+            appState.pinSyncNotice?.message,
+            AppLocalization.string("“\(title)” moved from Pinned to \(category).", table: .chat)
+        )
+    }
+
     /// Two combined dashboards, the Mac on screen, with All on.
     @MainActor
     private func combinedFixture(_ suite: String) -> (AppState, mac: SavedDashboard, vps: SavedDashboard) {

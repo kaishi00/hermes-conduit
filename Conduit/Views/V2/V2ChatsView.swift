@@ -1523,6 +1523,15 @@ struct V2ChatsView: View {
         }
     }
 
+    /// The rows of the dashboards Filter › Dashboards chose; a row with no
+    /// dashboard of its own is the screen's. None chosen keeps every row.
+    static func rows(_ rows: [SessionSummary], onDashboards dashboards: Set<UUID>, screen: UUID?) -> [SessionSummary] {
+        guard !dashboards.isEmpty else { return rows }
+        return rows.filter { session in
+            (session.combinedDashboardID ?? screen).map { dashboards.contains($0) } ?? false
+        }
+    }
+
     private func uncachedFilterRows(_ chosen: V2FilterSelection, searching: Bool, hiding: Bool = true) -> [SessionSummary] {
         // The chosen dashboards narrow what the rest lists (issue 3899).
         let selection = chosen.withoutDashboards
@@ -1546,12 +1555,7 @@ struct V2ChatsView: View {
                 hasStatus: hasStatus
             )
         }
-        if !dashboards.isEmpty {
-            let screen = appState.activeDashboardID
-            rows = rows.filter { session in
-                (session.combinedDashboardID ?? screen).map { dashboards.contains($0) } ?? false
-            }
-        }
+        rows = Self.rows(rows, onDashboards: dashboards, screen: appState.activeDashboardID)
         // A search looks through every chat, a hidden project's or
         // source's too, and Needs approval lists every wait, as the amber
         // dot counts them. A source the filter chose lists its chats.

@@ -5576,6 +5576,40 @@ extension AppStateMultiDashboardTests {
         XCTAssertLessThan(elapsed, .seconds(2), "cancelled watchFarRuntimeReaching must unwind promptly")
     }
 
+    /// Issue 4339: `/restart` in another combined dashboard's chat, open in
+    /// place on its kept runtime, says to switch to that dashboard. The
+    /// Gateway sheet is the dashboard on screen's, so it stays shut, and
+    /// Hermes isn't asked.
+    func testRestartInAFarChatSaysToSwitchAndOpensNoGatewaySheet() async {
+        let mac = dashboard("Mac", "https://mac-\(UUID().uuidString.lowercased()).invalid")
+        let vps = dashboard("VPS", "https://vps-\(UUID().uuidString.lowercased()).invalid")
+        var registry = SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps])
+        registry.dashboards = registry.dashboards.map { var d = $0; d.combined = true; return d }
+        let appState = makeAppState(registry: registry)
+
+        let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "t")
+        let client = HermesClient(connection: connection, profile: "default", keepaliveInterval: nil, monitorsPath: false)
+        let held = HeldDashboardRequests(baseURL: vps.normalizedURL, dashboardID: vps.id)
+        addTeardownBlock { @MainActor in held.releaseAll() }
+        let kept = KeptDashboardRuntime(client: client, bridge: held.bridge, connection: connection, keptAt: Date())
+        appState.keptDashboardRuntimes[vps.id] = kept
+        appState.farChat = FarChatOwner(dashboardID: vps.id, profile: "default")
+        appState.act(onRuntime: kept.runtime) {
+            appState.isConnected = true
+            appState.activeSessionId = "far-chat-1"
+        }
+        guard case .far = appState.chatRuntimeRoute else { return XCTFail("The far chat acts on its kept runtime") }
+
+        let handled = await appState.submitComposer(text: "/restart")
+
+        XCTAssertTrue(handled)
+        XCTAssertFalse(appState.showGatewaySheet, "no Gateway sheet: the dashboard on screen's isn't this chat's")
+        let notice = AppLocalization.string("This chat is on another dashboard. Switch to it to restart its gateway.")
+        // The far chat is the chat on screen (one transcript), so the notice
+        // is its last line.
+        XCTAssertEqual(appState.messages.last?.content, notice, "said in the far chat, in place of a restart")
+    }
+
     func testHandleKeptDashboardEventDispatchesSynchronouslyOnMainActor() {
         let mac = dashboard("Mac", "https://mac-\(UUID().uuidString.lowercased()).invalid")
         let vps = dashboard("VPS", "https://vps-\(UUID().uuidString.lowercased()).invalid")
