@@ -456,6 +456,14 @@ struct ChatWorkingLine: View {
     @Environment(\.chatRowState) private var rowState
     @ObservedObject private var appLanguage = AppLanguageStore.shared
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ObservedObject private var pets = BotPets.shared
+    @AppStorage(BotPets.shownKey) private var petsShown = true
+
+    /// The pet's pose: reviewing while Hermes thinks, else at work.
+    private var petPose: PetPose {
+        if repliesElsewhere { return .idle }
+        return PetPose.of(needsYou: false, running: true, thinking: isThinking && currentToolName == nil)
+    }
 
     private var phrase: String {
         if repliesElsewhere { return AppLocalization.string("Replying on another device", table: .chat) }
@@ -508,7 +516,13 @@ struct ChatWorkingLine: View {
                     .layoutPriority(1)
 
                 HStack(spacing: 6) {
-                    ConduitOrb(state: orbState)
+                    // The bot's pet (petdex), when it has one, in the orb's
+                    // place: running at work, reviewing while it thinks.
+                    if petsShown, let profile = rowState.petProfile, pets.pet(for: profile) != nil {
+                        BotPetMark(profile: profile, pose: petPose, height: 24)
+                    } else {
+                        ConduitOrb(state: orbState)
+                    }
                     Text(phrase)
                         .scaledFont(.subheadline)
                         .foregroundStyle(Color.blue)
@@ -519,6 +533,10 @@ struct ChatWorkingLine: View {
             }
         }
         .accessibilityElement(children: .ignore)
+        .task(id: rowState.petProfile) {
+            guard petsShown, let profile = rowState.petProfile else { return }
+            await pets.follow(profile)
+        }
         .accessibilityLabel(AppLocalization.string("\(identity.name) is working", table: .chat))
         .accessibilityValue(phrase)
 

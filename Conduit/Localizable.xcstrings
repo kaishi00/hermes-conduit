@@ -224007,6 +224007,170 @@
           }
         }
       }
+    },
+    "Show Pets" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haustiere anzeigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar mascotas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher les mascottes"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tampilkan Peliharaan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra animaletti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ペットを表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "펫 표시"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokazuj zwierzaki"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar mascotes"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показывать питомцев"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Evcil Hayvanları Göster"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示宠物"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示寵物"
+          }
+        }
+      }
+    },
+    "Hermes’ pets (petdex) show beside each bot while it works: in a chat’s working line and on Bots Home. Each bot keeps its own pet on its Hermes; the switch is for this device only." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes’ Haustiere (petdex) erscheinen neben jedem Bot, während er arbeitet: in der Arbeitszeile eines Chats und auf Bots Home. Jeder Bot behält sein Haustier auf seinem Hermes; der Schalter gilt nur für dieses Gerät."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las mascotas de Hermes (petdex) aparecen junto a cada bot mientras trabaja: en la línea de trabajo de un chat y en Bots Home. Cada bot guarda su mascota en su Hermes; el interruptor es solo para este dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les mascottes de Hermes (petdex) s’affichent à côté de chaque bot pendant qu’il travaille : dans la ligne de travail d’un chat et sur Bots Home. Chaque bot garde sa mascotte sur son Hermes ; l’interrupteur ne vaut que pour cet appareil."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peliharaan Hermes (petdex) tampil di samping tiap bot saat bekerja: di baris kerja chat dan di Bots Home. Tiap bot menyimpan peliharaannya di Hermes-nya; sakelar ini hanya untuk perangkat ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gli animaletti di Hermes (petdex) appaiono accanto a ogni bot mentre lavora: nella riga di lavoro di una chat e in Bots Home. Ogni bot tiene il suo animaletto sul suo Hermes; l’interruttore vale solo per questo dispositivo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes のペット（petdex）は、各ボットの作業中にその横に表示されます（チャットの作業行と Bots Home）。ペットは各ボットの Hermes に保存されます。このスイッチはこのデバイスだけに適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes의 펫(petdex)은 각 봇이 작업하는 동안 옆에 표시됩니다(채팅의 작업 줄과 Bots Home). 각 봇의 펫은 그 봇의 Hermes에 저장되며, 이 스위치는 이 기기에만 적용됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zwierzaki Hermesa (petdex) pokazują się obok każdego bota, gdy pracuje: w wierszu pracy czatu i w Bots Home. Każdy bot trzyma swojego zwierzaka na swoim Hermesie; przełącznik dotyczy tylko tego urządzenia."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os mascotes do Hermes (petdex) aparecem ao lado de cada bot enquanto ele trabalha: na linha de trabalho de um chat e no Bots Home. Cada bot guarda seu mascote no Hermes dele; o botão vale só para este dispositivo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Питомцы Hermes (petdex) показываются рядом с каждым ботом, пока он работает: в рабочей строке чата и на Bots Home. Каждый бот хранит питомца на своём Hermes; переключатель действует только на этом устройстве."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes’in evcil hayvanları (petdex), her bot çalışırken yanında görünür: sohbetin çalışma satırında ve Bots Home’da. Her bot evcil hayvanını kendi Hermes’inde tutar; bu anahtar yalnızca bu cihaz içindir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 的宠物（petdex）会在每个机器人工作时显示在它旁边：聊天的工作行和 Bots Home 中。每个机器人的宠物保存在它的 Hermes 上；此开关只作用于这台设备。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 的寵物（petdex）會在每個機器人工作時顯示在它旁邊：聊天的工作列和 Bots Home 中。每個機器人的寵物儲存在它的 Hermes 上；此開關只作用於這台裝置。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

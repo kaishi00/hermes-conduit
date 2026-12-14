@@ -29,6 +29,8 @@ BARE_SEARCH = {
     "Conduit/Views/ProviderSettingsViews.swift": ["Search providers"],
     # The task composer's skill and parent-task pickers are sheets.
     "Conduit/Views/Kanban/KanbanTaskComposerView.swift": ["Search skills", "Search tasks"],
+    # The pet gallery (Settings, Appearance and Edit Bot) is a sheet.
+    "Conduit/Views/BotPetViews.swift": ["Search pets"],
     # New chat in, past its menu, is a sheet.
     "Conduit/Views/V2/NewChatInPicker.swift": ["Search bots"],
 }

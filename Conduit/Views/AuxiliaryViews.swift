@@ -4257,6 +4257,11 @@ private struct AppearanceSettingsDetail: View {
                 }
             }
 
+            // Hermes' pets (petdex): the Settings bot's, and whether this
+            // device shows them (BotPets).
+            BotPetsSettingsSection(profile: appState.activeProfile,
+                                   botTitle: appState.profileDisplayName(appState.activeProfile))
+
             // V2's wide windows: the list beside the open chat, or the
             // chat on its own (#1164). The chat's top bar switches it too.
             if isPad, usesV2 {
