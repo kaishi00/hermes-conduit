@@ -106,6 +106,17 @@ extension WidgetLaunchLinkTests {
         XCTAssertEqual(HermesTurnCopy.statusKey(State(phase: .done)), "Finished")
     }
 
+    /// The card formats its tool count, context share and timer by the
+    /// widgets' rule, so a pinned language the bundle doesn't ship falls
+    /// back with its words instead of formatting in a language it can't show.
+    func testLiveTurnNumbersFollowTheWidgetsLocaleRule() {
+        for language in ["system", "", "de", "xx"] {
+            XCTAssertEqual(HermesTurnCopy.locale(language).identifier,
+                           WidgetLocalization.locale(language: language).identifier, language)
+        }
+        XCTAssertNotEqual(HermesTurnCopy.locale("xx").identifier, "xx")
+    }
+
     /// The card's profile glow: `#rrggbb` parses, anything else falls back
     /// to gold, and an activity an older build started (no profile keys)
     /// still decodes.
