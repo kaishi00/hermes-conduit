@@ -351,6 +351,9 @@ private struct ComposerDraftFile: Codable {
         let replyAuthor: String?
         let replyText: String?
         let replyThreadID: String?
+        /// Every quote, with its comment (desktop issue 1672); a draft kept
+        /// before then has the one quote above.
+        let replyQuotes: [ComposerQuote]?
         let owner: String?
 
         init(key: ComposerDraftKey, draft: ComposerDraft, owner: String?) {
@@ -360,13 +363,15 @@ private struct ComposerDraftFile: Codable {
             replyAuthor = draft.replyReference?.authorName
             replyText = draft.replyReference?.text
             replyThreadID = draft.replyReference?.threadID
+            replyQuotes = draft.replyReference?.quotes
             self.owner = owner
         }
 
         var draft: ComposerDraft {
-            let reply = replyAuthor.flatMap { author in
-                replyText.map { ComposerReplyReference(authorName: author, text: $0, threadID: replyThreadID) }
-            }
+            let reply = replyQuotes.flatMap { ComposerReplyReference(quotes: $0, threadID: replyThreadID) }
+                ?? replyAuthor.flatMap { author in
+                    replyText.map { ComposerReplyReference(authorName: author, text: $0, threadID: replyThreadID) }
+                }
             return ComposerDraft(text: text, attachments: attachments, replyReference: reply)
         }
     }

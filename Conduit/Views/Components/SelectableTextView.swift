@@ -1089,7 +1089,10 @@ struct SelectableTextView: UIViewRepresentable {
             (textView as? MarkdownSelectionTextView)?.selectionCoordinator?.clearSelection()
             textView.selectedRange = NSRange(location: clamped.location, length: 0)
             textView.resignFirstResponder()
-            quoteAction(selected)
+            // The reply it was selected in, where the passage is marked.
+            let messageID = (textView.delegate as? SelectableTextView.Coordinator)?.pinReplyAction?.messageID
+                ?? (textView.superview as? SelectableTextViewHostView)?.replyMessageID
+            quoteAction(selected, inMessage: messageID)
         }
 
         // shouldInteractWith is formally deprecated in iOS 17 in favor of
@@ -1608,10 +1611,20 @@ final class SelectableTextViewHostView: UIView {
     /// a pinned passage's jump finds and flashes it here (#1147).
     var replyMessageID: String? {
         didSet {
-            guard replyMessageID != oldValue, replyMessageID != nil else { return }
+            guard replyMessageID != oldValue else { return }
+            guard replyMessageID != nil else {
+                // Reused for text that isn't a reply: no marks of another's.
+                refreshQuoteMarks()
+                return
+            }
             PinnedPassageFlasher.register(self)
+            ComposerQuoteMarks.register(self)
         }
     }
+
+    /// The quote marks drawn over this block's words (ComposerQuoteMarks).
+    var quoteMarkViews: [UIView] = []
+    private var quoteMarksLaidOutSize: CGSize = .zero
 
     init(textView: UITextView) {
         self.canvas = nil
@@ -1654,6 +1667,15 @@ final class SelectableTextViewHostView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         canvas?.frame = bounds
+        if bounds.size != quoteMarksLaidOutSize {
+            quoteMarksLaidOutSize = bounds.size
+            quoteMarksNeedLayout()
+        }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { quoteMarksNeedLayout() }
     }
 
     /// Assistive technology gets the text view, whose links are targets:

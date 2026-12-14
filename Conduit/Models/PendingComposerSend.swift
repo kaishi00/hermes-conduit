@@ -18,10 +18,13 @@ struct PendingComposerSend: Codable, Equatable, Identifiable {
     /// The words as typed: what the bubble shows and what goes back into
     /// the composer if it isn't sent.
     var draftText: String
-    /// A whole reply attached with its Quote button (#385), kept as its
-    /// parts so it can go back into the composer as the chip.
+    /// The quotes attached (#385, desktop issue 1672), kept so they can go
+    /// back into the composer as their chips. `replyAuthor` and
+    /// `replyText` are the first quote's, all a send saved before several
+    /// quotes held.
     var replyAuthor: String?
     var replyText: String?
+    var replyQuotes: [ComposerQuote]?
     let dashboardID: UUID
     let profile: String
     /// Every id its chat is known by. Empty for a New Chat.
@@ -44,8 +47,15 @@ struct PendingComposerSend: Codable, Equatable, Identifiable {
     }
 
     var replyReference: ComposerReplyReference? {
+        if let replyQuotes, let reference = ComposerReplyReference(quotes: replyQuotes) { return reference }
         guard let replyAuthor, let replyText else { return nil }
         return ComposerReplyReference(authorName: replyAuthor, text: replyText)
+    }
+
+    private mutating func keep(_ reference: ComposerReplyReference?) {
+        replyAuthor = reference?.authorName
+        replyText = reference?.text
+        replyQuotes = reference?.quotes
     }
 
     /// What goes to Hermes: the words, with the quoted reply when there is one.
@@ -74,6 +84,7 @@ struct PendingComposerSend: Codable, Equatable, Identifiable {
         self.draftText = draftText
         self.replyAuthor = replyReference?.authorName
         self.replyText = replyReference?.text
+        self.replyQuotes = replyReference?.quotes
         self.dashboardID = dashboardID
         self.profile = profile
         self.sessionIDs = sessionIDs
@@ -83,14 +94,13 @@ struct PendingComposerSend: Codable, Equatable, Identifiable {
         self.queuedAt = queuedAt
     }
 
-    /// Another send before this one went: one message, in the order typed.
-    /// A reply already attached stays the one quoted.
+    /// Another send before this one went: one message, in the order typed,
+    /// its quotes after the ones already attached.
     func appending(_ more: String, replyReference moreReply: ComposerReplyReference?) -> PendingComposerSend {
         var combined = self
         combined.draftText = ComposerDraft.joined(draftText, more)
-        if combined.replyReference == nil, let moreReply {
-            combined.replyAuthor = moreReply.authorName
-            combined.replyText = moreReply.text
+        if let moreReply {
+            combined.keep(replyReference.map { $0.adding(moreReply) } ?? moreReply)
         }
         return combined
     }
@@ -107,17 +117,19 @@ extension ComposerDraft {
     }
 
     /// `restored` put back over this draft: its words first, then what was
-    /// typed since; the reply chip already there stays, and a second chip's
-    /// reply comes back as a quote above its words rather than being lost.
+    /// typed since; the quotes already there stay, and the restored ones
+    /// come back as chips after them rather than being lost.
     func restoring(_ restored: ComposerDraft) -> ComposerDraft {
-        var restoredText = restored.text
-        if let kept = replyReference, let other = restored.replyReference, other != kept {
-            restoredText = Self.joined(ChatQuote.blockquote(other.text), restoredText)
+        let quotes: ComposerReplyReference?
+        if let kept = replyReference, let other = restored.replyReference {
+            quotes = kept.adding(other)
+        } else {
+            quotes = replyReference ?? restored.replyReference
         }
         return ComposerDraft(
-            text: Self.joined(restoredText, text),
+            text: Self.joined(restored.text, text),
             attachments: attachments + restored.attachments,
-            replyReference: replyReference ?? restored.replyReference
+            replyReference: quotes
         )
     }
 }

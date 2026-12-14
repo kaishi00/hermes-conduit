@@ -217,7 +217,7 @@ final class PinnedRepliesTests: XCTestCase {
         let answer = reply("a", "Twenty points", rowId: 7)
         appState.messages = [answer]
         let bridge = SelectableTextView(text: "Twenty points").makeCoordinator()
-        bridge.quoteAction = ChatQuoteAction(owner: appState) { _ in }
+        bridge.quoteAction = ChatQuoteAction(owner: appState) { _, _ in }
         bridge.pinReplyAction = try XCTUnwrap(ChatPinReplyAction(message: answer, appState: appState))
 
         let menu = try XCTUnwrap(editMenu(bridge))
@@ -267,7 +267,7 @@ final class PinnedRepliesTests: XCTestCase {
         appState.activeSessionId = "chat-1"
         let answer = reply("a", "Twenty points", rowId: 7)
         let bridge = SelectableTextView(text: "Twenty points").makeCoordinator()
-        bridge.quoteAction = ChatQuoteAction(owner: appState, isAvailable: { false }) { _ in }
+        bridge.quoteAction = ChatQuoteAction(owner: appState, isAvailable: { false }) { _, _ in }
         bridge.pinReplyAction = try XCTUnwrap(ChatPinReplyAction(message: answer, appState: appState))
 
         let menu = try XCTUnwrap(editMenu(bridge))

@@ -24,9 +24,23 @@ extension AppState {
         composerIsEnabled
     }
 
-    /// Selected transcript text goes into the draft as a `>` quote.
-    func quoteIntoComposer(_ selectedText: String) {
+    /// Text selected in a reply attaches as a quote chip, after any already
+    /// there, its passage marked in the reply while it waits (desktop issue
+    /// 1672). Text selected anywhere else in the chat (your own message, a
+    /// note) goes into the draft as a `>` quote.
+    func quoteIntoComposer(_ selectedText: String, inMessage messageID: String? = nil) {
         guard canQuoteIntoComposer() else { return }
+        guard selectedText.contains(where: { !$0.isWhitespace }) else { return }
+        if let messageID, messages.contains(where: { $0.id == messageID && $0.role == .assistant }) {
+            let reference = ComposerReplyReference(
+                authorName: conversationAgentIdentity.name,
+                text: selectedText.trimmingCharacters(in: .whitespacesAndNewlines),
+                messageID: messageID,
+                isPassage: true
+            )
+            composerQuoteRequest = ComposerQuoteRequest(content: .reply(reference))
+            return
+        }
         let quote = ChatQuote.blockquote(selectedText)
         guard !quote.isEmpty else { return }
         composerQuoteRequest = ComposerQuoteRequest(content: .text(quote))
@@ -50,7 +64,8 @@ extension AppState {
         guard message.content.contains(where: { !$0.isWhitespace }) else { return }
         let reference = ComposerReplyReference(
             authorName: conversationAgentIdentity.name,
-            text: message.content
+            text: message.content,
+            messageID: message.id
         )
         composerQuoteRequest = ComposerQuoteRequest(content: .reply(reference))
     }

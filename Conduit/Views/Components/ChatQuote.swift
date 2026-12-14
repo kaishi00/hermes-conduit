@@ -1,12 +1,15 @@
 import SwiftUI
 
-/// Quoting chat text into the composer (issue #385). Two ways in:
+/// Quoting chat text into the composer (issue #385). Two ways in, which
+/// add up (desktop issue 1672):
 ///
-/// - Selecting text in the transcript and choosing Quote puts the selection
-///   in the draft as a Markdown blockquote, ready for a reply underneath.
-/// - The Quote button under a reply attaches the whole reply instead: the
-///   composer shows a removable "Replying to…" chip and the reply travels
-///   with the next message (see `ReplyQuoteEnvelope`).
+/// - Selecting text in a reply and choosing Quote attaches the passage.
+/// - The Quote button under a reply attaches the whole reply.
+///
+/// Each shows as a removable chip over the composer, numbered once there
+/// are several, with an optional comment, and the quotes travel with the
+/// next message (see `ReplyQuoteEnvelope` and `QuotedPartsEnvelope`). A
+/// group room holds one quote, which threads its reply.
 enum ChatQuote {
     /// `text` as a Markdown blockquote: every line gets `> `, blank lines a
     /// bare `>` so the quote stays one block. Indentation is kept (code and
@@ -136,33 +139,262 @@ enum ReplyQuoteEnvelope {
     }
 }
 
-/// A whole earlier reply attached to the next message (the composer's
-/// "Replying to…" chip).
-struct ComposerReplyReference: Equatable {
+/// Several quotes, or one with a comment, as they travel (desktop issue
+/// 1672): a marker line, each quote as a numbered list item holding the
+/// quote and, under it, the comment, then the user's own words. Plain
+/// Markdown, so Hermes and a client that doesn't parse it read a numbered
+/// list of quotes; Conduit draws a numbered card for each. One quote with
+/// no comment keeps `ReplyQuoteEnvelope`. The desktop writes and reads the
+/// same text (desktop/src/renderer/src/state/quote.ts).
+///
+///     [Replying to parts of earlier messages]
+///     1. > the first passage,
+///        > line by line
+///
+///        what the user says about it
+///
+///     2. > the second passage
+///
+///     the user's message
+enum QuotedPartsEnvelope {
+    /// Protocol text, deliberately not localized, as `ReplyQuoteEnvelope.marker`.
+    static let marker = "[Replying to parts of earlier messages]"
+
+    struct Part: Equatable {
+        let quote: String
+        /// "" when the user wrote none.
+        let comment: String
+    }
+
+    static func outboundText(_ quotes: [ComposerQuote], message: String) -> String {
+        var lines = [marker]
+        var number = 0
+        for quote in quotes {
+            let quoted = ChatQuote.blockquote(quote.text)
+            guard !quoted.isEmpty else { continue }
+            number += 1
+            let head = "\(number). "
+            let pad = String(repeating: " ", count: head.count)
+            let quotedLines = quoted.components(separatedBy: "\n")
+            lines.append(head + quotedLines[0])
+            lines.append(contentsOf: quotedLines.dropFirst().map { pad + $0 })
+            let comment = commentLines(quote.comment)
+            if !comment.isEmpty {
+                lines.append("")
+                lines.append(contentsOf: comment.map { $0.isEmpty ? "" : pad + $0 })
+            }
+            lines.append("")
+        }
+        guard number > 0 else { return message }
+        return lines.joined(separator: "\n") + "\n" + message
+    }
+
+    /// A comment's lines, trailing spaces and surrounding blank lines dropped.
+    private static func commentLines(_ comment: String) -> [String] {
+        let lines = comment
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .components(separatedBy: "\n")
+            .map { $0.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression) }
+        guard let first = lines.firstIndex(where: { !$0.isEmpty }),
+              let last = lines.lastIndex(where: { !$0.isEmpty }) else { return [] }
+        return Array(lines[first...last])
+    }
+
+    /// A sent message's numbered quotes, their comments and the user's own
+    /// words, or nil when `content` is not this envelope.
+    static func parse(_ content: String) -> (parts: [Part], message: String)? {
+        guard content.hasPrefix(marker + "\n") else { return nil }
+        let lines = content.dropFirst(marker.count + 1)
+            .components(separatedBy: "\n")
+        var parts: [Part] = []
+        var i = 0
+        func unquoted(_ line: Substring) -> String {
+            let rest = line.dropFirst()
+            return String(rest.hasPrefix(" ") ? rest.dropFirst() : rest)
+        }
+        while true {
+            let head = "\(parts.count + 1). "
+            // Items after the first stand after a blank line.
+            if !parts.isEmpty, i + 1 < lines.count, lines[i].isEmpty, lines[i + 1].hasPrefix(head + ">") { i += 1 }
+            guard i < lines.count, lines[i].hasPrefix(head + ">") else { break }
+            let pad = String(repeating: " ", count: head.count)
+            var quote = [unquoted(lines[i].dropFirst(head.count))]
+            i += 1
+            while i < lines.count, lines[i].hasPrefix(pad + ">") {
+                quote.append(unquoted(lines[i].dropFirst(pad.count)))
+                i += 1
+            }
+            // The comment: lines indented under the item, after a blank
+            // line; blank lines inside it are kept.
+            var comment: [String] = []
+            while i < lines.count, lines[i].isEmpty {
+                var next = i
+                while next < lines.count, lines[next].isEmpty { next += 1 }
+                guard next < lines.count, lines[next].hasPrefix(pad),
+                      lines[next].contains(where: { !$0.isWhitespace }) else { break }
+                if !comment.isEmpty { comment.append(contentsOf: Array(repeating: "", count: next - i)) }
+                i = next
+                while i < lines.count, lines[i].hasPrefix(pad), lines[i].contains(where: { !$0.isWhitespace }) {
+                    comment.append(String(lines[i].dropFirst(pad.count)))
+                    i += 1
+                }
+            }
+            parts.append(Part(quote: quote.joined(separator: "\n"), comment: comment.joined(separator: "\n")))
+        }
+        guard !parts.isEmpty else { return nil }
+        if i < lines.count {
+            guard lines[i].isEmpty else { return nil }
+            i += 1
+        }
+        return (parts, lines[i...].joined(separator: "\n"))
+    }
+}
+
+/// A sent message's quotes and the user's own words, from either envelope.
+enum QuotedMessage {
+    /// The quoted words of each quote, its comment ("" when none), and the
+    /// message, or nil when `content` quotes nothing.
+    static func parse(_ content: String) -> (parts: [QuotedPartsEnvelope.Part], message: String)? {
+        if let parts = QuotedPartsEnvelope.parse(content) { return parts }
+        guard let reply = ReplyQuoteEnvelope.parse(content) else { return nil }
+        return ([QuotedPartsEnvelope.Part(quote: reply.quote, comment: "")], reply.message)
+    }
+
+    /// The user's own words: `content` without the quotes it carries.
+    static func message(of content: String) -> String {
+        parse(content)?.message ?? content
+    }
+}
+
+/// One quote waiting in the composer: a whole reply (its Quote button) or a
+/// passage selected in it, with the comment the user writes under it.
+struct ComposerQuote: Equatable, Codable {
     let authorName: String
     let text: String
+    var comment: String
+    /// The reply it came from, where a passage is marked with its number
+    /// while it waits. Nil for a quote from anywhere else.
+    let messageID: String?
+    /// A passage of that reply rather than all of it.
+    let isPassage: Bool
     /// Worked out once: the chip re-renders with every composer update.
     let excerpt: String
+
+    init(authorName: String, text: String, comment: String = "", messageID: String? = nil, isPassage: Bool = false) {
+        self.authorName = authorName
+        self.text = text
+        self.comment = comment
+        self.messageID = messageID
+        self.isPassage = isPassage
+        self.excerpt = ChatQuote.excerpt(of: text)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case authorName, text, comment, messageID, isPassage
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            authorName: try container.decode(String.self, forKey: .authorName),
+            text: try container.decode(String.self, forKey: .text),
+            comment: try container.decodeIfPresent(String.self, forKey: .comment) ?? "",
+            messageID: try container.decodeIfPresent(String.self, forKey: .messageID),
+            isPassage: try container.decodeIfPresent(Bool.self, forKey: .isPassage) ?? false
+        )
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(authorName, forKey: .authorName)
+        try container.encode(text, forKey: .text)
+        if !comment.isEmpty { try container.encode(comment, forKey: .comment) }
+        try container.encodeIfPresent(messageID, forKey: .messageID)
+        if isPassage { try container.encode(true, forKey: .isPassage) }
+    }
+
+    var hasComment: Bool {
+        comment.contains(where: { !$0.isWhitespace })
+    }
+}
+
+/// The quotes attached to the next message (the composer's chips): one or
+/// more, in the order quoted. A room's reply holds one, with its thread.
+struct ComposerReplyReference: Equatable {
+    /// Never empty.
+    let quotes: [ComposerQuote]
     /// A room message's thread: the reply goes in it, so the host reads it
     /// as part of that conversation. Nil in a chat.
     let threadID: String?
 
-    init(authorName: String, text: String, threadID: String? = nil) {
-        self.authorName = authorName
-        self.text = text
-        self.excerpt = ChatQuote.excerpt(of: text)
+    init(authorName: String, text: String, threadID: String? = nil, messageID: String? = nil, isPassage: Bool = false) {
+        self.quotes = [ComposerQuote(authorName: authorName, text: text, messageID: messageID, isPassage: isPassage)]
         self.threadID = threadID
     }
 
+    /// Nil for no quotes.
+    init?(quotes: [ComposerQuote], threadID: String? = nil) {
+        guard !quotes.isEmpty else { return nil }
+        self.quotes = quotes
+        self.threadID = threadID
+    }
+
+    /// The first quote's: a room's one quote, or what a single chip shows.
+    var authorName: String { quotes[0].authorName }
+    var text: String { quotes[0].text }
+    var excerpt: String { quotes[0].excerpt }
+
+    /// The quotes with `other`'s added after them; one already here isn't
+    /// added twice.
+    func adding(_ other: ComposerReplyReference) -> ComposerReplyReference {
+        var combined = quotes
+        for quote in other.quotes where !combined.contains(where: { $0.text == quote.text && $0.messageID == quote.messageID }) {
+            combined.append(quote)
+        }
+        return ComposerReplyReference(quotes: combined, threadID: threadID) ?? self
+    }
+
+    /// Without the quote at `index`; nil when it was the last.
+    func removingQuote(at index: Int) -> ComposerReplyReference? {
+        guard quotes.indices.contains(index) else { return self }
+        var remaining = quotes
+        remaining.remove(at: index)
+        return ComposerReplyReference(quotes: remaining, threadID: threadID)
+    }
+
+    /// With `comment` under the quote at `index`.
+    func commenting(_ comment: String, at index: Int) -> ComposerReplyReference {
+        guard quotes.indices.contains(index) else { return self }
+        var changed = quotes
+        changed[index].comment = comment
+        return ComposerReplyReference(quotes: changed, threadID: threadID) ?? self
+    }
+
+    /// The quotes a sent message carried, back as the composer holds them
+    /// (Edit and resend, /undo), with its own words; nil when it quotes
+    /// nothing.
+    static func restoring(_ content: String, authorName: String) -> (reference: ComposerReplyReference, message: String)? {
+        guard let parsed = QuotedMessage.parse(content),
+              let reference = ComposerReplyReference(quotes: parsed.parts.map {
+                  ComposerQuote(authorName: authorName, text: $0.quote, comment: $0.comment)
+              }) else { return nil }
+        return (reference, parsed.message)
+    }
+
     /// The text to submit for `draft`. A slash command is left alone: the
-    /// reply stays attached for the next message instead.
+    /// quotes stay attached for the next message instead. One quote with
+    /// no comment goes as `ReplyQuoteEnvelope`, more (or a comment) as
+    /// `QuotedPartsEnvelope`.
     static func outboundText(
         _ draft: String,
         hasAttachments: Bool,
         replyingTo reference: ComposerReplyReference?
     ) -> String {
         guard let reference, appliesToDraft(draft, hasAttachments: hasAttachments) else { return draft }
-        return ReplyQuoteEnvelope.outboundText(quoting: reference.text, message: draft)
+        if reference.quotes.count == 1, !reference.quotes[0].hasComment {
+            return ReplyQuoteEnvelope.outboundText(quoting: reference.text, message: draft)
+        }
+        return QuotedPartsEnvelope.outboundText(reference.quotes, message: draft)
     }
 
     /// False only for what AppState runs as a slash command: a `/` and a
@@ -180,9 +412,11 @@ struct ComposerReplyReference: Equatable {
 /// has its own id, so quoting the same text twice still lands twice.
 struct ComposerQuoteRequest: Equatable {
     enum Content: Equatable {
-        /// Selected text, already a Markdown blockquote, added to the draft.
+        /// Text already a Markdown blockquote, added to the draft (an own
+        /// message's Quote, an expired question's answer).
         case text(String)
-        /// A whole reply, attached to the next message as a chip.
+        /// A reply or a passage of it, attached to the next message as a
+        /// chip, after any already there.
         case reply(ComposerReplyReference)
     }
 
@@ -238,12 +472,13 @@ extension EnvironmentValues {
 struct ChatQuoteAction: Equatable {
     private let owner: ObjectIdentifier
     @EqualityIgnored private var availability: @MainActor () -> Bool
-    @EqualityIgnored private var handler: @MainActor (String) -> Void
+    /// The selected text, and the reply it was selected in when known.
+    @EqualityIgnored private var handler: @MainActor (String, String?) -> Void
 
     init(
         owner: AnyObject,
         isAvailable: @escaping @MainActor () -> Bool = { true },
-        handler: @escaping @MainActor (String) -> Void
+        handler: @escaping @MainActor (String, String?) -> Void
     ) {
         self.owner = ObjectIdentifier(owner)
         self.availability = isAvailable
@@ -256,8 +491,8 @@ struct ChatQuoteAction: Equatable {
     }
 
     @MainActor
-    func callAsFunction(_ text: String) {
-        handler(text)
+    func callAsFunction(_ text: String, inMessage messageID: String? = nil) {
+        handler(text, messageID)
     }
 }
 
@@ -347,5 +582,125 @@ struct ReplyReferenceQuoteCard: View {
 
     private var primaryColor: Color {
         onAccentSurface ? .white : .primary
+    }
+}
+
+/// The composer's quote whose comment sheet is open, by its place among
+/// the chips.
+struct ComposerQuoteEditTarget: Identifiable, Equatable {
+    let index: Int
+    var id: Int { index }
+}
+
+/// A quote's number, on its chip, its card and its mark in the reply.
+struct QuoteNumberBadge: View {
+    let number: Int
+    var onAccentSurface = false
+
+    var body: some View {
+        Text(String(number))
+            .scaledFont(.caption2.weight(.bold))
+            .monospacedDigit()
+            .foregroundStyle(onAccentSurface ? Color.conduitAccent : .white)
+            .padding(.horizontal, 5)
+            .frame(minWidth: 18, minHeight: 18)
+            .background(onAccentSurface ? Color.white : Color.conduitAccent, in: Capsule())
+            .accessibilityHidden(true)
+    }
+}
+
+/// A quote's comment (desktop issue 1672): the whole quote to read, a field
+/// for what the user says about it, and Remove. Done keeps the comment;
+/// Cancel leaves it as it was.
+struct ComposerQuoteCommentSheet: View {
+    let number: Int
+    let quote: ComposerQuote
+    let onSave: (String) -> Void
+    let onRemove: () -> Void
+    @State private var comment: String
+    @FocusState private var commentFocused: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    init(number: Int, quote: ComposerQuote, onSave: @escaping (String) -> Void, onRemove: @escaping () -> Void) {
+        self.number = number
+        self.quote = quote
+        self.onSave = onSave
+        self.onRemove = onRemove
+        _comment = State(initialValue: quote.comment)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(quote.text)
+                        .scaledFont(.callout)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                } header: {
+                    Text(AppLocalization.string("Replying to \(quote.authorName)"))
+                }
+                Section {
+                    TextField(AppLocalization.string("Add a comment (optional)"), text: $comment, axis: .vertical)
+                        .lineLimit(2...6)
+                        .focused($commentFocused)
+                }
+                Section {
+                    Button(role: .destructive) {
+                        onRemove()
+                        dismiss()
+                    } label: {
+                        Text(AppLocalization.string("Remove quote \(String(number))"))
+                    }
+                }
+            }
+            .navigationTitle(AppLocalization.string("Quote \(String(number))"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(AppLocalization.string("Cancel")) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(AppLocalization.string("Done")) {
+                        onSave(comment.trimmingCharacters(in: .whitespacesAndNewlines))
+                        dismiss()
+                    }
+                }
+            }
+            .onAppear { commentFocused = true }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// The numbered quotes at the top of a sent message (desktop issue 1672):
+/// a card for each, a tap away from the reply it quoted, with the comment
+/// the user wrote under it.
+struct QuotedPartsCards: View {
+    let parts: [QuotedPartsEnvelope.Part]
+    /// On the accent-colored user bubble the cards use white text.
+    var onAccentSurface = true
+    /// The message the cards head, for their jump to what they quoted.
+    var quotedIn: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .top, spacing: 6) {
+                        QuoteNumberBadge(number: index + 1, onAccentSurface: onAccentSurface)
+                        ReplyReferenceQuoteCard(quote: part.quote, onAccentSurface: onAccentSurface, quotedIn: quotedIn)
+                    }
+                    if !part.comment.isEmpty {
+                        Text(part.comment)
+                            .scaledFont(.subheadline)
+                            .foregroundStyle(onAccentSurface ? Color.white : Color.primary)
+                            .padding(.leading, 24)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 }

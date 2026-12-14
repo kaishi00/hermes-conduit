@@ -1064,14 +1064,12 @@ extension AppState {
     }
 
     /// Words taken back in `key`'s draft, ahead of whatever is typed
-    /// there, a quoted reply as its "Replying to" chip. The composer puts
-    /// them in its field when that chat is on screen, else into the chat's
-    /// stored draft, as for a send that didn't go.
+    /// there, its quotes as their chips, comments and all. The composer
+    /// puts them in its field when that chat is on screen, else into the
+    /// chat's stored draft, as for a send that didn't go.
     func putRewoundTextBack(_ text: String, key: ComposerDraftKey, dashboardID: UUID?, authorName: String) {
-        let reply = ReplyQuoteEnvelope.parse(text)
-        let replyReference = reply.map {
-            ComposerReplyReference(authorName: authorName, text: $0.quote)
-        }
+        let reply = ComposerReplyReference.restoring(text, authorName: authorName)
+        let replyReference = reply?.reference
         guard let dashboardID else {
             // Restore requests and stored drafts belong to a saved
             // dashboard. A chat is only open on one; without it (tests,

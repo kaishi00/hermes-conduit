@@ -9,7 +9,7 @@ private final class QuoteRecorder {
 
     @MainActor
     func action(available: Bool = true) -> ChatQuoteAction {
-        ChatQuoteAction(owner: self, isAvailable: { available }) { [weak self] text in self?.quotes.append(text) }
+        ChatQuoteAction(owner: self, isAvailable: { available }) { [weak self] text, _ in self?.quotes.append(text) }
     }
 }
 
@@ -347,14 +347,14 @@ extension ComposerDraftStoreTests {
         XCTAssertNil(AppState.retryableReplyID(in: [row("u1", .user, "hi")]))
     }
 
-    func testRestoredWordsGoAboveTheDraftAndASecondChipBecomesAQuote() {
+    func testRestoredWordsGoAboveTheDraftAndASecondChipJoinsTheQuotes() {
         let typed = ComposerDraft(text: "typed since", attachments: [], replyReference: ComposerReplyReference(authorName: "Hermes", text: "kept"))
         let restored = ComposerDraft(text: "my message", attachments: [], replyReference: ComposerReplyReference(authorName: "Hermes", text: "quoted\nreply"))
 
         let merged = typed.restoring(restored)
 
-        XCTAssertEqual(merged.text, "> quoted\n> reply\n\nmy message\n\ntyped since")
-        XCTAssertEqual(merged.replyReference?.text, "kept")
+        XCTAssertEqual(merged.text, "my message\n\ntyped since")
+        XCTAssertEqual(merged.replyReference?.quotes.map(\.text), ["kept", "quoted\nreply"], "The restored quote comes back as a chip after the one kept")
 
         let plain = ComposerDraft(text: "", attachments: []).restoring(restored)
         XCTAssertEqual(plain.text, "my message")
@@ -382,5 +382,94 @@ extension ComposerDraftStoreTests {
         ]
         XCTAssertEqual(AppState.quotedRoomMessageID(quote: "The plan", quotedIn: "e3", in: events), "e1", "Only a member's message is quoted")
         XCTAssertNil(AppState.quotedRoomMessageID(quote: "Other", quotedIn: "e3", in: events))
+    }
+
+    // MARK: - Several quotes, each with a comment (desktop issue 1672)
+
+    private var threeQuotes: ComposerReplyReference {
+        ComposerReplyReference(quotes: [
+            ComposerQuote(authorName: "Furina", text: "The first passage,\nover two lines", comment: "Why this one?", messageID: "a1", isPassage: true),
+            ComposerQuote(authorName: "Furina", text: "A second passage", messageID: "a2", isPassage: true),
+            ComposerQuote(authorName: "Furina", text: "Third", comment: "Line one\n\nLine two after a gap")
+        ])!
+    }
+
+    func testSeveralQuotesTravelAsANumberedListWithTheirComments() {
+        let sent = ComposerReplyReference.outboundText("Thanks!", hasAttachments: false, replyingTo: threeQuotes)
+        XCTAssertEqual(sent, [
+            QuotedPartsEnvelope.marker,
+            "1. > The first passage,",
+            "   > over two lines",
+            "",
+            "   Why this one?",
+            "",
+            "2. > A second passage",
+            "",
+            "3. > Third",
+            "",
+            "   Line one",
+            "",
+            "   Line two after a gap",
+            "",
+            "Thanks!"
+        ].joined(separator: "\n"), "The desktop sends the same text (quote.test.ts)")
+    }
+
+    func testSeveralQuotesReadBackAsTheyWereSent() throws {
+        let sent = ComposerReplyReference.outboundText("Thanks!\n\nAnd more.", hasAttachments: false, replyingTo: threeQuotes)
+        let parsed = try XCTUnwrap(QuotedPartsEnvelope.parse(sent))
+        XCTAssertEqual(parsed.parts, [
+            QuotedPartsEnvelope.Part(quote: "The first passage,\nover two lines", comment: "Why this one?"),
+            QuotedPartsEnvelope.Part(quote: "A second passage", comment: ""),
+            QuotedPartsEnvelope.Part(quote: "Third", comment: "Line one\n\nLine two after a gap")
+        ])
+        XCTAssertEqual(parsed.message, "Thanks!\n\nAnd more.")
+        XCTAssertEqual(QuotedMessage.message(of: sent), "Thanks!\n\nAnd more.")
+    }
+
+    func testQuotesPastNineKeepTheirComments() throws {
+        let many = (1...11).map { ComposerQuote(authorName: "H", text: "q\($0)", comment: "c\($0)") }
+        let sent = QuotedPartsEnvelope.outboundText(many, message: "")
+        let parsed = try XCTUnwrap(QuotedPartsEnvelope.parse(sent))
+        XCTAssertEqual(parsed.parts.count, 11)
+        XCTAssertEqual(parsed.parts.last, QuotedPartsEnvelope.Part(quote: "q11", comment: "c11"))
+        XCTAssertEqual(parsed.message, "")
+    }
+
+    func testOnePlainQuoteKeepsTheReplyingToEnvelope() {
+        let one = ComposerReplyReference(authorName: "H", text: "Only this")
+        XCTAssertEqual(
+            ComposerReplyReference.outboundText("ok", hasAttachments: false, replyingTo: one),
+            ReplyQuoteEnvelope.outboundText(quoting: "Only this", message: "ok")
+        )
+        let commented = one.commenting("note", at: 0)
+        XCTAssertTrue(ComposerReplyReference.outboundText("ok", hasAttachments: false, replyingTo: commented).hasPrefix(QuotedPartsEnvelope.marker))
+        XCTAssertNil(QuotedPartsEnvelope.parse("\(QuotedPartsEnvelope.marker)\nno list here"))
+        XCTAssertNil(QuotedPartsEnvelope.parse("1. > a list the user typed"))
+    }
+
+    func testQuotesAddUpOnceEachAndGoOneByOne() {
+        let first = ComposerReplyReference(authorName: "H", text: "a", messageID: "m1", isPassage: true)
+        let both = first.adding(ComposerReplyReference(authorName: "H", text: "b", messageID: "m1", isPassage: true))
+        XCTAssertEqual(both.quotes.map(\.text), ["a", "b"])
+        XCTAssertEqual(both.adding(first).quotes.count, 2, "A passage already quoted isn't added twice")
+        XCTAssertEqual(both.removingQuote(at: 0)?.quotes.map(\.text), ["b"])
+        XCTAssertNil(first.removingQuote(at: 0))
+    }
+
+    func testRewoundMessageGivesItsQuotesBackWithTheirComments() throws {
+        let sent = ComposerReplyReference.outboundText("hi", hasAttachments: false, replyingTo: threeQuotes)
+        let restored = try XCTUnwrap(ComposerReplyReference.restoring(sent, authorName: "Furina"))
+        XCTAssertEqual(restored.message, "hi")
+        XCTAssertEqual(restored.reference.quotes.map(\.comment), ["Why this one?", "", "Line one\n\nLine two after a gap"])
+        let plain = try XCTUnwrap(ComposerReplyReference.restoring(ReplyQuoteEnvelope.outboundText(quoting: "whole", message: "hi"), authorName: "Furina"))
+        XCTAssertEqual(plain.reference.quotes.map(\.text), ["whole"])
+        XCTAssertNil(ComposerReplyReference.restoring("plain words", authorName: "Furina"))
+    }
+
+    func testQuotesAreKeptWithTheirCommentsInAStoredDraft() throws {
+        let data = try JSONEncoder().encode(threeQuotes.quotes)
+        let decoded = try JSONDecoder().decode([ComposerQuote].self, from: data)
+        XCTAssertEqual(decoded, threeQuotes.quotes)
     }
 }
