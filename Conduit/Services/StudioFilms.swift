@@ -377,6 +377,15 @@ struct StudioFilmsClient {
     typealias Upload = @MainActor (_ path: String, _ file: URL) async throws -> [String: Any]
     /// The largest file the host takes from the phone (studio_store.py's MAX_BLOB_BYTES).
     static let maxUploadBytes = 1024 * 1024 * 1024
+    /// The most an act may take as JSON: the host refuses one past 64 KB
+    /// (studio_store.py's MAX_ACT_BYTES), so the phone stops short of it.
+    static let maxActBytes = 60 * 1024
+
+    /// Whether `act` is small enough for the film's inbox.
+    static func fits(_ act: [String: Any]) -> Bool {
+        guard let data = try? JSONSerialization.data(withJSONObject: act) else { return false }
+        return data.count <= maxActBytes
+    }
 
     enum Failure: Error, Equatable {
         case malformed
@@ -535,7 +544,8 @@ struct StudioFilmsClient {
 
     /// The person's words to an agent Studio runs, in the Room.
     static func say(_ agent: StudioAgent, text: String) -> [String: Any] {
-        ["op": "chat-say", "agent": agent.id, "text": String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(8000))]
+        // whole: one too long for the film is refused before it goes (fits), never cut
+        ["op": "chat-say", "agent": agent.id, "text": text.trimmingCharacters(in: .whitespacesAndNewlines)]
     }
 
     static func declineAsset(_ id: String, why: String) -> [String: Any] {

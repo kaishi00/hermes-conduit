@@ -91,6 +91,10 @@ final class StudioFilmModel: ObservableObject {
     /// Sends what the person did into the film's inbox, then reads the film again; false when the host refused it.
     func send(_ act: [String: Any], _ client: StudioFilmsClient) async -> Bool {
         guard !sending else { return false }
+        guard StudioFilmsClient.fits(act) else {
+            actionFailure = AppLocalization.string("That’s too long to send to the film.")
+            return false
+        }
         sending = true
         defer { sending = false }
         do {
@@ -1000,6 +1004,8 @@ private struct StudioPageSheet: View {
                     TextEditor(text: $draft)
                         .scaledFont(.body)
                         .padding(.horizontal, 12)
+                        // what's typed while Save goes would be closed away unsent
+                        .disabled(model.sending)
                 } else if let page {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 10) {
@@ -1022,6 +1028,8 @@ private struct StudioPageSheet: View {
             }
             .navigationTitle(name)
             .navigationBarTitleDisplayMode(.inline)
+            // an unsaved change isn't swiped away; Cancel lets it go
+            .interactiveDismissDisabled(editing.map { draft != $0.text } ?? false)
             .toolbar {
                 if let editing {
                     ToolbarItem(placement: .cancellationAction) {

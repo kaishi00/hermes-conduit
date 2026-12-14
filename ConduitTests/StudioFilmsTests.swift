@@ -374,6 +374,22 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertEqual(said["text"] as? String, "Hold the shot")
     }
 
+    func testAnActTooLongForTheFilmIsRefusedBeforeItGoesNotCut() async throws {
+        let codex = try XCTUnwrap(StudioAgent(["id": "cx", "kind": "codex", "name": "Codex"], film: "Duel"))
+        let long = String(repeating: "x", count: StudioFilmsClient.maxActBytes)
+        // a message goes whole, never cut short
+        XCTAssertEqual((StudioFilmsClient.say(codex, text: long)["text"] as? String)?.count, long.count)
+        XCTAssertFalse(StudioFilmsClient.fits(StudioFilmsClient.say(codex, text: long)))
+        XCTAssertTrue(StudioFilmsClient.fits(StudioFilmsClient.say(codex, text: "Hold the shot")))
+        let stub = StudioStub()
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        let sent = await model.send(StudioFilmsClient.say(codex, text: long), stub.client())
+        XCTAssertFalse(sent)
+        XCTAssertEqual(model.actionFailure, AppLocalization.string("That’s too long to send to the film."))
+        XCTAssertTrue(stub.requests.isEmpty)
+    }
+
     func testAPageEditCarriesTheTextItWasOpenedAs() throws {
         let film = try XCTUnwrap(StudioFilm(filmRecord()))
         let page = try XCTUnwrap(film.pages.first)
