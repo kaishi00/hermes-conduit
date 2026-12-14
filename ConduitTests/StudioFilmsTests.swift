@@ -96,6 +96,24 @@ private final class HeldFilmRead {
     }
 }
 
+/// A host that takes a while to answer a withdraw.
+@MainActor
+private final class SlowWithdraw {
+    var deletes = 0
+
+    func client() -> StudioFilmsClient {
+        StudioFilmsClient(
+            request: { [unowned self] _, method, _ in
+                guard method == "DELETE" else { return ["ok": true, "film": filmRecord()] }
+                self.deletes += 1
+                for _ in 0..<50 { await Task.yield() }
+                return ["ok": true, "withdrawn": true]
+            },
+            download: { _, filename, _ in URL(fileURLWithPath: "/tmp/\(filename)") }
+        )
+    }
+}
+
 private let base = "/api/plugins/conduit_push/studio/films"
 
 private func filmRecord(online: Bool = false) -> [String: Any] {
@@ -297,6 +315,21 @@ final class StudioFilmsTests: XCTestCase {
         let entry = try XCTUnwrap(model.film?.inbox.first { $0.id == "e1" })
         await model.withdraw(entry, client)
         XCTAssertEqual(model.actionFailure, AppLocalization.string("That had already gone to Studio, so it couldn’t be taken back."))
+    }
+
+    func testASecondWithdrawWhileTheFirstGoesIsIgnored() async throws {
+        let slow = SlowWithdraw()
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        let client = slow.client()
+        await model.reload(client)
+        let entry = try XCTUnwrap(model.film?.inbox.first { $0.id == "e1" })
+        let first = Task { await model.withdraw(entry, client) }
+        while slow.deletes == 0 { await Task.yield() }
+        // the second tap lands while the first is still on its way
+        await model.withdraw(entry, client)
+        await first.value
+        XCTAssertEqual(slow.deletes, 1)
+        XCTAssertNil(model.actionFailure)
     }
 
     func testAnOlderReadAnsweringLastNeverPutsTheOlderFilmBack() async {
