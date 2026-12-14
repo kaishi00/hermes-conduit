@@ -47,11 +47,14 @@ enum ChatQuote {
     }
 
     /// `text` without its Markdown quote lines: what the sender wrote
-    /// themselves, as opposed to what they quoted. Any `>` line counts, a
+    /// themselves, as opposed to what they quoted. A Quote envelope's quotes
+    /// count, single or numbered, and any `>` line, a
     /// hand-typed quote as much as one from Quote, so a bot named only in a
     /// quote is never taken as mentioned. Line breaks come back as `\n`.
     static func removingQuotedLines(from text: String) -> String {
-        text.replacingOccurrences(of: "\r\n", with: "\n")
+        // A numbered quote's first line (`1. > …`) is a quote too: the
+        // envelope's quotes come out first, comments and message stay.
+        QuotedMessage.ownWords(of: text).replacingOccurrences(of: "\r\n", with: "\n")
             .components(separatedBy: .newlines)
             .filter { !$0.drop(while: { $0 == " " || $0 == "\t" }).hasPrefix(">") }
             .joined(separator: "\n")
@@ -626,6 +629,9 @@ struct ComposerQuoteEditTarget: Identifiable, Equatable {
 struct QuoteNumberBadge: View {
     let number: Int
     var onAccentSurface = false
+    /// Read aloud as "Quote 2" where nothing else around it says the
+    /// number (a sent message's cards); hidden where the chip's label does.
+    var spoken = false
 
     var body: some View {
         Text(String(number))
@@ -635,7 +641,8 @@ struct QuoteNumberBadge: View {
             .padding(.horizontal, 5)
             .frame(minWidth: 18, minHeight: 18)
             .background(onAccentSurface ? Color.white : Color.conduitAccent, in: Capsule())
-            .accessibilityHidden(true)
+            .accessibilityLabel(AppLocalization.string("Quote \(String(number))"))
+            .accessibilityHidden(!spoken)
     }
 }
 
@@ -718,7 +725,7 @@ struct QuotedPartsCards: View {
             ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .top, spacing: 6) {
-                        QuoteNumberBadge(number: index + 1, onAccentSurface: onAccentSurface)
+                        QuoteNumberBadge(number: index + 1, onAccentSurface: onAccentSurface, spoken: true)
                         ReplyReferenceQuoteCard(quote: part.quote, onAccentSurface: onAccentSurface, quotedIn: quotedIn)
                     }
                     if !part.comment.isEmpty {
