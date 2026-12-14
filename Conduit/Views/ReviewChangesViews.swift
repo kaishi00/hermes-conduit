@@ -64,8 +64,8 @@ struct ReviewChangesList: View {
                 }
                 .buttonStyle(.plain)
                 .background(Color.conduitAccent.opacity(0.14), in: Capsule())
-                .accessibilityLabel(Text(ReviewChanges.place(change)))
-                .accessibilityHint(Text("Open"))
+                // VoiceOver: "Open, Skill deploy · references/ci.md".
+                .accessibilityValue(Text(ReviewChanges.place(change)))
             }
         }
     }
