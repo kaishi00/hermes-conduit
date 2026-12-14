@@ -515,7 +515,10 @@ extension AppState {
         voiceCallCheckpointedTurns = 0
         voiceCallCheckpointedAt = .distantPast
         let profile = activeProfile
-        let callDashboard = (id: activeDashboardID?.uuidString ?? "-", owner: currentDashboardRuntimeOwner())
+        // Its client too: the hang-up asks the call's own Hermes for its
+        // chat's stored id, after a switch away and back included.
+        let callDashboard = (id: activeDashboardID?.uuidString ?? "-", owner: currentDashboardRuntimeOwner(),
+                             client: isConnected ? client : nil)
         let owner = callDashboard.owner
         // A call from a long chat is kept with that chat too, though its
         // requests run in a side chat (notifier issue 1247). A scheduled
@@ -534,6 +537,7 @@ extension AppState {
             ) ? last : nil
         }
         lastChatCall = nil
+        voiceCallStarts += 1
         let recorder = VoiceTranscriptRecorder(
             engine: engine,
             profile: profile,
@@ -748,20 +752,44 @@ extension AppState {
         } else {
             endBackgroundTask = {}
         }
+        // A call begun since this hang-up is the one a call again goes on
+        // as: this one's late lookup doesn't put itself back in its place.
+        let startsAtHangUp = voiceCallStarts
         Task { [weak self] in
             defer { endBackgroundTask() }
             // The call's chat has no stored id on the device (a Bot Chat
             // whose open recorded none): Hermes' live row names it, so the
             // call is still kept with its chat and recapped there, rather
             // than saved as a row of its own (Attila, 2026-12-13).
-            // Only while the call's dashboard is the one on screen, whose
-            // Hermes has the chat.
+            // Asked of the call's own client, taken at its start, so a
+            // switch away and back still finds it; without one, only while
+            // the call's dashboard is the one on screen, whose Hermes has it.
+            let callClient = callDashboard?.client
             if recorder.chatID == nil, !recorder.savedWithChat, recorder.sessionID == nil,
                let attachment, !attachment.resumed,
-               callDashboard?.owner.map({ self?.ownsDashboardRuntime($0) == true }) ?? true,
-               let stored = await self?.hostStoredChatID(for: attachment.thread), recorder.chatID == nil {
+               callClient != nil || callDashboard?.owner.map({ self?.ownsDashboardRuntime($0) == true }) ?? true,
+               let stored = await self?.hostStoredChatID(for: attachment.thread, using: callClient), recorder.chatID == nil {
                 recorder.chatID = stored
                 recorder.chatProfile = Self.voiceCallChatProfile(for: attachment.thread, profile: recorder.profile)
+                // A call again within the window goes on in this row, as one
+                // whose stored id the device knew at hang-up does; not once a
+                // newer call has begun or been kept.
+                // The id is remembered for the chat's runtime id too, so the
+                // next call's start finds it (`voiceCallChatID`) and matches.
+                if let self, self.voiceCallStarts == startsAtHangUp, self.lastChatCall == nil, self.voiceCallRecorder == nil {
+                    // In the call's own dashboard's index, never another's.
+                    let index: ConversationIdentityIndex?
+                    if let owner = callDashboard?.owner, !self.ownsDashboardRuntime(owner) {
+                        index = self.runtime(for: owner.dashboardID)?.conversationIdentityIndex
+                    } else {
+                        index = self.conversationIdentityIndex
+                    }
+                    index?.recordAuthoritative(
+                        runtimeID: attachment.thread.runtimeSessionID, durableID: stored,
+                        profile: attachment.thread.profile ?? recorder.profile, source: .activeList
+                    )
+                    self.lastChatCall = (recorder, stored, attachment.startedAt, attachment.endedAt ?? Date())
+                }
             }
             await recorder.flush()
             guard let self else { return }
@@ -1512,11 +1540,13 @@ extension AppState {
     /// The stored id of `thread`'s chat as Hermes' live rows name it, for a
     /// call whose chat's id the device never learned; nil when Hermes lists
     /// no live row for it.
-    func hostStoredChatID(for thread: VoiceThreadTarget) async -> String? {
-        if let read = hostStoredChatIDForTesting { return await read(thread) }
+    /// `callClient`: the call's own, taken at its start; else the call's
+    /// dashboard's now.
+    func hostStoredChatID(for thread: VoiceThreadTarget, using callClient: HermesClient? = nil) async -> String? {
+        if let read = hostStoredChatIDForTesting { return await read(thread, callClient) }
         // No wait for a dropped connection: the save is waiting, and the
         // outbox keeps the call if this can't be read.
-        guard let client = (try? clientOfCallOffScreen()) ?? (isConnected ? self.client : nil),
+        guard let client = callClient ?? (try? clientOfCallOffScreen()) ?? (isConnected ? self.client : nil),
               let rows = try? await client.activeSessions(inProfile: callThreadProfile(thread)) else { return nil }
         let stored = rows.first { $0.runtimeSessionId == thread.runtimeSessionID }?.storedSessionId ?? ""
         return stored.isEmpty ? nil : stored
