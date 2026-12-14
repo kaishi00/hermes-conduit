@@ -748,9 +748,9 @@ final class PresentedScreensSync: ObservableObject {
     }
 
     /// Notes the user's last call turn as a confirmation goes on screen.
-    func noteShown(_ promptID: String, userTurn: UUID?) {
-        guard userTurnWhenShown[promptID] == nil, let userTurn else { return }
-        userTurnWhenShown[promptID] = userTurn
+    func noteShown(_ prompt: PresentedConfirm, userTurn: UUID?) {
+        guard userTurnWhenShown[prompt.panelKey] == nil, let userTurn else { return }
+        userTurnWhenShown[prompt.panelKey] = userTurn
     }
 
     private func syncOnce(dashboard: String, profile: String, installationID: String,
@@ -796,7 +796,7 @@ final class PresentedScreensSync: ObservableObject {
         }
         let keptIDs = Set(kept.filter { Self.sameProfile($0.profile, profile) }.map(\.id))
         prompts = kept + listed.filter { !keptIDs.contains($0.id) }
-        let stillListed = Set(prompts.map(\.id))
+        let stillListed = Set(prompts.map(\.panelKey))
         userTurnWhenShown = userTurnWhenShown.filter { stillListed.contains($0.key) }
         if takesCards() { takeCards(response["cards"], profile: profile) }
     }
@@ -843,7 +843,7 @@ final class PresentedScreensSync: ObservableObject {
     func dropExpired(at now: Date = Date()) {
         guard prompts.contains(where: { $0.isExpired(at: now) }) else { return }
         prompts.removeAll { $0.isExpired(at: now) }
-        let listed = Set(prompts.map(\.id))
+        let listed = Set(prompts.map(\.panelKey))
         userTurnWhenShown = userTurnWhenShown.filter { listed.contains($0.key) }
     }
 
@@ -907,6 +907,8 @@ final class PresentedScreensSync: ObservableObject {
 enum PresentVoiceTool {
     static let name = "present_confirm"
     nonisolated static let key = "present"
+    /// What the call's model hears for an id no confirmation of its own has.
+    nonisolated static let noSuchConfirmation = "No confirmation with that id is waiting. List them again."
 
     static let tool = VoiceHostTool(
         name: name,
@@ -977,7 +979,7 @@ enum PresentVoiceTool {
         }
         guard let id = arguments["id"] as? String,
               let prompt = own.first(where: { $0.id == id }) else {
-            return ["error": "No confirmation with that id is waiting. List them again."]
+            return ["error": Self.noSuchConfirmation]
         }
         switch action {
         case "confirm":
@@ -1031,7 +1033,7 @@ enum PresentVoiceTool {
         _ answers: @escaping @MainActor (String) -> Bool, to prompt: PresentedConfirm, sync: PresentedScreensSync,
         lastUserTurn: @escaping @MainActor () -> (id: UUID?, text: String)
     ) async -> Bool {
-        let shownAfter = sync.userTurnWhenShown[prompt.id]
+        let shownAfter = sync.userTurnWhenShown[prompt.panelKey]
         let deadline = ContinuousClock.now + .seconds(2)
         func said() -> Bool {
             let turn = lastUserTurn()

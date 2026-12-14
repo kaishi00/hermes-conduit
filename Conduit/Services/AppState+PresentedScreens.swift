@@ -317,7 +317,7 @@ extension AppState {
         // A call on another dashboard: these confirmations aren't its host's.
         if callDashboardOffScreen != nil {
             return (arguments["action"] as? String ?? "list") == "list"
-                ? ["confirmations": "[]"] : ["error": "No confirmation with that id is waiting. List them again."]
+                ? ["confirmations": "[]"] : ["error": PresentVoiceTool.noSuchConfirmation]
         }
         return await PresentVoiceTool.run(
             arguments, sync: presentedScreens, profile: voiceCallProfile,
@@ -335,20 +335,21 @@ extension AppState {
     /// Tells the running call about each confirmation that arrives while it
     /// runs, so the user can answer it out loud.
     func watchPresentedConfirms(for mode: LiveVoiceModeName) -> AnyCancellable {
-        var known = Set(presentedScreens.prompts.map(\.id))
+        // By profile and id: two bots' confirmations may share an id.
+        var known = Set(presentedScreens.prompts.map(\.panelKey))
         // Another bot's confirmation waits on its panel for a tap: the
         // call's model never hears what it says.
         let turnAtStart = liveCallLastUserTurn().id
-        for id in known { presentedScreens.noteShown(id, userTurn: turnAtStart) }
+        for prompt in presentedScreens.prompts { presentedScreens.noteShown(prompt, userTurn: turnAtStart) }
         return presentedScreens.$prompts
             .receive(on: DispatchQueue.main)
             .sink { [weak self] prompts in
                 guard let self else { return }
                 let supervisor = self.voiceBackgroundJobSupervisor
-                let fresh = prompts.filter { !known.contains($0.id) }
-                known = Set(prompts.map(\.id))
+                let fresh = prompts.filter { !known.contains($0.panelKey) }
+                known = Set(prompts.map(\.panelKey))
                 let turn = self.liveCallLastUserTurn().id
-                for prompt in fresh { self.presentedScreens.noteShown(prompt.id, userTurn: turn) }
+                for prompt in fresh { self.presentedScreens.noteShown(prompt, userTurn: turn) }
                 let callProfile = self.voiceCallProfile
                 let own = self.callDashboardOffScreen != nil ? []
                     : fresh.filter { Self.profilesMatch($0.profile, callProfile) }

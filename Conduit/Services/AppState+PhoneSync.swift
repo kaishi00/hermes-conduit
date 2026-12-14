@@ -446,11 +446,11 @@ private final class PhoneRefreshRun: @unchecked Sendable {
 /// Lets the first of the work and the limit end a push's wait.
 @MainActor
 private final class PushWaitGate {
-    private var open = true
+    private var passed = false
 
     func pass(_ continuation: CheckedContinuation<Void, Never>) {
-        guard open else { return }
-        open = false
+        guard !passed else { return }
+        passed = true
         continuation.resume()
     }
 }
