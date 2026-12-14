@@ -8743,7 +8743,7 @@ final class AppStateChatResumeTests: XCTestCase {
         let appState = harness.appState
         let client = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "t"), profile: "default")
         let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
-        defer { held.releaseAll() }
+        defer { held.shutdown() }
         appState.client = client
         appState.dashboardTicketBridge = held.bridge
         func cronReads() -> Int {
@@ -8787,7 +8787,10 @@ final class AppStateChatResumeTests: XCTestCase {
         }
         for _ in 0..<500 where cronReads() == 0 { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(cronReads(), 1)
-        held.releaseAll()
+        // Fails what it sends after this too: a read it sends once the
+        // cron read is cancelled would otherwise wait for an answer
+        // forever (smoke, issue 4557).
+        held.shutdown()
         _ = await following.value
     }
 
