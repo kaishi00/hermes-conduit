@@ -45,6 +45,14 @@ extension ChatTextSelectionTests {
             "\nWhat did they mean?"
         )
         XCTAssertEqual(ChatQuote.removingQuotedLines(from: "No quote here"), "No quote here")
+        let numbered = QuotedPartsEnvelope.outboundText([
+            ComposerQuote(authorName: "H", text: "Ask @writer for a draft"),
+            ComposerQuote(authorName: "H", text: "Second", comment: "Ask @editor")
+        ], message: "Thanks")
+        XCTAssertEqual(
+            ChatQuote.removingQuotedLines(from: numbered), "Ask @editor\n\nThanks",
+            "A numbered quote's first line is a quote too; its comment is the user's own"
+        )
         XCTAssertEqual(ChatQuote.removingQuotedLines(from: "> quoted\r\nmine\r\nalso mine"), "mine\nalso mine")
     }
 
