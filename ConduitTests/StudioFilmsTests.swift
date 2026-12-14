@@ -390,6 +390,17 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertTrue(stub.requests.isEmpty)
     }
 
+    func testAPageThatNamesTheComputersFoldersIsOnlyReadHere() throws {
+        let local = try XCTUnwrap(StudioPage(["name": "Look", "text": "Grade like …/refs", "local": true]))
+        XCTAssertFalse(StudioWords.editable(local))
+        XCTAssertEqual(StudioWords.readOnlyReason(local),
+                       AppLocalization.string("This page names folders on the computer, so it’s changed in Studio there."))
+        let plain = try XCTUnwrap(StudioPage(["name": "Cast", "text": "Two"]))
+        XCTAssertTrue(StudioWords.editable(plain))
+        XCTAssertNil(StudioWords.readOnlyReason(plain))
+        XCTAssertNil(StudioChatLine(["text": "  \n "]))
+    }
+
     func testAPageEditCarriesTheTextItWasOpenedAs() throws {
         let film = try XCTUnwrap(StudioFilm(filmRecord()))
         let page = try XCTUnwrap(film.pages.first)

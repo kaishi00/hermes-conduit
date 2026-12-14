@@ -290,6 +290,7 @@ enum StudioWords {
         case "approve-asset": return AppLocalization.string("Approved a file")
         case "decline-asset": return AppLocalization.string("Turned down a file")
         case "add-own": return AppLocalization.string("Added a file")
+        case "page-save": return AppLocalization.string("Changed a page")
         default: return AppLocalization.string("Message")
         }
     }
@@ -305,7 +306,14 @@ enum StudioWords {
     static let maxEditableBytes = 28 * 1024
 
     static func editable(_ page: StudioPage) -> Bool {
-        page.text.utf8.count <= maxEditableBytes
+        !page.local && page.text.utf8.count <= maxEditableBytes
+    }
+
+    /// Why a page can only be read here, or nil when it can be changed.
+    static func readOnlyReason(_ page: StudioPage) -> String? {
+        if page.local { return AppLocalization.string("This page names folders on the computer, so it’s changed in Studio there.") }
+        guard editable(page) else { return AppLocalization.string("This page is too long to change on the phone.") }
+        return nil
     }
 
     static func agentState(_ state: String) -> String {
@@ -1009,8 +1017,8 @@ private struct StudioPageSheet: View {
                 } else if let page {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 10) {
-                            if !StudioWords.editable(page) {
-                                Text(verbatim: AppLocalization.string("This page is too long to change on the phone."))
+                            if let reason = StudioWords.readOnlyReason(page) {
+                                Text(verbatim: reason)
                                     .scaledFont(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -1034,6 +1042,8 @@ private struct StudioPageSheet: View {
                 if let editing {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(AppLocalization.string("Cancel")) { self.editing = nil }
+                            // a save on its way closes the editor it came from, not a later one
+                            .disabled(model.sending)
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button(AppLocalization.string("Save")) {

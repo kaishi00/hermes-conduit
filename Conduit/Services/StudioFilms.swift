@@ -215,6 +215,9 @@ struct StudioPage: Identifiable, Equatable {
     let edited: Date?
     /// Who wrote the newest version: an agent's name, `you`, or "edited in the folder".
     let by: String
+    /// The page names a folder of the computer, hidden in this copy: it's
+    /// changed in Studio there, since a save from here would write the hidden text.
+    let local: Bool
 
     init?(_ raw: [String: Any]) {
         guard let name = StudioFilmsClient.text(raw["name"]) else { return nil }
@@ -222,6 +225,7 @@ struct StudioPage: Identifiable, Equatable {
         text = raw["text"] as? String ?? ""
         edited = PagesClient.date(raw["edited"])
         by = StudioFilmsClient.text(raw["by"]) ?? ""
+        local = raw["local"] as? Bool == true
     }
 }
 
@@ -278,7 +282,8 @@ struct StudioChatLine: Equatable {
     let at: Date?
 
     init?(_ raw: [String: Any]) {
-        guard let text = raw["text"] as? String, !text.isEmpty else { return nil }
+        guard let text = raw["text"] as? String,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         by = raw["by"] as? String ?? "agent"
         self.text = text
         at = PagesClient.date(raw["t"])
