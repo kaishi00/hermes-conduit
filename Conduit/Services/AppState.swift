@@ -4361,6 +4361,7 @@ final class AppState: ObservableObject {
     /// the profile it was set for.
     var hermesCallPresenceTask: Task<Void, Never>?
     var hermesCallPresenceProfile: String?
+    var hermesCallPresenceClient: HermesCallsClient?
     /// The last call's "away", which a new call's presence goes after.
     var hermesCallPresenceRelease: Task<Void, Never>?
     /// A call from Hermes rings or runs in CallKit (HermesNativeCalls): like

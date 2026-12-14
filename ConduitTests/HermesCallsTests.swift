@@ -2329,3 +2329,34 @@ private final class HermesRingSettleStubProtocol: URLProtocol {
     }
     override func stopLoading() {}
 }
+
+// Call presence at answer (desktop#1237): the call's presence goes to its own
+// host in every voice mode, with the plugin's report not read yet too.
+extension VoiceConversationControllerTests {
+    func testPresencePlanSendsWhenPluginReportsTheRoute() {
+        let call = UUID()
+        let state = NotifierPluginStatus.State.reported(version: "0.200", capabilities: ["hermes-calls", "hermes-call-presence"])
+        XCTAssertEqual(HermesCallPresencePlan.plan(plugin: state, callDashboardID: call, activeDashboardID: nil), .send(dashboardID: call))
+    }
+
+    func testPresencePlanSendsWhileThePluginReportIsNotReadYet() {
+        // Reset on every connect and dashboard switch: Classic, which sends
+        // once at answer, would otherwise never send.
+        let call = UUID()
+        XCTAssertEqual(HermesCallPresencePlan.plan(plugin: .unknown, callDashboardID: call, activeDashboardID: nil), .send(dashboardID: call))
+    }
+
+    func testPresencePlanSkipsAPluginKnownNotToServeIt() {
+        let call = UUID()
+        XCTAssertEqual(HermesCallPresencePlan.plan(plugin: .predatesCapabilities, callDashboardID: call, activeDashboardID: nil), .skip)
+        let older = NotifierPluginStatus.State.reported(version: "0.13", capabilities: ["hermes-calls"])
+        XCTAssertEqual(HermesCallPresencePlan.plan(plugin: older, callDashboardID: call, activeDashboardID: nil), .skip)
+    }
+
+    func testPresencePlanNamesTheCallsDashboardNotTheActiveOne() {
+        let call = UUID()
+        let active = UUID()
+        XCTAssertEqual(HermesCallPresencePlan.plan(plugin: .unknown, callDashboardID: call, activeDashboardID: active), .send(dashboardID: call))
+        XCTAssertEqual(HermesCallPresencePlan.plan(plugin: .unknown, callDashboardID: nil, activeDashboardID: active), .send(dashboardID: active))
+    }
+}

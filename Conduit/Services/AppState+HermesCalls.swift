@@ -26,13 +26,6 @@ extension AppState {
         return HermesCallerName.name(profile: key, mainName: mainProfileNameInScope, profileName: given)
     }
 
-    /// Whether the host holds calls back while the user is in a live call
-    /// (plugin 0.14+).
-    var supportsHermesCallPresence: Bool {
-        if case .reported(_, let capabilities) = notifierPlugin.state { return capabilities.contains("hermes-call-presence") }
-        return false
-    }
-
     /// Whether the host hears about calls the user declined or missed
     /// (plugin 0.15+).
     var supportsHermesCallOutcomes: Bool {
@@ -456,6 +449,11 @@ extension AppState {
             HermesCallTrace.shared.note("Voice not opened (connected: \(isConnected), voice in use: \(isVoiceInUse))")
             return false
         }
+        // The Talk button (no CallKit answer) holds the presence here, its
+        // chat opened on the call's dashboard; a CallKit answer did already.
+        if hermesCallPresenceTask == nil {
+            beginHermesCallPresenceAtAnswer(dashboardID: activeDashboardID, profile: activeProfile)
+        }
         // An ended call's jobs go back before this one notes anything.
         handBackEndedCallJobsNow()
         // The call tells the user how the job went; no voice conversation
@@ -569,23 +567,70 @@ extension AppState {
     static let hermesCallPresenceSeconds = 90
     static let hermesCallPresenceRenewal: Duration = .seconds(30)
 
-    /// A live call is starting: nothing Hermes calls about rings over it
-    /// (it sends the usual notification instead). Renewed while voice is
-    /// in use.
+    /// A call is on: nothing Hermes calls about rings over it (it sends the
+    /// usual notification instead), and a ring still on the computer drops
+    /// (desktop#1237). Renewed while voice is in use, which Classic voice
+    /// is as much as a live engine. A live engine's start comes here too;
+    /// a call already held at its answer (`beginHermesCallPresenceAtAnswer`)
+    /// keeps what it has.
     func beginHermesCallPresence() {
-        guard supportsHermesCallPresence else { return }
-        // The call's profile, read once as it starts: the renewals keep
-        // naming it across a profile switch the call goes on over.
-        let profile = voiceCallProfile
+        let served: @MainActor () -> Bool = { [weak self] in
+            guard let self else { return false }
+            return HermesCallPresencePlan.plan(plugin: self.onCallRuntime { self.notifierPlugin.state }, callDashboardID: nil, activeDashboardID: nil) != .skip
+        }
+        guard served() else { return }
+        // On the call's own dashboard, which another may cover meanwhile.
+        startHermesCallPresence(profile: voiceCallProfile, client: callHermesCallsClient, served: served)
+    }
+
+    /// The user answered a call from Hermes (CallKit): its presence goes to
+    /// the call's own dashboard now, for Classic voice and the live engines
+    /// alike, so the computer's ring for the same call stops (desktop#1237).
+    /// Before voice opens, and whether or not the plugin's report has come
+    /// in: a plugin that doesn't know the route answers 404, which only
+    /// reaches the log.
+    func beginHermesCallPresenceAtAnswer(dashboardID: UUID?, profile: String?) {
+        let dashboardID = dashboardID ?? activeDashboardID
+        let served: @MainActor () -> Bool = { [weak self] in
+            guard let self else { return false }
+            return HermesCallPresencePlan.plan(plugin: self.pluginState(ofDashboard: dashboardID), callDashboardID: dashboardID, activeDashboardID: nil) != .skip
+        }
+        guard served() else {
+            HermesCallTrace.shared.note("Presence not sent: the host's plugin has no call presence")
+            return
+        }
+        let client = HermesCallsClient(request: { [weak self] path, method, body in
+            guard let bridge = self?.dashboardBridge(forDashboard: dashboardID) else { throw DashboardTicketBridgeError.notReady }
+            return try await bridge.requestJSON(path: path, method: method, body: body)
+        })
+        let profile = profile.flatMap { $0.isEmpty ? nil : $0 } ?? activeProfile
+        HermesCallTrace.shared.note("Presence sent at answer")
+        startHermesCallPresence(profile: profile, client: client, served: served)
+    }
+
+    /// A dashboard's plugin report; nothing known for one Conduit holds no
+    /// runtime of.
+    private func pluginState(ofDashboard id: UUID?) -> NotifierPluginStatus.State {
+        guard let id, id != activeDashboardID else { return notifierPlugin.state }
+        return runtime(for: id)?.notifierPlugin.state ?? .unknown
+    }
+
+    /// A dashboard's bridge: the screen's for the one on screen, never the
+    /// screen's for another.
+    private func dashboardBridge(forDashboard id: UUID?) -> DashboardTicketBridge? {
+        guard let id, id != activeDashboardID else { return dashboardTicketBridge }
+        return runtime(for: id)?.dashboardTicketBridge
+    }
+
+    private func startHermesCallPresence(profile: String, client: HermesCallsClient, served: @escaping @MainActor () -> Bool) {
         // The same call reconnecting keeps the presence it has.
         if hermesCallPresenceTask != nil, hermesCallPresenceProfile == profile { return }
         endHermesCallPresence()
         hermesCallPresenceProfile = profile
-        // On the call's own dashboard, which another may cover meanwhile.
-        let client = callHermesCallsClient
         // A call started right after the last one hung up: its "away" lands
         // first, never over this call's presence.
         let release = hermesCallPresenceRelease
+        hermesCallPresenceClient = client
         hermesCallPresenceTask = Task { [weak self] in
             await release?.value
             while !Task.isCancelled {
@@ -595,9 +640,11 @@ extension AppState {
                     hermesCallsStateLogger.notice("Call presence not set: \(LogRedaction.message(error), privacy: .public)")
                 }
                 do { try await Task.sleep(for: Self.hermesCallPresenceRenewal) } catch { return }
-                // A call that ended some other way lets go too.
+                // A call that ended some other way lets go too; so does a
+                // host now known not to serve it. An answered call's voice
+                // may still be opening.
                 guard let self else { return }
-                if !self.isVoiceInUse {
+                if !(self.isVoiceInUse || self.isNativeHermesCallAnswered) || !served() {
                     self.endHermesCallPresence()
                     return
                 }
@@ -612,7 +659,10 @@ extension AppState {
         task.cancel()
         hermesCallPresenceTask = nil
         hermesCallPresenceProfile = nil
-        let client = callHermesCallsClient
+        // The client the presence went through, so the "away" reaches the
+        // same dashboard.
+        guard let client = hermesCallPresenceClient else { return }
+        hermesCallPresenceClient = nil
         let end = beginVoiceTranscriptBackgroundTask(named: "conduit.hermesCalls.presence")
         let previous = hermesCallPresenceRelease
         hermesCallPresenceRelease = Task {
@@ -1000,6 +1050,30 @@ extension AppState {
             } else {
                 Task { await voiceConversationController.resumeMicrophone() }
             }
+        }
+    }
+}
+
+/// Whether a call's presence goes to its host, and to which dashboard. Sent
+/// unless the call's own plugin is known not to serve it (desktop#1237): a
+/// report not read yet counts as served, and a plugin older than the route
+/// answers 404.
+enum HermesCallPresencePlan: Equatable {
+    case send(dashboardID: UUID?)
+    case skip
+
+    static let capability = "hermes-call-presence"
+
+    /// `plugin` is the call's dashboard's report; the dashboard is the
+    /// call's own, else the active one.
+    static func plan(plugin: NotifierPluginStatus.State, callDashboardID: UUID?, activeDashboardID: UUID?) -> HermesCallPresencePlan {
+        switch plugin {
+        case .predatesCapabilities:
+            return .skip
+        case .reported(_, let capabilities) where !capabilities.contains(capability):
+            return .skip
+        case .reported, .unknown:
+            return .send(dashboardID: callDashboardID ?? activeDashboardID)
         }
     }
 }

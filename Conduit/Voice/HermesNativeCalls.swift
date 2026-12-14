@@ -716,6 +716,10 @@ final class HermesNativeCalls: NSObject {
         // or not.
         AppStateRuntimeRegistry.shared.appState.setNativeHermesCallAnswered(true)
         let id = action.callUUID
+        // The computer stops ringing for it, whatever voice opens (desktop#1237).
+        if let target = calls[id]?.target, target.call != nil, !HermesTestCall.isTest(target) {
+            AppStateRuntimeRegistry.shared.appState.beginHermesCallPresenceAtAnswer(dashboardID: target.dashboardID, profile: target.profile)
+        }
         // The Apple Watch stops ringing (Conduit is running the call, so no
         // background time is needed). A call kept from the Watch's answer
         // is the Watch's ring already.
