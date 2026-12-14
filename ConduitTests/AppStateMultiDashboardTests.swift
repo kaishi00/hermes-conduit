@@ -5585,7 +5585,22 @@ extension AppStateMultiDashboardTests {
         let vps = dashboard("VPS", "https://vps-\(UUID().uuidString.lowercased()).invalid")
         var registry = SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps])
         registry.dashboards = registry.dashboards.map { var d = $0; d.combined = true; return d }
-        let appState = makeAppState(registry: registry)
+        // Hermes isn't asked: no slash.exec goes out on any socket.
+        var slashExecs: [String] = []
+        var operations = ChatResumeLifecycleOperations()
+        operations.executeSlash = { _, _, command in
+            slashExecs.append(command)
+            return .object([:])
+        }
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            dashboardRegistry: registry,
+            clearSessionPresentationCache: {},
+            chatResumeLifecycleOperations: operations,
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults),
+            profileAppearanceStore: makeAppearanceStore()
+        )
 
         let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "t")
         let client = HermesClient(connection: connection, profile: "default", keepaliveInterval: nil, monitorsPath: false)
@@ -5608,6 +5623,7 @@ extension AppStateMultiDashboardTests {
         // The far chat is the chat on screen (one transcript), so the notice
         // is its last line.
         XCTAssertEqual(appState.messages.last?.content, notice, "said in the far chat, in place of a restart")
+        XCTAssertEqual(slashExecs, [], "no restart is asked of either host")
     }
 
     func testHandleKeptDashboardEventDispatchesSynchronouslyOnMainActor() {
