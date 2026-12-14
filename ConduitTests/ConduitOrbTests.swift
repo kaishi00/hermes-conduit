@@ -31,6 +31,15 @@ final class ConduitOrbTests: XCTestCase {
         XCTAssertNil(BotPortraitStatus.idle.orb)
     }
 
+    // Issue 4584: a row-sized orb draws at 30 frames a second; a larger
+    // one keeps the display's rate.
+    func testASmallOrbDrawsAtThirtyFramesASecond() {
+        XCTAssertEqual(ThinkingOrb.frameInterval(side: 20) ?? 0, 1.0 / 30, accuracy: 1e-9)
+        XCTAssertEqual(ThinkingOrb.frameInterval(side: 48) ?? 0, 1.0 / 30, accuracy: 1e-9)
+        XCTAssertNil(ThinkingOrb.frameInterval(side: 49))
+        XCTAssertNil(ThinkingOrb.frameInterval(side: 120))
+    }
+
     func testEveryStateDrawsDotsAtBothSizes() {
         for state in OrbState.allCases {
             for size in OrbSize.allCases {

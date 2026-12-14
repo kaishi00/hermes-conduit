@@ -1148,6 +1148,7 @@ private struct SettingsHome: View {
     /// Settings search: kept while a result's page is open, so Back comes
     /// back to the results.
     @State private var query = ""
+    @State private var searchIndexCache = SettingsSearch.IndexCache()
     @FocusState private var searchFocused: Bool
     @EnvironmentObject private var appState: AppState
     @Environment(\.v2Shell) private var shell
@@ -1188,7 +1189,7 @@ private struct SettingsHome: View {
                 VStack(spacing: v2Layout ? 24 : 14) {
                     SettingsSearchField(query: $query, focused: $searchFocused)
                     if searching {
-                        SettingsSearchResults(results: SettingsSearch.search(searchResults, query: query), query: query, open: openResult)
+                        SettingsSearchResults(results: SettingsSearch.search(searchIndex, query: query), query: query, open: openResult)
                     } else {
                         // Erased: home's groups as part of one nested view
                         // type overflowed the main thread's stack on iOS 18
@@ -1315,12 +1316,28 @@ private struct SettingsHome: View {
             .padding(.top, v2Layout ? -12 : 2)
     }
 
-    /// What Settings search looks through: home's rows, the cards on the
-    /// pages home lists, and the config pages' fields.
-    private var searchResults: [SettingsSearch.Result] {
+    /// What Settings search looks through (home's rows, the cards on the
+    /// pages home lists, and the config pages' fields), built once for
+    /// what they're made of: the language, the dashboard and profile,
+    /// home's rows and the kept config schema. A keystroke or an unrelated
+    /// publish reuses them (issue 4581).
+    private var searchIndex: SettingsSearch.Index {
+        let groups = homeGroups
+        let schema = appState.keptAnswer(AppState.KeptRoute.configSchema)
+        let rows = groups.flatMap { group in group.rows.map { [group.title, $0.id, $0.title, $0.detail].joined(separator: "\u{1F}") } }
+        let key = [
+            "\(appLanguage.selection)", appState.activeDashboardID?.uuidString ?? "", appState.activeProfile,
+            // The turn the schema was kept under: a new answer, even one
+            // with as many fields, builds the index again.
+            schema == nil ? "-" : "\(appState.keptAnswerTurn(AppState.KeptRoute.configSchema, profile: appState.activeProfile))",
+        ] + rows
+        return searchIndexCache.index(for: key.joined(separator: "\u{1E}")) { searchResults(groups, schema: schema.map(ProfileConfigSchema.init(json:))) }
+    }
+
+    private func searchResults(_ groups: [SettingsHomeGroup], schema keptSchema: ProfileConfigSchema?) -> [SettingsSearch.Result] {
         var pageTitles: [SettingsDestination: String] = [:]
         var results: [SettingsSearch.Result] = []
-        for group in homeGroups {
+        for group in groups {
             for row in group.rows {
                 var page: SettingsDestination?
                 if case .open(let destination) = row.action {
@@ -1333,7 +1350,7 @@ private struct SettingsHome: View {
         results += SettingsSearch.cardResults(pageTitles: pageTitles)
         // The config pages, built from their fields.
         // Only the fields this Hermes has: its pages leave the others out.
-        let schema = appState.keptProfileConfigSchema() ?? ProfileConfigSchema()
+        let schema = keptSchema ?? ProfileConfigSchema()
         func fields(_ page: SettingsDestination, _ sections: [SettingsSearch.FieldCard]) {
             guard let pageTitle = pageTitles[page] else { return }
             results += SettingsSearch.fieldResults(page: page, pageTitle: pageTitle, sections: SettingsSearch.shown(sections, schema: schema))
