@@ -241,7 +241,7 @@ struct BotWorkItem: Identifiable, Equatable {
             default: return Self.statusWord(status)
             }
         case .askIn:
-            return status == "done" ? AppLocalization.string("Answered") : AppLocalization.string("\(otherBot) asks", table: .bots)
+            return status == "done" ? AppLocalization.string("Answered") : AppLocalization.string("\(otherBot) asks")
         case .workstream:
             return Self.statusWord(status)
         }

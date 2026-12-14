@@ -184,10 +184,14 @@ struct PresentedConfirm: Identifiable, Equatable {
     let link: PresentedLink?
     /// A computer's ask: Allow or Don't Allow, nothing to edit.
     let computer: PresentedComputer?
+    /// The Hermes profile that asked, whose exchange it came down in and
+    /// whose answer it is (issue 4547).
+    var profile: String
 
     init(id: String, title: String, preview: String, actionLabel: String,
          spokenYes: [String] = [], sessionID: String? = nil, expiresAt: Date? = nil, maps: PresentedMapsTarget? = nil,
-         room: PresentedRoom? = nil, link: PresentedLink? = nil, computer: PresentedComputer? = nil) {
+         room: PresentedRoom? = nil, link: PresentedLink? = nil, computer: PresentedComputer? = nil,
+         profile: String = "") {
         self.id = id
         self.title = title
         self.preview = preview
@@ -199,6 +203,7 @@ struct PresentedConfirm: Identifiable, Equatable {
         self.room = room
         self.link = link
         self.computer = computer
+        self.profile = profile
     }
 
     /// A room's or a Link's ask: answered with Share, Say instead or Don't
@@ -632,22 +637,36 @@ final class PresentedScreensSync: ObservableObject {
 
     typealias Request = @MainActor (_ path: String, _ body: [String: Any]) async throws -> [String: Any]
 
-    /// Waiting confirmations for the dashboard and profile in use, oldest
-    /// first. The one on screen is the first.
+    /// Waiting confirmations for the dashboard in use, every profile's
+    /// (issue 4547: a confirmation from a bot other than the one on screen
+    /// was never fetched), oldest first, each marked with its profile. The
+    /// one on screen is the first.
     @Published private(set) var prompts: [PresentedConfirm] = []
 
     private let defaults: UserDefaults
-    private var syncing = false
-    private var syncAgain = false
-    private var scope: String?
-    /// The newest caller's request, so a coalesced round uses the current
-    /// host and profile rather than the first caller's.
-    private var latest: (profile: String, installationID: String, isCurrent: @MainActor () -> Bool, request: Request)?
+    /// The dashboard whose confirmations these are: its id, or its URL.
+    private var dashboard: String?
+    /// The profiles with an exchange on its way, and those asked for again
+    /// meanwhile.
+    private var syncing: Set<String> = []
+    private var syncAgain: Set<String> = []
+    /// Each profile's newest caller's request, so a coalesced round uses
+    /// the current host rather than the first caller's.
+    private var latest: [String: Pending] = [:]
+    private struct Pending {
+        let installationID: String
+        let takesCards: Bool
+        let isCurrent: @MainActor () -> Bool
+        let request: Request
+    }
     /// The user's last turn in the call when each confirmation appeared:
     /// words from before it was on screen can't confirm it.
     private(set) var userTurnWhenShown: [String: UUID] = [:]
     /// New cards from Hermes, as each exchange brings them.
     var onCards: (@MainActor (_ cards: [PresentedCard]) -> Void)?
+    /// The profile whose cards are handed on: the one voice runs on. Cards
+    /// are for a call's screen, so another profile's are never shown.
+    private var cardsProfile: String?
     /// Cards already handed on, oldest first. Nil until the first exchange
     /// with this host and profile, which only notes what's there: those
     /// cards were for a conversation before this app's.
@@ -662,32 +681,54 @@ final class PresentedScreensSync: ObservableObject {
         prompts.first { !$0.isExpired() }
     }
 
-    func sync(scope: String, profile: String, installationID: String,
+    /// What waits from `profile` alone, for a call on that profile: another
+    /// bot's confirmation is answered on its panel, never through a call
+    /// with this one, whose model would hear what it says.
+    func prompts(from profile: String) -> [PresentedConfirm] {
+        prompts.filter { Self.sameProfile($0.profile, profile) && !$0.isExpired() }
+    }
+
+    nonisolated static func sameProfile(_ lhs: String, _ rhs: String) -> Bool {
+        lhs.trimmingCharacters(in: .whitespacesAndNewlines)
+            .caseInsensitiveCompare(rhs.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
+    }
+
+    /// Where a profile's unsent answers are kept: the dashboard and the
+    /// profile, as before confirmations were read from every profile.
+    nonisolated static func scope(dashboard: String, profile: String) -> String {
+        "\(dashboard)|\(profile)"
+    }
+
+    /// Exchanges with one of the dashboard's profiles. `takesCards`: this is
+    /// the profile voice runs on, whose conduit_show cards are handed on.
+    func sync(dashboard: String, profile: String, installationID: String, takesCards: Bool = true,
               isCurrent: @escaping @MainActor () -> Bool = { true }, request: @escaping Request) async {
-        if self.scope != scope {
-            // Another host or profile: its confirmations aren't this one's.
-            self.scope = scope
+        if self.dashboard != dashboard {
+            // Another host: its confirmations aren't this one's.
+            self.dashboard = dashboard
             prompts = []
             userTurnWhenShown = [:]
+            cardsProfile = nil
             seenCardIDs = nil
         }
-        latest = (profile, installationID, isCurrent, request)
-        if syncing {
-            syncAgain = true
+        latest[profile] = Pending(installationID: installationID, takesCards: takesCards,
+                                  isCurrent: isCurrent, request: request)
+        if syncing.contains(profile) {
+            syncAgain.insert(profile)
             return
         }
-        syncing = true
+        syncing.insert(profile)
         // The request holds the dashboard bridge: not kept past the sync.
-        defer { syncing = false; latest = nil }
+        defer { syncing.remove(profile); latest[profile] = nil }
         // Every round answers a call that came meanwhile (an answer to send,
         // a tool that finished), and that call has already returned: none is
         // dropped. Rounds never ask for more themselves, so this ends.
         repeat {
-            syncAgain = false
-            guard let current = self.scope, let next = latest else { return }
-            await syncOnce(scope: current, profile: next.profile, installationID: next.installationID,
-                           isCurrent: next.isCurrent, request: next.request)
-        } while syncAgain
+            syncAgain.remove(profile)
+            guard let current = self.dashboard, current == dashboard, let next = latest[profile] else { return }
+            await syncOnce(dashboard: current, profile: profile, installationID: next.installationID,
+                           takesCards: next.takesCards, isCurrent: next.isCurrent, request: next.request)
+        } while syncAgain.contains(profile)
     }
 
     /// Notes the user's last call turn as a confirmation goes on screen.
@@ -696,8 +737,9 @@ final class PresentedScreensSync: ObservableObject {
         userTurnWhenShown[promptID] = userTurn
     }
 
-    private func syncOnce(scope: String, profile: String, installationID: String,
+    private func syncOnce(dashboard: String, profile: String, installationID: String, takesCards: Bool,
                           isCurrent: @MainActor () -> Bool, request: Request) async {
+        let scope = Self.scope(dashboard: dashboard, profile: profile)
         let answers = results(for: scope)
         let body: [String: Any] = [
             "installation_id": installationID,
@@ -712,20 +754,37 @@ final class PresentedScreensSync: ObservableObject {
         } catch {
             return
         }
-        guard response["ok"] as? Bool == true, isCurrent(), self.scope == scope else { return }
+        guard response["ok"] as? Bool == true, isCurrent(), self.dashboard == dashboard else { return }
         let sentIDs = Set(answers.compactMap { $0["id"] as? String })
         setResults(results(for: scope).filter { !sentIDs.contains($0["id"] as? String ?? "") }, for: scope)
         // Answered here, still listed there until the answer lands: not again.
         let answered = Set(results(for: scope).compactMap { $0["id"] as? String }).union(sentIDs)
-        prompts = (response["prompts"] as? [Any] ?? [])
+        let listed = (response["prompts"] as? [Any] ?? [])
             .compactMap(PresentedConfirm.init(json:))
             .filter { !answered.contains($0.id) && !$0.isExpired() }
-        let listed = Set(prompts.map(\.id))
-        userTurnWhenShown = userTurnWhenShown.filter { listed.contains($0.key) }
-        takeCards(response["cards"])
+            .map { prompt -> PresentedConfirm in
+                var prompt = prompt
+                prompt.profile = profile
+                return prompt
+            }
+        // This profile's list replaces its own, in place, so the one on
+        // screen stays first; the other profiles' stay as they were.
+        let listedIDs = Set(listed.map(\.id))
+        var kept = prompts.filter { !Self.sameProfile($0.profile, profile) || listedIDs.contains($0.id) }
+        kept = kept.map { prompt in listed.first { $0.id == prompt.id } ?? prompt }
+        let keptIDs = Set(kept.map(\.id))
+        prompts = kept + listed.filter { !keptIDs.contains($0.id) }
+        let stillListed = Set(prompts.map(\.id))
+        userTurnWhenShown = userTurnWhenShown.filter { stillListed.contains($0.key) }
+        if takesCards { takeCards(response["cards"], profile: profile) }
     }
 
-    private func takeCards(_ json: Any?) {
+    private func takeCards(_ json: Any?, profile: String) {
+        if cardsProfile.map({ !Self.sameProfile($0, profile) }) ?? true {
+            // Another profile's cards were for its own conversations.
+            cardsProfile = profile
+            seenCardIDs = nil
+        }
         let cards = (json as? [Any] ?? []).compactMap(PresentedCard.init(json:))
         guard let seen = seenCardIDs else {
             seenCardIDs = cards.map(\.id)
@@ -738,15 +797,16 @@ final class PresentedScreensSync: ObservableObject {
     }
 
     /// Records the user's answer and takes the confirmation off screen; the
-    /// next sync reports it.
+    /// next sync of its profile reports it.
     /// `editText` is a room's ask's Say instead: what the agent says there.
     func answer(_ prompt: PresentedConfirm, outcome: PresentedConfirmOutcome, via source: PresentedConfirmAnswerSource,
                 editText: String? = nil) {
         // The first answer wins: a second tap lands on a panel already gone.
-        guard let scope, prompts.contains(where: { $0.id == prompt.id }) else { return }
+        guard let dashboard, prompts.contains(where: { $0.id == prompt.id }) else { return }
         // Nothing to confirm (a Link's question): never sent as a Share.
         if outcome == .confirmed, !prompt.canConfirm { return }
         prompts.removeAll { $0.id == prompt.id }
+        let scope = Self.scope(dashboard: dashboard, profile: prompt.profile)
         var list = results(for: scope).filter { ($0["id"] as? String) != prompt.id }
         var result: [String: Any] = ["id": prompt.id, "outcome": outcome.rawValue, "via": source.rawValue]
         if outcome == .edit, let text = editText?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
@@ -765,12 +825,25 @@ final class PresentedScreensSync: ObservableObject {
         userTurnWhenShown = userTurnWhenShown.filter { listed.contains($0.key) }
     }
 
-    /// Leaving a host or profile: nothing of its stays on screen.
+    /// A profile the dashboard no longer lists: its confirmations go.
+    func forget(profilesOtherThan listed: [String]) {
+        prompts.removeAll { prompt in !listed.contains { Self.sameProfile($0, prompt.profile) } }
+    }
+
+    /// A profile switch: the confirmations stay while the dashboard is the
+    /// one they came from.
+    func leave(unlessFrom dashboard: String?) {
+        guard dashboard == nil || dashboard != self.dashboard else { return }
+        leave()
+    }
+
+    /// Leaving a host: nothing of its stays on screen.
     func leave() {
-        scope = nil
-        latest = nil
+        dashboard = nil
+        latest = [:]
         prompts = []
         userTurnWhenShown = [:]
+        cardsProfile = nil
         seenCardIDs = nil
     }
 
@@ -866,19 +939,22 @@ enum PresentVoiceTool {
 
     /// One call. `lastUserTurn` is the user's most recent turn in the call,
     /// which a confirm needs to be a yes said after the confirmation appeared.
+    /// `profile` is the call's: only its own confirmations are listed and
+    /// answered (another bot's waits on its panel, for a tap).
     static func run(
-        _ arguments: [String: Any], sync: PresentedScreensSync,
+        _ arguments: [String: Any], sync: PresentedScreensSync, profile: String? = nil,
         lastUserTurn: @escaping @MainActor () -> (id: UUID?, text: String),
         answer: @MainActor (PresentedConfirm, PresentedConfirmOutcome) async -> Void
     ) async -> [String: String] {
         let action = arguments["action"] as? String ?? "list"
+        let own = profile.map { sync.prompts(from: $0) } ?? sync.prompts.filter { !$0.isExpired() }
         if action == "list" {
-            let waiting = sync.prompts.filter { !$0.isExpired() }.map(describe)
+            let waiting = own.map(describe)
             let data = (try? JSONSerialization.data(withJSONObject: waiting, options: [.sortedKeys])) ?? Data()
             return ["confirmations": String(data: data, encoding: .utf8) ?? "[]"]
         }
         guard let id = arguments["id"] as? String,
-              let prompt = sync.prompts.first(where: { $0.id == id && !$0.isExpired() }) else {
+              let prompt = own.first(where: { $0.id == id }) else {
             return ["error": "No confirmation with that id is waiting. List them again."]
         }
         switch action {

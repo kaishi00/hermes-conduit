@@ -330,7 +330,9 @@ final class AppState: ObservableObject {
                 restoreBusyInputMode()
                 dismissChatTakeover()
                 agentSettings.leave(scope: agentSettingsScope)
-                presentedScreens.leave()
+                // Every profile's confirmations stay through a profile
+                // switch (issue 4547); another dashboard's go.
+                presentedScreens.leave(unlessFrom: presentedScreensDashboard)
                 schedulePendingComposerSendCheck()
                 Task { await syncPreferences() }
                 updateChatOnScreen()

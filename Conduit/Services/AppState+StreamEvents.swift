@@ -576,7 +576,7 @@ extension AppState {
             // The tool may wait for the answer: show it once stored.
             Task {
                 try? await Task.sleep(for: .seconds(1))
-                await syncPresentedScreens()
+                await syncPresentedScreens(profile: activeProfile)
             }
         }
         if name.lowercased() == "clarify" { return }
@@ -647,7 +647,7 @@ extension AppState {
             // Hermes just read or asked to change Conduit's settings.
             if name.lowercased() == "conduit_settings" { Task { await syncAgentSettings() } }
             // A confirmation Hermes just asked for shows without waiting on the push.
-            if name.lowercased() == "conduit_present" { Task { await syncPresentedScreens() } }
+            if name.lowercased() == "conduit_present" { Task { await syncPresentedScreens(profile: activeProfile) } }
             // Hermes asked to open Apple Maps from the chat on screen.
             // Only a result seen for the first time: a replay after a
             // reconnect finds its card already complete. The newest card

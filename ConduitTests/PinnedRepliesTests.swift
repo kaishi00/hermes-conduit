@@ -572,14 +572,14 @@ final class PinnedRepliesTests: XCTestCase {
         // Say instead's words included (issue 2041).
         let sync = appState.presentedScreens
         for dashboard in [one, two] {
-            await sync.sync(scope: "\(dashboard.id.uuidString)|default", profile: "default", installationID: "i") { _, _ in
+            await sync.sync(dashboard: dashboard.id.uuidString, profile: "default", installationID: "i") { _, _ in
                 ["ok": true, "prompts": [["id": "p-\(dashboard.label)", "title": "Share?", "preview": "", "action_label": "Share"]]]
             }
             if let prompt = sync.prompts.first { sync.answer(prompt, outcome: .edit, via: .tap, editText: "Thursday") }
         }
         func waiting(_ dashboard: SavedDashboard) async -> Bool {
             var sent: [Any] = []
-            await sync.sync(scope: "\(dashboard.id.uuidString)|default", profile: "default", installationID: "i") { _, body in
+            await sync.sync(dashboard: dashboard.id.uuidString, profile: "default", installationID: "i") { _, body in
                 sent = body["results"] as? [Any] ?? []
                 return ["ok": false]
             }

@@ -146,7 +146,7 @@ extension AppState {
         // Preferences shared with this profile's other devices.
         Task { await syncPreferences() }
         // Confirmations Hermes is waiting on.
-        Task { await syncPresentedScreens() }
+        Task { await syncPresentedScreens(everyProfile: true) }
         await provisionNotificationEncryption(bridge: bridge)
         // Notifications from this dashboard's profiles, without a pairing
         // code, after the rest so connecting doesn't wait on it.
