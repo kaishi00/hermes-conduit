@@ -31,8 +31,9 @@ struct ComposerBarGate: View, Equatable {
 /// container's generic `Content` is this struct, not the composer's long
 /// modifier chain, so resolving the container's type metadata stops at a
 /// single nominal type (issue 4539). The body is `composerContent` unchanged;
-/// `bar` is the live composer, so its state, environment and focus reads are
-/// the same ones.
+/// `bar` is a copy of the composer as it was just updated: SwiftUI writes its
+/// state, seeds and environment values in before each body run, so the copy
+/// changes whenever the composer does, and its reads are the same ones.
 private struct ComposerGlassContent: View {
     let bar: ComposerBar
 
