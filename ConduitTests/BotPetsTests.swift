@@ -60,7 +60,7 @@ final class BotPetsTests: XCTestCase {
     }
 
     func testGalleryPutsTheBotsOwnAndInstalledFirst() {
-        let gallery = PetGallery(.object([
+        let gallery = PetGallery([
             "enabled": .bool(true), "active": .string("moth"),
             "pets": .array([
                 .object(["slug": .string("zebra"), "displayName": .string("Zebra")]),
@@ -68,7 +68,7 @@ final class BotPetsTests: XCTestCase {
                 .object(["slug": .string("cat"), "displayName": .string("Cat"), "installed": .bool(true)]),
                 .object(["slug": .string("moth"), "displayName": .string("Moth"), "installed": .bool(true)]),
             ]),
-        ]).objectValue ?? [:])
+        ])
         XCTAssertEqual(gallery.ranked("").map(\.slug), ["moth", "cat", "ant", "zebra"])
         XCTAssertEqual(gallery.ranked("ZE").map(\.slug), ["zebra"])
         XCTAssertEqual(gallery.ranked("", cap: 2).count, 2)

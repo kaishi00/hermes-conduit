@@ -55,7 +55,7 @@ struct BotPetMark: View {
         }
         .task(id: "\(profile)\u{1F}\(shown)") {
             guard shown else { return }
-            await pets.want(profile)
+            await pets.follow(profile)
         }
     }
 }
@@ -134,7 +134,7 @@ struct BotPetPicker: View {
                     .foregroundStyle(.red)
             }
         }
-        .task(id: profile) { await pets.want(profile) }
+        .task(id: profile) { await pets.follow(profile) }
         .sheet(isPresented: $choosing) {
             PetGallerySheet(profile: profile) { slug in
                 choosing = false

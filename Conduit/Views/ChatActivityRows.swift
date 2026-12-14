@@ -535,7 +535,7 @@ struct ChatWorkingLine: View {
         .accessibilityElement(children: .ignore)
         .task(id: rowState.petProfile) {
             guard petsShown, let profile = rowState.petProfile else { return }
-            await pets.want(profile)
+            await pets.follow(profile)
         }
         .accessibilityLabel(AppLocalization.string("\(identity.name) is working", table: .chat))
         .accessibilityValue(phrase)
