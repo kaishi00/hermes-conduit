@@ -167,9 +167,20 @@ private func filmRecord(online: Bool = false) -> [String: Any] {
         ["id": "n0", "slot": "done", "prompt": "Given already", "kind": "image", "by": "nahida", "created": 5, "filled": "s1"],
         ["id": "n3", "slot": "skip", "prompt": "Not needed", "kind": "video", "by": "nahida", "created": 6, "dropped": true],
     ]
-    let agents: [[String: Any]] = [["id": "nahida", "name": "Nahida", "kind": "hermes"]]
+    let agents: [[String: Any]] = [
+        ["id": "nahida", "name": "Nahida", "kind": "hermes", "chat": "s1", "chatName": "Duel · Studio", "state": "working",
+         "status": "Cutting the chase"],
+        ["id": "cx", "name": "Codex", "kind": "codex", "state": "idle"],
+        ["id": "cc", "name": "Claude Code", "kind": "claude-code", "sessionId": "studio-claude-1"],
+        ["id": "mcp", "name": "Elsewhere", "kind": "claude-code", "sessionId": "abc"],
+        ["id": "bot", "name": "Raiden", "kind": "hermes"],
+    ]
+    let chats: [String: Any] = ["cx": [["by": "you", "text": "Warmer", "t": 1], ["by": "agent", "text": "On it", "t": 2],
+                                       ["by": "studio", "text": "", "t": 3]]]
+    let pages: [[String: Any]] = [["name": "Start here", "text": "The duel at dusk.", "edited": 5, "by": "Nahida",
+                                   "versions": []]]
     let view: [String: Any] = ["title": "Vending machine duel", "cuts": cuts, "changes": changes, "shelf": shelf,
-                               "needs": needs, "agents": agents]
+                               "needs": needs, "agents": agents, "chats": chats, "pages": pages]
     let preview: [String: Any] = ["name": "x.mp4", "bytes": 10, "mime": "video/mp4", "at": 1]
     let waiting: [String: Any] = ["op": "change", "text": "Too dark"]
     let refused: [String: Any] = ["op": "approve-cut"]
@@ -341,6 +352,69 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertFalse(sound.pickable)
         XCTAssertNil(StudioWords.needShape(StudioNeed(["id": "x", "prompt": "p"])!))
         XCTAssertNil(StudioNeed(["id": "x", "prompt": "p", "seconds": 1e300])?.seconds)
+    }
+
+    func testTheRoomTalksWithEachAgentTheWayStudioDoes() throws {
+        let film = try XCTUnwrap(StudioFilm(filmRecord()))
+        let talk = Dictionary(uniqueKeysWithValues: film.agents.map { ($0.id, $0.talk) })
+        XCTAssertEqual(talk["nahida"], .docked(chatName: "Duel · Studio"))
+        XCTAssertEqual(talk["cx"], .stream)
+        XCTAssertEqual(talk["cc"], .stream)
+        XCTAssertEqual(talk["mcp"], StudioAgent.Talk.toolsOnly)
+        XCTAssertEqual(talk["bot"], StudioAgent.Talk.toolsOnly)
+        // a bot's chat Studio named without a title is the film's
+        XCTAssertEqual(StudioAgent.talk(["kind": "hermes", "chat": "s2"], film: "Duel"), .docked(chatName: "Duel · Studio"))
+        XCTAssertEqual(film.agents.first?.status, "Cutting the chase")
+        // an empty line is dropped
+        XCTAssertEqual(film.chats["cx"]?.map(\.text), ["Warmer", "On it"])
+        let codex = try XCTUnwrap(film.agents.first { $0.id == "cx" })
+        let said = StudioFilmsClient.say(codex, text: "  Hold the shot  ")
+        XCTAssertEqual(said["op"] as? String, "chat-say")
+        XCTAssertEqual(said["agent"] as? String, "cx")
+        XCTAssertEqual(said["text"] as? String, "Hold the shot")
+    }
+
+    func testAnActTooLongForTheFilmIsRefusedBeforeItGoesNotCut() async throws {
+        let codex = try XCTUnwrap(StudioAgent(["id": "cx", "kind": "codex", "name": "Codex"], film: "Duel"))
+        let long = String(repeating: "x", count: StudioFilmsClient.maxActBytes)
+        // a message goes whole, never cut short
+        XCTAssertEqual((StudioFilmsClient.say(codex, text: long)["text"] as? String)?.count, long.count)
+        XCTAssertFalse(StudioFilmsClient.fits(StudioFilmsClient.say(codex, text: long)))
+        XCTAssertTrue(StudioFilmsClient.fits(StudioFilmsClient.say(codex, text: "Hold the shot")))
+        let stub = StudioStub()
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        let sent = await model.send(StudioFilmsClient.say(codex, text: long), stub.client())
+        XCTAssertFalse(sent)
+        XCTAssertEqual(model.actionFailure, AppLocalization.string("That’s too long to send to the film."))
+        XCTAssertTrue(stub.requests.isEmpty)
+    }
+
+    func testAPageThatNamesTheComputersFoldersIsOnlyReadHere() throws {
+        let local = try XCTUnwrap(StudioPage(["name": "Look", "text": "Grade like …/refs", "local": true]))
+        XCTAssertFalse(StudioWords.editable(local))
+        XCTAssertEqual(StudioWords.readOnlyReason(local),
+                       AppLocalization.string("This page names folders on the computer, so it’s changed in Studio there."))
+        let plain = try XCTUnwrap(StudioPage(["name": "Cast", "text": "Two"]))
+        XCTAssertTrue(StudioWords.editable(plain))
+        XCTAssertNil(StudioWords.readOnlyReason(plain))
+        XCTAssertNil(StudioChatLine(["text": "  \n "]))
+    }
+
+    func testAPageEditCarriesTheTextItWasOpenedAs() throws {
+        let film = try XCTUnwrap(StudioFilm(filmRecord()))
+        let page = try XCTUnwrap(film.pages.first)
+        XCTAssertEqual(page.name, "Start here")
+        XCTAssertEqual(StudioWords.pageBy(page.by), String(format: AppLocalization.string("Newest version by %@"), "Nahida"))
+        let save = StudioFilmsClient.savePage(page, text: "The duel at dawn.")
+        XCTAssertEqual(save["op"] as? String, "page-save")
+        XCTAssertEqual(save["name"] as? String, "Start here")
+        XCTAssertEqual(save["text"] as? String, "The duel at dawn.")
+        XCTAssertEqual(save["base"] as? String, "The duel at dusk.")
+        XCTAssertTrue(StudioWords.editable(page))
+        let long = try XCTUnwrap(StudioPage(["name": "Notes", "text": String(repeating: "x", count: StudioWords.maxEditableBytes + 1)]))
+        XCTAssertFalse(StudioWords.editable(long))
+        XCTAssertNil(StudioPage(["name": "  ", "text": "x"]))
     }
 
     func testAFileGoesUpUnderItsNameForTheAskItFills() async throws {
