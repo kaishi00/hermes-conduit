@@ -476,6 +476,9 @@ extension ComposerDraftStoreTests {
         XCTAssertEqual(fromReply.adding(incoming).quotes.count, 1, "A quote given back matches one quoted again from its reply")
         let otherReply = ComposerReplyReference(quotes: [ComposerQuote(authorName: "H", text: "q", messageID: "a2", isPassage: true)])!
         XCTAssertEqual(fromReply.adding(otherReply).quotes.count, 2)
+        let givenBack = ComposerReplyReference(quotes: [ComposerQuote(authorName: "H", text: "q", comment: "Mine")])!
+        XCTAssertEqual(givenBack.adding(fromReply).quotes.first?.messageID, "a1", "Quoted again, a chip given back takes its reply, so its mark shows")
+        XCTAssertEqual(givenBack.adding(fromReply).quotes.first?.comment, "Mine")
     }
 
     func testQuotesPastNineKeepTheirComments() throws {

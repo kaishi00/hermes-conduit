@@ -367,6 +367,12 @@ struct ComposerReplyReference: Equatable {
                 combined.append(quote)
                 continue
             }
+            // Quoted again from its reply: the chip takes the reply, so its
+            // mark shows.
+            if combined[index].messageID == nil, let messageID = quote.messageID {
+                let was = combined[index]
+                combined[index] = ComposerQuote(authorName: was.authorName, text: was.text, comment: was.comment, messageID: messageID, isPassage: quote.isPassage)
+            }
             let here = combined[index].comment.trimmingCharacters(in: .whitespacesAndNewlines)
             let incoming = quote.comment.trimmingCharacters(in: .whitespacesAndNewlines)
             if here.isEmpty {
