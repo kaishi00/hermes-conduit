@@ -25,8 +25,10 @@ enum BotsHomeLayout: Equatable {
 
     /// At accessibility Text Sizes two large faces outgrow a phone's
     /// width, so two bots take the grid's two columns instead.
-    /// `othersShown`: another combined dashboard's bots join the grid, so
-    /// one or two of this dashboard's give way to it too (Eric, 2026-11-16).
+    /// `othersShown`: something besides this dashboard's own one or two
+    /// faces shows above or among them, so they give way to the grid: another
+    /// combined dashboard's bots (Eric, 2026-11-16) or, through the
+    /// four-argument overload, a category heading (issue 4478).
     static func of(visibleBots: Int, accessibilitySize: Bool, othersShown: Bool = false) -> BotsHomeLayout {
         guard !othersShown else { return .grid }
         switch visibleBots {

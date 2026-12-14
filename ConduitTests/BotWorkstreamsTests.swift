@@ -118,6 +118,8 @@ extension BotModeTests {
         XCTAssertEqual(BotsHomeLayout.of(visibleBots: 1, accessibilitySize: false, containsOther: false, hasCategories: true), .grid)
         XCTAssertEqual(BotsHomeLayout.of(visibleBots: 1, accessibilitySize: false, containsOther: true, hasCategories: false), .grid)
         XCTAssertEqual(BotsHomeLayout.of(visibleBots: 2, accessibilitySize: false, containsOther: false, hasCategories: false), .pair)
+        XCTAssertEqual(BotsHomeLayout.of(visibleBots: 2, accessibilitySize: false, containsOther: false, hasCategories: true), .grid)
+        XCTAssertEqual(BotsHomeLayout.of(visibleBots: 2, accessibilitySize: false, containsOther: true, hasCategories: false), .grid)
         // The grid's faces step down as bots are added (1b), four across
         // from five (issue 3845).
         let steps = [3, 4, 5, 9, 10, 12, 13, 16].map { BotPortraitStep.of(count: $0) }

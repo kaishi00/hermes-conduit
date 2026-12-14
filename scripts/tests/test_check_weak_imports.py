@@ -374,6 +374,51 @@ class MacLaunchTests(unittest.TestCase):
             self.assertIn("_moved", mac.symbols("/usr/lib/libA.dylib"), order)
             self.assertEqual(mac.symbols("/usr/lib/libB.dylib"), {"_moved"}, order)
 
+    @staticmethod
+    def _doc(name, symbols, reexports=()):
+        text = ("--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-maccatalyst ]\n"
+                f"install-name: '/usr/lib/{name}.dylib'\n")
+        if reexports:
+            libraries = ", ".join(f"'/usr/lib/{n}.dylib'" for n in reexports)
+            text += f"reexported-libraries:\n  - targets: [ arm64-maccatalyst ]\n    libraries: [ {libraries} ]\n"
+        return text + f"exports:\n  - targets: [ arm64-maccatalyst ]\n    symbols: [ {symbols} ]\n...\n"
+
+    def test_moved_names_read_before_and_after_the_library_is_looked_up(self):
+        # #4443: libB has no tbd; libC lists the names that moved from it.
+        files = {
+            SDK + "/usr/lib/libA.tbd": self._doc("libA", "_a", ["libB", "libC"]),
+            SDK + "/usr/lib/libC.tbd": self._doc("libC", "'$ld$previous$/usr/lib/libB.dylib$$6$14.0$18.4$_moved$', _c"),
+        }
+        mac = check_weak_imports.MacLibraries(SDK, read=files.get)
+        self.assertIsNone(mac.symbols("/usr/lib/libB.dylib"))  # nothing read lists it yet
+        self.assertIn("_moved", mac.symbols("/usr/lib/libA.dylib"))
+        self.assertEqual(mac.symbols("/usr/lib/libB.dylib"), {"_moved"})
+
+    def test_a_library_registered_after_it_was_cached_as_absent_counts(self):
+        # #4443: libB has no tbd of its own, but libD's tbd carries a document
+        # for it that re-exports libE. Looked up first, then reached late in
+        # libA's walk (after libB was popped), its re-exports still count.
+        files = {
+            SDK + "/usr/lib/libA.tbd": self._doc("libA", "_a", ["libD", "libB"]),
+            SDK + "/usr/lib/libD.tbd": self._doc("libD", "_d") + self._doc("libB", "_b", ["libE"]),
+            SDK + "/usr/lib/libE.tbd": self._doc("libE", "_e"),
+        }
+        mac = check_weak_imports.MacLibraries(SDK, read=files.get)
+        self.assertIsNone(mac.symbols("/usr/lib/libB.dylib"))
+        self.assertEqual(mac.symbols("/usr/lib/libA.dylib"), {"_a", "_b", "_d", "_e"})
+        self.assertEqual(mac.symbols("/usr/lib/libB.dylib"), {"_b", "_e"})
+        fresh = check_weak_imports.MacLibraries(SDK, read=files.get)
+        self.assertEqual(fresh.symbols("/usr/lib/libA.dylib"), {"_a", "_b", "_d", "_e"})
+
+    def test_a_library_known_by_a_later_loads_moved_names_needs_no_weak_link(self):
+        # #4443: loads [B, C], where only C lists B's moved names.
+        files = {SDK + "/usr/lib/libC.tbd": self._doc(
+            "libC", "'$ld$previous$/usr/lib/libB.dylib$$6$14.0$18.4$_moved$', _c")}
+        mac = check_weak_imports.MacLibraries(SDK, read=files.get)
+        loads = otool_loads(("LC_LOAD_DYLIB", "/usr/lib/libB.dylib"), ("LC_LOAD_DYLIB", "/usr/lib/libC.dylib"))
+        nm = "\n".join([nm_line("_moved", "libB"), nm_line("_c", "libC")])
+        self.assertEqual(check_weak_imports.mac_launch_problems("x", nm, loads, mac), [])
+
     def test_a_library_looked_up_before_its_moved_names_are_read_is_found_after(self):
         mac = self.mac()
         swift_webkit = "/System/iOSSupport/usr/lib/swift/libswiftWebKit.dylib"

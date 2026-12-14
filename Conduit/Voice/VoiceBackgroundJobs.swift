@@ -2673,6 +2673,9 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// The home's turns a request took and didn't send, back for the next
     /// one, while the call keeps the home they came from and nothing newer
     /// replaced them: a call moved to another home meanwhile never gets them.
+    /// A reset that re-attaches the same home can't be told apart here, so a
+    /// caller captures `ledgerGeneration` when it takes the turns and skips
+    /// the put-back once that no longer matches (the Local Live submit, #4398).
     func putBackSideChatContext(_ context: String?, from home: VoiceThreadTarget?) {
         guard let context, let home, sideChatHome == home, sideChatContext == nil else { return }
         sideChatContext = context
