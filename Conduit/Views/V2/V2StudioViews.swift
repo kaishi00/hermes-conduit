@@ -227,7 +227,9 @@ final class StudioFilmModel: ObservableObject {
             Task { @MainActor in self.leave(file, waiter, download, cancelling: true) }
         }
         leave(file, waiter, download, cancelling: false)
-        if downloads[file] == download { downloads[file] = nil }
+        // the handle stays while anyone still waits on it (a caller that went
+        // early isn't the last), so a newcomer joins rather than fetching again
+        if waiters[file] == nil, downloads[file] == download { downloads[file] = nil }
         // The page let its previews go while this one came down, or the film
         // stopped listing it meanwhile (its download was let go): it isn't kept.
         guard visit == visits, film?.previews.contains(file) == true else {
