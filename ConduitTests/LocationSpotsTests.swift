@@ -211,4 +211,14 @@ extension NotificationE2ETests {
         XCTAssertEqual(watcher.room, 0)
         XCTAssertFalse(watcher.watching)
     }
+
+    func testEachBlockShowsItsOwnLine() {
+        XCTAssertEqual(
+            LocationSpotBlock.detailNotPrecise.message,
+            AppLocalization.string("This iPhone isn't watching shops: in Settings > Location, set Detail to Precise under In the background."))
+        XCTAssertEqual(
+            LocationSpotBlock.iOSAccess.message,
+            AppLocalization.string("This iPhone isn't watching shops: in the iOS Settings app, allow Conduit's location Always, with Precise Location on."))
+        XCTAssertNotEqual(LocationSpotBlock.detailNotPrecise.message, LocationSpotBlock.iOSAccess.message)
+    }
 }
