@@ -122,6 +122,7 @@ extension ShareDraftTests {
         try? FileManager.default.removeItem(at: staged)
     }
 
+    @MainActor
     private func openingMark(_ appState: AppState) -> [String: String]? {
         appState.defaults.dictionary(forKey: AppState.sharedDraftOpeningKey) as? [String: String]
     }
