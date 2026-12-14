@@ -221290,6 +221290,94 @@
           }
         }
       }
+    },
+    "That had already gone to Studio, so it couldn’t be taken back." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That had already gone to Studio, so it couldn’t be taken back."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das war schon bei Studio angekommen und konnte nicht mehr zurückgenommen werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eso ya había llegado a Studio, así que no se pudo retirar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "C’était déjà arrivé dans Studio, impossible de le retirer."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Itu sudah sampai ke Studio, jadi tidak bisa ditarik kembali."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Era già arrivato a Studio, quindi non è stato possibile ritirarlo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すでに Studio に届いていたため、取り消せませんでした。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이미 Studio에 전달되어 되돌릴 수 없었어요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To już trafiło do Studio, więc nie dało się tego wycofać."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Isso já tinha chegado ao Studio, então não deu para retirar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это уже дошло до Studio, поэтому отозвать не получилось."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu zaten Studio’ya ulaşmıştı, bu yüzden geri alınamadı."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这已经送到 Studio，无法撤回。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這已經送到 Studio，無法收回。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

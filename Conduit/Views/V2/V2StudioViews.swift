@@ -41,7 +41,10 @@ final class StudioFilmsModel: ObservableObject {
 final class StudioFilmModel: ObservableObject {
     let id: String
     @Published private(set) var film: StudioFilm?
+    /// Why the film couldn't be read; the next read that works clears it.
     @Published private(set) var failure: String?
+    /// Why something the person did didn't go; kept until something they do goes.
+    @Published private(set) var actionFailure: String?
     @Published private(set) var sending = false
     /// Previews downloaded so far, by the film's file they are a copy of.
     @Published private(set) var previews: [String: URL] = [:]
@@ -89,24 +92,25 @@ final class StudioFilmModel: ObservableObject {
         do {
             try await client.act(id, act, seen: film?.updatedStamp)
         } catch {
-            failure = StudioWords.failure(error)
+            actionFailure = StudioWords.failure(error)
             return false
         }
+        actionFailure = nil
         Haptics.selection()
         await reload(client)
         return true
     }
 
     func withdraw(_ entry: StudioInboxEntry, _ client: StudioFilmsClient) async {
-        var refused: String?
         do {
-            _ = try await client.withdraw(id, entry: entry.id)
+            // false: the computer took it first, so there was nothing left to take back
+            actionFailure = try await client.withdraw(id, entry: entry.id)
+                ? nil
+                : AppLocalization.string("That had already gone to Studio, so it couldn’t be taken back.")
         } catch {
-            refused = StudioWords.failure(error)
+            actionFailure = StudioWords.failure(error)
         }
         await reload(client)
-        // a read that went fine doesn't hide why taking it back didn't
-        if let refused { failure = refused }
     }
 
     /// The preview of `file`, downloaded once while Studio is open (a second
@@ -130,7 +134,8 @@ final class StudioFilmModel: ObservableObject {
                 do {
                     return try await client.preview(filmID, file: file)
                 } catch StudioFilmsClient.Failure.gone {
-                    self.missingPreviews.insert(file)
+                    // a download nobody waits for no longer speaks for this file
+                    if !Task.isCancelled { self.missingPreviews.insert(file) }
                     return nil
                 } catch {
                     // Stopped because nobody waits for it any more: not a failure.
@@ -221,6 +226,14 @@ enum StudioWords {
         case "add-own": return AppLocalization.string("Added a file")
         default: return AppLocalization.string("Message")
         }
+    }
+
+    /// A picture from the Shelf drawn at most `maxPixelSize` on its longer
+    /// side, never decoded whole (a small file can hold a huge picture).
+    static func picture(at url: URL, maxPixelSize: CGFloat) -> UIImage? {
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+              case .image(let image) = BoundedRemoteImage.decode(data, maxPixelSize: maxPixelSize) else { return nil }
+        return image
     }
 
     /// Seconds as a Cut's clock: 1:05.
@@ -396,7 +409,7 @@ struct V2StudioFilmPage: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 6)
-                if let failure = model.failure {
+                ForEach([model.actionFailure, model.failure].compactMap { $0 }, id: \.self) { failure in
                     Text(verbatim: failure)
                         .scaledFont(.caption)
                         .foregroundStyle(.red)
@@ -445,8 +458,14 @@ private struct StudioWatch: View {
     @State private var attempt = 0
     @FocusState private var writing: Bool
 
+    /// The Approved Cut when it's picked, or when it's the only Cut there is.
+    private var showingApproved: Bool {
+        guard film.approved != nil else { return false }
+        return film.working == nil || showsApproved
+    }
+
     private var cut: StudioCut? {
-        showsApproved ? film.approved : film.working
+        showingApproved ? film.approved : film.working
     }
 
     /// What the player waits on: the Cut's file, whether the host has its
@@ -467,7 +486,7 @@ private struct StudioWatch: View {
                     .pickerStyle(.segmented)
                 }
                 screen
-                if let cut, !showsApproved {
+                if let cut, !showingApproved {
                     noteBox(cut)
                     approve(cut)
                 }
@@ -833,8 +852,8 @@ private struct StudioShelfRow: View {
         }
         .padding(.vertical, 4)
         .task(id: "\(item.file)|\(film.previews.contains(item.file))") {
-            guard item.kind == "image", let url = await model.preview(item.file, client) else { return }
-            thumbnail = UIImage(contentsOfFile: url.path)
+            guard item.kind == "image", let url = await model.preview(item.file, client), !Task.isCancelled else { return }
+            thumbnail = StudioWords.picture(at: url, maxPixelSize: 192)
         }
     }
 
@@ -859,6 +878,7 @@ private struct StudioShelfPreview: View {
     let client: StudioFilmsClient
     @Environment(\.dismiss) private var dismiss
     @State private var url: URL?
+    @State private var image: UIImage?
     @State private var player: AVPlayer?
     @State private var tried = false
     /// Counts Try again after a failed download.
@@ -874,7 +894,7 @@ private struct StudioShelfPreview: View {
                 Color.black.ignoresSafeArea()
                 if let player {
                     VideoPlayer(player: player)
-                } else if let url, let image = UIImage(contentsOfFile: url.path) {
+                } else if let image {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFit()
@@ -911,9 +931,13 @@ private struct StudioShelfPreview: View {
             player?.pause()
             player = nil
             url = nil
+            image = nil
             tried = false
             url = await model.preview(item.file, client)
             guard !Task.isCancelled else { return }
+            if let url, item.kind == "image" {
+                image = StudioWords.picture(at: url, maxPixelSize: 2048)
+            }
             if let url, item.kind == "video" || item.kind == "audio" {
                 let player = AVPlayer(url: url)
                 self.player = player

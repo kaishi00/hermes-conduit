@@ -14096,9 +14096,11 @@ Codex joins when Studio starts it. A footage production shows each source
 with the stretches the Cut uses and leaves out, its transcript and where the
 song comes in; the Plan holds the film written down (pages a new agent reads, beside the shot list); a Studio tab beside a bot's chat
 shows the production that bot works on. It is a mode, on unless turned off in Settings.
-Each film the desktop opens keeps a copy on the person's Hermes host from then
-on (its record, small previews and an inbox of what the person does on the
-phone), so the phone can follow a film while the computer is off.
+Each film the desktop opens keeps a copy on the person's own Hermes host from
+then on (a hosted Hermes keeps none): its record, small previews (the films
+updated longest ago give theirs up when the host's room for them fills) and an
+inbox of what the person does on the phone, so the phone can follow a film
+while the computer is off.
 
 **Siblings:** the desktop's Studio window and its rail button (Studio
 section) · its switch in Settings, Browser & this computer, the tip on Studio's home
