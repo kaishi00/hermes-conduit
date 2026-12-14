@@ -1404,8 +1404,9 @@ final class GPTLiveConversationController: ObservableObject {
         openingAskedAgain = true
         openingAskedAgainAt = current
         openingRequestedAt = current
-        // Two seconds past the line's time, as the first session's hold
-        // gives it, so a late check still reaches it.
+        // Two seconds past the line's time, a second more than the first
+        // session's hold: this watch starts fresh, so a 500 ms check that
+        // lands late still falls inside the hold.
         openingHeldUntil = current.addingTimeInterval(Self.openingRecoveryDelay + 2)
         trace("Line still to say after the drop: waiting for it again")
         watchOpening()
@@ -1654,7 +1655,10 @@ final class GPTLiveConversationController: ObservableObject {
             modelTurnActive = true
             lastModelOutputAt = now()
             lastModelWordsAt = lastModelOutputAt
-            lastModelSpokeAt = lastModelOutputAt
+            // An empty delta isn't speech: the recap gets nothing from it.
+            if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                lastModelSpokeAt = lastModelOutputAt
+            }
             // The model's turn already holds Conduit's sends back.
             clearOpeningHold()
             // Only the change: an unchanged phase would still publish.
