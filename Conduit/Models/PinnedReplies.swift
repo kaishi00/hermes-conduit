@@ -402,13 +402,17 @@ enum PinnedPassageMatch {
 
     /// Whether `text` holds where `passage` starts, so a quote's number goes
     /// there: one line, wherever it shows; several, the block holds all of
-    /// it or its first line (a short one only as a whole line, so `No` isn't
-    /// found in `Nobody`; #4660's review).
-    static func holdsStart(of passage: String, in text: String) -> Bool {
+    /// it, or the first of the pieces `found` in it (`ranges`) is its first
+    /// line, so a block holding a later line, and the first one's words
+    /// later on, takes no number (a short first line only as a whole line,
+    /// so `No` isn't found in `Nobody`; #4660's review).
+    static func holdsStart(of passage: String, in text: String, found: [NSRange]) -> Bool {
         let head = passage.split(whereSeparator: \.isNewline).first.map(String.init) ?? passage
         guard head != passage else { return true }
-        return !wholeRanges(of: passage, in: text).isEmpty
-            || !ranges(of: head, in: text, keepsShortLines: true).isEmpty
+        if !wholeRanges(of: passage, in: text).isEmpty { return true }
+        guard let first = found.first,
+              let start = ranges(of: head, in: text, keepsShortLines: true).first else { return false }
+        return start.location == first.location
     }
 
     /// The UTF-16 ranges of every match of all of `passage` in `text`, in
@@ -452,7 +456,7 @@ enum PinnedPassageMatch {
     }
 
     /// The mark a drawn list item or quote line starts with.
-    private static let drawnLineMark = #"^\s*(?:(?:│\s?)+|(?:[•☑☐]|\d+[.)])\s+)"#
+    private static let drawnLineMark = #"^\s*(?:(?:│\s?)+(?:(?:[-*+]|\d+[.)])\s+)?|(?:[•☑☐]|\d+[.)])\s+)"#
 
     /// `text` with whitespace folded as `PinnedReply.folded` does, and
     /// where each kept character sits in the original's UTF-16.

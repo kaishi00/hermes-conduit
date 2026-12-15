@@ -1684,6 +1684,12 @@ final class SelectableTextViewHostView: UIView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil { quoteMarksNeedLayout() }
+        // The reply's other blocks mark a quote selected in this one only
+        // while it's off screen: they draw again as it comes and goes
+        // (#4660's review).
+        if let replyMessageID, !ComposerQuoteMarks.marks(inMessage: replyMessageID).isEmpty {
+            ComposerQuoteMarks.refreshBlocks(inMessage: replyMessageID, except: self)
+        }
     }
 
     /// Assistive technology gets the text view, whose links are targets:

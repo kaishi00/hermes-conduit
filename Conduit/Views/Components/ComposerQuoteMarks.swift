@@ -115,7 +115,8 @@ extension SelectableTextViewHostView {
             }
             // A composer's quote keeps its short lines (`Yes`, `No`) where
             // each is a whole line, as the pin flash doesn't.
-            let ranges = drawn(PinnedPassageMatch.ranges(of: mark.passage, in: text, occurrence: occurrence, keepsShortLines: true))
+            let found = PinnedPassageMatch.ranges(of: mark.passage, in: text, occurrence: occurrence, keepsShortLines: true)
+            let ranges = drawn(found)
             guard !ranges.isEmpty else { continue }
             let rects = passageRects(for: ranges)
             guard let first = rects.first else { continue }
@@ -130,7 +131,7 @@ extension SelectableTextViewHostView {
             }
             // The number goes where the passage starts: on the block that
             // holds its first line, when it runs across several.
-            guard PinnedPassageMatch.holdsStart(of: mark.passage, in: text) else { continue }
+            guard PinnedPassageMatch.holdsStart(of: mark.passage, in: text, found: found) else { continue }
             let badge = QuoteMarkBadge(number: mark.number, tint: tint) { ComposerQuoteMarks.open(mark) }
             let size = badge.intrinsicContentSize
             badge.frame = CGRect(

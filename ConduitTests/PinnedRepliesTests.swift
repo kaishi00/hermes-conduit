@@ -777,10 +777,23 @@ final class PinnedRepliesTests: XCTestCase {
                        [NSRange(location: 4, length: 3)])
         XCTAssertEqual(PinnedPassageMatch.ranges(of: "Yes", in: "•\tYesterday, nobody", keepsShortLines: true), [])
 
-        // A long quote's number goes on the block holding its first line.
-        XCTAssertTrue(PinnedPassageMatch.holdsStart(of: "No\nMaybe later", in: "•\tYes\n•\tNo"))
-        XCTAssertFalse(PinnedPassageMatch.holdsStart(of: "No\nMaybe later", in: "Nobody, then maybe later"))
-        XCTAssertTrue(PinnedPassageMatch.holdsStart(of: "Restart it\nthen check", in: "Restart it then check"))
+        // A long quote's number goes on the block holding its first line,
+        // never on one holding a later line and the first one's words later
+        // on (#4660's review).
+        func holdsStart(_ passage: String, _ text: String) -> Bool {
+            PinnedPassageMatch.holdsStart(of: passage, in: text,
+                                          found: PinnedPassageMatch.ranges(of: passage, in: text, keepsShortLines: true))
+        }
+        XCTAssertTrue(holdsStart("No\nMaybe later", "•\tYes\n•\tNo"))
+        XCTAssertFalse(holdsStart("No\nMaybe later", "Nobody, then maybe later"))
+        XCTAssertTrue(holdsStart("Restart it\nthen check", "Restart it then check"))
+        XCTAssertTrue(holdsStart("Nobody\none more time", "Nobody"))
+        XCTAssertFalse(holdsStart("Nobody\none more time", "one more time and Nobody else"))
+        XCTAssertTrue(holdsStart("No\none more time", "No"))
+        XCTAssertFalse(holdsStart("No\none more time", "one more time\nNo"))
+        // A list item inside a quote draws its list mark after the bars.
+        XCTAssertEqual(PinnedPassageMatch.ranges(of: "Yes", in: "│ - Yes", keepsShortLines: true),
+                       [NSRange(location: 4, length: 3)])
 
         XCTAssertEqual(PinnedPassageMatch.blockKey("Restart  it.\n"), PinnedPassageMatch.blockKey("Restart it."))
         XCTAssertNotEqual(PinnedPassageMatch.blockKey("Restart it."), PinnedPassageMatch.blockKey("Then check."))
