@@ -3272,8 +3272,8 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(toldDuringSend, 0, "nothing told while the send was out")
         XCTAssertEqual(supervisor.jobs.first?.status, .needsInput)
         XCTAssertEqual(told.count, 1, "told once the send returned")
-        // And not again on a later pass (#4665's review).
-        try? await Task.sleep(nanoseconds: 300_000_000)
+        // And not again on a later pass, the card still pending (#4665's review).
+        await supervisor.pollOnce()
         XCTAssertEqual(told.count, 1, "told once, not again")
         supervisor.reset()
     }
@@ -3299,6 +3299,12 @@ extension VoiceConversationControllerTests {
         _ = supervisor.startThreadTurn(request: "clean up")
         guard await waitFor({ !told.isEmpty }) else { return }
         XCTAssertEqual(toldDuringSend, 0, "nothing told while the send was out")
+        // What the failure settled into is told once: a later pass adds
+        // nothing (the failure's own words: testAFailedThreadSubmitIsReported).
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        let settled = told.count
+        await supervisor.pollOnce()
+        XCTAssertEqual(told.count, settled, "nothing told again")
         supervisor.reset()
     }
 
