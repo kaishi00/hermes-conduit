@@ -1116,7 +1116,10 @@ extension AppStateVoiceCapabilityTests {
         try await held.answer(Self.noPrompts)
         try await held.waitForRequests(5)
         try await settle()
-        XCTAssertEqual(held.sent.map(exchangedProfile), ["default", "a", "b", "c", "d"], "then four at once")
+        // Each request waits on its own cookie lookup first, so the four
+        // can arrive in any order.
+        XCTAssertEqual(held.sent.first.map(exchangedProfile), "default")
+        XCTAssertEqual(Set(held.sent.dropFirst().map(exchangedProfile)), ["a", "b", "c", "d"], "then four at once")
 
         try await held.answer(Self.noPrompts)
         try await held.waitForRequests(6)
@@ -1125,12 +1128,15 @@ extension AppStateVoiceCapabilityTests {
 
         for _ in 0..<5 { try await held.answer(Self.noPrompts) }
         await sweep.value
-        XCTAssertEqual(held.sent.map(exchangedProfile), ["default"] + others, "each profile asked once")
+        XCTAssertEqual(held.sent.first.map(exchangedProfile), "default")
+        XCTAssertEqual(held.sent.map(exchangedProfile).sorted(), (["default"] + others).sorted(), "each profile asked once")
     }
 
     func testNoProfilesExchangeStartsAfterThePushWakesDeadline() async throws {
         let (appState, held) = try presentedScheduleApp(profiles: ["default", "a", "b", "c", "d", "e"])
-        let deadline = Date().addingTimeInterval(1)
+        // Past the cookie lookups' worst case (2 s each, the first alone,
+        // then four at once), so all five start before it.
+        let deadline = Date().addingTimeInterval(8)
         let sweep = Task { await appState.syncPresentedScreens(everyProfile: true, deadline: deadline) }
         try await held.waitForRequests(1)
         try await held.answer(Self.noPrompts)
@@ -1140,7 +1146,9 @@ extension AppStateVoiceCapabilityTests {
         try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow) + 0.2))
         for _ in 0..<4 { try await held.answer(Self.noPrompts) }
         await sweep.value
-        XCTAssertEqual(held.sent.map(exchangedProfile), ["default", "a", "b", "c", "d"])
+        XCTAssertEqual(held.sent.first.map(exchangedProfile), "default")
+        XCTAssertEqual(Set(held.sent.dropFirst().map(exchangedProfile)), ["a", "b", "c", "d"])
+        XCTAssertEqual(held.sent.count, 5)
     }
 
     func testADashboardSwitchLeavesTheQueuedExchangesUnasked() async throws {
