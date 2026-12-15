@@ -1297,6 +1297,15 @@ struct V2Shell: View {
                 visitedTabs.insert(next)
                 selectTab(next)
             }
+            .onChange(of: appState.notifierPlugin.mayServe("terminals"), initial: true) { _, serves in
+                // Code's tab leaves the bar and the ⌘ keys where the plugin
+                // offers no terminals; until it has answered, it stays.
+                tabLayout.setAvailable(.code, serves)
+                guard !serves, selectedTab == .code else { return }
+                let next = tabLayout.layout.first(without: tabLayout.unavailable.union([.code]))
+                visitedTabs.insert(next)
+                selectTab(next)
+            }
             .onChange(of: appState.inboxScreenAvailability, initial: true) { _, availability in
                 let shows = availability != .unsupported
                 tabLayout.setAvailable(.inbox, shows)
