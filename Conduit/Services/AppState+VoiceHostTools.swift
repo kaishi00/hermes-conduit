@@ -442,6 +442,10 @@ extension AppState {
             await self?.callVoiceHostTool(tool, arguments: arguments, mode: mode)
                 ?? ["error": "That isn't available on this call."]
         }
+        supervisor.userTurnFolded = { [weak self] (pieces: [UUID], kept: UUID) in
+            self?.presentedScreens.userTurnFolded(pieces, into: kept)
+            PhoneVoiceTools.userTurnFolded(pieces, into: kept)
+        }
         let phoneWatch = fetched.local.contains { $0.key == PhoneVoiceTools.key } ? watchPhoneChanges(for: mode) : nil
         let answersConfirms = fetched.local.contains { $0.key == PresentVoiceTool.key }
         let presentWatch = answersConfirms ? watchPresentedConfirms(for: mode) : nil

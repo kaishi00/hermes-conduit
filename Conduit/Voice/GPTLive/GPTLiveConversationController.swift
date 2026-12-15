@@ -1730,6 +1730,11 @@ final class GPTLiveConversationController: ObservableObject {
                 let finished = finishTurn(userTurnEntries, speaker: .user, text: wholeTurn ?? text)
                 openUserEntry = nil
                 userTurnEntries = []
+                // The later pieces are gone: what was noted against them
+                // (a panel shown, a change arrived) now names the kept entry.
+                if turnEntries.count > 1, let kept = turnEntries.first, transcript.contains(where: { $0.id == kept }) {
+                    (supervisor as? VoiceBackgroundJobSupervisor)?.userTurnFolded?(Array(turnEntries.dropFirst()), kept)
+                }
                 let handledLocally = finished.map { finished in
                     finishedTurn = FinishedTurn(speaker: .user, text: finished)
                     if let target, let jobs = supervisor as? VoiceBackgroundJobSupervisor,

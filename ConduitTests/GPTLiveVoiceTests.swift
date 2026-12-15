@@ -1489,6 +1489,44 @@ extension VoiceConversationControllerTests {
         XCTAssertFalse(peer.appended.dropFirst(before).contains { $0.text.contains("Conduit confirmed") })
     }
 
+    /// A turn the model's words split reaches Conduit as every piece it was
+    /// spoken in, and the later pieces are folded into the first; a question
+    /// that starts waiting while the user speaks takes the words first.
+    func testGPTLiveSplitTurnPassesEveryPieceAndAMidTurnQuestionTakesTheWords() async throws {
+        let (controller, peer, supervisor, _) = makeGPTController(clock: Date.init)
+        let prompt = PresentedConfirm(id: "c1", title: "Send it?", preview: "", actionLabel: "Send", spokenYes: ["send it"])
+        var given: [[UUID]] = []
+        var folds: [([UUID], UUID)] = []
+        supervisor.presentedConfirmForSpeech = { prompt }
+        supervisor.answerPresentedConfirmBySpeech = { _, _, entries in given.append(entries); return true }
+        supervisor.userTurnFolded = { pieces, kept in folds.append((pieces, kept)) }
+        await controller.start()
+        defer { controller.stop() }
+        peer.becomeReady()
+        peer.onEvent?(.inputTranscript("Yes,"))
+        peer.onEvent?(.outputTranscript("Mm-hm."))
+        peer.onEvent?(.inputTranscript(" send it"))
+        let pieces = controller.transcript.filter { $0.speaker == .user }.map(\.id)
+        XCTAssertEqual(pieces.count, 2)
+        peer.onEvent?(.turnDone(role: "user", transcript: "Yes, send it"))
+        await settle(20)
+        XCTAssertEqual(given, [pieces])
+        XCTAssertEqual(folds.map(\.0), [[pieces[1]]])
+        XCTAssertEqual(folds.map(\.1), [pieces[0]])
+        XCTAssertEqual(controller.transcript.filter { $0.speaker == .user }.map(\.id), [pieces[0]])
+
+        // A question from the call starts waiting mid-turn: the words are its.
+        var waitsOn: HermesCallRequest.Kind?
+        supervisor.callDecisions = VoiceCallDecisions(waitsOn: { waitsOn }, approve: { _ in .nothingPending },
+                                                      answer: { _ in .nothingPending })
+        peer.onEvent?(.turnDone(role: "assistant", transcript: "Sent."))
+        peer.onEvent?(.inputTranscript("Send it"))
+        waitsOn = .question
+        peer.onEvent?(.turnDone(role: "user", transcript: "Send it"))
+        await settle(20)
+        XCTAssertEqual(given.count, 1, "the question takes the words, not the confirmation")
+    }
+
     func testGPTLiveJobStatusIsNotAReplyToAnOpenChatCard() async {
         let (controller, peer, supervisor, fake) = makeGPTController(clock: Date.init)
         supervisor.attachLiveThread(.init(runtimeSessionID: "rt-review", storedSessionID: "st-review", title: "Reviewer", profile: "reviewer"))

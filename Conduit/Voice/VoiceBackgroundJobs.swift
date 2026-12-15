@@ -678,6 +678,10 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// panel in front, or it appeared while they spoke).
     /// `turnEntries`: the transcript entries the finished turn was spoken in.
     var answerPresentedConfirmBySpeech: (@MainActor (_ prompt: PresentedConfirm, _ outcome: PresentedConfirmOutcome, _ turnEntries: [UUID]) -> Bool?)?
+    /// A finished user turn the model's words split was folded into its
+    /// first entry (GPT-Live): turns noted against a later piece (as a
+    /// confirmation showed, or a phone change arrived) now name `kept`.
+    var userTurnFolded: (@MainActor (_ pieces: [UUID], _ kept: UUID) -> Void)?
     /// What keeps an eye on the phone for the running call (Hermes' calendar
     /// changes while it runs); dropping it stops the watch.
     var hostToolsWatch: AnyCancellable?

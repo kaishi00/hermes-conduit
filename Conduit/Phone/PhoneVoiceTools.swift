@@ -39,6 +39,14 @@ enum PhoneVoiceTools {
         arrivalTurns[promptID] = userTurn
     }
 
+    /// A call turn split by the model's words was folded into its first
+    /// entry: a change noted against a later piece arrived during that turn.
+    static func userTurnFolded(_ pieces: [UUID], into kept: UUID) {
+        let folded = Set(pieces)
+        for (id, turn) in arrivalTurns where folded.contains(turn) { arrivalTurns[id] = kept }
+        if let used = usedConfirmation, folded.contains(used) { usedConfirmation = kept }
+    }
+
     /// A call starts watching: arrivals noted in an earlier call are dropped,
     /// so a change still waiting from one is anchored to this call's turn.
     static func beginWatch(waiting: Set<String>, turn: UUID?) {

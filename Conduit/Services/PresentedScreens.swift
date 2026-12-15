@@ -765,6 +765,13 @@ final class PresentedScreensSync: ObservableObject {
         userTurnWhenShown[prompt.panelKey] = userTurn
     }
 
+    /// A call turn split by the model's words was folded into its first
+    /// entry: a panel noted against a later piece showed during that turn.
+    func userTurnFolded(_ pieces: [UUID], into kept: UUID) {
+        let folded = Set(pieces)
+        for (key, turn) in userTurnWhenShown where folded.contains(turn) { userTurnWhenShown[key] = kept }
+    }
+
     private func syncOnce(dashboard: String, profile: String, installationID: String,
                           takesCards: @MainActor () -> Bool,
                           isCurrent: @MainActor () -> Bool, request: Request) async {
