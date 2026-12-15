@@ -1275,7 +1275,14 @@ struct V2PulsePage: View {
                     let visit = visit
                     Task {
                         do {
-                            _ = try await client.forget(id: undo.card)  // false: already gone
+                            // False: Pulse already brought it up (its time came), so
+                            // nothing was taken back; say so rather than read as done
+                            // (desktop issue 1825). Only while the page is still shown,
+                            // so the note isn't read over a screen they moved to.
+                            let forgotten = try await client.forget(id: undo.card)
+                            if !forgotten, appState.pulseDashboardID == dashboard, isOnScreen(in: visit) {
+                                showError(Self.alreadyBroughtUpNote)
+                            }
                         } catch {
                             guard appState.pulseDashboardID == dashboard else { return }
                             showError(PulseRefusal.message(for: error))
@@ -1342,6 +1349,10 @@ struct V2PulsePage: View {
     private func showError(_ message: String) {
         errorMessage = message
         AccessibilityNotification.Announcement(message).post()
+    }
+
+    private static var alreadyBroughtUpNote: String {
+        AppLocalization.string("Pulse already brought that up, so there's nothing to undo.", table: .pulse)
     }
 
     private static var untoldNote: String {
