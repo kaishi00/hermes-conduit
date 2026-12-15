@@ -57616,6 +57616,88 @@
           }
         }
       }
+    },
+    "Couldn’t read this bot’s pet. It’s read again shortly." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Haustier dieses Bots konnte nicht gelesen werden. Es wird gleich erneut gelesen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer la mascota de este bot. Se volverá a leer en breve."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de lire la mascotte de ce bot. Nouvelle lecture sous peu."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak dapat membaca peliharaan bot ini. Akan dibaca lagi sebentar lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile leggere l’animaletto di questo bot. Verrà riletto a breve."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このボットのペットを読み込めませんでした。まもなく再度読み込みます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 봇의 펫을 읽지 못했습니다. 잠시 후 다시 읽습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się odczytać zwierzaka tego bota. Wkrótce nastąpi ponowna próba."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível ler o mascote deste bot. Ele será lido de novo em breve."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось прочитать питомца этого бота. Скоро попробуем снова."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu botun evcil hayvanı okunamadı. Birazdan yeniden okunacak."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取这个机器人的宠物，稍后会再次读取。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取這個機器人的寵物，稍後會再次讀取。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

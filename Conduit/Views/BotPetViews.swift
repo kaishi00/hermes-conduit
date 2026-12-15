@@ -106,6 +106,10 @@ struct BotPetPicker: View {
                 } else if pets.isRead(profile) {
                     Text(AppLocalization.string("No pet", table: .bots))
                         .foregroundStyle(.secondary)
+                } else if pets.isSettled(profile) {
+                    Text(AppLocalization.string("Couldn’t read this bot’s pet. It’s read again shortly.", table: .bots))
+                        .scaledFont(.footnote)
+                        .foregroundStyle(.secondary)
                 } else {
                     ProgressView()
                 }
@@ -166,6 +170,7 @@ private struct PetGallerySheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var gallery: PetGallery?
     @State private var error: String?
+    @State private var attempt = 0
     @State private var query = ""
 
     var body: some View {
@@ -193,11 +198,16 @@ private struct PetGallerySheet: View {
                         }
                     }
                 } else if let error {
-                    ContentUnavailableView(
-                        AppLocalization.string("Couldn’t Load Pets", table: .bots),
-                        systemImage: "exclamationmark.triangle",
-                        description: Text(verbatim: error)
-                    )
+                    ContentUnavailableView {
+                        Label(AppLocalization.string("Couldn’t Load Pets", table: .bots), systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text(verbatim: error)
+                    } actions: {
+                        Button(AppLocalization.string("Try Again")) {
+                            self.error = nil
+                            attempt += 1
+                        }
+                    }
                 } else {
                     ProgressView()
                 }
@@ -210,7 +220,7 @@ private struct PetGallerySheet: View {
                     Button(AppLocalization.string("Cancel")) { dismiss() }
                 }
             }
-            .task {
+            .task(id: attempt) {
                 do {
                     gallery = try await BotPets.shared.gallery(profile)
                 } catch {
