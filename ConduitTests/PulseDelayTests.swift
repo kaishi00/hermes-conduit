@@ -39,8 +39,10 @@ final class PulseDelayTests: XCTestCase {
     }
 
     func testTheDefaultChoicesAreTheOnesFromBefore() throws {
-        // allCases and a call that doesn't ask for it never carry +30 minutes.
-        XCTAssertEqual(PulseRest.allCases.map(\.rawValue), ["later_today", "tomorrow", "next_week"])
+        // timedRests and a call that doesn't ask for it never carry +30 minutes.
+        XCTAssertEqual(PulseRest.timedRests.map(\.rawValue), ["later_today", "tomorrow", "next_week"])
+        XCTAssertEqual(PulseRest.allCases.count, 4, "every rest, the half hour included")
+        XCTAssertTrue(PulseRest.allCases.contains(.halfHour))
         let night = PulseNight(start: 22 * 60, end: 7 * 60)
         for (hour, minute) in [(0, 0), (2, 0), (10, 0), (21, 29), (21, 30), (23, 0)] {
             let now = midnight.addingTimeInterval(Double(hour * 3600 + minute * 60))
@@ -73,7 +75,7 @@ final class PulseDelayTests: XCTestCase {
         state.setNotifierPluginStateForTesting(.reported(version: "0.78.3", capabilities: [
             PulseClient.feedCapability, PulseClient.dismissCapability, PulseClient.restCapability
         ]))
-        XCTAssertEqual(choices(), PulseRest.allCases)
+        XCTAssertEqual(choices(), PulseRest.timedRests)
         state.setNotifierPluginStateForTesting(.predatesCapabilities)
         XCTAssertFalse(choices().contains(.halfHour))
         state.setNotifierPluginStateForTesting(.reported(version: "0.40.0", capabilities: []))
@@ -88,7 +90,7 @@ final class PulseDelayTests: XCTestCase {
             PulseClient.feedCapability, PulseClient.dismissCapability, PulseClient.restCapability,
             PulseClient.halfHourCapability
         ]))
-        XCTAssertEqual(choices(), [.halfHour] + PulseRest.allCases)
+        XCTAssertEqual(choices(), [.halfHour] + PulseRest.timedRests)
     }
 
     func testDontBringItBackStaysForCardsWithoutDoneWhateverTheDialogOffers() throws {
@@ -165,11 +167,16 @@ final class PulseDelayTests: XCTestCase {
                        AppLocalization.string("Back later today", table: .pulse))
     }
 
-    func testTheNewWordsAreInThePulseTable() {
-        for text in [PulseRest.halfHour.title, PulseRest.halfHour.undoMessage] {
-            XCTAssertFalse(text.isEmpty)
-            XCTAssertFalse(text.contains("%@"))
+    // Issue 4566: read the strings file itself, so a missing key fails
+    // (the lookup alone hands the key back when it's missing).
+    func testTheNewWordsAreInThePulseTable() throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Conduit/Strings/Pulse.xcstrings")
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        let strings = try XCTUnwrap(json["strings"] as? [String: Any])
+        for key in ["+30 minutes", "Put off for 30 minutes. It comes back as new then."] {
+            XCTAssertNotNil(strings[key], key)
         }
-        XCTAssertEqual(PulseRest.halfHour.title, AppLocalization.string("+30 minutes", table: .pulse))
+        XCTAssertFalse(PulseRest.halfHour.title.contains("%@"))
     }
 }

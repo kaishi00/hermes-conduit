@@ -2034,7 +2034,7 @@ extension PulseClient {
 
 /// What Not now puts a card off until, as the plugin names it. Wrong time
 /// puts a card away until a time of the plugin's, told the same way.
-/// `allCases` stays the three times every plugin with `pulse_rest` takes;
+/// `timedRests` are the three times every plugin with `pulse_rest` takes;
 /// `halfHour` is offered only through `choices(halfHour: true)`, for a
 /// plugin that reports `pulse_half_hour`.
 enum PulseRest: String, CaseIterable, Identifiable {
@@ -2044,7 +2044,9 @@ enum PulseRest: String, CaseIterable, Identifiable {
     case nextWeek = "next_week"
 
     /// The times a plugin from before `pulse_half_hour` takes, in menu order.
-    static var allCases: [PulseRest] { [.laterToday, .tomorrow, .nextWeek] }
+    /// `allCases` keeps all four, so a surface that walks every rest names
+    /// the half hour too (issue 4566).
+    static let timedRests: [PulseRest] = [.laterToday, .tomorrow, .nextWeek]
 
     var id: String { rawValue }
 
@@ -2092,11 +2094,11 @@ enum PulseRest: String, CaseIterable, Identifiable {
         if let night {
             if night.contains(minute) {
                 let today = (brief ?? 7 * 60) - 10 - minute >= 30
-                return today ? allCases : [.tomorrow, .nextWeek]
+                return today ? timedRests : [.tomorrow, .nextWeek]
             }
             if night.start > minute { end = min(end, night.start) }
         }
-        return minute >= end - 30 ? [.tomorrow, .nextWeek] : allCases
+        return minute >= end - 30 ? [.tomorrow, .nextWeek] : timedRests
     }
 
     /// The Undo bar's line for a card just put off. +30 minutes keeps what
