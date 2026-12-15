@@ -48,6 +48,19 @@ extension ConnectionSetupSettingsTests {
         XCTAssertNil(ComputerPairingLink(pairingLinkText(key: key).replacingOccurrences(of: "https%3A", with: "ftp%3A")))
     }
 
+    func testPairAComputersScannerReadsEitherDesktopCode() throws {
+        let key = Curve25519.KeyAgreement.PrivateKey().publicKey.rawRepresentation
+        let pair = pairingLinkText(key: key)
+        XCTAssertEqual(ComputerPairingLink.scanned(pair)?.kind, .pair)
+        // Sign in your iPhone's code is handed to Sign In from Your Computer, not refused.
+        let signIn = pair.replacingOccurrences(of: "conduit://pair?", with: "conduit://signin?")
+        let read = try XCTUnwrap(ComputerPairingLink.scanned(signIn))
+        XCTAssertEqual(read.kind, .signIn)
+        XCTAssertEqual(read.link.key, key)
+        XCTAssertNil(ComputerPairingLink.scanned("conduit://link/abc"))
+        XCTAssertNil(ComputerPairingLink.scanned("https://rooms.example"))
+    }
+
     func testComputerPairingSealOpensWithTheComputersKey() throws {
         let computer = Curve25519.KeyAgreement.PrivateKey()
         let computerKey = computer.publicKey.rawRepresentation

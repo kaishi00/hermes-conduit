@@ -81,7 +81,16 @@ struct PairComputerSheet: View {
         .onAppear(perform: loadChoices)
         .sheet(isPresented: $scanning) {
             DashboardCodeScannerSheet(purpose: .pairComputer) { text in
-                guard let scanned = ComputerPairingLink(text) else { return false }
+                guard let read = ComputerPairingLink.scanned(text) else { return false }
+                if read.kind == .signIn {
+                    // The computer's Sign in your iPhone code goes the other
+                    // way: Sign In from Your Computer takes it, as from the Camera.
+                    scanning = false
+                    dismiss()
+                    appState.pendingComputerSignIn = read.link
+                    return true
+                }
+                let scanned = read.link
                 link = scanned
                 failure = nil
                 words = nil

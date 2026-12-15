@@ -76,6 +76,15 @@ struct ComputerPairingLink: Identifiable, Equatable, CustomStringConvertible, Cu
         self.init(url.absoluteString, kind: kind)
     }
 
+    /// A code read by Pair a Computer's scanner, either way: the desktop's
+    /// Pair with your iPhone code, or its Sign in your iPhone code, which
+    /// Sign In from Your Computer takes.
+    static func scanned(_ string: String) -> (kind: Kind, link: ComputerPairingLink)? {
+        if let link = ComputerPairingLink(string) { return (.pair, link) }
+        if let link = ComputerPairingLink(string, kind: .signIn) { return (.signIn, link) }
+        return nil
+    }
+
     func hasExpired(now: Date = Date()) -> Bool { now >= expires }
 
     private static let base64URLScalars = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
