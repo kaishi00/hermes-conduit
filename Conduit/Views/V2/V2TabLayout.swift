@@ -4,9 +4,10 @@
 //
 //  The tab bar's order and which tabs it shows (issue 2084): Settings >
 //  Appearance > Tabs. The first tab shown is the one Conduit opens on, and
-//  Pulse, Artifacts, Inbox and Live Pages can be tabs of their own. One stored list holds the
-//  order and the hidden tabs together, so a sync never lands half of a
-//  change.
+//  Pulse, Artifacts, Inbox, Live Pages and Studio can be tabs of their own;
+//  otherwise they open from Places, which always stays in the bar (Eric
+//  2026-12-15). One stored list holds the order and the hidden tabs
+//  together, so a sync never lands half of a change.
 //
 
 import SwiftUI
@@ -19,24 +20,26 @@ struct V2TabLayout: Equatable {
 
     /// The order nobody has changed. Bots comes first: picking a bot and
     /// talking to it is Conduit's home, and direct sessions are a tab over
-    /// (designs/bot-mode-coordinator/bots-home-ui.md).
-    static let standardOrder: [V2Tab] = [.bots, .chats, .tasks, .settings]
+    /// (designs/bot-mode-coordinator/bots-home-ui.md). Places, the way to
+    /// every other page, sits before Settings.
+    static let standardOrder: [V2Tab] = [.bots, .chats, .tasks, .places, .settings]
 
     /// Pages that can be tabs and aren't until the user turns them on.
-    static let optional: [V2Tab] = [.pulse, .artifacts, .inbox, .pages]
+    static let optional: [V2Tab] = [.pulse, .artifacts, .inbox, .pages, .studio]
 
     /// Every tab there is, in the order an unset list has them: the
     /// optional ones wait before Settings, so one turned on lands there.
-    static let allTabs: [V2Tab] = [.bots, .chats, .tasks, .pulse, .artifacts, .inbox, .pages, .settings]
+    static let allTabs: [V2Tab] = [.bots, .chats, .tasks, .places, .pulse, .artifacts, .inbox, .pages, .studio, .settings]
 
     /// The most tabs the bar shows: five labelled items are what fits
     /// beside the main button on a phone.
     static let mostShown = 5
 
     /// Tabs the bar always shows. Settings is the only way back to this
-    /// choice, and Sessions is where a notification, a widget, a link or a
-    /// Shortcut puts the chat it opens.
-    static let alwaysShown: Set<V2Tab> = [.chats, .settings]
+    /// choice, Sessions is where a notification, a widget, a link or a
+    /// Shortcut puts the chat it opens, and Places is the only way to the
+    /// pages that aren't tabs.
+    static let alwaysShown: Set<V2Tab> = [.chats, .places, .settings]
 
     static let standard = V2TabLayout(stored: nil)
 
@@ -56,10 +59,12 @@ struct V2TabLayout: Equatable {
 
     /// Reads a stored list, forgiving anything odd in it: a name twice
     /// counts once, a tab that can't be hidden isn't, a standard tab the
-    /// list leaves out is shown after the ones it names, an optional one it
-    /// leaves out is hidden (before a Settings that comes last, where an
-    /// unset list has it), and tabs past the most the bar shows are hidden
-    /// from the end.
+    /// list leaves out is shown after the ones it names (Places, which
+    /// lists from before it don't have, before a Settings that comes last),
+    /// an optional one it leaves out is hidden (before a Settings that
+    /// comes last, where an unset list has it), and tabs past the most the
+    /// bar shows are hidden from the end, so Places takes the place of the
+    /// last page a full bar showed.
     init(stored: [String]?) {
         var order: [V2Tab] = []
         var hidden: Set<V2Tab> = []
@@ -78,7 +83,11 @@ struct V2TabLayout: Equatable {
             if isHidden, !Self.alwaysShown.contains(tab) { hidden.insert(tab) }
         }
         for tab in Self.standardOrder where !order.contains(tab) {
-            order.append(tab)
+            if tab == .places, order.last == .settings {
+                order.insert(tab, at: order.count - 1)
+            } else {
+                order.append(tab)
+            }
         }
         for tab in Self.optional where !order.contains(tab) {
             order.insert(tab, at: order.last == .settings ? order.count - 1 : order.count)
@@ -267,7 +276,7 @@ struct V2TabsOrderSheet: View {
                         move(from: source, to: destination)
                     }
                 } footer: {
-                    Text(AppLocalization.string("Drag tabs into the order you want, and turn off the ones you don't use. Conduit opens on the first tab. Sessions and Settings always stay in the bar, which holds up to five tabs.", table: .settings))
+                    Text(AppLocalization.string("Drag tabs into the order you want, and turn off the ones you don't use. Conduit opens on the first tab. Sessions, Places and Settings always stay in the bar, which holds up to five tabs.", table: .settings))
                 }
                 if !layout.isStandard {
                     Section {

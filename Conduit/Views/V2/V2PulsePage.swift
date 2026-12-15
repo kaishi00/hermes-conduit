@@ -32,31 +32,6 @@
 import SwiftUI
 import UIKit
 
-/// The Chats bar's Pulse button: a dot while cards are unseen.
-struct V2PulseButton: View {
-    @EnvironmentObject private var appState: AppState
-    /// Bots Home's shortcut: a named pill beside Artifacts' rather than
-    /// the Sessions bar's icon (`V2ShortcutPill`).
-    var named = false
-
-    var body: some View {
-        NavigationLink(value: V2Route.pulse) {
-            if named {
-                V2ShortcutPill(systemImage: "waveform.path.ecg", title: AppLocalization.string("Pulse"),
-                               tint: Color.conduitAccent, dot: appState.pulseUnseen > 0)
-            } else {
-                V2CapsuleIcon(systemImage: "waveform.path.ecg", dot: appState.pulseUnseen > 0 ? Color.conduitAccent : nil)
-            }
-        }
-        .buttonStyle(PressableButtonStyle())
-        .simultaneousGesture(TapGesture().onEnded { Haptics.selection() })
-        .accessibilityLabel(appState.pulseUnseen > 0
-            ? AppLocalization.string("Pulse, new cards", table: .pulse)
-            : AppLocalization.string("Pulse"))
-        .accessibilityIdentifier(named ? "bots.pulse" : "chats.pulse")
-    }
-}
-
 /// The Chats tab's feed read, mounted by the tab rather than carried by the
 /// Pulse button: hiding the button (Sessions bar) must not stop the dot and
 /// the chats' marks updating. Only the tab that shows runs it, as the
