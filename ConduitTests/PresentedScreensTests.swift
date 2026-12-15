@@ -309,6 +309,9 @@ extension AppStateVoiceCapabilityTests {
         let goAhead = PresentedConfirm(id: "p2", title: "Send?", preview: "", actionLabel: "Send", spokenYes: ["go ahead"])
         XCTAssertNil(goAhead.spokenAnswer("go ahead, no wait"))
         XCTAssertNil(goAhead.spokenAnswer("yes, go ahead, no wait"))
+        // A refusal Hermes listed as a yes still declines.
+        let listedNo = PresentedConfirm(id: "p3", title: "Send?", preview: "", actionLabel: "Send", spokenYes: ["no"])
+        XCTAssertEqual(listedNo.spokenAnswer("no"), .declined)
         XCTAssertNil(prompt.spokenAnswer("Should I send it?"))
         XCTAssertNil(prompt.spokenAnswer("What's the weather?"))
         XCTAssertTrue(PresentVoiceTool.spokenAnswerNote(prompt, outcome: .confirmed, answered: true).contains("don't say it's sent or done"))

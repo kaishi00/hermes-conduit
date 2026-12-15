@@ -315,9 +315,11 @@ struct PresentedConfirm: Identifiable, Equatable {
             guard leads.contains(word) || VoiceCallDecisionOutcome.isYes(word) else { break }
             starts.append(index + 1)
         }
+        // A phrase Hermes listed that is itself a refusal ("no") is no yes.
         return spokenYes.contains { phrase in
             let wanted = Self.words(in: phrase)
-            return !wanted.isEmpty && starts.contains { said[$0...].starts(with: wanted) }
+            return !wanted.isEmpty && !VoiceThreadRouting.containsRefusal(phrase)
+                && starts.contains { said[$0...].starts(with: wanted) }
         }
     }
 
