@@ -102,6 +102,9 @@ struct ChatResumeLifecycleOperations {
     /// (session id, data URL, name; returns the `@file:` reference).
     var attachImageBytes: (@MainActor (HermesClient, String, String, String) async throws -> Void)?
     var attachFileData: (@MainActor (HermesClient, String, String, String) async throws -> String?)?
+    /// `media.attach_bytes` (session id, base64, filename; returns the
+    /// staged path). Not an init parameter: tests set it on the value.
+    var attachMediaBytes: (@MainActor (HermesClient, String, String, String) async throws -> String?)?
     /// Foreground transport verification. Production calls the client's
     /// `ping` health check; tests substitute a controllable outcome.
     var verifyTransportHealth: (@MainActor (HermesClient) async throws -> Void)?

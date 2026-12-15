@@ -1195,8 +1195,14 @@ extension AppState {
     /// staged (left staged, they would ride on the chat's next message: a
     /// Queue's, or on the session authority any send's); a
     /// CancellationError once `isCurrent` says the send was superseded.
+    /// An audio file or video goes as a clip (`attachMedia`), held for the
+    /// prompt as a picture is, so a model that hears or watches it (GPT-6.3
+    /// Astra, Hermes 1.0.4) gets the clip itself; `nativeClips: false` (a
+    /// voice message, whose words the prompt already carries, as Hermes
+    /// keeps a voice note on speech to text) sends it as a file.
     func stageAttachments(
         _ attachments: [Attachment], client: HermesClient, sessionId: String,
+        nativeClips: Bool = true,
         isCurrent: () -> Bool
     ) async throws -> (fileReferences: [String], stagedImagePaths: [String]) {
         var stagedImagePaths: [String] = []
@@ -1217,6 +1223,10 @@ extension AppState {
         let attachFile: @MainActor (HermesClient, String, String, String) async throws -> String? =
             chatResumeLifecycleOperations.attachFileData ?? { client, session, dataUrl, name in
                 try await client.attachFile(session, dataUrl: dataUrl, name: name)
+            }
+        let attachMedia: @MainActor (HermesClient, String, String, String) async throws -> String? =
+            chatResumeLifecycleOperations.attachMediaBytes ?? { client, session, base64, filename in
+                try await client.attachMedia(session, base64: base64, filename: filename)
             }
         var fileReferences: [String] = []
         do {
@@ -1252,8 +1262,27 @@ extension AppState {
                     let dataUrl = await AttachmentHelper.toDataUrl(attachment)
                     guard isCurrent() else { throw CancellationError() }
                     guard !dataUrl.isEmpty else { throw AttachmentError.unreadableFile(attachment.name) }
-                    stagedAsFile = true
-                    fileReference = try await attachFile(client, sessionId, dataUrl, attachment.name)
+                    var stagedClip = false
+                    if nativeClips, HermesClient.isNativeClip(filename: attachment.name),
+                       let comma = dataUrl.firstIndex(of: ",") {
+                        do {
+                            let base64 = String(dataUrl[dataUrl.index(after: comma)...])
+                            if let stagedPath = try await attachMedia(client, sessionId, base64, attachment.name) {
+                                stagedImagePaths.append(stagedPath)
+                            }
+                            stagedClip = true
+                        } catch let error where HermesClient.isNativeClipRefusal(error) {
+                            // A Hermes before 1.0.4, or a file it doesn't
+                            // read as audio or video: it goes as a file.
+                            guard isCurrent() else { throw CancellationError() }
+                        }
+                    }
+                    if stagedClip {
+                        fileReference = nil
+                    } else {
+                        stagedAsFile = true
+                        fileReference = try await attachFile(client, sessionId, dataUrl, attachment.name)
+                    }
                 }
                 guard isCurrent() else { throw CancellationError() }
                 if let fileReference {
