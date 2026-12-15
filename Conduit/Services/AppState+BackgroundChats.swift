@@ -132,7 +132,7 @@ extension AppState {
                 applyAuthorityQueue(snapshot, rows: queued, for: sessionID)
             }
             // A queue about to start its next turn hasn't ended this one.
-            guard snapshot.running == false, !snapshot.startsQueuedPrompts, shownChat.turnState.isRunning else { break }
+            guard snapshot.running == false, !queueIsStartingATurn, shownChat.turnState.isRunning else { break }
             settleReasoningSegmentIntoTranscript()
             resetReasoningSegment()
             setRunning(false)
@@ -651,15 +651,9 @@ extension AppState {
         left.ownSendRowIDs = screen.ownSendRowIDs
         left.startedAdmissionIDs = screen.startedAdmissionIDs
         left.startedAdmissionAnchors = screen.startedAdmissionAnchors
-        if let queueSessionID = screen.authorityQueue.sessionID {
-            // A send about to start stays about to start, its grace going on here.
-            let starting = !screen.authorityQueue.starting.isEmpty
-            left.authorityQueue.apply(
-                screen.authorityQueue.rows, for: queueSessionID,
-                readOnly: screen.authorityQueue.readOnly, starting: starting
-            )
-            if starting { scheduleStartingGrace(for: left) }
-        }
+        // A send about to start stays about to start, its grace going on here.
+        left.authorityQueue.take(from: screen.authorityQueue)
+        if !left.authorityQueue.starting.isEmpty { scheduleStartingGrace(for: left) }
         return left
     }
 

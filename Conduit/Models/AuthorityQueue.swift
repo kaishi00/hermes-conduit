@@ -250,5 +250,16 @@ final class AuthorityQueueStore: ObservableObject {
     func drop(_ admissionID: String) {
         rows.removeAll { $0.admissionID == admissionID }
         working.remove(admissionID)
+        // Started or withdrawn: its grace has nothing left to decide.
+        if starting.contains(admissionID) { starting.remove(admissionID) }
+    }
+
+    /// `other`'s queue as it stands, its rows about to start and those
+    /// whose grace lapsed included (a chat leaving the screen).
+    func take(from other: AuthorityQueueStore) {
+        guard let sessionID = other.sessionID else { return }
+        apply(other.rows, for: sessionID, readOnly: other.readOnly)
+        waitedPastGrace = other.waitedPastGrace
+        starting = other.starting
     }
 }

@@ -177,6 +177,33 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         XCTAssertEqual(store.starting, ["adm-2"])
     }
 
+    /// A start that takes the row ends its grace: nothing lapses after it.
+    func testAStartTakingTheRowEndsItsGrace() {
+        let store = AuthorityQueueStore()
+        store.apply([QueuedPrompt(admissionID: "adm-1", text: "hi", status: .queued)], for: "sess-q", starting: true)
+        let generation = store.applyGeneration
+        store.drop("adm-1")
+        XCTAssertTrue(store.starting.isEmpty)
+        XCTAssertFalse(store.startingGraceLapsed(generation: generation))
+    }
+
+    /// A chat leaving the screen takes its queue as it stands: what is
+    /// about to start, and what already waited past its grace.
+    func testALeavingChatsQueueKeepsItsGraces() {
+        let screen = AuthorityQueueStore()
+        let first = QueuedPrompt(admissionID: "adm-1", text: "hi", status: .queued, sequence: 1)
+        let second = QueuedPrompt(admissionID: "adm-2", text: "more", status: .queued, sequence: 2)
+        screen.apply([first], for: "sess-q", starting: true)
+        XCTAssertTrue(screen.startingGraceLapsed(generation: screen.applyGeneration))
+        screen.apply([first, second], for: "sess-q", starting: true)
+        let left = AuthorityQueueStore()
+        left.take(from: screen)
+        XCTAssertEqual(left.queued.map(\.admissionID), ["adm-1"])
+        XCTAssertEqual(left.starting, ["adm-2"])
+        left.apply([first, second], for: "sess-q", starting: true)
+        XCTAssertEqual(left.queued.map(\.admissionID), ["adm-1"], "its lapsed row stays shown")
+    }
+
     func testOnlyAQueueWithNothingStartedOrCutOffIsStarting() {
         XCTAssertEqual(QueuedPrompt.startingRows(in: [
             QueuedPrompt(admissionID: "a", text: "1", status: .queued, sequence: 1),

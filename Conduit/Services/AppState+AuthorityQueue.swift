@@ -20,25 +20,32 @@ extension AppState {
     /// to the dock and back, bouncing the chat after every send. Rows still
     /// waiting after `AuthorityQueueStore.startingGrace` show as before.
     func applyAuthorityQueue(_ snapshot: SessionRuntimeSnapshot, rows: [QueuedPrompt], for sessionID: String) {
-        let starts = snapshot.startsQueuedPrompts
-        authorityQueue.apply(rows, for: sessionID, starting: starts)
+        authorityQueue.apply(rows, for: sessionID, starting: snapshot.startsQueuedPrompts)
         adoptOwnQueuedSends(rows)
-        if starts { scheduleStartingGrace(for: shownChat) }
+        if !authorityQueue.starting.isEmpty { scheduleStartingGrace(for: shownChat) }
     }
+
+    /// The chat in scope's queue has rows about to start, so its snapshot's
+    /// `running: false` is the moment before their turn, not a turn that
+    /// ended. Rows whose grace lapsed don't count: they wait.
+    var queueIsStartingATurn: Bool { !authorityQueue.starting.isEmpty }
 
     /// After `AuthorityQueueStore.startingGrace`, `state`'s starting rows,
     /// if no newer push came, wait after all.
     func scheduleStartingGrace(for state: ChatState) {
         let store = state.authorityQueue
         let generation = store.applyGeneration
-        let lifecycle = state.turnLifecycleEvidence.revision
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: AuthorityQueueStore.startingGrace)
+            // A newer push, or a start that took its row (drop), decides instead.
             guard let self, store.startingGraceLapsed(generation: generation) else { return }
             // They wait after all: as that snapshot said, nothing runs.
             self.inChat(state) {
                 self.adoptOwnQueuedSends(store.rows)
-                if self.shownChat.turnLifecycleEvidence.revision == lifecycle, self.turnState.isRunning {
+                if self.turnState.isRunning {
+                    // As a turn's end does (no turn ran, so this is usually nothing).
+                    self.settleReasoningSegmentIntoTranscript()
+                    self.resetReasoningSegment()
                     self.setRunning(false)
                 }
             }
