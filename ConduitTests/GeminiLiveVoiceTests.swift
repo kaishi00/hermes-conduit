@@ -586,10 +586,13 @@ extension VoiceConversationControllerTests {
         XCTAssertNil(resumptionHandle(sockets()[1]), "a resumed session would keep the stalled setup")
         XCTAssertFalse(first.closed, "the old connection serves until the new one is ready")
 
-        // More fillers from the old connection don't start another.
+        // More fillers from the old connection don't start another, and
+        // its handle doesn't come back for a later setup to resume.
         first.deliver(["serverContent": ["turnComplete": true, "interactionStatus": "IN_PROGRESS"]])
+        first.deliver(["sessionResumptionUpdate": ["newHandle": "h-2", "resumable": true]])
         await settle()
         XCTAssertEqual(sockets().count, 2)
+        XCTAssertNil(session.resumptionHandle)
 
         sockets()[1].deliver(["setupComplete": [String: Any]()])
         await settle(until: { first.closed })
@@ -606,6 +609,37 @@ extension VoiceConversationControllerTests {
         XCTAssertNil((nextSetup["generationConfig"] as? [String: Any])?["thinkingConfig"])
         next.stop()
         XCTAssertFalse(stalls.stalledRecently("gemini-4-live", now: Date().addingTimeInterval(GeminiLiveThinkingStall.remembered + 1)), "a day later thinking is tried again")
+    }
+
+    /// A stall while a GoAway handoff sets up: that handoff would resume
+    /// the stalled session with thinking, so a fresh one replaces it.
+    func testGeminiLiveThinkingStallReplacesAPendingGoAwayHandoff() async throws {
+        let (session, sockets) = makeGeminiSession(tokens: FakeGeminiLiveTokens(), thinking: .high)
+        var fresh: [WatchRejoin.Cause] = []
+        session.onFreshSession = { fresh.append($0) }
+        session.start()
+        await settle()
+        let first = try XCTUnwrap(sockets().first)
+        first.deliver(["setupComplete": [String: Any]()])
+        first.deliver(["sessionResumptionUpdate": ["newHandle": "h-1", "resumable": true]])
+        first.deliver(["goAway": ["timeLeft": "10s"]])
+        await settle(until: { sockets().dropFirst().first?.sent.first != nil })
+        let handoff = sockets()[1]
+        XCTAssertEqual(resumptionHandle(handoff), "h-1")
+
+        first.deliver(["serverContent": ["turnComplete": true, "interactionStatus": "IN_PROGRESS"]])
+        first.deliver(["serverContent": ["turnComplete": true, "interactionStatus": "IN_PROGRESS"]])
+        await settle(until: { sockets().count == 3 && sockets()[2].sent.first != nil })
+        XCTAssertTrue(handoff.closed, "the resuming handoff is dropped")
+        let setup = try XCTUnwrap(sockets()[2].sent.first?["setup"] as? [String: Any])
+        XCTAssertNil(resumptionHandle(sockets()[2]))
+        XCTAssertNil((setup["generationConfig"] as? [String: Any])?["thinkingConfig"])
+
+        sockets()[2].deliver(["setupComplete": [String: Any]()])
+        await settle(until: { first.closed })
+        XCTAssertEqual(fresh, [.thinkingStalled])
+        XCTAssertEqual(session.connectionThinks, false)
+        session.stop()
     }
 
     /// Fillers while a function the model called runs are its normal

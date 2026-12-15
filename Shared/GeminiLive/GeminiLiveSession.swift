@@ -555,7 +555,8 @@ final class GeminiLiveSession {
             googleSearch: googleSearch,
             voice: voice,
             thinking: thinks ? thinking : nil,
-            resumptionHandle: resumptionHandle
+            // A fresh start never resumes, whatever the old connection sent.
+            resumptionHandle: startingFresh == nil ? resumptionHandle : nil
         )
         do {
             try await socket.send(try GeminiLiveProtocol.encode(setup))
@@ -698,6 +699,9 @@ final class GeminiLiveSession {
                 state = .ready
             }
         case .resumptionUpdate(let handle, let resumable):
+            // While a fresh session sets up, the retiring connection's
+            // handle must not come back: the new setup would resume it.
+            if startingFresh != nil, id != handoffID { break }
             if resumable, let handle { resumptionHandle = handle }
         case .goAway(let timeLeft):
             // Only the current connection's GoAway starts a handoff.
@@ -724,7 +728,10 @@ final class GeminiLiveSession {
         thinkingStalled = true
         thinkingStalls.noteStall(connectedModel)
         onEvent?(.thinkingStalled)
-        guard onFreshSession != nil, state == .ready, !isHandingOff else { return }
+        guard onFreshSession != nil, state == .ready else { return }
+        // A GoAway handoff already under way would resume the stalled
+        // session with thinking: a fresh fast-mode one replaces it.
+        if isHandingOff { dropHandoff() }
         resumptionHandle = nil
         startingFresh = .thinkingStalled
         isHandingOff = true
