@@ -262,6 +262,9 @@ enum QuotedPartsEnvelope {
         }
         let message = lines[i...].joined(separator: "\n")
         let number = "\(parts.count + 1)"
+        // The writer's escape (`escapingNextItem`): a message typed as
+        // "3\. >" itself reads back as "3. >", which no envelope can tell
+        // apart; the desktop reads it the same way.
         guard message.hasPrefix(number + "\\. >") else { return (parts, message) }
         return (parts, number + message.dropFirst(number.count + 1))
     }
@@ -295,9 +298,10 @@ enum QuotedMessage {
 
 /// One quote waiting in the composer: a whole reply (its Quote button) or a
 /// passage selected in it, with the comment the user writes under it.
-/// Where in its reply a passage was selected, when the block it was
-/// selected in holds it more than once (issue 4524): that block, by
-/// `PinnedPassageMatch.blockKey`, and which of its matches, from 0.
+/// Where in its reply a passage selected inside one block was (issue
+/// 4524): that block, by `PinnedPassageMatch.blockKey`, and which of its
+/// matches, from 0, so neither another showing in the block nor a copy in
+/// another block is marked.
 struct QuoteOccurrence: Equatable, Codable {
     let block: String
     let index: Int
@@ -312,8 +316,8 @@ struct ComposerQuote: Equatable, Codable {
     let messageID: String?
     /// A passage of that reply rather than all of it.
     let isPassage: Bool
-    /// Which of the passage's places in its reply was selected, when the
-    /// reply holds it more than once in one block: the mark goes there.
+    /// Which of the passage's places in its reply was selected, for one
+    /// selected inside a block: the mark goes there only.
     let occurrence: QuoteOccurrence?
     /// Worked out once: the chip re-renders with every composer update.
     let excerpt: String
@@ -538,8 +542,7 @@ struct ChatQuoteAction: Equatable {
     private let owner: ObjectIdentifier
     @EqualityIgnored private var availability: @MainActor () -> Bool
     /// The selected text, and the reply it was selected in when known.
-    /// Where in its block it was selected, when the block holds it more
-    /// than once.
+    /// Where in its block it was selected, for a selection inside one.
     @EqualityIgnored private var handler: @MainActor (String, String?, QuoteOccurrence?) -> Void
 
     init(

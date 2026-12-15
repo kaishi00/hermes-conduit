@@ -628,6 +628,18 @@ final class MarkdownSelectionCoordinator: ObservableObject {
         hasCrossSegmentSelection || (selectionHasSpannedSegments && activeSelectionState != nil)
     }
 
+    /// Where a selection inside one block quotes `passage` from: that
+    /// block and which of its showings, as the text view's own menu
+    /// records it (#4654's review). Nil across blocks: such a passage is
+    /// marked wherever its words are found.
+    func quoteOccurrenceForActiveSelection(of passage: String) -> QuoteOccurrence? {
+        let spans = activeSpans
+        guard spans.count == 1, let span = spans.first,
+              let host = recordsByID[span.segmentID]?.textView?.superview as? SelectableTextViewHostView
+        else { return nil }
+        return host.quoteOccurrence(of: passage, at: span.range.location)
+    }
+
     var activeSpans: [MarkdownSelectionSpan] {
         guard let activeSelectionState else { return [] }
         return spans(from: activeSelectionState.anchor, to: activeSelectionState.focus)
