@@ -3272,6 +3272,33 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(toldDuringSend, 0, "nothing told while the send was out")
         XCTAssertEqual(supervisor.jobs.first?.status, .needsInput)
         XCTAssertEqual(told.count, 1, "told once the send returned")
+        // And not again on a later pass (#4665's review).
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(told.count, 1, "told once, not again")
+        supervisor.reset()
+    }
+
+    /// #4665's review: a card told while a send that then fails (not busy)
+    /// is out is held back, then told once the failure settles.
+    func testATurnsOwnCardDuringASendThatFailsIsToldAfterIt() async {
+        let (supervisor, fake) = makeThreadSupervisor()
+        fake.threadSubmitError = URLError(.notConnectedToInternet)
+        let approval = ApprovalActivity(sessionId: "rt-chat", command: "rm -rf /tmp/x", description: "Delete",
+                                        choices: nil, allowPermanent: false, smartDenied: false,
+                                        status: .pending, choice: nil, error: nil)
+        var told: [VoiceBackgroundJobNotice] = []
+        supervisor.onNoticePending = { [weak supervisor] in
+            if let notice = supervisor?.takePendingNotice() { told.append(notice) }
+        }
+        var toldDuringSend = -1
+        fake.duringThreadSubmit = { [weak supervisor] in
+            supervisor?.observe(.approval(sessionId: "rt-chat", activity: approval))
+            toldDuringSend = told.count
+        }
+
+        _ = supervisor.startThreadTurn(request: "clean up")
+        guard await waitFor({ !told.isEmpty }) else { return }
+        XCTAssertEqual(toldDuringSend, 0, "nothing told while the send was out")
         supervisor.reset()
     }
 
