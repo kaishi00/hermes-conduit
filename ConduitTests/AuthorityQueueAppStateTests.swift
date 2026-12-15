@@ -175,6 +175,38 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         XCTAssertFalse(appState.turnState.isRunning, "a waiting queue doesn't run the chat")
     }
 
+    /// A lapse that idles the chat ends it as a turn's end does: thinking
+    /// streamed meanwhile lands in the transcript, with no live card left.
+    func testAGraceLapsingWhileRunningSettlesItsThinking() async throws {
+        let appState = makeAppState()
+        appState.activeSessionId = "sess-q"
+        appState.turnState = .running
+        appState.handleStreamEvent(.sessionInfo(sessionId: "sess-q", snapshot: Self.snapshot(running: false, rows: [("adm-1", "queued")])))
+        appState.handleStreamEvent(.reasoningDelta(sessionId: "sess-q", text: "thinking it over"))
+
+        try await Task.sleep(for: AuthorityQueueStore.startingGrace + .milliseconds(400))
+        XCTAssertFalse(appState.turnState.isRunning)
+        XCTAssertNil(appState.liveReasoningSegment, "no live thinking card left")
+        XCTAssertEqual(appState.messages.filter { $0.role == .reasoning }.map(\.content), ["thinking it over"])
+    }
+
+    /// Another chat's starting rows, left in the store, don't keep a
+    /// resumed chat running when its own snapshot lists no queue.
+    func testAnotherChatsStartingRowsDontRunAResumedChat() {
+        let appState = makeAppState()
+        appState.activeSessionId = "sess-a"
+        appState.authorityQueue.apply([QueuedPrompt(admissionID: "adm-1", text: "hi", status: .queued)], for: "sess-a", starting: true)
+        XCTAssertFalse(appState.authorityQueue.starting.isEmpty)
+
+        appState.activeSessionId = "sess-b"
+        XCTAssertTrue(appState.applyChatResume(SessionResumeResult(
+            sessionId: "sess-b",
+            messages: [],
+            snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+        )))
+        XCTAssertFalse(appState.turnState.isRunning, "as its own snapshot says, nothing runs")
+    }
+
     /// A newer push before the grace lapses decides instead.
     func testANewerPushBeforeTheGraceLeavesItsRowsAlone() async throws {
         let store = AuthorityQueueStore()
@@ -211,6 +243,21 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         XCTAssertFalse(store.startingGraceLapsed(generation: generation))
     }
 
+    /// One of several starting rows starting ends the grace for them all:
+    /// the rest wait behind its turn, and show as waiting at once.
+    func testAStartOfOneStartingRowLeavesTheRestWaiting() {
+        let store = AuthorityQueueStore()
+        store.apply([
+            QueuedPrompt(admissionID: "adm-1", text: "hi", status: .queued, sequence: 1),
+            QueuedPrompt(admissionID: "adm-2", text: "more", status: .queued, sequence: 2)
+        ], for: "sess-q", starting: true)
+        let generation = store.applyGeneration
+        store.drop("adm-1")
+        XCTAssertTrue(store.starting.isEmpty)
+        XCTAssertEqual(store.queued.map(\.admissionID), ["adm-2"])
+        XCTAssertFalse(store.startingGraceLapsed(generation: generation), "nothing lapses to idle the running turn")
+    }
+
     /// A chat leaving the screen takes its queue as it stands: what is
     /// about to start, and what already waited past its grace.
     func testALeavingChatsQueueKeepsItsGraces() {
@@ -220,8 +267,12 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         screen.apply([first], for: "sess-q", starting: true)
         XCTAssertTrue(screen.startingGraceLapsed(generation: screen.applyGeneration))
         screen.apply([first, second], for: "sess-q", starting: true)
+        screen.setWorking("adm-1", true)
+        screen.notice = "Couldn't cancel"
         let left = AuthorityQueueStore()
         left.take(from: screen)
+        XCTAssertEqual(left.working, ["adm-1"], "its buttons still wait")
+        XCTAssertEqual(left.notice, "Couldn't cancel")
         XCTAssertEqual(left.queued.map(\.admissionID), ["adm-1"])
         XCTAssertEqual(left.starting, ["adm-2"])
         left.apply([first, second], for: "sess-q", starting: true)

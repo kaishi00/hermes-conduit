@@ -25,10 +25,14 @@ extension AppState {
         if !authorityQueue.starting.isEmpty { scheduleStartingGrace(for: shownChat) }
     }
 
-    /// The chat in scope's queue has rows about to start, so its snapshot's
-    /// `running: false` is the moment before their turn, not a turn that
-    /// ended. Rows whose grace lapsed don't count: they wait.
-    var queueIsStartingATurn: Bool { !authorityQueue.starting.isEmpty }
+    /// `sessionID`'s queue, in the chat in scope, has rows about to start,
+    /// so its snapshot's `running: false` is the moment before their turn,
+    /// not a turn that ended. Rows whose grace lapsed don't count: they
+    /// wait. Another chat's rows, left from before this one opened, don't
+    /// either.
+    func queueIsStartingATurn(in sessionID: String) -> Bool {
+        authorityQueue.sessionID == sessionID && !authorityQueue.starting.isEmpty
+    }
 
     /// After `AuthorityQueueStore.startingGrace`, `state`'s starting rows,
     /// if no newer push came, wait after all.
