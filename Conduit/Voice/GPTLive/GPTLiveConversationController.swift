@@ -1642,7 +1642,7 @@ final class GPTLiveConversationController: ObservableObject {
 
     static let questionAnsweredHere = "Do not send or announce a question answer yourself. Conduit handles the user's finalized answer and will report the result."
     static let confirmAnsweredOnScreen = "Do not send the user's answer to the confirmation on their screen, or say it was sent or done. It was already answered on the screen, and nothing was changed by voice."
-    static let confirmAnsweredHere = ""Do not send the user's answer to the confirmation on their screen, or say it was sent or done. Conduit answered it from their words and tells you how it went."
+    static let confirmAnsweredHere = "Do not send the user's answer to the confirmation on their screen, or say it was sent or done. Conduit answered it from their words and tells you how it went."
 
     private func captureCardSpeechTarget() {
         guard !sawUserTranscript else { return }
