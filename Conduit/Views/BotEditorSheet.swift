@@ -1256,8 +1256,28 @@ struct BotAvatarView: View {
     var face: StarterFace? = nil
     /// A person's picture stays round; a bot's takes the picked BotFaceShape.
     var round: Bool = false
+    /// The bot, on the dashboard on screen, whose pet stands in for this
+    /// face when the phone uses pets as pictures (BotPetPicture); nil for
+    /// a far dashboard's bot or a person. Moves with `petMoves`.
+    var petProfile: String? = nil
+    var petMoves = false
 
     var body: some View {
+        Group {
+            if let petProfile {
+                BotPetPicture(profile: petProfile, size: size, moving: petMoves,
+                              background: Self.color(for: colorString, name: name)) { picture }
+            } else {
+                picture
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(round ? AnyShape(Circle()) : AnyShape(BotFaceShape()))
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private var picture: some View {
         Group {
             if let image {
                 ZStack {
@@ -1279,9 +1299,6 @@ struct BotAvatarView: View {
                 }
             }
         }
-        .frame(width: size, height: size)
-        .clipShape(round ? AnyShape(Circle()) : AnyShape(BotFaceShape()))
-        .accessibilityHidden(true)
     }
 
     private var initial: String {

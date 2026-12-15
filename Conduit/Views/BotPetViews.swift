@@ -46,17 +46,53 @@ struct BotPetMark: View {
     var moving = true
     /// Off where the view around it already follows the pet (the working line).
     var follows = true
+    /// On beside a bot's face: the mark steps aside while the pet is the
+    /// face itself (BotPets.picturesKey).
+    var besideFace = false
     @ObservedObject private var pets = BotPets.shared
     @AppStorage(BotPets.shownKey) private var shown = true
+    @AppStorage(BotPets.picturesKey) private var pictures = false
 
     var body: some View {
         Group {
-            if shown, let sheet = pets.pet(for: profile) {
+            if shown, !(besideFace && pictures), let sheet = pets.pet(for: profile) {
                 PetSpriteView(sheet: sheet, pose: pose, height: height, moving: moving && pose != .idle)
             }
         }
         .task(id: "\(profile)\u{1F}\(shown)\u{1F}\(follows)") {
             guard shown, follows else { return }
+            await pets.follow(profile)
+        }
+    }
+}
+
+/// A bot's face as its pet, on its color, when this phone uses pets as
+/// pictures and the bot has one; the face it'd have otherwise until then.
+/// Still but where the face moves (Bots Home's portraits), as a moving
+/// picture plays.
+struct BotPetPicture<Face: View>: View {
+    let profile: String
+    let size: CGFloat
+    let moving: Bool
+    let background: Color
+    @ViewBuilder let face: () -> Face
+    @ObservedObject private var pets = BotPets.shared
+    @AppStorage(BotPets.shownKey) private var shown = true
+    @AppStorage(BotPets.picturesKey) private var pictures = false
+
+    var body: some View {
+        Group {
+            if shown, pictures, let sheet = pets.pet(for: profile) {
+                ZStack {
+                    background.opacity(0.35)
+                    PetSpriteView(sheet: sheet, pose: .idle, height: size * 0.92, moving: moving)
+                }
+            } else {
+                face()
+            }
+        }
+        .task(id: "\(pets.current().dashboard)\u{1F}\(profile)\u{1F}\(shown && pictures)") {
+            guard shown, pictures else { return }
             await pets.follow(profile)
         }
     }
@@ -68,6 +104,7 @@ struct BotPetsSettingsSection: View {
     let profile: String
     let botTitle: String
     @AppStorage(BotPets.shownKey) private var shown = true
+    @AppStorage(BotPets.picturesKey) private var pictures = false
 
     var body: some View {
         ConduitSettingsSection(title: AppLocalization.string("Pets", table: .bots), symbol: "pawprint", tint: .orange) {
@@ -76,6 +113,12 @@ struct BotPetsSettingsSection: View {
                 .foregroundStyle(.secondary)
             Toggle("Show Pets", isOn: $shown)
                 .tint(.conduitAccent)
+            Toggle(isOn: $pictures) {
+                Text("Use Pets as Bots’ Pictures")
+                Text("A bot with a pet shows it in place of its picture, moving on Bots Home.")
+            }
+            .tint(.conduitAccent)
+            .disabled(!shown)
             Text(AppLocalization.string("\(botTitle)’s pet", table: .bots))
                 .scaledFont(.subheadline.weight(.semibold))
             BotPetPicker(profile: profile)

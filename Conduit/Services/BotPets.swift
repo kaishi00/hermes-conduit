@@ -252,6 +252,9 @@ final class BotPets: ObservableObject {
     static let failedSeconds: TimeInterval = 15
     /// Whether this phone shows pets at all.
     static let shownKey = "conduit.pets.show"
+    /// Whether a bot's pet stands in for its picture (BotPetPicture), off
+    /// until picked: a bot's own photo is its look first.
+    static let picturesKey = "conduit.pets.pictures"
 
     /// A key that isn't here hasn't been read; nil, read and no pet.
     @Published private(set) var sheets: [String: PetSheet?] = [:]
