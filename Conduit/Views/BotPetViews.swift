@@ -521,7 +521,7 @@ struct PetHatchSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(cancelTitle) { Task { await letGo(); dismiss() } }
+                    Button(cancelTitle) { Task { if await letGo() { dismiss() } } }
                         .disabled(step == .keeping)
                 }
                 ToolbarItem(placement: .confirmationAction) { primaryButton }
@@ -560,7 +560,10 @@ struct PetHatchSheet: View {
 
     private func loadReference(_ item: PhotosPickerItem) async {
         error = nil
-        guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data),
+        let data = try? await item.loadTransferable(type: Data.self)
+        // A newer pick, or Remove Picture, came while this one loaded.
+        guard picked == item else { return }
+        guard let data, let image = UIImage(data: data),
               let jpeg = image.preparingThumbnail(of: CGSize(width: 1024, height: 1024))?.jpegData(compressionQuality: 0.85)
                 ?? image.jpegData(compressionQuality: 0.85) else {
             error = AppLocalization.string("That picture couldn’t be read.", table: .bots)
@@ -602,9 +605,12 @@ struct PetHatchSheet: View {
         step = .hatching
         let words = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let given = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The hatch itself isn't cancelled by Stop: Hermes may finish before
+        // pet.cancel reaches it, and what it made must come back to be let go.
+        let request = Task { try await BotPets.shared.hatch(profile, token: token, index: chosen, name: given, prompt: words, cancel: cancel) }
         work = Task {
             do {
-                let made = try await BotPets.shared.hatch(profile, token: token, index: chosen, name: given, prompt: words, cancel: cancel)
+                let made = try await request.value
                 if Task.isCancelled {
                     // Stopped while Hermes went on: what it made is let go.
                     try? await BotPets.shared.remove(made.slug, for: profile)
@@ -636,8 +642,9 @@ struct PetHatchSheet: View {
         }
     }
 
-    /// Stops what's on its way, or deletes a hatched pet not kept.
-    private func letGo() async {
+    /// Stops what's on its way, or deletes a hatched pet not kept. False
+    /// when the delete failed: the sheet stays, showing why, to try again.
+    private func letGo() async -> Bool {
         work?.cancel()
         switch step {
         // Drawing can't be stopped from here: Hermes names its token only in pet.generate.progress, which the
@@ -645,10 +652,17 @@ struct PetHatchSheet: View {
         case .hatching:
             if let cancelToken { await BotPets.shared.cancelHatch(profile, token: cancelToken) }
         case .hatched:
-            if let slug = hatched?.slug { try? await BotPets.shared.remove(slug, for: profile) }
+            guard let slug = hatched?.slug else { return true }
+            do {
+                try await BotPets.shared.remove(slug, for: profile)
+            } catch {
+                self.error = error.localizedDescription
+                return false
+            }
         default:
             break
         }
+        return true
     }
 }
 
