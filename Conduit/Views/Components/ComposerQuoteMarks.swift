@@ -130,13 +130,7 @@ extension SelectableTextViewHostView {
             }
             // The number goes where the passage starts: on the block that
             // holds its first line, when it runs across several.
-            let head = mark.passage.split(whereSeparator: \.isNewline).first.map(String.init) ?? mark.passage
-            // One line: the ranges just found (its showing in this block).
-            // A longer passage's first line is looked for as it reads, a
-            // short one inside a longer line too (occurrence 0: the first).
-            guard head == mark.passage
-                    || !PinnedPassageMatch.ranges(of: head, in: text, occurrence: 0, keepsShortLines: true).isEmpty
-            else { continue }
+            guard PinnedPassageMatch.holdsStart(of: mark.passage, in: text) else { continue }
             let badge = QuoteMarkBadge(number: mark.number, tint: tint) { ComposerQuoteMarks.open(mark) }
             let size = badge.intrinsicContentSize
             badge.frame = CGRect(

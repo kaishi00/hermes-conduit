@@ -400,6 +400,17 @@ enum PinnedPassageMatch {
         return ranges.sorted { $0.location < $1.location }
     }
 
+    /// Whether `text` holds where `passage` starts, so a quote's number goes
+    /// there: one line, wherever it shows; several, the block holds all of
+    /// it or its first line (a short one only as a whole line, so `No` isn't
+    /// found in `Nobody`; #4660's review).
+    static func holdsStart(of passage: String, in text: String) -> Bool {
+        let head = passage.split(whereSeparator: \.isNewline).first.map(String.init) ?? passage
+        guard head != passage else { return true }
+        return !wholeRanges(of: passage, in: text).isEmpty
+            || !ranges(of: head, in: text, keepsShortLines: true).isEmpty
+    }
+
     /// The UTF-16 ranges of every match of all of `passage` in `text`, in
     /// order, overlapping ones included (`ha ha` in `ha ha ha` twice), as
     /// a quote's occurrence counts them.
@@ -426,13 +437,22 @@ enum PinnedPassageMatch {
         let lines = text as NSString
         var found: NSRange?
         lines.enumerateSubstrings(in: NSRange(location: 0, length: lines.length), options: .byLines) { line, range, _, stop in
-            guard let line, PinnedReply.folded(line, limit: .max) == folded,
-                  let inLine = Folded(line).range(of: folded) else { return }
-            found = NSRange(location: range.location + inLine.location, length: inLine.length)
+            guard let line else { return }
+            // A list item or a quote draws its mark in the line (`•\tYes`,
+            // `1.\tYes`, `☐\tYes`, `│ Yes`): the words are the line without it.
+            let mark = (line as NSString).range(of: drawnLineMark, options: .regularExpression)
+            let words = mark.location == NSNotFound ? line : (line as NSString).substring(from: NSMaxRange(mark))
+            let offset = mark.location == NSNotFound ? 0 : NSMaxRange(mark)
+            guard PinnedReply.folded(words, limit: .max) == folded,
+                  let inLine = Folded(words).range(of: folded) else { return }
+            found = NSRange(location: range.location + offset + inLine.location, length: inLine.length)
             stop.pointee = true
         }
         return found
     }
+
+    /// The mark a drawn list item or quote line starts with.
+    private static let drawnLineMark = #"^\s*(?:(?:│\s?)+|(?:[•☑☐]|\d+[.)])\s+)"#
 
     /// `text` with whitespace folded as `PinnedReply.folded` does, and
     /// where each kept character sits in the original's UTF-16.

@@ -123,6 +123,7 @@ extension AppState {
             return whole.id
         }
         let passage = passageFolded(quote)
+        guard !passage.isEmpty else { return nil }
         // A word or two is in too many replies to say which one it came
         // from, unless it's a whole line of one, as its mark is drawn
         // (`Yes`, `No`; #4654's review).
