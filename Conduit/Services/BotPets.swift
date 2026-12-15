@@ -197,6 +197,47 @@ extension HermesClient {
     }
 }
 
+/// A line a bot said through its pet with the plugin's `conduit_pet_say`
+/// (GET /pet-said): the phone shows it in the working line, beside the pet.
+struct PetSaidLine: Equatable, Sendable {
+    static let capability = "pet-said"
+    static let path = "/api/plugins/conduit_push/pet-said"
+
+    enum Tone: String, Sendable { case info, wait, error, success }
+
+    let id: String
+    let text: String
+    let tone: Tone?
+    /// When it stops showing, on this phone's clock.
+    let until: Date
+
+    /// The route's answer as a line, timed from `seen` (when it was first
+    /// read here) for as long as the bot asked, two minutes at most; nil
+    /// when there's none.
+    init?(_ answer: [String: Any], seen: Date) {
+        guard let said = answer["said"] as? [String: Any],
+              let id = said["id"] as? String, !id.isEmpty,
+              let raw = said["text"] as? String,
+              case let text = raw.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
+              let at = (said["at"] as? NSNumber)?.doubleValue,
+              let until = (said["until"] as? NSNumber)?.doubleValue,
+              at.isFinite, until.isFinite, until > at else { return nil }
+        self.id = id
+        self.text = String(text.prefix(140))
+        self.tone = (said["tone"] as? String).flatMap(Tone.init(rawValue:))
+        self.until = seen.addingTimeInterval(min(120, until - at))
+    }
+}
+
+/// One read of GET /pet-said.
+enum PetSaidRead {
+    /// Nothing to ask: not connected, or the plugin has no /pet-said.
+    case none
+    /// The read failed: what showed stays.
+    case failed
+    case read([String: Any])
+}
+
 /// Every bot's pet the phone has read, by dashboard and profile.
 @MainActor
 final class BotPets: ObservableObject {
@@ -367,6 +408,60 @@ final class BotPets: ObservableObject {
 
     /// Whether the dashboard on screen's Hermes has pets at all.
     var served: Bool { !unsupported.contains(current().dashboard) }
+
+    // MARK: What the bot says through its pet
+
+    /// How often the working line asks what its bot is saying (GET /pet-said).
+    static let saidSeconds: TimeInterval = 5
+
+    /// The lines each bot is saying through its pet now, by key; a line
+    /// past its time is left out by `said(for:)`.
+    @Published private(set) var said: [String: PetSaidLine] = [:]
+    /// The pace of `followSaid` (tests make it quick).
+    var saidPace: TimeInterval = saidSeconds
+    /// When each line was first read here: it lasts as long as the bot
+    /// asked from then, whatever the host's clock says.
+    private var saidSeen: [String: Date] = [:]
+
+    /// Reads the line for the dashboard on screen: nil when there's none,
+    /// or its plugin has no /pet-said; a failed read keeps what showed.
+    var readSaid: @MainActor (_ profile: String) async -> PetSaidRead = { profile in
+        guard let state = AppStateRuntimeRegistry.shared.existing, state.isConnected,
+              state.notifierPlugin.reports(PetSaidLine.capability), let bridge = state.dashboardTicketBridge else { return .none }
+        let path = DashboardPath.withProfile(PetSaidLine.path, profile: profile)
+        guard let answer = try? await bridge.requestJSON(path: path, timeoutMilliseconds: 6_000) else { return .failed }
+        return .read(answer)
+    }
+
+    /// What the bot is saying through its pet now, on the dashboard on screen.
+    func said(for profile: String, now: Date = Date()) -> PetSaidLine? {
+        guard let line = said[Self.key(dashboard: current().dashboard, profile: profile)], line.until > now else { return nil }
+        return line
+    }
+
+    /// Keeps the bot's line read while the working line shows: every
+    /// `saidSeconds`, sooner as a line runs out, until the task is cancelled.
+    func followSaid(_ profile: String) async {
+        while !Task.isCancelled {
+            let key = Self.key(dashboard: current().dashboard, profile: profile)
+            switch await readSaid(profile) {
+            case .none:
+                if said[key] != nil { said[key] = nil }
+            case .failed:
+                break
+            case .read(let answer):
+                let now = Date()
+                let id = (answer["said"] as? [String: Any])?["id"] as? String
+                if let id, saidSeen[id] == nil { saidSeen[id] = now }
+                if saidSeen.count > 64 { saidSeen = saidSeen.filter { now.timeIntervalSince($0.value) < 300 } }
+                // A line past its time here goes, even while a host's clock behind ours still has it.
+                let line = PetSaidLine(answer, seen: id.flatMap { saidSeen[$0] } ?? now).flatMap { $0.until > now ? $0 : nil }
+                if said[key] != line { said[key] = line }
+            }
+            let ends = said[key].map { $0.until.timeIntervalSinceNow } ?? saidPace
+            try? await Task.sleep(for: .seconds(max(min(0.25, saidPace), min(saidPace, ends))))
+        }
+    }
 
     // MARK: The picker's calls
 
