@@ -238,7 +238,6 @@ struct VoiceBackgroundJob: Identifiable, Equatable {
     }
 }
 
-/// Where a follow-up put into a running request stands (#451).
 /// The admission a voice request's own send was given, told by that send
 /// (HermesClient.sendPrompt, from its receipt) to the request waiting on
 /// it, so another send that overlapped it, typed here or from a Shortcut,
@@ -259,6 +258,7 @@ enum SubmissionReceipts {
     @TaskLocal static var current: SubmissionReceipt?
 }
 
+/// Where a follow-up put into a running request stands (#451).
 enum VoiceFollowUpState: Equatable {
     /// The interrupt is on its way to Hermes.
     case sending
@@ -3291,6 +3291,8 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                     $0.sentAt = nil
                     $0.status = .starting
                     $0.result = nil
+                    $0.waitingApproval = nil
+                    $0.waitingQuestion = nil
                     $0.inputRequestDelivered = false
                     $0.outcomeDelivered = $0.isDetachedThreadTurn
                     if $0.isDetachedThreadTurn, $0.waitsSinceHangUp == nil { $0.waitsSinceHangUp = self.now() }

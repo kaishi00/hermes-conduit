@@ -2319,6 +2319,40 @@ final class HermesClientTests: XCTestCase {
         client.disconnect()
     }
 
+    func testASendNotesItsAdmissionOnTheRequestsReceiptAndAHiddenOneNotesNothing() async throws {
+        let (client, socket) = try await authorityClient()
+
+        // A voice request's send: its receipt's admission is the request's.
+        let receipt = SubmissionReceipt()
+        var count = socket.sentTexts.count
+        let submit = Task<PromptSubmissionOutcome, Error> {
+            try await SubmissionReceipts.$current.withValue(receipt) {
+                try await client.sendPrompt("sess-receipt", text: "Book it")
+            }
+        }
+        _ = try await answerRequest(on: socket, after: count, method: "prompt.submit", result: [
+            "admission_id": "adm-own", "status": "queued", "sequence": 1
+        ])
+        _ = try await awaitResult(of: submit, "the request's send")
+        XCTAssertEqual(receipt.admission, "adm-own", "The send tells the request waiting on it its admission")
+
+        // A hidden send under a request (Predictive follow-ups) is no turn
+        // of the person's: it names nothing.
+        let hiddenReceipt = SubmissionReceipt()
+        count = socket.sentTexts.count
+        let hidden = Task<PromptSubmissionOutcome, Error> {
+            try await SubmissionReceipts.$current.withValue(hiddenReceipt) {
+                try await client.sendPrompt("sess-receipt", text: "Suggest a follow-up", hidden: true)
+            }
+        }
+        _ = try await answerRequest(on: socket, after: count, method: "prompt.submit", result: [
+            "admission_id": "adm-hidden", "status": "queued", "sequence": 2
+        ])
+        _ = try await awaitResult(of: hidden, "the hidden send")
+        XCTAssertNil(hiddenReceipt.admission, "A hidden send notes no admission")
+        client.disconnect()
+    }
+
     func testAuthorityResendAfterAnUnansweredSendKeepsItsSubmissionID() async throws {
         let (client, socket) = try await authorityClient()
         socket.failsNextSend = URLError(.networkConnectionLost)
