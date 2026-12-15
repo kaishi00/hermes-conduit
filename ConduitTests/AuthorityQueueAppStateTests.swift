@@ -151,6 +151,30 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         XCTAssertFalse(appState.turnState.isRunning, "as that push said, nothing runs")
     }
 
+    /// A resume that finds the queue about to start reads running, and its
+    /// grace still lapses: the row shows waiting and the chat goes idle,
+    /// and the next resume neither hides the row again nor runs the chat.
+    func testAResumedStartingQueueStillLapsesToWaiting() async throws {
+        let appState = makeAppState()
+        appState.activeSessionId = "sess-q"
+        let resume = SessionResumeResult(
+            sessionId: "sess-q",
+            messages: [],
+            snapshot: Self.snapshot(running: false, rows: [("adm-1", "queued")])
+        )
+        XCTAssertTrue(appState.applyChatResume(resume))
+        XCTAssertTrue(appState.turnState.isRunning, "about to start its queue's turn")
+        XCTAssertTrue(appState.authorityQueue.queued.isEmpty)
+
+        try await Task.sleep(for: AuthorityQueueStore.startingGrace + .milliseconds(400))
+        XCTAssertEqual(appState.authorityQueue.queued.map(\.admissionID), ["adm-1"], "it waited past its grace")
+        XCTAssertFalse(appState.turnState.isRunning)
+
+        XCTAssertTrue(appState.applyChatResume(resume))
+        XCTAssertEqual(appState.authorityQueue.queued.map(\.admissionID), ["adm-1"], "not hidden again")
+        XCTAssertFalse(appState.turnState.isRunning, "a waiting queue doesn't run the chat")
+    }
+
     /// A newer push before the grace lapses decides instead.
     func testANewerPushBeforeTheGraceLeavesItsRowsAlone() async throws {
         let store = AuthorityQueueStore()
