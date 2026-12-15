@@ -632,13 +632,14 @@ extension SidebarLayoutTests {
     func testAPageBesideADuosStripTabsFoldsItsToolbar() {
         // Pulse as its tab's root on the outer screen: its buttons share
         // the strip with the tabs, so it keeps two (issue 4680).
-        XCTAssertTrue(V2StatusStrip.pageToolbarFolds(hasStatusStrip: true, isSplit: false, isRootCovered: false))
+        XCTAssertTrue(V2StatusStrip.pageToolbarFolds(trailingStrip: true, isSplit: false, isRootCovered: false))
         XCTAssertEqual(V2StatusStrip.pageToolbarLimit, 2)
         // Pushed over a tab's root, the page hides the tabs and keeps all.
-        XCTAssertFalse(V2StatusStrip.pageToolbarFolds(hasStatusStrip: true, isSplit: false, isRootCovered: true))
+        XCTAssertFalse(V2StatusStrip.pageToolbarFolds(trailingStrip: true, isSplit: false, isRootCovered: true))
         // Beside the list, and on every window without a strip, nothing folds.
-        XCTAssertFalse(V2StatusStrip.pageToolbarFolds(hasStatusStrip: true, isSplit: true, isRootCovered: false))
-        XCTAssertFalse(V2StatusStrip.pageToolbarFolds(hasStatusStrip: false, isSplit: false, isRootCovered: false))
+        XCTAssertFalse(V2StatusStrip.pageToolbarFolds(trailingStrip: true, isSplit: true, isRootCovered: false))
+        // A leading strip, or none: the trailing buttons have their corner.
+        XCTAssertFalse(V2StatusStrip.pageToolbarFolds(trailingStrip: false, isSplit: false, isRootCovered: false))
         // Pulse: Add with Quiet, Left out and Learned folds them into More.
         XCTAssertTrue(V2PulsePage.foldsSecondaryButtons(besideStripTabs: true, takesAsks: true, offersQuiet: true, explainsLearning: true))
         // Add and Learned alone (quiet now, no Left out) are two: no fold.
