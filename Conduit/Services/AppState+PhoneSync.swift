@@ -109,12 +109,16 @@ extension AppState {
     }
 
     /// Reads the Focus iOS has now and, when it isn't what the host last
-    /// heard (an end the Focus filter missed while Conduit wasn't running),
-    /// sends it at once. For wakes that run no pass of their own.
+    /// took (an end the Focus filter missed while Conduit wasn't running, or
+    /// one a send before couldn't deliver), sends it at once, in background
+    /// time of its own. For wakes that run no pass of their own.
     func sendFocusIfChanged() async {
         let preferences = phoneSync.preferences
         guard preferences.isOn, preferences.focus else { return }
-        guard await phoneSync.refreshFocus() else { return }
+        let endBackground = BackgroundTaskHold.begin("conduit.phone.focus")
+        defer { endBackground() }
+        let changed = await phoneSync.refreshFocus()
+        guard changed || phoneSync.focusUnsent else { return }
         await runPhoneSync(reason: .focusChanged)
     }
 

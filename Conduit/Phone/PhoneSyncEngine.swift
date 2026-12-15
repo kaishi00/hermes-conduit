@@ -337,6 +337,13 @@ final class PhoneSyncEngine: ObservableObject {
         return true
     }
 
+    /// Whether the kept Focus isn't what the host last took: a send that
+    /// failed after `refreshFocus` kept it is tried again at the next wake.
+    var focusUnsent: Bool {
+        guard preferences.focus, let focus = PhoneFocusSnapshot.load(from: defaults) else { return false }
+        return Self.hash(focus.json) != state.focusHash
+    }
+
     func savePreferences(_ preferences: PhoneSyncPreferences) {
         preferences.save(to: defaults)
         self.preferences = preferences

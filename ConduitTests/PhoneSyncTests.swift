@@ -99,6 +99,9 @@ extension HermesVoiceGatewayTimeoutTests {
 
         // The Focus ended with no filter run: the next pass sends the end.
         live = PhoneFocusSnapshot(active: false, label: nil, holdCalls: false, at: Date(timeIntervalSince1970: 1_760_400_100))
+        let kept = await engine.refreshFocus()
+        XCTAssertTrue(kept)
+        XCTAssertTrue(engine.focusUnsent, "Kept but not sent yet: a later wake sends it")
         let sent = host.batches.count
         _ = await engine.sync(deadline: .distantFuture, request: host.handle)
         XCTAssertGreaterThan(host.batches.count, sent)
@@ -107,8 +110,10 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(ended["at"] as? String, PhoneDates.format(Date(timeIntervalSince1970: 1_760_400_100)))
 
         // iOS can't say: the kept Focus stays, and nothing new goes.
+        XCTAssertFalse(engine.focusUnsent, "The host has the end")
         live = nil
-        XCTAssertFalse(await engine.refreshFocus())
+        let changed = await engine.refreshFocus()
+        XCTAssertFalse(changed)
     }
 
     func testFocusReconciledOnlyWhenItSaysSomethingElse() {
