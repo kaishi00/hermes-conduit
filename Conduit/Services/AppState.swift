@@ -4934,7 +4934,8 @@ final class AppState: ObservableObject {
     /// Bumped on every dashboard switch; a restore that started under an
     /// older generation must not install its connection underneath a newer
     /// switch.
-    var dashboardSwitchGeneration: UInt64 = 0 {
+    /// Published so a screen holding the old dashboard's reads (Studio's cover) can close when it moves.
+    @Published var dashboardSwitchGeneration: UInt64 = 0 {
         didSet { recomputeSavedCredentialRestore() }
     }
 

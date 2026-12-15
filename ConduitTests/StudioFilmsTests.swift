@@ -128,6 +128,27 @@ private final class HeldFilmRead {
     }
 }
 
+/// A host whose first list read answers only when the test lets it, with the list as it was before a film came.
+@MainActor
+private final class HeldListRead {
+    var calls = 0
+    var release = false
+
+    func client() -> StudioFilmsClient {
+        StudioFilmsClient(
+            request: { [unowned self] _, _, _ in
+                self.calls += 1
+                if self.calls == 1 {
+                    while !self.release { await Task.yield() }
+                    return ["ok": true, "films": [["id": "a1b2c3d4e5", "title": "Duel"]]]
+                }
+                return ["ok": true, "films": [["id": "a1b2c3d4e5", "title": "Duel"], ["id": "f6e5d4c3b2", "title": "Made here"]]]
+            },
+            download: { _, filename, _ in URL(fileURLWithPath: "/tmp/\(filename)") }
+        )
+    }
+}
+
 /// A host that answers a withdraw only when the test lets it.
 @MainActor
 private final class SlowWithdraw {
@@ -487,9 +508,54 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertEqual(save["text"] as? String, "The duel at dawn.")
         XCTAssertEqual(save["base"] as? String, "The duel at dusk.")
         XCTAssertTrue(StudioWords.editable(page))
-        let long = try XCTUnwrap(StudioPage(["name": "Notes", "text": String(repeating: "x", count: StudioWords.maxEditableBytes + 1)]))
+        let long = try XCTUnwrap(StudioPage(["name": "Notes", "text": String(repeating: "x", count: 29 * 1024)]))
         XCTAssertFalse(StudioWords.editable(long))
         XCTAssertNil(StudioPage(["name": "  ", "text": "x"]))
+    }
+
+    func testAPageOfferedForEditingCanBeSavedWithAnOrdinaryAddition() throws {
+        // under the size an edit takes as opened, with room for a paragraph: offered, and saved with one
+        let plain = try XCTUnwrap(StudioPage(["name": "Notes", "text": String(repeating: "x", count: 26 * 1024)]))
+        XCTAssertTrue(StudioWords.editable(plain))
+        XCTAssertTrue(StudioWords.savable(plain, draft: plain.text + String(repeating: "y", count: 3 * 1024)))
+        // a page of lines is measured as it goes, escapes and all: not offered, rather than refused after Save
+        let lines = try XCTUnwrap(StudioPage(["name": "Shots", "text": String(repeating: "a\n", count: 11 * 1024)]))
+        XCTAssertLessThan(lines.text.utf8.count, 28 * 1024)
+        XCTAssertFalse(StudioWords.editable(lines))
+        XCTAssertEqual(StudioWords.readOnlyReason(lines), AppLocalization.string("This page is too long to change on the phone."))
+        // an edit grown past one act is held before Save
+        XCTAssertFalse(StudioWords.savable(plain, draft: plain.text + String(repeating: "y", count: 10 * 1024)))
+    }
+
+    func testAnOlderListReadAnsweringLastNeverPutsTheOlderListBack() async {
+        let held = HeldListRead()
+        let client = held.client()
+        let model = StudioFilmsModel()
+        let older = Task { await model.reload(client) }
+        while held.calls == 0 { await Task.yield() }
+        await model.reload(client)
+        XCTAssertEqual(model.films.map(\.id), ["a1b2c3d4e5", "f6e5d4c3b2"])
+        held.release = true
+        await older.value
+        XCTAssertEqual(model.films.map(\.id), ["a1b2c3d4e5", "f6e5d4c3b2"])
+    }
+
+    func testAnActThatWentInIsSaidAsSentWhenTheReadAfterItFails() async throws {
+        let stub = StudioStub()
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        await model.reload(stub.client())
+        stub.answers["POST \(base)/a1b2c3d4e5/act"] = .success(["ok": true])
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .failure(DashboardTicketBridgeError.notReady)
+        let sent = await model.send(["op": "submit"], stub.client())
+        XCTAssertTrue(sent)
+        XCTAssertNil(model.actionFailure)
+        XCTAssertTrue(model.sentUnread)
+        // a read that works says no more of it
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
+        await model.reload(stub.client())
+        XCTAssertFalse(model.sentUnread)
+        XCTAssertNil(model.failure)
     }
 
     func testAFileGoesUpUnderItsNameForTheAskItFills() async throws {
