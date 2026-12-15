@@ -897,7 +897,15 @@ final class ComposerPasteTextViewTests: XCTestCase {
 
         let callback = expectation(description: "pasted image error callback")
         view.onPastedImageError = { message in
-            XCTAssertTrue(message.contains("Type 4 has no data."), message)
+            // The first type's failure: its own words, or, where
+            // NSItemProvider puts its own error in their place (the iOS 26
+            // simulator), the one that names its type.
+            XCTAssertTrue(
+                message.contains("Type 4 has no data.") || message.contains(UTType.png.identifier),
+                message
+            )
+            XCTAssertFalse(message.contains("Type 5 has no data."), message)
+            XCTAssertFalse(message.contains(UTType.jpeg.identifier), message)
             XCTAssertFalse(message.contains("The image object has no image."), message)
             callback.fulfill()
         }
@@ -949,9 +957,10 @@ final class ComposerPasteTextViewTests: XCTestCase {
     }
 
     /// A failing PNG data representation next to a UIImage object. The
-    /// object also writes JPEG, so the next type in the provider's list
-    /// delivers it; the test asserts that outcome (image bytes, PNG or
-    /// JPEG), not a route.
+    /// object writes other image types too (HEIC first on iOS 26, then
+    /// JPEG), so the next type in the provider's list delivers it; the
+    /// test asserts that outcome (image bytes of an image type), not a
+    /// route.
     func testPasteItemProvidersPastesAnImageWhenOneRegisteredDataRepresentationFails() async {
         let view = ImagePasteTextView()
         let expectedImage = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { rendererContext in
@@ -975,7 +984,7 @@ final class ComposerPasteTextViewTests: XCTestCase {
         view.onPastedImage = { pastedImage in
             XCTAssertNotNil(UIImage(data: pastedImage.data))
             XCTAssertTrue(
-                [UTType.png.identifier, UTType.jpeg.identifier].contains(pastedImage.typeIdentifier),
+                UTType(pastedImage.typeIdentifier)?.conforms(to: .image) == true,
                 pastedImage.typeIdentifier
             )
             callback.fulfill()
