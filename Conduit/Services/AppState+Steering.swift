@@ -330,7 +330,9 @@ extension AppState {
     /// restart): their bubbles go to the dock until their turn starts.
     func adoptOwnQueuedSends(_ rows: [QueuedPrompt]) {
         var moved = false
-        for row in rows where (row.status == .queued && !row.steering) || row.status == .unknown {
+        // A row about to start stays where it is (applyAuthorityQueue).
+        for row in rows where (row.status == .queued && !row.steering && !authorityQueue.starting.contains(row.admissionID))
+            || row.status == .unknown {
             guard let rowID = shownChat.ownSendRowIDs.removeValue(forKey: row.admissionID),
                   !shownChat.startedAdmissionIDs.contains(row.admissionID),
                   let index = messages.firstIndex(where: { $0.id == rowID }) else { continue }
@@ -356,8 +358,9 @@ extension AppState {
     private func releaseKeptQueuedSendRow(admissionID: String) {
         shownChat.ownSendRowIDs.removeValue(forKey: admissionID)
         shownChat.startedAdmissionIDs.insert(admissionID)
-        guard var started = takeQueuedSendRow(admissionID: admissionID) else { return }
+        // Listed waiting until the next push, its send never docked or not.
         authorityQueue.drop(admissionID)
+        guard var started = takeQueuedSendRow(admissionID: admissionID) else { return }
         settleReasoningSegmentIntoTranscript()
         started.timestamp = Self.localTimestamp()
         started.queuedTurnStarted = true
@@ -410,6 +413,9 @@ extension AppState {
         }
         shownChat.startedAdmissionIDs.insert(admissionID)
         guard let row = takeQueuedSendRow(admissionID: admissionID) else {
+            // A send that started as it was admitted stayed in the chat,
+            // its row listed waiting until the next push.
+            authorityQueue.drop(admissionID)
             if eventBelongsToActiveSession(sessionID) {
                 shownChat.startedAdmissionAnchors[admissionID] = .some(messages.last?.id)
                 // A stored queued row (another client's Queue send, or one

@@ -895,7 +895,9 @@ extension AppState {
                     applyApprovalActivity(approval, authoritative: true)
                 }
             }
-            if let running = snapshot.running {
+            // Not running with a queue about to start is the moment between
+            // a send's admission and its turn's start: no turn ended.
+            if let running = snapshot.running, running || !snapshot.startsQueuedPrompts {
                 setRunning(running)
             }
             // A new chat's agent is built right after its create and says so
