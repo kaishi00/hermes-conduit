@@ -206,6 +206,10 @@ struct V2PulsePage: View {
     @State private var page: PulseFeedPage?
     @State private var loadError: String?
     @State private var errorMessage: String?
+    /// A refusal that landed while the page was hidden, so VoiceOver held
+    /// it back: kept through the reads that land before the person comes
+    /// back, and cleared by the first read after they've seen it.
+    @State private var unseenRefusal: String?
     /// A note on what the last rating changed.
     @State private var learnedNote: String?
     @State private var focusedCard: Int?
@@ -1359,16 +1363,17 @@ struct V2PulsePage: View {
     /// The words stay on the page for its next look.
     private func showError(_ message: String) {
         errorMessage = message
-        announce(message)
+        unseenRefusal = announce(message) ? nil : message
     }
 
     /// Said by VoiceOver only while the page is shown: a refusal or a
     /// suggestion's outcome that lands after the person moved on stays on
     /// the page and isn't read over where they are.
-    private func announce(_ message: String) {
-        if Self.announces(shown: isShown, tabShown: isTabShown, sceneActive: appState.isSceneActive) {
-            AccessibilityNotification.Announcement(message).post()
-        }
+    @discardableResult
+    private func announce(_ message: String) -> Bool {
+        guard Self.announces(shown: isShown, tabShown: isTabShown, sceneActive: appState.isSceneActive) else { return false }
+        AccessibilityNotification.Announcement(message).post()
+        return true
     }
 
     static func announces(shown: Bool, tabShown: Bool, sceneActive: Bool) -> Bool {
@@ -1379,6 +1384,9 @@ struct V2PulsePage: View {
         AppLocalization.string("Pulse already brought that up, so there's nothing to undo.", table: .pulse)
     }
 
+    /// Said wherever the person is, unlike `announce`: Do it took them to
+    /// the chat, so this note is the only place they learn Pulse wasn't
+    /// told, on the dashboard on screen and on a far one alike.
     private static var untoldNote: String {
         AppLocalization.string("Pulse couldn't be told about this one. Tap Done once it's taken care of.", table: .pulse)
     }
@@ -2225,8 +2233,7 @@ struct V2PulsePage: View {
                         // screen's Pulse by now, where the orange note
                         // would land on another card of the same id. The
                         // card stays on its own Pulse with its Done button.
-                        // Said wherever they are: Do it took them to the
-                        // chat, so this is the only place it's told.
+                        // Said wherever they are (untoldNote).
                         AccessibilityNotification.Announcement(Self.untoldNote).post()
                     }
                 }
@@ -2267,6 +2274,7 @@ struct V2PulsePage: View {
                 } catch {
                     guard appState.pulseDashboardID == dashboard else { return }
                     untoldCards.insert(card.id)
+                    // Said wherever they are (untoldNote), not by announce.
                     AccessibilityNotification.Announcement(Self.untoldNote).post()
                 }
             }
@@ -2377,7 +2385,14 @@ struct V2PulsePage: View {
             briefLineMarks = briefLineMarks.filter { Self.keepsLineMark(confirmedAt: $0.value.at, readStarted: started) }
             if isOnScreen(in: visit) { newCards = Self.newCards(newCards, after: loaded.cards) }
             loadError = nil
-            errorMessage = nil
+            // A refusal the person hasn't seen yet stays for their next look;
+            // the first read they're on screen for marks it seen.
+            if unseenRefusal == nil || errorMessage != unseenRefusal {
+                errorMessage = nil
+                unseenRefusal = nil
+            } else if Self.announces(shown: isShown, tabShown: isTabShown, sceneActive: appState.isSceneActive) {
+                unseenRefusal = nil
+            }
             learnedNote = nil
             appState.readingPulseRuntime { appState.applyPulseFeed(loaded) }
             if let request = appState.pulseOpenRequest, isOnScreen(in: visit) { focus(request) }
