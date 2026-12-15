@@ -676,7 +676,8 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// Answers it as the user said: true when taken, false when it was
     /// answered meanwhile, nil when these words can't answer it (another
     /// panel in front, or it appeared while they spoke).
-    var answerPresentedConfirmBySpeech: (@MainActor (_ prompt: PresentedConfirm, _ outcome: PresentedConfirmOutcome) -> Bool?)?
+    /// `turnEntries`: the transcript entries the finished turn was spoken in.
+    var answerPresentedConfirmBySpeech: (@MainActor (_ prompt: PresentedConfirm, _ outcome: PresentedConfirmOutcome, _ turnEntries: [UUID]) -> Bool?)?
     /// What keeps an eye on the phone for the running call (Hermes' calendar
     /// changes while it runs); dropping it stops the watch.
     var hostToolsWatch: AnyCancellable?

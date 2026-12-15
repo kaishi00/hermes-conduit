@@ -985,7 +985,7 @@ enum PresentVoiceTool {
     /// user's words; nil when it was answered on the screen meanwhile.
     static func spokenAnswerNote(_ prompt: PresentedConfirm, outcome: PresentedConfirmOutcome, answered: Bool) -> String {
         guard answered else {
-            return "[The confirmation \"\(prompt.title)\" was already answered on the screen; nothing was changed by voice. Don't say it was sent or done unless Hermes reports it.]"
+            return "[The confirmation \"\(prompt.title)\" was already answered on the screen or is no longer waiting; nothing was changed by voice. Don't say it was sent or done unless Hermes reports it.]"
         }
         if outcome == .confirmed {
             return "[The user said yes out loud, so Conduit confirmed \"\(prompt.title)\" on their screen and Hermes goes ahead with it now. Tell them in a few words that it's going ahead. Don't delegate it again, and don't say it's sent or done: Hermes reports when it is.]"

@@ -963,7 +963,7 @@ extension AppStateVoiceCapabilityTests {
         // Another bot's panel shows in front: the call's yes takes nothing.
         XCTAssertNil(state.presentedConfirmForCallSpeech())
         let own = try XCTUnwrap(state.presentedScreens.prompts.first { $0.title == "A?" })
-        XCTAssertNil(state.answerPresentedConfirmBySpeech(own, outcome: .confirmed, lastUserTurn: UUID()))
+        XCTAssertNil(state.answerPresentedConfirmBySpeech(own, outcome: .confirmed, turnEntries: [UUID()]))
 
         // Alone in front, it's taken, but not from the turn noted as it showed.
         state.presentedScreens.answer(state.presentedScreens.prompts[0], outcome: .declined, via: .tap)
@@ -971,11 +971,13 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(front.title, "A?")
         let during = UUID()
         state.presentedScreens.noteShown(front, userTurn: during)
-        XCTAssertNil(state.answerPresentedConfirmBySpeech(front, outcome: .confirmed, lastUserTurn: during))
-        XCTAssertEqual(state.answerPresentedConfirmBySpeech(front, outcome: .confirmed, lastUserTurn: UUID()), true)
+        XCTAssertNil(state.answerPresentedConfirmBySpeech(front, outcome: .confirmed, turnEntries: [during]))
+        // A turn the model's words split: the panel showed during its later piece.
+        XCTAssertNil(state.answerPresentedConfirmBySpeech(front, outcome: .confirmed, turnEntries: [UUID(), during]))
+        XCTAssertEqual(state.answerPresentedConfirmBySpeech(front, outcome: .confirmed, turnEntries: [UUID()]), true)
         XCTAssertTrue(state.presentedScreens.prompts.isEmpty)
         // Gone (answered): false, and the tap stands.
-        XCTAssertEqual(state.answerPresentedConfirmBySpeech(front, outcome: .declined, lastUserTurn: UUID()), false)
+        XCTAssertEqual(state.answerPresentedConfirmBySpeech(front, outcome: .declined, turnEntries: [UUID()]), false)
     }
 
     /// A call running on another dashboard hears, lists and answers none of
