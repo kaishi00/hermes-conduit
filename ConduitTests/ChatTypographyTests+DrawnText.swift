@@ -280,6 +280,8 @@ extension ChatTypographyTests {
         let owner = UUID()
         defer { ComposerQuoteMarks.publish(owner: owner, reference: nil, open: { _ in }) }
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.isHidden = false
+        defer { window.isHidden = true }
         let selected = SelectableTextView(text: "Rotate the keys.")
         let other = SelectableTextView(text: "Then rotate the keys again.")
         let selectedHost = selected.makeUIViewForTests(coordinator: selected.makeCoordinator(), drawsUntilTouched: true)
