@@ -132,7 +132,7 @@ extension AppState {
                 applyAuthorityQueue(snapshot, rows: queued, for: sessionID)
             }
             // A queue about to start its next turn hasn't ended this one.
-            guard snapshot.running == false, !queueIsStartingATurn, shownChat.turnState.isRunning else { break }
+            guard snapshot.running == false, !queueIsStartingATurn(in: sessionID), shownChat.turnState.isRunning else { break }
             settleReasoningSegmentIntoTranscript()
             resetReasoningSegment()
             setRunning(false)

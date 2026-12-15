@@ -250,8 +250,21 @@ final class AuthorityQueueStore: ObservableObject {
     func drop(_ admissionID: String) {
         rows.removeAll { $0.admissionID == admissionID }
         working.remove(admissionID)
-        // Started or withdrawn: its grace has nothing left to decide.
+        // Withdrawn: its grace has nothing left to decide. The rest keep theirs.
         if starting.contains(admissionID) { starting.remove(admissionID) }
+    }
+
+    /// A row whose turn started leaves the queue. Had it been about to
+    /// start, the rest no longer start now: they wait behind its turn, and
+    /// their grace ends. True when it did.
+    @discardableResult
+    func started(_ admissionID: String) -> Bool {
+        let endsGrace = starting.contains(admissionID)
+        drop(admissionID)
+        guard endsGrace else { return false }
+        waitedPastGrace.formUnion(starting)
+        starting = []
+        return true
     }
 
     /// `other`'s queue as it stands, its rows about to start and those
@@ -261,5 +274,8 @@ final class AuthorityQueueStore: ObservableObject {
         apply(other.rows, for: sessionID, readOnly: other.readOnly)
         waitedPastGrace = other.waitedPastGrace
         starting = other.starting
+        // Not `working`: an action in flight finishes on the store it began
+        // on, so a copy here would never clear.
+        notice = other.notice
     }
 }
