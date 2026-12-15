@@ -207,6 +207,8 @@ final class BotPets: ObservableObject {
     static let recheckSeconds: TimeInterval = 120
     /// How soon a read waiting for a client looks again.
     static let noClientSeconds: TimeInterval = 3
+    /// How soon a read that failed is tried again (the picker says so).
+    static let failedSeconds: TimeInterval = 15
     /// Whether this phone shows pets at all.
     static let shownKey = "conduit.pets.show"
 
@@ -256,9 +258,12 @@ final class BotPets: ObservableObject {
     func follow(_ profile: String) async {
         while !Task.isCancelled {
             await want(profile)
-            // No client yet (still connecting): look again soon, not at
-            // the next recheck, so the picker isn't held for 2 minutes.
-            let wait = current().client == nil ? Self.noClientSeconds : Self.recheckSeconds
+            // No client yet (still connecting): look again soon; a read
+            // that failed again in a little while; else at the recheck.
+            let now = current()
+            let wait = now.client == nil ? Self.noClientSeconds
+                : failed.contains(Self.key(dashboard: now.dashboard, profile: profile)) ? Self.failedSeconds
+                : Self.recheckSeconds
             try? await Task.sleep(for: .seconds(wait))
         }
     }
