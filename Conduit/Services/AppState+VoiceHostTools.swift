@@ -406,6 +406,8 @@ extension AppState {
             supervisor.hostContextAt = nil
             supervisor.hostContextReads = []
             supervisor.hostToolsWatch = nil
+            supervisor.presentedConfirmForSpeech = nil
+            supervisor.answerPresentedConfirmBySpeech = nil
         }
         let readsAsked = Self.voiceContextReads(location: LocationSharingController.shared.letsVoiceRead(mode),
                                                 phone: phoneSync.preferences.letsVoiceUse(mode))
@@ -441,7 +443,23 @@ extension AppState {
                 ?? ["error": "That isn't available on this call."]
         }
         let phoneWatch = fetched.local.contains { $0.key == PhoneVoiceTools.key } ? watchPhoneChanges(for: mode) : nil
-        let presentWatch = fetched.local.contains { $0.key == PresentVoiceTool.key } ? watchPresentedConfirms(for: mode) : nil
+        let answersConfirms = fetched.local.contains { $0.key == PresentVoiceTool.key }
+        let presentWatch = answersConfirms ? watchPresentedConfirms(for: mode) : nil
+        // GPT-Live's spoken yes or no to a confirmation, read from the
+        // user's words (its delegations may carry no marker, issue 4605).
+        if answersConfirms {
+            supervisor.presentedConfirmForSpeech = { [weak self] () -> PresentedConfirm? in
+                guard let self else { return nil }
+                return self.presentedConfirmForCallSpeech()
+            }
+            supervisor.answerPresentedConfirmBySpeech = { [weak self] (prompt: PresentedConfirm, outcome: PresentedConfirmOutcome) -> Bool? in
+                guard let self else { return nil }
+                return self.answerPresentedConfirmBySpeech(prompt, outcome: outcome)
+            }
+        } else {
+            supervisor.presentedConfirmForSpeech = nil
+            supervisor.answerPresentedConfirmBySpeech = nil
+        }
         supervisor.hostToolsWatch = phoneWatch == nil && presentWatch == nil ? nil : AnyCancellable {
             phoneWatch?.cancel()
             presentWatch?.cancel()
