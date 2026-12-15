@@ -426,16 +426,6 @@ final class PagesTests: XCTestCase {
         guard case .failed = model.phase else { return XCTFail("expected a failure, got \(model.phase)") }
     }
 
-    func testTheSessionsBarShowsLivePagesWhileAStoreKeepsThemAndTheUserLeavesItOn() {
-        let name = "PagesTests.bar.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
-        XCTAssertTrue(V2SessionsBarControls.resolve(defaults: defaults, pulseAvailable: false, pagesAvailable: true).showsPages)
-        XCTAssertFalse(V2SessionsBarControls.resolve(defaults: defaults, pulseAvailable: false).showsPages)
-        defaults.set(false, forKey: V2SessionsBarPreferences.showsPagesKey)
-        XCTAssertFalse(V2SessionsBarControls.resolve(defaults: defaults, pulseAvailable: false, pagesAvailable: true).showsPages)
-    }
-
     // MARK: - Storage
 
     func testStorageReadsOnceAndAnswersAsJSON() async {
@@ -569,7 +559,8 @@ final class PagesTests: XCTestCase {
     func testLivePagesIsAnOptionalTabOffUntilTurnedOn() {
         XCTAssertTrue(V2TabLayout.optional.contains(.pages))
         XCTAssertTrue(V2TabLayout.standard.isHidden(.pages))
-        var layout = V2TabLayout(stored: ["bots", "chats", "tasks", "settings"])
+        // Places takes the fifth place a full bar has: Tasks makes room.
+        var layout = V2TabLayout(stored: ["bots", "chats", "-tasks", "places", "settings"])
         layout.setHidden(.pages, false)
         XCTAssertTrue(layout.shown.contains(.pages))
         XCTAssertEqual(V2TabLayout(stored: layout.stored), layout)

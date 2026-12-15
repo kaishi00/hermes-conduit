@@ -274,7 +274,6 @@ struct PresentedConfirm: Identifiable, Equatable {
         if VoiceThreadRouting.containsRefusal(words) { return false }
         let said = Self.words(in: words)
         guard !said.isEmpty else { return false }
-        let leads: Set<String> = ["yes", "yeah", "yep", "ok", "okay", "sure", "please"]
         return spokenYes.contains { phrase in
             let wanted = Self.words(in: phrase)
             guard !wanted.isEmpty else { return false }
@@ -284,7 +283,7 @@ struct PresentedConfirm: Identifiable, Equatable {
             guard said.count <= wanted.count + 2, let start = Self.range(of: wanted, in: said) else { return false }
             let extra = Array(said[..<start]) + Array(said[(start + wanted.count)...])
             // A lead word in any language the call's own yes check knows.
-            return extra.allSatisfy { leads.contains($0) || VoiceCallDecisionOutcome.isYes($0) }
+            return extra.allSatisfy { Self.yesLeads.contains($0) || VoiceCallDecisionOutcome.isYes($0) }
         }
     }
 
@@ -295,9 +294,47 @@ struct PresentedConfirm: Identifiable, Equatable {
     /// the answer itself rather than wait for a tool call that can't come.
     func spokenAnswer(_ words: String) -> PresentedConfirmOutcome? {
         // Room work takes only its phrase ("start it"), never a bare yes.
-        if isConfirmed(by: words, bareYes: room?.work != true) { return .confirmed }
-        if isDeclined(by: words) { return .declined }
+        let bareYes = room?.work != true
+        if isConfirmed(by: words, bareYes: bareYes) { return .confirmed }
+        // Its own phrase, then a no ("send it, no wait"): the words take
+        // the yes back or correct it, and an unclear answer leaves the
+        // panel for a tap.
+        if isDeclined(by: words), !opensWithSpokenYes(words, bareYes: bareYes) { return .declined }
         return nil
+    }
+
+    /// The words `isConfirmed` lets stand around a phrase ("yes, send it",
+    /// "send it please").
+    private static let yesLeads: Set<String> = ["yes", "yeah", "yep", "ok", "okay", "sure", "please"]
+
+    /// Whether the words begin with one of its spoken-yes phrases, after
+    /// any yes or please-style opener ("yes, send it, no wait"). A phrase
+    /// counts only on a panel that can confirm, as `isConfirmed` asks, and
+    /// only when it is a bare yes ("pas de problème") where those confirm,
+    /// or a phrase with no refusal in it. A listed phrase written as a
+    /// question ("send it?") never counts here, which is this check's own
+    /// rule: `isConfirmed` drops the "?" and takes "send it" alone. So on
+    /// a Link question, or with a listed "send it?", a no after it declines
+    /// as a plain no does (issue 4663).
+    private func opensWithSpokenYes(_ words: String, bareYes: Bool) -> Bool {
+        guard canConfirm else { return false }
+        let said = Self.words(in: words)
+        // The phrase may itself begin with a yes word ("go ahead"), so it
+        // is tried at the start and after each leading yes word.
+        var starts = [0]
+        for (index, word) in said.enumerated() {
+            guard Self.yesLeads.contains(word) || VoiceCallDecisionOutcome.isYes(word) else { break }
+            starts.append(index + 1)
+        }
+        // A phrase Hermes listed that is itself a refusal ("no") is no yes.
+        return spokenYes.contains { phrase in
+            let wanted = Self.words(in: phrase)
+            let asks = phrase.contains("?") || phrase.contains("？")
+            let confirmsAlone = !asks && ((bareYes && VoiceCallDecisionOutcome.isYes(phrase))
+                || !VoiceThreadRouting.containsRefusal(phrase))
+            return !wanted.isEmpty && confirmsAlone
+                && starts.contains { said[$0...].starts(with: wanted) }
+        }
     }
 
     /// Whether the user's own words turn it down: an answer led by a no, a

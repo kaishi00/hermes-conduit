@@ -31,7 +31,10 @@ extension AppState {
     /// wait. Another chat's rows, left from before this one opened, don't
     /// either.
     func queueIsStartingATurn(in sessionID: String) -> Bool {
-        authorityQueue.sessionID == sessionID && !authorityQueue.starting.isEmpty
+        // The chat under any of its ids: a `session.info` under an alias is
+        // the same chat (issue 4632).
+        guard let queued = authorityQueue.sessionID, !authorityQueue.starting.isEmpty else { return false }
+        return queued == sessionID || knownSessionIDs(for: queued).contains(sessionID)
     }
 
     /// After `AuthorityQueueStore.startingGrace`, `state`'s starting rows,

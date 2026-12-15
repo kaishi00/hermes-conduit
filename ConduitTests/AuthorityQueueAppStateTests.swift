@@ -209,6 +209,42 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         XCTAssertEqual(appState.authorityQueue.queued.map(\.admissionID), ["adm-2"])
     }
 
+    /// A start of a send held in the dock ends the grace too: the other
+    /// starting send docks at once (issue 4632).
+    func testAHeldSendsStartDocksTheOtherStartingSendAtOnce() {
+        let appState = makeAppState()
+        appState.activeSessionId = "sess-q"
+        appState.messages = [
+            ChatMessage(id: "local-1", role: .user, content: "hi", timestamp: "1"),
+            ChatMessage(id: "local-2", role: .user, content: "more", timestamp: "2")
+        ]
+        appState.noteOwnSend(admissionID: "adm-1", rowID: "local-1")
+        appState.noteOwnSend(admissionID: "adm-2", rowID: "local-2")
+        appState.handleStreamEvent(.sessionInfo(sessionId: "sess-q", snapshot: Self.snapshot(running: false, rows: [("adm-1", "queued"), ("adm-2", "queued")])))
+        // The first is held in the dock as its turn starts.
+        appState.holdQueuedSendRow(appState.messages.removeFirst(), admissionID: "adm-1")
+        XCTAssertEqual(appState.messages.map(\.id), ["local-2"])
+
+        appState.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-1")
+        XCTAssertEqual(appState.messages.map(\.id), ["local-1"], "back for its turn; the other waits in the dock")
+        XCTAssertEqual(appState.authorityQueue.queued.map(\.admissionID), ["adm-2"])
+    }
+
+    /// The chat's queue about to start, asked about under another of the
+    /// chat's ids, is still that chat's (issue 4632); another chat's isn't.
+    func testAStartingQueueAnswersForItsChatUnderAnAlias() {
+        let appState = makeAppState()
+        appState.sessions = [SessionSummary(
+            id: "sess-q", alternateIds: ["rt-q"], title: "Q", model: "Hermes", updatedLabel: "",
+            profile: "default", source: .chat, isActive: true, isArchived: false
+        )]
+        appState.activeSessionId = "sess-q"
+        appState.authorityQueue.apply([QueuedPrompt(admissionID: "adm-1", text: "hi", status: .queued)], for: "sess-q", starting: true)
+        XCTAssertTrue(appState.queueIsStartingATurn(in: "sess-q"))
+        XCTAssertTrue(appState.queueIsStartingATurn(in: "rt-q"), "the same chat under its runtime id")
+        XCTAssertFalse(appState.queueIsStartingATurn(in: "sess-other"))
+    }
+
     /// Another chat's starting rows, left in the store, don't keep a
     /// resumed chat running when its own snapshot lists no queue.
     func testAnotherChatsStartingRowsDontRunAResumedChat() {

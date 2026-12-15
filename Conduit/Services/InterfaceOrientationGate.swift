@@ -1,13 +1,17 @@
+import SwiftUI
 import UIKit
 
 /// Which way the iPhone app may turn. Conduit stays in portrait on an
 /// iPhone; a bot's screen in full screen turns sideways too, so a wide
-/// desktop fills the phone (Eric 2026-11-11). The iPad turns everywhere, as
+/// desktop fills the phone (Eric 2026-11-11), and a video playing full
+/// screen turns with the phone, so a wide one fills it (issue 4641). The
+/// iPad turns everywhere, as
 /// it always has. Info.plist lists landscape for the iPhone only so this
 /// can allow it; `ConduitAppDelegate` asks here.
 @MainActor
 enum InterfaceOrientationGate {
-    /// The full screens that turn sideways now open.
+    /// The full screens that may turn sideways now open: a bot's screen
+    /// and the video players.
     private(set) static var landscapeHolders = 0
     /// The bot's screens open (a sheet, its full screen inside it): while
     /// one is, the screens under it keep their width, so Exit Full Screen
@@ -39,7 +43,17 @@ enum InterfaceOrientationGate {
         apply(turnTo: UIDevice.current.orientation == .landscapeRight ? .landscapeLeft : .landscapeRight)
     }
 
-    /// It closed: back to portrait once none is open.
+    /// A video player opened full screen: it stays as the phone is held,
+    /// and turns sideways with it while it's open (issue 4641). Unlike a
+    /// bot's screen it isn't turned for the user: a video starts where the
+    /// phone already is.
+    static func allowTurning() {
+        landscapeHolders += 1
+        guard landscapeHolders == 1 else { return }
+        updateSupported()
+    }
+
+    /// A bot's screen or a video player closed: back to portrait once none is open.
     static func endLandscape() {
         guard landscapeHolders > 0 else { return }
         landscapeHolders -= 1
@@ -106,6 +120,16 @@ enum InterfaceOrientationGate {
     }
 
     private static func apply(turnTo orientation: UIInterfaceOrientationMask) {
+        updateSupported()
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return }
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: orientation)) { _ in }
+        }
+    }
+
+    /// Every screen asks `supported` again, so a phone already held
+    /// sideways turns the interface with it once landscape is allowed.
+    private static func updateSupported() {
         guard UIDevice.current.userInterfaceIdiom == .phone else { return }
         for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
             for window in scene.windows {
@@ -115,7 +139,36 @@ enum InterfaceOrientationGate {
                     controller = current.presentedViewController
                 }
             }
-            scene.requestGeometryUpdate(.iOS(interfaceOrientations: orientation)) { _ in }
         }
+    }
+}
+
+/// A full-screen video player that turns with the phone while it's on
+/// screen (`InterfaceOrientationGate.allowTurning`), and lets the phone turn
+/// back to portrait once it goes (issue 4641).
+private struct TurnsWithPhone: ViewModifier {
+    let active: Bool
+    @State private var holds = false
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                guard active, !holds else { return }
+                holds = true
+                InterfaceOrientationGate.allowTurning()
+            }
+            .onDisappear {
+                guard holds else { return }
+                holds = false
+                InterfaceOrientationGate.endLandscape()
+            }
+    }
+}
+
+extension View {
+    /// See `TurnsWithPhone`: for a video player's sheet or full screen,
+    /// never a page with other work on it.
+    func turnsWithPhone(_ active: Bool = true) -> some View {
+        modifier(TurnsWithPhone(active: active))
     }
 }

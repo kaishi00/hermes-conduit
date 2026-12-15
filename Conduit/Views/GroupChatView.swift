@@ -280,7 +280,7 @@ struct GroupChatView: View {
             ChatQuoteAction(
                 owner: appState,
                 isAvailable: appState.canQuoteIntoRoom,
-                handler: { [weak appState = appState] text, _ in appState?.quoteIntoRoomComposer(text) }
+                handler: { [weak appState = appState] text, _, _ in appState?.quoteIntoRoomComposer(text) }
             )
         )
         .environment(

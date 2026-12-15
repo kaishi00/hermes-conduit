@@ -32,35 +32,9 @@
 import SwiftUI
 import UIKit
 
-/// The Chats bar's Pulse button: a dot while cards are unseen.
-struct V2PulseButton: View {
-    @EnvironmentObject private var appState: AppState
-    /// Bots Home's shortcut: a named pill beside Artifacts' rather than
-    /// the Sessions bar's icon (`V2ShortcutPill`).
-    var named = false
-
-    var body: some View {
-        NavigationLink(value: V2Route.pulse) {
-            if named {
-                V2ShortcutPill(systemImage: "waveform.path.ecg", title: AppLocalization.string("Pulse"),
-                               tint: Color.conduitAccent, dot: appState.pulseUnseen > 0)
-            } else {
-                V2CapsuleIcon(systemImage: "waveform.path.ecg", dot: appState.pulseUnseen > 0 ? Color.conduitAccent : nil)
-            }
-        }
-        .buttonStyle(PressableButtonStyle())
-        .simultaneousGesture(TapGesture().onEnded { Haptics.selection() })
-        .accessibilityLabel(appState.pulseUnseen > 0
-            ? AppLocalization.string("Pulse, new cards", table: .pulse)
-            : AppLocalization.string("Pulse"))
-        .accessibilityIdentifier(named ? "bots.pulse" : "chats.pulse")
-    }
-}
-
-/// The Chats tab's feed read, mounted by the tab rather than carried by the
-/// Pulse button: hiding the button (Sessions bar) must not stop the dot and
-/// the chats' marks updating. Only the tab that shows runs it, as the
-/// button's own task did.
+/// Pulse's feed read, mounted by the Chats, Bots and Places tabs, so the dot
+/// and the chats' marks update wherever Pulse opens from. Only the tab that
+/// shows runs it.
 struct PulseFeedReader: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.scenePhase) private var scenePhase
@@ -206,6 +180,10 @@ struct V2PulsePage: View {
     @State private var page: PulseFeedPage?
     @State private var loadError: String?
     @State private var errorMessage: String?
+    /// A refusal that landed while the page was hidden, so VoiceOver held
+    /// it back: kept through the reads that land before the person comes
+    /// back, and cleared by the first read after they've seen it.
+    @State private var unseenRefusal: String?
     /// A note on what the last rating changed.
     @State private var learnedNote: String?
     @State private var focusedCard: Int?
@@ -277,7 +255,9 @@ struct V2PulsePage: View {
     private var offersQuietToday: Bool { canQuiet && page?.quietNow == nil }
 
     /// Kept out of `body`, whose expression the type-checker otherwise stalls
-    /// on (Smoke, #2020).
+    /// on (Smoke, #2020). Standing as its tab's root beside a Duo's strip
+    /// tabs, Add stays and the rest fold into More, so the buttons iOS
+    /// stands down the strip end above the tab bar (issue 4680).
     @ToolbarContentBuilder
     private var pageToolbar: some ToolbarContent {
         if appState.pulseTakesAsks {
@@ -290,35 +270,64 @@ struct V2PulsePage: View {
                 .accessibilityIdentifier("pulse.add")
             }
         }
-        if offersQuietToday {
+        if foldsSecondaryButtons {
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    quiet(true)
+                Menu {
+                    secondaryButtons
                 } label: {
-                    Label(AppLocalization.string("Quiet for today"), systemImage: "moon.zzz")
+                    Label("More", systemImage: "ellipsis.circle")
                 }
-                .disabled(quieting)
-                .accessibilityIdentifier("pulse.quiet-today")
+                .accessibilityIdentifier("pulse.more")
             }
+        } else {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                secondaryButtons
+            }
+        }
+    }
+
+    /// Quiet for today, What Pulse left out and What Pulse learned: in the
+    /// toolbar, or in its More menu (`foldsSecondaryButtons`).
+    @ViewBuilder
+    private var secondaryButtons: some View {
+        if offersQuietToday {
+            Button {
+                quiet(true)
+            } label: {
+                Label(AppLocalization.string("Quiet for today"), systemImage: "moon.zzz")
+            }
+            .disabled(quieting)
+            .accessibilityIdentifier("pulse.quiet-today")
         }
         if appState.pulseExplainsLearning {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showsLeftOut = true
-                } label: {
-                    Label(AppLocalization.string("What Pulse left out"), systemImage: "tray.full")
-                }
-                .accessibilityIdentifier("pulse.left-out")
-            }
-        }
-        ToolbarItem(placement: .topBarTrailing) {
             Button {
-                showsLearned = true
+                showsLeftOut = true
             } label: {
-                Label(AppLocalization.string("What Pulse learned"), systemImage: "slider.horizontal.3")
+                Label(AppLocalization.string("What Pulse left out"), systemImage: "tray.full")
             }
-            .accessibilityIdentifier("pulse.learned")
+            .accessibilityIdentifier("pulse.left-out")
         }
+        Button {
+            showsLearned = true
+        } label: {
+            Label(AppLocalization.string("What Pulse learned"), systemImage: "slider.horizontal.3")
+        }
+        .accessibilityIdentifier("pulse.learned")
+    }
+
+    /// More than the strip holds beside the tabs (`V2StatusStrip.pageToolbarLimit`).
+    private var foldsSecondaryButtons: Bool {
+        Self.foldsSecondaryButtons(besideStripTabs: shell.foldsPageToolbar, takesAsks: appState.pulseTakesAsks,
+                                   offersQuiet: offersQuietToday, explainsLearning: appState.pulseExplainsLearning)
+    }
+
+    /// Quiet, Left out and Learned fold into More beside the strip's tabs
+    /// once Add and they come to more than the strip holds there; one of
+    /// them alone stays a button.
+    static func foldsSecondaryButtons(besideStripTabs: Bool, takesAsks: Bool, offersQuiet: Bool, explainsLearning: Bool) -> Bool {
+        guard besideStripTabs else { return false }
+        let secondary = 1 + (offersQuiet ? 1 : 0) + (explainsLearning ? 1 : 0)
+        return (takesAsks ? 1 : 0) + secondary > V2StatusStrip.pageToolbarLimit
     }
 
     var body: some View {
@@ -1359,26 +1368,39 @@ struct V2PulsePage: View {
     /// The words stay on the page for its next look.
     private func showError(_ message: String) {
         errorMessage = message
-        announce(message)
+        unseenRefusal = announce(message) ? nil : message
     }
 
     /// Said by VoiceOver only while the page is shown: a refusal or a
     /// suggestion's outcome that lands after the person moved on stays on
     /// the page and isn't read over where they are.
-    private func announce(_ message: String) {
-        if Self.announces(shown: isShown, tabShown: isTabShown, sceneActive: appState.isSceneActive) {
-            AccessibilityNotification.Announcement(message).post()
-        }
+    @discardableResult
+    private func announce(_ message: String) -> Bool {
+        guard Self.announces(shown: isShown, tabShown: isTabShown, sceneActive: appState.isSceneActive) else { return false }
+        AccessibilityNotification.Announcement(message).post()
+        return true
     }
 
     static func announces(shown: Bool, tabShown: Bool, sceneActive: Bool) -> Bool {
         shown && tabShown && sceneActive
     }
 
+    /// The error line and the refusal not seen yet once a read lands: a
+    /// refusal shown while the page was hidden stays until the first read
+    /// the person is on screen for, which marks it seen; any other error
+    /// line (or one a newer one replaced) clears (issue 4631).
+    static func afterRead(error: String?, unseen: String?, onScreen: Bool) -> (error: String?, unseen: String?) {
+        guard let unseen, error == unseen else { return (nil, nil) }
+        return onScreen ? (error, nil) : (error, unseen)
+    }
+
     private static var alreadyBroughtUpNote: String {
         AppLocalization.string("Pulse already brought that up, so there's nothing to undo.", table: .pulse)
     }
 
+    /// Said wherever the person is, unlike `announce`: Do it took them to
+    /// the chat, so this note is the only place they learn Pulse wasn't
+    /// told, on the dashboard on screen and on a far one alike.
     private static var untoldNote: String {
         AppLocalization.string("Pulse couldn't be told about this one. Tap Done once it's taken care of.", table: .pulse)
     }
@@ -2225,8 +2247,7 @@ struct V2PulsePage: View {
                         // screen's Pulse by now, where the orange note
                         // would land on another card of the same id. The
                         // card stays on its own Pulse with its Done button.
-                        // Said wherever they are: Do it took them to the
-                        // chat, so this is the only place it's told.
+                        // Said wherever they are (untoldNote).
                         AccessibilityNotification.Announcement(Self.untoldNote).post()
                     }
                 }
@@ -2267,6 +2288,7 @@ struct V2PulsePage: View {
                 } catch {
                     guard appState.pulseDashboardID == dashboard else { return }
                     untoldCards.insert(card.id)
+                    // Said wherever they are (untoldNote), not by announce.
                     AccessibilityNotification.Announcement(Self.untoldNote).post()
                 }
             }
@@ -2377,7 +2399,11 @@ struct V2PulsePage: View {
             briefLineMarks = briefLineMarks.filter { Self.keepsLineMark(confirmedAt: $0.value.at, readStarted: started) }
             if isOnScreen(in: visit) { newCards = Self.newCards(newCards, after: loaded.cards) }
             loadError = nil
-            errorMessage = nil
+            // A refusal the person hasn't seen yet stays for their next look;
+            // the first read they're on screen for marks it seen.
+            (errorMessage, unseenRefusal) = Self.afterRead(
+                error: errorMessage, unseen: unseenRefusal,
+                onScreen: Self.announces(shown: isShown, tabShown: isTabShown, sceneActive: appState.isSceneActive))
             learnedNote = nil
             appState.readingPulseRuntime { appState.applyPulseFeed(loaded) }
             if let request = appState.pulseOpenRequest, isOnScreen(in: visit) { focus(request) }

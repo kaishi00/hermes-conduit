@@ -2,7 +2,7 @@
 
 This PR proposes an optional Code tab for the existing Hermes dashboard terminal. It is off by default. [Issue 1904](https://github.com/kaishi00/hermes-conduit/issues/1904#issuecomment-6820260177) was closed as not planned. Including terminal access on iOS still needs a maintainer decision.
 
-1. In Settings → Appearance → Tabs, turn on **Code**. If five tabs already show, hide an optional tab first.
+1. In Settings → Appearance → Tabs, turn on **Code**. If five tabs already show, hide a tab you don’t use, such as Tasks, first.
 2. Open a chat with a working folder on the selected dashboard. Code follows that chat’s folder and workspace profile. A chat docked from another dashboard or a group room is ineligible.
 3. Tap **Code** and check the address, profile and folder. Pick a running shell or tap **New Terminal**. Run Claude Code or tmux yourself if it is already installed on that host.
 4. The accessory row includes Esc, Ctrl, Tab and arrows. The keyboard button shows or hides the keyboard. Paste uses bracketed paste when enabled by the shell. Otherwise line breaks become spaces. The limit is 16 KiB of pasted UTF-8 text before any bracket markers. Touch gestures default to scrolling and selection. Legacy mouse reports are disabled because the dashboard accepts text input.

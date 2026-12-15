@@ -511,15 +511,10 @@ struct V2FeedReportsPage: View {
         feedRow?.feed.name ?? AppLocalization.string("All unread")
     }
 
-    /// What the list shows, newest first: a store with more pages hides
-    /// nothing older than its oldest report read, so another store's older
-    /// ones wait for that store's next page.
+    /// What the list shows (FeedReportsReread.shown), by the next pages
+    /// the rows on screen came with.
     private var reports: [FeedReportRow] {
-        let floors = cursors.keys.compactMap { source in
-            loaded.lazy.filter { $0.source == source }.map(\.report.at).min()
-        }
-        guard let floor = floors.max() else { return loaded }
-        return loaded.filter { $0.report.at >= floor }
+        FeedReportsReread.shown(loaded, paged: kept.cursors.keys)
     }
 
     private struct Reading: Equatable {
@@ -622,7 +617,7 @@ struct V2FeedReportsPage: View {
                     ProgressView()
                         .frame(maxWidth: .infinity)
                         .listRowBackground(Color.clear)
-                } else if moreFailed, !cursors.isEmpty {
+                } else if moreFailed, !kept.cursors.isEmpty {
                     // A next page that failed: its cursor waits for this.
                     Button(AppLocalization.string("Try Again")) { Task { await loadMore() } }
                         .frame(maxWidth: .infinity)
@@ -698,8 +693,9 @@ struct V2FeedReportsPage: View {
         let key = readingKey
         // The cursors were the last read's (another filter's, maybe): no next
         // page until this read brings its own, or keeps a failed store's.
+        // The Try Again row stays for the rows still shown until this read
+        // finishes (`finish` says whether it still stands).
         cursors = [:]
-        moreFailed = false
         shownDuringLoad = []
         if loaded.isEmpty { phase = .loading }
         var answers: [FeedReportsReread.Answer] = []
@@ -736,18 +732,17 @@ struct V2FeedReportsPage: View {
     }
 
     /// The next page of each store whose oldest report read is the list's
-    /// floor; a failed page keeps its cursor for the next try.
+    /// floor, and of each with no row shown; a failed page keeps its cursor
+    /// for the next try.
     private func loadMore() async {
         guard !loadingMore, !cursors.isEmpty, isListed else { return }
         let reading = generation
-        let floors = cursors.keys.map { source in
-            (source, loaded.lazy.filter { $0.source == source }.map(\.report.at).min() ?? Date.distantFuture)
-        }
-        guard let floor = floors.map({ $0.1 }).max() else { return }
+        let sources = FeedReportsReread.storesToPage(loaded, cursors: cursors)
+        guard !sources.isEmpty else { return }
         loadingMore = true
         moreFailed = false
         defer { loadingMore = false }
-        for (source, oldest) in floors where oldest == floor {
+        for source in sources {
             guard let cursor = cursors[source] else { continue }
             let dashboard = source.dashboardID ?? appState.activeDashboardID
             do {
@@ -807,7 +802,7 @@ struct V2FeedReportsPage: View {
         let feed = feedRow?.feed.id
         // The page its marks were sent from: another dashboard's page since
         // (a switch while they went) shares no rows with these marks.
-        let markedOn = readingKey
+        let markedOn = FeedReportsReread.MarkedPage(key: readingKey, reading: generation)
         let marks = Dictionary(grouping: shown, by: \.source).compactMap { source, rows -> (FeedSource, FeedsClient, Date)? in
             guard let first = rows.first, let newest = rows.map(\.report.at).max() else { return nil }
             return (source, appState.feedsClient(for: first), newest)
@@ -824,7 +819,7 @@ struct V2FeedReportsPage: View {
         }
         // On the rows shown first: a store whose read fails next keeps them,
         // read as marked rather than as they were.
-        if readingKey == markedOn {
+        if FeedReportsReread.MarkedPage(key: readingKey, reading: generation) == markedOn {
             loaded = FeedReportsReread.applyingMarks(marked, feed: feed, to: loaded)
         }
         if failed {

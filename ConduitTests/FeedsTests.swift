@@ -445,6 +445,66 @@ final class FeedsTests: XCTestCase {
         XCTAssertFalse(filtered.moreFailed)
     }
 
+    /// Issue 4522: the list's floors come from the next pages the rows on
+    /// screen came with, so a read on its way (the view's cursors empty)
+    /// shows no row the last read hid; a failed store whose kept rows all
+    /// went keeps its next page, for its other feeds' older reports.
+    func testTheShownRowsAndNextPagesFollowTheLastFinishedRead() throws {
+        let here = FeedSource(profile: "default")
+        let far = FeedSource(profile: "default", dashboardID: UUID())
+        func row(_ source: FeedSource, _ id: String, at: Double) throws -> FeedReportRow {
+            FeedReportRow(source: source, report: try XCTUnwrap(FeedReport(report(id, at: at))))
+        }
+        let loaded = try [row(here, "r_0000000000000009", at: 90), row(far, "r_0000000000000008", at: 80),
+                          row(here, "r_0000000000000007", at: 70), row(far, "r_0000000000000006", at: 60)]
+        var kept = FeedReportsReread.Kept()
+        let key = FeedReportsReread.Key(dashboard: nil, severity: nil, unreadOnly: false)
+        _ = kept.finish(key, shown: [], answers: [
+            .read(here, [loaded[0], loaded[2]], next: "70:r_7"), .read(far, [loaded[1], loaded[3]], next: nil)
+        ])
+        // here has more past 70: far's 60 waits for here's next page.
+        XCTAssertEqual(FeedReportsReread.shown(loaded, paged: kept.cursors.keys).map(\.report.id),
+                       ["r_0000000000000009", "r_0000000000000008", "r_0000000000000007"])
+        XCTAssertEqual(FeedReportsReread.shown(loaded, paged: [FeedSource]()).count, 4, "no next page hides nothing")
+
+        // Both reads fail; far's kept rows all go (muted since), but its next
+        // page stays: Load More reads only reports the list shows, so its
+        // other feeds' older ones still come. here keeps its rows and page.
+        _ = kept.finish(key, shown: loaded, answers: [
+            .read(here, [loaded[0], loaded[2]], next: "70:r_7"), .read(far, [loaded[1], loaded[3]], next: "60:r_6")
+        ])
+        let dropped = kept.finish(key, shown: loaded, answers: [.failed(far), .failed(here)],
+                                  dropsKept: { $0.source == far })
+        XCTAssertEqual(dropped.cursors, [here: "70:r_7", far: "60:r_6"])
+        XCTAssertEqual(kept.cursors, [here: "70:r_7", far: "60:r_6"])
+        XCTAssertFalse(dropped.rows.contains { $0.source == far })
+        // #4657's review: far shows no row, so it sets no floor and Load More
+        // reads it with here (at the floor), not alone: a page of far's
+        // that comes back empty still leaves here's next page read.
+        XCTAssertEqual(Set(FeedReportsReread.storesToPage(dropped.rows, cursors: kept.cursors)), [here, far])
+        let pageless = try [row(here, "r_0000000000000009", at: 90), row(far, "r_0000000000000008", at: 80),
+                            row(here, "r_0000000000000007", at: 70)]
+        XCTAssertEqual(FeedReportsReread.storesToPage(pageless, cursors: [here: "70:r_7", far: "80:r_8"]), [far],
+                       "only the store whose oldest is the newest of the oldest")
+        XCTAssertEqual(Set(FeedReportsReread.storesToPage([], cursors: [here: "a", far: "b"])), [here, far],
+                       "nothing shown: every store with a next page")
+    }
+
+    /// Issue 4522: Mark All as Read's marks land on the rows shown only on
+    /// the read they were sent from: a dashboard switch, a filter change,
+    /// and a round trip back to the same filters with a read in between
+    /// each stop them.
+    func testMarkAllAsReadLandsOnlyOnTheReadItWasSentFrom() {
+        let a = FeedReportsReread.Key(dashboard: nil, severity: nil, unreadOnly: false)
+        let marked = FeedReportsReread.MarkedPage(key: a, reading: 3)
+        XCTAssertEqual(marked, FeedReportsReread.MarkedPage(key: a, reading: 3), "the same read")
+        XCTAssertNotEqual(marked, FeedReportsReread.MarkedPage(
+            key: FeedReportsReread.Key(dashboard: UUID(), severity: nil, unreadOnly: false), reading: 4), "a switch")
+        XCTAssertNotEqual(marked, FeedReportsReread.MarkedPage(
+            key: FeedReportsReread.Key(dashboard: nil, severity: .critical, unreadOnly: false), reading: 4), "a filter")
+        XCTAssertNotEqual(marked, FeedReportsReread.MarkedPage(key: a, reading: 5), "A, then B, then A again")
+    }
+
     /// Issue 4455: Mark All as Read's successful marks go on the rows shown,
     /// up to each store's newest and on a feed's page that feed's only, so a
     /// failed read right after keeps them read.

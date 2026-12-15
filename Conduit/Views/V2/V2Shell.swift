@@ -42,14 +42,20 @@ enum V2Tab: String, Identifiable, Hashable {
     case inbox
     /// Live Pages (PagesClient): a page of its own, holding no chats.
     case pages
+    /// Places (V2PlacesPage): Studio, Pulse, Artifacts, Inbox and Live
+    /// Pages in one page, each showing what's in it (Eric 2026-12-15).
+    case places
+    /// Studio's films as a tab of their own, for someone who lives in
+    /// Studio; otherwise they open from Places.
+    case studio
     case code
 
     /// A page made a tab: its root is the page, and a chat opened from it
     /// is pushed over it.
-    var isPage: Bool { self == .pulse || self == .artifacts || self == .inbox }
+    var isPage: Bool { self == .pulse || self == .artifacts || self == .inbox || self == .places }
 
     /// The tabs a chat can be pushed in.
-    static let chatTabs: [V2Tab] = [.chats, .bots, .pulse, .artifacts, .inbox]
+    static let chatTabs: [V2Tab] = [.chats, .bots, .pulse, .artifacts, .inbox, .places]
 
     var id: String { rawValue }
 
@@ -63,6 +69,8 @@ enum V2Tab: String, Identifiable, Hashable {
         case .artifacts: return AppLocalization.string("Artifacts")
         case .inbox: return AppLocalization.string("Inbox")
         case .pages: return AppLocalization.string("Live Pages")
+        case .places: return AppLocalization.string("Places")
+        case .studio: return AppLocalization.string("Studio")
         case .code: return AppLocalization.string("Code", table: .chat)
         }
     }
@@ -77,6 +85,8 @@ enum V2Tab: String, Identifiable, Hashable {
         case .artifacts: return "square.grid.2x2"
         case .inbox: return "tray.full"
         case .pages: return "macwindow"
+        case .places: return "circle.grid.2x2"
+        case .studio: return "film.stack"
         case .code: return "terminal"
         }
     }
@@ -229,6 +239,12 @@ struct V2ShellContext: Equatable {
     var listBesideByFold: Bool { values.listBesideByFold }
     var foldHalves: WindowFold.Halves? { values.foldHalves }
     var hasStatusStrip: Bool { values.hasStatusStrip }
+
+    /// A page standing as its tab's root keeps the strip's tabs beside it
+    /// (`V2StatusStrip.pageToolbarFolds`): its toolbar folds to two buttons.
+    var foldsPageToolbar: Bool {
+        V2StatusStrip.pageToolbarFolds(hasStatusStrip: hasStatusStrip, isSplit: isSplit, isRootCovered: isRootCovered)
+    }
 
     var isSplit: Bool {
         get { values.isSplit }
@@ -795,6 +811,9 @@ struct V2Shell: View {
     @State private var pulsePath: [V2Route] = []
     @State private var artifactsPath: [V2Route] = []
     @State private var inboxPath: [V2Route] = []
+    /// Places: its pages (Pulse, Artifacts, Inbox, Live Pages) pushed over
+    /// it, and a chat opened from one of them.
+    @State private var placesPath: [V2Route] = []
     /// Bots Home's portraits and the Bot Chats they open (BotZoomSource).
     @Namespace private var botZoom
     /// The custom bar keeps a tab alive once it has been opened, so its
@@ -881,7 +900,10 @@ struct V2Shell: View {
                 opensOn = .inbox
                 _inboxPath = State(initialValue: launch?.path ?? [])
             }
-        case .tasks?, .settings?, .pages?, .code?, nil:
+        case .places?:
+            opensOn = .places
+            _placesPath = State(initialValue: launch?.path ?? [])
+        case .tasks?, .settings?, .pages?, .studio?, .code?, nil:
             break
         }
         _selectedTab = State(initialValue: opensOn)
@@ -909,7 +931,7 @@ struct V2Shell: View {
     /// whole window as a chat does: no tabs or voice button. Split, it is a
     /// page in the list column, over the bar like Artifacts.
     private var pulseVisible: Bool {
-        (selectedTab == .chats && chatsPath.last == .pulse) || (selectedTab == .bots && botsPath.last == .pulse)
+        selectedTab != .pulse && path(of: selectedTab).last == .pulse
     }
 
     /// What the window keeps for a launch after iOS ends Conduit: where
@@ -1022,7 +1044,8 @@ struct V2Shell: View {
         case .pulse: pulsePath
         case .artifacts: artifactsPath
         case .inbox: inboxPath
-        case .tasks, .settings, .pages, .code: []
+        case .places: placesPath
+        case .tasks, .settings, .pages, .studio, .code: []
         }
     }
 
@@ -1034,7 +1057,8 @@ struct V2Shell: View {
         case .pulse: change(&pulsePath)
         case .artifacts: change(&artifactsPath)
         case .inbox: change(&inboxPath)
-        case .tasks, .settings, .pages, .code: break
+        case .places: change(&placesPath)
+        case .tasks, .settings, .pages, .studio, .code: break
         }
     }
 
@@ -1150,6 +1174,11 @@ struct V2Shell: View {
             // edge swipe, Close beside the list): that open stands down
             // rather than land behind the list.
             .onChange(of: botsPath) { old, new in
+                giveUpRoomIfLeft()
+                if old.contains(.conversation) { standDownIfChatLeft() }
+            }
+            // And from Places, where Pulse, Artifacts and Inbox open when they aren't tabs.
+            .onChange(of: placesPath) { old, new in
                 giveUpRoomIfLeft()
                 if old.contains(.conversation) { standDownIfChatLeft() }
             }
@@ -1297,6 +1326,15 @@ struct V2Shell: View {
                 visitedTabs.insert(next)
                 selectTab(next)
             }
+            .onChange(of: appState.notifierPlugin.mayServe(StudioFilmsClient.capability), initial: true) { _, serves in
+                // Studio's tab, where the person put it in the bar, goes
+                // where the host keeps no films; until it has answered, it stays.
+                tabLayout.setAvailable(.studio, serves)
+                guard !serves, selectedTab == .studio else { return }
+                let next = tabLayout.layout.first(without: tabLayout.unavailable.union([.studio]))
+                visitedTabs.insert(next)
+                selectTab(next)
+            }
             .onChange(of: appState.inboxScreenAvailability, initial: true) { _, availability in
                 let shows = availability != .unsupported
                 tabLayout.setAvailable(.inbox, shows)
@@ -1324,13 +1362,14 @@ struct V2Shell: View {
                     selectTab(.pulse)
                     return
                 }
-                if chatsPath.last != .pulse {
-                    // One Pulse page: over a chat opened from it, it comes back to the top.
-                    chatsPath.removeAll { $0 == .pulse }
-                    chatsPath.append(.pulse)
+                if placesPath.last != .pulse {
+                    // Pushed in Places, where Pulse opens from. One Pulse
+                    // page: over a chat opened from it, it comes back to the top.
+                    placesPath.removeAll { $0 == .pulse }
+                    placesPath.append(.pulse)
                 }
-                visitedTabs.insert(.chats)
-                selectTab(.chats)
+                visitedTabs.insert(.places)
+                selectTab(.places)
             }
             .onChange(of: appState.settingsLinkRequest) { _, page in
                 guard let page else { return }
@@ -1376,6 +1415,15 @@ struct V2Shell: View {
         }
     }
 
+    /// Pulse's and Inbox's tabs wear a dot for what's new; while one isn't
+    /// in the bar, Places, where it opens from, wears it instead.
+    private func dottedTabs(bar: [V2Tab]) -> Set<V2Tab> {
+        var dotted: Set<V2Tab> = []
+        if appState.pulseUnseen > 0 { dotted.insert(bar.contains(.pulse) ? .pulse : .places) }
+        if appState.inboxHasUnread { dotted.insert(bar.contains(.inbox) ? .inbox : .places) }
+        return dotted
+    }
+
     /// The tabs over a custom glass capsule, the gold voice button
     /// beside it, on every iOS version. iOS 26's own tab bar has no place
     /// for a separate circle: a search-role tab sat inside the bar as a
@@ -1397,10 +1445,7 @@ struct V2Shell: View {
         let settingsBeside = V2SplitLayout.settingsBesideList(split: split)
         let underList = V2SplitLayout.tabBarUnderList(split: split, tab: selectedTab)
         let barTabs = tabLayout.layout.bar(selected: selectedTab, without: tabLayout.unavailable)
-        // Pulse's and Inbox's tabs wear the dot their buttons do.
-        var dotted: Set<V2Tab> = []
-        if appState.pulseUnseen > 0 { dotted.insert(.pulse) }
-        if appState.inboxHasUnread { dotted.insert(.inbox) }
+        let dotted = dottedTabs(bar: barTabs)
         // Every tab, hidden ones included: one that's been opened stays
         // made behind the others, as a shown one does.
         return ZStack {
@@ -1520,12 +1565,7 @@ struct V2Shell: View {
                 VStack(spacing: 12) {
                     V2StripTabBar(selection: $selectedTab,
                                   tabs: tabLayout.layout.bar(selected: selectedTab, without: tabLayout.unavailable),
-                                  dotted: {
-                                      var tabs: Set<V2Tab> = []
-                                      if appState.pulseUnseen > 0 { tabs.insert(.pulse) }
-                                      if appState.inboxHasUnread { tabs.insert(.inbox) }
-                                      return tabs
-                                  }(),
+                                  dotted: dottedTabs(bar: tabLayout.layout.bar(selected: selectedTab, without: tabLayout.unavailable)),
                                   width: strip.columnWidth)
                     voiceButton(chatVoiceBeside: V2SplitLayout.hasChatVoiceBeside(split: split, path: path(of: selectedTab), inRoom: appState.activeRoomSurface != nil))
                         .environment(\.v2MainButtonDiameter, strip.columnWidth)
@@ -1663,6 +1703,21 @@ struct V2Shell: View {
                 listRoot(tabBarClearance(V2PagesPageGate(appState: appState).equatable()), alone: canSplit)
                     .windowSideContent()
             }
+        case .places where split:
+            splitColumns(path: $placesPath, list: list, offersNewChat: false, hostsSettings: false) {
+                tabBarClearance(V2PlacesPageGate(appState: appState).equatable())
+            }
+        case .places:
+            // Its places are pushed over it, and a chat opened from one of
+            // them over that, so Back walks the same way.
+            NavigationStack(path: $placesPath) {
+                listRoot(tabBarClearance(V2PlacesPageGate(appState: appState).equatable()), alone: canSplit)
+                    .windowSideContent()
+                    .navigationDestination(for: V2Route.self) { destination($0, alone: canSplit).windowSideContent() }
+            }
+        case .studio:
+            // Studio's own stack, with its films pushed in it; no Close as a tab.
+            tabBarClearance(V2StudioScreen(appState: appState, inTab: true))
         case .settings:
             // Settings puts the clearance inside its own stack, on its home
             // and on every page it pushes (`v2TabBarClearance()`).
@@ -1953,10 +2008,10 @@ struct V2Shell: View {
             // into its portrait; the path's change lets it go after
             // (build 248: clearing it first made Back a plain pop).
             if botsPath.last == .conversation { botsPath.removeLast() } else { appState.botZoom.left() }
-        case .pulse, .artifacts, .inbox:
+        case .pulse, .artifacts, .inbox, .places:
             appState.botZoom.left()
             if conversationVisible { changePath(of: selectedTab) { $0.removeLast() } }
-        case .tasks, .settings, .pages, .code:
+        case .tasks, .settings, .pages, .studio, .code:
             appState.botZoom.left()
         }
     }
@@ -2709,6 +2764,22 @@ struct V2StatusStrip: Equatable {
     /// The column's margin from the screen's edge, so it's centered where
     /// iOS's controls are: a little in from the strip's middle.
     var columnOuterMargin: CGFloat { max(4, min(Self.columnOuterMargin, width - columnWidth - 4)) }
+
+    /// The most toolbar buttons a page standing as its tab's root keeps.
+    /// iOS stands them down the strip from under the clock, and the tabs
+    /// stay at its foot beside a tab's root: on the outer screen Pulse's
+    /// four ran down under the tab bar (issue 4680). Two clear it, as the
+    /// Inbox's and Artifacts' do.
+    static let pageToolbarLimit = 2
+
+    /// A page's toolbar buttons share the strip with the tabs: the window
+    /// has a strip, on one column, and nothing is pushed over the tab's
+    /// root (pushed over it, the page hides the tabs and keeps all its
+    /// buttons). Beside the list, on the inner screen, the column's bar
+    /// isn't the strip.
+    static func pageToolbarFolds(hasStatusStrip: Bool, isSplit: Bool, isRootCovered: Bool) -> Bool {
+        hasStatusStrip && !isSplit && !isRootCovered
+    }
 }
 
 /// The tab bar standing in a Duo's status strip: the same items as
@@ -2881,7 +2952,7 @@ struct V2ReopenedConversation: Codable, Equatable {
         switch tab {
         case .bots:
             guard lastChat == .bot else { return nil }
-        case .chats, .artifacts:
+        case .chats, .artifacts, .places:
             guard lastChat != nil || hasSavedCopy else { return nil }
         case .pulse:
             // The tab itself is gone where the dashboard has no Pulse.
@@ -2891,7 +2962,7 @@ struct V2ReopenedConversation: Codable, Equatable {
             // which still shows conversations, rather than being dropped.
             guard lastChat != nil || hasSavedCopy else { return nil }
             return Launch(tab: showsInbox ? .inbox : .chats, path: under + [.conversation])
-        case .tasks, .settings, .pages, .code:
+        case .tasks, .settings, .pages, .studio, .code:
             return nil
         }
         return Launch(tab: tab, path: under + [.conversation])

@@ -361,7 +361,8 @@ final class HermesInboxTests: XCTestCase {
         let layout = V2TabLayout(stored: ["inbox", "chats", "bots", "tasks", "settings"])
         XCTAssertEqual(layout.first, .inbox)
         XCTAssertEqual(layout.first(without: [.inbox]), .chats)
-        XCTAssertEqual(layout.bar(selected: .chats, without: [.inbox]), [.chats, .bots, .tasks, .settings])
+        // Places, which this list from before it leaves out, takes Tasks' place.
+        XCTAssertEqual(layout.bar(selected: .chats, without: [.inbox]), [.chats, .bots, .places, .settings])
 
         let stored = V2ReopenedConversation.record(showing: .inbox, path: [.conversation], roomID: nil)
         XCTAssertEqual(

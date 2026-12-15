@@ -100,13 +100,10 @@ struct V2BotsView: View {
                     }
                     .disabled(!canCreate)
                 }
+                // Pulse, Artifacts, Inbox, Live Pages and Studio open from
+                // Places, not shortcuts here (Eric 2026-12-15).
                 if showsSearch {
                     searchField
-                        .transition(.opacity)
-                } else {
-                    // Pulse and Artifacts are global, not any one bot's: small
-                    // shortcuts under the title rather than cards among the bots.
-                    BotsHomeShortcuts()
                         .transition(.opacity)
                 }
             }
@@ -163,8 +160,7 @@ struct V2BotsView: View {
         withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { searchOpen = true }
     }
 
-    /// The field in the shortcuts' place, as the Chats bar's: Cancel
-    /// clears it and brings Pulse and Artifacts back.
+    /// The field over the bots, as the Chats bar's: Cancel clears it.
     private var searchField: some View {
         HStack(spacing: 10) {
             HStack(spacing: 8) {

@@ -26,8 +26,6 @@ struct BotSkillsView: View {
     /// when it never has.
     @State private var details: [CapabilitySkill]?
     @State private var detailsRead = false
-    /// The categories unfolded. A search unfolds every one it matches.
-    @State private var open: Set<String> = []
 
     var body: some View {
         SettingsDetailContainer {
@@ -67,24 +65,56 @@ struct BotSkillsView: View {
         }
     }
 
-    @ViewBuilder
     private var skillRows: some View {
+        SkillFoldList(rows: capabilities.skills, details: details, query: query, editable: editable) { name, on in
+            guard editable else { return }
+            capabilities.setEnabled(\.skills, name: name, on: on)
+        }
+    }
+}
+
+/// Skills folded by Hermes' category, each fold saying how many are on,
+/// with switches that carry their descriptions: Edit Bot's Skills page, a
+/// scheduled job's Skills page and Kanban's skill picker. A search shows
+/// every category it matches, open; one category has nothing to fold.
+/// Without the dashboard's `details` the skills are one list.
+struct SkillFoldList: View {
+    let rows: [BotCapability]
+    let details: [CapabilitySkill]?
+    let query: String
+    let editable: Bool
+    let onSet: (String, Bool) -> Void
+
+    /// The categories unfolded.
+    @State private var open: Set<String> = []
+
+    init(rows: [BotCapability], details: [CapabilitySkill]?, query: String, editable: Bool = true, onSet: @escaping (String, Bool) -> Void) {
+        self.rows = rows
+        self.details = details
+        self.query = query
+        self.editable = editable
+        self.onSet = onSet
+    }
+
+    var body: some View {
         let searching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         if let details {
-            let groups = BotSkillGrouping.grouped(capabilities.skills, details: details, query: query)
+            let groups = BotSkillGrouping.grouped(rows, details: details, query: query)
             if groups.isEmpty {
                 Text(AppLocalization.string("No skills match."))
                     .foregroundStyle(.secondary)
             }
             ForEach(groups) { group in
-                if searching {
+                if groups.count == 1, !searching {
+                    switches(group.rows)
+                } else if searching {
                     // A search shows every group it matches, open: the
                     // name is a plain label then, not a fold to tap.
                     Text(verbatim: group.title)
                         .scaledFont(.subheadline.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .accessibilityAddTraits(.isHeader)
-                    rows(group.rows)
+                    switches(group.rows)
                 } else {
                     SettingsFoldRow(
                         title: group.title,
@@ -97,26 +127,23 @@ struct BotSkillsView: View {
                         )
                     )
                     if open.contains(group.title) {
-                        rows(group.rows)
+                        switches(group.rows)
                     }
                 }
             }
         } else {
-            let shown = BotSkillGrouping.matching(capabilities.skills, query: query)
+            let shown = BotSkillGrouping.matching(rows, query: query)
             if shown.isEmpty {
                 Text(AppLocalization.string("No skills match."))
                     .foregroundStyle(.secondary)
             }
-            rows(shown)
+            switches(shown)
         }
     }
 
-    private func rows(_ rows: [BotCapability]) -> some View {
-        BotCapabilityRows(rows: rows, editable: editable, keepsOneOn: false) { name, on in
-            guard editable else { return }
-            capabilities.setEnabled(\.skills, name: name, on: on)
-        }
-        .equatable()
+    private func switches(_ rows: [BotCapability]) -> some View {
+        BotCapabilityRows(rows: rows, editable: editable, keepsOneOn: false, onSet: onSet)
+            .equatable()
     }
 }
 

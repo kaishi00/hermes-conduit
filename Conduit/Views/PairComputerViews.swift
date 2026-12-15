@@ -58,6 +58,8 @@ struct PairComputerSheet: View {
     @State private var sending = false
     @State private var words: [String]?
     @State private var failure: String?
+    /// The desktop's Sign in your iPhone code, scanned here and waiting for the scanner to close.
+    @State private var signInHandOff: ComputerPairingLink?
 
     init(link: ComputerPairingLink? = nil) {
         _link = State(initialValue: link)
@@ -79,9 +81,18 @@ struct PairComputerSheet: View {
         }
         .interactiveDismissDisabled(sending)
         .onAppear(perform: loadChoices)
-        .sheet(isPresented: $scanning) {
+        .sheet(isPresented: $scanning, onDismiss: handOffSignIn) {
             DashboardCodeScannerSheet(purpose: .pairComputer) { text in
-                guard let scanned = ComputerPairingLink(text) else { return false }
+                guard let read = ComputerPairingLink.scanned(text) else { return false }
+                if read.kind == .signIn {
+                    // The computer's Sign in your iPhone code goes the other
+                    // way: Sign In from Your Computer takes it once the scanner
+                    // has closed, as the sign-in screen's scanner does.
+                    signInHandOff = read.link
+                    scanning = false
+                    return true
+                }
+                let scanned = read.link
                 link = scanned
                 failure = nil
                 words = nil
@@ -190,6 +201,15 @@ struct PairComputerSheet: View {
 
     private var chosenHosts: [ComputerPairing.Host] {
         choices.filter { chosen.contains($0.id) }.compactMap(\.host)
+    }
+
+    /// Opens Sign In from Your Computer for a sign-in code the scanner read,
+    /// over this page, which it closes.
+    private func handOffSignIn() {
+        guard let link = signInHandOff else { return }
+        signInHandOff = nil
+        appState.pendingComputerSignIn = link
+        dismiss()
     }
 
     private func loadChoices() {
