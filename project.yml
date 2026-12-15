@@ -40,6 +40,9 @@ packages:
     exactVersion: 153.0.0
   # A formula inside a sentence is typeset on the phone, in the line
   # (InlineMath.swift, issue 3572): SwiftMath, MIT, pinned to a release.
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm.git
+    revision: 5c83a9d214e7354697624c11deb4e488bdcfabad # v1.10.1, iOS terminal renderer
   SwiftMath:
     url: https://github.com/mgriebling/SwiftMath
     exactVersion: 1.7.3
@@ -82,6 +85,7 @@ targets:
     dependencies:
       - package: WebRTC
       - package: SwiftMath
+      - package: SwiftTerm
       # Image Playground makes bot, profile and group pictures on iOS 18.1+
       # (ImagePlaygroundPicture.swift); weak, since iOS 18.0 has none (it came with 18.1).
       - sdk: ImagePlayground.framework

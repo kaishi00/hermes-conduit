@@ -42,6 +42,7 @@ enum V2Tab: String, Identifiable, Hashable {
     case inbox
     /// Live Pages (PagesClient): a page of its own, holding no chats.
     case pages
+    case code
 
     /// A page made a tab: its root is the page, and a chat opened from it
     /// is pushed over it.
@@ -62,6 +63,7 @@ enum V2Tab: String, Identifiable, Hashable {
         case .artifacts: return AppLocalization.string("Artifacts")
         case .inbox: return AppLocalization.string("Inbox")
         case .pages: return AppLocalization.string("Live Pages")
+        case .code: return AppLocalization.string("Code", table: .chat)
         }
     }
 
@@ -75,6 +77,7 @@ enum V2Tab: String, Identifiable, Hashable {
         case .artifacts: return "square.grid.2x2"
         case .inbox: return "tray.full"
         case .pages: return "macwindow"
+        case .code: return "terminal"
         }
     }
 }
@@ -878,7 +881,7 @@ struct V2Shell: View {
                 opensOn = .inbox
                 _inboxPath = State(initialValue: launch?.path ?? [])
             }
-        case .tasks?, .settings?, .pages?, nil:
+        case .tasks?, .settings?, .pages?, .code?, nil:
             break
         }
         _selectedTab = State(initialValue: opensOn)
@@ -1019,7 +1022,7 @@ struct V2Shell: View {
         case .pulse: pulsePath
         case .artifacts: artifactsPath
         case .inbox: inboxPath
-        case .tasks, .settings, .pages: []
+        case .tasks, .settings, .pages, .code: []
         }
     }
 
@@ -1031,7 +1034,7 @@ struct V2Shell: View {
         case .pulse: change(&pulsePath)
         case .artifacts: change(&artifactsPath)
         case .inbox: change(&inboxPath)
-        case .tasks, .settings, .pages: break
+        case .tasks, .settings, .pages, .code: break
         }
     }
 
@@ -1339,6 +1342,7 @@ struct V2Shell: View {
             }
             // ⌘1 to ⌘5, in the bar's order, and ⌘, (KeyboardShortcuts.swift);
             // nothing is in front, which the command checked.
+            .focusedSceneValue(\.codeTabSelected, selectedTab == .code)
             .onReceive(KeyboardCommands.tabRequests) { tab in
                 visitedTabs.insert(tab)
                 selectTab(tab)
@@ -1438,6 +1442,8 @@ struct V2Shell: View {
                         // whatever transaction the bar's tap carries.
                         .animation(nil, value: selectedTab)
                         .allowsHitTesting(isSelected)
+                        // Hidden SwiftUI buttons still register shortcuts.
+                        .disabled(selectedTab == .code && !isSelected)
                         .accessibilityHidden(!isSelected)
                         .transition(.identity)
                 }
@@ -1647,6 +1653,10 @@ struct V2Shell: View {
                     .windowSideContent()
                     .navigationDestination(for: V2Route.self) { destination($0, alone: canSplit).windowSideContent() }
             }
+        case .code:
+            CodeTab(appState: appState)
+                .padding(.bottom, barClearance)
+                .windowSideContent()
         case .pages:
             // A page of its own, as Tasks is: no chat is pushed over it.
             NavigationStack {
@@ -1946,7 +1956,7 @@ struct V2Shell: View {
         case .pulse, .artifacts, .inbox:
             appState.botZoom.left()
             if conversationVisible { changePath(of: selectedTab) { $0.removeLast() } }
-        case .tasks, .settings, .pages:
+        case .tasks, .settings, .pages, .code:
             appState.botZoom.left()
         }
     }
@@ -2881,7 +2891,7 @@ struct V2ReopenedConversation: Codable, Equatable {
             // which still shows conversations, rather than being dropped.
             guard lastChat != nil || hasSavedCopy else { return nil }
             return Launch(tab: showsInbox ? .inbox : .chats, path: under + [.conversation])
-        case .tasks, .settings, .pages:
+        case .tasks, .settings, .pages, .code:
             return nil
         }
         return Launch(tab: tab, path: under + [.conversation])

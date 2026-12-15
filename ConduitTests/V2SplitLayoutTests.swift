@@ -215,14 +215,29 @@ extension SidebarLayoutTests {
 
     // MARK: - The tabs' order (issue 2084)
 
+    func testCodeTabIsOptionalAndDoesNotTakeChatRoutesOrKeys() {
+        var layout = V2TabLayout.standard
+        XCTAssertTrue(layout.isHidden(.code))
+        layout.setHidden(.code, false)
+        XCTAssertEqual(layout.shown, [.bots, .chats, .tasks, .code, .settings])
+        XCTAssertEqual(V2TabLayout(stored: layout.stored), layout)
+        XCTAssertFalse(V2Tab.chatTabs.contains(.code))
+        XCTAssertEqual(V2Tab.conversationTab(selected: .code, isBotsChat: false), .chats)
+        var hidden = V2ShellContext()
+        hidden.isTabActive = false
+        XCTAssertFalse(hidden.chatTakesKeys)
+        layout.reset()
+        XCTAssertTrue(layout.isHidden(.code))
+    }
+
     func testAnUnsetTabLayoutIsTheStandardOne() {
         let layout = V2TabLayout(stored: nil)
         XCTAssertEqual(layout.shown, [.bots, .chats, .tasks, .settings])
-        // Pulse, Artifacts, Inbox and Live Pages wait before Settings, hidden.
-        XCTAssertEqual(layout.order, [.bots, .chats, .tasks, .pulse, .artifacts, .inbox, .pages, .settings])
+        // Pulse, Artifacts, Inbox, Live Pages and Code wait before Settings, hidden.
+        XCTAssertEqual(layout.order, [.bots, .chats, .tasks, .pulse, .artifacts, .inbox, .pages, .code, .settings])
         XCTAssertTrue(layout.isStandard)
         XCTAssertEqual(layout, V2TabLayout(stored: []))
-        XCTAssertEqual(layout.stored, ["bots", "chats", "tasks", "-pulse", "-artifacts", "-inbox", "-pages", "settings"])
+        XCTAssertEqual(layout.stored, ["bots", "chats", "tasks", "-pulse", "-artifacts", "-inbox", "-pages", "-code", "settings"])
         // A list saved before the pages could be tabs reads the same.
         XCTAssertEqual(V2TabLayout(stored: ["bots", "chats", "tasks", "settings"]), layout)
     }
@@ -239,7 +254,7 @@ extension SidebarLayoutTests {
         var layout = V2TabLayout.standard
         layout.setHidden(.tasks, true)
         XCTAssertEqual(layout.shown, [.bots, .chats, .settings])
-        XCTAssertEqual(layout.stored, ["bots", "chats", "-tasks", "-pulse", "-artifacts", "-inbox", "-pages", "settings"])
+        XCTAssertEqual(layout.stored, ["bots", "chats", "-tasks", "-pulse", "-artifacts", "-inbox", "-pages", "-code", "settings"])
         XCTAssertFalse(layout.isStandard)
         layout.setHidden(.tasks, false)
         XCTAssertEqual(layout.shown, [.bots, .chats, .tasks, .settings])
@@ -264,19 +279,19 @@ extension SidebarLayoutTests {
     func testAnOddStoredTabListStillListsEveryTabOnce() {
         // A name twice counts once; a tab left out is shown after the rest.
         let layout = V2TabLayout(stored: ["chats", "chats", "-chats", "settings"])
-        XCTAssertEqual(layout.order, [.chats, .settings, .bots, .tasks, .pulse, .artifacts, .inbox, .pages])
+        XCTAssertEqual(layout.order, [.chats, .settings, .bots, .tasks, .pulse, .artifacts, .inbox, .pages, .code])
         XCTAssertEqual(layout.shown, [.chats, .settings, .bots, .tasks])
         // A tab a newer Conduit added is kept for it, in neither list here.
         let newer = V2TabLayout(stored: ["canvas", "chats", "-files", "bots", "tasks", "settings", ""])
         XCTAssertEqual(newer.shown, [.chats, .bots, .tasks, .settings])
-        XCTAssertEqual(newer.stored, ["canvas", "chats", "-files", "bots", "tasks", "-pulse", "-artifacts", "-inbox", "-pages", "settings"])
+        XCTAssertEqual(newer.stored, ["canvas", "chats", "-files", "bots", "tasks", "-pulse", "-artifacts", "-inbox", "-pages", "-code", "settings"])
         // An edit here keeps them where the newer Conduit put them: each
         // goes with the tab it came after.
         var edited = newer
         edited.setHidden(.tasks, true)
-        XCTAssertEqual(edited.stored, ["canvas", "chats", "-files", "bots", "-tasks", "-pulse", "-artifacts", "-inbox", "-pages", "settings"])
+        XCTAssertEqual(edited.stored, ["canvas", "chats", "-files", "bots", "-tasks", "-pulse", "-artifacts", "-inbox", "-pages", "-code", "settings"])
         edited.move(fromOffsets: [0], toOffset: 4)
-        XCTAssertEqual(edited.stored, ["canvas", "bots", "-tasks", "-pulse", "chats", "-files", "-artifacts", "-inbox", "-pages", "settings"])
+        XCTAssertEqual(edited.stored, ["canvas", "bots", "-tasks", "-pulse", "chats", "-files", "-artifacts", "-inbox", "-pages", "-code", "settings"])
         XCTAssertEqual(V2TabLayout(stored: edited.stored), edited)
     }
 
@@ -322,7 +337,7 @@ extension SidebarLayoutTests {
         layout.move(fromOffsets: [1], toOffset: 0)
         layout.setHidden(.bots, true)
         store.save(layout)
-        XCTAssertEqual(defaults.stringArray(forKey: V2TabLayout.key), ["chats", "-bots", "tasks", "-pulse", "-artifacts", "-inbox", "-pages", "settings"])
+        XCTAssertEqual(defaults.stringArray(forKey: V2TabLayout.key), ["chats", "-bots", "tasks", "-pulse", "-artifacts", "-inbox", "-pages", "-code", "settings"])
         // Another device's layout, written by Sync across devices.
         defaults.set(["tasks", "chats", "bots", "settings"], forKey: V2TabLayout.key)
         store.reload()
