@@ -98,9 +98,9 @@ final class LocationSharingController: ObservableObject {
     var requestProvider: ((LocationBinding) async -> LocationSyncEngine.Request?)?
     var now: () -> Date = Date.init
     /// A saved place, a visit, a significant move or a watched shop woke
-    /// Conduit: the moments
-    /// it runs in the background, so the Focus is read again then too, as an
-    /// end the Focus filter missed has no wake of its own (issue 4594).
+    /// Conduit: the moments it runs in the background. The Focus is read
+    /// again then too, as an end the Focus filter missed has no wake of its
+    /// own (issue 4594).
     var backgroundSignal: (() -> Void)?
     var deviceConditions: @MainActor () -> DeviceConditions = { DeviceConditionsMonitor.shared.current }
 
