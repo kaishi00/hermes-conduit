@@ -4,11 +4,11 @@
 //
 //  Conduit Studio on the phone (stage 2 of Studio on iPhone): the films
 //  Conduit for desktop keeps a copy of on the host, opened from Bots Home.
-//  Lighter than Studio on the computer, which stays the film's home: watch
-//  a Cut and leave notes at a moment, look over Your changes and send them,
-//  approve or turn down what's on the Shelf. What the person does waits in
-//  the film's inbox on the host until Studio is open on that computer,
-//  which does it as its own window would and says how it went.
+//  Lighter than Studio on the film's home, the computer or the Hermes host
+//  itself: watch a Cut and leave notes at a moment, look over Your changes
+//  and send them, approve or turn down what's on the Shelf. What the person
+//  does waits in the film's inbox on the host until Studio runs where the
+//  film lives, which does it as its own window would and says how it went.
 //
 
 import AVKit
@@ -293,9 +293,25 @@ enum StudioWords {
         }
     }
 
+    /// Where a film lives, as its row in the list names it.
+    static func place(onHost: Bool, computerName: String) -> String {
+        if onHost { return AppLocalization.string("Your Hermes host") }
+        return computerName.isEmpty ? AppLocalization.string("Your computer") : computerName
+    }
+
+    /// What a sent change waits on.
+    static func waiting(onHost: Bool) -> String {
+        onHost ? AppLocalization.string("Waiting for Studio on your Hermes host") : AppLocalization.string("Waiting for Studio on your computer")
+    }
+
     /// Where the film lives, and whether what the phone sends is done now.
     static func home(_ film: StudioFilm) -> String {
-        let computer = film.computerName.isEmpty ? AppLocalization.string("Your computer") : film.computerName
+        if film.onHost {
+            return film.online
+                ? AppLocalization.string("This film lives on your Hermes host, where its cuts are made, so what you send is done right away.")
+                : AppLocalization.string("Studio’s engine on your Hermes host isn’t running right now. What you send waits until it starts.")
+        }
+        let computer = place(onHost: false, computerName: film.computerName)
         return film.online
             ? String(format: AppLocalization.string("Studio is open on %@, so what you send is done right away."), computer)
             : String(format: AppLocalization.string("Studio isn’t open on %@. What you send waits until it opens there."), computer)
@@ -445,10 +461,7 @@ struct V2StudioScreen: View {
         .task {
             // what a download still finishing after the last close wrote goes too, off the main thread; a film's
             // page lets its own previews go when it closes (forgetPreviews), so pushing one keeps them
-            let previews = AppState.studioPreviewsDirectory
-            await Task.detached(priority: .utility) {
-                try? FileManager.default.removeItem(at: previews)
-            }.value
+            await AppState.clearStudioPreviews()
             await model.reload(client)
         }
     }
@@ -465,7 +478,7 @@ struct V2StudioScreen: View {
             }
         case .loaded where model.films.isEmpty:
             // a film the computer opens after this shows up on Refresh
-            StudioMessage(text: AppLocalization.string("Films you open in Conduit Studio on your computer show up here."),
+            StudioMessage(text: AppLocalization.string("Films you open in Conduit Studio on your computer, and the ones your bots make on your Hermes host, show up here."),
                           action: AppLocalization.string("Refresh")) {
                 Task { await model.reload(client) }
             }
@@ -493,7 +506,7 @@ private struct StudioFilmRow: View {
                     .fill(film.online ? Color.green : Color.secondary.opacity(0.5))
                     .frame(width: 7, height: 7)
                     .accessibilityHidden(true)
-                Text(verbatim: film.computerName.isEmpty ? AppLocalization.string("Your computer") : film.computerName)
+                Text(verbatim: StudioWords.place(onHost: film.onHost, computerName: film.computerName))
                 if film.waiting > 0 {
                     Text(verbatim: String(format: AppLocalization.string("Waiting: %lld"), film.waiting))
                         .foregroundStyle(Color.conduitAccent)
@@ -850,7 +863,7 @@ private struct StudioChanges: View {
             if !film.inbox.isEmpty {
                 Section {
                     ForEach(Array(film.inbox.reversed())) { entry in
-                        StudioInboxRow(entry: entry) {
+                        StudioInboxRow(entry: entry, onHost: film.onHost) {
                             Task { await model.withdraw(entry, client) }
                         }
                         .disabled(model.sending)
@@ -875,6 +888,8 @@ private struct StudioChanges: View {
 
 private struct StudioInboxRow: View {
     let entry: StudioInboxEntry
+    /// The film lives on the Hermes host: what waits, waits for Studio's engine there.
+    var onHost = false
     let withdraw: () -> Void
 
     var body: some View {
@@ -917,7 +932,7 @@ private struct StudioInboxRow: View {
 
     private var state: String {
         switch entry.state {
-        case .waiting: return AppLocalization.string("Waiting for Studio on your computer")
+        case .waiting: return StudioWords.waiting(onHost: onHost)
         case .applied: return AppLocalization.string("Done")
         case .refused:
             return entry.why.map { String(format: AppLocalization.string("Not done: %@"), $0) }

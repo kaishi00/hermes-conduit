@@ -218727,94 +218727,6 @@
         }
       }
     },
-    "Films you open in Conduit Studio on your computer show up here." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Filme, die du in Conduit Studio auf deinem Computer öffnest, erscheinen hier."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Films you open in Conduit Studio on your computer show up here."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las películas que abras en Conduit Studio en tu ordenador aparecen aquí."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les films que vous ouvrez dans Conduit Studio sur votre ordinateur apparaissent ici."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Film yang kamu buka di Conduit Studio di komputermu muncul di sini."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "I film che apri in Conduit Studio sul tuo computer compaiono qui."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "コンピュータの Conduit Studio で開いた映画がここに表示されます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "컴퓨터의 Conduit Studio에서 연 영화가 여기에 표시돼요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Filmy otwarte w Conduit Studio na komputerze pojawią się tutaj."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Os filmes que você abre no Conduit Studio no computador aparecem aqui."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Фильмы, открытые в Conduit Studio на компьютере, появятся здесь."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bilgisayarında Conduit Studio’da açtığın filmler burada görünür."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你在电脑上的 Conduit Studio 中打开的影片会显示在这里。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你在電腦上的 Conduit Studio 中打開的影片會顯示在這裡。"
-          }
-        }
-      }
-    },
     "No changes waiting to be sent." : {
       "localizations" : {
         "de" : {
@@ -224004,6 +223916,446 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "計畫"
+          }
+        }
+      }
+    },
+    "This film lives on your Hermes host, where its cuts are made, so what you send is done right away." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Film lebt auf deinem Hermes-Host, wo seine Schnitte entstehen, also wird, was du sendest, sofort erledigt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This film lives on your Hermes host, where its cuts are made, so what you send is done right away."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta película vive en tu host de Hermes, donde se hacen sus cortes, así que lo que envíes se hace enseguida."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce film vit sur ton hôte Hermes, où ses montages sont faits : ce que tu envoies est fait tout de suite."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Film ini ada di host Hermes-mu, tempat potongannya dibuat, jadi yang kamu kirim langsung dikerjakan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo film vive sul tuo host Hermes, dove si fanno i suoi montaggi, quindi ciò che invii viene fatto subito."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この映像は Hermes ホストにあり、カットもそこで作られるので、送ったものはすぐに反映されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 영상은 Hermes 호스트에 있고 컷도 그곳에서 만들어지므로, 보낸 내용은 바로 처리됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten film jest na twoim hoście Hermes, gdzie powstają jego montaże, więc to, co wyślesz, dzieje się od razu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este filme vive no seu host do Hermes, onde seus cortes são feitos, então o que você envia é feito na hora."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот фильм живёт на вашем хосте Hermes, где делаются его монтажи, поэтому отправленное выполняется сразу."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu film Hermes sunucunda duruyor ve kurguları orada yapılıyor; gönderdiğin şey hemen yapılır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这部影片在你的 Hermes 主机上，剪辑也在那里生成，所以你发送的内容会立即处理。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這部影片在你的 Hermes 主機上，剪輯也在那裡產生，所以你傳送的內容會立即處理。"
+          }
+        }
+      }
+    },
+    "Studio’s engine on your Hermes host isn’t running right now. What you send waits until it starts." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Studio-Engine auf deinem Hermes-Host läuft gerade nicht. Was du sendest, wartet, bis sie startet."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Studio’s engine on your Hermes host isn’t running right now. What you send waits until it starts."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El motor de Studio en tu host de Hermes no está funcionando ahora. Lo que envíes espera hasta que arranque."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le moteur de Studio sur ton hôte Hermes ne tourne pas pour le moment. Ce que tu envoies attend qu’il démarre."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesin Studio di host Hermes-mu sedang tidak berjalan. Yang kamu kirim menunggu sampai mesin itu mulai."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il motore di Studio sul tuo host Hermes non è in funzione ora. Ciò che invii aspetta finché non parte."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes ホスト上の Studio エンジンは今動いていません。送ったものはエンジンが起動するまで待ちます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 호스트의 Studio 엔진이 지금 실행 중이 아닙니다. 보낸 내용은 엔진이 시작될 때까지 기다립니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Silnik Studio na twoim hoście Hermes teraz nie działa. To, co wyślesz, poczeka, aż się uruchomi."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O motor do Studio no seu host do Hermes não está rodando agora. O que você envia espera até ele iniciar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Движок Studio на вашем хосте Hermes сейчас не запущен. Отправленное подождёт, пока он не запустится."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes sunucundaki Studio motoru şu anda çalışmıyor. Gönderdiğin şey motor başlayana kadar bekler."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的 Hermes 主机上的 Studio 引擎现在没有运行。你发送的内容会等到它启动。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的 Hermes 主機上的 Studio 引擎現在沒有執行。你傳送的內容會等到它啟動。"
+          }
+        }
+      }
+    },
+    "Your Hermes host" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Hermes-Host"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Hermes host"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu host de Hermes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ton hôte Hermes"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Host Hermes-mu"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il tuo host Hermes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes ホスト"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 호스트"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twój host Hermes"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seu host do Hermes"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваш хост Hermes"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes sunucun"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的 Hermes 主机"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的 Hermes 主機"
+          }
+        }
+      }
+    },
+    "Waiting for Studio on your Hermes host" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wartet auf Studio auf deinem Hermes-Host"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for Studio on your Hermes host"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esperando a Studio en tu host de Hermes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente de Studio sur ton hôte Hermes"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menunggu Studio di host Hermes-mu"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In attesa di Studio sul tuo host Hermes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes ホストの Studio を待っています"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 호스트의 Studio를 기다리는 중"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Czeka na Studio na twoim hoście Hermes"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aguardando o Studio no seu host do Hermes"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ждёт Studio на вашем хосте Hermes"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes sunucundaki Studio bekleniyor"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待你的 Hermes 主机上的 Studio"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待你的 Hermes 主機上的 Studio"
+          }
+        }
+      }
+    },
+    "Films you open in Conduit Studio on your computer, and the ones your bots make on your Hermes host, show up here." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filme, die du in Conduit Studio auf deinem Computer öffnest, und die, die deine Bots auf deinem Hermes-Host machen, erscheinen hier."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Films you open in Conduit Studio on your computer, and the ones your bots make on your Hermes host, show up here."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aquí aparecen las películas que abres en Conduit Studio en tu ordenador y las que tus bots hacen en tu host de Hermes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les films que tu ouvres dans Conduit Studio sur ton ordinateur, et ceux que tes bots font sur ton hôte Hermes, apparaissent ici."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Film yang kamu buka di Conduit Studio di komputermu, dan yang dibuat bot-mu di host Hermes-mu, muncul di sini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qui compaiono i film che apri in Conduit Studio sul tuo computer e quelli che i tuoi bot fanno sul tuo host Hermes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンピュータの Conduit Studio で開いた映像と、ボットが Hermes ホストで作った映像がここに表示されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컴퓨터의 Conduit Studio에서 연 영상과 봇이 Hermes 호스트에서 만든 영상이 여기에 표시됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu pojawiają się filmy otwarte w Conduit Studio na twoim komputerze i te, które twoje boty robią na twoim hoście Hermes."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os filmes que você abre no Conduit Studio no computador, e os que seus bots fazem no seu host do Hermes, aparecem aqui."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Здесь появляются фильмы, которые вы открываете в Conduit Studio на компьютере, и те, что ваши боты делают на хосте Hermes."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilgisayarındaki Conduit Studio'da açtığın filmler ve botlarının Hermes sunucunda yaptıkları burada görünür."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在电脑上的 Conduit Studio 里打开的影片，以及你的机器人在 Hermes 主机上制作的影片，会显示在这里。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在電腦上的 Conduit Studio 裡開啟的影片，以及你的機器人在 Hermes 主機上製作的影片，會顯示在這裡。"
           }
         }
       }

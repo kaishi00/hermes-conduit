@@ -216,6 +216,56 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertEqual(films.first?.waiting, 2)
     }
 
+    func testOpeningStudioClearsOldPreviewsButNeverOnesDownloadedAfter() async throws {
+        let fm = FileManager.default
+        let root = AppState.studioPreviewsDirectory
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        try Data("old".utf8).write(to: root.appendingPathComponent("old.jpg"))
+        await AppState.clearStudioPreviews()
+        // a download after the folder was moved aside lands in a fresh one, out of that clearing's reach
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let fresh = root.appendingPathComponent("fresh.jpg")
+        try Data("new".utf8).write(to: fresh)
+        let leftovers = try fm.contentsOfDirectory(at: fm.temporaryDirectory, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix(AppState.studioPreviewsGonePrefix) }
+        XCTAssertEqual(leftovers, [])
+        XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("old.jpg").path))
+        XCTAssertTrue(fm.fileExists(atPath: fresh.path))
+        await AppState.clearStudioPreviews()
+        XCTAssertFalse(fm.fileExists(atPath: root.path))
+    }
+
+    func testAFilmMadeOnTheHermesHostSaysItLivesThere() async throws {
+        let stub = StudioStub()
+        let rows: [[String: Any]] = [
+            ["id": "a1b2c3d4e5", "title": "Duel", "computer": "pc-1", "computer_name": "Asuka"],
+            ["id": "f6e5d4c3b2", "title": "Opening", "computer": "hermes-host", "computer_name": "Hermes host", "online": true],
+        ]
+        stub.answers["GET \(base)"] = .success(["ok": true, "films": rows])
+        let films = try await stub.client().list()
+        XCTAssertEqual(films.map(\.onHost), [false, true])
+        var record = filmRecord()
+        record["computer"] = "hermes-host"
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": record])
+        let film = try await stub.client().film("a1b2c3d4e5")
+        XCTAssertTrue(film.onHost)
+        // its words name the host, running or not, never a computer
+        XCTAssertEqual(StudioWords.place(onHost: true, computerName: "Hermes host"), AppLocalization.string("Your Hermes host"))
+        XCTAssertEqual(StudioWords.place(onHost: false, computerName: "Asuka"), "Asuka")
+        XCTAssertEqual(StudioWords.place(onHost: false, computerName: ""), AppLocalization.string("Your computer"))
+        XCTAssertEqual(StudioWords.waiting(onHost: true), AppLocalization.string("Waiting for Studio on your Hermes host"))
+        XCTAssertEqual(StudioWords.waiting(onHost: false), AppLocalization.string("Waiting for Studio on your computer"))
+        XCTAssertEqual(StudioWords.home(film), AppLocalization.string("Studio’s engine on your Hermes host isn’t running right now. What you send waits until it starts."))
+        var running = filmRecord(online: true)
+        running["computer"] = "hermes-host"
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": running])
+        let runningFilm = try await stub.client().film("a1b2c3d4e5")
+        XCTAssertEqual(StudioWords.home(runningFilm), AppLocalization.string("This film lives on your Hermes host, where its cuts are made, so what you send is done right away."))
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord(online: true)])
+        let pcFilm = try await stub.client().film("a1b2c3d4e5")
+        XCTAssertFalse(StudioWords.home(pcFilm).contains("Hermes host"))
+    }
+
     func testAFilmReadsItsCutsChangesShelfAndInbox() async throws {
         let stub = StudioStub()
         stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])

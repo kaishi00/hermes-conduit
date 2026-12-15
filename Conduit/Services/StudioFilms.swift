@@ -18,6 +18,8 @@ struct StudioFilmSummary: Identifiable, Equatable, Hashable {
     let computerName: String
     /// Whether that computer's Studio is open now, so what the phone sends is done at once.
     let online: Bool
+    /// The film lives on the Hermes host itself (Studio's engine there, the computer `hermes-host`), where its cuts are made.
+    let onHost: Bool
     let updated: Date?
     /// What the phone sent that the computer hasn't done yet.
     let waiting: Int
@@ -28,6 +30,7 @@ struct StudioFilmSummary: Identifiable, Equatable, Hashable {
         title = StudioFilmsClient.text(raw["title"]) ?? id
         computerName = StudioFilmsClient.text(raw["computer_name"]) ?? ""
         online = raw["online"] as? Bool ?? false
+        onHost = StudioFilmsClient.text(raw["computer"]) == StudioFilmsClient.hostComputer
         updated = PagesClient.date(raw["updated"])
         waiting = (raw["waiting"] as? NSNumber)?.intValue ?? 0
     }
@@ -302,6 +305,8 @@ struct StudioFilm: Equatable {
     let title: String
     let computerName: String
     let online: Bool
+    /// The film lives on the Hermes host itself, where its cuts are made.
+    let onHost: Bool
     /// The record's time as the host keeps it, sent back with each act as
     /// `seen`, so the computer can tell one made on an older picture.
     let updatedStamp: Double?
@@ -330,6 +335,7 @@ struct StudioFilm: Equatable {
         title = StudioFilmsClient.text(raw["title"]) ?? StudioFilmsClient.text(view["title"]) ?? id
         computerName = StudioFilmsClient.text(raw["computer_name"]) ?? ""
         online = raw["online"] as? Bool ?? false
+        onHost = StudioFilmsClient.text(raw["computer"]) == StudioFilmsClient.hostComputer
         updatedStamp = PagesClient.date(raw["updated"])?.timeIntervalSince1970
         let cuts = view["cuts"] as? [String: Any] ?? [:]
         working = StudioCut(cuts["working"])
@@ -504,6 +510,9 @@ struct StudioFilmsClient {
     private static func isOK(_ answer: [String: Any]) -> Bool {
         answer["ok"] as? Bool ?? true
     }
+
+    /// The computer Studio's engine on the Hermes host is to the plugin: a film a bot makes there lives there.
+    static let hostComputer = "hermes-host"
 
     /// The host's film ids (studio_store.py's ID_RE).
     static func isFilmID(_ id: String) -> Bool {
