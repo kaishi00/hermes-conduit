@@ -512,7 +512,6 @@ final class MediaPreviewPresenter {
         "application/xml", "application/x-webarchive", "multipart/related"
     ]
 
-    /// False for content Quick Look would render as a web page.
     /// Whether a preview plays a video, which turns with an iPhone
     /// (issue 4641): by its extension, as a chat's card names it, or by its
     /// type for a movie format the card doesn't list.
@@ -521,6 +520,7 @@ final class MediaPreviewPresenter {
         return UTType(filenameExtension: url.pathExtension)?.conforms(to: .movie) == true
     }
 
+    /// False for content Quick Look would render as a web page.
     nonisolated static func isPreviewable(filename: String, mimeType: String?) -> Bool {
         let ext = (sanitizedFilename(filename) as NSString).pathExtension.lowercased()
         if blockedExtensions.contains(ext) { return false }
