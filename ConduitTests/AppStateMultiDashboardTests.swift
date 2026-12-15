@@ -2634,13 +2634,21 @@ extension AppStateMultiDashboardTests {
         XCTAssertTrue(appState.chatScreenAwaitsAnotherChat, "the other chat on the shared runtime id")
         appState.finishChatViewportTransition(generation: toTwin)
 
+        // A push and Needs you name both ids: the twin's stored id still makes it another chat (GLM on #4649).
+        let toTwinByBoth = appState.beginExplicitChatViewportTransition()
+        appState.noteChatScreenOpening(.chat(["far-runtime", "far-twin"]), generation: toTwinByBoth, dashboardID: vps.id)
+        XCTAssertTrue(appState.chatScreenAwaitsAnotherChat, "the twin named by both its ids")
+        appState.finishChatViewportTransition(generation: toTwinByBoth)
+
         let toShared = appState.beginExplicitChatViewportTransition()
         appState.noteChatScreenOpening(.chat(["far-runtime"]), generation: toShared, dashboardID: vps.id)
         XCTAssertFalse(appState.chatScreenAwaitsAnotherChat, "the id on screen")
         appState.finishChatViewportTransition(generation: toShared)
 
-        XCTAssertEqual(AppState.farChatIDsOnScreen("far-runtime", rows: [farRow, farRow]), ["far-runtime", "far-stored"],
-                       "one chat listed twice keeps its ids")
+        let once = AppState.farChatIDsOnScreen("far-runtime", rows: [farRow, farRow])
+        XCTAssertEqual(once.ids, ["far-runtime", "far-stored"], "one chat listed twice keeps its ids")
+        XCTAssertTrue(once.twins.isEmpty)
+        XCTAssertEqual(AppState.farChatIDsOnScreen("far-runtime", rows: [farRow, twin]).twins, ["far-stored", "far-twin"])
     }
 
     func testAFarChatsDeleteLeavesTheScreensChatUnderItsIdAlone() async throws {

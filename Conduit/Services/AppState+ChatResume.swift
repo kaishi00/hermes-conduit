@@ -271,10 +271,16 @@ extension AppState {
             for row in sessions + cronSessions where row.nestingIDs.contains(open) {
                 onScreen.formUnion(row.nestingIDs)
             }
+            var twins: Set<String> = []
             if let far = farChat, far.dashboardID != dashboardIDOnScreen {
-                onScreen.formUnion(Self.farChatIDsOnScreen(open, rows: runtime(for: far.dashboardID)?.sessions ?? []))
+                let found = Self.farChatIDsOnScreen(open, rows: runtime(for: far.dashboardID)?.sessions ?? [])
+                onScreen.formUnion(found.ids)
+                twins = found.twins
             }
-            return onScreen.isDisjoint(with: ids)
+            // An opening that names one twin's own id (a push and Needs you
+            // name the shared runtime id and the stored id together) is
+            // another chat, whatever else it names (issue 4534).
+            return onScreen.isDisjoint(with: ids) || !twins.isDisjoint(with: ids)
         case .botChat(let bot):
             guard activeRoomSurface == nil, let open = chatBotChatProfile else { return true }
             return !profilesMatch(open, bot)
@@ -285,18 +291,24 @@ extension AppState {
     /// rows. Two far chats can share a runtime id (AppState+AppLinks.swift),
     /// and the screen holds only that id, so where rows of more than one
     /// chat (durableKey) carry it only the ids every one of those chats
-    /// carries count: opening the other one by its stored id isn't the chat
-    /// already on screen, so the chat being left hides under the opening
-    /// status until it lands (issue 4534). One chat listed twice keeps all
-    /// its ids.
-    static func farChatIDsOnScreen(_ open: String, rows: [SessionSummary]) -> Set<String> {
+    /// carries count (`ids`), and the ids only some of them carry are
+    /// `twins`: an opening naming one of those, by its stored id alone or
+    /// with the shared runtime id, isn't known to be the chat already on
+    /// screen, so the chat being left hides under the opening status until
+    /// it lands (issue 4534). One chat listed twice keeps all its ids and
+    /// has no twins.
+    static func farChatIDsOnScreen(_ open: String, rows: [SessionSummary]) -> (ids: Set<String>, twins: Set<String>) {
         var byChat: [String: Set<String>] = [:]
         for row in rows where row.nestingIDs.contains(open) {
             byChat[row.durableKey, default: []].formUnion(row.nestingIDs)
         }
-        guard var carried = byChat.values.first else { return [] }
-        for ids in byChat.values.dropFirst() { carried.formIntersection(ids) }
-        return carried
+        guard var carried = byChat.values.first else { return ([], []) }
+        var all = carried
+        for ids in byChat.values.dropFirst() {
+            carried.formIntersection(ids)
+            all.formUnion(ids)
+        }
+        return (carried, all.subtracting(carried))
     }
 
     /// The chat's screen was popped (Back, the edge swipe: V2Shell) while a
