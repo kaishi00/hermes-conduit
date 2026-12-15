@@ -2034,7 +2034,7 @@ extension PulseClient {
 
 /// What Not now puts a card off until, as the plugin names it. Wrong time
 /// puts a card away until a time of the plugin's, told the same way.
-/// `allCases` stays the three times every plugin with `pulse_rest` takes;
+/// `timedRests` are the three times every plugin with `pulse_rest` takes;
 /// `halfHour` is offered only through `choices(halfHour: true)`, for a
 /// plugin that reports `pulse_half_hour`.
 enum PulseRest: String, CaseIterable, Identifiable {
