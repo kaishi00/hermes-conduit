@@ -4,8 +4,8 @@
 //
 //  Live Pages (PagesClient): the pages Hermes publishes and keeps updating
 //  on the host, like Claude's artifacts. Listed on a page of their own (a
-//  tab from Settings > Appearance > Tabs, or pushed from the Sessions bar
-//  and Bots Home) and under Artifacts' Live Pages chip, for the profile in
+//  tab from Settings > Appearance > Tabs, or pushed from Places) and under
+//  Artifacts' Live Pages chip, for the profile in
 //  use, All's other profiles, each bot's and every combined dashboard's
 //  (AppState.pageSources), searched by title and description, deleted with
 //  a long-press. A page opens full screen, interactive, with its versions,
@@ -22,28 +22,6 @@ struct V2PagesPageGate: View, Equatable {
 
     var body: some View {
         V2HeldPage(appState: appState, root: root) { V2PagesPage() }
-    }
-}
-
-/// The way to Live Pages from the Sessions bar (an icon) and Bots Home (a
-/// named pill), beside Artifacts', for whoever hasn't made it a tab.
-struct V2PagesButton: View {
-    @ObservedObject var appLanguage = AppLanguageStore.shared
-    var named = false
-
-    var body: some View {
-        NavigationLink(value: V2Route.pages) {
-            if named {
-                V2ShortcutPill(systemImage: V2Tab.pages.symbol, title: AppLocalization.string("Live Pages"))
-            } else {
-                V2CapsuleIcon(systemImage: V2Tab.pages.symbol)
-            }
-        }
-        .buttonStyle(PressableButtonStyle())
-        .simultaneousGesture(TapGesture().onEnded { Haptics.selection() })
-        .accessibilityLabel(AppLocalization.string("Live Pages"))
-        .macTooltip(AppLocalization.string("Live Pages"))
-        .accessibilityIdentifier(named ? "bots.pages" : "chats.pages")
     }
 }
 

@@ -2095,6 +2095,9 @@ final class AppState: ObservableObject {
         set { shownRuntime.pulseSources = newValue }
     }
     @Published var pulseOpenRequest: PulseOpenRequest?
+    /// An artifact Places' preview was tapped on: the Artifacts page it
+    /// pushes opens it and clears this.
+    @Published var artifactOpenRequest: ArtifactOpenRequest?
     /// The open chat's reply speeds while Show reply speed is on
     /// (AppState+ReplySpeeds.swift, read by ReplySpeedReader).
     @Published var openChatReplySpeeds: ReplySpeeds?
