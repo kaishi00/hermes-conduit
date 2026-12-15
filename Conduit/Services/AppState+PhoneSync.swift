@@ -117,8 +117,13 @@ extension AppState {
         guard preferences.isOn, preferences.focus else { return }
         let endBackground = BackgroundTaskHold.begin("conduit.phone.focus")
         defer { endBackground() }
-        let changed = await phoneSync.refreshFocus()
-        guard changed || phoneSync.focusUnsent else { return }
+        // Capped as the filter's own share is: a read that stalls doesn't
+        // hold the wake's background time to its end.
+        let read = FocusRead()
+        await HermesFocusFilter.bounded(timeout: HermesFocusFilter.shareTimeout) { [weak self] in
+            read.changed = await self?.phoneSync.refreshFocus() ?? false
+        }
+        guard read.changed || phoneSync.focusUnsent else { return }
         await runPhoneSync(reason: .focusChanged)
     }
 
@@ -468,4 +473,10 @@ private final class PushWaitGate {
         passed = true
         continuation.resume()
     }
+}
+
+/// Whether a wake's capped Focus read kept something new.
+@MainActor
+private final class FocusRead {
+    var changed = false
 }
