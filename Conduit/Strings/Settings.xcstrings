@@ -41375,84 +41375,84 @@
         }
       }
     },
-    "Drag tabs into the order you want, and turn off the ones you don't use. Conduit opens on the first tab. Sessions and Settings always stay in the bar, which holds up to five tabs." : {
+    "Drag tabs into the order you want, and turn off the ones you don't use. Conduit opens on the first tab. Sessions, Places and Settings always stay in the bar, which holds up to five tabs." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ziehe die Tabs in die gewünschte Reihenfolge und schalte die aus, die du nicht nutzt. Conduit öffnet sich mit dem ersten Tab. Sitzungen und Einstellungen bleiben immer in der Leiste. Sie fasst bis zu fünf Tabs."
+            "value" : "Ziehe die Tabs in die gewünschte Reihenfolge und schalte die aus, die du nicht nutzt. Conduit öffnet sich mit dem ersten Tab. Sitzungen, Orte und Einstellungen bleiben immer in der Leiste. Sie fasst bis zu fünf Tabs."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Arrastra las pestañas al orden que quieras y desactiva las que no uses. Conduit se abre en la primera pestaña. Sesiones y Ajustes siempre permanecen en la barra. La barra admite hasta cinco pestañas."
+            "value" : "Arrastra las pestañas al orden que quieras y desactiva las que no uses. Conduit se abre en la primera pestaña. Sesiones, Lugares y Ajustes siempre permanecen en la barra. La barra admite hasta cinco pestañas."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Faites glisser les onglets dans l’ordre voulu et désactivez ceux que vous n’utilisez pas. Conduit s’ouvre sur le premier onglet. Sessions et Réglages restent toujours dans la barre. La barre contient jusqu’à cinq onglets."
+            "value" : "Faites glisser les onglets dans l’ordre voulu et désactivez ceux que vous n’utilisez pas. Conduit s’ouvre sur le premier onglet. Sessions, Lieux et Réglages restent toujours dans la barre. La barre contient jusqu’à cinq onglets."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seret tab ke urutan yang diinginkan dan matikan yang tidak dipakai. Conduit terbuka di tab pertama. Sesi dan Pengaturan selalu ada di bilah. Bilah memuat hingga lima tab."
+            "value" : "Seret tab ke urutan yang diinginkan dan matikan yang tidak dipakai. Conduit terbuka di tab pertama. Sesi, Tempat, dan Pengaturan selalu ada di bilah. Bilah memuat hingga lima tab."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trascina le schede nell’ordine che preferisci e disattiva quelle che non usi. Conduit si apre sulla prima scheda. Sessioni e Impostazioni restano sempre nella barra. La barra contiene fino a cinque schede."
+            "value" : "Trascina le schede nell’ordine che preferisci e disattiva quelle che non usi. Conduit si apre sulla prima scheda. Sessioni, Luoghi e Impostazioni restano sempre nella barra. La barra contiene fino a cinque schede."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "タブをドラッグして好きな順序に並べ替え、使わないタブはオフにします。Conduitは最初のタブで開きます。「セッション」と「設定」は常にバーに表示されます。バーには最大5つのタブを表示できます。"
+            "value" : "タブをドラッグして好きな順序に並べ替え、使わないタブはオフにします。Conduitは最初のタブで開きます。「セッション」「場所」「設定」は常にバーに表示されます。バーには最大5つのタブを表示できます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "탭을 원하는 순서로 드래그하고 사용하지 않는 탭은 끄세요. Conduit은 첫 번째 탭에서 열립니다. 세션과 설정은 항상 막대에 남아 있습니다. 막대에는 탭을 최대 다섯 개까지 둘 수 있습니다."
+            "value" : "탭을 원하는 순서로 드래그하고 사용하지 않는 탭은 끄세요. Conduit은 첫 번째 탭에서 열립니다. 세션, 장소, 설정은 항상 막대에 남아 있습니다. 막대에는 탭을 최대 다섯 개까지 둘 수 있습니다."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Przeciągnij karty w wybranej kolejności i wyłącz te, których nie używasz. Conduit otwiera się na pierwszej karcie. Sesje i Ustawienia zawsze zostają na pasku. Pasek mieści do pięciu kart."
+            "value" : "Przeciągnij karty w wybranej kolejności i wyłącz te, których nie używasz. Conduit otwiera się na pierwszej karcie. Sesje, Miejsca i Ustawienia zawsze zostają na pasku. Pasek mieści do pięciu kart."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Arraste as abas para a ordem que quiser e desative as que você não usa. O Conduit abre na primeira aba. Sessões e Ajustes sempre ficam na barra. A barra comporta até cinco abas."
+            "value" : "Arraste as abas para a ordem que quiser e desative as que você não usa. O Conduit abre na primeira aba. Sessões, Lugares e Ajustes sempre ficam na barra. A barra comporta até cinco abas."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Перетащите вкладки в нужном порядке и отключите те, которыми не пользуетесь. Conduit открывается на первой вкладке. «Сеансы» и «Настройки» всегда остаются на панели. На панели помещается до пяти вкладок."
+            "value" : "Перетащите вкладки в нужном порядке и отключите те, которыми не пользуетесь. Conduit открывается на первой вкладке. «Сеансы», «Места» и «Настройки» всегда остаются на панели. На панели помещается до пяти вкладок."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sekmeleri istediğiniz sıraya sürükleyin ve kullanmadıklarınızı kapatın. Conduit ilk sekmede açılır. Oturumlar ve Ayarlar her zaman çubukta kalır. Çubukta en fazla beş sekme yer alır."
+            "value" : "Sekmeleri istediğiniz sıraya sürükleyin ve kullanmadıklarınızı kapatın. Conduit ilk sekmede açılır. Oturumlar, Yerler ve Ayarlar her zaman çubukta kalır. Çubukta en fazla beş sekme yer alır."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将标签页拖动到你想要的顺序，并关闭不用的标签页。Conduit 会在第一个标签页打开。“会话”和“设置”始终保留在标签栏中。标签栏最多显示五个标签页。"
+            "value" : "将标签页拖动到你想要的顺序，并关闭不用的标签页。Conduit 会在第一个标签页打开。“会话”“地点”和“设置”始终保留在标签栏中。标签栏最多显示五个标签页。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "將分頁拖移到你想要的順序，並關閉不用的分頁。Conduit 會在第一個分頁打開。「工作階段」和「設定」一律保留在分頁列中。分頁列最多顯示五個分頁。"
+            "value" : "將分頁拖移到你想要的順序，並關閉不用的分頁。Conduit 會在第一個分頁打開。「工作階段」「地點」和「設定」一律保留在分頁列中。分頁列最多顯示五個分頁。"
           }
         }
       }

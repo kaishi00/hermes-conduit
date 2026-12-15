@@ -300,13 +300,16 @@ final class ComposerReturnKeyTests: XCTestCase {
         XCTAssertEqual(ConduitKeyboardShortcut.smallerText.glyphs, "⌘−")
         let standard = V2TabLayout.standard.shown
         XCTAssertEqual(ConduitKeyboardShortcut.tabGlyphs(.bots, in: standard), "⌘1")
-        XCTAssertEqual(ConduitKeyboardShortcut.tabGlyphs(.settings, in: standard), "⌘4")
+        XCTAssertEqual(ConduitKeyboardShortcut.tabGlyphs(.places, in: standard), "⌘4")
+        XCTAssertEqual(ConduitKeyboardShortcut.tabGlyphs(.settings, in: standard), "⌘5")
         // The keys follow the bar's order, and a hidden tab has none
         // (issue 2084).
         let reordered = V2TabLayout(stored: ["chats", "-bots", "settings", "tasks"]).shown
         XCTAssertEqual(ConduitKeyboardShortcut.tabGlyphs(.chats, in: reordered), "⌘1")
         XCTAssertEqual(ConduitKeyboardShortcut.tabGlyphs(.settings, in: reordered), "⌘2")
         XCTAssertEqual(ConduitKeyboardShortcut.tabGlyphs(.tasks, in: reordered), "⌘3")
+        // Places, which a list from before it leaves out, comes after them.
+        XCTAssertEqual(ConduitKeyboardShortcut.tabGlyphs(.places, in: reordered), "⌘4")
         XCTAssertNil(ConduitKeyboardShortcut.tabGlyphs(.bots, in: reordered))
     }
 

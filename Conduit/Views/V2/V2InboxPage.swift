@@ -11,42 +11,6 @@
 
 import SwiftUI
 
-/// Bots Home shortcut pill or Sessions top-bar icon for the Hermes Inbox,
-/// with an accent dot while unread results exist.
-struct V2InboxButton: View {
-    @EnvironmentObject private var appState: AppState
-    /// Bots Home's shortcut: a named pill beside Pulse and Artifacts rather
-    /// than the Sessions bar's capsule icon (`V2ShortcutPill`).
-    var named = false
-
-    var body: some View {
-        NavigationLink(value: V2Route.inbox) {
-            if named {
-                V2ShortcutPill(
-                    systemImage: "tray.full",
-                    title: AppLocalization.string("Inbox"),
-                    tint: Color.conduitAccent,
-                    dot: appState.inboxHasUnread
-                )
-            } else {
-                V2CapsuleIcon(
-                    systemImage: "tray.full",
-                    dot: appState.inboxHasUnread ? Color.conduitAccent : nil
-                )
-            }
-        }
-        .buttonStyle(PressableButtonStyle())
-        .simultaneousGesture(TapGesture().onEnded { Haptics.selection() })
-        .accessibilityLabel(
-            appState.inboxUnreadTotal > 0
-                ? AppLocalization.string("Inbox, \(appState.inboxUnreadTotal) unread")
-                : AppLocalization.string("Inbox")
-        )
-        .accessibilityIdentifier(named ? "bots.inbox" : "chats.inbox")
-        .macTooltip(AppLocalization.string("Inbox"))
-    }
-}
-
 /// Keeps the active dashboard and profile's Hermes Inbox fresh in the
 /// background (on connect, profile/dashboard switch, foreground return, and
 /// a slow backstop poll when the server doesn't push `sessions.changed`).

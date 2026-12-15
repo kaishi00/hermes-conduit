@@ -3,7 +3,7 @@
 //  Conduit
 //
 //  Conduit Studio on the phone (stage 2 of Studio on iPhone): the films
-//  Conduit for desktop keeps a copy of on the host, opened from Bots Home.
+//  Conduit for desktop keeps a copy of on the host, opened from Places.
 //  Lighter than Studio on the film's home, the computer or the Hermes host
 //  itself: watch a Cut and leave notes at a moment, look over Your changes
 //  and send them, approve or turn down what's on the Shelf. What the person
@@ -31,6 +31,13 @@ final class StudioFilmsModel: ObservableObject {
 
     /// List reads started, so only the newest one's answer is shown (as the film page's reads).
     private var reads = 0
+
+    /// Another dashboard's films never show under this one, even when its read fails.
+    func forget() {
+        reads += 1
+        films = []
+        phase = .loading
+    }
 
     func reload(_ client: StudioFilmsClient) async {
         // A read started earlier (a second Refresh, a pull while one is out) that answers after a newer one never
@@ -448,11 +455,17 @@ enum StudioWords {
 
 // MARK: - The films
 
-/// Studio's films, over Bots Home: the list, and each film pushed from it.
+/// Studio's films, over Places or as a tab of its own: the list, and each
+/// film pushed from it.
 struct V2StudioScreen: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     let appState: AppState
+    /// A tab of its own (Settings > Appearance > Tabs): no Close, and a
+    /// switch to another dashboard reads that one's films rather than closing.
+    let inTab: Bool
     @Environment(\.dismiss) private var dismiss
+    /// The films pushed over the list: the one Places opened, then any the person opens.
+    @State private var path: [StudioFilmSummary]
     @StateObject private var model = StudioFilmsModel()
     /// Taken once as Studio opens, so after a switch to another dashboard its
     /// reads are refused rather than asking the new one for this one's films.
@@ -464,27 +477,32 @@ struct V2StudioScreen: View {
     /// Kept as state, like the client: a parent's re-render made by that same switch never moves it forward.
     @State private var visit: UInt64
 
-    init(appState: AppState) {
+    /// `opening`: a film Places' preview was tapped on, pushed from the start.
+    init(appState: AppState, inTab: Bool = false, opening: StudioFilmSummary? = nil) {
         self.appState = appState
+        self.inTab = inTab
+        _path = State(initialValue: opening.map { [$0] } ?? [])
         _client = State(initialValue: appState.studioFilmsClient)
         _dashboardID = State(initialValue: appState.activeDashboardID)
         _visit = State(initialValue: appState.dashboardSwitchGeneration)
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             content
                 .navigationTitle(AppLocalization.string("Studio"))
-                .navigationBarTitleDisplayMode(.inline)
+                .navigationBarTitleDisplayMode(inTab ? .large : .inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(AppLocalization.string("Close")) { dismiss() }
+                    if !inTab {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(AppLocalization.string("Close")) { dismiss() }
+                        }
                     }
                 }
                 .navigationDestination(for: StudioFilmSummary.self) { film in
                     V2StudioFilmPage(client: client, summary: film) { session, profile in
                         // the chat opens in Conduit's chats, on the bot's profile, once Studio is out of the way
-                        dismiss()
+                        if !inTab { dismiss() }
                         appState.openAppLink(.session(id: session, profile: profile, dashboard: dashboardID?.uuidString))
                     }
                 }
@@ -498,8 +516,26 @@ struct V2StudioScreen: View {
         // a switch behind Studio (a notification for another dashboard opens its chat) or a sign-out: what's under
         // Studio is another Hermes now, and the chat the person tapped shows
         .onReceive(appState.$dashboardSwitchGeneration) { now in
-            if now != visit { dismiss() }
+            guard now != visit else { return }
+            guard inTab else { return dismiss() }
+            // a tab stays, back at its list; the new dashboard's films come once it has taken over (below)
+            path = []
         }
+        // The generation publishes before it's stored, and the dashboard and its connection come after it: a
+        // client made then would be the one left's, refusing every read.
+        .onChange(of: appState.activeDashboardID) { _, _ in adoptSwitch() }
+        .onChange(of: appState.isConnected) { _, _ in adoptSwitch() }
+    }
+
+    /// A tab takes the new dashboard's films, from the list, once it's connected.
+    private func adoptSwitch() {
+        guard inTab, appState.isConnected, appState.dashboardSwitchGeneration != visit else { return }
+        visit = appState.dashboardSwitchGeneration
+        client = appState.studioFilmsClient
+        dashboardID = appState.activeDashboardID
+        path = []
+        model.forget()
+        Task { await model.reload(client) }
     }
 
     @ViewBuilder

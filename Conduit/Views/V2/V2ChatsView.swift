@@ -581,8 +581,6 @@ struct V2ChatsView: View {
             Self.presentationKey, Self.filterKey, Self.expandedNestsKey, V2MainButtonPreference.key,
             ProjectChatsInChats.key, HiddenChatProjects.key, HiddenChatSources.key,
             V2SessionsBarPreferences.Profiles.key, V2SessionsBarPreferences.showsProjectsKey,
-            V2SessionsBarPreferences.showsPulseKey, V2SessionsBarPreferences.showsArtifactsKey,
-            V2SessionsBarPreferences.showsInboxKey, V2SessionsBarPreferences.showsPagesKey,
         ]))
     }
 
@@ -604,12 +602,7 @@ struct V2ChatsView: View {
     private var showsLiveRows: Bool { shell.isTabActive && shell.showsChatRows && listInView }
 
     private var sessionsBar: V2SessionsBarControls {
-        V2SessionsBarControls.resolve(
-            defaults: updates.defaults,
-            pulseAvailable: appState.showsPulseScreen,
-            inboxAvailable: appState.showsInboxScreen,
-            pagesAvailable: appState.offersPages
-        )
+        V2SessionsBarControls.resolve(defaults: updates.defaults)
     }
 
     /// Hidden Projects keeps the list on Sessions.
@@ -907,9 +900,10 @@ struct V2ChatsView: View {
 
     // MARK: - Top bar controls
 
-    /// One glass capsule: Sessions/Projects toggle, Artifacts, Filter (amber
-    /// dot while approvals wait), New chat. Under a row of profiles
-    /// (`stacked`) Filter leaves it for the labeled pill on the left.
+    /// One glass capsule: Sessions/Projects toggle, Filter (amber dot while
+    /// approvals wait), New chat; Pulse, Artifacts, Inbox and Live Pages
+    /// open from Places. Under a row of profiles (`stacked`) Search joins
+    /// it and Filter leaves it for the labeled pill on the left.
     private func trailingControls(stacked: Bool, waitingApprovalCount: Int) -> some View {
         V2ControlCapsule {
             if stacked {
@@ -936,28 +930,6 @@ struct V2ChatsView: View {
                 .buttonStyle(PressableButtonStyle())
                 .accessibilityLabel(showingProjects ? AppLocalization.string("Show sessions") : AppLocalization.string("Browse projects", table: .chat))
                 .macTooltip(showingProjects ? AppLocalization.string("Show sessions") : AppLocalization.string("Browse projects", table: .chat))
-            }
-
-            if sessionsBar.showsPulse {
-                V2PulseButton()
-            }
-
-            if sessionsBar.showsArtifacts {
-                NavigationLink(value: V2Route.artifacts) {
-                    V2CapsuleIcon(systemImage: "square.grid.2x2")
-                }
-                .buttonStyle(PressableButtonStyle())
-                .simultaneousGesture(TapGesture().onEnded { Haptics.selection() })
-                .accessibilityLabel(AppLocalization.string("Artifacts"))
-                .macTooltip(AppLocalization.string("Artifacts"))
-            }
-
-            if sessionsBar.showsInbox {
-                V2InboxButton()
-            }
-
-            if sessionsBar.showsPages {
-                V2PagesButton()
             }
 
             if !stacked {

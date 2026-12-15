@@ -232,13 +232,14 @@ extension SidebarLayoutTests {
 
     func testAnUnsetTabLayoutIsTheStandardOne() {
         let layout = V2TabLayout(stored: nil)
-        XCTAssertEqual(layout.shown, [.bots, .chats, .tasks, .settings])
-        // Pulse, Artifacts, Inbox, Live Pages and Code wait before Settings, hidden.
-        XCTAssertEqual(layout.order, [.bots, .chats, .tasks, .pulse, .artifacts, .inbox, .pages, .code, .settings])
+        XCTAssertEqual(layout.shown, [.bots, .chats, .tasks, .places, .settings])
+        // Pulse, Artifacts, Inbox, Live Pages, Studio and Code wait before Settings, hidden.
+        XCTAssertEqual(layout.order, [.bots, .chats, .tasks, .places, .pulse, .artifacts, .inbox, .pages, .studio, .code, .settings])
         XCTAssertTrue(layout.isStandard)
         XCTAssertEqual(layout, V2TabLayout(stored: []))
-        XCTAssertEqual(layout.stored, ["bots", "chats", "tasks", "-pulse", "-artifacts", "-inbox", "-pages", "-code", "settings"])
-        // A list saved before the pages could be tabs reads the same.
+        XCTAssertEqual(layout.stored, ["bots", "chats", "tasks", "places", "-pulse", "-artifacts", "-inbox", "-pages", "-studio", "-code", "settings"])
+        // A list saved before Places and the pages could be tabs reads the
+        // same: Places goes before its Settings.
         XCTAssertEqual(V2TabLayout(stored: ["bots", "chats", "tasks", "settings"]), layout)
     }
 
@@ -253,52 +254,54 @@ extension SidebarLayoutTests {
     func testAHiddenTabLeavesTheBarButKeepsItsPlace() {
         var layout = V2TabLayout.standard
         layout.setHidden(.tasks, true)
-        XCTAssertEqual(layout.shown, [.bots, .chats, .settings])
-        XCTAssertEqual(layout.stored, ["bots", "chats", "-tasks", "-pulse", "-artifacts", "-inbox", "-pages", "-code", "settings"])
+        XCTAssertEqual(layout.shown, [.bots, .chats, .places, .settings])
+        XCTAssertEqual(layout.stored, ["bots", "chats", "-tasks", "places", "-pulse", "-artifacts", "-inbox", "-pages", "-studio", "-code", "settings"])
         XCTAssertFalse(layout.isStandard)
         layout.setHidden(.tasks, false)
-        XCTAssertEqual(layout.shown, [.bots, .chats, .tasks, .settings])
+        XCTAssertEqual(layout.shown, [.bots, .chats, .tasks, .places, .settings])
         XCTAssertTrue(layout.isStandard)
     }
 
-    func testSessionsAndSettingsCannotBeHidden() {
+    func testSessionsPlacesAndSettingsCannotBeHidden() {
         var layout = V2TabLayout.standard
         layout.setHidden(.chats, true)
+        layout.setHidden(.places, true)
         layout.setHidden(.settings, true)
-        XCTAssertEqual(layout.shown, [.bots, .chats, .tasks, .settings])
+        XCTAssertEqual(layout.shown, [.bots, .chats, .tasks, .places, .settings])
         XCTAssertFalse(layout.canHide(.chats))
+        XCTAssertFalse(layout.canHide(.places))
         XCTAssertFalse(layout.canHide(.settings))
         XCTAssertTrue(layout.canHide(.bots))
         XCTAssertTrue(layout.canHide(.tasks))
         // A stored list that hides them (hand-edited, or another build's)
         // shows them anyway.
-        let stored = V2TabLayout(stored: ["-chats", "-settings", "-bots", "-tasks"])
-        XCTAssertEqual(stored.shown, [.chats, .settings])
+        let stored = V2TabLayout(stored: ["-chats", "-settings", "-bots", "-tasks", "-places"])
+        XCTAssertEqual(stored.shown, [.chats, .settings, .places])
     }
 
     func testAnOddStoredTabListStillListsEveryTabOnce() {
         // A name twice counts once; a tab left out is shown after the rest.
         let layout = V2TabLayout(stored: ["chats", "chats", "-chats", "settings"])
-        XCTAssertEqual(layout.order, [.chats, .settings, .bots, .tasks, .pulse, .artifacts, .inbox, .pages, .code])
-        XCTAssertEqual(layout.shown, [.chats, .settings, .bots, .tasks])
+        XCTAssertEqual(layout.order, [.chats, .settings, .bots, .tasks, .places, .pulse, .artifacts, .inbox, .pages, .studio, .code])
+        XCTAssertEqual(layout.shown, [.chats, .settings, .bots, .tasks, .places])
         // A tab a newer Conduit added is kept for it, in neither list here.
         let newer = V2TabLayout(stored: ["canvas", "chats", "-files", "bots", "tasks", "settings", ""])
-        XCTAssertEqual(newer.shown, [.chats, .bots, .tasks, .settings])
-        XCTAssertEqual(newer.stored, ["canvas", "chats", "-files", "bots", "tasks", "-pulse", "-artifacts", "-inbox", "-pages", "-code", "settings"])
+        XCTAssertEqual(newer.shown, [.chats, .bots, .tasks, .places, .settings])
+        XCTAssertEqual(newer.stored, ["canvas", "chats", "-files", "bots", "tasks", "places", "-pulse", "-artifacts", "-inbox", "-pages", "-studio", "-code", "settings"])
         // An edit here keeps them where the newer Conduit put them: each
         // goes with the tab it came after.
         var edited = newer
         edited.setHidden(.tasks, true)
-        XCTAssertEqual(edited.stored, ["canvas", "chats", "-files", "bots", "-tasks", "-pulse", "-artifacts", "-inbox", "-pages", "-code", "settings"])
+        XCTAssertEqual(edited.stored, ["canvas", "chats", "-files", "bots", "-tasks", "places", "-pulse", "-artifacts", "-inbox", "-pages", "-studio", "-code", "settings"])
         edited.move(fromOffsets: [0], toOffset: 4)
-        XCTAssertEqual(edited.stored, ["canvas", "bots", "-tasks", "-pulse", "chats", "-files", "-artifacts", "-inbox", "-pages", "-code", "settings"])
+        XCTAssertEqual(edited.stored, ["canvas", "bots", "-tasks", "places", "chats", "-files", "-pulse", "-artifacts", "-inbox", "-pages", "-studio", "-code", "settings"])
         XCTAssertEqual(V2TabLayout(stored: edited.stored), edited)
     }
 
     func testMovingATabChangesTheBarAndTheTabConduitOpensOn() {
         var layout = V2TabLayout.standard
         layout.move(fromOffsets: [1], toOffset: 0)
-        XCTAssertEqual(layout.shown, [.chats, .bots, .tasks, .settings])
+        XCTAssertEqual(layout.shown, [.chats, .bots, .tasks, .places, .settings])
         XCTAssertEqual(layout.first, .chats)
         layout.reset()
         XCTAssertEqual(layout, .standard)
@@ -306,11 +309,11 @@ extension SidebarLayoutTests {
 
     func testAHiddenTabStandsInTheBarOnlyWhileItShows() {
         let layout = V2TabLayout(stored: ["chats", "-tasks", "-bots", "settings"])
-        XCTAssertEqual(layout.bar(selected: .chats), [.chats, .settings])
+        XCTAssertEqual(layout.bar(selected: .chats), [.chats, .places, .settings])
         // A link to a task with Tasks hidden: the tab stands in its place
         // until the reader leaves it.
-        XCTAssertEqual(layout.bar(selected: .tasks), [.chats, .tasks, .settings])
-        XCTAssertEqual(layout.bar(selected: .bots), [.chats, .bots, .settings])
+        XCTAssertEqual(layout.bar(selected: .tasks), [.chats, .tasks, .places, .settings])
+        XCTAssertEqual(layout.bar(selected: .bots), [.chats, .bots, .places, .settings])
     }
 
     func testAHiddenBotsTabIsNotMadeAtLaunch() {
@@ -337,47 +340,65 @@ extension SidebarLayoutTests {
         layout.move(fromOffsets: [1], toOffset: 0)
         layout.setHidden(.bots, true)
         store.save(layout)
-        XCTAssertEqual(defaults.stringArray(forKey: V2TabLayout.key), ["chats", "-bots", "tasks", "-pulse", "-artifacts", "-inbox", "-pages", "-code", "settings"])
+        XCTAssertEqual(defaults.stringArray(forKey: V2TabLayout.key), ["chats", "-bots", "tasks", "places", "-pulse", "-artifacts", "-inbox", "-pages", "-studio", "-code", "settings"])
         // Another device's layout, written by Sync across devices.
         defaults.set(["tasks", "chats", "bots", "settings"], forKey: V2TabLayout.key)
         store.reload()
-        XCTAssertEqual(store.layout.shown, [.tasks, .chats, .bots, .settings])
+        XCTAssertEqual(store.layout.shown, [.tasks, .chats, .bots, .places, .settings])
         XCTAssertEqual(V2TabLayoutStore(defaults: defaults).layout, store.layout)
         // A dashboard without Pulse: its tab leaves the bar and the keys.
         defaults.set(["pulse", "chats", "bots", "-tasks", "settings"], forKey: V2TabLayout.key)
         store.reload()
-        XCTAssertEqual(store.tabs, [.pulse, .chats, .bots, .settings])
+        XCTAssertEqual(store.tabs, [.pulse, .chats, .bots, .places, .settings])
         store.setAvailable(.pulse, false)
-        XCTAssertEqual(store.tabs, [.chats, .bots, .settings])
+        XCTAssertEqual(store.tabs, [.chats, .bots, .places, .settings])
         store.setAvailable(.pulse, true)
         XCTAssertEqual(store.tabs.first, .pulse)
     }
 
     func testPulseAndArtifactsCanBeTabsUpToFive() {
         var layout = V2TabLayout.standard
+        // Places fills the standard bar: a page waits for another to come off.
+        XCTAssertFalse(layout.canShow(.pulse))
+        layout.setHidden(.tasks, true)
         XCTAssertTrue(layout.canShow(.pulse))
         layout.setHidden(.pulse, false)
-        XCTAssertEqual(layout.shown, [.bots, .chats, .tasks, .pulse, .settings])
+        XCTAssertEqual(layout.shown, [.bots, .chats, .places, .pulse, .settings])
         XCTAssertFalse(layout.isStandard)
         // The bar is full: Artifacts waits for another to come off.
         XCTAssertFalse(layout.canShow(.artifacts))
         layout.setHidden(.artifacts, false)
         XCTAssertEqual(layout.shown.count, V2TabLayout.mostShown)
-        layout.setHidden(.tasks, true)
+        layout.setHidden(.bots, true)
         layout.setHidden(.artifacts, false)
-        XCTAssertEqual(layout.shown, [.bots, .chats, .pulse, .artifacts, .settings])
-        // A stored list with all six shows the first five that can go.
+        XCTAssertEqual(layout.shown, [.chats, .places, .pulse, .artifacts, .settings])
+        // A stored list from before Places with five shown: Places takes
+        // the last page's place, which still opens from Places.
         let six = V2TabLayout(stored: ["bots", "chats", "tasks", "pulse", "artifacts", "settings"])
-        XCTAssertEqual(six.shown, [.bots, .chats, .tasks, .pulse, .settings])
+        XCTAssertEqual(six.shown, [.bots, .chats, .tasks, .places, .settings])
         layout.reset()
         XCTAssertEqual(layout, .standard)
     }
 
+    /// Studio is a page that can be a tab too, off until turned on (Eric
+    /// 2026-12-15): it doesn't take a place in the bar by default.
+    func testStudioIsAnOptionalTabOffUntilTurnedOn() {
+        XCTAssertTrue(V2TabLayout.optional.contains(.studio))
+        XCTAssertTrue(V2TabLayout.standard.isHidden(.studio))
+        var layout = V2TabLayout(stored: ["bots", "chats", "-tasks", "places", "settings"])
+        layout.setHidden(.studio, false)
+        XCTAssertEqual(layout.shown, [.bots, .chats, .places, .studio, .settings])
+        XCTAssertEqual(V2TabLayout(stored: layout.stored), layout)
+        // Not a page a chat is pushed in: it has its own films' stack.
+        XCTAssertFalse(V2Tab.chatTabs.contains(.studio))
+        XCTAssertTrue(V2Tab.chatTabs.contains(.places))
+    }
+
     func testAPulseTabStaysOutWhereTheDashboardHasNoPulse() {
-        let layout = V2TabLayout(stored: ["pulse", "chats", "bots", "tasks", "settings"])
+        let layout = V2TabLayout(stored: ["pulse", "chats", "bots", "-tasks", "places", "settings"])
         XCTAssertEqual(layout.first, .pulse)
         XCTAssertEqual(layout.first(without: [.pulse]), .chats)
-        XCTAssertEqual(layout.bar(selected: .chats, without: [.pulse]), [.chats, .bots, .tasks, .settings])
+        XCTAssertEqual(layout.bar(selected: .chats, without: [.pulse]), [.chats, .bots, .places, .settings])
         // A chat opened from it is still showing: the tab stays until it's left.
         XCTAssertEqual(layout.bar(selected: .pulse, without: [.pulse]).first, .pulse)
         // Its switch can't turn it on there, but can turn it off.
@@ -391,14 +412,14 @@ extension SidebarLayoutTests {
     /// Five shown with a Pulse this dashboard lacks: Artifacts waits for a
     /// place, and Pulse's switch here gives it one (issue 2432).
     func testAPulseThisDashboardLacksCanGiveBackItsPlace() {
-        var layout = V2TabLayout(stored: ["bots", "chats", "tasks", "pulse", "-artifacts", "settings"])
+        var layout = V2TabLayout(stored: ["bots", "chats", "pulse", "-artifacts", "places", "settings"])
         XCTAssertFalse(layout.canSwitch(.artifacts, without: [.pulse]))
         XCTAssertTrue(layout.canSwitch(.pulse, without: [.pulse]))
         XCTAssertFalse(layout.canSwitch(.settings, without: [.pulse]))
         layout.setHidden(.pulse, true)
         XCTAssertTrue(layout.canSwitch(.artifacts, without: [.pulse]))
         layout.setHidden(.artifacts, false)
-        XCTAssertEqual(layout.bar(selected: .chats, without: [.pulse]), [.bots, .chats, .tasks, .artifacts, .settings])
+        XCTAssertEqual(layout.bar(selected: .chats, without: [.pulse]), [.bots, .chats, .artifacts, .places, .settings])
     }
 
     func testAChatOpenedFromAPageTabStaysInIt() {

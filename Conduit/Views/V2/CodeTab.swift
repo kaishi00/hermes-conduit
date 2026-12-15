@@ -10,7 +10,9 @@ struct CodeTab: View {
             if let workspace = appState.codeWorkspace {
                 CodeTerminalPage(host: DashboardCodeHost(app: appState, workspace: workspace),
                                  active: shell.isTabActive, connected: appState.isConnected,
-                                 supported: appState.notifierPlugin.reports("terminals"))
+                                 supported: appState.notifierPlugin.reports("terminals"),
+                                 pending: appState.notifierPlugin.mayServe("terminals")
+                                     && !appState.notifierPlugin.reports("terminals"))
                     .id(workspace)
             } else {
                 ContentUnavailableView {
@@ -33,12 +35,15 @@ struct CodeTerminalPage: View {
     let active: Bool
     let connected: Bool
     let supported: Bool
+    /// The plugin hasn't said yet whether it serves terminals.
+    let pending: Bool
 
-    init(host: CodeHost, active: Bool, connected: Bool, supported: Bool) {
+    init(host: CodeHost, active: Bool, connected: Bool, supported: Bool, pending: Bool = false) {
         _session = StateObject(wrappedValue: CodeSession(host: host))
         self.active = active
         self.connected = connected
         self.supported = supported
+        self.pending = pending
     }
 
     private var watching: Bool { active && connected && supported && scene == .active }
@@ -49,6 +54,8 @@ struct CodeTerminalPage: View {
             header
             if !connected && session.selected == nil {
                 notice(AppLocalization.string("Disconnected"))
+            } else if connected && pending && session.selected == nil {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if connected && (!supported || session.phase == .unavailable) {
                 notice(AppLocalization.string("Terminals are unavailable on this host or profile."))
             } else if session.phase == .choosing {
@@ -116,7 +123,7 @@ struct CodeTerminalPage: View {
             }
             .lineLimit(1)
             .accessibilityElement(children: .combine)
-            .accessibilityHint(Text(verbatim: session.selected?.title ?? ""))
+            .accessibilityHint(session.selected.map { Text(verbatim: $0.title) } ?? Text(""))
             .frame(maxWidth: .infinity, alignment: .leading)
             if session.selected != nil {
                 if typing {
