@@ -187,7 +187,8 @@ extension AppState {
             return ["error": "The user hasn't let this voice call use their calendar, or it isn't reachable now."]
         }
         if tool.key == PhoneVoiceTools.key {
-            let result = await PhoneVoiceTools.run(tool, arguments: arguments, engine: engine, confirmed: { cancelsAlarm, excluding in
+            let result = await PhoneVoiceTools.run(tool, arguments: arguments, engine: engine, confirmed: { [weak self] cancelsAlarm, excluding in
+                guard let self else { return false }
                 // A Watch call's words come with its tool call: read once,
                 // so a later turn's yes can't answer this change.
                 let onWatch = !(self.isQwenLiveActive || self.isGeminiLiveActive || self.isGrokLiveActive || self.isGPTLiveActive || self.isLocalLiveActive)

@@ -10,6 +10,19 @@ final class ReviewChangesTests: XCTestCase {
                        "/api/plugins/conduit_push/review-changes?session_id=a")
     }
 
+    /// A card's time: blank and newline-only read as none, a time that
+    /// doesn't parse as unreadable, so that card doesn't open to nothing
+    /// (issue 4536).
+    func testCardTimeTellsNoTimeFromAnUnreadableOne() {
+        XCTAssertEqual(ReviewChanges.cardTime(""), .none)
+        XCTAssertEqual(ReviewChanges.cardTime("  "), .none)
+        XCTAssertEqual(ReviewChanges.cardTime("\n\t"), .none)
+        XCTAssertEqual(ReviewChanges.cardTime("yesterday-ish"), .unreadable)
+        XCTAssertEqual(ReviewChanges.cardTime(" 1700000000\n"), .at(Date(timeIntervalSince1970: 1_700_000_000)))
+        XCTAssertEqual(ReviewChanges.cardTime("2026-12-14T10:00:00Z"),
+                       .at(Date(timeIntervalSince1970: 1_797_242_400)))
+    }
+
     func testParseKeepsOnlyChangesItKnows() {
         let reviews = ReviewChanges.parse(["reviews": [
             ["id": "r", "at": 5.0, "summary": "Memory updated", "changes": [

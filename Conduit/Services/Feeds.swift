@@ -585,9 +585,16 @@ enum FeedReportsReread {
             var failed = Set<FeedSource>()
             for case .failed(let source) in answers { failed.insert(source) }
             let rows = merged.rows.filter { !(failed.contains($0.source) && dropsKept($0)) }
-            cursors = merged.cursors
-            moreFailed = same ? moreFailed.filter { failed.contains($0) && merged.cursors[$0] != nil } : []
-            return (rows, merged.cursors, !moreFailed.isEmpty)
+            // A failed store whose kept rows all went keeps no next page:
+            // Load More would read one only for rows the list drops (issue 4522).
+            var next = merged.cursors
+            for source in failed where merged.rows.contains(where: { $0.source == source })
+                && !rows.contains(where: { $0.source == source }) {
+                next[source] = nil
+            }
+            cursors = next
+            moreFailed = same ? moreFailed.filter { failed.contains($0) && next[$0] != nil } : []
+            return (rows, next, !moreFailed.isEmpty)
         }
 
         /// Load More read `source`'s next page.
@@ -600,6 +607,30 @@ enum FeedReportsReread {
         mutating func pageFailed(_ source: FeedSource) {
             moreFailed.insert(source)
         }
+    }
+
+    /// What the list shows, newest first: a store with more pages hides
+    /// nothing older than its oldest report read, so another store's older
+    /// ones wait for that store's next page. `paged`: the stores with a next
+    /// page as the last finished read (and Load More since) left them, not
+    /// a read still on its way, so rows don't show and go again while one
+    /// is (issue 4522).
+    static func shown(_ loaded: [FeedReportRow], paged: some Collection<FeedSource>) -> [FeedReportRow] {
+        let floors = paged.compactMap { source in
+            loaded.lazy.filter { $0.source == source }.map(\.report.at).min()
+        }
+        guard let floor = floors.max() else { return loaded }
+        return loaded.filter { $0.report.at >= floor }
+    }
+
+    /// The page Mark All as Read was tapped on: its marks land on the rows
+    /// shown only while the page still shows that read's rows. The filters
+    /// and dashboard alone can match again after a round trip (A, then B,
+    /// then A) whose reads brought in other rows, so the read counts too
+    /// (issue 4522).
+    struct MarkedPage: Equatable {
+        let key: Key
+        let reading: Int
     }
 
     /// Successful Mark All as Read marks on the rows shown, so a failed read
