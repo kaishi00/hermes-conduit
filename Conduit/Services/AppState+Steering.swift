@@ -356,12 +356,10 @@ extension AppState {
     /// `noteQueuedTurnStarted` for a kept chat, in it (act(on:)): its
     /// waiting message joins its rows as its turn starts.
     /// A started row leaves the chat in scope's queue. Had it been about
-    /// to start, the rest now wait behind its turn (`AuthorityQueueStore.drop`):
+    /// to start, the rest now wait behind its turn (`AuthorityQueueStore.started`):
     /// the user's own sends among them go to the dock now, not at the next push.
     private func dropStartedQueueRow(_ admissionID: String) {
-        let endsGrace = authorityQueue.starting.contains(admissionID)
-        authorityQueue.drop(admissionID)
-        if endsGrace { adoptOwnQueuedSends(authorityQueue.rows) }
+        if authorityQueue.started(admissionID) { adoptOwnQueuedSends(authorityQueue.rows) }
     }
 
     private func releaseKeptQueuedSendRow(admissionID: String) {
@@ -441,7 +439,7 @@ extension AppState {
             }
             return
         }
-        authorityQueue.drop(admissionID)
+        dropStartedQueueRow(admissionID)
         guard eventBelongsToActiveSession(sessionID) else { return }
         settleReasoningSegmentIntoTranscript()
         var started = row

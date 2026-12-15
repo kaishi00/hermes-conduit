@@ -41,7 +41,7 @@ extension AppState {
         let generation = store.applyGeneration
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: AuthorityQueueStore.startingGrace)
-            // A newer push, or a start that took its row (drop), decides instead.
+            // A newer push, or a start or withdrawal that took its row (started, drop), decides instead.
             guard let self, store.startingGraceLapsed(generation: generation) else { return }
             // They wait after all: as that snapshot said, nothing runs.
             self.inChat(state) {

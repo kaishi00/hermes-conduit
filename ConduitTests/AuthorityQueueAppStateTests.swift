@@ -271,10 +271,23 @@ final class AuthorityQueueAppStateTests: XCTestCase {
             QueuedPrompt(admissionID: "adm-2", text: "more", status: .queued, sequence: 2)
         ], for: "sess-q", starting: true)
         let generation = store.applyGeneration
-        store.drop("adm-1")
+        XCTAssertTrue(store.started("adm-1"))
         XCTAssertTrue(store.starting.isEmpty)
         XCTAssertEqual(store.queued.map(\.admissionID), ["adm-2"])
         XCTAssertFalse(store.startingGraceLapsed(generation: generation), "nothing lapses to idle the running turn")
+    }
+
+    /// A withdrawn starting row leaves the rest their grace: they may
+    /// still start, so nothing shows them waiting yet.
+    func testAWithdrawnStartingRowLeavesTheRestTheirGrace() {
+        let store = AuthorityQueueStore()
+        store.apply([
+            QueuedPrompt(admissionID: "adm-1", text: "hi", status: .queued, sequence: 1),
+            QueuedPrompt(admissionID: "adm-2", text: "more", status: .queued, sequence: 2)
+        ], for: "sess-q", starting: true)
+        store.drop("adm-1")
+        XCTAssertEqual(store.starting, ["adm-2"])
+        XCTAssertTrue(store.queued.isEmpty)
     }
 
     /// A chat leaving the screen takes its queue as it stands: what is
