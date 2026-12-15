@@ -1068,3 +1068,103 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(state.mapsNavigateExpected?.profile, "code")
     }
 }
+
+/// `syncPresentedScreens`' own schedule, through AppState and a held bridge
+/// (issue 4591): the voice profile's exchange first and alone, then the
+/// other profiles at most `presentedScreensAtOnce` at a time; none starts
+/// after the deadline; a dashboard switch leaves the queued ones unasked.
+extension AppStateVoiceCapabilityTests {
+    private func presentedScheduleApp(
+        profiles: [String]
+    ) throws -> (AppState, HeldDashboardRequests) {
+        let suite = "present-schedule-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.notifierPlugin = NotifierPluginStatus(state: .reported(
+            version: NotifierPluginStatus.recommendedVersion, capabilities: [PresentedScreensSync.capability]))
+        appState.connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        appState.activeProfile = "default"
+        appState.profiles = profiles
+        let held = HeldDashboardRequests(baseURL: "https://one.example")
+        addTeardownBlock { @MainActor in held.shutdown() }
+        appState.dashboardTicketBridge = held.bridge
+        return (appState, held)
+    }
+
+    /// The profile an exchange asked: the default profile's path has no query.
+    private func exchangedProfile(_ sent: HeldDashboardRequests.Sent) -> String {
+        let items = URLComponents(string: "https://x/?\(sent.query ?? "")")?.queryItems ?? []
+        return items.first { $0.name == "profile" }?.value ?? "default"
+    }
+
+    private static let noPrompts: [String: Any] = ["ok": true, "prompts": [[String: Any]]()]
+
+    /// Long enough for a sixth exchange to start if the schedule let it.
+    private func settle() async throws { try await Task.sleep(for: .milliseconds(300)) }
+
+    func testEveryProfilesExchangeGoesVoiceFirstThenFourAtATime() async throws {
+        let others = ["a", "b", "c", "d", "e", "f"]
+        let (appState, held) = try presentedScheduleApp(profiles: ["default"] + others)
+        XCTAssertEqual(AppState.presentedScreensAtOnce, 4)
+
+        let sweep = Task { await appState.syncPresentedScreens(everyProfile: true) }
+        try await held.waitForRequests(1)
+        try await settle()
+        XCTAssertEqual(held.sent.map(exchangedProfile), ["default"], "the voice profile's goes alone")
+
+        try await held.answer(Self.noPrompts)
+        try await held.waitForRequests(5)
+        try await settle()
+        // Each request waits on its own cookie lookup first, so the four
+        // can arrive in any order.
+        XCTAssertEqual(held.sent.first.map(exchangedProfile), "default")
+        XCTAssertEqual(Set(held.sent.dropFirst().map(exchangedProfile)), ["a", "b", "c", "d"], "then four at once")
+
+        try await held.answer(Self.noPrompts)
+        try await held.waitForRequests(6)
+        try await settle()
+        XCTAssertEqual(held.sent.count, 6, "a fifth only once one of the four ended")
+
+        for _ in 0..<5 { try await held.answer(Self.noPrompts) }
+        await sweep.value
+        XCTAssertEqual(held.sent.first.map(exchangedProfile), "default")
+        XCTAssertEqual(held.sent.map(exchangedProfile).sorted(), (["default"] + others).sorted(), "each profile asked once")
+    }
+
+    func testNoProfilesExchangeStartsAfterThePushWakesDeadline() async throws {
+        let (appState, held) = try presentedScheduleApp(profiles: ["default", "a", "b", "c", "d", "e"])
+        // Past the cookie lookups' worst case (2 s each, the first alone,
+        // then four at once), so all five start before it.
+        let deadline = Date().addingTimeInterval(8)
+        let sweep = Task { await appState.syncPresentedScreens(everyProfile: true, deadline: deadline) }
+        try await held.waitForRequests(1)
+        try await held.answer(Self.noPrompts)
+        try await held.waitForRequests(5)
+
+        // The deadline passes with all four running: the fifth never starts.
+        try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow) + 0.2))
+        for _ in 0..<4 { try await held.answer(Self.noPrompts) }
+        await sweep.value
+        XCTAssertEqual(held.sent.first.map(exchangedProfile), "default")
+        XCTAssertEqual(Set(held.sent.dropFirst().map(exchangedProfile)), ["a", "b", "c", "d"])
+        XCTAssertEqual(held.sent.count, 5)
+    }
+
+    func testADashboardSwitchLeavesTheQueuedExchangesUnasked() async throws {
+        let (appState, held) = try presentedScheduleApp(profiles: ["default", "a", "b", "c", "d", "e"])
+        let other = HeldDashboardRequests(baseURL: "https://two.example")
+        addTeardownBlock { @MainActor in other.shutdown() }
+        let sweep = Task { await appState.syncPresentedScreens(everyProfile: true) }
+        try await held.waitForRequests(1)
+        try await held.answer(Self.noPrompts)
+        try await held.waitForRequests(5)
+
+        // Another dashboard while four run and one waits its turn.
+        appState.dashboardTicketBridge = other.bridge
+        for _ in 0..<4 { try await held.answer(Self.noPrompts) }
+        await sweep.value
+        XCTAssertEqual(held.sent.count, 5, "the queued profile isn't asked of the dashboard left")
+        XCTAssertTrue(other.sent.isEmpty, "nor of the new one: they aren't its profiles")
+    }
+}
