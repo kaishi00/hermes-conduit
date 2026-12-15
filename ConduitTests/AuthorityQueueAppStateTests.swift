@@ -151,6 +151,30 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         XCTAssertFalse(appState.turnState.isRunning, "as that push said, nothing runs")
     }
 
+    /// A resume that finds the queue about to start reads running, and its
+    /// grace still lapses: the row shows waiting and the chat goes idle,
+    /// and the next resume neither hides the row again nor runs the chat.
+    func testAResumedStartingQueueStillLapsesToWaiting() async throws {
+        let appState = makeAppState()
+        appState.activeSessionId = "sess-q"
+        let resume = SessionResumeResult(
+            sessionId: "sess-q",
+            messages: [],
+            snapshot: Self.snapshot(running: false, rows: [("adm-1", "queued")])
+        )
+        XCTAssertTrue(appState.applyChatResume(resume))
+        XCTAssertTrue(appState.turnState.isRunning, "about to start its queue's turn")
+        XCTAssertTrue(appState.authorityQueue.queued.isEmpty)
+
+        try await Task.sleep(for: AuthorityQueueStore.startingGrace + .milliseconds(400))
+        XCTAssertEqual(appState.authorityQueue.queued.map(\.admissionID), ["adm-1"], "it waited past its grace")
+        XCTAssertFalse(appState.turnState.isRunning)
+
+        XCTAssertTrue(appState.applyChatResume(resume))
+        XCTAssertEqual(appState.authorityQueue.queued.map(\.admissionID), ["adm-1"], "not hidden again")
+        XCTAssertFalse(appState.turnState.isRunning, "a waiting queue doesn't run the chat")
+    }
+
     /// A newer push before the grace lapses decides instead.
     func testANewerPushBeforeTheGraceLeavesItsRowsAlone() async throws {
         let store = AuthorityQueueStore()
@@ -175,6 +199,33 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         store.apply([waiting, next], for: "sess-q", starting: true)
         XCTAssertEqual(store.queued.map(\.admissionID), ["adm-1"])
         XCTAssertEqual(store.starting, ["adm-2"])
+    }
+
+    /// A start that takes the row ends its grace: nothing lapses after it.
+    func testAStartTakingTheRowEndsItsGrace() {
+        let store = AuthorityQueueStore()
+        store.apply([QueuedPrompt(admissionID: "adm-1", text: "hi", status: .queued)], for: "sess-q", starting: true)
+        let generation = store.applyGeneration
+        store.drop("adm-1")
+        XCTAssertTrue(store.starting.isEmpty)
+        XCTAssertFalse(store.startingGraceLapsed(generation: generation))
+    }
+
+    /// A chat leaving the screen takes its queue as it stands: what is
+    /// about to start, and what already waited past its grace.
+    func testALeavingChatsQueueKeepsItsGraces() {
+        let screen = AuthorityQueueStore()
+        let first = QueuedPrompt(admissionID: "adm-1", text: "hi", status: .queued, sequence: 1)
+        let second = QueuedPrompt(admissionID: "adm-2", text: "more", status: .queued, sequence: 2)
+        screen.apply([first], for: "sess-q", starting: true)
+        XCTAssertTrue(screen.startingGraceLapsed(generation: screen.applyGeneration))
+        screen.apply([first, second], for: "sess-q", starting: true)
+        let left = AuthorityQueueStore()
+        left.take(from: screen)
+        XCTAssertEqual(left.queued.map(\.admissionID), ["adm-1"])
+        XCTAssertEqual(left.starting, ["adm-2"])
+        left.apply([first, second], for: "sess-q", starting: true)
+        XCTAssertEqual(left.queued.map(\.admissionID), ["adm-1"], "its lapsed row stays shown")
     }
 
     func testOnlyAQueueWithNothingStartedOrCutOffIsStarting() {
