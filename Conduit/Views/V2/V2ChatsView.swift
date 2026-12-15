@@ -739,8 +739,8 @@ struct V2ChatsView: View {
             V2ListCallBar()
         }
         .environmentObject(updates)
-        // The feed's every-minute read, drawn by the tab so hiding the bar's
-        // Pulse button doesn't stop it (Sessions bar, #2020).
+        // The feed's every-minute read, drawn by the tab (#2020): Pulse opens
+        // from Places now, and its dot still follows new cards.
         .background(PulseFeedReader())
         // Shown and empty, not hidden: a chat pushed over the list finds
         // its bar already in place (`V2ListNavigationBar`). Hidden on a Mac

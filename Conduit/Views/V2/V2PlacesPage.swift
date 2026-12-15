@@ -126,6 +126,8 @@ final class PlacesModel: ObservableObject {
         guard let page = try? await appState.pulseClient.feed(proposals: appState.pulseSuggests) else { return }
         guard reading == generation else { return }
         pulseCards = PlacesPreview.pulseCards(page.cards)
+        // the read stands for the feed reader's: Pulse's badge here is this page's count
+        appState.applyPulseFeed(page)
     }
 
     private func readArtifacts(_ appState: AppState, _ reading: Int) async {
@@ -296,6 +298,8 @@ struct V2PlacesPage: View {
             }
             .refreshable { await read() }
         }
+        // Pulse's every-minute read while Places shows, as on Chats and Bots, so its badge lights here
+        .background(PulseFeedReader())
         .navigationTitle(Text(AppLocalization.string("Places")))
         .navigationBarTitleDisplayMode(.large)
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -382,7 +386,7 @@ struct V2PlacesPage: View {
         case .studio: return model.films == nil ? nil : AppLocalization.string("No films yet")
         case .pulse: return model.pulseCards == nil ? nil : AppLocalization.string("All caught up")
         case .artifacts: return model.artifacts == nil ? nil : AppLocalization.string("No Artifacts Yet")
-        case .inbox: return badge(.inbox) > 0 ? nil : AppLocalization.string("All caught up")
+        case .inbox: return !appState.inboxLoaded || badge(.inbox) > 0 ? nil : AppLocalization.string("All caught up")
         case .pages: return pages.phase == .loaded ? AppLocalization.string("No Live Pages Yet", table: .chat) : nil
         }
     }
