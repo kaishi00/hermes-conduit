@@ -218,8 +218,10 @@ extension SidebarLayoutTests {
     func testCodeTabIsOptionalAndDoesNotTakeChatRoutesOrKeys() {
         var layout = V2TabLayout.standard
         XCTAssertTrue(layout.isHidden(.code))
+        // Five tabs show already: one gives way first.
+        layout.setHidden(.tasks, true)
         layout.setHidden(.code, false)
-        XCTAssertEqual(layout.shown, [.bots, .chats, .tasks, .code, .settings])
+        XCTAssertEqual(layout.shown, [.bots, .chats, .places, .code, .settings])
         XCTAssertEqual(V2TabLayout(stored: layout.stored), layout)
         XCTAssertFalse(V2Tab.chatTabs.contains(.code))
         XCTAssertEqual(V2Tab.conversationTab(selected: .code, isBotsChat: false), .chats)

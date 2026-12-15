@@ -56,7 +56,7 @@ struct CodeTerminalPage: View {
                 notice(AppLocalization.string("Disconnected"))
             } else if connected && pending && session.selected == nil {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if connected && (!supported || session.phase == .unavailable) {
+            } else if connected && ((!supported && !pending) || session.phase == .unavailable) {
                 notice(AppLocalization.string("Terminals are unavailable on this host or profile."))
             } else if session.phase == .choosing {
                 picker
