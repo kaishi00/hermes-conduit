@@ -12204,7 +12204,7 @@ plugin adds nothing; no notifier route)
 - The phone doesn't listen for Hermes' `pet.changed` (the desktop does): a pet picked elsewhere shows there within 2 minutes.
 - The phone's working line doesn't show a wave or failed pose at a turn's end; the desktop's floating pet does.
 
-**Checked:** 2026-12-14, #4589 with desktop#1822 (stage 1); #4592 (Bots Home list rows, review leftovers); #4593 (step poses on Bots Home, read failures); #4598 (portrait pet clear of the badges); 2026-12-15, #PRNUM with notifier#1619, desktop#1909 and desktop#1912 (stage 2: pop-outs, Quick Ask, the bot's line).
+**Checked:** 2026-12-14, #4589 with desktop#1822 (stage 1); #4592 (Bots Home list rows, review leftovers); #4593 (step poses on Bots Home, read failures); #4598 (portrait pet clear of the badges); 2026-12-15, #4677 with notifier#1619, desktop#1909 and desktop#1912 (stage 2: pop-outs, Quick Ask, the bot's line).
 
 ## HTML written in replies
 
