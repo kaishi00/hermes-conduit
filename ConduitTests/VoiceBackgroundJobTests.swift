@@ -3303,6 +3303,9 @@ extension VoiceConversationControllerTests {
         guard await waitFor({ !told.isEmpty && supervisor.jobs.first?.status == .needsInput }) else { return }
         XCTAssertEqual(toldDuringSend, 0, "nothing told while the send was out")
         XCTAssertEqual(told.count, 1, "the card, told once the send returned")
+        if let job = supervisor.jobs.first {
+            XCTAssertEqual(told.first, .speak(VoiceBackgroundJobSupervisor.waitingNotice(for: job)), "the card's own words")
+        }
         await supervisor.pollOnce()
         XCTAssertNil(supervisor.takePendingNotice(), "nothing more to tell")
         XCTAssertEqual(told.count, 1, "told once, not again")
