@@ -647,15 +647,6 @@ struct KanbanSkillsPickerSheet: View {
         appState.capabilitiesAreCurrent ? appState.skills : []
     }
 
-    private var filteredSkills: [CapabilitySkill] {
-        let trimmed = query.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !trimmed.isEmpty else { return availableSkills }
-        return availableSkills.filter {
-            $0.name.lowercased().contains(trimmed)
-                || ($0.description ?? "").lowercased().contains(trimmed)
-        }
-    }
-
     var body: some View {
         NavigationStack {
             SettingsDetailContainer {
@@ -681,36 +672,13 @@ struct KanbanSkillsPickerSheet: View {
                 }
 
                 ConduitSettingsSection(title: AppLocalization.string("Available skills", table: .tasks), symbol: "book", tint: .conduitAccent) {
-                    ForEach(filteredSkills) { skill in
-                        Button {
-                            toggle(skill.name)
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(skill.name)
-                                        .foregroundStyle(.primary)
-                                    if let description = skill.description, !description.isEmpty {
-                                        Text(description)
-                                            .settingsCaption()
-                                            .lineLimit(2)
-                                    }
-                                }
-                                Spacer()
-                                if isSelected(skill.name) {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(.conduitAccent)
-                                }
-                            }
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Skill \(skill.name)")
-                        .accessibilityHint(isSelected(skill.name) ? AppLocalization.string("Selected", table: .tasks) : AppLocalization.string("Not selected", table: .tasks))
-                    }
-                    if filteredSkills.isEmpty {
-                        Text("No skills match.")
-                            .foregroundStyle(.secondary)
+                    // Folded by category as Edit Bot's Skills page.
+                    SkillFoldList(
+                        rows: availableSkills.map { BotCapability(name: $0.name, enabled: isSelected($0.name)) },
+                        details: availableSkills,
+                        query: query
+                    ) { name, on in
+                        if on != isSelected(name) { toggle(name) }
                     }
                 }
 
