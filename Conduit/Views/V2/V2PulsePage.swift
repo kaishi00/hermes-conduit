@@ -189,6 +189,15 @@ struct V2PulsePage: View {
     static func keepsLineMark(confirmedAt: Date, readStarted: Date) -> Bool {
         confirmedAt >= readStarted
     }
+
+    /// The cards New lists after a read: the ones unseen when the visit's
+    /// first read landed, and any unseen one a later read brings, as a card
+    /// back from a rest or one Pulse just made (issue 4566). The first read
+    /// marks the rest seen, so a later unseen card arrived during the visit.
+    static func newCards(_ current: Set<Int>?, after cards: [PulseCard]) -> Set<Int> {
+        let unseen = Set(cards.filter { $0.seenAt == nil && !$0.isCleared }.map(\.id))
+        return current.map { $0.union(unseen) } ?? unseen
+    }
     @ObservedObject var appLanguage = AppLanguageStore.shared
 
     @State private var page: PulseFeedPage?
@@ -2328,9 +2337,7 @@ struct V2PulsePage: View {
             page = shown
             // The read has the brief line marks confirmed before it started.
             briefLineMarks = briefLineMarks.filter { Self.keepsLineMark(confirmedAt: $0.value.at, readStarted: started) }
-            if newCards == nil, isOnScreen(in: visit) {
-                newCards = Set(loaded.cards.filter { $0.seenAt == nil && !$0.isCleared }.map(\.id))
-            }
+            if isOnScreen(in: visit) { newCards = Self.newCards(newCards, after: loaded.cards) }
             loadError = nil
             errorMessage = nil
             learnedNote = nil

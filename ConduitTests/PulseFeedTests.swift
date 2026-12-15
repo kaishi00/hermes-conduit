@@ -37,6 +37,29 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertFalse(V2PulsePage.isOnScreen(shown: false, sceneActive: true, visit: tapped, current: tapped), "a chat pushed over it")
     }
 
+    /// Issue 4566: New keeps the cards unseen at the visit's first read and
+    /// takes any unseen card a later read brings (one back from a rest), but
+    /// not a seen or cleared one.
+    func testACardBackFromARestDuringTheVisitListsUnderNew() throws {
+        let first = try XCTUnwrap(PulseFeedPage(json: json("""
+        {"cards": [
+          {"id": 1, "kind": "followup", "level": "push", "news": "New at the start", "why": ""},
+          {"id": 2, "kind": "followup", "level": "push", "news": "Seen before", "why": "", "seen_at": 1000},
+          {"id": 3, "kind": "followup", "level": "push", "news": "Done", "why": "", "done_at": 1000}
+        ]}
+        """)))
+        let atStart = V2PulsePage.newCards(nil, after: first.cards)
+        XCTAssertEqual(atStart, [1])
+        let later = try XCTUnwrap(PulseFeedPage(json: json("""
+        {"cards": [
+          {"id": 1, "kind": "followup", "level": "push", "news": "New at the start", "why": "", "seen_at": 2000},
+          {"id": 2, "kind": "followup", "level": "push", "news": "Seen before", "why": "", "seen_at": 1000},
+          {"id": 4, "kind": "followup", "level": "push", "news": "Back from +30 minutes", "why": ""}
+        ]}
+        """)))
+        XCTAssertEqual(V2PulsePage.newCards(atStart, after: later.cards), [1, 4])
+    }
+
     /// A brief line's Done stays drawn until a read that started after the
     /// plugin confirmed it lands, and an older read landing late isn't shown.
     func testABriefLineMarkOutlivesOlderReads() {
@@ -1676,21 +1699,21 @@ final class PulseFeedTests: XCTestCase {
         let tomorrow: [PulseRest] = [.tomorrow, .nextWeek]
         let night = PulseNight(start: 22 * 60, end: 7 * 60)
         // The plugin gives three hours, by the night's start, and never under half an hour.
-        XCTAssertEqual(choices(21, 29, night), PulseRest.allCases)
+        XCTAssertEqual(choices(21, 29, night), PulseRest.timedRests)
         XCTAssertEqual(choices(21, 30, night), tomorrow)
         // At night it's the morning brief's time: tomorrow's before midnight, today's after.
         XCTAssertEqual(choices(23, 0, night), tomorrow)
-        XCTAssertEqual(choices(2, 0, night), PulseRest.allCases)
+        XCTAssertEqual(choices(2, 0, night), PulseRest.timedRests)
         // A night that starts after 23:00, or after midnight, leaves 23:00 the end of today.
-        XCTAssertEqual(choices(22, 29, PulseNight(start: 23 * 60 + 30, end: 6 * 60)), PulseRest.allCases)
+        XCTAssertEqual(choices(22, 29, PulseNight(start: 23 * 60 + 30, end: 6 * 60)), PulseRest.timedRests)
         XCTAssertEqual(choices(22, 30, PulseNight(start: 23 * 60 + 30, end: 6 * 60)), tomorrow)
         let late = PulseNight(start: 60, end: 8 * 60)
         XCTAssertEqual(choices(22, 30, late), tomorrow)
-        XCTAssertEqual(choices(0, 29, late), PulseRest.allCases)
+        XCTAssertEqual(choices(0, 29, late), PulseRest.timedRests)
         XCTAssertEqual(choices(0, 30, late), tomorrow)
-        XCTAssertEqual(choices(3, 0, late), PulseRest.allCases)
+        XCTAssertEqual(choices(3, 0, late), PulseRest.timedRests)
         // No night: by 23:00, as before.
-        XCTAssertEqual(choices(22, 29, nil), PulseRest.allCases)
+        XCTAssertEqual(choices(22, 29, nil), PulseRest.timedRests)
         XCTAssertEqual(choices(22, 30, nil), tomorrow)
         // With the brief's time, at night it's ten minutes before that brief, half an hour away or more:
         // a night past the 07:00 brief has no later today left after it.
@@ -1702,18 +1725,18 @@ final class PulseFeedTests: XCTestCase {
                               brief: brief, calendar: calendar)
         }
         let longer = PulseNight(start: 23 * 60, end: 8 * 60)
-        XCTAssertEqual(briefed(3, 0, longer, 7 * 60), PulseRest.allCases)
-        XCTAssertEqual(briefed(6, 20, longer, 7 * 60), PulseRest.allCases)
+        XCTAssertEqual(briefed(3, 0, longer, 7 * 60), PulseRest.timedRests)
+        XCTAssertEqual(briefed(6, 20, longer, 7 * 60), PulseRest.timedRests)
         XCTAssertEqual(briefed(6, 21, longer, 7 * 60), tomorrow)
         XCTAssertEqual(briefed(7, 30, longer, 7 * 60), tomorrow)
         XCTAssertEqual(briefed(23, 30, longer, 7 * 60), tomorrow)
         // A night over noon, and a brief after it: today's brief is still to come.
-        XCTAssertEqual(briefed(12, 30, PulseNight(start: 22 * 60, end: 13 * 60), 14 * 60), PulseRest.allCases)
+        XCTAssertEqual(briefed(12, 30, PulseNight(start: 22 * 60, end: 13 * 60), 14 * 60), PulseRest.timedRests)
         // A brief just after midnight: before it, later today would be tomorrow's brief, as Tomorrow is.
         XCTAssertEqual(briefed(22, 30, night, 5), tomorrow)
         // Without the brief's time it's the brief's own 07:00, not the morning's end: a night in the
         // morning, or over noon, has no later today left once 07:00 has gone.
-        XCTAssertEqual(choices(6, 20, night), PulseRest.allCases)
+        XCTAssertEqual(choices(6, 20, night), PulseRest.timedRests)
         XCTAssertEqual(choices(6, 21, night), tomorrow)
         XCTAssertEqual(choices(10, 30, PulseNight(start: 10 * 60, end: 11 * 60)), tomorrow)
         XCTAssertEqual(choices(12, 30, PulseNight(start: 22 * 60, end: 13 * 60)), tomorrow)
@@ -1759,7 +1782,9 @@ final class PulseFeedTests: XCTestCase {
         let answer = try await client.dismiss(card: 4, dismissed: true, until: .tomorrow)
         XCTAssertEqual(answer, PulseDismissal(changed: true, restUntil: Date(timeIntervalSince1970: 1_800_000_000)))
         XCTAssertEqual(calls.first?.body?["until"] as? String, "tomorrow")
-        XCTAssertEqual(PulseRest.allCases.map(\.rawValue), ["later_today", "tomorrow", "next_week"])
+        XCTAssertEqual(PulseRest.timedRests.map(\.rawValue), ["later_today", "tomorrow", "next_week"])
+        XCTAssertEqual(PulseRest.allCases.count, 4, "every rest, the half hour included")
+        XCTAssertTrue(PulseRest.allCases.contains(.halfHour))
         // A card put off carries when it comes back; one swiped away for good doesn't.
         let page = try XCTUnwrap(PulseFeedPage(json: json("""
         {"cards": [
@@ -1848,9 +1873,9 @@ final class PulseFeedTests: XCTestCase {
         }
         XCTAssertEqual([returning(3), returning(19), returning(7 * 24 - 1)], [.laterToday, .tomorrow, .nextWeek])
         // Later today isn't offered once the plugin would make it tomorrow.
-        XCTAssertEqual(PulseRest.choices(now: noon, calendar: calendar), PulseRest.allCases)
+        XCTAssertEqual(PulseRest.choices(now: noon, calendar: calendar), PulseRest.timedRests)
         XCTAssertEqual(PulseRest.choices(now: noon.addingTimeInterval(10.5 * 3600), calendar: calendar), [.tomorrow, .nextWeek])
-        XCTAssertEqual(PulseRest.choices(now: noon.addingTimeInterval(10.4 * 3600), calendar: calendar), PulseRest.allCases)
+        XCTAssertEqual(PulseRest.choices(now: noon.addingTimeInterval(10.4 * 3600), calendar: calendar), PulseRest.timedRests)
     }
 
     func testWhatPulseLeftOutSaysWhyEachStayedOut() throws {
