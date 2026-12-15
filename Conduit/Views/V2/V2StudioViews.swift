@@ -1189,6 +1189,15 @@ private struct StudioPageSheet: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
                         .background(.bar)
+                } else if editing == nil, model.sentUnread {
+                    // the save went in; the page shows it once a read answers
+                    Text(verbatim: AppLocalization.string("Sent to the film. It shows here once your Hermes answers again."))
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(.bar)
                 }
             }
         }
@@ -1304,6 +1313,12 @@ private struct StudioAgentChat: View {
                         Text(verbatim: failure)
                             .scaledFont(.caption)
                             .foregroundStyle(.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else if model.sentUnread {
+                        // the line went in; the conversation shows it once a read answers
+                        Text(verbatim: AppLocalization.string("Sent to the film. It shows here once your Hermes answers again."))
+                            .scaledFont(.caption)
+                            .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     HStack(alignment: .bottom) {
