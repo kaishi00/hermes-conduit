@@ -358,7 +358,9 @@ struct ChatView: View {
                     .accessibilityHidden(awaitsAnotherChat)
                     .onChange(of: awaitsAnotherChat) { _, hidden in
                         guard hidden else { return }
-                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                        // Also drops a waiting field's focus wish, so it
+                        // doesn't take focus back on the coming chat.
+                        ReturnKeyTextView.putAwayFocus()
                     }
             }
             // In a Bot Chat's deck, its running workstreams, a chip each

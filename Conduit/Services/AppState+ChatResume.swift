@@ -268,18 +268,35 @@ extension AppState {
             // link naming it by another of its ids still finds it. A profile
             // hand-off empties that list until the next read; a link in that
             // window hides the chat until the open re-seeds it.
-            var rows = sessions + cronSessions
-            if let far = farChat, far.dashboardID != dashboardIDOnScreen {
-                rows += runtime(for: far.dashboardID)?.sessions ?? []
-            }
-            for row in rows where row.nestingIDs.contains(open) {
+            for row in sessions + cronSessions where row.nestingIDs.contains(open) {
                 onScreen.formUnion(row.nestingIDs)
+            }
+            if let far = farChat, far.dashboardID != dashboardIDOnScreen {
+                onScreen.formUnion(Self.farChatIDsOnScreen(open, rows: runtime(for: far.dashboardID)?.sessions ?? []))
             }
             return onScreen.isDisjoint(with: ids)
         case .botChat(let bot):
             guard activeRoomSurface == nil, let open = chatBotChatProfile else { return true }
             return !profilesMatch(open, bot)
         }
+    }
+
+    /// The ids a far chat open in place goes by, from its own dashboard's
+    /// rows. Two far chats can share a runtime id (AppState+AppLinks.swift),
+    /// and the screen holds only that id, so where rows of more than one
+    /// chat (durableKey) carry it only the ids every one of those chats
+    /// carries count: opening the other one by its stored id isn't the chat
+    /// already on screen, so the chat being left hides under the opening
+    /// status until it lands (issue 4534). One chat listed twice keeps all
+    /// its ids.
+    static func farChatIDsOnScreen(_ open: String, rows: [SessionSummary]) -> Set<String> {
+        var byChat: [String: Set<String>] = [:]
+        for row in rows where row.nestingIDs.contains(open) {
+            byChat[row.durableKey, default: []].formUnion(row.nestingIDs)
+        }
+        guard var carried = byChat.values.first else { return [] }
+        for ids in byChat.values.dropFirst() { carried.formIntersection(ids) }
+        return carried
     }
 
     /// The chat's screen was popped (Back, the edge swipe: V2Shell) while a
