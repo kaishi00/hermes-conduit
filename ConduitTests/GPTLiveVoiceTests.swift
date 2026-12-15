@@ -1424,7 +1424,7 @@ extension VoiceConversationControllerTests {
         var waiting: PresentedConfirm? = prompt
         var answers: [PresentedConfirmOutcome] = []
         supervisor.presentedConfirmForSpeech = { waiting }
-        supervisor.answerPresentedConfirmBySpeech = { _, outcome in
+        supervisor.answerPresentedConfirmBySpeech = { _, outcome, _ in
             answers.append(outcome)
             waiting = nil
             return true
@@ -1467,7 +1467,7 @@ extension VoiceConversationControllerTests {
         var waiting: PresentedConfirm?
         var answers = 0
         supervisor.presentedConfirmForSpeech = { waiting }
-        supervisor.answerPresentedConfirmBySpeech = { _, _ in answers += 1; return true }
+        supervisor.answerPresentedConfirmBySpeech = { _, _, _ in answers += 1; return true }
         await controller.start()
         defer { controller.stop() }
         peer.becomeReady()
@@ -1479,7 +1479,7 @@ extension VoiceConversationControllerTests {
 
         // Words Conduit can't take for it (another bot's panel in front, or it
         // appeared mid-turn) leave it, and the model hears nothing from Conduit.
-        supervisor.answerPresentedConfirmBySpeech = { _, _ in answers += 1; return nil }
+        supervisor.answerPresentedConfirmBySpeech = { _, _, _ in answers += 1; return nil }
         let before = peer.appended.count
         peer.onEvent?(.turnDone(role: "assistant", transcript: "Okay."))
         peer.onEvent?(.inputTranscript("Send it"))

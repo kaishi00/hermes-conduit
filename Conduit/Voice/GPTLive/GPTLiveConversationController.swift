@@ -1641,8 +1641,14 @@ final class GPTLiveConversationController: ObservableObject {
     private var deferredCardDelegations: [(id: String, text: String)] = []
 
     static let questionAnsweredHere = "Do not send or announce a question answer yourself. Conduit handles the user's finalized answer and will report the result."
-    static let confirmAnsweredOnScreen = "Do not send the user's answer to the confirmation on their screen, or say it was sent or done. It was already answered on the screen, and nothing was changed by voice."
+    static let confirmAnsweredOnScreen = "Do not send the user's answer to the confirmation on their screen, or say it was sent or done. It was already answered on the screen or is no longer waiting, and nothing was changed by voice."
     static let confirmAnsweredHere = "Do not send the user's answer to the confirmation on their screen, or say it was sent or done. Conduit answered it from their words and tells you how it went."
+
+    /// Whether a question takes the user's words before a confirmation: the
+    /// call's bound chat's, a job's, or a call from Hermes'.
+    private static func questionWaits(_ jobs: VoiceBackgroundJobSupervisor?) -> Bool {
+        jobs.map { $0.hasCallChatQuestion || !$0.jobsWaitingOnQuestion.isEmpty || $0.callWaitsOn != nil } ?? true
+    }
 
     private func captureCardSpeechTarget() {
         guard !sawUserTranscript else { return }
@@ -1654,8 +1660,7 @@ final class GPTLiveConversationController: ObservableObject {
         // A chat's question card, a job's question or a call from Hermes
         // takes the words first; a confirmation only when nothing else waits
         // on them.
-        let questionWaits = jobs.map { $0.hasCallChatQuestion || !$0.jobsWaitingOnQuestion.isEmpty || $0.callWaitsOn != nil } ?? true
-        confirmSpeechTarget = cardSpeechTarget == nil && !questionWaits ? jobs?.presentedConfirmForSpeech?() : nil
+        confirmSpeechTarget = cardSpeechTarget == nil && !Self.questionWaits(jobs) ? jobs?.presentedConfirmForSpeech?() : nil
     }
 
     private func handle(_ event: GPTLiveProtocol.ServerEvent) {
@@ -1721,6 +1726,7 @@ final class GPTLiveConversationController: ObservableObject {
                 // Frameless can finish with an empty transcript. Classify
                 // the whole collected turn; recall searches the part of it
                 // memory was on for.
+                let turnEntries = userTurnEntries
                 let finished = finishTurn(userTurnEntries, speaker: .user, text: wholeTurn ?? text)
                 openUserEntry = nil
                 userTurnEntries = []
@@ -1747,10 +1753,12 @@ final class GPTLiveConversationController: ObservableObject {
                     // the panel's tap, never relayed to Hermes as a request
                     // (issue 4605). The model hears how it went, so it never
                     // says "sent" before it was.
+                    // A question that started waiting while they spoke takes
+                    // the words first, as at capture.
                     if let confirmTarget, let jobs = supervisor as? VoiceBackgroundJobSupervisor,
-                       let answer = jobs.answerPresentedConfirmBySpeech,
+                       let answer = jobs.answerPresentedConfirmBySpeech, !Self.questionWaits(jobs),
                        !isLocalVoiceCommand(finished), let outcome = confirmTarget.spokenAnswer(finished),
-                       let answered = answer(confirmTarget, outcome) {
+                       let answered = answer(confirmTarget, outcome, turnEntries) {
                         cardSpeechConsumed = true
                         consumedSpeechNote = answered ? Self.confirmAnsweredHere : Self.confirmAnsweredOnScreen
                         lastConsumedCardSpeech = text

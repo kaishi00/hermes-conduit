@@ -452,9 +452,9 @@ extension AppState {
                 guard let self else { return nil }
                 return self.presentedConfirmForCallSpeech()
             }
-            supervisor.answerPresentedConfirmBySpeech = { [weak self] (prompt: PresentedConfirm, outcome: PresentedConfirmOutcome) -> Bool? in
+            supervisor.answerPresentedConfirmBySpeech = { [weak self] (prompt: PresentedConfirm, outcome: PresentedConfirmOutcome, turnEntries: [UUID]) -> Bool? in
                 guard let self else { return nil }
-                return self.answerPresentedConfirmBySpeech(prompt, outcome: outcome)
+                return self.answerPresentedConfirmBySpeech(prompt, outcome: outcome, turnEntries: turnEntries)
             }
         } else {
             supervisor.presentedConfirmForSpeech = nil
