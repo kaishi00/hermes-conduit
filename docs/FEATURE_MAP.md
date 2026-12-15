@@ -12101,8 +12101,9 @@ shows small ones only.
 the Needs you count, a plugin's `ctx.pet` lines) and its size and place on
 this computer · the small pets by a bot's face: the desktop's sidebar, rooms
 and Work cards, the phone's chat working line (in the orb's place) and Bots
-Home portraits · the pickers: Settings, Appearance, Pets (the Settings bot's
-pet, the show-pets switch, Settings search's rows for both) and Edit Bot, Pet,
+Home's portraits and list rows · the pickers: Settings, Appearance, Pets (the Settings bot's
+pet, the show-pets switch; Settings search finds the card and its switch,
+not the picker's buttons) and Edit Bot, Pet,
 on both apps · `ctx.pet` for Hermes Desktop plugins (see Hermes Desktop
 plugins) · the hidden `/pet`, `/hatch` and `/generate-pet` (Hermes refuses
 them for app chats) · Hermes' gallery, `pet.thumb` and `pet.select` (the
@@ -12111,7 +12112,7 @@ plugin adds nothing; no notifier route)
 **Desktop app:** has it (desktop#1822): the floating pet and its bubble, small pets in the sidebar, rooms and on working Work cards, Settings, Appearance, Pets and Edit Bot's Pet, `ctx.pet` (`desktop/src/renderer/src/state/pets.ts`, `desktop/src/renderer/src/components/FloatingPet.tsx`).
 
 **Code**
-- Phone: `Conduit/Services/BotPets.swift` (the reads, by dashboard and profile, a sheet sent once per revision, the 2-minute recheck, the pose order, the gallery's order), `Conduit/Views/BotPetViews.swift` (the sprite, the small pet, the Pets card and the picker), the working line in `Conduit/Views/ChatActivityRows.swift` with `petProfile` from `Conduit/Views/ChatRowState.swift`, the portraits in `Conduit/Views/V2/V2BotsHome.swift`, Edit Bot's Pet in `Conduit/Views/BotEditorSheet.swift`, the card in `Conduit/Views/AuxiliaryViews.swift`
+- Phone: `Conduit/Services/BotPets.swift` (the reads, by dashboard and profile, a sheet sent once per revision, the 2-minute recheck, the pose order, the gallery's order), `Conduit/Views/BotPetViews.swift` (the sprite, the small pet, the Pets card and the picker), the working line in `Conduit/Views/ChatActivityRows.swift` with `petProfile` from `Conduit/Views/ChatRowState.swift`, the portraits in `Conduit/Views/V2/V2BotsHome.swift` (with the pose each bot status takes), the list rows in `Conduit/Views/BotRosterView.swift`, Edit Bot's Pet in `Conduit/Views/BotEditorSheet.swift`, the card in `Conduit/Views/AuxiliaryViews.swift`
 - Desktop: `desktop/src/renderer/src/state/pets.ts`, `desktop/src/renderer/src/components/PetSprite.tsx`, `desktop/src/renderer/src/components/FloatingPet.tsx`, `desktop/src/renderer/src/components/FacePet.tsx`, `desktop/src/renderer/src/components/PetPicker.tsx`, `desktop/src/renderer/src/plugins/pet.ts`
 - Tests: `ConduitTests/BotPetsTests.swift`, `desktop/test/pets.test.ts`
 
@@ -12127,7 +12128,7 @@ plugin adds nothing; no notifier route)
 - The phone doesn't listen for Hermes' `pet.changed` (the desktop does): a pet picked elsewhere shows there within 2 minutes.
 - The phone's working line doesn't show a wave or failed pose at a turn's end; the desktop's floating pet does.
 
-**Checked:** 2026-12-14, #4589 with desktop#1822 (stage 1).
+**Checked:** 2026-12-14, #4589 with desktop#1822 (stage 1); #4592 (Bots Home list rows, review leftovers).
 
 ## HTML written in replies
 

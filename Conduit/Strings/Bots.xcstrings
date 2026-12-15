@@ -57371,88 +57371,6 @@
         }
       }
     },
-    "This Hermes can’t reach the pet gallery and has none installed." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dieser Hermes erreicht die Haustier-Galerie nicht und hat keine installiert."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Este Hermes no llega a la galería de mascotas y no tiene ninguna instalada."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce Hermes n’atteint pas la galerie de mascottes et n’en a aucune installée."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes ini tidak dapat menjangkau galeri peliharaan dan belum memasang satu pun."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Questo Hermes non raggiunge la galleria degli animaletti e non ne ha installati."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "この Hermes はペットギャラリーに接続できず、インストール済みのペットもありません。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 Hermes는 펫 갤러리에 연결할 수 없고 설치된 펫도 없습니다."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ten Hermes nie może połączyć się z galerią zwierzaków i nie ma żadnego zainstalowanego."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Este Hermes não alcança a galeria de mascotes e não tem nenhum instalado."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Этот Hermes не может открыть галерею питомцев, и установленных питомцев нет."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu Hermes evcil hayvan galerisine ulaşamıyor ve kurulu evcil hayvanı yok."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这个 Hermes 无法访问宠物图库，也没有安装任何宠物。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這個 Hermes 無法存取寵物圖庫，也沒有安裝任何寵物。"
-          }
-        }
-      }
-    },
     "This Hermes has no pets. They come with a newer Hermes." : {
       "localizations" : {
         "de" : {
@@ -57613,6 +57531,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "搜尋寵物"
+          }
+        }
+      }
+    },
+    "This Hermes has no pets to pick from." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Hermes hat keine Haustiere zur Auswahl."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Hermes no tiene mascotas para elegir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce Hermes n’a aucune mascotte à proposer."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes ini tidak punya peliharaan untuk dipilih."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo Hermes non ha animaletti tra cui scegliere."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この Hermes には選べるペットがありません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Hermes에는 고를 수 있는 펫이 없습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten Hermes nie ma zwierzaków do wyboru."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Hermes não tem mascotes para escolher."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У этого Hermes нет питомцев на выбор."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Hermes’te seçilecek evcil hayvan yok."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个 Hermes 没有可选的宠物。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個 Hermes 沒有可選的寵物。"
           }
         }
       }
