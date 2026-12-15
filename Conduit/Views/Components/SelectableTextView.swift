@@ -1628,6 +1628,10 @@ final class SelectableTextViewHostView: UIView {
 
     /// The quote marks drawn over this block's words (ComposerQuoteMarks).
     var quoteMarkViews: [UIView] = []
+    /// The words' key when its quote marks were last drawn: once it
+    /// changes, the reply's other blocks draw theirs again, as a quote
+    /// selected here may be theirs to mark now (ComposerQuoteMarks).
+    var quoteMarksBlockKey: String?
     private var quoteMarksLaidOutSize: CGSize = .zero
 
     init(textView: UITextView) {

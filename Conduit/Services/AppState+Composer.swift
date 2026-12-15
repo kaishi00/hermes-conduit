@@ -123,8 +123,17 @@ extension AppState {
             return whole.id
         }
         let passage = passageFolded(quote)
-        // A word or two is in too many replies to say which one it came from.
-        guard passage.count >= PinnedPassageMatch.minimumLineLength else { return nil }
+        guard !passage.isEmpty else { return nil }
+        // A word or two is in too many replies to say which one it came
+        // from, unless it's a whole line of one, as its mark is drawn
+        // (`Yes`, `No`; #4654's review).
+        guard passage.count >= PinnedPassageMatch.minimumLineLength else {
+            return earlier.last { reply in
+                reply.role == .assistant && reply.content.split(whereSeparator: \.isNewline).contains {
+                    passageFolded(drawnLine(String($0))) == passage
+                }
+            }?.id
+        }
         return earlier.last {
             $0.role == .assistant && passageFolded($0.content).contains(passage)
         }?.id
@@ -149,6 +158,14 @@ extension AppState {
                                  messageID: id, isPassage: !whole)
         }
         return ComposerReplyReference(quotes: quotes, threadID: reference.threadID) ?? reference
+    }
+
+    /// A Markdown line without its block marks (a quote's `>`s, a
+    /// heading's `#`, a list's bullet or number, a task's checkbox), as
+    /// it's drawn; the desktop reads a line the same way (quote.ts drawnLine).
+    static func drawnLine(_ line: String) -> String {
+        line.replacingOccurrences(of: #"^\s*(?:>\s*)*(?:#{1,6}\s+|(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)?"#,
+                                  with: "", options: .regularExpression)
     }
 
     /// Words as a selection reads them: whitespace folded, a link's text

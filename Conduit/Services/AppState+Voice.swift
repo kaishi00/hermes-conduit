@@ -537,7 +537,10 @@ extension AppState {
                 lastRuntimeID: last.runtimeID, runtimeID: resume == nil ? thread?.runtimeSessionID : nil,
                 lastChatProfile: last.recorder.chatProfile,
                 chatProfile: thread.flatMap { Self.voiceCallChatProfile(for: $0, profile: profile) },
-                lastDashboard: last.dashboard, dashboard: callDashboard.id
+                lastDashboard: last.dashboard, dashboard: callDashboard.id,
+                sameHermes: UUID(uuidString: last.dashboard).map { lastID in
+                    combinedHermesTwins(of: lastID).contains { $0.uuidString == callDashboard.id }
+                } ?? false
             ) ? last : nil
         }
         lastChatCall = nil
@@ -1561,8 +1564,7 @@ extension AppState {
     /// gave its kept runtime a new one).
     /// `screenIsTheCalls`: the dashboard on screen is the call's, so its
     /// client may answer when the call's own can't (issue 4520).
-    /// `profile`: the chat's, else the call's (nil: the one on screen),
-    /// named by the hang-up, since the hand-back may already have cleared
+    /// `profile`: the chat's, else the call's, named by the hang-up, since the hand-back may already have cleared
     /// the call's state `callThreadProfile` reads.
     func hostStoredChatID(for thread: VoiceThreadTarget, profile: String?,
                           using callClient: HermesClient? = nil,

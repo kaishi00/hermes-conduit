@@ -233,6 +233,43 @@ extension ChatTypographyTests {
         SelectableTextView.dismantleUIView(thirdHost, coordinator: third.makeCoordinator())
     }
 
+    /// #4654's review: a quote selected inside one block records that
+    /// block and which of its showings the selection starts at, overlapping
+    /// ones counted; one selected across blocks records none.
+    @MainActor
+    func testAQuoteRecordsTheBlockAndShowingItWasSelectedAt() throws {
+        SelectableTextViewPool.removeAll()
+        defer { SelectableTextViewPool.removeAll() }
+        let selection = MarkdownSelectionCoordinator()
+        let segments = [
+            MarkdownSelectionSegmentDescriptor(id: "block-0", order: 0, separatorBefore: ""),
+            MarkdownSelectionSegmentDescriptor(id: "block-1", order: 1, separatorBefore: "\n\n")
+        ]
+        selection.replaceSegments(segments, revision: "drawn")
+        let first = SelectableTextView(text: "Run it. Run it.", selectionCoordinator: selection, selectionSegment: segments[0])
+        let second = SelectableTextView(text: "ha ha ha", selectionCoordinator: selection, selectionSegment: segments[1])
+        let firstHost = first.makeUIViewForTests(coordinator: first.makeCoordinator(), drawsUntilTouched: true)
+        let secondHost = second.makeUIViewForTests(coordinator: second.makeCoordinator(), drawsUntilTouched: true)
+        firstHost.mountTextView()
+        secondHost.mountTextView()
+
+        selection.activateSelection(segmentID: "block-0", selectedRange: NSRange(location: 8, length: 7), windowPoint: .zero)
+        XCTAssertEqual(selection.quoteOccurrenceForActiveSelection(of: "Run it."),
+                       QuoteOccurrence(block: PinnedPassageMatch.blockKey("Run it. Run it."), index: 1))
+        // `ha ha` shows twice in `ha ha ha`, the second from the middle word.
+        selection.activateSelection(segmentID: "block-1", selectedRange: NSRange(location: 3, length: 5), windowPoint: .zero)
+        XCTAssertEqual(selection.quoteOccurrenceForActiveSelection(of: "ha ha"),
+                       QuoteOccurrence(block: PinnedPassageMatch.blockKey("ha ha ha"), index: 1))
+        XCTAssertEqual(PinnedPassageMatch.ranges(of: "ha ha", in: "ha ha ha", occurrence: 1), [NSRange(location: 3, length: 5)])
+
+        selection.activateSelection(segmentID: "block-0", selectedRange: NSRange(location: 8, length: 7), windowPoint: .zero)
+        selection.updateSelection(segmentID: "block-1", offset: 2, windowPoint: CGPoint(x: 0, y: 20))
+        XCTAssertNil(selection.quoteOccurrenceForActiveSelection(of: "Run it.\n\nha"), "across blocks: no one block's")
+        selection.clearSelection()
+        SelectableTextView.dismantleUIView(firstHost, coordinator: first.makeCoordinator())
+        SelectableTextView.dismantleUIView(secondHost, coordinator: second.makeCoordinator())
+    }
+
     /// Voice Control and Full Keyboard Access can't be detected, and they
     /// target the links in text: assistive technology asking drawn text
     /// for its elements gets the text view.

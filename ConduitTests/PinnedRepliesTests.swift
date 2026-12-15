@@ -760,6 +760,27 @@ final class PinnedRepliesTests: XCTestCase {
         XCTAssertEqual(PinnedPassageMatch.ranges(of: passage, in: "Intro\n No ", keepsShortLines: true), [NSRange(location: 7, length: 2)])
         XCTAssertEqual(PinnedPassageMatch.ranges(of: passage, in: "Yesterday, Nobody", keepsShortLines: true), [],
                        "never inside a longer line")
+        // #4660's review: one short passage named for no block (given back
+        // with only its words) is marked only where it's a whole line.
+        XCTAssertEqual(PinnedPassageMatch.ranges(of: "Yes", in: "Yes-men aside, pick one:\nYes", keepsShortLines: true),
+                       [NSRange(location: 25, length: 3)])
+        XCTAssertEqual(PinnedPassageMatch.ranges(of: "Yes", in: "Yes-men aside", keepsShortLines: true), [])
+        XCTAssertEqual(PinnedPassageMatch.ranges(of: "Yes", in: "Yes-men aside", occurrence: 0, keepsShortLines: true),
+                       [NSRange(location: 0, length: 3)], "selected there: its place")
+        // #4660's review: a settled reply draws a list item's or a quote's
+        // mark in the line; the words are the line without it.
+        XCTAssertEqual(PinnedPassageMatch.ranges(of: "Yes", in: "•\tYes\n•\tNo", keepsShortLines: true),
+                       [NSRange(location: 2, length: 3)])
+        XCTAssertEqual(PinnedPassageMatch.ranges(of: "No", in: "Pick:\n2.\tNo", keepsShortLines: true),
+                       [NSRange(location: 9, length: 2)])
+        XCTAssertEqual(PinnedPassageMatch.ranges(of: "Yes", in: "│ │ Yes", keepsShortLines: true),
+                       [NSRange(location: 4, length: 3)])
+        XCTAssertEqual(PinnedPassageMatch.ranges(of: "Yes", in: "•\tYesterday, nobody", keepsShortLines: true), [])
+
+        // A long quote's number goes on the block holding its first line.
+        XCTAssertTrue(PinnedPassageMatch.holdsStart(of: "No\nMaybe later", in: "•\tYes\n•\tNo"))
+        XCTAssertFalse(PinnedPassageMatch.holdsStart(of: "No\nMaybe later", in: "Nobody, then maybe later"))
+        XCTAssertTrue(PinnedPassageMatch.holdsStart(of: "Restart it\nthen check", in: "Restart it then check"))
 
         XCTAssertEqual(PinnedPassageMatch.blockKey("Restart  it.\n"), PinnedPassageMatch.blockKey("Restart it."))
         XCTAssertNotEqual(PinnedPassageMatch.blockKey("Restart it."), PinnedPassageMatch.blockKey("Then check."))

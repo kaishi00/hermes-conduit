@@ -376,8 +376,14 @@ enum PinnedPassageMatch {
         let whole = PinnedReply.folded(passage, limit: .max)
         guard !whole.isEmpty else { return [] }
         if let occurrence, occurrence > 0 {
-            let all = haystack.ranges(of: whole)
+            let all = haystack.ranges(of: whole, overlapping: true)
             if all.indices.contains(occurrence) { return [all[occurrence]] }
+        }
+        // A short passage no block was named for (a quote given back with
+        // only its words) is found as a whole line, so it shows there too,
+        // never inside a longer word (#4660's review).
+        if occurrence == nil, keepsShortLines, whole.count < minimumLineLength {
+            return wholeLineRange(of: whole, in: text).map { [$0] } ?? []
         }
         if let range = haystack.range(of: whole) { return [range] }
         var ranges: [NSRange] = []
@@ -394,12 +400,24 @@ enum PinnedPassageMatch {
         return ranges.sorted { $0.location < $1.location }
     }
 
+    /// Whether `text` holds where `passage` starts, so a quote's number goes
+    /// there: one line, wherever it shows; several, the block holds all of
+    /// it or its first line (a short one only as a whole line, so `No` isn't
+    /// found in `Nobody`; #4660's review).
+    static func holdsStart(of passage: String, in text: String) -> Bool {
+        let head = passage.split(whereSeparator: \.isNewline).first.map(String.init) ?? passage
+        guard head != passage else { return true }
+        return !wholeRanges(of: passage, in: text).isEmpty
+            || !ranges(of: head, in: text, keepsShortLines: true).isEmpty
+    }
+
     /// The UTF-16 ranges of every match of all of `passage` in `text`, in
-    /// order.
+    /// order, overlapping ones included (`ha ha` in `ha ha ha` twice), as
+    /// a quote's occurrence counts them.
     static func wholeRanges(of passage: String, in text: String) -> [NSRange] {
         let whole = PinnedReply.folded(passage, limit: .max)
         guard !whole.isEmpty else { return [] }
-        return Folded(text).ranges(of: whole)
+        return Folded(text).ranges(of: whole, overlapping: true)
     }
 
     /// A key for a block's words, the same across launches (a quote kept in
@@ -419,13 +437,22 @@ enum PinnedPassageMatch {
         let lines = text as NSString
         var found: NSRange?
         lines.enumerateSubstrings(in: NSRange(location: 0, length: lines.length), options: .byLines) { line, range, _, stop in
-            guard let line, PinnedReply.folded(line, limit: .max) == folded,
-                  let inLine = Folded(line).range(of: folded) else { return }
-            found = NSRange(location: range.location + inLine.location, length: inLine.length)
+            guard let line else { return }
+            // A list item or a quote draws its mark in the line (`•\tYes`,
+            // `1.\tYes`, `☐\tYes`, `│ Yes`): the words are the line without it.
+            let mark = (line as NSString).range(of: drawnLineMark, options: .regularExpression)
+            let words = mark.location == NSNotFound ? line : (line as NSString).substring(from: NSMaxRange(mark))
+            let offset = mark.location == NSNotFound ? 0 : NSMaxRange(mark)
+            guard PinnedReply.folded(words, limit: .max) == folded,
+                  let inLine = Folded(words).range(of: folded) else { return }
+            found = NSRange(location: range.location + offset + inLine.location, length: inLine.length)
             stop.pointee = true
         }
         return found
     }
+
+    /// The mark a drawn list item or quote line starts with.
+    private static let drawnLineMark = #"^\s*(?:(?:│\s?)+|(?:[•☑☐]|\d+[.)])\s+)"#
 
     /// `text` with whitespace folded as `PinnedReply.folded` does, and
     /// where each kept character sits in the original's UTF-16.
@@ -461,8 +488,9 @@ enum PinnedPassageMatch {
             ranges(of: needle, limit: 1).first
         }
 
-        /// Every match, in order, none overlapping the one before.
-        func ranges(of needle: String, limit: Int = .max) -> [NSRange] {
+        /// Every match, in order; none overlapping the one before unless
+        /// `overlapping`.
+        func ranges(of needle: String, limit: Int = .max, overlapping: Bool = false) -> [NSRange] {
             let target = Array(needle)
             guard !target.isEmpty, target.count <= characters.count else { return [] }
             var found: [NSRange] = []
@@ -472,7 +500,7 @@ enum PinnedPassageMatch {
                    characters[index..<(index + target.count)].elementsEqual(target) {
                     let start = starts[index]
                     found.append(NSRange(location: start, length: ends[index + target.count - 1] - start))
-                    index += target.count
+                    index += overlapping ? 1 : target.count
                     continue
                 }
                 index += 1
