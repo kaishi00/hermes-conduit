@@ -402,8 +402,8 @@ struct ComposerReplyReference: Equatable {
                 continue
             }
             // Quoted again from its reply: the chip takes the reply, so its
-            // mark shows.
-            if combined[index].messageID == nil, let messageID = quote.messageID {
+            // mark shows, and the showing quoted now, so the mark moves there.
+            if let messageID = quote.messageID {
                 let was = combined[index]
                 combined[index] = ComposerQuote(authorName: was.authorName, text: was.text, comment: was.comment, messageID: messageID,
                                                 isPassage: quote.isPassage, occurrence: quote.occurrence)

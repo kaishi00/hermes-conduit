@@ -16,7 +16,8 @@ enum ComposerQuoteMarks {
         let number: Int
         /// The composer that holds it, which opens its comment.
         let owner: UUID
-        /// Where it was selected, when its block holds it more than once.
+        /// The block it was selected in and which of its matches: no other
+        /// block's copy is marked.
         var occurrence: QuoteOccurrence? = nil
     }
 
@@ -74,8 +75,9 @@ extension SelectableTextViewHostView {
         let tint = UIColor(Color.conduitAccent)
         let block = PinnedPassageMatch.blockKey(text)
         for mark in marks {
-            // Selected at one of a block's several places: that place, and
-            // no other block's copy of it (issue 4524).
+            // Selected in one block: that place in it, and no other block's
+            // copy of it (issue 4524). Two blocks with the very same words
+            // share a key, so both are marked.
             var occurrence: Int?
             if let selected = mark.occurrence {
                 if selected.block == block {
@@ -116,14 +118,14 @@ extension SelectableTextViewHostView {
         }
     }
 
-    /// Which of this block's matches of `passage` a selection starting at
-    /// `location` (in the drawn text) is, when the block holds it more than
-    /// once; nil when it holds it once or not at all.
+    /// This block and which of its matches of `passage` a selection starting
+    /// at `location` (in the drawn text) is, so a copy in another block isn't
+    /// marked too (#4654's review); nil when the block doesn't hold it.
     func quoteOccurrence(of passage: String, at location: Int) -> QuoteOccurrence? {
         let readable = InlineTextPictures.readable(displayedAttributedText)
         let text = readable?.string ?? displayedText
         let matches = PinnedPassageMatch.wholeRanges(of: passage, in: text)
-        guard matches.count > 1 else { return nil }
+        guard !matches.isEmpty else { return nil }
         let drawnMatches = matches.map { match in
             readable.flatMap { InlineTextPictures.drawnRanges([match], offsets: $0.drawnOffsets).first } ?? match
         }

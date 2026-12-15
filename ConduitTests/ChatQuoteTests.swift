@@ -571,6 +571,10 @@ extension ComposerDraftStoreTests {
         XCTAssertEqual(found.quotes.map(\.messageID), ["a1", "a2", nil])
         XCTAssertEqual(found.quotes.map(\.isPassage), [true, false, false])
         XCTAssertEqual(found.quotes.map(\.text), reference.quotes.map(\.text))
+        // /undo has already taken the message out: every reply left is
+        // before it, the last one included.
+        let rewound = [row("u0", .user, "What should I do?"), row("a1", .assistant, "Rotate the keys every month.")]
+        XCTAssertEqual(AppState.recoveringQuotedReplies(reference, sent: sent, in: rewound).quotes.first?.messageID, "a1")
     }
 
     /// Issue 4524: where a passage was selected is kept in a stored draft.
@@ -582,6 +586,20 @@ extension ComposerDraftStoreTests {
         XCTAssertEqual(decoded.occurrence, QuoteOccurrence(block: "abc", index: 1))
         XCTAssertNil(ComposerQuote(authorName: "H", text: "x", occurrence: QuoteOccurrence(block: "abc", index: 1)).occurrence,
                      "a whole reply has no place in it")
+    }
+
+    /// Issue 4524: quoted again at another showing, the chip's mark moves
+    /// there and keeps its comment.
+    func testQuotingAPassageAgainMovesItsMarkToTheShowingQuotedNow() {
+        let first = ComposerReplyReference(quotes: [ComposerQuote(authorName: "H", text: "the keys", comment: "Mine",
+                                                                  messageID: "m1", isPassage: true)])!
+        let second = ComposerReplyReference(quotes: [ComposerQuote(authorName: "H", text: "the keys", messageID: "m1", isPassage: true,
+                                                                   occurrence: QuoteOccurrence(block: "abc", index: 1))])!
+        let moved = first.adding(second)
+        XCTAssertEqual(moved.quotes.count, 1)
+        XCTAssertEqual(moved.quotes.first?.occurrence, QuoteOccurrence(block: "abc", index: 1))
+        XCTAssertEqual(moved.quotes.first?.comment, "Mine")
+        XCTAssertNil(moved.adding(first).quotes.first?.occurrence, "back at the first showing")
     }
 
     func testQuotesAreKeptWithTheirCommentsInAStoredDraft() throws {

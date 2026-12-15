@@ -134,12 +134,11 @@ extension AppState {
     /// each finds the reply it came from again (as `quotedReplyMessageID`
     /// does for a "Replying to" card), so a passage's mark shows in it
     /// again (issue 4524). Only replies before the message given back: the
-    /// rows after it answered it. A quote no reply holds stays as it was.
+    /// rows after it answered it. Once /undo has taken that message out,
+    /// every reply left is before it. A quote no reply holds stays as it was.
     static func recoveringQuotedReplies(_ reference: ComposerReplyReference, sent text: String,
                                         in transcript: [ChatMessage]) -> ComposerReplyReference {
-        let end = transcript.lastIndex { $0.role == .user && $0.content == text }
-            ?? transcript.lastIndex { $0.role == .user }
-            ?? transcript.endIndex
+        let end = transcript.lastIndex { $0.role == .user && $0.content == text } ?? transcript.endIndex
         let earlier = Array(transcript[..<end])
         let quotes = reference.quotes.map { quote -> ComposerQuote in
             guard quote.messageID == nil,
