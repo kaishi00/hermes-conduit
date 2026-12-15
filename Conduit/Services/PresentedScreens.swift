@@ -296,8 +296,31 @@ struct PresentedConfirm: Identifiable, Equatable {
     func spokenAnswer(_ words: String) -> PresentedConfirmOutcome? {
         // Room work takes only its phrase ("start it"), never a bare yes.
         if isConfirmed(by: words, bareYes: room?.work != true) { return .confirmed }
-        if isDeclined(by: words) { return .declined }
+        // Its own phrase, then a no ("send it, no wait"): the words take
+        // the yes back or correct it, and an unclear answer leaves the
+        // panel for a tap.
+        if isDeclined(by: words), !opensWithSpokenYes(words) { return .declined }
         return nil
+    }
+
+    /// Whether the words begin with one of its spoken-yes phrases, after
+    /// any yes words ("yes, send it, no wait").
+    private func opensWithSpokenYes(_ words: String) -> Bool {
+        let leads: Set<String> = ["yes", "yeah", "yep", "ok", "okay", "sure", "please"]
+        let said = Self.words(in: words)
+        // The phrase may itself begin with a yes word ("go ahead"), so it
+        // is tried at the start and after each leading yes word.
+        var starts = [0]
+        for (index, word) in said.enumerated() {
+            guard leads.contains(word) || VoiceCallDecisionOutcome.isYes(word) else { break }
+            starts.append(index + 1)
+        }
+        // A phrase Hermes listed that is itself a refusal ("no") is no yes.
+        return spokenYes.contains { phrase in
+            let wanted = Self.words(in: phrase)
+            return !wanted.isEmpty && !VoiceThreadRouting.containsRefusal(phrase)
+                && starts.contains { said[$0...].starts(with: wanted) }
+        }
     }
 
     /// Whether the user's own words turn it down: an answer led by a no, a
