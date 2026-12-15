@@ -256,7 +256,9 @@ struct V2PulsePage: View {
     private var offersQuietToday: Bool { canQuiet && page?.quietNow == nil }
 
     /// Kept out of `body`, whose expression the type-checker otherwise stalls
-    /// on (Smoke, #2020).
+    /// on (Smoke, #2020). Standing as its tab's root beside a Duo's strip
+    /// tabs, Add stays and the rest fold into More, so the buttons iOS
+    /// stands down the strip end above the tab bar (issue 4680).
     @ToolbarContentBuilder
     private var pageToolbar: some ToolbarContent {
         if appState.pulseTakesAsks {
@@ -269,35 +271,64 @@ struct V2PulsePage: View {
                 .accessibilityIdentifier("pulse.add")
             }
         }
-        if offersQuietToday {
+        if foldsSecondaryButtons {
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    quiet(true)
+                Menu {
+                    secondaryButtons
                 } label: {
-                    Label(AppLocalization.string("Quiet for today"), systemImage: "moon.zzz")
+                    Label("More", systemImage: "ellipsis.circle")
                 }
-                .disabled(quieting)
-                .accessibilityIdentifier("pulse.quiet-today")
+                .accessibilityIdentifier("pulse.more")
             }
+        } else {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                secondaryButtons
+            }
+        }
+    }
+
+    /// Quiet for today, What Pulse left out and What Pulse learned: in the
+    /// toolbar, or in its More menu (`foldsSecondaryButtons`).
+    @ViewBuilder
+    private var secondaryButtons: some View {
+        if offersQuietToday {
+            Button {
+                quiet(true)
+            } label: {
+                Label(AppLocalization.string("Quiet for today"), systemImage: "moon.zzz")
+            }
+            .disabled(quieting)
+            .accessibilityIdentifier("pulse.quiet-today")
         }
         if appState.pulseExplainsLearning {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showsLeftOut = true
-                } label: {
-                    Label(AppLocalization.string("What Pulse left out"), systemImage: "tray.full")
-                }
-                .accessibilityIdentifier("pulse.left-out")
-            }
-        }
-        ToolbarItem(placement: .topBarTrailing) {
             Button {
-                showsLearned = true
+                showsLeftOut = true
             } label: {
-                Label(AppLocalization.string("What Pulse learned"), systemImage: "slider.horizontal.3")
+                Label(AppLocalization.string("What Pulse left out"), systemImage: "tray.full")
             }
-            .accessibilityIdentifier("pulse.learned")
+            .accessibilityIdentifier("pulse.left-out")
         }
+        Button {
+            showsLearned = true
+        } label: {
+            Label(AppLocalization.string("What Pulse learned"), systemImage: "slider.horizontal.3")
+        }
+        .accessibilityIdentifier("pulse.learned")
+    }
+
+    /// More than the strip holds beside the tabs (`V2StatusStrip.pageToolbarLimit`).
+    private var foldsSecondaryButtons: Bool {
+        Self.foldsSecondaryButtons(besideStripTabs: shell.foldsPageToolbar, takesAsks: appState.pulseTakesAsks,
+                                   offersQuiet: offersQuietToday, explainsLearning: appState.pulseExplainsLearning)
+    }
+
+    /// Quiet, Left out and Learned fold into More beside the strip's tabs
+    /// once Add and they come to more than the strip holds there; one of
+    /// them alone stays a button.
+    static func foldsSecondaryButtons(besideStripTabs: Bool, takesAsks: Bool, offersQuiet: Bool, explainsLearning: Bool) -> Bool {
+        guard besideStripTabs else { return false }
+        let secondary = 1 + (offersQuiet ? 1 : 0) + (explainsLearning ? 1 : 0)
+        return (takesAsks ? 1 : 0) + secondary > V2StatusStrip.pageToolbarLimit
     }
 
     var body: some View {
