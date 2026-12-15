@@ -7369,11 +7369,12 @@ point to and the notifier README
 
 **Rulings**
 - Each tool's description opens with one sentence that says what the tool does (its verbs: call, add, set, read) and fits Hermes' cap, so the catalog shows it whole; the details follow. Hermes asks the same of its own tools (2026-11-03, #1709, notifier #525, issue 177).
+- A tool only Conduit can act on is offered only once a Conduit uses the profile, so a Hermes no Conduit uses pays for none of their schemas: `conduit_chat_done`, the `conduit_page_*` tools and `conduit_react` when a Conduit is paired with the relay or has exchanged with the host in the last 30 days (the desktop app counts: a profile no phone paired takes its exchange, `notifier/conduit_here.py` `available()`), the `work_*` tools while workstreams are on and a Conduit uses the profile so, or the bot already has work, and `conduit_pulse_add` only while Pulse is on (an `@pulse` with Pulse off is told it's off). The skills stay registered: Hermes' `register_skill` takes no check (malaiwah, notifier #1503 carried in notifier #1598, notifier issue 1476).
 
 **Open gaps**
 - When the catalog is over Hermes' budget (4,000 tokens, or 5% of a small context) with many MCP tools, Hermes lists names only, or collapses the largest group to a count, so these lines go unseen and the model has to search. Not handled: nothing the plugin can set (#1709).
 
-**Checked:** 2026-11-03, #1709 (seeded: emory's Classic call on issue 177 said it couldn't call; notifier #525).
+**Checked:** 2026-12-15, #4647 with notifier #1598 (malaiwah's #1503: Conduit-only tools offered once a Conduit uses the profile, Pulse's add tool while Pulse is on; the app and the desktop need no change, a Conduit exchanging with the host is what turns them on, and #1598's review let a profile no phone paired take the desktop's exchange, which it turned away before); 2026-11-03, #1709 (seeded: emory's Classic call on issue 177 said it couldn't call; notifier #525).
 
 ## Skill and tool switches
 
