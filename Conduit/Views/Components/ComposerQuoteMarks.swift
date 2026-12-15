@@ -50,6 +50,11 @@ enum ComposerQuoteMarks {
         marksByOwner.values.flatMap { $0.filter { $0.messageID == messageID } }
     }
 
+    /// Whether a block of the reply on screen has these words now.
+    static func showsBlock(_ key: String, inMessage messageID: String) -> Bool {
+        hosts.allObjects.contains { $0.replyMessageID == messageID && $0.window != nil && $0.quoteBlockKey == key }
+    }
+
     static func open(_ mark: Mark) {
         openers[mark.owner]?(mark.number)
     }
@@ -75,14 +80,17 @@ extension SelectableTextViewHostView {
         let tint = UIColor(Color.conduitAccent)
         let block = PinnedPassageMatch.blockKey(text)
         for mark in marks {
-            // Selected in one block: that place in it, and no other block's
-            // copy of it (issue 4524). Two blocks with the very same words
-            // share a key, so both are marked.
+            // Selected in one block: that place in it, and nothing in any
+            // other block, a copy of it or a line of it (issue 4524, #4654's
+            // review). Two blocks with the very same words share a key, so
+            // both are marked. A block whose words changed since (a reply
+            // still streaming then) is no longer there: the passage is
+            // looked for as if no block were named.
             var occurrence: Int?
             if let selected = mark.occurrence {
                 if selected.block == block {
                     occurrence = selected.index
-                } else if !PinnedPassageMatch.wholeRanges(of: mark.passage, in: text).isEmpty {
+                } else if ComposerQuoteMarks.showsBlock(selected.block, inMessage: replyMessageID) {
                     continue
                 }
             }
@@ -118,6 +126,11 @@ extension SelectableTextViewHostView {
         }
     }
 
+    /// The key of this block's words as a quote names them.
+    var quoteBlockKey: String {
+        PinnedPassageMatch.blockKey(InlineTextPictures.readable(displayedAttributedText)?.string ?? displayedText)
+    }
+
     /// This block and which of its matches of `passage` a selection starting
     /// at `location` (in the drawn text) is, so a copy in another block isn't
     /// marked too (#4654's review); nil when the block doesn't hold it.
@@ -129,7 +142,9 @@ extension SelectableTextViewHostView {
         let drawnMatches = matches.map { match in
             readable.flatMap { InlineTextPictures.drawnRanges([match], offsets: $0.drawnOffsets).first } ?? match
         }
-        let index = drawnMatches.firstIndex { NSMaxRange($0) > location } ?? 0
+        // The match the selection starts at; else the first after it.
+        let index = drawnMatches.firstIndex { $0.location == location }
+            ?? drawnMatches.firstIndex { NSMaxRange($0) > location } ?? 0
         return QuoteOccurrence(block: PinnedPassageMatch.blockKey(text), index: index)
     }
 

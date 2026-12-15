@@ -123,8 +123,16 @@ extension AppState {
             return whole.id
         }
         let passage = passageFolded(quote)
-        // A word or two is in too many replies to say which one it came from.
-        guard passage.count >= PinnedPassageMatch.minimumLineLength else { return nil }
+        // A word or two is in too many replies to say which one it came
+        // from, unless it's a whole line of one, as its mark is drawn
+        // (`Yes`, `No`; #4654's review).
+        guard passage.count >= PinnedPassageMatch.minimumLineLength else {
+            return earlier.last { reply in
+                reply.role == .assistant && reply.content.split(whereSeparator: \.isNewline).contains {
+                    passageFolded(String($0)) == passage
+                }
+            }?.id
+        }
         return earlier.last {
             $0.role == .assistant && passageFolded($0.content).contains(passage)
         }?.id

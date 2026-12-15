@@ -332,6 +332,9 @@ extension ComposerDraftStoreTests {
         XCTAssertNil(AppState.quotedReplyMessageID(quote: "not in any", quotedIn: "u1", in: transcript))
         XCTAssertNil(AppState.quotedReplyMessageID(quote: "ok", quotedIn: "u1", in: [row("a1", .assistant, "It is ok."), row("u1", .user, "Q")]),
                      "A passage under four characters is too common to find its reply by")
+        let choices = [row("a1", .assistant, "Pick one:\nYes\nNo"), row("a2", .assistant, "Yesterday it rained."), row("u1", .user, "Q")]
+        XCTAssertEqual(AppState.quotedReplyMessageID(quote: "Yes", quotedIn: "u1", in: choices), "a1",
+                       "unless it's a whole line of one, as its mark is drawn (#4654's review)")
         let marked = [row("a1", .assistant, "**Keep** your `secrets` safe."), row("u1", .user, "Q")]
         XCTAssertEqual(
             AppState.quotedReplyMessageID(quote: "Keep your secrets", quotedIn: "u1", in: marked), "a1",

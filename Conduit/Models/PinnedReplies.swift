@@ -376,7 +376,7 @@ enum PinnedPassageMatch {
         let whole = PinnedReply.folded(passage, limit: .max)
         guard !whole.isEmpty else { return [] }
         if let occurrence, occurrence > 0 {
-            let all = haystack.ranges(of: whole)
+            let all = haystack.ranges(of: whole, overlapping: true)
             if all.indices.contains(occurrence) { return [all[occurrence]] }
         }
         if let range = haystack.range(of: whole) { return [range] }
@@ -395,11 +395,12 @@ enum PinnedPassageMatch {
     }
 
     /// The UTF-16 ranges of every match of all of `passage` in `text`, in
-    /// order.
+    /// order, overlapping ones included (`ha ha` in `ha ha ha` twice), as
+    /// a quote's occurrence counts them.
     static func wholeRanges(of passage: String, in text: String) -> [NSRange] {
         let whole = PinnedReply.folded(passage, limit: .max)
         guard !whole.isEmpty else { return [] }
-        return Folded(text).ranges(of: whole)
+        return Folded(text).ranges(of: whole, overlapping: true)
     }
 
     /// A key for a block's words, the same across launches (a quote kept in
@@ -461,8 +462,9 @@ enum PinnedPassageMatch {
             ranges(of: needle, limit: 1).first
         }
 
-        /// Every match, in order, none overlapping the one before.
-        func ranges(of needle: String, limit: Int = .max) -> [NSRange] {
+        /// Every match, in order; none overlapping the one before unless
+        /// `overlapping`.
+        func ranges(of needle: String, limit: Int = .max, overlapping: Bool = false) -> [NSRange] {
             let target = Array(needle)
             guard !target.isEmpty, target.count <= characters.count else { return [] }
             var found: [NSRange] = []
@@ -472,7 +474,7 @@ enum PinnedPassageMatch {
                    characters[index..<(index + target.count)].elementsEqual(target) {
                     let start = starts[index]
                     found.append(NSRange(location: start, length: ends[index + target.count - 1] - start))
-                    index += target.count
+                    index += overlapping ? 1 : target.count
                     continue
                 }
                 index += 1

@@ -601,15 +601,17 @@ extension AppState {
     static func continuesChatCall(lastChatID: String, lastProfile: String, endedAt: Date, chatID: String?, profile: String, now: Date,
                                   lastRuntimeID: String? = nil, runtimeID: String? = nil,
                                   lastChatProfile: String? = nil, chatProfile: String? = nil,
-                                  lastDashboard: String? = nil, dashboard: String? = nil) -> Bool {
+                                  lastDashboard: String? = nil, dashboard: String? = nil,
+                                  sameHermes: Bool = false) -> Bool {
         guard profile == lastProfile else { return false }
         if let chatID {
             guard chatID == lastChatID else { return false }
         } else {
             // A runtime id is one Hermes host's: on another dashboard it may
-            // name another chat.
+            // name another chat, unless that dashboard is the same Hermes
+            // saved twice (`sameHermes`, combinedHermesTwins).
             guard let runtimeID, !runtimeID.isEmpty, runtimeID == lastRuntimeID,
-                  chatProfile == lastChatProfile, dashboard == lastDashboard else { return false }
+                  chatProfile == lastChatProfile, dashboard == lastDashboard || sameHermes else { return false }
         }
         let gap = now.timeIntervalSince(endedAt)
         return gap >= 0 && gap <= chatCallReconnectWindow
