@@ -1754,15 +1754,16 @@ struct BotPortraitCell<MenuContent: View>: View {
                 askerColor: askerColor(status)
             ))
             .scaleEffect(mergeReady ? 1.1 : 1)
-            .overlay(alignment: .bottomLeading) {
-                // The bot's pet (petdex), small on the face's one free
-                // corner (the pin, the Needs you badge, the check and the
-                // dashboard badge hold the others), moving only while the
+            .overlay(alignment: .leading) {
+                // The bot's pet (petdex), small at the face's leading edge,
+                // the one place nothing else sits (the pin, the Needs you
+                // badge, the check and the dashboard badge hold the corners;
+                // the status pill the lower edge), moving only while the
                 // bot works. A far dashboard's bot in a combined grid has
                 // none yet: its pets are read from the dashboard on screen.
                 if dashboardBadge == nil || dashboardBadge == appState.activeDashboardID {
                     BotPetMark(profile: bot.name, pose: PetPose(status), height: max(22, portraitSize * 0.38), moving: animates)
-                        .offset(x: -6, y: 6)
+                        .offset(x: -8)
                 }
             }
             .overlay(alignment: .topLeading) {
