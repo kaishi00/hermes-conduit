@@ -71,10 +71,9 @@ final class FakeVoiceJobBackend {
     /// Runs inside submit, so a test can deliver events mid-submission.
     var onSubmit: (@MainActor (_ sessionID: String) -> Void)?
     /// The admission each send's receipt names, as the session authority's
-    /// does (issue 4338): a send's, or a thread turn's, recorded under its
-    /// chat once its submit returns; the chat's last one is kept otherwise.
+    /// does (issue 4338): a send's, or a thread turn's, told to the request
+    /// whose send it is (SubmissionReceipts) once its submit returns.
     var admitsOnSubmit: String?
-    private(set) var admissions: [String: String] = [:]
     /// Awaited inside submit, after `onSubmit`, so a test can cancel while
     /// the submit is on its way.
     var duringSubmit: (@MainActor () async -> Void)?
@@ -208,9 +207,8 @@ final class FakeVoiceJobBackend {
                 self.onSubmit?(id)
                 await self.duringSubmit?()
                 if let error = self.submitError { throw error }
-                if let admission = self.admitsOnSubmit { self.admissions[id] = admission }
+                if let admission = self.admitsOnSubmit { SubmissionReceipts.current?.note(admission) }
             },
-            submittedAdmission: { [self] id in self.admissions[id] },
             reportTurnSurface: { [self] id, text, fromWatch in
                 self.surfaceReports.append((id, text, fromWatch))
                 await self.onSurfaceReport?()
@@ -258,7 +256,7 @@ final class FakeVoiceJobBackend {
                 self.onThreadSubmit?()
                 await self.duringThreadSubmit?()
                 if let error = self.threadSubmitError { throw error }
-                if let admission = self.admitsOnSubmit { self.admissions[runtimeID] = admission }
+                if let admission = self.admitsOnSubmit { SubmissionReceipts.current?.note(admission) }
                 return runtimeID
             },
             redirect: { [self] id, text in
@@ -2201,6 +2199,96 @@ extension VoiceConversationControllerTests {
         guard await waitFor({ supervisor.jobs.first?.admissionID == "adm-call" }) else { return }
         XCTAssertNotEqual(supervisor.jobs.first?.status, .needsInput, "a typed turn's card isn't the call's to answer")
         XCTAssertNil(supervisor.jobs.first?.waitingApproval)
+    }
+
+    /// #4655's review: a send typed on this device, or from a Shortcut,
+    /// while the request's is under way is admitted in a task of its own:
+    /// its receipt isn't the request's, whichever comes in last.
+    func testARequestTakesItsOwnReceiptNotAnOverlappingSends() async {
+        let chat = VoiceThreadTarget(runtimeSessionID: "rt-chat", storedSessionID: "st-chat", title: "Build")
+        let (supervisor, fake) = makeThreadSupervisor()
+        fake.admitsOnSubmit = "adm-call"
+        fake.duringSubmit = {
+            await Task.detached { @MainActor in SubmissionReceipts.current?.note("adm-typed") }.value
+        }
+        _ = await supervisor.continueJob(instructions: "and the logs", in: chat)
+        guard await waitFor({ supervisor.jobs.first?.status == .running }) else { return }
+        XCTAssertEqual(supervisor.jobs.first?.admissionID, "adm-call")
+        supervisor.observe(.messageComplete(sessionId: "rt-chat", messageId: "m-typed", content: "Pasta.", reasoning: nil),
+                           admissionID: "adm-typed")
+        XCTAssertEqual(supervisor.jobs.first?.status, .running, "the typed send's reply isn't the request's")
+        // The same for a thread turn.
+        let (turns, turnsFake) = makeThreadSupervisor()
+        turnsFake.admitsOnSubmit = "adm-turn"
+        turnsFake.duringThreadSubmit = {
+            await Task.detached { @MainActor in SubmissionReceipts.current?.note("adm-typed") }.value
+        }
+        _ = turns.startThreadTurn(request: "check the build")
+        guard await waitFor({ turns.jobs.first?.status == .running }) else { return }
+        XCTAssertEqual(turns.jobs.first?.admissionID, "adm-turn")
+        // And outside any request's send, nothing is told.
+        XCTAssertNil(SubmissionReceipts.current)
+    }
+
+    /// #4655's review: the hold starts with the report. A typed turn that
+    /// starts and ends while the request's report is on its way neither
+    /// starts the request running (so it's still sent) nor settles it.
+    func testATypedTurnDuringTheReportWaitsForTheReceipt() async {
+        let chat = VoiceThreadTarget(runtimeSessionID: "rt-chat", storedSessionID: "st-chat", title: "Build")
+        let (supervisor, fake) = makeThreadSupervisor()
+        fake.admitsOnSubmit = "adm-call"
+        fake.onSurfaceReport = { [weak supervisor] in
+            supervisor?.observe(.messageStart(sessionId: "rt-chat"), admissionID: "adm-typed")
+            supervisor?.observe(.messageDelta(sessionId: "rt-chat", text: "Typed"), admissionID: "adm-typed")
+            supervisor?.observe(.messageComplete(sessionId: "rt-chat", messageId: "m-typed", content: "Typed answer.", reasoning: nil),
+                                admissionID: "adm-typed")
+        }
+        _ = await supervisor.continueJob(instructions: "and the logs", in: chat)
+        guard await waitFor({ supervisor.jobs.first?.admissionID == "adm-call" }) else { return }
+        XCTAssertEqual(fake.submissions.count, 1, "the typed turn's start didn't stop the request going")
+        XCTAssertNil(supervisor.jobs.first?.result, "the typed turn's reply isn't the job's")
+        supervisor.observe(.messageComplete(sessionId: "rt-chat", messageId: "m-call", content: "The logs are clean.", reasoning: nil),
+                           admissionID: "adm-call")
+        XCTAssertEqual(supervisor.jobs.first?.result, "The logs are clean.")
+    }
+
+    /// #4655's review: a cancel while the report is on its way sends
+    /// nothing; what was held is told again and settles nothing.
+    func testACancelDuringTheReportDropsWhatWasHeld() async throws {
+        let chat = VoiceThreadTarget(runtimeSessionID: "rt-chat", storedSessionID: "st-chat", title: "Build")
+        let (supervisor, fake) = makeThreadSupervisor()
+        fake.admitsOnSubmit = "adm-call"
+        fake.onSurfaceReport = { [weak supervisor] in
+            guard let supervisor, let id = supervisor.jobs.first?.id else { return }
+            supervisor.observe(.messageComplete(sessionId: "rt-chat", messageId: "m-typed", content: "Typed answer.", reasoning: nil),
+                               admissionID: "adm-typed")
+            _ = await supervisor.cancel(jobID: id)
+        }
+        _ = await supervisor.continueJob(instructions: "and the logs", in: chat)
+        guard await waitFor({ supervisor.jobs.first?.awaitsAdmission == false }) else { return }
+        XCTAssertTrue(fake.submissions.isEmpty, "nothing was sent")
+        XCTAssertEqual(supervisor.jobs.first?.status, .cancelled)
+        XCTAssertNil(supervisor.jobs.first?.result)
+    }
+
+    /// #4655's review: while fresh words are still being sent, their turn
+    /// may already run under an admission of its own (the answer lost on
+    /// the way): the request follows it, as once they're taken.
+    func testARequestFollowsItsFollowUpsTurnWhileTheWordsAreStillSending() async throws {
+        let chat = VoiceThreadTarget(runtimeSessionID: "rt-chat", storedSessionID: "st-chat", title: "Build")
+        let (supervisor, fake) = makeThreadSupervisor()
+        fake.admitsOnSubmit = "adm-call"
+        _ = await supervisor.continueJob(instructions: "book a table for Sam", in: chat)
+        guard await waitFor({ supervisor.jobs.first?.admissionID == "adm-call" }) else { return }
+        let job = try XCTUnwrap(supervisor.jobs.first)
+        fake.parksRedirect = true
+        let following = Task { await supervisor.followUp(jobID: job.id, words: "make it Alex") }
+        await fake.redirectParked.waitUntil(1)
+        XCTAssertEqual(supervisor.jobs.first?.followUp, .sending)
+        supervisor.observe(.messageStart(sessionId: "rt-chat"), admissionID: "adm-next")
+        XCTAssertEqual(supervisor.jobs.first?.admissionID, "adm-next", "the words' turn is the request's")
+        fake.releaseRedirect()
+        _ = await following.value
     }
 
     /// Issue 4338: a phone call's thread turn in its chat takes only its

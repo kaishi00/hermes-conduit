@@ -4186,6 +4186,7 @@ final class HermesClient: ObservableObject {
         if !hidden, sentToAuthority || speaksSessionAuthority || forwarded,
            let admission = result.objectValue?["admission_id"]?.stringValue, !admission.isEmpty {
             Self.admittedAdmissions[sessionId] = admission
+            SubmissionReceipts.current?.note(admission)
         } else if !hidden, !(sentToAuthority || speaksSessionAuthority) {
             Self.admittedAdmissions.removeValue(forKey: sessionId)
         }
