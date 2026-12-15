@@ -12101,7 +12101,7 @@ shows small ones only.
 the Needs you count, a plugin's `ctx.pet` lines) and its size and place on
 this computer · the small pets by a bot's face: the desktop's sidebar, rooms
 and Work cards, the phone's chat working line (in the orb's place) and Bots
-Home's portraits and list rows · the pickers: Settings, Appearance, Pets (the Settings bot's
+Home's portraits and list rows (posed by the bot's status and its live step) · the pickers: Settings, Appearance, Pets (the Settings bot's
 pet, the show-pets switch; Settings search finds the card and its switch,
 not the picker's buttons) and Edit Bot, Pet,
 on both apps · `ctx.pet` for Hermes Desktop plugins (see Hermes Desktop
@@ -12128,7 +12128,7 @@ plugin adds nothing; no notifier route)
 - The phone doesn't listen for Hermes' `pet.changed` (the desktop does): a pet picked elsewhere shows there within 2 minutes.
 - The phone's working line doesn't show a wave or failed pose at a turn's end; the desktop's floating pet does.
 
-**Checked:** 2026-12-14, #4589 with desktop#1822 (stage 1); #4592 (Bots Home list rows, review leftovers).
+**Checked:** 2026-12-14, #4589 with desktop#1822 (stage 1); #4592 (Bots Home list rows, review leftovers); #4593 (step poses on Bots Home, read failures).
 
 ## HTML written in replies
 
