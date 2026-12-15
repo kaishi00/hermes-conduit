@@ -447,9 +447,19 @@ extension AppState {
         let presentWatch = answersConfirms ? watchPresentedConfirms(for: mode) : nil
         // GPT-Live's spoken yes or no to a confirmation, read from the
         // user's words (its delegations may carry no marker, issue 4605).
-        supervisor.presentedConfirmForSpeech = answersConfirms ? { [weak self] in self?.presentedConfirmForCallSpeech() } : nil
-        supervisor.answerPresentedConfirmBySpeech = answersConfirms
-            ? { [weak self] prompt, outcome in self?.answerPresentedConfirmBySpeech(prompt, outcome: outcome) } : nil
+        if answersConfirms {
+            supervisor.presentedConfirmForSpeech = { [weak self] () -> PresentedConfirm? in
+                guard let self else { return nil }
+                return self.presentedConfirmForCallSpeech()
+            }
+            supervisor.answerPresentedConfirmBySpeech = { [weak self] (prompt: PresentedConfirm, outcome: PresentedConfirmOutcome) -> Bool? in
+                guard let self else { return nil }
+                return self.answerPresentedConfirmBySpeech(prompt, outcome: outcome)
+            }
+        } else {
+            supervisor.presentedConfirmForSpeech = nil
+            supervisor.answerPresentedConfirmBySpeech = nil
+        }
         supervisor.hostToolsWatch = phoneWatch == nil && presentWatch == nil ? nil : AnyCancellable {
             phoneWatch?.cancel()
             presentWatch?.cancel()
