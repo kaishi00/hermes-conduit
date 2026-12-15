@@ -628,7 +628,10 @@ final class GeminiLiveSession {
     }
 
     private func handle(_ event: GeminiLiveProtocol.ServerEvent, connection id: UUID) {
-        if case .toolCall = event, id == connectionID { stretchCalledFunction = true }
+        if case .toolCall = event, id == connectionID {
+            stretchCalledFunction = true
+            if startingFresh == .thinkingStalled { stallWasNotOne() }
+        }
         switch event {
         case .interactionIdle(let idle):
             guard thinkingConnection, id == connectionID else { return }
@@ -737,6 +740,18 @@ final class GeminiLiveSession {
         isHandingOff = true
         connectTask?.cancel()
         connectTask = Task { [weak self] in await self?.connect(attempt: 0) }
+    }
+
+    /// The stalled connection called a function before the fresh session
+    /// took over: it was only slow, so the call stays on it, thinking on.
+    private func stallWasNotOne() {
+        geminiLiveLogger.notice("Gemini Live called a function after all; staying on the thinking session")
+        connectTask?.cancel()
+        dropHandoff()
+        awaitingSetup = nil
+        startingFresh = nil
+        thinkingStalled = false
+        thinkingStalls.clear(connectedModel)
     }
 
     /// Sets up the next connection while the current one keeps serving.

@@ -50,6 +50,13 @@ enum GeminiLiveThinkingStall {
             defaults?.set(stalls.mapValues(\.timeIntervalSince1970), forKey: GeminiLiveThinkingStall.defaultsKey)
         }
 
+        /// A stall that wasn't one after all: the model called a function
+        /// before the fresh session took over.
+        func clear(_ model: String) {
+            stalls[Self.key(model)] = nil
+            defaults?.set(stalls.mapValues(\.timeIntervalSince1970), forKey: GeminiLiveThinkingStall.defaultsKey)
+        }
+
         /// `models/gemini-4-live` and `gemini-4-live` are one model.
         private static func key(_ model: String) -> String {
             let name = model.lowercased()

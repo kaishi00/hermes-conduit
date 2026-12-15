@@ -612,6 +612,30 @@ extension VoiceConversationControllerTests {
         XCTAssertFalse(stalls.stalledRecently("gemini-4-live", now: Date().addingTimeInterval(GeminiLiveThinkingStall.remembered + 1)), "a day later thinking is tried again")
     }
 
+    /// A function call on the old connection before the fresh one takes
+    /// over: it wasn't a stall, so the call stays on it with thinking.
+    func testGeminiLiveFunctionCallBeforeTakeoverCancelsTheStallHandoff() async throws {
+        let stalls = GeminiLiveThinkingStall.Memory(defaults: nil)
+        let (session, sockets) = makeGeminiSession(tokens: FakeGeminiLiveTokens(), thinking: .high, thinkingStalls: stalls)
+        session.onFreshSession = { _ in XCTFail("the handoff was dropped") }
+        session.start()
+        await settle()
+        let first = try XCTUnwrap(sockets().first)
+        first.deliver(["setupComplete": [String: Any]()])
+        first.deliver(["serverContent": ["turnComplete": true, "interactionStatus": "IN_PROGRESS"]])
+        first.deliver(["serverContent": ["turnComplete": true, "interactionStatus": "IN_PROGRESS"]])
+        await settle(until: { sockets().count == 2 && sockets()[1].sent.first != nil })
+        XCTAssertTrue(stalls.stalledRecently("gemini-4-live"))
+
+        first.deliver(["toolCall": ["functionCalls": [["id": "c1", "name": "recall_memory", "args": [String: Any]()]]]])
+        await settle()
+        XCTAssertTrue(sockets()[1].closed)
+        XCTAssertFalse(first.closed)
+        XCTAssertFalse(stalls.stalledRecently("gemini-4-live"))
+        XCTAssertEqual(session.connectionThinks, true)
+        session.stop()
+    }
+
     /// A stall while a GoAway handoff sets up: that handoff would resume
     /// the stalled session with thinking, so a fresh one replaces it.
     func testGeminiLiveThinkingStallReplacesAPendingGoAwayHandoff() async throws {
