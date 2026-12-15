@@ -673,6 +673,94 @@ final class NativeOAuthTests: XCTestCase {
         session.invalidate()
     }
 
+    /// A refresh keeps Conduit running until its answer is saved, and one
+    /// whose answer was lost on the way goes once more, within the identity
+    /// provider's grace for the spent token, so the rotated grant reaches
+    /// the Keychain (issue 4597).
+    @MainActor
+    func testARefreshHoldsBackgroundTimeAndSendsAgainWhenItsAnswerIsLost() async throws {
+        let dashboardID = UUID()
+        let initial = tokens()
+        KeychainHelper.saveNativeOAuthTokens(initial, dashboardID: dashboardID)
+        var holds: [String] = []
+        var heldNow = 0
+        let savedHold = NativeOAuthSession.holdBackgroundTime
+        let savedDelay = NativeOAuthSession.refreshRetryDelay
+        NativeOAuthSession.holdBackgroundTime = { name in
+            holds.append(name)
+            heldNow += 1
+            return { heldNow -= 1 }
+        }
+        NativeOAuthSession.refreshRetryDelay = .zero
+        defer {
+            NativeOAuthSession.holdBackgroundTime = savedHold
+            NativeOAuthSession.refreshRetryDelay = savedDelay
+        }
+        var refreshCalls = 0
+        var apiCalls = 0
+        NativeOAuthURLProtocolStub.handler = { request in
+            switch request.url?.path {
+            case "/auth/native/refresh":
+                refreshCalls += 1
+                XCTAssertEqual(heldNow, 1, "the refresh is sent under a background hold")
+                if refreshCalls == 1 { throw URLError(.networkConnectionLost) }
+                return (200, [
+                    "access_token": "new-access", "refresh_token": "new-refresh",
+                    "expires_at": 4_000_000_100, "provider": "google", "user_id": "user",
+                ])
+            case "/api/status":
+                apiCalls += 1
+                if apiCalls == 1 { return (401, ["detail": "expired"]) }
+                return (200, ["ok": true])
+            default:
+                throw URLError(.badURL)
+            }
+        }
+        let session = NativeOAuthSession(tokens: initial, dashboardID: dashboardID, client: makeClient())
+
+        let response = try await session.requestJSON(path: "/api/status")
+
+        XCTAssertEqual(response["ok"] as? Bool, true)
+        XCTAssertEqual(refreshCalls, 2)
+        XCTAssertEqual(holds, ["conduit.oauth.refresh"])
+        XCTAssertEqual(heldNow, 0, "the hold ends once the refresh settled")
+        XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)?.refreshToken, "new-refresh")
+        session.invalidate()
+    }
+
+    /// A refresh the server refused is never sent again: only a lost
+    /// answer is.
+    @MainActor
+    func testARefusedRefreshIsNotSentAgain() async {
+        let dashboardID = UUID()
+        let initial = tokens()
+        KeychainHelper.saveNativeOAuthTokens(initial, dashboardID: dashboardID)
+        let savedDelay = NativeOAuthSession.refreshRetryDelay
+        NativeOAuthSession.refreshRetryDelay = .zero
+        defer { NativeOAuthSession.refreshRetryDelay = savedDelay }
+        var refreshCalls = 0
+        NativeOAuthURLProtocolStub.handler = { request in
+            switch request.url?.path {
+            case "/auth/native/refresh":
+                refreshCalls += 1
+                return (400, ["detail": "invalid_grant"])
+            case "/api/status":
+                return (401, ["detail": "expired"])
+            default:
+                throw URLError(.badURL)
+            }
+        }
+        let session = NativeOAuthSession(tokens: initial, dashboardID: dashboardID, client: makeClient())
+
+        do {
+            _ = try await session.requestJSON(path: "/api/status")
+            XCTFail("a refused refresh asks for a new sign-in")
+        } catch {}
+
+        XCTAssertEqual(refreshCalls, 1)
+        session.invalidate()
+    }
+
     /// A refresh whose rotated tokens can't be written keeps them: the
     /// server has retired the stored refresh token, so the session keeps
     /// serving the new grant, retries the write once, and still counts as
