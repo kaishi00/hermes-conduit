@@ -568,6 +568,7 @@ struct V2PlacesPage: View {
                                 .clipShape(BotFaceShape())
                                 .accessibilityHidden(true)
                             byline(card)
+                                .scaledFont(.caption)
                                 .lineLimit(1)
                         }
                         Text(verbatim: card.title.isEmpty ? card.heading : card.title)
@@ -604,7 +605,7 @@ struct V2PlacesPage: View {
         }
         var line = parts[0]
         for part in parts.dropFirst() { line = line + Text(verbatim: " · ").foregroundColor(.secondary) + part }
-        return line.font(.caption)
+        return line
     }
 
     /// Pictures first, then files to fill the row.
