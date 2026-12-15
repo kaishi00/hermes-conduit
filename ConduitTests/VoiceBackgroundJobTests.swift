@@ -2265,7 +2265,11 @@ extension VoiceConversationControllerTests {
             _ = await supervisor.cancel(jobID: id)
         }
         _ = await supervisor.continueJob(instructions: "and the logs", in: chat)
-        guard await waitFor({ supervisor.jobs.first?.awaitsAdmission == false }) else { return }
+        // The send runs in a task of its own: until its report starts, the
+        // job is .starting and awaits no admission yet, so wait for the
+        // cancel itself (Smoke 4662 on a loaded runner).
+        guard await waitFor({ supervisor.jobs.first?.status == .cancelled && supervisor.jobs.first?.awaitsAdmission == false })
+        else { return }
         XCTAssertTrue(fake.submissions.isEmpty, "nothing was sent")
         XCTAssertEqual(supervisor.jobs.first?.status, .cancelled)
         XCTAssertNil(supervisor.jobs.first?.result)
