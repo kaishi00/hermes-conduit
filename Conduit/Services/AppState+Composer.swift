@@ -159,15 +159,17 @@ extension AppState {
         return ComposerReplyReference(quotes: quotes, threadID: reference.threadID) ?? reference
     }
 
+    /// A Markdown line without its block marks (a quote's `>`s, a
+    /// heading's `#`, a list's bullet or number, a task's checkbox), as
+    /// it's drawn; the desktop reads a line the same way (quote.ts drawnLine).
+    static func drawnLine(_ line: String) -> String {
+        line.replacingOccurrences(of: #"^\s*(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)?"#,
+                                  with: "", options: .regularExpression)
+    }
+
     /// Words as a selection reads them: whitespace folded, a link's text
     /// without its address, and Markdown's emphasis and code marks left
     /// out, which the drawn text doesn't show.
-    /// A Markdown line without its block mark (a heading's `#`, a quote's
-    /// `>`, a list's bullet or number), as it's drawn.
-    static func drawnLine(_ line: String) -> String {
-        line.replacingOccurrences(of: #"^\s*(#{1,6}|>|[-*+]|\d+[.)])\s+"#, with: "", options: .regularExpression)
-    }
-
     static func passageFolded(_ text: String) -> String {
         let linkText = text.replacingOccurrences(of: #"!?\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
         return PinnedReply.folded(String(linkText.filter { !"*_`~".contains($0) }), limit: .max)

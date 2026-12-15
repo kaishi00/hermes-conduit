@@ -52,10 +52,17 @@ enum ComposerQuoteMarks {
 
     /// Draws the marks of the reply's other blocks on screen again.
     static func refreshBlocks(inMessage messageID: String, except host: SelectableTextViewHostView) {
+        // Once: a block it redraws whose words changed too doesn't redraw
+        // them all again.
+        guard !refreshingBlocks else { return }
+        refreshingBlocks = true
+        defer { refreshingBlocks = false }
         for other in hosts.allObjects where other !== host && other.replyMessageID == messageID {
             other.refreshQuoteMarks()
         }
     }
+
+    private static var refreshingBlocks = false
 
     /// Whether a block of the reply on screen has these words now.
     static func showsBlock(_ key: String, inMessage messageID: String) -> Bool {
@@ -124,7 +131,9 @@ extension SelectableTextViewHostView {
             // The number goes where the passage starts: on the block that
             // holds its first line, when it runs across several.
             let head = mark.passage.split(whereSeparator: \.isNewline).first.map(String.init) ?? mark.passage
-            guard !PinnedPassageMatch.ranges(of: head, in: text, keepsShortLines: true).isEmpty else { continue }
+            // One line: the ranges just found (its showing in this block).
+            guard head == mark.passage
+                    || !PinnedPassageMatch.ranges(of: head, in: text, keepsShortLines: true).isEmpty else { continue }
             let badge = QuoteMarkBadge(number: mark.number, tint: tint) { ComposerQuoteMarks.open(mark) }
             let size = badge.intrinsicContentSize
             badge.frame = CGRect(

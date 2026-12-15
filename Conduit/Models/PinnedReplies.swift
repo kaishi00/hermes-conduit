@@ -379,6 +379,12 @@ enum PinnedPassageMatch {
             let all = haystack.ranges(of: whole, overlapping: true)
             if all.indices.contains(occurrence) { return [all[occurrence]] }
         }
+        // A short passage no block was named for (a quote given back with
+        // only its words) is found as a whole line, so it shows there too,
+        // never inside a longer word (#4660's review).
+        if occurrence == nil, keepsShortLines, whole.count < minimumLineLength {
+            return wholeLineRange(of: whole, in: text).map { [$0] } ?? []
+        }
         if let range = haystack.range(of: whole) { return [range] }
         var ranges: [NSRange] = []
         var seen = Set<String>()

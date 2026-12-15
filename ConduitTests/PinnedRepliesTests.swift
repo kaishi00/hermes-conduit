@@ -760,6 +760,13 @@ final class PinnedRepliesTests: XCTestCase {
         XCTAssertEqual(PinnedPassageMatch.ranges(of: passage, in: "Intro\n No ", keepsShortLines: true), [NSRange(location: 7, length: 2)])
         XCTAssertEqual(PinnedPassageMatch.ranges(of: passage, in: "Yesterday, Nobody", keepsShortLines: true), [],
                        "never inside a longer line")
+        // #4660's review: one short passage named for no block (given back
+        // with only its words) is marked only where it's a whole line.
+        XCTAssertEqual(PinnedPassageMatch.ranges(of: "Yes", in: "Yes-men aside, pick one:\nYes", keepsShortLines: true),
+                       [NSRange(location: 25, length: 3)])
+        XCTAssertEqual(PinnedPassageMatch.ranges(of: "Yes", in: "Yes-men aside", keepsShortLines: true), [])
+        XCTAssertEqual(PinnedPassageMatch.ranges(of: "Yes", in: "Yes-men aside", occurrence: 0, keepsShortLines: true),
+                       [NSRange(location: 0, length: 3)], "selected there: its place")
 
         XCTAssertEqual(PinnedPassageMatch.blockKey("Restart  it.\n"), PinnedPassageMatch.blockKey("Restart it."))
         XCTAssertNotEqual(PinnedPassageMatch.blockKey("Restart it."), PinnedPassageMatch.blockKey("Then check."))

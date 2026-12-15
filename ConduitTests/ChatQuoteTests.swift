@@ -338,6 +338,11 @@ extension ComposerDraftStoreTests {
         let headed = [row("a1", .assistant, "# Yes\nThat works."), row("u1", .user, "Q")]
         XCTAssertEqual(AppState.quotedReplyMessageID(quote: "Yes", quotedIn: "u1", in: headed), "a1",
                        "a heading's line reads as drawn, without its mark")
+        let nested = [row("a1", .assistant, "> > Yes\n- [x] No"), row("u1", .user, "Q")]
+        XCTAssertEqual(AppState.quotedReplyMessageID(quote: "Yes", quotedIn: "u1", in: nested), "a1",
+                       "nested quote marks are drawn away too")
+        XCTAssertEqual(AppState.quotedReplyMessageID(quote: "No", quotedIn: "u1", in: nested), "a1",
+                       "and a task's checkbox")
         let marked = [row("a1", .assistant, "**Keep** your `secrets` safe."), row("u1", .user, "Q")]
         XCTAssertEqual(
             AppState.quotedReplyMessageID(quote: "Keep your secrets", quotedIn: "u1", in: marked), "a1",
