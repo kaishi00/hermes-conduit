@@ -118,7 +118,7 @@ struct BotPetPicker: View {
             }
             if pets.served {
                 HStack(spacing: 10) {
-                    Button(sheet == nil && pets.isSettled(profile) ? AppLocalization.string("Choose a Pet…", table: .bots)
+                    Button(sheet == nil ? AppLocalization.string("Choose a Pet…", table: .bots)
                                                                 : AppLocalization.string("Change Pet…", table: .bots)) {
                         Haptics.light()
                         choosing = true
