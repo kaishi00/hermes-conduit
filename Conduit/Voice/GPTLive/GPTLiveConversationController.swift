@@ -731,8 +731,10 @@ final class GPTLiveConversationController: ObservableObject {
         sendClaim = nil
         conduitSentAt = nil
         cardSpeechTarget = nil
+        confirmSpeechTarget = nil
         sawUserTranscript = false
         cardSpeechConsumed = false
+        consumedSpeechNote = Self.questionAnsweredHere
         lastConsumedCardSpeech = nil
         deferredCardDelegations = []
         settledEntries = []
@@ -1626,16 +1628,31 @@ final class GPTLiveConversationController: ObservableObject {
     }
 
     private var cardSpeechTarget: VoiceBackgroundJobSupervisor.CallChatSpeechTarget?
+    /// The confirmation on screen the user's words may answer, captured as
+    /// they start speaking, so a yes said before it appeared never counts
+    /// (issue 4605).
+    private var confirmSpeechTarget: PresentedConfirm?
     private var sawUserTranscript = false
     private var cardSpeechConsumed = false
+    /// What a delegation of words Conduit already answered hears.
+    private var consumedSpeechNote = GPTLiveConversationController.questionAnsweredHere
     private var lastConsumedCardSpeech: String?
     private var deferredCardDelegations: [(id: String, text: String)] = []
+
+    static let questionAnsweredHere = "Do not send or announce a question answer yourself. Conduit handles the user's finalized answer and will report the result."
+    static let confirmAnsweredHere = "Do not send the user's answer to the confirmation on their screen, or say it was sent or done. Conduit answered it from their words and tells you how it went."
 
     private func captureCardSpeechTarget() {
         guard !sawUserTranscript else { return }
         sawUserTranscript = true
         cardSpeechConsumed = false
-        cardSpeechTarget = (supervisor as? VoiceBackgroundJobSupervisor)?.captureCallChatQuestionAtSpeechStart()
+        consumedSpeechNote = Self.questionAnsweredHere
+        let jobs = supervisor as? VoiceBackgroundJobSupervisor
+        cardSpeechTarget = jobs?.captureCallChatQuestionAtSpeechStart()
+        // A chat's question card, or a call from Hermes about one, takes the
+        // words first; a confirmation only when nothing else waits on them.
+        confirmSpeechTarget = cardSpeechTarget == nil && jobs?.callWaitsOn == nil
+            ? jobs?.presentedConfirmForSpeech?() : nil
     }
 
     private func handle(_ event: GPTLiveProtocol.ServerEvent) {
@@ -1681,6 +1698,8 @@ final class GPTLiveConversationController: ObservableObject {
                 captureCardSpeechTarget()
                 let target = cardSpeechTarget
                 cardSpeechTarget = nil
+                let confirmTarget = confirmSpeechTarget
+                confirmSpeechTarget = nil
                 sawUserTranscript = false
                 let deferred = deferredCardDelegations
                 deferredCardDelegations = []
@@ -1719,6 +1738,22 @@ final class GPTLiveConversationController: ObservableObject {
                             _ = self.appendContext(GPTLiveDelegationBridge.relay(outcome.modelMessage), channel: .speakable, delegationID: nil)
                         }
                         // A card's choice is no question for memory to recall.
+                        return true
+                    }
+                    // "Send it" to a confirmation on screen: answered here, as
+                    // the panel's tap, never relayed to Hermes as a request
+                    // (issue 4605). The model hears how it went, so it never
+                    // says "sent" before it was.
+                    if let confirmTarget, let jobs = supervisor as? VoiceBackgroundJobSupervisor,
+                       let answer = jobs.answerPresentedConfirmBySpeech,
+                       !isLocalVoiceCommand(finished), let outcome = confirmTarget.spokenAnswer(finished) {
+                        cardSpeechConsumed = true
+                        consumedSpeechNote = Self.confirmAnsweredHere
+                        lastConsumedCardSpeech = text
+                        settleLatestUserTurn()
+                        let answered = answer(confirmTarget, outcome)
+                        _ = appendContext(PresentVoiceTool.spokenAnswerNote(confirmTarget, outcome: outcome, answered: answered),
+                                          channel: .speakable, delegationID: nil)
                         return true
                     }
                     return userFinished(finished)
@@ -1782,7 +1817,7 @@ final class GPTLiveConversationController: ObservableObject {
     /// Runs a delegation: the model's, or Conduit's own when the model said
     /// it was sending but made none (#945).
     private func takeDelegation(id: String, text: String) {
-        if cardSpeechTarget != nil {
+        if cardSpeechTarget != nil || confirmSpeechTarget != nil {
             // A model delegation may arrive before the final transcript.
             // Wait to tell a clear card choice apart from ordinary work.
             if !deferredCardDelegations.contains(where: { $0.id == id }) {
@@ -1791,7 +1826,7 @@ final class GPTLiveConversationController: ObservableObject {
             return
         }
         if cardSpeechConsumed {
-            _ = appendContext("Do not send or announce a question answer yourself. Conduit handles the user's finalized answer and will report the result.", channel: .commentary, delegationID: id)
+            _ = appendContext(consumedSpeechNote, channel: .commentary, delegationID: id)
             return
         }
         if (supervisor as? VoiceBackgroundJobSupervisor)?.hasCallChatQuestion == true,

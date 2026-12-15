@@ -1413,6 +1413,71 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(fake.threadSubmissions.isEmpty, "No card reply was submitted as a chat turn")
     }
 
+    /// Issue 4605: on CarPlay and the phone, GPT-Live's "send it" to a
+    /// confirmation on screen answers the panel from the user's own words,
+    /// even when its delegation carries no marker (Codex's GA endpoint), and
+    /// never reaches Hermes as a request the model then calls "sent".
+    func testGPTLiveSpokenYesAnswersTheConfirmationOnScreen() async {
+        let (controller, peer, supervisor, fake) = makeGPTController(clock: Date.init)
+        let prompt = PresentedConfirm(id: "gnPC1", title: "Send this text to Brendan?", preview: "On my way",
+                                      actionLabel: "Send", spokenYes: ["send it"], profile: "default")
+        var waiting: PresentedConfirm? = prompt
+        var answers: [PresentedConfirmOutcome] = []
+        supervisor.presentedConfirmForSpeech = { waiting }
+        supervisor.answerPresentedConfirmBySpeech = { _, outcome in
+            answers.append(outcome)
+            waiting = nil
+            return true
+        }
+        await controller.start()
+        defer { controller.stop() }
+        peer.becomeReady()
+        peer.onEvent?(.inputTranscript("Send it"))
+        // The model delegates before the user's turn is final, with no marker.
+        peer.onEvent?(.delegation(id: "d-send", text: "send it"))
+        peer.onEvent?(.turnDone(role: "user", transcript: "Send it"))
+        await settle(20)
+        XCTAssertEqual(answers, [.confirmed])
+        XCTAssertTrue(peer.appended.contains { $0.text.contains("Conduit confirmed \"Send this text to Brendan?\"") })
+        XCTAssertTrue(peer.appended.contains { $0.delegationID == "d-send" && $0.text == GPTLiveConversationController.confirmAnsweredHere })
+        XCTAssertTrue(fake.submissions.isEmpty, "The yes is no request for Hermes")
+
+        // Words that answer neither leave the panel for a tap and go on as usual.
+        waiting = prompt
+        peer.onEvent?(.turnDone(role: "assistant", transcript: "It's going ahead."))
+        peer.onEvent?(.inputTranscript("What's the weather like?"))
+        peer.onEvent?(.turnDone(role: "user", transcript: "What's the weather like?"))
+        await settle(20)
+        XCTAssertEqual(answers, [.confirmed])
+
+        // A no declines it.
+        peer.onEvent?(.turnDone(role: "assistant", transcript: "Sunny."))
+        peer.onEvent?(.inputTranscript("Don't send it"))
+        peer.onEvent?(.turnDone(role: "user", transcript: "Don't send it"))
+        await settle(20)
+        XCTAssertEqual(answers, [.confirmed, .declined])
+        XCTAssertTrue(peer.appended.contains { $0.text.contains("Conduit declined") })
+    }
+
+    /// A confirmation that appears after the user started speaking isn't
+    /// answered by those words: they were said before it showed.
+    func testGPTLiveYesSaidBeforeAConfirmationAppearedLeavesIt() async {
+        let (controller, peer, supervisor, _) = makeGPTController(clock: Date.init)
+        let prompt = PresentedConfirm(id: "c1", title: "Send it?", preview: "", actionLabel: "Send", spokenYes: ["send it"])
+        var waiting: PresentedConfirm?
+        var answers = 0
+        supervisor.presentedConfirmForSpeech = { waiting }
+        supervisor.answerPresentedConfirmBySpeech = { _, _ in answers += 1; return true }
+        await controller.start()
+        defer { controller.stop() }
+        peer.becomeReady()
+        peer.onEvent?(.inputTranscript("Yes"))
+        waiting = prompt
+        peer.onEvent?(.turnDone(role: "user", transcript: "Yes"))
+        await settle(20)
+        XCTAssertEqual(answers, 0)
+    }
+
     func testGPTLiveJobStatusIsNotAReplyToAnOpenChatCard() async {
         let (controller, peer, supervisor, fake) = makeGPTController(clock: Date.init)
         supervisor.attachLiveThread(.init(runtimeSessionID: "rt-review", storedSessionID: "st-review", title: "Reviewer", profile: "reviewer"))

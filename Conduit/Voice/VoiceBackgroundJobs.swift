@@ -670,6 +670,11 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     var hostContextReads: Set<String> = []
     /// Runs one of `hostTools` (AppState: a sealed /voice-tools/call).
     var runHostTool: (@MainActor (_ tool: VoiceHostTool, _ arguments: [String: Any]) async -> [String: String])?
+    /// The one confirmation Hermes put on screen that the call's spoken yes
+    /// or no would answer, for GPT-Live (AppState; nil without the tool).
+    var presentedConfirmForSpeech: (@MainActor () -> PresentedConfirm?)?
+    /// Answers it as the user said; false when it was answered meanwhile.
+    var answerPresentedConfirmBySpeech: (@MainActor (_ prompt: PresentedConfirm, _ outcome: PresentedConfirmOutcome) -> Bool)?
     /// What keeps an eye on the phone for the running call (Hermes' calendar
     /// changes while it runs); dropping it stops the watch.
     var hostToolsWatch: AnyCancellable?

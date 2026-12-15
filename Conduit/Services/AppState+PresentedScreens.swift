@@ -378,6 +378,27 @@ extension AppState {
         }
     }
 
+    /// The confirmation a GPT-Live call's spoken yes or no answers: the one
+    /// thing waiting on the user, the call's own bot's (a Link's question
+    /// only declines, as with the call's tool). Nil when nothing or more than one thing waits, as Classic
+    /// reads it, since which one a bare yes meant would be a guess
+    /// (issue 4605).
+    func presentedConfirmForCallSpeech() -> PresentedConfirm? {
+        let waiting = spokenApprovalsWaiting()
+        guard waiting.count == 1, let prompt = waiting.presented.first, !prompt.isExpired() else { return nil }
+        return prompt
+    }
+
+    /// GPT-Live's spoken answer, taken as a tap would be: false when it
+    /// was answered (or went) meanwhile, and the tap stands.
+    func answerPresentedConfirmBySpeech(_ prompt: PresentedConfirm, outcome: PresentedConfirmOutcome) -> Bool {
+        guard presentedConfirmsForCall.contains(where: { $0.isSame(as: prompt) && !$0.isExpired() }) else { return false }
+        presentedScreens.answer(prompt, outcome: outcome, via: .voice)
+        // Reported (and Maps opened) in the background: the call hears now.
+        Task { [weak self] in await self?.reportPresentedAnswer(prompt, outcome: outcome) }
+        return true
+    }
+
     /// Tells the running call about each confirmation that arrives while it
     /// runs, so the user can answer it out loud.
     func watchPresentedConfirms(for mode: LiveVoiceModeName) -> AnyCancellable {
@@ -401,7 +422,7 @@ extension AppState {
                     : fresh.filter { Self.profilesMatch($0.profile, callProfile) }
                 guard !own.isEmpty, supervisor.hostToolsMode == mode,
                       self.isQwenLiveActive || self.isGeminiLiveActive || self.isGPTLiveActive || self.isGrokLiveActive || self.isLocalLiveActive else { return }
-                for prompt in own { supervisor.notePhoneChange(PresentVoiceTool.note(for: prompt)) }
+                for prompt in own { supervisor.notePhoneChange(PresentVoiceTool.note(for: prompt, mode: mode)) }
             }
     }
 }

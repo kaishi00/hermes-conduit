@@ -288,6 +288,18 @@ struct PresentedConfirm: Identifiable, Equatable {
         }
     }
 
+    /// GPT-Live's spoken answer, read from the user's own finished words as
+    /// the call's tool reads them: confirmed on their yes, declined on their
+    /// no, nil when they answer neither (issue 4605). Its delegations may
+    /// carry no text, and on Codex's GA endpoint no marker, so Conduit takes
+    /// the answer itself rather than wait for a tool call that can't come.
+    func spokenAnswer(_ words: String) -> PresentedConfirmOutcome? {
+        // Room work takes only its phrase ("start it"), never a bare yes.
+        if isConfirmed(by: words, bareYes: room?.work != true) { return .confirmed }
+        if isDeclined(by: words) { return .declined }
+        return nil
+    }
+
     /// Whether the user's own words turn it down: an answer led by a no, a
     /// cancel, a don't or a wait, as the handset reads one in any shipped
     /// language ("no", "don't send it", "not now", "我不想发"), or a
@@ -951,14 +963,34 @@ enum PresentVoiceTool {
         return entry
     }
 
-    /// The quiet note a live model gets when one arrives mid-call.
-    static func note(for prompt: PresentedConfirm) -> String {
+    /// The quiet note a live model gets when one arrives mid-call. GPT-Live
+    /// may have no tool to answer with (Codex's GA endpoint takes no
+    /// markers), so Conduit answers from the user's own words there, and
+    /// its model is told to wait for that (issue 4605).
+    static func note(for prompt: PresentedConfirm, mode: LiveVoiceModeName? = nil) -> String {
         let data = (try? JSONSerialization.data(withJSONObject: describe(prompt), options: [.sortedKeys])) ?? Data()
         let details = String(data: data, encoding: .utf8) ?? ""
+        let gptLive = mode == .gptLive
         if !prompt.canConfirm {
-            return "[A linked person's Hermes asked the user something on their screen: \(details). At the next natural pause, tell the user in a sentence; they type their answer on the panel, or call \(name) with decline and its id if they say no, they won't answer. Don't interrupt the user for it.]"
+            let no = gptLive ? "Conduit hears it if they say no, they won't answer" : "call \(name) with decline and its id if they say no, they won't answer"
+            return "[A linked person's Hermes asked the user something on their screen: \(details). At the next natural pause, tell the user in a sentence; they type their answer on the panel, or \(no). Don't interrupt the user for it.]"
+        }
+        if gptLive {
+            return "[Hermes put a confirmation on the user's screen: \(details). At the next natural pause, tell the user in a sentence what it will do and ask whether to go ahead. Conduit hears their answer and answers the panel itself, then tells you how it went: don't delegate their yes or no to Hermes, and never say it's sent or done before Conduit says it was confirmed. If Conduit says nothing about it, their words weren't a clear yes or no: ask them to say yes or no, or tap the panel. Don't interrupt the user for it.]"
         }
         return "[Hermes put a confirmation on the user's screen: \(details). At the next natural pause, tell the user in a sentence what it will do and ask whether to go ahead; then call \(name) with confirm or decline and its id. Don't interrupt the user for it.]"
+    }
+
+    /// What GPT-Live hears once Conduit answered a confirmation from the
+    /// user's words; nil when it was answered on the screen meanwhile.
+    static func spokenAnswerNote(_ prompt: PresentedConfirm, outcome: PresentedConfirmOutcome, answered: Bool) -> String {
+        guard answered else {
+            return "[The confirmation \"\(prompt.title)\" was already answered on the screen; nothing was changed by voice. Don't say it was sent or done unless Hermes reports it.]"
+        }
+        if outcome == .confirmed {
+            return "[The user said yes out loud, so Conduit confirmed \"\(prompt.title)\" on their screen and Hermes goes ahead with it now. Tell them in a few words that it's going ahead. Don't delegate it again, and don't say it's sent or done: Hermes reports when it is.]"
+        }
+        return "[The user said no out loud, so Conduit declined \"\(prompt.title)\" on their screen; Hermes won't do it. Acknowledge it in a few words, and don't delegate it.]"
     }
 
     /// One call. `lastUserTurn` is the user's most recent turn in the call,

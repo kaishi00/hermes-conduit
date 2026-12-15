@@ -260,6 +260,19 @@ extension AppStateVoiceCapabilityTests {
             XCTAssertFalse(prompt.isDeclined(by: unsure), unsure)
         }
         XCTAssertTrue(PresentVoiceTool.note(for: prompt).contains("with confirm or decline and its id"))
+        // GPT-Live may have no tool to answer with: Conduit answers from the
+        // user's words, and its model waits to hear how it went (issue 4605).
+        let gptNote = PresentVoiceTool.note(for: prompt, mode: .gptLive)
+        XCTAssertFalse(gptNote.contains(PresentVoiceTool.name))
+        XCTAssertTrue(gptNote.contains("never say it's sent or done before Conduit says it was confirmed"))
+        XCTAssertEqual(prompt.spokenAnswer("send it"), .confirmed)
+        XCTAssertEqual(prompt.spokenAnswer("Yes"), .confirmed)
+        XCTAssertEqual(prompt.spokenAnswer("Don't send it"), .declined)
+        XCTAssertNil(prompt.spokenAnswer("send it, no wait"))
+        XCTAssertNil(prompt.spokenAnswer("Should I send it?"))
+        XCTAssertNil(prompt.spokenAnswer("What's the weather?"))
+        XCTAssertTrue(PresentVoiceTool.spokenAnswerNote(prompt, outcome: .confirmed, answered: true).contains("don't say it's sent or done"))
+        XCTAssertTrue(PresentVoiceTool.spokenAnswerNote(prompt, outcome: .confirmed, answered: false).contains("already answered on the screen"))
         for no in ["no", "Not now.", "don't send it", "cancel", "decline", "decline it", "I refuse", "not yet", "nein", "不要", "拒绝", "先不",
                    "Don't share", "Don't answer", "Don't start", "Don't send the email", "Cancel the email", "No, forget it",
                    "Cancel the email, please", "Cancel the email.", "我不想发", "送らないで",
