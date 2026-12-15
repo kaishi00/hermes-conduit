@@ -1565,6 +1565,10 @@ final class WatchDirectCallModel: ObservableObject {
             // Thinking: a silent start counts as working, so the stall
             // prompt and queued updates wait for IDLE.
             modelWorking = !idle
+        case .thinkingStalled:
+            // The session goes on without thinking from its next
+            // connection: a fresh one takes over and is asked again.
+            rejoinThinkingStalled()
         case .turnComplete:
             modelWorking = false
             // A turn the orb stopped isn't a silent one.
@@ -2941,6 +2945,23 @@ final class WatchDirectCallModel: ObservableObject {
         // Never Local Live's: it isn't prompted (promptIfStalled).
         if rejoins < Self.maxRejoins {
             waitToRejoin(reason, cause: .froze)
+        } else {
+            finish(reason)
+        }
+    }
+
+    /// Thinking kept the model "checking" without a function call
+    /// (GeminiLiveThinkingStall): a fresh session without thinking carries
+    /// the call on and runs what was asked.
+    private func rejoinThinkingStalled() {
+        guard let session, session.isReady, endRequestedAt == nil else { return }
+        stalls += 1
+        WatchCallLog.shared.note("directThinkingStalled", ["rejoins": rejoins, "screen": "\(scenePhase)"])
+        modelWorking = false
+        session.stop()
+        let reason = String(localized: "Gemini stopped answering.")
+        if rejoins < Self.maxRejoins {
+            waitToRejoin(reason, cause: .thinkingStalled)
         } else {
             finish(reason)
         }

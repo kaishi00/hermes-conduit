@@ -16,7 +16,7 @@ protocol GeminiLiveSessionControlling: AnyObject {
     var onConnectionReplaced: (@MainActor () -> Void)? { get set }
     /// A new server session replaced one Google wouldn't resume, so the
     /// model lost the conversation (see `GeminiLiveSession.onFreshSession`).
-    var onFreshSession: (@MainActor (_ heardDropout: Bool) -> Void)? { get set }
+    var onFreshSession: (@MainActor (_ cause: WatchRejoin.Cause) -> Void)? { get set }
     var isReady: Bool { get }
     /// True when this connection runs a provider's own agent (Live > Local):
     /// the model on the front decides and Hermes works behind it, so what
@@ -51,7 +51,7 @@ extension GeminiLiveSessionControlling {
     var connectionGeneration: Int { 0 }
     /// Sessions that never resume (Grok Live) never start one fresh, so
     /// setting this on them does nothing, on purpose.
-    var onFreshSession: (@MainActor (_ heardDropout: Bool) -> Void)? {
+    var onFreshSession: (@MainActor (_ cause: WatchRejoin.Cause) -> Void)? {
         get { nil }
         set {}
     }
