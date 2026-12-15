@@ -163,7 +163,7 @@ extension AppState {
     /// heading's `#`, a list's bullet or number, a task's checkbox), as
     /// it's drawn; the desktop reads a line the same way (quote.ts drawnLine).
     static func drawnLine(_ line: String) -> String {
-        line.replacingOccurrences(of: #"^\s*(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)?"#,
+        line.replacingOccurrences(of: #"^\s*(?:>\s*)*(?:#{1,6}\s+|(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)?"#,
                                   with: "", options: .regularExpression)
     }
 

@@ -343,6 +343,9 @@ extension ComposerDraftStoreTests {
                        "nested quote marks are drawn away too")
         XCTAssertEqual(AppState.quotedReplyMessageID(quote: "No", quotedIn: "u1", in: nested), "a1",
                        "and a task's checkbox")
+        XCTAssertEqual(AppState.quotedReplyMessageID(quote: "ok", quotedIn: "u1",
+                                                     in: [row("a1", .assistant, "1. [ ] ok"), row("u1", .user, "Q")]), "a1",
+                       "a numbered task's too")
         let marked = [row("a1", .assistant, "**Keep** your `secrets` safe."), row("u1", .user, "Q")]
         XCTAssertEqual(
             AppState.quotedReplyMessageID(quote: "Keep your secrets", quotedIn: "u1", in: marked), "a1",
