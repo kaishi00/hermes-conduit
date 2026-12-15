@@ -2216,13 +2216,13 @@ final class MessageNormalizerTests: XCTestCase {
     }
 
     func testClipOnlyTurnDropsHermesCaptionAndTextModeNote() {
-        let lifted = HermesClient.liftClipHints(
+        let lifted = MessageNormalizer.liftClipHints(
             "What's in this attachment?\n[The user attached an audio file at: /tmp/memo.m4a]",
             messageId: "m"
         )
         XCTAssertEqual(lifted.content, "")
         XCTAssertEqual(lifted.attachments.map(\.uri), ["/tmp/memo.m4a"])
-        let plain = HermesClient.liftClipHints("Nothing attached at: all", messageId: "m")
+        let plain = MessageNormalizer.liftClipHints("Nothing attached at: all", messageId: "m")
         XCTAssertEqual(plain.content, "Nothing attached at: all")
         XCTAssertTrue(plain.attachments.isEmpty)
     }
