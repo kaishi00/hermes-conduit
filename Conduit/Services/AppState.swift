@@ -3494,7 +3494,7 @@ final class AppState: ObservableObject {
     var chatUsageForTesting: (@MainActor (VoiceThreadTarget) async -> SessionUsageReadout?)?
     /// Test-only seam: answers the live-row read that names a call's chat
     /// when the device has no stored id for it (`hostStoredChatID`).
-    var hostStoredChatIDForTesting: (@MainActor (VoiceThreadTarget, HermesClient?) async -> String?)?
+    var hostStoredChatIDForTesting: (@MainActor (VoiceThreadTarget, String?, HermesClient?) async -> String?)?
 
     // MARK: - Cron
 
@@ -4298,7 +4298,9 @@ final class AppState: ObservableObject {
     var voiceCallRecorder: VoiceTranscriptRecorder?
     /// The dashboard the recorded call is on, and its bridge when it had
     /// one. Switching selects the next dashboard before it closes the call,
-    /// so the call's saves never go by the selection.
+    /// so the call's saves never go by the selection. `client`: the client
+    /// as the call began, which the hang-up asks for the chat's stored id
+    /// after a switch away and back (issue 4475).
     var voiceCallDashboard: (id: String, owner: DashboardRuntimeOwner?, client: HermesClient?)?
     /// The chat the recorded call is attached to, linked to its row once saved.
     var voiceCallAttachment: VoiceCallAttachment?
@@ -4333,7 +4335,7 @@ final class AppState: ObservableObject {
     var pendingResumeSideChatContext: String?
     /// The last call attached to a chat, which a reconnect in the same chat
     /// goes on as (#556) instead of starting a second call.
-    var lastChatCall: (recorder: VoiceTranscriptRecorder, chatID: String, startedAt: Date, endedAt: Date)?
+    var lastChatCall: (recorder: VoiceTranscriptRecorder, chatID: String, runtimeID: String?, dashboard: String, startedAt: Date, endedAt: Date)?
     /// Calls begun so far, so a hang-up's late lookup can tell a newer call
     /// has begun since.
     var voiceCallStarts = 0
