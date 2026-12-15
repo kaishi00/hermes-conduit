@@ -794,6 +794,9 @@ final class PinnedRepliesTests: XCTestCase {
         // A line that only reads like a list item is found as written.
         XCTAssertEqual(PinnedPassageMatch.ranges(of: "• X", in: "Key:\n• X", keepsShortLines: true),
                        [NSRange(location: 5, length: 3)])
+        // A quoted line's words with their dash, as selected, are found too.
+        XCTAssertEqual(PinnedPassageMatch.ranges(of: "- X", in: "│ - X", keepsShortLines: true),
+                       [NSRange(location: 2, length: 3)])
         // A list item inside a quote draws its list mark after the bars.
         XCTAssertEqual(PinnedPassageMatch.ranges(of: "Yes", in: "│ - Yes", keepsShortLines: true),
                        [NSRange(location: 4, length: 3)])

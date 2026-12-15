@@ -446,10 +446,15 @@ enum PinnedPassageMatch {
             // `1.\tYes`, `☐\tYes`, `│ Yes`): the words are the line without it.
             // The line as written comes first, so a line that only reads like
             // one (`• X` typed as words) is found as itself.
-            let mark = (line as NSString).range(of: drawnLineMark, options: .regularExpression)
-            let offset = mark.location == NSNotFound ? 0 : NSMaxRange(mark)
-            let unmarked = (line as NSString).substring(from: offset)
-            for (words, shift) in [(line, 0), (unmarked, offset)] where PinnedReply.folded(words, limit: .max) == folded {
+            // Then without its quote bars alone (`│ - X` read as `- X`), then
+            // without its whole mark.
+            func cut(_ pattern: String) -> (String, Int) {
+                let mark = (line as NSString).range(of: pattern, options: .regularExpression)
+                let offset = mark.location == NSNotFound ? 0 : NSMaxRange(mark)
+                return ((line as NSString).substring(from: offset), offset)
+            }
+            for (words, shift) in [(line, 0), cut(drawnQuoteBars), cut(drawnLineMark)]
+            where PinnedReply.folded(words, limit: .max) == folded {
                 guard let inLine = Folded(words).range(of: folded) else { continue }
                 found = NSRange(location: range.location + shift + inLine.location, length: inLine.length)
                 stop.pointee = true
@@ -459,6 +464,8 @@ enum PinnedPassageMatch {
         return found
     }
 
+    /// A drawn quote line's bars alone.
+    private static let drawnQuoteBars = #"^\s*(?:│\s?)+"#
     /// The mark a drawn list item or quote line starts with.
     private static let drawnLineMark = #"^\s*(?:(?:│\s?)+(?:(?:[-*+]|\d+[.)])\s+)?|(?:[•☑☐]|\d+[.)])\s+)"#
 
