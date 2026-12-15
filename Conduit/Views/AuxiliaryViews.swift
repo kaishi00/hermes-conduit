@@ -5408,7 +5408,7 @@ private struct AboutSettingsDetail: View {
                 }
             }
             ConduitSettingsSection(title: AppLocalization.string("Disclaimer", table: .settings), symbol: "info.circle", tint: .conduitAura) {
-                Text("Hermes Conduit is an independent client and is not affiliated with or endorsed by Nous Research. © 2026 Milim.")
+                Text("Hermes Conduit is an independent client and is not affiliated with or endorsed by Nous Research. © 2026 Hermes Conduit.")
                     .scaledFont(.footnote).foregroundStyle(.secondary)
             }
         }.navigationTitle("Help & privacy")
