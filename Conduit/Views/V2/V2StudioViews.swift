@@ -122,8 +122,9 @@ final class StudioFilmModel: ObservableObject {
         }
         actionFailure = nil
         Haptics.selection()
+        // gone in, not yet read back: the newest read that works says no more of it, whichever read that is
+        sentUnread = true
         await reload(client)
-        if failure != nil { sentUnread = true }
         return true
     }
 
@@ -168,8 +169,9 @@ final class StudioFilmModel: ObservableObject {
         }
         actionFailure = nil
         Haptics.selection()
+        // gone in, not yet read back: the newest read that works says no more of it, whichever read that is
+        sentUnread = true
         await reload(client)
-        if failure != nil { sentUnread = true }
         return true
     }
 
@@ -1177,8 +1179,9 @@ private struct StudioPageSheet: View {
             }
             .safeAreaInset(edge: .bottom) {
                 // said while typing, so Save isn't the first the person hears of it
-                if let failure = model.actionFailure ?? editing.flatMap({ StudioWords.savable($0, draft: draft) ? nil
-                    : AppLocalization.string("That’s too long to send from the phone. Shorten it, or change it in Studio on your computer.") }) {
+                // the edit's own size first: an earlier act's words would leave a disabled Save unexplained
+                if let failure = editing.flatMap({ StudioWords.savable($0, draft: draft) ? nil
+                    : AppLocalization.string("That’s too long to send from the phone. Shorten it, or change it in Studio on your computer.") }) ?? model.actionFailure {
                     Text(verbatim: failure)
                         .scaledFont(.caption)
                         .foregroundStyle(.red)
