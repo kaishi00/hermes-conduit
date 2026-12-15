@@ -9,7 +9,7 @@ private final class QuoteRecorder {
 
     @MainActor
     func action(available: Bool = true) -> ChatQuoteAction {
-        ChatQuoteAction(owner: self, isAvailable: { available }) { [weak self] text, _ in self?.quotes.append(text) }
+        ChatQuoteAction(owner: self, isAvailable: { available }) { [weak self] text, _, _ in self?.quotes.append(text) }
     }
 }
 
@@ -531,6 +531,75 @@ extension ComposerDraftStoreTests {
         let plain = try XCTUnwrap(ComposerReplyReference.restoring(ReplyQuoteEnvelope.outboundText(quoting: "whole", message: "hi"), authorName: "Furina"))
         XCTAssertEqual(plain.reference.quotes.map(\.text), ["whole"])
         XCTAssertNil(ComposerReplyReference.restoring("plain words", authorName: "Furina"))
+    }
+
+    /// Issue 4524: words that start like the next numbered quote (`3. >`
+    /// after two) are escaped on the way out and read back as the message.
+    func testWordsThatLookLikeTheNextQuoteStayTheMessage() throws {
+        let two = try XCTUnwrap(ComposerReplyReference(quotes: [
+            ComposerQuote(authorName: "H", text: "a"), ComposerQuote(authorName: "H", text: "b")
+        ]))
+        let sent = ComposerReplyReference.outboundText("3. > not a quote", hasAttachments: false, replyingTo: two)
+        XCTAssertTrue(sent.hasSuffix("\n3\\. > not a quote"), sent)
+        let parsed = try XCTUnwrap(QuotedPartsEnvelope.parse(sent))
+        XCTAssertEqual(parsed.parts.map(\.quote), ["a", "b"])
+        XCTAssertEqual(parsed.message, "3. > not a quote")
+        // Only the next number is escaped.
+        let other = ComposerReplyReference.outboundText("1. > fine", hasAttachments: false, replyingTo: two)
+        XCTAssertTrue(other.hasSuffix("\n1. > fine"))
+        XCTAssertEqual(QuotedPartsEnvelope.parse(other)?.message, "1. > fine")
+    }
+
+    /// Issue 4524: quotes given back by Edit and resend or /undo find the
+    /// reply they came from again, a passage as a passage, only among the
+    /// replies before the message given back.
+    @MainActor
+    func testGivenBackQuotesFindTheirRepliesAgain() throws {
+        let reference = try XCTUnwrap(ComposerReplyReference(quotes: [
+            ComposerQuote(authorName: "H", text: "Rotate the keys every month."),
+            ComposerQuote(authorName: "H", text: "Whole answer"),
+            ComposerQuote(authorName: "H", text: "Nowhere at all")
+        ]))
+        let sent = ComposerReplyReference.outboundText("hi", hasAttachments: false, replyingTo: reference)
+        let transcript = [
+            row("a1", .assistant, "Keep secrets out of logs. Rotate the keys every month."),
+            row("a2", .assistant, "Whole answer"),
+            row("u1", .user, sent),
+            row("a3", .assistant, "Nowhere at all, you said.")
+        ]
+        let found = AppState.recoveringQuotedReplies(reference, sent: sent, in: transcript)
+        XCTAssertEqual(found.quotes.map(\.messageID), ["a1", "a2", nil])
+        XCTAssertEqual(found.quotes.map(\.isPassage), [true, false, false])
+        XCTAssertEqual(found.quotes.map(\.text), reference.quotes.map(\.text))
+        // /undo has already taken the message out: every reply left is
+        // before it, the last one included.
+        let rewound = [row("u0", .user, "What should I do?"), row("a1", .assistant, "Rotate the keys every month.")]
+        XCTAssertEqual(AppState.recoveringQuotedReplies(reference, sent: sent, in: rewound).quotes.first?.messageID, "a1")
+    }
+
+    /// Issue 4524: where a passage was selected is kept in a stored draft.
+    func testAQuotesOccurrenceIsKeptInAStoredDraft() throws {
+        let quote = ComposerQuote(authorName: "H", text: "Restart it.", messageID: "m1", isPassage: true,
+                                  occurrence: QuoteOccurrence(block: "abc", index: 1))
+        let decoded = try JSONDecoder().decode(ComposerQuote.self, from: JSONEncoder().encode(quote))
+        XCTAssertEqual(decoded, quote)
+        XCTAssertEqual(decoded.occurrence, QuoteOccurrence(block: "abc", index: 1))
+        XCTAssertNil(ComposerQuote(authorName: "H", text: "x", occurrence: QuoteOccurrence(block: "abc", index: 1)).occurrence,
+                     "a whole reply has no place in it")
+    }
+
+    /// Issue 4524: quoted again at another showing, the chip's mark moves
+    /// there and keeps its comment.
+    func testQuotingAPassageAgainMovesItsMarkToTheShowingQuotedNow() {
+        let first = ComposerReplyReference(quotes: [ComposerQuote(authorName: "H", text: "the keys", comment: "Mine",
+                                                                  messageID: "m1", isPassage: true)])!
+        let second = ComposerReplyReference(quotes: [ComposerQuote(authorName: "H", text: "the keys", messageID: "m1", isPassage: true,
+                                                                   occurrence: QuoteOccurrence(block: "abc", index: 1))])!
+        let moved = first.adding(second)
+        XCTAssertEqual(moved.quotes.count, 1)
+        XCTAssertEqual(moved.quotes.first?.occurrence, QuoteOccurrence(block: "abc", index: 1))
+        XCTAssertEqual(moved.quotes.first?.comment, "Mine")
+        XCTAssertNil(moved.adding(first).quotes.first?.occurrence, "back at the first showing")
     }
 
     func testQuotesAreKeptWithTheirCommentsInAStoredDraft() throws {

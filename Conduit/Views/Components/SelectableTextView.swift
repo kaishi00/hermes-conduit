@@ -1090,9 +1090,13 @@ struct SelectableTextView: UIViewRepresentable {
             textView.selectedRange = NSRange(location: clamped.location, length: 0)
             textView.resignFirstResponder()
             // The reply it was selected in, where the passage is marked.
+            let host = textView.superview as? SelectableTextViewHostView
             let messageID = (textView.delegate as? SelectableTextView.Coordinator)?.pinReplyAction?.messageID
-                ?? (textView.superview as? SelectableTextViewHostView)?.replyMessageID
-            quoteAction(selected, inMessage: messageID)
+                ?? host?.replyMessageID
+            // Which of the block's places it was selected at, so its mark
+            // goes there rather than to the first (issue 4524).
+            let occurrence = host?.quoteOccurrence(of: selected, at: clamped.location)
+            quoteAction(selected, inMessage: messageID, occurrence: occurrence)
         }
 
         // shouldInteractWith is formally deprecated in iOS 17 in favor of

@@ -1079,7 +1079,10 @@ extension AppState {
     /// chat's stored draft, as for a send that didn't go.
     func putRewoundTextBack(_ text: String, key: ComposerDraftKey, dashboardID: UUID?, authorName: String) {
         let reply = ComposerReplyReference.restoring(text, authorName: authorName)
-        let replyReference = reply?.reference
+        // Back in the chat on screen, each quote finds its reply again, so
+        // a passage's mark shows (issue 4524).
+        let onScreen = key == composerDraftKeyOnScreen || key == durableComposerDraftKeyOnScreen
+        let replyReference = reply.map { onScreen ? Self.recoveringQuotedReplies($0.reference, sent: text, in: messages) : $0.reference }
         guard let dashboardID else {
             // Restore requests and stored drafts belong to a saved
             // dashboard. A chat is only open on one; without it (tests,

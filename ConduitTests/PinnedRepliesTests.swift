@@ -217,7 +217,7 @@ final class PinnedRepliesTests: XCTestCase {
         let answer = reply("a", "Twenty points", rowId: 7)
         appState.messages = [answer]
         let bridge = SelectableTextView(text: "Twenty points").makeCoordinator()
-        bridge.quoteAction = ChatQuoteAction(owner: appState) { _, _ in }
+        bridge.quoteAction = ChatQuoteAction(owner: appState) { _, _, _ in }
         bridge.pinReplyAction = try XCTUnwrap(ChatPinReplyAction(message: answer, appState: appState))
 
         let menu = try XCTUnwrap(editMenu(bridge))
@@ -267,7 +267,7 @@ final class PinnedRepliesTests: XCTestCase {
         appState.activeSessionId = "chat-1"
         let answer = reply("a", "Twenty points", rowId: 7)
         let bridge = SelectableTextView(text: "Twenty points").makeCoordinator()
-        bridge.quoteAction = ChatQuoteAction(owner: appState, isAvailable: { false }) { _, _ in }
+        bridge.quoteAction = ChatQuoteAction(owner: appState, isAvailable: { false }) { _, _, _ in }
         bridge.pinReplyAction = try XCTUnwrap(ChatPinReplyAction(message: answer, appState: appState))
 
         let menu = try XCTUnwrap(editMenu(bridge))
@@ -740,6 +740,29 @@ final class PinnedRepliesTests: XCTestCase {
         let second = PinnedPassageMatch.ranges(of: passage, in: "Rotate keys monthly. Then OK")
         XCTAssertEqual(second, [NSRange(location: 0, length: 20)], "a line too short to place is left out")
         XCTAssertEqual(PinnedPassageMatch.ranges(of: passage, in: "Nothing here"), [])
+    }
+
+    /// Issue 4524: a composer's quote selected at a block's second copy of
+    /// a passage marks that copy; short lines keep their mark where each
+    /// is a whole line of its block, never inside a longer line.
+    func testAComposerMarkFindsItsOccurrenceAndKeepsShortWholeLines() throws {
+        let text = "Restart it. Then check. Restart it."
+        XCTAssertEqual(PinnedPassageMatch.wholeRanges(of: "Restart it.", in: text),
+                       [NSRange(location: 0, length: 11), NSRange(location: 24, length: 11)])
+        XCTAssertEqual(PinnedPassageMatch.ranges(of: "Restart it.", in: text, occurrence: 1), [NSRange(location: 24, length: 11)])
+        XCTAssertEqual(PinnedPassageMatch.ranges(of: "Restart it.", in: text, occurrence: 0), [NSRange(location: 0, length: 11)])
+        XCTAssertEqual(PinnedPassageMatch.ranges(of: "Restart it.", in: text, occurrence: 5), [NSRange(location: 0, length: 11)],
+                       "a place the block no longer has: the first")
+
+        let passage = "Yes\nNo"
+        XCTAssertEqual(PinnedPassageMatch.ranges(of: passage, in: "Yes"), [], "the pin flash leaves short lines out")
+        XCTAssertEqual(PinnedPassageMatch.ranges(of: passage, in: "Yes", keepsShortLines: true), [NSRange(location: 0, length: 3)])
+        XCTAssertEqual(PinnedPassageMatch.ranges(of: passage, in: "Intro\n No ", keepsShortLines: true), [NSRange(location: 7, length: 2)])
+        XCTAssertEqual(PinnedPassageMatch.ranges(of: passage, in: "Yesterday, Nobody", keepsShortLines: true), [],
+                       "never inside a longer line")
+
+        XCTAssertEqual(PinnedPassageMatch.blockKey("Restart  it.\n"), PinnedPassageMatch.blockKey("Restart it."))
+        XCTAssertNotEqual(PinnedPassageMatch.blockKey("Restart it."), PinnedPassageMatch.blockKey("Then check."))
     }
 
     func testAPassageCountsUTF16ForTheTextView() {
