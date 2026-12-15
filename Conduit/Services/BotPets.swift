@@ -205,6 +205,8 @@ final class BotPets: ObservableObject {
     /// A read's recheck: a pet picked elsewhere (Hermes Desktop, Conduit for
     /// desktop, `/pet` in the TUI) shows within this long.
     static let recheckSeconds: TimeInterval = 120
+    /// How soon a read waiting for a client looks again.
+    static let noClientSeconds: TimeInterval = 3
     /// Whether this phone shows pets at all.
     static let shownKey = "conduit.pets.show"
 
@@ -254,7 +256,10 @@ final class BotPets: ObservableObject {
     func follow(_ profile: String) async {
         while !Task.isCancelled {
             await want(profile)
-            try? await Task.sleep(for: .seconds(Self.recheckSeconds))
+            // No client yet (still connecting): look again soon, not at
+            // the next recheck, so the picker isn't held for 2 minutes.
+            let wait = current().client == nil ? Self.noClientSeconds : Self.recheckSeconds
+            try? await Task.sleep(for: .seconds(wait))
         }
     }
 
@@ -334,8 +339,9 @@ final class BotPets: ObservableObject {
             keep(nil)
             return true
         } catch {
-            // Kept as it was; the next want reads again.
-            readAt[key] = nil
+            // Kept as it was; the next want reads again. An overtaken read
+            // leaves the newer one's time alone.
+            if generation[key, default: 0] == gen { readAt[key] = nil }
             if generation[key, default: 0] == gen, !failed.contains(key) { failed.insert(key) }
             return false
         }
@@ -343,12 +349,14 @@ final class BotPets: ObservableObject {
 
     /// The client each dashboard was last read on: a new one (a reconnect,
     /// perhaps to an updated Hermes) asks again whether it has pets.
-    private var clients: [String: ObjectIdentifier] = [:]
+    /// Held weakly and compared by identity: a released client's address
+    /// can be reused by the next one, so an identifier alone could match.
+    private final class WeakClient { weak var client: HermesClient?; init(_ c: HermesClient) { client = c } }
+    private var clients: [String: WeakClient] = [:]
 
     private func noteClient(_ client: HermesClient, dashboard: String) {
-        let id = ObjectIdentifier(client)
-        guard clients[dashboard] != id else { return }
-        clients[dashboard] = id
+        guard clients[dashboard]?.client !== client else { return }
+        clients[dashboard] = WeakClient(client)
         unsupported.remove(dashboard)
     }
 

@@ -1214,10 +1214,14 @@ enum BotDragPayload {
 }
 
 extension PetPose {
-    /// A bot's pet's pose for what its Bots Home status says (grid and list).
+    /// A bot's pet's pose for what its Bots Home status says (grid and list):
+    /// a reply on a thinking step reviews and one waiting on the person
+    /// waits, as the chat's working line poses them.
     init(_ status: BotPortraitStatus) {
         switch status {
         case .needsYou, .waitingOn: self = .waiting
+        case .replying(let step) where ConduitOrb.waitsOnPerson(step): self = .waiting
+        case .replying(let step) where step?.phase == .thinking: self = .review
         case .working, .agents, .helping, .replying, .inRooms: self = .run
         case .idle: self = .idle
         }

@@ -24,6 +24,21 @@ final class BotPetsTests: XCTestCase {
         XCTAssertEqual(PetPose.of(needsYou: false, running: false), .idle)
     }
 
+    func testBotsHomeStatusesTakeTheWorkingLinesPoses() {
+        XCTAssertEqual(PetPose(BotPortraitStatus.needsYou(2)), .waiting)
+        XCTAssertEqual(PetPose(BotPortraitStatus.waitingOn("Furina")), .waiting)
+        XCTAssertEqual(PetPose(BotPortraitStatus.helping("Furina")), .run)
+        XCTAssertEqual(PetPose(BotPortraitStatus.working(1)), .run)
+        XCTAssertEqual(PetPose(BotPortraitStatus.agents(1)), .run)
+        XCTAssertEqual(PetPose(BotPortraitStatus.inRooms(["Lab"])), .run)
+        XCTAssertEqual(PetPose(BotPortraitStatus.replying()), .run)
+        XCTAssertEqual(PetPose(BotPortraitStatus.replying(BotLiveStep(phase: .tool, tool: .terminal, since: 0))), .run)
+        XCTAssertEqual(PetPose(BotPortraitStatus.replying(BotLiveStep(phase: .thinking, tool: nil, since: 0))), .review)
+        XCTAssertEqual(PetPose(BotPortraitStatus.replying(BotLiveStep(phase: .approval, tool: nil, since: 0))), .waiting)
+        XCTAssertEqual(PetPose(BotPortraitStatus.replying(BotLiveStep(phase: .input, tool: nil, since: 0))), .waiting)
+        XCTAssertEqual(PetPose(BotPortraitStatus.idle), .idle)
+    }
+
     func testRowsFollowTheSheetAndFallBackToIdle() throws {
         let full = PetSheet(slug: "ember", displayName: "Ember", revision: "1", image: try sheetImage(),
                             frameWidth: 4, frameHeight: 4, rows: [], framesPerState: 6,
