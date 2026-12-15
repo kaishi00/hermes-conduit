@@ -212,7 +212,11 @@ final class StudioFilmModel: ObservableObject {
     /// caller waits for the same download); nil when the host has none or it failed.
     /// The download stops once every caller waiting on it has gone.
     func preview(_ file: String, _ client: StudioFilmsClient) async -> URL? {
-        if let url = previews[file] { return url }
+        if let url = previews[file] {
+            // Studio opened again (from Places over the Studio tab) clears the previews' folder
+            if FileManager.default.fileExists(atPath: url.path) { return url }
+            previews[file] = nil
+        }
         // A preview the film stopped listing is neither missing nor failed,
         // and a download still running for it answers for nothing now.
         guard film?.previews.contains(file) == true else {
@@ -518,8 +522,10 @@ struct V2StudioScreen: View {
         .onReceive(appState.$dashboardSwitchGeneration) { now in
             guard now != visit else { return }
             guard inTab else { return dismiss() }
-            // a tab stays, back at its list; the new dashboard's films come once it has taken over (below)
+            // a tab stays, back at its list, empty until the new dashboard has taken over (below): the one
+            // left's films never show under it, also while it's offline
             path = []
+            model.forget()
         }
         // The generation publishes before it's stored, and the dashboard and its connection come after it: a
         // client made then would be the one left's, refusing every read.

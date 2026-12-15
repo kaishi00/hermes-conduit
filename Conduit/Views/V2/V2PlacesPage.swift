@@ -52,12 +52,14 @@ enum PlacesPreview {
         film.needs.count + film.shelf.filter { !$0.approved && !$0.declined && !$0.mine }.count
     }
 
-    /// Pulse's cards still open, as its screen lists them (a brief's open
-    /// cards after the cards of their own), the first two.
+    /// Pulse's cards still open (the cards of their own and a brief's open
+    /// ones), the two newest.
     static func pulseCards(_ cards: [PulseCard]) -> [PulseCard] {
         let layout = PulseLayout(cards: cards)
         let briefs = layout.briefs.flatMap { $0.items.filter { !$0.isCleared } }
-        return Array((layout.open.filter { !$0.isHeld } + briefs).prefix(2))
+        let open = (layout.open.filter { !$0.isHeld } + briefs)
+            .sorted { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) }
+        return Array(open.prefix(2))
     }
 
     /// Pictures first, newest first, then files to fill the row: a list of
@@ -152,6 +154,8 @@ final class PlacesModel: ObservableObject {
                 all += ArtifactFeed.tagged(page.items, from: source)
             }
         }
+        // a read a reset outdated (its last request failing past the checks above) publishes nothing
+        guard reading == generation else { return }
         artifacts = PlacesPreview.artifacts(images: images, all: all)
     }
 
