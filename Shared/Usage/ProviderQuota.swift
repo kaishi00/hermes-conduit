@@ -180,6 +180,8 @@ struct ProviderQuota: Equatable, Identifiable {
 
     /// Include a current entry: on iOS 27.2 a future-only explicit timeline
     /// can draw immediately at its first reset, hiding a window too early.
+    /// `resets` must be later than `now` and sorted, as `pendingResets(after:)`
+    /// gives them.
     static func timelineDates(from now: Date, resets: [Date]) -> [Date] {
         [now] + resets
     }
