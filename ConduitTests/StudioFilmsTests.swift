@@ -556,6 +556,13 @@ final class StudioFilmsTests: XCTestCase {
         await model.reload(stub.client())
         XCTAssertFalse(model.sentUnread)
         XCTAssertNil(model.failure)
+        // a withdraw the host took is said the same way when the read after it fails
+        let entry = try XCTUnwrap(model.film?.inbox.first { $0.id == "e1" })
+        stub.answers["DELETE \(base)/a1b2c3d4e5/inbox/e1"] = .success(["ok": true, "withdrawn": true])
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .failure(DashboardTicketBridgeError.notReady)
+        await model.withdraw(entry, stub.client())
+        XCTAssertNil(model.actionFailure)
+        XCTAssertTrue(model.sentUnread)
     }
 
     func testAFileGoesUpUnderItsNameForTheAskItFills() async throws {
