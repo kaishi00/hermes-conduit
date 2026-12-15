@@ -583,7 +583,9 @@ extension VoiceConversationControllerTests {
         let setup = try XCTUnwrap(sockets()[1].sent.first?["setup"] as? [String: Any])
         XCTAssertNil((setup["generationConfig"] as? [String: Any])?["thinkingConfig"], "the new session runs in fast mode")
         let declarations = (((setup["tools"] as? [[String: Any]])?.first)?["functionDeclarations"] as? [[String: Any]]) ?? []
-        XCTAssertEqual(Set(declarations.map { $0["behavior"] as? String }), ["BLOCKING"])
+        let behaviors = Dictionary(uniqueKeysWithValues: declarations.compactMap { d in (d["name"] as? String).map { ($0, d["behavior"] as? String) } })
+        let declared = Dictionary(uniqueKeysWithValues: GeminiLiveToolBridge.functionDeclarations.map { ($0.name, Optional($0.behavior.rawValue)) })
+        XCTAssertEqual(behaviors, declared, "fast mode keeps each function's own behavior")
         XCTAssertNil(resumptionHandle(sockets()[1]), "a resumed session would keep the stalled setup")
         XCTAssertFalse(first.closed, "the old connection serves until the new one is ready")
 

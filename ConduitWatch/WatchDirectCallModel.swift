@@ -1297,7 +1297,8 @@ final class WatchDirectCallModel: ObservableObject {
         case .localLive: reason = String(localized: "Local Live didn't come back after the connection broke.")
         }
         if endRequestedAt == nil, rejoins < Self.maxRejoins {
-            waitToRejoin(reason)
+            // A stalled thinking session's request still hasn't run.
+            waitToRejoin(reason, cause: rejoinCause == .thinkingStalled ? .thinkingStalled : .broke)
         } else {
             finish(reason)
         }
