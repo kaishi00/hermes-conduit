@@ -136,5 +136,45 @@ final class BotPetsTests: XCTestCase {
         XCTAssertEqual(shown.compactMap { $0 }, ["Halfway there"])
         XCTAssertNil(pets.said(for: "furina"))
     }
+
+    func testAHatchedPetIsDeletedAndAPetdexOneOnlyUninstalled() {
+        let gallery = PetGallery([
+            "enabled": .bool(true), "active": .string("mine"),
+            "pets": .array([
+                .object(["slug": .string("mine"), "displayName": .string("Mine"), "installed": .bool(true), "generated": .bool(true)]),
+                .object(["slug": .string("dex"), "displayName": .string("Dex"), "installed": .bool(true)]),
+            ]),
+        ])
+        XCTAssertEqual(gallery.pets.map(\.generated), [true, false])
+        let withoutMine = gallery.without("mine")
+        XCTAssertEqual(withoutMine.pets.map(\.slug), ["dex"])
+        XCTAssertFalse(withoutMine.enabled)
+        XCTAssertEqual(withoutMine.active, "")
+        let withoutDex = gallery.without("dex")
+        XCTAssertEqual(withoutDex.pets.map(\.installed), [true, false])
+        XCTAssertEqual(withoutDex.active, "mine")
+    }
+
+    func testANewPetIsNamedFromItsDescription() {
+        XCTAssertEqual(PetHatchName.from("a cute sleepy red panda in a scarf"), "Sleepy Red Panda")
+        XCTAssertEqual(PetHatchName.from("the of"), "The Of")
+        XCTAssertEqual(PetHatchName.from("🐉!!"), AppLocalization.string("Pet", table: .bots))
+    }
+
+    func testAPetActsTheCall() {
+        XCTAssertEqual(PetPose(call: .listening), .waiting)
+        XCTAssertEqual(PetPose(call: .speaking), .wave)
+        XCTAssertEqual(PetPose(call: .connecting), .run)
+        XCTAssertEqual(PetPose(call: .failed), .failed)
+        XCTAssertEqual(PetPose(call: .muted), .idle)
+        XCTAssertEqual(PetPose(call: .ending), .idle)
+    }
+
+    func testADraftLookReadsFromItsDataURI() throws {
+        let png = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2)).image { _ in }.pngData())
+        let look = PetDraftLook.from(.object(["index": .number(2), "dataUri": .string("data:image/png;base64," + png.base64EncodedString())]))
+        XCTAssertEqual(look?.index, 2)
+        XCTAssertNil(PetDraftLook.from(.object(["index": .number(1), "dataUri": .string("nope")])))
+    }
 }
 

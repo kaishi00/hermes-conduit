@@ -623,6 +623,8 @@ extension VoiceConversationSheet {
             .padding(.top, 20)
             Spacer(minLength: 16)
             let meterActive = isInputMeterActive
+            // The call's bot's pet, small over the bars, acting the call.
+            BotPetMark(profile: profile, pose: PetPose(call: callPhase), height: 40)
             VoiceMicrophoneLevelReader(meter: controller.microphoneMeter) { level in
                 V2CallLevelBars(
                     phase: callPhase,
