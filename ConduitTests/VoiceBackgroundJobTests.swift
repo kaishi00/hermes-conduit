@@ -70,6 +70,11 @@ final class FakeVoiceJobBackend {
     let createParked = AwaitableCounter()
     /// Runs inside submit, so a test can deliver events mid-submission.
     var onSubmit: (@MainActor (_ sessionID: String) -> Void)?
+    /// The admission each send's receipt names, as the session authority's
+    /// does (issue 4338): a send's, or a thread turn's, recorded under its
+    /// chat once its submit returns; the chat's last one is kept otherwise.
+    var admitsOnSubmit: String?
+    private(set) var admissions: [String: String] = [:]
     /// Awaited inside submit, after `onSubmit`, so a test can cancel while
     /// the submit is on its way.
     var duringSubmit: (@MainActor () async -> Void)?
@@ -203,7 +208,9 @@ final class FakeVoiceJobBackend {
                 self.onSubmit?(id)
                 await self.duringSubmit?()
                 if let error = self.submitError { throw error }
+                if let admission = self.admitsOnSubmit { self.admissions[id] = admission }
             },
+            submittedAdmission: { [self] id in self.admissions[id] },
             reportTurnSurface: { [self] id, text, fromWatch in
                 self.surfaceReports.append((id, text, fromWatch))
                 await self.onSurfaceReport?()
@@ -251,6 +258,7 @@ final class FakeVoiceJobBackend {
                 self.onThreadSubmit?()
                 await self.duringThreadSubmit?()
                 if let error = self.threadSubmitError { throw error }
+                if let admission = self.admitsOnSubmit { self.admissions[runtimeID] = admission }
                 return runtimeID
             },
             redirect: { [self] id, text in
@@ -2072,6 +2080,143 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(fake.cancelled, ["rt-chat", "rt-chat"], "both cancels landed before the thread turn went")
         XCTAssertEqual(cancelsAtThreadSubmit, 2, "counted as the thread turn was sent")
         XCTAssertEqual(fake.threadSubmissions.count, 1)
+    }
+
+    /// Issue 4338: a turn typed on another device between a continued
+    /// job's busy check and its submit runs first; its completion names
+    /// another admission, so it doesn't settle the job, which ends with its
+    /// own turn's reply.
+    func testAContinuedJobTakesOnlyItsOwnAdmissionsReply() async {
+        let (supervisor, fake) = makeThreadSupervisor()
+        let chat = VoiceThreadTarget(runtimeSessionID: "rt-chat", storedSessionID: "st-chat", title: "Build")
+        fake.admitsOnSubmit = "adm-call"
+        // The typed turn ends while the submit is still on its way: held until the receipt names the job's own.
+        fake.duringSubmit = { [weak supervisor] in
+            supervisor?.observe(.messageStart(sessionId: "rt-chat"), admissionID: "adm-typed")
+            supervisor?.observe(.messageComplete(sessionId: "rt-chat", messageId: "m-typed", content: "Typed answer.", reasoning: nil),
+                                admissionID: "adm-typed")
+        }
+        _ = await supervisor.continueJob(instructions: "and the logs", in: chat)
+        guard await waitFor({ supervisor.jobs.first?.status == .running }) else { return }
+        XCTAssertEqual(supervisor.jobs.first?.admissionID, "adm-call")
+        XCTAssertNil(supervisor.jobs.first?.result, "the typed turn's reply isn't the job's")
+        // Once the receipt is in, another admission's completion is the chat's at once.
+        supervisor.observe(.messageComplete(sessionId: "rt-chat", messageId: "m-typed-2", content: "Another typed.", reasoning: nil),
+                           admissionID: "adm-other")
+        XCTAssertEqual(supervisor.jobs.first?.status, .running)
+        supervisor.observe(.messageComplete(sessionId: "rt-chat", messageId: "m-call", content: "The logs are clean.", reasoning: nil),
+                           admissionID: "adm-call")
+        XCTAssertEqual(supervisor.jobs.first?.status, .finished)
+        XCTAssertEqual(supervisor.jobs.first?.result, "The logs are clean.")
+    }
+
+    /// Issue 4338: a completion held for the receipt that turns out the
+    /// job's own ends it; a server that names no admission, or a receipt
+    /// that names none (the chat's last one kept), reads as before.
+    func testAHeldCompletionIsTheJobsOwnOrTakenAsBeforeWithoutAnAdmission() async {
+        let chat = VoiceThreadTarget(runtimeSessionID: "rt-chat", storedSessionID: "st-chat", title: "Build")
+        let (own, ownFake) = makeThreadSupervisor()
+        ownFake.admitsOnSubmit = "adm-call"
+        ownFake.duringSubmit = { [weak own] in
+            own?.observe(.messageComplete(sessionId: "rt-chat", messageId: "m-call", content: "Quick answer.", reasoning: nil),
+                         admissionID: "adm-call")
+        }
+        _ = await own.continueJob(instructions: "and the logs", in: chat)
+        guard await waitFor({ own.jobs.first?.status == .finished }) else { return }
+        XCTAssertEqual(own.jobs.first?.result, "Quick answer.")
+
+        let (unnamed, unnamedFake) = makeThreadSupervisor()
+        unnamedFake.duringSubmit = { [weak unnamed] in
+            unnamed?.observe(.messageComplete(sessionId: "rt-chat", messageId: "m-1", content: "An answer.", reasoning: nil),
+                             admissionID: "adm-any")
+        }
+        _ = await unnamed.continueJob(instructions: "and the logs", in: chat)
+        guard await waitFor({ unnamed.jobs.first?.status == .finished }) else { return }
+        XCTAssertNil(unnamed.jobs.first?.admissionID, "a receipt naming none leaves the job without one")
+        XCTAssertEqual(unnamed.jobs.first?.result, "An answer.")
+
+        let (plain, _) = makeThreadSupervisor()
+        _ = await plain.continueJob(instructions: "and the logs", in: chat)
+        guard await waitFor({ plain.jobs.first?.status == .running }) else { return }
+        plain.observe(.messageComplete(sessionId: "rt-chat", messageId: "m-2", content: "Done.", reasoning: nil))
+        XCTAssertEqual(plain.jobs.first?.result, "Done.")
+    }
+
+    /// Issue 4338: a turn typed elsewhere that's interrupted while the
+    /// request's receipt is pending doesn't cancel the request: the ending
+    /// waits for the receipt like a completion, then goes to the chat.
+    func testAnotherAdmissionsInterruptionWhileTheReceiptWaitsLeavesTheJob() async {
+        let chat = VoiceThreadTarget(runtimeSessionID: "rt-chat", storedSessionID: "st-chat", title: "Build")
+        let (supervisor, fake) = makeThreadSupervisor()
+        fake.admitsOnSubmit = "adm-call"
+        fake.duringSubmit = { [weak supervisor] in
+            supervisor?.observe(.messageInterrupted(sessionId: "rt-chat"), admissionID: "adm-typed")
+            supervisor?.observe(.messageError(sessionId: "rt-chat", message: "typed turn failed"), admissionID: "adm-typed")
+        }
+        _ = await supervisor.continueJob(instructions: "and the logs", in: chat)
+        guard await waitFor({ supervisor.jobs.first?.admissionID == "adm-call" }) else { return }
+        XCTAssertTrue(supervisor.jobs.first?.status.isActive == true, "another admission's ending isn't the request's")
+        supervisor.observe(.messageComplete(sessionId: "rt-chat", messageId: "m-call", content: "Green.", reasoning: nil),
+                           admissionID: "adm-call")
+        XCTAssertEqual(supervisor.jobs.first?.status, .finished)
+        XCTAssertEqual(supervisor.jobs.first?.result, "Green.")
+    }
+
+    /// #4655's review: words Hermes runs as the chat's next turn run under
+    /// an admission of their own; the request follows it and ends on that
+    /// turn's reply, as an own-session job's queued follow-up does.
+    func testAContinuedJobsQueuedFollowUpEndsOnItsOwnNextTurn() async throws {
+        let chat = VoiceThreadTarget(runtimeSessionID: "rt-chat", storedSessionID: "st-chat", title: "Build")
+        let (supervisor, fake) = makeThreadSupervisor()
+        fake.admitsOnSubmit = "adm-call"
+        _ = await supervisor.continueJob(instructions: "book a table for Sam", in: chat)
+        guard await waitFor({ supervisor.jobs.first?.admissionID == "adm-call" }) else { return }
+        let job = try XCTUnwrap(supervisor.jobs.first)
+        fake.redirectResults = [.queued]
+        let outcome = await supervisor.followUp(jobID: job.id, words: "make it Alex")
+        XCTAssertEqual(outcome, .queued(title: job.title))
+        supervisor.observe(.messageComplete(sessionId: "rt-chat", messageId: "m-1", content: "Booked for Sam.", reasoning: nil),
+                           admissionID: "adm-call")
+        XCTAssertTrue(supervisor.jobs.first?.status.isActive == true, "the words' own turn is still to come")
+        supervisor.observe(.messageStart(sessionId: "rt-chat"), admissionID: "adm-next")
+        supervisor.observe(.messageComplete(sessionId: "rt-chat", messageId: "m-2", content: "Changed it to Alex.", reasoning: nil),
+                           admissionID: "adm-next")
+        XCTAssertEqual(supervisor.jobs.first?.status, .finished)
+        XCTAssertEqual(supervisor.jobs.first?.result, "Changed it to Alex.")
+    }
+
+    /// #4655's review: another admission's approval while the receipt waits
+    /// is held too, then goes to the chat: the call isn't given its card.
+    func testAnotherAdmissionsApprovalWhileTheReceiptWaitsIsntTheJobs() async {
+        let chat = VoiceThreadTarget(runtimeSessionID: "rt-chat", storedSessionID: "st-chat", title: "Build")
+        let (supervisor, fake) = makeThreadSupervisor()
+        fake.admitsOnSubmit = "adm-call"
+        let approval = ApprovalActivity(sessionId: "rt-chat", command: "rm -rf /tmp/x", description: "Delete",
+                                        choices: nil, allowPermanent: false, smartDenied: false,
+                                        status: .pending, choice: nil, error: nil)
+        fake.duringSubmit = { [weak supervisor] in
+            supervisor?.observe(.approval(sessionId: "rt-chat", activity: approval), admissionID: "adm-typed")
+        }
+        _ = await supervisor.continueJob(instructions: "and the logs", in: chat)
+        guard await waitFor({ supervisor.jobs.first?.admissionID == "adm-call" }) else { return }
+        XCTAssertNotEqual(supervisor.jobs.first?.status, .needsInput, "a typed turn's card isn't the call's to answer")
+        XCTAssertNil(supervisor.jobs.first?.waitingApproval)
+    }
+
+    /// Issue 4338: a phone call's thread turn in its chat takes only its
+    /// own admission's reply too.
+    func testAThreadTurnTakesOnlyItsOwnAdmissionsReply() async {
+        let (supervisor, fake) = makeThreadSupervisor()
+        fake.admitsOnSubmit = "adm-turn"
+        _ = supervisor.startThreadTurn(request: "check the build")
+        guard await waitFor({ supervisor.jobs.first?.status == .running }) else { return }
+        XCTAssertEqual(supervisor.jobs.first?.admissionID, "adm-turn")
+        supervisor.observe(.messageComplete(sessionId: "rt-chat", messageId: "m-typed", content: "Typed answer.", reasoning: nil),
+                           admissionID: "adm-typed")
+        XCTAssertEqual(supervisor.jobs.first?.status, .running, "a typed turn's reply doesn't settle the call's")
+        supervisor.observe(.messageComplete(sessionId: "rt-chat", messageId: "m-turn", content: "Green.", reasoning: nil),
+                           admissionID: "adm-turn")
+        XCTAssertEqual(supervisor.jobs.first?.status, .finished)
     }
 
     /// The shared hold the other way (issue 2325): a continued job waits

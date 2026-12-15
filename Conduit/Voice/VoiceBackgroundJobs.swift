@@ -200,6 +200,14 @@ struct VoiceBackgroundJob: Identifiable, Equatable {
     /// submit returns, cancelled or not, so a cancel repeated then never
     /// stops the call's next request there (issue 2295).
     var submitInFlight = false
+    /// The session authority's admission of this request, from its submit's
+    /// receipt: a request in a chat others type in too (a continued job, a
+    /// thread turn) takes only its own turn's events as its own, so a turn
+    /// typed on another device meanwhile doesn't settle it (issue 4338).
+    var admissionID: String?
+    /// Its submit is on its way and Hermes hasn't named its admission yet:
+    /// a completion naming one waits until it has.
+    var awaitsAdmission = false
     /// A follow-up being put into the running turn (#451). While it is on
     /// its way, or waits to run as the next turn, a completion isn't taken
     /// as the request's end.
@@ -399,6 +407,10 @@ struct VoiceBackgroundJobBackend {
     /// while its session is made can't file it under another bot.
     var activeProfile: @MainActor () -> String? = { nil }
     var submit: @MainActor (_ sessionID: String, _ text: String) async throws -> Void
+    /// The admission id the session authority gave the chat's last send from
+    /// this device, from its receipt (HermesClient.admittedAdmissionID); nil
+    /// on a server that names none (issue 4338).
+    var submittedAdmission: @MainActor (_ sessionID: String) -> String? = { _ in nil }
     /// Tells the plugin where a job's request came from, just before its
     /// submit (TurnSurface, #888): spoken, from the Watch for a Watch call's
     /// job. Returns what forgets that report when the submit fails or a
@@ -2140,11 +2152,15 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             let trimmed = Self.requestWithoutContextSent(request, sent: contextSent(to: chat))
             contextLines = trimmed.lines
             let prompt = Self.jobPrompt(for: trimmed.text)
+            // From the report on: a typed turn's ending meanwhile waits for
+            // the receipt as during the submit (#4655's review).
+            let admittedBefore = beginAdmission(jobID, sessionID: sessionID)
             let dropTurnSurface = await backend.reportTurnSurface(sessionID, prompt, true)
             // A cancel while the report went sends nothing. Until the submit
             // begins, a cancel never interrupts the chat, whose running turn
             // would be another's.
             guard generation == self.generation, job(jobID)?.status == .starting else {
+                if generation == self.generation { learnAdmission(jobID, sessionID: nil, before: nil) }
                 dropTurnSurface(VoiceJobNotSentError())
                 return
             }
@@ -2158,8 +2174,12 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             do {
                 try await backend.submit(sessionID, prompt)
                 // Hermes has it: an error after this is its turn's, not a refusal.
-                if generation == self.generation { update(jobID) { $0.requestTaken = true } }
+                if generation == self.generation {
+                    update(jobID) { $0.requestTaken = true }
+                    learnAdmission(jobID, sessionID: sessionID, before: admittedBefore)
+                }
             } catch {
+                if generation == self.generation { learnAdmission(jobID, sessionID: nil, before: nil) }
                 dropTurnSurface(error)
                 // Cancelled meanwhile: Hermes may have taken it before the
                 // answer was lost, so the cancel is repeated (issue 2295).
@@ -2918,6 +2938,39 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     private var callChatClaimWaits = 0
     /// The thread turn whose send Hermes hasn't answered yet.
     private var threadSubmitInFlight: UUID?
+    /// Ending events (completions, errors, interruptions) and asks
+    /// (approvals, questions, input and connect cards) that named an
+    /// admission while their chat's request waited for its own (issue
+    /// 4338), by job: each is the request's or a turn typed elsewhere's,
+    /// told apart once the receipt names it.
+    private var eventsAwaitingAdmission: [UUID: [(event: StreamEvent, turnFailure: TurnFailure?, admissionID: String)]] = [:]
+
+    /// A request's submit begins: until its receipt, a completion naming an
+    /// admission waits. Returns the chat's last admission before it, so a
+    /// receipt that names none isn't mistaken for this request's.
+    private func beginAdmission(_ jobID: UUID, sessionID: String) -> String? {
+        update(jobID) {
+            $0.admissionID = nil
+            $0.awaitsAdmission = true
+        }
+        return backend.submittedAdmission(sessionID)
+    }
+
+    /// The submit answered (`sessionID` nil: it failed): the job takes the
+    /// admission its receipt named, and the completions that waited for it
+    /// are told again, the request's own as its end, a typed turn's as the
+    /// chat's. With none named, they are taken as before (issue 4338).
+    private func learnAdmission(_ jobID: UUID, sessionID: String?, before: String?) {
+        let after = sessionID.flatMap { backend.submittedAdmission($0) }
+        let learned = after.flatMap { $0.isEmpty || $0 == before ? nil : $0 }
+        update(jobID) {
+            $0.awaitsAdmission = false
+            if let learned { $0.admissionID = learned }
+        }
+        for held in eventsAwaitingAdmission.removeValue(forKey: jobID) ?? [] {
+            observe(held.event, turnFailure: held.turnFailure, admissionID: held.admissionID)
+        }
+    }
 
     /// Returns once no request of an ended call waits to be sent, or after
     /// `limit`: a hand-back of the call's jobs waits for it as long as the
@@ -3173,15 +3226,20 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 // In flight whatever a typed turn's events make of its
                 // status meanwhile: a hand-back waits for the answer.
                 threadSubmitInFlight = next.id
+                let admittedBefore = beginAdmission(next.id, sessionID: target)
                 let runtimeID: String
                 do {
                     runtimeID = try await backend.submitThreadTurn(thread, target, turnText)
                 } catch {
-                    if generation == self.generation { threadSubmitInFlight = nil }
+                    if generation == self.generation {
+                        threadSubmitInFlight = nil
+                        learnAdmission(next.id, sessionID: nil, before: nil)
+                    }
                     throw error
                 }
                 guard generation == self.generation else { return }
                 threadSubmitInFlight = nil
+                learnAdmission(next.id, sessionID: runtimeID.isEmpty ? target : runtimeID, before: admittedBefore)
                 // Only once Hermes took it: a turn sent back in line goes
                 // again with its own lines.
                 noteContextSent(trimmed.lines, to: thread)
@@ -3477,6 +3535,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// boundaries, where the ledger no longer belongs to the active gateway.
     func reset() {
         generation &+= 1
+        eventsAwaitingAdmission = [:]
         // A call's host tools carry its mode's consent: never the next call's.
         hostTools = []
         hostToolsMode = nil
@@ -3551,7 +3610,9 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// Only events addressed to a job session change anything.
     /// `turnFailure`: the error a failed `message.complete` carries, so a
     /// turn Hermes refused or failed is the job's failure, not its result.
-    func observe(_ event: StreamEvent, turnFailure: TurnFailure? = nil) {
+    /// `admissionID`: the session authority's admission the event's turn ran
+    /// from, when it names one (HermesClient.deliveringEventAdmissionID).
+    func observe(_ event: StreamEvent, turnFailure: TurnFailure? = nil, admissionID: String? = nil) {
         guard let sessionID = Self.sessionID(for: event) else { return }
         if case .messageStart = event { noteTurnStart(sessionID) }
         guard let index = Self.observingIndex(in: jobs, sessionID: sessionID) else {
@@ -3560,6 +3621,30 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         }
         let before = jobs[index]
         guard before.status.isActive else { return }
+        // In a chat others type in too, a turn of another admission (one
+        // typed on another device between the busy check and the submit)
+        // isn't this request's: the call hears it as the chat's (issue 4338).
+        if let admissionID, !admissionID.isEmpty, before.continuesChat || before.isThreadTurn {
+            if let own = before.admissionID, own != admissionID {
+                // Words the call sent on, which Hermes runs as the chat's
+                // next turn (queued) or a turn in place of the one cut off,
+                // run under an admission of their own: the request follows
+                // it (#4655's review).
+                guard before.followUp == .queued || before.followUp == .accepted else {
+                    noteUnownedChatTurn(event, sessionID: sessionID)
+                    return
+                }
+                jobs[index].admissionID = admissionID
+            }
+            // An event that would end the request (its completion, an
+            // error, an interruption) or ask the user something waits for
+            // the receipt too: another admission's could otherwise end it as
+            // cancelled or failed, or give the call its card to answer.
+            if before.admissionID == nil, before.awaitsAdmission, Self.waitsForAdmission(event) {
+                eventsAwaitingAdmission[before.id, default: []].append((event, turnFailure, admissionID))
+                return
+            }
+        }
         // A thread turn waiting its turn doesn't own the chat's events yet.
         guard !before.isThreadTurn || before.threadTurnSubmitted else { return }
         // Any event for the job is proof of life for the liveness poll.
@@ -3711,6 +3796,17 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// A turn finished in the attached chat that no voice request owns: the
     /// user typed it (here or on another device). The call is told what was
     /// asked and answered, as context it can use, not something to say.
+    /// The events that settle a request: held while its receipt is pending.
+    /// The events a shared chat's request holds while its submit's receipt
+    /// is on its way: those that end it, and those that ask the user.
+    static func waitsForAdmission(_ event: StreamEvent) -> Bool {
+        switch event {
+        case .messageComplete, .messageError, .messageInterrupted,
+             .approval, .clarify, .inputPrompt, .connection: return true
+        default: return false
+        }
+    }
+
     private func noteUnownedChatTurn(_ event: StreamEvent, sessionID: String) {
         guard case .messageComplete(_, let messageID, let content, _, _) = event,
               let thread = liveThread, backend.threadOwnsSession(thread, sessionID) else { return }
