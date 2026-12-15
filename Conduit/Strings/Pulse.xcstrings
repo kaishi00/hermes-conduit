@@ -12823,6 +12823,88 @@
         }
       }
     },
+    "Pulse already brought that up, so there's nothing to undo." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse hat dich schon daran erinnert, es gibt nichts rückgängig zu machen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse ya te lo recordó, así que no hay nada que deshacer."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse vous l’a déjà rappelé, il n’y a rien à annuler."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse sudah mengingatkannya, jadi tidak ada yang perlu dibatalkan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse te l’ha già ricordato, quindi non c’è niente da annullare."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulseはすでに知らせたため、取り消すものはありません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse가 이미 알려 드렸기 때문에 취소할 항목이 없습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse już o tym przypomniał, więc nie ma czego cofać."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Pulse já lembrou você disso, então não há nada para desfazer."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse уже напомнил об этом, отменять нечего."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse bunu zaten hatırlattı, geri alınacak bir şey yok."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse 已经提醒过你了，没有可撤销的内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse 已經提醒過你了，沒有可復原的內容。"
+          }
+        }
+      }
+    },
     "Pulse brought this up: %@\n\nHelp me get ready for it." : {
       "localizations" : {
         "de" : {
