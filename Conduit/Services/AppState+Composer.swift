@@ -28,7 +28,7 @@ extension AppState {
     /// there, its passage marked in the reply while it waits (desktop issue
     /// 1672). Text selected anywhere else in the chat (your own message, a
     /// note) goes into the draft as a `>` quote.
-    func quoteIntoComposer(_ selectedText: String, inMessage messageID: String? = nil) {
+    func quoteIntoComposer(_ selectedText: String, inMessage messageID: String? = nil, occurrence: QuoteOccurrence? = nil) {
         guard canQuoteIntoComposer() else { return }
         guard selectedText.contains(where: { !$0.isWhitespace }) else { return }
         if let messageID, messages.contains(where: { $0.id == messageID && $0.role == .assistant }) {
@@ -36,7 +36,8 @@ extension AppState {
                 authorName: conversationAgentIdentity.name,
                 text: selectedText.trimmingCharacters(in: .whitespacesAndNewlines),
                 messageID: messageID,
-                isPassage: true
+                isPassage: true,
+                occurrence: occurrence
             )
             composerQuoteRequest = ComposerQuoteRequest(content: .reply(reference))
             return
@@ -127,6 +128,28 @@ extension AppState {
         return earlier.last {
             $0.role == .assistant && passageFolded($0.content).contains(passage)
         }?.id
+    }
+
+    /// Quotes given back by Edit and resend or /undo carry only their words:
+    /// each finds the reply it came from again (as `quotedReplyMessageID`
+    /// does for a "Replying to" card), so a passage's mark shows in it
+    /// again (issue 4524). Only replies before the message given back: the
+    /// rows after it answered it. A quote no reply holds stays as it was.
+    static func recoveringQuotedReplies(_ reference: ComposerReplyReference, sent text: String,
+                                        in transcript: [ChatMessage]) -> ComposerReplyReference {
+        let end = transcript.lastIndex { $0.role == .user && $0.content == text }
+            ?? transcript.lastIndex { $0.role == .user }
+            ?? transcript.endIndex
+        let earlier = Array(transcript[..<end])
+        let quotes = reference.quotes.map { quote -> ComposerQuote in
+            guard quote.messageID == nil,
+                  let id = quotedReplyMessageID(quote: quote.text, quotedIn: "", in: earlier),
+                  let reply = earlier.first(where: { $0.id == id }) else { return quote }
+            let whole = ChatQuote.blockquote(reply.content) == ChatQuote.blockquote(quote.text)
+            return ComposerQuote(authorName: quote.authorName, text: quote.text, comment: quote.comment,
+                                 messageID: id, isPassage: !whole)
+        }
+        return ComposerReplyReference(quotes: quotes, threadID: reference.threadID) ?? reference
     }
 
     /// Words as a selection reads them: whitespace folded, a link's text

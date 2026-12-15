@@ -362,21 +362,69 @@ enum PinnedPassageMatch {
     /// The UTF-16 ranges of `text` that show `passage`: all of it when the
     /// block holds all of it, else each of its lines the block holds (a
     /// passage selected across several blocks shows a part in each).
-    static func ranges(of passage: String, in text: String) -> [NSRange] {
+    ///
+    /// `occurrence`: which of the block's matches of all of it, counted from
+    /// 0, when the block holds it more than once (the one a quote was
+    /// selected at); the first when it holds fewer. `keepsShortLines`: a
+    /// line shorter than `minimumLineLength` still shows where it is a whole
+    /// line of the block (a composer's quote of `Yes` and `No` across two
+    /// blocks), never inside a longer one (issue 4524).
+    static func ranges(of passage: String, in text: String, occurrence: Int? = nil,
+                       keepsShortLines: Bool = false) -> [NSRange] {
         let haystack = Folded(text)
         guard !haystack.characters.isEmpty else { return [] }
         let whole = PinnedReply.folded(passage, limit: .max)
         guard !whole.isEmpty else { return [] }
+        if let occurrence, occurrence > 0 {
+            let all = haystack.ranges(of: whole)
+            if all.indices.contains(occurrence) { return [all[occurrence]] }
+        }
         if let range = haystack.range(of: whole) { return [range] }
         var ranges: [NSRange] = []
         var seen = Set<String>()
         for line in passage.split(whereSeparator: \.isNewline) {
             let folded = PinnedReply.folded(String(line), limit: .max)
-            guard folded.count >= minimumLineLength, seen.insert(folded).inserted,
-                  let range = haystack.range(of: folded) else { continue }
-            ranges.append(range)
+            guard !folded.isEmpty, seen.insert(folded).inserted else { continue }
+            if folded.count >= minimumLineLength {
+                if let range = haystack.range(of: folded) { ranges.append(range) }
+            } else if keepsShortLines, let range = wholeLineRange(of: folded, in: text) {
+                ranges.append(range)
+            }
         }
         return ranges.sorted { $0.location < $1.location }
+    }
+
+    /// The UTF-16 ranges of every match of all of `passage` in `text`, in
+    /// order.
+    static func wholeRanges(of passage: String, in text: String) -> [NSRange] {
+        let whole = PinnedReply.folded(passage, limit: .max)
+        guard !whole.isEmpty else { return [] }
+        return Folded(text).ranges(of: whole)
+    }
+
+    /// A key for a block's words, the same across launches (a quote kept in
+    /// a draft names the block it was selected in by it).
+    static func blockKey(_ text: String) -> String {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in PinnedReply.folded(text, limit: .max).utf8 {
+            hash ^= UInt64(byte)
+            hash &*= 0x0000_0100_0000_01b3
+        }
+        return String(hash, radix: 16)
+    }
+
+    /// The range of the line of `text` whose words, whitespace folded, are
+    /// `folded`.
+    private static func wholeLineRange(of folded: String, in text: String) -> NSRange? {
+        let lines = text as NSString
+        var found: NSRange?
+        lines.enumerateSubstrings(in: NSRange(location: 0, length: lines.length), options: .byLines) { line, range, _, stop in
+            guard let line, PinnedReply.folded(line, limit: .max) == folded,
+                  let inLine = Folded(line).range(of: folded) else { return }
+            found = NSRange(location: range.location + inLine.location, length: inLine.length)
+            stop.pointee = true
+        }
+        return found
     }
 
     /// `text` with whitespace folded as `PinnedReply.folded` does, and
@@ -410,18 +458,26 @@ enum PinnedPassageMatch {
         }
 
         func range(of needle: String) -> NSRange? {
+            ranges(of: needle, limit: 1).first
+        }
+
+        /// Every match, in order, none overlapping the one before.
+        func ranges(of needle: String, limit: Int = .max) -> [NSRange] {
             let target = Array(needle)
-            guard !target.isEmpty, target.count <= characters.count else { return nil }
+            guard !target.isEmpty, target.count <= characters.count else { return [] }
+            var found: [NSRange] = []
             var index = 0
-            while index + target.count <= characters.count {
+            while index + target.count <= characters.count, found.count < limit {
                 if characters[index] == target[0],
                    characters[index..<(index + target.count)].elementsEqual(target) {
                     let start = starts[index]
-                    return NSRange(location: start, length: ends[index + target.count - 1] - start)
+                    found.append(NSRange(location: start, length: ends[index + target.count - 1] - start))
+                    index += target.count
+                    continue
                 }
                 index += 1
             }
-            return nil
+            return found
         }
     }
 }

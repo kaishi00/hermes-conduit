@@ -190,7 +190,17 @@ enum QuotedPartsEnvelope {
             lines.append("")
         }
         guard number > 0 else { return message }
-        return lines.joined(separator: "\n") + "\n" + message
+        return lines.joined(separator: "\n") + "\n" + escapingNextItem(message, after: number)
+    }
+
+    /// The user's words, with a first line that would read as the next
+    /// quote (`3. >` after two) escaped as Markdown escapes a list number,
+    /// `3\. >`: Markdown still draws `3. >`, and a reader takes it as the
+    /// message (issue 4524). `parse` takes the backslash off again.
+    private static func escapingNextItem(_ message: String, after count: Int) -> String {
+        let number = "\(count + 1)"
+        guard message.hasPrefix(number + ". >") else { return message }
+        return number + "\\" + message.dropFirst(number.count)
     }
 
     /// A comment's lines, trailing spaces and surrounding blank lines dropped.
@@ -250,7 +260,10 @@ enum QuotedPartsEnvelope {
             guard lines[i].isEmpty else { return nil }
             i += 1
         }
-        return (parts, lines[i...].joined(separator: "\n"))
+        let message = lines[i...].joined(separator: "\n")
+        let number = "\(parts.count + 1)"
+        guard message.hasPrefix(number + "\\. >") else { return (parts, message) }
+        return (parts, number + message.dropFirst(number.count + 1))
     }
 }
 
@@ -282,6 +295,14 @@ enum QuotedMessage {
 
 /// One quote waiting in the composer: a whole reply (its Quote button) or a
 /// passage selected in it, with the comment the user writes under it.
+/// Where in its reply a passage was selected, when the block it was
+/// selected in holds it more than once (issue 4524): that block, by
+/// `PinnedPassageMatch.blockKey`, and which of its matches, from 0.
+struct QuoteOccurrence: Equatable, Codable {
+    let block: String
+    let index: Int
+}
+
 struct ComposerQuote: Equatable, Codable {
     let authorName: String
     let text: String
@@ -291,20 +312,25 @@ struct ComposerQuote: Equatable, Codable {
     let messageID: String?
     /// A passage of that reply rather than all of it.
     let isPassage: Bool
+    /// Which of the passage's places in its reply was selected, when the
+    /// reply holds it more than once in one block: the mark goes there.
+    let occurrence: QuoteOccurrence?
     /// Worked out once: the chip re-renders with every composer update.
     let excerpt: String
 
-    init(authorName: String, text: String, comment: String = "", messageID: String? = nil, isPassage: Bool = false) {
+    init(authorName: String, text: String, comment: String = "", messageID: String? = nil, isPassage: Bool = false,
+         occurrence: QuoteOccurrence? = nil) {
         self.authorName = authorName
         self.text = text
         self.comment = comment
         self.messageID = messageID
         self.isPassage = isPassage
+        self.occurrence = isPassage ? occurrence : nil
         self.excerpt = ChatQuote.excerpt(of: text)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case authorName, text, comment, messageID, isPassage
+        case authorName, text, comment, messageID, isPassage, occurrence
     }
 
     init(from decoder: Decoder) throws {
@@ -314,7 +340,8 @@ struct ComposerQuote: Equatable, Codable {
             text: try container.decode(String.self, forKey: .text),
             comment: try container.decodeIfPresent(String.self, forKey: .comment) ?? "",
             messageID: try container.decodeIfPresent(String.self, forKey: .messageID),
-            isPassage: try container.decodeIfPresent(Bool.self, forKey: .isPassage) ?? false
+            isPassage: try container.decodeIfPresent(Bool.self, forKey: .isPassage) ?? false,
+            occurrence: try container.decodeIfPresent(QuoteOccurrence.self, forKey: .occurrence)
         )
     }
 
@@ -325,6 +352,7 @@ struct ComposerQuote: Equatable, Codable {
         if !comment.isEmpty { try container.encode(comment, forKey: .comment) }
         try container.encodeIfPresent(messageID, forKey: .messageID)
         if isPassage { try container.encode(true, forKey: .isPassage) }
+        try container.encodeIfPresent(occurrence, forKey: .occurrence)
     }
 
     var hasComment: Bool {
@@ -341,8 +369,10 @@ struct ComposerReplyReference: Equatable {
     /// as part of that conversation. Nil in a chat.
     let threadID: String?
 
-    init(authorName: String, text: String, threadID: String? = nil, messageID: String? = nil, isPassage: Bool = false) {
-        self.quotes = [ComposerQuote(authorName: authorName, text: text, messageID: messageID, isPassage: isPassage)]
+    init(authorName: String, text: String, threadID: String? = nil, messageID: String? = nil, isPassage: Bool = false,
+         occurrence: QuoteOccurrence? = nil) {
+        self.quotes = [ComposerQuote(authorName: authorName, text: text, messageID: messageID, isPassage: isPassage,
+                                     occurrence: occurrence)]
         self.threadID = threadID
     }
 
@@ -375,7 +405,8 @@ struct ComposerReplyReference: Equatable {
             // mark shows.
             if combined[index].messageID == nil, let messageID = quote.messageID {
                 let was = combined[index]
-                combined[index] = ComposerQuote(authorName: was.authorName, text: was.text, comment: was.comment, messageID: messageID, isPassage: quote.isPassage)
+                combined[index] = ComposerQuote(authorName: was.authorName, text: was.text, comment: was.comment, messageID: messageID,
+                                                isPassage: quote.isPassage, occurrence: quote.occurrence)
             }
             let here = combined[index].comment.trimmingCharacters(in: .whitespacesAndNewlines)
             let incoming = quote.comment.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -507,12 +538,14 @@ struct ChatQuoteAction: Equatable {
     private let owner: ObjectIdentifier
     @EqualityIgnored private var availability: @MainActor () -> Bool
     /// The selected text, and the reply it was selected in when known.
-    @EqualityIgnored private var handler: @MainActor (String, String?) -> Void
+    /// Where in its block it was selected, when the block holds it more
+    /// than once.
+    @EqualityIgnored private var handler: @MainActor (String, String?, QuoteOccurrence?) -> Void
 
     init(
         owner: AnyObject,
         isAvailable: @escaping @MainActor () -> Bool = { true },
-        handler: @escaping @MainActor (String, String?) -> Void
+        handler: @escaping @MainActor (String, String?, QuoteOccurrence?) -> Void
     ) {
         self.owner = ObjectIdentifier(owner)
         self.availability = isAvailable
@@ -525,8 +558,8 @@ struct ChatQuoteAction: Equatable {
     }
 
     @MainActor
-    func callAsFunction(_ text: String, inMessage messageID: String? = nil) {
-        handler(text, messageID)
+    func callAsFunction(_ text: String, inMessage messageID: String? = nil, occurrence: QuoteOccurrence? = nil) {
+        handler(text, messageID, occurrence)
     }
 }
 

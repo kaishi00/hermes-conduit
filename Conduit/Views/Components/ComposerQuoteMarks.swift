@@ -16,6 +16,8 @@ enum ComposerQuoteMarks {
         let number: Int
         /// The composer that holds it, which opens its comment.
         let owner: UUID
+        /// Where it was selected, when its block holds it more than once.
+        var occurrence: QuoteOccurrence? = nil
     }
 
     private static var marksByOwner: [UUID: [Mark]] = [:]
@@ -32,7 +34,7 @@ enum ComposerQuoteMarks {
     static func publish(owner: UUID, reference: ComposerReplyReference?, open: @escaping (Int) -> Void) {
         let marks = (reference?.quotes ?? []).enumerated().compactMap { index, quote -> Mark? in
             guard quote.isPassage, let messageID = quote.messageID else { return nil }
-            return Mark(messageID: messageID, passage: quote.text, number: index + 1, owner: owner)
+            return Mark(messageID: messageID, passage: quote.text, number: index + 1, owner: owner, occurrence: quote.occurrence)
         }
         guard marksByOwner[owner] ?? [] != marks else {
             openers[owner] = marks.isEmpty ? nil : open
@@ -70,8 +72,21 @@ extension SelectableTextViewHostView {
             return InlineTextPictures.drawnRanges(ranges, offsets: readable.drawnOffsets)
         }
         let tint = UIColor(Color.conduitAccent)
+        let block = PinnedPassageMatch.blockKey(text)
         for mark in marks {
-            let ranges = drawn(PinnedPassageMatch.ranges(of: mark.passage, in: text))
+            // Selected at one of a block's several places: that place, and
+            // no other block's copy of it (issue 4524).
+            var occurrence: Int?
+            if let selected = mark.occurrence {
+                if selected.block == block {
+                    occurrence = selected.index
+                } else if !PinnedPassageMatch.wholeRanges(of: mark.passage, in: text).isEmpty {
+                    continue
+                }
+            }
+            // A composer's quote keeps its short lines (`Yes`, `No`) where
+            // each is a whole line, as the pin flash doesn't.
+            let ranges = drawn(PinnedPassageMatch.ranges(of: mark.passage, in: text, occurrence: occurrence, keepsShortLines: true))
             guard !ranges.isEmpty else { continue }
             let rects = passageRects(for: ranges)
             guard let first = rects.first else { continue }
@@ -87,7 +102,7 @@ extension SelectableTextViewHostView {
             // The number goes where the passage starts: on the block that
             // holds its first line, when it runs across several.
             let head = mark.passage.split(whereSeparator: \.isNewline).first.map(String.init) ?? mark.passage
-            guard !PinnedPassageMatch.ranges(of: head, in: text).isEmpty else { continue }
+            guard !PinnedPassageMatch.ranges(of: head, in: text, keepsShortLines: true).isEmpty else { continue }
             let badge = QuoteMarkBadge(number: mark.number, tint: tint) { ComposerQuoteMarks.open(mark) }
             let size = badge.intrinsicContentSize
             badge.frame = CGRect(
@@ -99,6 +114,21 @@ extension SelectableTextViewHostView {
             addSubview(badge)
             quoteMarkViews.append(badge)
         }
+    }
+
+    /// Which of this block's matches of `passage` a selection starting at
+    /// `location` (in the drawn text) is, when the block holds it more than
+    /// once; nil when it holds it once or not at all.
+    func quoteOccurrence(of passage: String, at location: Int) -> QuoteOccurrence? {
+        let readable = InlineTextPictures.readable(displayedAttributedText)
+        let text = readable?.string ?? displayedText
+        let matches = PinnedPassageMatch.wholeRanges(of: passage, in: text)
+        guard matches.count > 1 else { return nil }
+        let drawnMatches = matches.map { match in
+            readable.flatMap { InlineTextPictures.drawnRanges([match], offsets: $0.drawnOffsets).first } ?? match
+        }
+        let index = drawnMatches.firstIndex { NSMaxRange($0) > location } ?? 0
+        return QuoteOccurrence(block: PinnedPassageMatch.blockKey(text), index: index)
     }
 
     /// A size change moves the words: the marks follow once layout settles.
