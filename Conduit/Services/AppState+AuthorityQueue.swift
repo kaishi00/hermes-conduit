@@ -11,6 +11,47 @@
 import Foundation
 
 extension AppState {
+    /// A snapshot's queue for the chat in scope (the chat on screen, or a
+    /// kept one inside `act(on:)`): the user's own sends it lists waiting
+    /// move to the dock. Rows it is about to start
+    /// (`SessionRuntimeSnapshot.startsQueuedPrompts`) don't show waiting,
+    /// and a send among them stays in the transcript: Hermes lists every
+    /// send waiting for a moment before it starts it, and the bubble went
+    /// to the dock and back, bouncing the chat after every send. Rows still
+    /// waiting after `AuthorityQueueStore.startingGrace` show as before.
+    func applyAuthorityQueue(_ snapshot: SessionRuntimeSnapshot, rows: [QueuedPrompt], for sessionID: String) {
+        let starts = snapshot.startsQueuedPrompts
+        authorityQueue.apply(rows, for: sessionID, starting: starts)
+        adoptOwnQueuedSends(rows)
+        guard starts else { return }
+        let state = shownChat
+        let store = state.authorityQueue
+        let generation = store.applyGeneration
+        let lifecycle = state.turnLifecycleEvidence.revision
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: AuthorityQueueStore.startingGrace)
+            guard let self, store.startingGraceLapsed(generation: generation) else { return }
+            // They wait after all: as that snapshot said, nothing runs.
+            self.inChat(state) {
+                self.adoptOwnQueuedSends(store.rows)
+                if self.shownChat.turnLifecycleEvidence.revision == lifecycle, self.turnState.isRunning {
+                    self.setRunning(false)
+                }
+            }
+        }
+    }
+
+    /// Runs `body` in `state`'s chat: the one on screen, or a kept one
+    /// (`act(on:)`). A chat no longer kept runs nothing.
+    private func inChat(_ state: ChatState, _ body: () -> Void) {
+        if state === shownChat {
+            body()
+        } else if let kept = backgroundChats.first(where: { $0.state === state }) {
+            act(on: kept, body)
+            besideChatLive.moved(kept)
+        }
+    }
+
     /// The queue the dock shows, while it is the open chat's.
     func authorityQueueIsOpenChat(_ sessionID: String?) -> Bool {
         guard let sessionID, let activeSessionId else { return false }

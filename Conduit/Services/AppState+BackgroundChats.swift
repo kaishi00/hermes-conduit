@@ -129,10 +129,10 @@ extension AppState {
             // Its queue, as the chat on screen takes it from a resume: its
             // own messages waiting there move to the pane's dock.
             if let queued = snapshot.queuedPrompts {
-                adoptOwnQueuedSends(queued)
-                authorityQueue.apply(queued, for: sessionID)
+                applyAuthorityQueue(snapshot, rows: queued, for: sessionID)
             }
-            guard snapshot.running == false, shownChat.turnState.isRunning else { break }
+            // A queue about to start its next turn hasn't ended this one.
+            guard snapshot.running == false, !snapshot.startsQueuedPrompts, shownChat.turnState.isRunning else { break }
             settleReasoningSegmentIntoTranscript()
             resetReasoningSegment()
             setRunning(false)

@@ -4196,8 +4196,7 @@ extension AppState {
             // Waiting behind a running turn (another client's, which this
             // socket didn't see start) or a turn a restart cut off: the
             // user's own send moves to the dock.
-            adoptOwnQueuedSends(queued)
-            authorityQueue.apply(queued, for: requestedSessionID)
+            applyAuthorityQueue(snapshot, rows: queued, for: requestedSessionID)
         }
     }
 
