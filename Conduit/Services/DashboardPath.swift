@@ -22,6 +22,12 @@ enum DashboardPath {
     /// `dashboard-profiles` without them would act for the dashboard's own
     /// profile there.
     static let roomDashboardProfilesCapability = "room-dashboard-profiles"
+    /// The plugin update takes `?conduit_profile=` too, from a plugin that
+    /// reports this: a `?profile=` naming another profile ran it in that
+    /// profile's plugin host, which restarts neither the gateway nor the
+    /// dashboard, so the dashboard kept the old plugin (Hermes 1.0.4's
+    /// plugin auto-update left it there every night).
+    static let updateDashboardProfilesCapability = "update-dashboard-profiles"
 
     /// A socket's profile query: `?profile=` as these sockets always sent it,
     /// or `?conduit_profile=`, which leaves out the dashboard's own profile

@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 import UIKit
 @testable import Conduit
@@ -94,4 +95,86 @@ final class BotPetsTests: XCTestCase {
         XCTAssertNotEqual(BotPets.key(dashboard: "a", profile: "furina"), BotPets.key(dashboard: "b", profile: "furina"))
         XCTAssertEqual(BotPets.key(dashboard: "a", profile: " "), BotPets.key(dashboard: "a", profile: "default"))
     }
+
+    func testASaidLineLastsAsAskedFromWhenItWasRead() throws {
+        let seen = Date(timeIntervalSince1970: 1_000)
+        let line = try XCTUnwrap(PetSaidLine(["said": ["id": "a", "text": " On it ", "tone": "wait", "at": 5_000, "until": 5_020]], seen: seen))
+        XCTAssertEqual(line.text, "On it")
+        XCTAssertEqual(line.tone, .wait)
+        XCTAssertEqual(line.until, seen.addingTimeInterval(20))
+        // A line kept longer than a line can be is cut to two minutes; an odd tone is none.
+        let long = try XCTUnwrap(PetSaidLine(["said": ["id": "b", "text": "Hi", "tone": "loud", "at": 0, "until": 1_000]], seen: seen))
+        XCTAssertEqual(long.until, seen.addingTimeInterval(120))
+        XCTAssertNil(long.tone)
+        XCTAssertNil(PetSaidLine(["said": NSNull()], seen: seen))
+        XCTAssertNil(PetSaidLine(["said": ["id": "c", "text": "  ", "at": 0, "until": 10]], seen: seen))
+        XCTAssertNil(PetSaidLine(["said": ["id": "c", "text": "x", "at": 10, "until": 10]], seen: seen))
+    }
+
+    func testTheWorkingLineFollowsWhatTheBotSays() async {
+        let pets = BotPets()
+        pets.current = { (nil, "d") }
+        pets.saidPace = 0.01
+        final class Answers { var left: [PetSaidRead] = [] }
+        let answers = Answers()
+        answers.left = [.read(["said": ["id": "a", "text": "Halfway there", "at": 0, "until": 60]]), .failed, .none]
+        let done = expectation(description: "read three times")
+        pets.readSaid = { _ in
+            guard !answers.left.isEmpty else { return .none }
+            let next = answers.left.removeFirst()
+            if answers.left.isEmpty { done.fulfill() }
+            return next
+        }
+        let follow = Task { await pets.followSaid("Furina") }
+        // The line shows after the first read, stays through a failed one, and goes once there's none.
+        var shown: [String?] = []
+        let watch = pets.$said.sink { said in shown.append(said.values.first?.text) }
+        await fulfillment(of: [done], timeout: 5)
+        try? await Task.sleep(for: .milliseconds(50))
+        follow.cancel()
+        watch.cancel()
+        XCTAssertEqual(shown.compactMap { $0 }, ["Halfway there"])
+        XCTAssertNil(pets.said(for: "furina"))
+    }
+
+    func testAHatchedPetIsDeletedAndAPetdexOneOnlyUninstalled() {
+        let gallery = PetGallery([
+            "enabled": .bool(true), "active": .string("mine"),
+            "pets": .array([
+                .object(["slug": .string("mine"), "displayName": .string("Mine"), "installed": .bool(true), "generated": .bool(true)]),
+                .object(["slug": .string("dex"), "displayName": .string("Dex"), "installed": .bool(true)]),
+            ]),
+        ])
+        XCTAssertEqual(gallery.pets.map(\.generated), [true, false])
+        let withoutMine = gallery.without("mine")
+        XCTAssertEqual(withoutMine.pets.map(\.slug), ["dex"])
+        XCTAssertFalse(withoutMine.enabled)
+        XCTAssertEqual(withoutMine.active, "")
+        let withoutDex = gallery.without("dex")
+        XCTAssertEqual(withoutDex.pets.map(\.installed), [true, false])
+        XCTAssertEqual(withoutDex.active, "mine")
+    }
+
+    func testANewPetIsNamedFromItsDescription() {
+        XCTAssertEqual(PetHatchName.from("a cute sleepy red panda in a scarf"), "Sleepy Red Panda")
+        XCTAssertEqual(PetHatchName.from("the of"), "The Of")
+        XCTAssertEqual(PetHatchName.from("🐉!!"), AppLocalization.string("Pet", table: .bots))
+    }
+
+    func testAPetActsTheCall() {
+        XCTAssertEqual(PetPose(call: .listening), .waiting)
+        XCTAssertEqual(PetPose(call: .speaking), .wave)
+        XCTAssertEqual(PetPose(call: .connecting), .run)
+        XCTAssertEqual(PetPose(call: .failed), .failed)
+        XCTAssertEqual(PetPose(call: .muted), .idle)
+        XCTAssertEqual(PetPose(call: .ending), .idle)
+    }
+
+    func testADraftLookReadsFromItsDataURI() throws {
+        let png = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2)).image { _ in }.pngData())
+        let look = PetDraftLook.from(.object(["index": .number(2), "dataUri": .string("data:image/png;base64," + png.base64EncodedString())]))
+        XCTAssertEqual(look?.index, 2)
+        XCTAssertNil(PetDraftLook.from(.object(["index": .number(1), "dataUri": .string("nope")])))
+    }
 }
+

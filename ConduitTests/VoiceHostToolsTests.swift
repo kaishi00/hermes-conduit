@@ -169,6 +169,19 @@ extension HermesVoiceGatewayTimeoutTests {
                        AppState.voiceToolsPath, "an empty id is no device named")
     }
 
+    /// A call's speech hooks are its own: `reset()` (a server, profile or
+    /// sign-out boundary) leaves none for the next call (issue 4634).
+    func testResetClearsTheCallsSpeechHooks() {
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        supervisor.presentedConfirmForSpeech = { nil }
+        supervisor.answerPresentedConfirmBySpeech = { _, _, _ in nil }
+        supervisor.userTurnFolded = { _, _ in }
+        supervisor.reset()
+        XCTAssertNil(supervisor.presentedConfirmForSpeech)
+        XCTAssertNil(supervisor.answerPresentedConfirmBySpeech)
+        XCTAssertNil(supervisor.userTurnFolded)
+    }
+
     func testLiveCallsReachTheHostToolOnlyWhenOffered() async {
         let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
         var calls: [(String, [String: Any])] = []

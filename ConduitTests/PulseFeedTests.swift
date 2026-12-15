@@ -34,6 +34,23 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertFalse(V2PulsePage.announces(shown: true, tabShown: true, sceneActive: false), "the app in the background")
     }
 
+    /// Issue 4631: a refusal shown while the page was hidden stays through
+    /// reads until the first one the person is on screen for; another error
+    /// line, or one a newer refusal replaced, clears.
+    func testARefusalNotSeenYetStaysUntilAReadThePersonIsOnScreenFor() {
+        let hidden = V2PulsePage.afterRead(error: "Couldn't snooze.", unseen: "Couldn't snooze.", onScreen: false)
+        XCTAssertEqual(hidden.error, "Couldn't snooze.")
+        XCTAssertEqual(hidden.unseen, "Couldn't snooze.", "still not seen")
+        let seen = V2PulsePage.afterRead(error: hidden.error, unseen: hidden.unseen, onScreen: true)
+        XCTAssertEqual(seen.error, "Couldn't snooze.", "shown on the read they're on screen for")
+        XCTAssertNil(seen.unseen)
+        let next = V2PulsePage.afterRead(error: seen.error, unseen: seen.unseen, onScreen: true)
+        XCTAssertNil(next.error, "seen once, the next read clears it")
+        let replaced = V2PulsePage.afterRead(error: "Couldn't dismiss.", unseen: "Couldn't snooze.", onScreen: false)
+        XCTAssertNil(replaced.error)
+        XCTAssertNil(replaced.unseen)
+    }
+
     /// A card action's reload that starts after the page hid belongs to the
     /// visit of the tap, so it marks nothing seen (issue 2686). The reloads
     /// and Undo that key on this aren't tested at the view level; the visit

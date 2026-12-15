@@ -400,8 +400,13 @@ struct StudioFilmsClient {
 
     /// Whether `act` is small enough for the film's inbox.
     static func fits(_ act: [String: Any]) -> Bool {
-        guard let data = try? JSONSerialization.data(withJSONObject: act) else { return false }
-        return data.count <= maxActBytes
+        actBytes(act) <= maxActBytes
+    }
+
+    /// The size of `act` as it goes, as JSON; one that can't go as JSON is past any limit.
+    static func actBytes(_ act: [String: Any]) -> Int {
+        guard let data = try? JSONSerialization.data(withJSONObject: act) else { return Int.max }
+        return data.count
     }
 
     enum Failure: Error, Equatable {

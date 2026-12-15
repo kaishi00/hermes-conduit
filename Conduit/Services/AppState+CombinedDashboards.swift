@@ -486,7 +486,8 @@ extension AppState {
         // jobs' and its turns' events, as it does on screen (no-switch
         // stage 2, calls and voice).
         if isLiveCallUp, liveCallHolds(dashboard: id) {
-            voiceBackgroundJobSupervisor.observe(event, turnFailure: client.deliveringTurnFailure)
+            voiceBackgroundJobSupervisor.observe(event, turnFailure: client.deliveringTurnFailure,
+                                                 admissionID: client.deliveringEventAdmissionID)
             if isLocalLiveActive { localLiveTurns.observe(event) }
         }
         if case .sessionsChanged = event {
@@ -519,7 +520,7 @@ extension AppState {
         let turnGeneration = client.deliveringEventGeneration
         let admissionID = client.deliveringEventAdmissionID
         act(onRuntime: kept.runtime) {
-            handleStreamEvent(event, turnGeneration: turnGeneration)
+            handleStreamEvent(event, turnGeneration: turnGeneration, admissionID: admissionID)
             if case .messageStart(let sessionID) = event,
                let admissionID = admissionStarting(named: admissionID, by: client, in: sessionID) {
                 noteQueuedTurnStarted(sessionID: sessionID, admissionID: admissionID)

@@ -92,6 +92,9 @@ final class MediaPreviewPresenter {
         var didPresent = false
         /// Where the preview zooms in from and back to; see `show`.
         var transitionAnchor: UIView?
+        /// A video's preview holds the iPhone's turning while it's up
+        /// (issue 4641); `endTurning` lets it go once.
+        private(set) var turnsWithPhone = false
 
         init(url: URL, title: String, ownedDirectory: URL?) {
             self.url = url
@@ -122,9 +125,26 @@ final class MediaPreviewPresenter {
             // Quick Look calls its delegate on the main thread.
             MainActor.assumeIsolated {
                 removeTransitionAnchor()
+                endTurning()
                 onFinish?()
                 onFinish = nil
             }
+        }
+
+        /// A video turns with the phone while its preview is up, so a wide
+        /// one can fill it; anything else keeps the app's portrait.
+        @MainActor
+        func beginTurning() {
+            guard !turnsWithPhone, MediaPreviewPresenter.turnsWithPhone(url) else { return }
+            turnsWithPhone = true
+            InterfaceOrientationGate.allowTurning()
+        }
+
+        @MainActor
+        func endTurning() {
+            guard turnsWithPhone else { return }
+            turnsWithPhone = false
+            InterfaceOrientationGate.endLandscape()
         }
 
         @MainActor
@@ -235,6 +255,8 @@ final class MediaPreviewPresenter {
         ChatAudioClipPlayer.shared.stop()
         presenter.present(controller, animated: true) {
             session.didPresent = true
+            // Only a preview that showed turns: a refused one holds nothing.
+            session.beginTurning()
         }
         // UIKit refuses (and only logs) a presentation while another is in
         // flight, and then never calls the completion or the dismiss
@@ -244,6 +266,7 @@ final class MediaPreviewPresenter {
             try? await Task.sleep(for: .seconds(5))
             guard !session.didPresent, controller.presentingViewController == nil else { return }
             session.removeTransitionAnchor()
+            session.endTurning()
             self?.sessions[key] = nil
             Self.removeDirectory(session.ownedDirectory)
         }
@@ -488,6 +511,14 @@ final class MediaPreviewPresenter {
         "text/html", "application/xhtml+xml", "image/svg+xml", "text/xml",
         "application/xml", "application/x-webarchive", "multipart/related"
     ]
+
+    /// Whether a preview plays a video, which turns with an iPhone
+    /// (issue 4641): by its extension, as a chat's card names it, or by its
+    /// type for a movie format the card doesn't list.
+    nonisolated static func turnsWithPhone(_ url: URL) -> Bool {
+        if GatewayMediaKind(path: url.lastPathComponent) == .video { return true }
+        return UTType(filenameExtension: url.pathExtension)?.conforms(to: .movie) == true
+    }
 
     /// False for content Quick Look would render as a web page.
     nonisolated static func isPreviewable(filename: String, mimeType: String?) -> Bool {

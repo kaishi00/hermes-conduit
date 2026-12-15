@@ -358,7 +358,9 @@ struct ChatView: View {
                     .accessibilityHidden(awaitsAnotherChat)
                     .onChange(of: awaitsAnotherChat) { _, hidden in
                         guard hidden else { return }
-                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                        // Also drops a waiting field's focus wish, so it
+                        // doesn't take focus back on the coming chat.
+                        ReturnKeyTextView.putAwayFocus()
                     }
             }
             // In a Bot Chat's deck, its running workstreams, a chip each
@@ -3695,8 +3697,11 @@ private struct ReviewSummaryCard: View {
     @Environment(\.chatRowState) private var rowState
 
     private var details: [String] { activity.details?.filter { !$0.isEmpty } ?? [] }
-    /// A card opens when it has details, or when its host may keep what it changed.
-    private var opens: Bool { !details.isEmpty || rowState.reviewChanges }
+    /// A card opens when it has details, or when its host may keep what it
+    /// changed and the card's time can find it (issue 4536).
+    private var opens: Bool {
+        !details.isEmpty || (rowState.reviewChanges && ReviewChanges.cardTime(timestamp) != .unreadable)
+    }
     /// Hermes' fixed summaries in the app's language, at draw time
     /// (`appLanguage` re-renders this on a change).
     private var summary: String { MessageNormalizer.localizedReviewSummary(activity.summary) }
@@ -3786,15 +3791,21 @@ private struct ReviewSummaryCard: View {
             ReviewChangeFileSheet(change: change, profile: appState.reviewChangesProfile)
                 .environmentObject(appState)
         }
+        // The host's capabilities answered while the card was already open.
+        .onChange(of: rowState.reviewChanges) { _, keeps in
+            if keeps, expanded { readChanges() }
+        }
     }
 
     private func readChanges() {
-        guard !askedForChanges, rowState.reviewChanges else { return }
-        let date = MessageTimestampFormatter.date(from: timestamp)
-        // A time that doesn't read can't bound the match: the line shows alone
-        // rather than another review's changes. A card with no time at all
-        // takes the newest with its words (ReviewChanges.match).
-        if date == nil, !timestamp.trimmingCharacters(in: .whitespaces).isEmpty { return }
+        guard let time = ReviewChanges.readsChanges(asked: askedForChanges, hostKeeps: rowState.reviewChanges,
+                                                    timestamp: timestamp) else { return }
+        let date: Date?
+        switch time {
+        case .unreadable: return
+        case .none: date = nil
+        case .at(let at): date = at
+        }
         askedForChanges = true
         Task { @MainActor in
             let found = await appState.loadReviewChanges(summary: activity.summary, at: date)

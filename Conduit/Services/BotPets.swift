@@ -137,6 +137,9 @@ struct PetGalleryEntry: Identifiable, Equatable, Sendable {
     let installed: Bool
     let spritesheetURL: String?
     let curated: Bool
+    /// Hatched by Hermes' image model: only these rename, export and delete
+    /// for good (a petdex pet only uninstalls).
+    var generated: Bool = false
     var id: String { slug }
 }
 
@@ -162,7 +165,8 @@ struct PetGallery: Equatable, Sendable {
                 displayName: object["displayName"]?.stringValue ?? slug,
                 installed: object["installed"]?.boolValue ?? false,
                 spritesheetURL: object["spritesheetUrl"]?.stringValue,
-                curated: object["curated"]?.boolValue ?? false
+                curated: object["curated"]?.boolValue ?? false,
+                generated: object["generated"]?.boolValue ?? false
             )
         }
     }
@@ -187,6 +191,53 @@ struct PetGallery: Equatable, Sendable {
         }
         return Array(sorted.prefix(words.isEmpty ? cap : sorted.count))
     }
+
+    /// The gallery once a pet is taken off: a hatched one is gone, a petdex
+    /// one only uninstalled; the bot's own goes away with it.
+    func without(_ slug: String) -> PetGallery {
+        let gone = active == slug
+        return PetGallery(
+            enabled: gone ? false : enabled,
+            active: gone ? "" : active,
+            pets: pets.compactMap { pet in
+                guard pet.slug == slug else { return pet }
+                if pet.generated { return nil }
+                return PetGalleryEntry(slug: pet.slug, displayName: pet.displayName, installed: false,
+                                       spritesheetURL: pet.spritesheetURL, curated: pet.curated)
+            }
+        )
+    }
+}
+
+/// One of the four first looks Hermes' image model draws for a new pet.
+struct PetDraftLook: Identifiable, Equatable {
+    let index: Int
+    let image: UIImage
+    var id: Int { index }
+
+    /// A look from `pet.generate`'s `drafts`, its picture a data URI.
+    static func from(_ item: AnyCodable) -> PetDraftLook? {
+        guard let object = item.objectValue, let index = object["index"]?.intValue,
+              let uri = object["dataUri"]?.stringValue, let comma = uri.firstIndex(of: ","),
+              let data = Data(base64Encoded: String(uri[uri.index(after: comma)...])),
+              let image = UIImage(data: data) else { return nil }
+        return PetDraftLook(index: index, image: image)
+    }
+}
+
+/// A new pet's name until you give one: the description's first few words
+/// that say something, as Hermes Desktop names it.
+enum PetHatchName {
+    static let filler: Set<String> = ["a", "an", "and", "at", "by", "cute", "for", "from", "in", "of", "on", "style", "the", "to", "with"]
+
+    static func from(_ prompt: String) -> String {
+        let cleaned = prompt.unicodeScalars.map { CharacterSet.letters.union(.decimalDigits).union(.whitespaces).contains($0) || $0 == "-" ? Character($0) : " " }
+        let words = String(cleaned).split(whereSeparator: \.isWhitespace).map(String.init)
+        let kept = words.filter { !filler.contains($0.lowercased()) }
+        let name = (kept.isEmpty ? words : kept).prefix(3).map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+        let trimmed = String(name.prefix(28)).trimmingCharacters(in: .whitespaces)
+        return trimmed.isEmpty ? AppLocalization.string("Pet", table: .bots) : trimmed
+    }
 }
 
 extension HermesClient {
@@ -195,6 +246,47 @@ extension HermesClient {
     func pet(_ method: String, profile: String, params: [String: Any] = [:]) async throws -> [String: AnyCodable] {
         try await display(method, profile: profile, params: params)
     }
+}
+
+/// A line a bot said through its pet with the plugin's `conduit_pet_say`
+/// (GET /pet-said): the phone shows it in the working line, beside the pet.
+struct PetSaidLine: Equatable, Sendable {
+    static let capability = "pet-said"
+    static let path = "/api/plugins/conduit_push/pet-said"
+
+    enum Tone: String, Sendable { case info, wait, error, success }
+
+    let id: String
+    let text: String
+    let tone: Tone?
+    /// When it stops showing, on this phone's clock.
+    let until: Date
+
+    /// The route's answer as a line, timed from `seen` (when it was first
+    /// read here) for as long as the bot asked, two minutes at most; nil
+    /// when there's none.
+    init?(_ answer: [String: Any], seen: Date) {
+        guard let said = answer["said"] as? [String: Any],
+              let id = said["id"] as? String, !id.isEmpty,
+              let raw = said["text"] as? String,
+              case let text = raw.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
+              let at = (said["at"] as? NSNumber)?.doubleValue,
+              let until = (said["until"] as? NSNumber)?.doubleValue,
+              at.isFinite, until.isFinite, until > at else { return nil }
+        self.id = id
+        self.text = String(text.prefix(140))
+        self.tone = (said["tone"] as? String).flatMap(Tone.init(rawValue:))
+        self.until = seen.addingTimeInterval(min(120, until - at))
+    }
+}
+
+/// One read of GET /pet-said.
+enum PetSaidRead {
+    /// Nothing to ask: not connected, or the plugin has no /pet-said.
+    case none
+    /// The read failed: what showed stays.
+    case failed
+    case read([String: Any])
 }
 
 /// Every bot's pet the phone has read, by dashboard and profile.
@@ -211,6 +303,9 @@ final class BotPets: ObservableObject {
     static let failedSeconds: TimeInterval = 15
     /// Whether this phone shows pets at all.
     static let shownKey = "conduit.pets.show"
+    /// Whether a bot's pet stands in for its picture (BotPetPicture), off
+    /// until picked: a bot's own photo is its look first.
+    static let picturesKey = "conduit.pets.pictures"
 
     /// A key that isn't here hasn't been read; nil, read and no pet.
     @Published private(set) var sheets: [String: PetSheet?] = [:]
@@ -368,6 +463,60 @@ final class BotPets: ObservableObject {
     /// Whether the dashboard on screen's Hermes has pets at all.
     var served: Bool { !unsupported.contains(current().dashboard) }
 
+    // MARK: What the bot says through its pet
+
+    /// How often the working line asks what its bot is saying (GET /pet-said).
+    static let saidSeconds: TimeInterval = 5
+
+    /// The lines each bot is saying through its pet now, by key; a line
+    /// past its time is left out by `said(for:)`.
+    @Published private(set) var said: [String: PetSaidLine] = [:]
+    /// The pace of `followSaid` (tests make it quick).
+    var saidPace: TimeInterval = saidSeconds
+    /// When each line was first read here: it lasts as long as the bot
+    /// asked from then, whatever the host's clock says.
+    private var saidSeen: [String: Date] = [:]
+
+    /// Reads the line for the dashboard on screen: nil when there's none,
+    /// or its plugin has no /pet-said; a failed read keeps what showed.
+    var readSaid: @MainActor (_ profile: String) async -> PetSaidRead = { profile in
+        guard let state = AppStateRuntimeRegistry.shared.existing, state.isConnected,
+              state.notifierPlugin.reports(PetSaidLine.capability), let bridge = state.dashboardTicketBridge else { return .none }
+        let path = DashboardPath.withProfile(PetSaidLine.path, profile: profile)
+        guard let answer = try? await bridge.requestJSON(path: path, timeoutMilliseconds: 6_000) else { return .failed }
+        return .read(answer)
+    }
+
+    /// What the bot is saying through its pet now, on the dashboard on screen.
+    func said(for profile: String, now: Date = Date()) -> PetSaidLine? {
+        guard let line = said[Self.key(dashboard: current().dashboard, profile: profile)], line.until > now else { return nil }
+        return line
+    }
+
+    /// Keeps the bot's line read while the working line shows: every
+    /// `saidSeconds`, sooner as a line runs out, until the task is cancelled.
+    func followSaid(_ profile: String) async {
+        while !Task.isCancelled {
+            let key = Self.key(dashboard: current().dashboard, profile: profile)
+            switch await readSaid(profile) {
+            case .none:
+                if said[key] != nil { said[key] = nil }
+            case .failed:
+                break
+            case .read(let answer):
+                let now = Date()
+                let id = (answer["said"] as? [String: Any])?["id"] as? String
+                if let id, saidSeen[id] == nil { saidSeen[id] = now }
+                if saidSeen.count > 64 { saidSeen = saidSeen.filter { now.timeIntervalSince($0.value) < 300 } }
+                // A line past its time here goes, even while a host's clock behind ours still has it.
+                let line = PetSaidLine(answer, seen: id.flatMap { saidSeen[$0] } ?? now).flatMap { $0.until > now ? $0 : nil }
+                if said[key] != line { said[key] = line }
+            }
+            let ends = said[key].map { $0.until.timeIntervalSinceNow } ?? saidPace
+            try? await Task.sleep(for: .seconds(max(min(0.25, saidPace), min(saidPace, ends))))
+        }
+    }
+
     // MARK: The picker's calls
 
     func gallery(_ profile: String) async throws -> PetGallery {
@@ -402,5 +551,99 @@ final class BotPets: ObservableObject {
         guard let client = current().client else { throw HermesError.notConnected }
         _ = try await client.pet("pet.disable", profile: profile)
         await read(profile, fresh: true)
+    }
+
+    // MARK: Managing and hatching (stage 3)
+
+    /// Takes a pet off the bot's Hermes: a petdex pet is uninstalled, a
+    /// hatched one deleted for good.
+    func remove(_ slug: String, for profile: String) async throws {
+        guard let client = current().client else { throw HermesError.notConnected }
+        let answer = try await client.pet("pet.remove", profile: profile, params: ["slug": slug])
+        guard answer["ok"]?.boolValue != false else { throw PetHatchError.refused }
+        await read(profile, fresh: true)
+    }
+
+    /// Gives a hatched pet another name; Hermes may move it to a new slug.
+    func rename(_ slug: String, to name: String, for profile: String) async throws -> (slug: String, displayName: String) {
+        guard let client = current().client else { throw HermesError.notConnected }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let answer = try await client.pet("pet.rename", profile: profile, params: ["slug": slug, "name": trimmed])
+        guard answer["ok"]?.boolValue == true else { throw PetHatchError.refused }
+        await read(profile, fresh: true)
+        return (answer["slug"]?.stringValue ?? slug, answer["displayName"]?.stringValue ?? trimmed)
+    }
+
+    /// A hatched pet as Hermes packs it, a zip in the phone's temporary
+    /// folder, for the share sheet.
+    func export(_ slug: String, for profile: String) async throws -> URL {
+        guard let client = current().client else { throw HermesError.notConnected }
+        let answer = try await client.pet("pet.export", profile: profile, params: ["slug": slug])
+        guard answer["ok"]?.boolValue == true, let zip = answer["zipBase64"]?.stringValue,
+              let data = Data(base64Encoded: zip, options: .ignoreUnknownCharacters) else { throw PetHatchError.refused }
+        let name = (answer["filename"]?.stringValue).flatMap { $0.isEmpty ? nil : ($0 as NSString).lastPathComponent } ?? "\(slug).zip"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        try data.write(to: url, options: .atomic)
+        return url
+    }
+
+    /// Whether this Hermes has an image model that can draw a pet. Unknown
+    /// (a failed read) says yes; drawing says otherwise.
+    func canHatch(_ profile: String) async -> Bool {
+        guard let client = current().client else { return false }
+        do {
+            return try await client.pet("pet.generate.status", profile: profile)["available"]?.boolValue != false
+        } catch let error as RpcError where error.code == HermesClient.methodNotFoundCode {
+            return false
+        } catch {
+            return true
+        }
+    }
+
+    /// Hatching is many image calls: Hermes Desktop's waits, so the phone
+    /// never gives up before Hermes does.
+    static let draftSeconds: TimeInterval = 420
+    static let hatchSeconds: TimeInterval = 3600
+
+    /// Four first looks for a new pet, from words, a picture (a data URL) or both.
+    func draftLooks(_ profile: String, prompt: String, reference: String?) async throws -> (token: String, looks: [PetDraftLook]) {
+        guard let client = current().client else { throw HermesError.notConnected }
+        var params: [String: Any] = ["prompt": prompt, "style": "auto", "count": 4]
+        if let reference { params["referenceImage"] = reference }
+        let answer = try await client.display("pet.generate", profile: profile, params: params, timeout: Self.draftSeconds)
+        let looks = (answer["drafts"]?.arrayValue ?? []).compactMap(PetDraftLook.from)
+        guard answer["ok"]?.boolValue == true, let token = answer["token"]?.stringValue, !looks.isEmpty else { throw PetHatchError.noLooks }
+        return (token, looks)
+    }
+
+    /// The picked look hatched into a full pet, installed but not yet the bot's.
+    func hatch(_ profile: String, token: String, index: Int, name: String, prompt: String, cancel: String) async throws -> (slug: String, sheet: PetSheet?) {
+        guard let client = current().client else { throw HermesError.notConnected }
+        let answer = try await client.display("pet.hatch", profile: profile, params: [
+            "token": token, "index": index, "name": name, "prompt": prompt.isEmpty ? name : prompt,
+            "style": "auto", "cancelToken": cancel
+        ], timeout: Self.hatchSeconds)
+        guard answer["ok"]?.boolValue == true, let slug = answer["slug"]?.stringValue else { throw PetHatchError.notHatched }
+        var pet = answer["pet"]?.objectValue ?? [:]
+        pet["enabled"] = .bool(true)
+        if pet["slug"] == nil { pet["slug"] = .string(slug) }
+        if pet["displayName"] == nil { pet["displayName"] = answer["displayName"] ?? .string(name) }
+        return (slug, PetSheet.from(pet))
+    }
+
+    /// Stops a drawing or a hatching on its way.
+    func cancelHatch(_ profile: String, token: String) async {
+        _ = try? await current().client?.pet("pet.cancel", profile: profile, params: ["token": token])
+    }
+}
+
+enum PetHatchError: LocalizedError {
+    case refused, noLooks, notHatched
+    var errorDescription: String? {
+        switch self {
+        case .refused: return AppLocalization.string("Hermes didn’t do it. Try again.", table: .bots)
+        case .noLooks: return AppLocalization.string("Hermes drew no looks.", table: .bots)
+        case .notHatched: return AppLocalization.string("Hermes didn’t hatch it.", table: .bots)
+        }
     }
 }

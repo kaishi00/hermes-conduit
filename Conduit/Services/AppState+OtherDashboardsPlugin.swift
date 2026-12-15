@@ -244,6 +244,8 @@ extension AppState {
         let heard = NotifierPluginUpdateHeartbeat()
         // The push goes to the profile its kept connection is on.
         let profile = runtime(for: id)?.activeProfile ?? rememberedActiveProfile(for: id) ?? "default"
+        // Kept for the run: its watchdog asks the same host the run did, whatever a later read says.
+        let updateParameter = status.updateProfileParameter
         let updater = NotifierPluginUpdater(request: { [weak self] path, method, body in
             guard !heard.stopped else { throw CancellationError() }
             // Its connection drops while the dashboard restarts, and the
@@ -258,7 +260,7 @@ extension AppState {
         }, onHost: status.reports(NotifierPluginUpdater.selfUpdateCapability),
            restartOnly: restartOnly,
            acceptScan: acceptScan,
-           profile: profile, report: { [weak self] json in
+           profile: profile, profileParameter: updateParameter, report: { [weak self] json in
             self?.takeOtherDashboardPluginReport(json, for: id)
         }, followedJob: { jobID in
             heard.jobID = jobID
@@ -288,7 +290,7 @@ extension AppState {
             self.otherDashboardPlugins[id]?.update.finish(ended, run: runID, activeDashboardID: id)
             await self.settleBroughtHomeOtherDashboardPluginRow(id)
         }
-        watchOtherDashboardPluginUpdate(id, run: runID, heard: heard, profile: profile)
+        watchOtherDashboardPluginUpdate(id, run: runID, heard: heard, profile: profile, parameter: updateParameter)
     }
 
     /// A run that ended after its dashboard was switched to: the screen's
@@ -310,7 +312,8 @@ extension AppState {
     /// Ends another dashboard's run when its steps go quiet past their
     /// limit, as the screen's watchdog does, and says where the host's
     /// update stands.
-    private func watchOtherDashboardPluginUpdate(_ id: UUID, run runID: UUID, heard: NotifierPluginUpdateHeartbeat, profile: String) {
+    private func watchOtherDashboardPluginUpdate(_ id: UUID, run runID: UUID, heard: NotifierPluginUpdateHeartbeat, profile: String,
+                                                 parameter: String) {
         otherDashboardPluginWatchdogs.removeValue(forKey: id)?.cancel()
         let runStarted = Date()
         otherDashboardPluginWatchdogs[id] = Task { [weak self] in
@@ -322,7 +325,8 @@ extension AppState {
                 heard.stopped = true
                 self.otherDashboardPluginTasks.removeValue(forKey: id)?.cancel()
                 await self.readOtherDashboardPlugin(id)
-                let path = NotifierPluginUpdater.selfUpdateRequestPath(profile: profile, acceptScan: false)
+                let path = NotifierPluginUpdater.selfUpdateRequestPath(profile: profile, acceptScan: false,
+                                                                       parameter: parameter)
                 let probe = try? await self.otherDashboardBridge(id)?.requestJSON(path: path)
                 guard !Task.isCancelled, self.otherDashboardPlugins[id]?.update.isRun(runID) == true else { return }
                 let outcome = await NotifierPluginUpdater.settleStall(

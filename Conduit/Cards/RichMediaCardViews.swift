@@ -193,9 +193,17 @@ private struct RichMediaViewer: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var player: AVPlayer?
     @State private var resumes: AnyCancellable?
     @State private var itemFailure: AnyCancellable?
+
+    /// An iPhone turned sideways: the video fills the screen under the bar,
+    /// its words wait for the phone to turn back, and the same player
+    /// carries on throughout (issue 4641).
+    private var sideways: Bool {
+        item.kind == .video && UIDevice.current.userInterfaceIdiom == .phone && verticalSizeClass == .compact
+    }
 
     var body: some View {
         NavigationStack {
@@ -216,11 +224,17 @@ private struct RichMediaViewer: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityLabel(Text(verbatim: RichMediaText.spoken(item)))
                 }
-                RichMediaText(item: item)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal)
+                if !sideways {
+                    RichMediaText(item: item)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal)
+                }
             }
-            .padding(.vertical)
+            .padding(.vertical, sideways ? 0 : nil)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                if sideways { Color.black.ignoresSafeArea() }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
@@ -237,6 +251,8 @@ private struct RichMediaViewer: View {
                 }
             }
         }
+        // A video turns with the phone; a photo keeps the app's portrait.
+        .turnsWithPhone(item.kind == .video)
         .onAppear {
             guard item.kind == .video, player == nil else { return }
             RichAudioPlayer.shared.stop(endingSession: false)

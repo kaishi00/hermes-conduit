@@ -585,9 +585,14 @@ enum FeedReportsReread {
             var failed = Set<FeedSource>()
             for case .failed(let source) in answers { failed.insert(source) }
             let rows = merged.rows.filter { !(failed.contains($0.source) && dropsKept($0)) }
-            cursors = merged.cursors
-            moreFailed = same ? moreFailed.filter { failed.contains($0) && merged.cursors[$0] != nil } : []
-            return (rows, merged.cursors, !moreFailed.isEmpty)
+            // A failed store whose kept rows all went keeps its next page:
+            // Load More reads it with the stores at the floor, so older
+            // reports of its other feeds come with it, and a page with none
+            // clears it (#4650's review, `storesToPage`).
+            let next = merged.cursors
+            cursors = next
+            moreFailed = same ? moreFailed.filter { failed.contains($0) && next[$0] != nil } : []
+            return (rows, next, !moreFailed.isEmpty)
         }
 
         /// Load More read `source`'s next page.
@@ -600,6 +605,47 @@ enum FeedReportsReread {
         mutating func pageFailed(_ source: FeedSource) {
             moreFailed.insert(source)
         }
+    }
+
+    /// What the list shows, newest first: a store with more pages hides
+    /// nothing older than its oldest report read, so another store's older
+    /// ones wait for that store's next page. `paged`: the stores with a next
+    /// page as the last finished read (and Load More since) left them, not
+    /// a read still on its way, so rows don't show and go again while one
+    /// is (issue 4522).
+    static func shown(_ loaded: [FeedReportRow], paged: some Collection<FeedSource>) -> [FeedReportRow] {
+        let floors = paged.compactMap { source in
+            loaded.lazy.filter { $0.source == source }.map(\.report.at).min()
+        }
+        guard let floor = floors.max() else { return loaded }
+        return loaded.filter { $0.report.at >= floor }
+    }
+
+    /// The stores Load More reads next: those whose oldest report read is
+    /// the list's floor (as `shown` takes it), and those with a next page
+    /// but no row shown, such as a failed store whose kept rows all went.
+    /// Those set no floor, so a page of theirs that comes back empty never
+    /// leaves the others unread with no row left to ask for more (#4657's
+    /// review); the desktop's `storesToPage` does the same.
+    static func storesToPage(_ loaded: [FeedReportRow], cursors: [FeedSource: String]) -> [FeedSource] {
+        let oldest = Dictionary(uniqueKeysWithValues: cursors.keys.map { source in
+            (source, loaded.lazy.filter { $0.source == source }.map(\.report.at).min())
+        })
+        let floor = oldest.values.compactMap { $0 }.max()
+        return cursors.keys.filter { source in
+            guard let at = oldest[source] ?? nil else { return true }
+            return at == floor
+        }
+    }
+
+    /// The page Mark All as Read was tapped on: its marks land on the rows
+    /// shown only while the page still shows that read's rows. The filters
+    /// and dashboard alone can match again after a round trip (A, then B,
+    /// then A) whose reads brought in other rows, so the read counts too
+    /// (issue 4522).
+    struct MarkedPage: Equatable {
+        let key: Key
+        let reading: Int
     }
 
     /// Successful Mark All as Read marks on the rows shown, so a failed read
