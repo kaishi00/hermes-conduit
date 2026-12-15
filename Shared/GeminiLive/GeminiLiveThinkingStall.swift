@@ -46,6 +46,8 @@ enum GeminiLiveThinkingStall {
         }
 
         func noteStall(_ model: String, now: Date = Date()) {
+            // Stalls past the day are forgotten, so the store keeps no stale models.
+            stalls = stalls.filter { now.timeIntervalSince($0.value) < GeminiLiveThinkingStall.remembered }
             stalls[Self.key(model)] = now
             defaults?.set(stalls.mapValues(\.timeIntervalSince1970), forKey: GeminiLiveThinkingStall.defaultsKey)
         }

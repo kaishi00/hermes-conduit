@@ -709,6 +709,31 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(WatchRejoin.prompt([], after: .thinkingStalled).contains("call it now"))
     }
 
+    func testGeminiLiveThinkingStallHeardAsALostCallStillAsksForTheRequest() {
+        let lines = [WatchVoiceWire.DirectTurn(role: .user, text: "re-check the traffic", at: Date())]
+        for prompt in [WatchRejoin.prompt(lines, after: .brokeAfterStall), WatchRejoin.prompt([], after: .brokeAfterStall)] {
+            XCTAssertTrue(prompt.contains("you're back"), prompt)
+            XCTAssertTrue(prompt.contains("never called a tool"), prompt)
+            XCTAssertTrue(prompt.contains("call it now"), prompt)
+        }
+        XCTAssertTrue(WatchRejoin.Cause.brokeAfterStall.stalled)
+        XCTAssertTrue(WatchRejoin.Cause.thinkingStalled.stalled)
+        XCTAssertFalse(WatchRejoin.Cause.broke.stalled)
+    }
+
+    @MainActor
+    func testGeminiLiveThinkingStallMemoryForgetsStallsPastTheDay() {
+        let suite = "GeminiLiveThinkingStallPrune-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let start = Date()
+        let memory = GeminiLiveThinkingStall.Memory(defaults: defaults)
+        memory.noteStall("gemini-4-live", now: start)
+        memory.noteStall("gemini-5-live", now: start.addingTimeInterval(GeminiLiveThinkingStall.remembered + 1))
+        let stored = defaults.dictionary(forKey: "geminiLive.thinkingStalledAt") ?? [:]
+        XCTAssertEqual(Set(stored.keys), ["gemini-5-live"])
+    }
+
     func testGeminiLiveThinkingOnlyGoesToModelsThatTakeIt() {
         XCTAssertTrue(GeminiLiveProtocol.modelThinks("models/gemini-4-live"))
         XCTAssertTrue(GeminiLiveProtocol.modelThinks("gemini-5-live"))
