@@ -3273,6 +3273,7 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(supervisor.jobs.first?.status, .needsInput)
         XCTAssertEqual(told.count, 1, "told once the send returned")
         if let job = supervisor.jobs.first {
+            XCTAssertEqual(job.waitingApproval?.description, "Delete", "the job waits on the turn's own card")
             XCTAssertEqual(told.first, .speak(VoiceBackgroundJobSupervisor.waitingNotice(for: job)), "the card's own words")
         }
         // And not again, the card still pending (#4665's review).
@@ -3307,6 +3308,7 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(toldDuringSend, 0, "nothing told while the send was out")
         XCTAssertEqual(told.count, 1, "the card, told once the send returned")
         if let job = supervisor.jobs.first {
+            XCTAssertEqual(job.waitingApproval?.description, "Delete", "the job waits on the turn's own card")
             XCTAssertEqual(told.first, .speak(VoiceBackgroundJobSupervisor.waitingNotice(for: job)), "the card's own words")
         }
         await supervisor.pollOnce()
