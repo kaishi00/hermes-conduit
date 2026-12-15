@@ -309,11 +309,13 @@ struct PresentedConfirm: Identifiable, Equatable {
 
     /// Whether the words begin with one of its spoken-yes phrases, after
     /// any yes or please-style opener ("yes, send it, no wait"). A phrase
-    /// counts when `isConfirmed` would take it alone: on a panel that can
-    /// confirm, a phrase written as a statement, and a bare yes ("pas de
-    /// problème") where those confirm, or a phrase with no refusal in it.
-    /// So on a Link question, or with a listed "send it?", a no after it
-    /// declines as a plain no does (issue 4663).
+    /// counts only on a panel that can confirm, as `isConfirmed` asks, and
+    /// only when it is a bare yes ("pas de problème") where those confirm,
+    /// or a phrase with no refusal in it. A listed phrase written as a
+    /// question ("send it?") never counts here, which is this check's own
+    /// rule: `isConfirmed` drops the "?" and takes "send it" alone. So on
+    /// a Link question, or with a listed "send it?", a no after it declines
+    /// as a plain no does (issue 4663).
     private func opensWithSpokenYes(_ words: String, bareYes: Bool) -> Bool {
         guard canConfirm else { return false }
         let said = Self.words(in: words)

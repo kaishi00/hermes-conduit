@@ -323,8 +323,8 @@ extension AppStateVoiceCapabilityTests {
         // listed phrase written as a question isn't a yes: a no after either
         // declines as a plain no does.
         let question = PresentedConfirm(id: "p5", title: "Share?", preview: "", actionLabel: "Share",
-                                        spokenYes: ["share it"], link: PresentedLink(id: "l1", name: "Ana", share: false))
-        XCTAssertEqual(question.spokenAnswer("share it, no wait"), .declined)
+                                        spokenYes: ["go ahead"], link: PresentedLink(id: "l1", name: "Ana", share: false))
+        XCTAssertEqual(question.spokenAnswer("go ahead, no wait"), .declined)
         let asked = PresentedConfirm(id: "p6", title: "Send?", preview: "", actionLabel: "Send", spokenYes: ["send it?"])
         XCTAssertEqual(asked.spokenAnswer("send it, no wait"), .declined)
         // Room work takes only its phrase, never a bare yes: "pas de
