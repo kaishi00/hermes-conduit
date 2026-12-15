@@ -128,8 +128,6 @@ final class PlacesModel: ObservableObject {
         guard let page = try? await appState.pulseClient.feed(proposals: appState.pulseSuggests) else { return }
         guard reading == generation else { return }
         pulseCards = PlacesPreview.pulseCards(page.cards)
-        // the read stands for the feed reader's: Pulse's badge here is this page's count
-        appState.applyPulseFeed(page)
     }
 
     private func readArtifacts(_ appState: AppState, _ reading: Int) async {
