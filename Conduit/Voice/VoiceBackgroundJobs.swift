@@ -2935,9 +2935,10 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     private var callChatClaimWaits = 0
     /// The thread turn whose send Hermes hasn't answered yet.
     private var threadSubmitInFlight: UUID?
-    /// Completions that named an admission while their chat's request
-    /// waited for its own (issue 4338), by job: each is the request's or
-    /// a turn typed elsewhere, told apart once the receipt names it.
+    /// Ending events (completions, errors, interruptions) that named an
+    /// admission while their chat's request waited for its own (issue
+    /// 4338), by job: each is the request's or a turn typed elsewhere's,
+    /// told apart once the receipt names it.
     private var completionsAwaitingAdmission: [UUID: [(event: StreamEvent, turnFailure: TurnFailure?, admissionID: String)]] = [:]
 
     /// A request's submit begins: until its receipt, a completion naming an
@@ -3624,7 +3625,10 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 noteUnownedChatTurn(event, sessionID: sessionID)
                 return
             }
-            if before.admissionID == nil, before.awaitsAdmission, case .messageComplete = event {
+            // An event that would end the request (its completion, an
+            // error, an interruption) waits for the receipt too: another
+            // admission's could otherwise end it as cancelled or failed.
+            if before.admissionID == nil, before.awaitsAdmission, Self.endsJob(event) {
                 completionsAwaitingAdmission[before.id, default: []].append((event, turnFailure, admissionID))
                 return
             }
@@ -3780,6 +3784,14 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// A turn finished in the attached chat that no voice request owns: the
     /// user typed it (here or on another device). The call is told what was
     /// asked and answered, as context it can use, not something to say.
+    /// The events that settle a request: held while its receipt is pending.
+    static func endsJob(_ event: StreamEvent) -> Bool {
+        switch event {
+        case .messageComplete, .messageError, .messageInterrupted: return true
+        default: return false
+        }
+    }
+
     private func noteUnownedChatTurn(_ event: StreamEvent, sessionID: String) {
         guard case .messageComplete(_, let messageID, let content, _, _) = event,
               let thread = liveThread, backend.threadOwnsSession(thread, sessionID) else { return }

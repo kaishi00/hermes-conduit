@@ -2142,6 +2142,26 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(plain.jobs.first?.result, "Done.")
     }
 
+    /// Issue 4338: a turn typed elsewhere that's interrupted while the
+    /// request's receipt is pending doesn't cancel the request: the ending
+    /// waits for the receipt like a completion, then goes to the chat.
+    func testAnotherAdmissionsInterruptionWhileTheReceiptWaitsLeavesTheJob() async {
+        let chat = VoiceThreadTarget(runtimeSessionID: "rt-chat", storedSessionID: "st-chat", title: "Build")
+        let (supervisor, fake) = makeThreadSupervisor()
+        fake.admitsOnSubmit = "adm-call"
+        fake.duringSubmit = { [weak supervisor] in
+            supervisor?.observe(.messageInterrupted(sessionId: "rt-chat"), admissionID: "adm-typed")
+            supervisor?.observe(.messageError(sessionId: "rt-chat", message: "typed turn failed"), admissionID: "adm-typed")
+        }
+        _ = await supervisor.continueJob(instructions: "and the logs", in: chat)
+        guard await waitFor({ supervisor.jobs.first?.admissionID == "adm-call" }) else { return }
+        XCTAssertTrue(supervisor.jobs.first?.status.isActive == true, "another admission's ending isn't the request's")
+        supervisor.observe(.messageComplete(sessionId: "rt-chat", messageId: "m-call", content: "Green.", reasoning: nil),
+                           admissionID: "adm-call")
+        XCTAssertEqual(supervisor.jobs.first?.status, .finished)
+        XCTAssertEqual(supervisor.jobs.first?.result, "Green.")
+    }
+
     /// Issue 4338: a phone call's thread turn in its chat takes only its
     /// own admission's reply too.
     func testAThreadTurnTakesOnlyItsOwnAdmissionsReply() async {
