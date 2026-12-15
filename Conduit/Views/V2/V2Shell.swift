@@ -1174,6 +1174,11 @@ struct V2Shell: View {
                 giveUpRoomIfLeft()
                 if old.contains(.conversation) { standDownIfChatLeft() }
             }
+            // And from Places, where Pulse, Artifacts and Inbox open when they aren't tabs.
+            .onChange(of: placesPath) { old, new in
+                giveUpRoomIfLeft()
+                if old.contains(.conversation) { standDownIfChatLeft() }
+            }
             // The same for a chat opened from Pulse, Artifacts, or Inbox as a tab.
             .onChange(of: [pulsePath, artifactsPath, inboxPath]) { old, new in
                 giveUpRoomIfLeft()

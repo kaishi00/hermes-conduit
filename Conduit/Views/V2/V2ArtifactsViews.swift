@@ -1365,11 +1365,15 @@ private struct ArtifactsList: View {
             // artifacts to show.
             feed = nil
             failure = nil
+            // A list never loaded yet keeps an open begun on it (Places' preview
+            // tapped): it opens once read, as the open checks its own key.
+            if loadedKey != nil {
+                openTask?.cancel()
+                openTask = nil
+                openingID = nil
+                openToken = nil
+            }
             loadedKey = nil
-            openTask?.cancel()
-            openTask = nil
-            openingID = nil
-            openToken = nil
         } else if loadedKey?.profile != key.profile {
             // Another profile's rows may stay up, dimmed, but its file
             // still opening is not presented under this one.

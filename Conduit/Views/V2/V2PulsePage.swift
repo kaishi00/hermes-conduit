@@ -32,10 +32,9 @@
 import SwiftUI
 import UIKit
 
-/// The Chats tab's feed read, mounted by the tab rather than carried by the
-/// Pulse button: hiding the button (Sessions bar) must not stop the dot and
-/// the chats' marks updating. Only the tab that shows runs it, as the
-/// button's own task did.
+/// Pulse's feed read, mounted by the Chats, Bots and Places tabs, so the dot
+/// and the chats' marks update wherever Pulse opens from. Only the tab that
+/// shows runs it.
 struct PulseFeedReader: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.scenePhase) private var scenePhase

@@ -160,8 +160,7 @@ struct V2BotsView: View {
         withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { searchOpen = true }
     }
 
-    /// The field in the shortcuts' place, as the Chats bar's: Cancel
-    /// clears it and brings Pulse and Artifacts back.
+    /// The field over the bots, as the Chats bar's: Cancel clears it.
     private var searchField: some View {
         HStack(spacing: 10) {
             HStack(spacing: 8) {
