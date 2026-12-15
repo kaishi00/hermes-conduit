@@ -188,25 +188,12 @@ extension AppState {
         }
         if tool.key == PhoneVoiceTools.key {
             let result = await PhoneVoiceTools.run(tool, arguments: arguments, engine: engine, confirmed: { cancelsAlarm, excluding in
-                // Their words reach Conduit a moment after the model heard
-                // them. Each yes answers one change or deletion.
-                let deadline = ContinuousClock.now + .seconds(2)
                 // A Watch call's words come with its tool call: read once,
                 // so a later turn's yes can't answer this change.
                 let onWatch = !(self.isQwenLiveActive || self.isGeminiLiveActive || self.isGrokLiveActive || self.isGPTLiveActive || self.isLocalLiveActive)
                     && self.watchCallUserTurn != nil
-                while true {
-                    let turn = self.liveCallLastUserTurn()
-                    // The turn current when the change arrived answers
-                    // something else: wait for a later one (read through a
-                    // fold, which can come while this waits).
-                    if let id = turn.id, id != PhoneVoiceTools.keptTurn(excluding), PhoneVoiceTools.usedConfirmation != id,
-                       PhoneVoiceTools.confirmsChange(turn.text, cancelsAlarm: cancelsAlarm) {
-                        PhoneVoiceTools.usedConfirmation = id
-                        return true
-                    }
-                    guard !onWatch, ContinuousClock.now < deadline else { return false }
-                    do { try await Task.sleep(for: .milliseconds(250)) } catch { return false }
+                return await PhoneVoiceTools.userSaysYes(cancelsAlarm: cancelsAlarm, excluding: excluding, readOnce: onWatch) {
+                    self.liveCallLastUserTurn()
                 }
             }, lastUserTurn: { [weak self] in self?.liveCallLastUserTurn() ?? (nil, "") }) { prompt, approve in
                 await engine.answer(prompt, approve: approve)
@@ -409,6 +396,7 @@ extension AppState {
             supervisor.hostToolsWatch = nil
             supervisor.presentedConfirmForSpeech = nil
             supervisor.answerPresentedConfirmBySpeech = nil
+            supervisor.userTurnFolded = nil
         }
         let readsAsked = Self.voiceContextReads(location: LocationSharingController.shared.letsVoiceRead(mode),
                                                 phone: phoneSync.preferences.letsVoiceUse(mode))

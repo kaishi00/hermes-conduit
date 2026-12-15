@@ -3485,6 +3485,9 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         hostContextReads = []
         runHostTool = nil
         hostToolsWatch = nil
+        presentedConfirmForSpeech = nil
+        answerPresentedConfirmBySpeech = nil
+        userTurnFolded = nil
         pollTask?.cancel()
         pollTask = nil
         threadTask?.cancel()

@@ -41,8 +41,30 @@ enum PhoneVoiceTools {
 
     /// Pieces of this call's folded turns, by the entry that kept their
     /// words: a check holding a piece's id (taken before the fold) reads it
-    /// through `keptTurn`.
+    /// through `keptTurn`. One entry per piece a fold removed, for the
+    /// call's life (cleared by `beginWatch`): a few dozen ids at most.
     static var foldedTurns: [UUID: UUID] = [:]
+
+    /// Whether the user's own words agree to a change: their words reach
+    /// Conduit a moment after the model heard them, so the latest turn is
+    /// read again for up to 2 seconds (once when `readOnce`, a Watch call's
+    /// words coming with its tool call). The turn the change arrived in
+    /// (`excluding`, read through a fold that can land while this waits) and
+    /// a turn whose yes already answered one can't be it.
+    static func userSaysYes(cancelsAlarm: Bool, excluding: UUID?, readOnce: Bool,
+                            lastUserTurn: @MainActor () -> (id: UUID?, text: String)) async -> Bool {
+        let deadline = ContinuousClock.now + .seconds(2)
+        while true {
+            let turn = lastUserTurn()
+            if let id = turn.id, id != keptTurn(excluding), usedConfirmation != id,
+               confirmsChange(turn.text, cancelsAlarm: cancelsAlarm) {
+                usedConfirmation = id
+                return true
+            }
+            guard !readOnce, ContinuousClock.now < deadline else { return false }
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return false }
+        }
+    }
 
     /// The entry that holds `turn`'s words now.
     static func keptTurn(_ turn: UUID?) -> UUID? {
