@@ -444,13 +444,17 @@ enum PinnedPassageMatch {
             guard let line else { return }
             // A list item or a quote draws its mark in the line (`•\tYes`,
             // `1.\tYes`, `☐\tYes`, `│ Yes`): the words are the line without it.
+            // The line as written comes first, so a line that only reads like
+            // one (`• X` typed as words) is found as itself.
             let mark = (line as NSString).range(of: drawnLineMark, options: .regularExpression)
-            let words = mark.location == NSNotFound ? line : (line as NSString).substring(from: NSMaxRange(mark))
             let offset = mark.location == NSNotFound ? 0 : NSMaxRange(mark)
-            guard PinnedReply.folded(words, limit: .max) == folded,
-                  let inLine = Folded(words).range(of: folded) else { return }
-            found = NSRange(location: range.location + offset + inLine.location, length: inLine.length)
-            stop.pointee = true
+            let unmarked = (line as NSString).substring(from: offset)
+            for (words, shift) in [(line, 0), (unmarked, offset)] where PinnedReply.folded(words, limit: .max) == folded {
+                guard let inLine = Folded(words).range(of: folded) else { continue }
+                found = NSRange(location: range.location + shift + inLine.location, length: inLine.length)
+                stop.pointee = true
+                return
+            }
         }
         return found
     }
