@@ -465,8 +465,17 @@ struct ChatWorkingLine: View {
         return PetPose.of(needsYou: false, running: true, thinking: isThinking && currentToolName == nil)
     }
 
+    /// What the bot is saying through its pet (`conduit_pet_say`), while
+    /// its pet shows in this line.
+    private var petSaid: PetSaidLine? {
+        guard petsShown, !repliesElsewhere, let profile = rowState.petProfile, pets.pet(for: profile) != nil else { return nil }
+        return pets.said(for: profile)
+    }
+
     private var phrase: String {
         if repliesElsewhere { return AppLocalization.string("Replying on another device", table: .chat) }
+        // The bot's own line, beside its pet, in place of the step.
+        if let petSaid { return petSaid.text }
         if let currentToolTitle { return currentToolTitle }
         if let currentToolName {
             return ChatStepLabel(toolName: currentToolName, input: currentToolInput, catalog: rowState.toolCatalog).runningTitle
@@ -525,8 +534,9 @@ struct ChatWorkingLine: View {
                     }
                     Text(phrase)
                         .scaledFont(.subheadline)
-                        .foregroundStyle(Color.blue)
-                        .lineLimit(lineLimit)
+                        // The bot's own words read as words, not a step.
+                        .foregroundStyle(petSaid.map { $0.tone == .error ? Color.red : $0.tone == .success ? Color.green : Color.primary } ?? Color.blue)
+                        .lineLimit(petSaid == nil ? lineLimit : largeText ? nil : 2)
                         .contentTransition(.opacity)
                         .animation(ConduitMotion.settle, value: phrase)
                 }
@@ -537,6 +547,11 @@ struct ChatWorkingLine: View {
         .task(id: petsShown ? rowState.petProfile : nil) {
             guard petsShown, let profile = rowState.petProfile else { return }
             await pets.follow(profile)
+        }
+        // What the bot says through its pet, read while it has one here.
+        .task(id: petsShown && pets.pet(for: rowState.petProfile ?? "") != nil ? rowState.petProfile : nil) {
+            guard petsShown, let profile = rowState.petProfile, pets.pet(for: profile) != nil else { return }
+            await pets.followSaid(profile)
         }
         .accessibilityLabel(AppLocalization.string("\(identity.name) is working", table: .chat))
         .accessibilityValue(phrase)
