@@ -3215,6 +3215,27 @@ extension VoiceConversationControllerTests {
         supervisor.detachLiveThread()
     }
 
+    /// #4659's review: a typed turn's card, told during a send that found
+    /// the chat busy, isn't left on the turn sent back in line.
+    func testATurnSentBackInLineDropsTheTypedTurnsCard() async {
+        let (supervisor, fake) = makeThreadSupervisor()
+        fake.threadSubmitError = VoiceThreadBusyError()
+        let approval = ApprovalActivity(sessionId: "rt-chat", command: "rm -rf /tmp/x", description: "Delete",
+                                        choices: nil, allowPermanent: false, smartDenied: false,
+                                        status: .pending, choice: nil, error: nil)
+        fake.duringThreadSubmit = { [weak supervisor, weak fake] in
+            guard let supervisor, fake?.threadSubmissions.count == 1 else { return }
+            supervisor.observe(.approval(sessionId: "rt-chat", activity: approval))
+        }
+
+        _ = supervisor.startThreadTurn(request: "check")
+        guard await waitFor({ fake.threadSubmissions.count >= 2 }) else { return }
+        XCTAssertNil(supervisor.jobs.first?.waitingApproval, "the typed turn's card isn't the waiting turn's")
+        XCTAssertNil(supervisor.jobs.first?.waitingQuestion)
+        XCTAssertNotEqual(supervisor.jobs.first?.status, .needsInput)
+        supervisor.reset()
+    }
+
     func testAThreadTurnSettledByThePollNeverTakesAnEarlierTurnsReply() async {
         let (supervisor, fake) = makeThreadSupervisor()
         fake.threadReply = "The earlier answer."
