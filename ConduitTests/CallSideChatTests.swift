@@ -589,7 +589,7 @@ final class CallSideChatTests: XCTestCase {
 
     func testAKeptChatWithNoStoredIDIsNamedByHermesLiveRowAtHangUp() async {
         let appState = makeAppState()
-        appState.hostStoredChatIDForTesting = { thread, _ in thread.runtimeSessionID == "rt-new" ? "st-new" : nil }
+        appState.hostStoredChatIDForTesting = { thread, _, _ in thread.runtimeSessionID == "rt-new" ? "st-new" : nil }
         let chat = VoiceThreadTarget(runtimeSessionID: "rt-new", storedSessionID: nil, title: "Márta", profile: "marta")
         appState.voiceBackgroundJobSupervisor.attachLiveThread(chat)
         appState.beginVoiceCallRecordingForTesting(engine: .localLive, turns: [])
@@ -613,7 +613,7 @@ final class CallSideChatTests: XCTestCase {
     /// start finds no stored id and matches by the runtime id).
     func testACallAgainAfterTheHangUpsLookupGoesOnAsThatCall() async {
         let appState = makeAppState()
-        appState.hostStoredChatIDForTesting = { thread, _ in thread.runtimeSessionID }
+        appState.hostStoredChatIDForTesting = { thread, _, _ in thread.runtimeSessionID }
         let chat = VoiceThreadTarget(runtimeSessionID: "rt-same", storedSessionID: nil, title: "Márta", profile: "marta")
         let supervisor = appState.voiceBackgroundJobSupervisor
         supervisor.attachLiveThread(chat)
@@ -644,7 +644,7 @@ final class CallSideChatTests: XCTestCase {
             var asked = 0
         }
         let lookup = Lookup()
-        appState.hostStoredChatIDForTesting = { _, _ in
+        appState.hostStoredChatIDForTesting = { _, _, _ in
             lookup.asked += 1
             guard lookup.asked == 1 else { return nil }
             await withCheckedContinuation { lookup.held = $0 }
@@ -676,7 +676,7 @@ final class CallSideChatTests: XCTestCase {
         appState.client = callClient
         appState.isConnected = true
         var asked: HermesClient?
-        appState.hostStoredChatIDForTesting = { _, client in
+        appState.hostStoredChatIDForTesting = { _, _, client in
             asked = client
             return "st-new"
         }
@@ -689,5 +689,28 @@ final class CallSideChatTests: XCTestCase {
         for _ in 0..<50 where recorder?.chatID == nil { await Task.yield() }
         XCTAssertEqual(recorder?.chatID, "st-new")
         XCTAssertTrue(asked === callClient, "the call's own client")
+    }
+
+    /// #4652's review: a chat that names no profile is looked up in the
+    /// call's, also when the screen has switched to another profile of the
+    /// same dashboard before the hang-up.
+    func testTheHangUpLooksUpAChatWithNoProfileInTheCallsProfile() async {
+        let appState = makeAppState()
+        appState.activeProfile = "marta"
+        var askedProfile: String?
+        appState.hostStoredChatIDForTesting = { _, profile, _ in
+            askedProfile = profile
+            return "st-new"
+        }
+        let chat = VoiceThreadTarget(runtimeSessionID: "rt-new", storedSessionID: nil, title: "Márta", profile: nil)
+        appState.voiceBackgroundJobSupervisor.attachLiveThread(chat)
+        appState.beginVoiceCallRecordingForTesting(engine: .localLive, turns: [])
+        let recorder = appState.voiceCallRecorder
+        XCTAssertEqual(recorder?.profile, "marta")
+        appState.activeProfile = "default"
+        appState.finishVoiceCallRecording()
+        for _ in 0..<50 where recorder?.chatID == nil { await Task.yield() }
+        XCTAssertEqual(recorder?.chatID, "st-new")
+        XCTAssertEqual(askedProfile, "marta", "the call's profile, not the one on screen now")
     }
 }

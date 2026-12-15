@@ -775,9 +775,10 @@ extension AppState {
                let attachment, !attachment.resumed,
                callClient != nil || onScreen,
                let stored = await self?.hostStoredChatID(for: attachment.thread,
-                                                         // The chat's profile, else the call's
-                                                         // while another is on screen.
-                                                         profile: attachment.thread.profile ?? (onScreen ? nil : recorder.profile),
+                                                         // The chat's profile, else the call's: the
+                                                         // screen may have switched profile since,
+                                                         // on this dashboard or another.
+                                                         profile: attachment.thread.profile ?? recorder.profile,
                                                          using: callClient,
                                                          dashboardID: onScreen ? nil : callDashboard?.owner?.dashboardID,
                                                          screenIsTheCalls: onScreen),
@@ -1566,7 +1567,7 @@ extension AppState {
     func hostStoredChatID(for thread: VoiceThreadTarget, profile: String?,
                           using callClient: HermesClient? = nil,
                           dashboardID: UUID? = nil, screenIsTheCalls: Bool = true) async -> String? {
-        if let read = hostStoredChatIDForTesting { return await read(thread, callClient) }
+        if let read = hostStoredChatIDForTesting { return await read(thread, profile, callClient) }
         let clients = storedChatIDClients(using: callClient, dashboardID: dashboardID, screenIsTheCalls: screenIsTheCalls)
         return await Self.firstStoredChatID(for: thread.runtimeSessionID, from: clients.map { client -> () async throws -> [LiveSessionStatus] in
             { try await client.activeSessions(inProfile: profile) }

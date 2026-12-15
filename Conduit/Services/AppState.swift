@@ -3494,7 +3494,7 @@ final class AppState: ObservableObject {
     var chatUsageForTesting: (@MainActor (VoiceThreadTarget) async -> SessionUsageReadout?)?
     /// Test-only seam: answers the live-row read that names a call's chat
     /// when the device has no stored id for it (`hostStoredChatID`).
-    var hostStoredChatIDForTesting: (@MainActor (VoiceThreadTarget, HermesClient?) async -> String?)?
+    var hostStoredChatIDForTesting: (@MainActor (VoiceThreadTarget, String?, HermesClient?) async -> String?)?
 
     // MARK: - Cron
 
