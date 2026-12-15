@@ -1,6 +1,6 @@
 # Code on iPhone and iPad
 
-This PR proposes an optional Code tab for the existing Hermes dashboard terminal. It is off by default. [Issue 1904](https://github.com/kaishi00/hermes-conduit/issues/1904#issuecomment-6820260177) was closed as not planned. Including terminal access on iOS still needs a maintainer decision.
+Code is an optional tab for the Hermes host's terminals, the same ones Conduit for desktop's Workbench and Code show. It's off by default. Use it to pick up a shell you left running on the host, such as a Claude Code or Codex session in tmux: see its output, answer a prompt or stop a command. It's a terminal only: Changes, Files, Browser tabs and the timeline are on the desktop.
 
 1. In Settings → Appearance → Tabs, turn on **Code**. If five tabs already show, hide an optional tab first.
 2. Open a chat with a working folder on the selected dashboard. Code follows that chat’s folder and workspace profile. A chat docked from another dashboard or a group room is ineligible.
@@ -10,4 +10,4 @@ This PR proposes an optional Code tab for the existing Hermes dashboard terminal
 
 The notifier must already report `terminals`, and the host must allow terminals. Hosted installs, Windows hosts and SSH profiles can refuse them. This client never changes those settings. It uses the selected dashboard’s existing sign-in, proxy headers, single-use ticket, origin checks and redirect policy. The server owns shell lifetime and scrollback. If the app restarts, select a still-running shell again. Starting or attaching to a shell requires an eligible chat and a connection.
 
-This proposal pins the MIT-licensed SwiftTerm iOS renderer at 5c83a9d214e7354697624c11deb4e488bdcfabad. The app bundles its license. No additional terminal server, credential store or shell startup command is required.
+Conduit pins the MIT-licensed SwiftTerm iOS renderer at 5c83a9d214e7354697624c11deb4e488bdcfabad. The app bundles its license. No additional terminal server, credential store or shell startup command is required.
