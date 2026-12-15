@@ -3252,14 +3252,18 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                     }
                 } catch {
                     if generation == self.generation {
-                        threadSubmitInFlight = nil
+                        // Replayed while still in flight: nothing it does is
+                        // told until the catch below settles the turn.
                         learnAdmission(next.id, receipt: nil)
+                        threadSubmitInFlight = nil
+                        if !(error is VoiceThreadBusyError || error is VoiceThreadNotStartedError) { noticeMayBePending() }
                     }
                     throw error
                 }
                 guard generation == self.generation else { return }
-                threadSubmitInFlight = nil
                 learnAdmission(next.id, receipt: receipt)
+                threadSubmitInFlight = nil
+                noticeMayBePending()
                 // Only once Hermes took it: a turn sent back in line goes
                 // again with its own lines.
                 noteContextSent(trimmed.lines, to: thread)
@@ -3277,6 +3281,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 update(next.id) {
                     $0.status = .failed(error.message)
                     $0.result = nil
+                    $0.failedInTurn = false
                     $0.outcomeDelivered = $0.isDetachedThreadTurn
                 }
                 noticeMayBePending()
@@ -3293,6 +3298,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                     $0.result = nil
                     $0.waitingApproval = nil
                     $0.waitingQuestion = nil
+                    $0.failedInTurn = false
                     $0.inputRequestDelivered = false
                     $0.outcomeDelivered = $0.isDetachedThreadTurn
                     if $0.isDetachedThreadTurn, $0.waitsSinceHangUp == nil { $0.waitsSinceHangUp = self.now() }
@@ -4329,6 +4335,9 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             // request whose chat an ended call took (#1250).
             if job.isDetachedThreadTurn { continue }
             if job.isThreadTurn, job.outcomeDelivered || liveThread == nil { continue }
+            // A thread turn whose send hasn't answered: what a typed turn's
+            // events did to it meanwhile may yet be undone (#4664's review).
+            if job.id == threadSubmitInFlight { continue }
             // One an earlier run of the app left: said only to a call in its
             // call's chat (M5b).
             if job.isRestored, !restoredJobBelongsToThisCall(job) { continue }

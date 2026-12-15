@@ -3230,6 +3230,11 @@ extension VoiceConversationControllerTests {
                      StreamEvent.clarify(sessionId: "rt-chat", activity: clarify)] {
             let (supervisor, fake) = makeThreadSupervisor()
             fake.threadSubmitError = VoiceThreadBusyError()
+            // #4664's review: nor is the call told of it while the send is out.
+            var told: [VoiceBackgroundJobNotice] = []
+            supervisor.onNoticePending = { [weak supervisor] in
+                if let notice = supervisor?.takePendingNotice() { told.append(notice) }
+            }
             fake.duringThreadSubmit = { [weak supervisor, weak fake] in
                 guard let supervisor, fake?.threadSubmissions.count == 1 else { return }
                 supervisor.observe(card)
@@ -3240,8 +3245,34 @@ extension VoiceConversationControllerTests {
             XCTAssertNil(supervisor.jobs.first?.waitingApproval, "the typed turn's card isn't the waiting turn's")
             XCTAssertNil(supervisor.jobs.first?.waitingQuestion, "nor its question")
             XCTAssertNotEqual(supervisor.jobs.first?.status, .needsInput)
+            XCTAssertTrue(told.isEmpty, "the call isn't handed the typed turn's card")
             supervisor.reset()
         }
+    }
+
+    /// #4665's review: the turn's own card, told while its send is out,
+    /// is held back, then said once when the send returns.
+    func testATurnsOwnCardDuringItsSendIsToldOnceTheSendReturns() async {
+        let (supervisor, fake) = makeThreadSupervisor()
+        let approval = ApprovalActivity(sessionId: "rt-chat", command: "rm -rf /tmp/x", description: "Delete",
+                                        choices: nil, allowPermanent: false, smartDenied: false,
+                                        status: .pending, choice: nil, error: nil)
+        var told: [VoiceBackgroundJobNotice] = []
+        supervisor.onNoticePending = { [weak supervisor] in
+            if let notice = supervisor?.takePendingNotice() { told.append(notice) }
+        }
+        var toldDuringSend = -1
+        fake.duringThreadSubmit = { [weak supervisor] in
+            supervisor?.observe(.approval(sessionId: "rt-chat", activity: approval))
+            toldDuringSend = told.count
+        }
+
+        _ = supervisor.startThreadTurn(request: "clean up")
+        guard await waitFor({ !told.isEmpty }) else { return }
+        XCTAssertEqual(toldDuringSend, 0, "nothing told while the send was out")
+        XCTAssertEqual(supervisor.jobs.first?.status, .needsInput)
+        XCTAssertEqual(told.count, 1, "told once the send returned")
+        supervisor.reset()
     }
 
     func testAThreadTurnSettledByThePollNeverTakesAnEarlierTurnsReply() async {
