@@ -258,7 +258,7 @@ extension AppState {
         }, onHost: status.reports(NotifierPluginUpdater.selfUpdateCapability),
            restartOnly: restartOnly,
            acceptScan: acceptScan,
-           profile: profile, report: { [weak self] json in
+           profile: profile, profileParameter: status.updateProfileParameter, report: { [weak self] json in
             self?.takeOtherDashboardPluginReport(json, for: id)
         }, followedJob: { jobID in
             heard.jobID = jobID
@@ -322,7 +322,8 @@ extension AppState {
                 heard.stopped = true
                 self.otherDashboardPluginTasks.removeValue(forKey: id)?.cancel()
                 await self.readOtherDashboardPlugin(id)
-                let path = NotifierPluginUpdater.selfUpdateRequestPath(profile: profile, acceptScan: false)
+                let path = NotifierPluginUpdater.selfUpdateRequestPath(profile: profile, acceptScan: false,
+                                                                       parameter: self.otherDashboardPluginStatus(id).updateProfileParameter)
                 let probe = try? await self.otherDashboardBridge(id)?.requestJSON(path: path)
                 guard !Task.isCancelled, self.otherDashboardPlugins[id]?.update.isRun(runID) == true else { return }
                 let outcome = await NotifierPluginUpdater.settleStall(

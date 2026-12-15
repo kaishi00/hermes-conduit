@@ -76,7 +76,7 @@ extension AppState {
         }, onHost: notifierPlugin.reports(NotifierPluginUpdater.selfUpdateCapability),
            restartOnly: restartOnly,
            acceptScan: acceptScan,
-           profile: activeProfile, report: { [weak self] json in
+           profile: activeProfile, profileParameter: notifierPlugin.updateProfileParameter, report: { [weak self] json in
             guard let self, self.activeDashboardID == dashboardID else { return }
             self.applyNotifierPluginReport(json)
         }, followedJob: { jobID in
@@ -155,7 +155,8 @@ extension AppState {
                     return
                 }
                 await self.refreshNotifierPluginStatus()
-                let path = NotifierPluginUpdater.selfUpdateRequestPath(profile: profile, acceptScan: false)
+                let path = NotifierPluginUpdater.selfUpdateRequestPath(profile: profile, acceptScan: false,
+                                                                       parameter: self.notifierPlugin.updateProfileParameter)
                 var probe: [String: Any]?
                 if stillHere() { probe = try? await self.dashboardTicketBridge?.requestJSON(path: path) }
                 guard !Task.isCancelled, runtime.notifierPluginUpdate.isRun(runID) else { return }
