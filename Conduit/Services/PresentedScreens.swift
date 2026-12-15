@@ -307,10 +307,17 @@ struct PresentedConfirm: Identifiable, Equatable {
     /// any yes words ("yes, send it, no wait").
     private func opensWithSpokenYes(_ words: String) -> Bool {
         let leads: Set<String> = ["yes", "yeah", "yep", "ok", "okay", "sure", "please"]
-        let said = Array(Self.words(in: words).drop { leads.contains($0) || VoiceCallDecisionOutcome.isYes($0) })
+        let said = Self.words(in: words)
+        // The phrase may itself begin with a yes word ("go ahead"), so it
+        // is tried at the start and after each leading yes word.
+        var starts = [0]
+        for (index, word) in said.enumerated() {
+            guard leads.contains(word) || VoiceCallDecisionOutcome.isYes(word) else { break }
+            starts.append(index + 1)
+        }
         return spokenYes.contains { phrase in
             let wanted = Self.words(in: phrase)
-            return !wanted.isEmpty && said.starts(with: wanted)
+            return !wanted.isEmpty && starts.contains { said[$0...].starts(with: wanted) }
         }
     }
 

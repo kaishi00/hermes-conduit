@@ -303,6 +303,12 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(prompt.spokenAnswer("Yes"), .confirmed)
         XCTAssertEqual(prompt.spokenAnswer("Don't send it"), .declined)
         XCTAssertNil(prompt.spokenAnswer("send it, no wait"))
+        XCTAssertNil(prompt.spokenAnswer("yes, send it, no wait"))
+        XCTAssertEqual(prompt.spokenAnswer("No thanks"), .declined)
+        // A phrase that opens with a yes word is still its own phrase.
+        let goAhead = PresentedConfirm(id: "p2", title: "Send?", preview: "", actionLabel: "Send", spokenYes: ["go ahead"])
+        XCTAssertNil(goAhead.spokenAnswer("go ahead, no wait"))
+        XCTAssertNil(goAhead.spokenAnswer("yes, go ahead, no wait"))
         XCTAssertNil(prompt.spokenAnswer("Should I send it?"))
         XCTAssertNil(prompt.spokenAnswer("What's the weather?"))
         XCTAssertTrue(PresentVoiceTool.spokenAnswerNote(prompt, outcome: .confirmed, answered: true).contains("don't say it's sent or done"))
