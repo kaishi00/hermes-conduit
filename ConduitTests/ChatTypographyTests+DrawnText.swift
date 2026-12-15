@@ -270,6 +270,43 @@ extension ChatTypographyTests {
         SelectableTextView.dismantleUIView(secondHost, coordinator: second.makeCoordinator())
     }
 
+    /// A quote selected in one block marks only that block while it's on
+    /// screen; once it scrolls away, the reply's other block holding the
+    /// words marks them, and stops as it comes back (#4660's review).
+    @MainActor
+    func testAQuoteSelectedInABlockMovesToAnotherOnlyWhileItsOffScreen() throws {
+        SelectableTextViewPool.removeAll()
+        defer { SelectableTextViewPool.removeAll() }
+        let owner = UUID()
+        defer { ComposerQuoteMarks.publish(owner: owner, reference: nil, open: { _ in }) }
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let selected = SelectableTextView(text: "Rotate the keys.")
+        let other = SelectableTextView(text: "Then rotate the keys again.")
+        let selectedHost = selected.makeUIViewForTests(coordinator: selected.makeCoordinator(), drawsUntilTouched: true)
+        let otherHost = other.makeUIViewForTests(coordinator: other.makeCoordinator(), drawsUntilTouched: true)
+        for (index, host) in [selectedHost, otherHost].enumerated() {
+            host.frame = CGRect(x: 0, y: CGFloat(index) * 80, width: 360, height: 60)
+            window.addSubview(host)
+            host.layoutIfNeeded()
+            host.replyMessageID = "reply-4660"
+        }
+        let occurrence = QuoteOccurrence(block: PinnedPassageMatch.blockKey("Rotate the keys."), index: 0)
+        ComposerQuoteMarks.publish(owner: owner,
+                                   reference: ComposerReplyReference(authorName: "H", text: "the keys", messageID: "reply-4660",
+                                                                     isPassage: true, occurrence: occurrence),
+                                   open: { _ in })
+        XCTAssertFalse(selectedHost.quoteMarkViews.isEmpty, "marked where it was selected")
+        XCTAssertTrue(otherHost.quoteMarkViews.isEmpty, "nothing in another block")
+
+        selectedHost.removeFromSuperview()
+        XCTAssertFalse(otherHost.quoteMarkViews.isEmpty, "its block off screen: the words in the other")
+
+        window.addSubview(selectedHost)
+        XCTAssertTrue(otherHost.quoteMarkViews.isEmpty, "back on screen: only its own block again")
+        selectedHost.removeFromSuperview()
+        otherHost.removeFromSuperview()
+    }
+
     /// Voice Control and Full Keyboard Access can't be detected, and they
     /// target the links in text: assistive technology asking drawn text
     /// for its elements gets the text view.
