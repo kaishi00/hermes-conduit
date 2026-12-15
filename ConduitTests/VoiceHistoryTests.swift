@@ -1780,6 +1780,40 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertFalse(continues("st-chat", profile: "work", after: 5))
     }
 
+    /// Issue 4520: with no stored id known at the new call's start, the
+    /// chat's runtime id still names the same chat; a stored id known to
+    /// differ is another chat, whatever the runtime id.
+    func testTheSameChatByItsRuntimeIDContinuesACall() {
+        let ended = Date(timeIntervalSince1970: 1_000)
+        func continues(_ chat: String?, runtime: String?, after gap: TimeInterval = 5) -> Bool {
+            AppState.continuesChatCall(
+                lastChatID: "st-chat", lastProfile: "default", endedAt: ended,
+                chatID: chat, profile: "default", now: ended.addingTimeInterval(gap),
+                lastRuntimeID: "rt-chat", runtimeID: runtime
+            )
+        }
+        XCTAssertTrue(continues(nil, runtime: "rt-chat"))
+        XCTAssertFalse(continues(nil, runtime: "rt-chat", after: AppState.chatCallReconnectWindow + 1))
+        XCTAssertFalse(continues(nil, runtime: "rt-other"))
+        XCTAssertFalse(continues(nil, runtime: ""))
+        XCTAssertFalse(continues(nil, runtime: nil))
+        XCTAssertFalse(continues("st-other", runtime: "rt-chat"), "another chat sharing the runtime id")
+        XCTAssertTrue(continues("st-chat", runtime: "rt-other"))
+    }
+
+    /// Issue 4520: the hang-up's stored-id lookup takes the first client
+    /// that answers; one whose read fails hands on to the next.
+    func testTheStoredIDLookupFallsThroughAFailedRead() async {
+        struct Refused: Error {}
+        let rows = [LiveSessionStatus(runtimeSessionId: "rt-chat", storedSessionId: "st-chat", status: "idle")]
+        let found = await AppState.firstStoredChatID(for: "rt-chat", from: [{ throw Refused() }, { rows }])
+        XCTAssertEqual(found, "st-chat")
+        let missing = await AppState.firstStoredChatID(for: "rt-other", from: [{ rows }, { throw Refused() }])
+        XCTAssertNil(missing, "the first answer stands")
+        let none = await AppState.firstStoredChatID(for: "rt-chat", from: [{ throw Refused() }])
+        XCTAssertNil(none)
+    }
+
     func testAReconnectIsSeededWithTheCallSoFar() {
         let at = Date(timeIntervalSince1970: 10)
         let turns = [

@@ -607,6 +607,64 @@ final class CallSideChatTests: XCTestCase {
         XCTAssertEqual(appState.voiceCallChatID(for: chat, profile: "default"), "st-new")
     }
 
+    /// Issue 4520: a call again within the window goes on in the row the
+    /// hang-up's lookup named, also when the stored id is the runtime id
+    /// itself (the identity index records no such mapping, so the next
+    /// start finds no stored id and matches by the runtime id).
+    func testACallAgainAfterTheHangUpsLookupGoesOnAsThatCall() async {
+        let appState = makeAppState()
+        appState.hostStoredChatIDForTesting = { thread, _ in thread.runtimeSessionID }
+        let chat = VoiceThreadTarget(runtimeSessionID: "rt-same", storedSessionID: nil, title: "Márta", profile: "marta")
+        let supervisor = appState.voiceBackgroundJobSupervisor
+        supervisor.attachLiveThread(chat)
+        appState.beginVoiceCallRecordingForTesting(engine: .localLive, turns: [])
+        let first = appState.voiceCallRecorder
+        appState.finishVoiceCallRecording()
+        for _ in 0..<50 where appState.lastChatCall == nil { await Task.yield() }
+        XCTAssertEqual(first?.chatID, "rt-same")
+        XCTAssertTrue(appState.lastChatCall?.recorder === first)
+
+        appState.beginVoiceCallRecordingForTesting(engine: .localLive, turns: [])
+        XCTAssertNotNil(appState.voiceCallRecorder)
+        XCTAssertFalse(appState.voiceCallRecorder === first)
+        XCTAssertEqual(appState.voiceCallRecorder?.callID, first?.callID, "the call again goes on as the first")
+        XCTAssertNil(appState.lastChatCall)
+    }
+
+    /// Issue 4520: a newer call begun before the hang-up's lookup returns
+    /// is the one a call again goes on as: the late lookup names the first
+    /// call's row but doesn't put that call back in its place.
+    func testALateLookupDoesntBringTheLastCallBackOverANewerOne() async {
+        let appState = makeAppState()
+        final class Lookup {
+            var held: CheckedContinuation<Void, Never>?
+            var asked = 0
+        }
+        let lookup = Lookup()
+        appState.hostStoredChatIDForTesting = { _, _ in
+            lookup.asked += 1
+            guard lookup.asked == 1 else { return nil }
+            await withCheckedContinuation { lookup.held = $0 }
+            return "st-new"
+        }
+        let chat = VoiceThreadTarget(runtimeSessionID: "rt-new", storedSessionID: nil, title: "Márta", profile: "marta")
+        appState.voiceBackgroundJobSupervisor.attachLiveThread(chat)
+        appState.beginVoiceCallRecordingForTesting(engine: .localLive, turns: [])
+        let first = appState.voiceCallRecorder
+        appState.finishVoiceCallRecording()
+        for _ in 0..<50 where lookup.held == nil { await Task.yield() }
+        XCTAssertNotNil(lookup.held, "the lookup is out")
+
+        appState.beginVoiceCallRecordingForTesting(engine: .localLive, turns: [])
+        let second = appState.voiceCallRecorder
+        XCTAssertFalse(second === first)
+        lookup.held?.resume()
+        for _ in 0..<50 where first?.chatID == nil { await Task.yield() }
+        XCTAssertEqual(first?.chatID, "st-new", "the first call's row is still named")
+        XCTAssertNil(appState.lastChatCall, "the newer call stays the one to go on as")
+        XCTAssertTrue(appState.voiceCallRecorder === second)
+    }
+
     /// Issue 4475: the hang-up asks the call's own client, taken as the call
     /// began, for its chat's stored id, not whatever is on screen by then.
     func testTheHangUpAsksTheCallsOwnClientForItsChatsStoredID() async {

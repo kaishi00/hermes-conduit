@@ -589,8 +589,20 @@ extension AppState {
     /// Whether a call starting now goes on as the last call kept with a
     /// chat: same chat and profile, started again within the reconnect
     /// window.
-    static func continuesChatCall(lastChatID: String, lastProfile: String, endedAt: Date, chatID: String?, profile: String, now: Date) -> Bool {
-        guard let chatID, chatID == lastChatID, profile == lastProfile else { return false }
+    /// `runtimeID`: the new call's chat's runtime id, which names the same
+    /// chat as `lastRuntimeID` when the stored id isn't known at its start:
+    /// the hang-up learned it into another dashboard's kept runtime since
+    /// dropped, or it is the runtime id itself, which the identity index
+    /// doesn't record (issue 4520). A stored id known to differ is another
+    /// chat, whatever the runtime id (two chats can share one).
+    static func continuesChatCall(lastChatID: String, lastProfile: String, endedAt: Date, chatID: String?, profile: String, now: Date,
+                                  lastRuntimeID: String? = nil, runtimeID: String? = nil) -> Bool {
+        guard profile == lastProfile else { return false }
+        if let chatID {
+            guard chatID == lastChatID else { return false }
+        } else {
+            guard let runtimeID, !runtimeID.isEmpty, runtimeID == lastRuntimeID else { return false }
+        }
         let gap = now.timeIntervalSince(endedAt)
         return gap >= 0 && gap <= chatCallReconnectWindow
     }
