@@ -2608,6 +2608,34 @@ extension AppStateMultiDashboardTests {
         appState.finishChatViewportTransition(generation: toOther)
     }
 
+    /// GLM on #4652: the hang-up's stored-id lookup asks the call's own
+    /// client, then its dashboard's now by that dashboard's id (the
+    /// hang-up has handed the call's state back by then), and never the
+    /// screen's while another dashboard shows.
+    func testAHangUpsStoredIDLookupAsksTheCallsDashboardByItsID() throws {
+        let (appState, _, vps) = heldSwitchFixture()
+        let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "held")
+        let farHeld = HeldDashboardRequests(baseURL: vps.normalizedURL)
+        addTeardownBlock { @MainActor in farHeld.releaseAll() }
+        let kept = KeptDashboardRuntime(client: HermesClient(connection: connection, profile: "default"),
+                                        bridge: farHeld.bridge, connection: connection, keptAt: Date())
+        appState.keptDashboardRuntimes[vps.id] = kept
+        let reconnected = try XCTUnwrap(kept.runtime.client)
+        kept.runtime.isConnected = true
+        let started = HermesClient(connection: connection, profile: "default")
+
+        let clients = appState.storedChatIDClients(using: started, dashboardID: vps.id, screenIsTheCalls: false)
+        XCTAssertEqual(clients.count, 2)
+        XCTAssertTrue(clients[0] === started, "the call's own client first")
+        XCTAssertTrue(clients[1] === reconnected, "then its dashboard's now")
+        XCTAssertFalse(clients.contains { $0 === appState.client }, "never the screen's while another dashboard shows")
+
+        kept.runtime.isConnected = false
+        XCTAssertEqual(appState.storedChatIDClients(using: started, dashboardID: vps.id, screenIsTheCalls: false).count, 1,
+                       "a dropped connection isn't waited for")
+        XCTAssertTrue(appState.storedChatIDClients(using: nil, dashboardID: vps.id, screenIsTheCalls: false).isEmpty)
+    }
+
     func testAFarChatsDeleteLeavesTheScreensChatUnderItsIdAlone() async throws {
         let (appState, held, vps) = heldSwitchFixture()
         // No dashboard id on its bridge: one reads a WebKit store of its own first.

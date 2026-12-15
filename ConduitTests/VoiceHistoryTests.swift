@@ -1799,6 +1799,17 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertFalse(continues(nil, runtime: nil))
         XCTAssertFalse(continues("st-other", runtime: "rt-chat"), "another chat sharing the runtime id")
         XCTAssertTrue(continues("st-chat", runtime: "rt-other"))
+        // By the runtime id alone, the chats' own profiles match too (GLM on #4652).
+        func continues(_ lastBot: String?, _ bot: String?) -> Bool {
+            AppState.continuesChatCall(
+                lastChatID: "st-chat", lastProfile: "default", endedAt: ended,
+                chatID: nil, profile: "default", now: ended.addingTimeInterval(5),
+                lastRuntimeID: "rt-chat", runtimeID: "rt-chat", lastChatProfile: lastBot, chatProfile: bot
+            )
+        }
+        XCTAssertTrue(continues("nahida", "nahida"))
+        XCTAssertFalse(continues("nahida", nil), "a Bot Chat's call and the workspace's chat")
+        XCTAssertFalse(continues("nahida", "furina"))
     }
 
     /// Issue 4520: the hang-up's stored-id lookup takes the first client

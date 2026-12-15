@@ -595,13 +595,18 @@ extension AppState {
     /// dropped, or it is the runtime id itself, which the identity index
     /// doesn't record (issue 4520). A stored id known to differ is another
     /// chat, whatever the runtime id (two chats can share one).
+    /// By the runtime id alone, the chats' own profiles match too (a Bot
+    /// Chat's bot, nil for the workspace's): the screen's profile is the
+    /// workspace's for both.
     static func continuesChatCall(lastChatID: String, lastProfile: String, endedAt: Date, chatID: String?, profile: String, now: Date,
-                                  lastRuntimeID: String? = nil, runtimeID: String? = nil) -> Bool {
+                                  lastRuntimeID: String? = nil, runtimeID: String? = nil,
+                                  lastChatProfile: String? = nil, chatProfile: String? = nil) -> Bool {
         guard profile == lastProfile else { return false }
         if let chatID {
             guard chatID == lastChatID else { return false }
         } else {
-            guard let runtimeID, !runtimeID.isEmpty, runtimeID == lastRuntimeID else { return false }
+            guard let runtimeID, !runtimeID.isEmpty, runtimeID == lastRuntimeID,
+                  chatProfile == lastChatProfile else { return false }
         }
         let gap = now.timeIntervalSince(endedAt)
         return gap >= 0 && gap <= chatCallReconnectWindow
