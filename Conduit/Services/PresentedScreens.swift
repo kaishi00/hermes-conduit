@@ -309,9 +309,15 @@ struct PresentedConfirm: Identifiable, Equatable {
 
     /// Whether the words begin with one of its spoken-yes phrases, after
     /// any yes or please-style opener ("yes, send it, no wait"). A phrase
-    /// counts when `isConfirmed` would take it alone: a bare yes ("pas de
-    /// problème") where those confirm, or a phrase with no refusal in it.
+    /// counts only on a panel that can confirm, as `isConfirmed` asks, and
+    /// only when it is a bare yes ("pas de problème") where those confirm,
+    /// or a phrase with no refusal in it. A listed phrase written as a
+    /// question ("send it?") never counts here, which is this check's own
+    /// rule: `isConfirmed` drops the "?" and takes "send it" alone. So on
+    /// a Link question, or with a listed "send it?", a no after it declines
+    /// as a plain no does (issue 4663).
     private func opensWithSpokenYes(_ words: String, bareYes: Bool) -> Bool {
+        guard canConfirm else { return false }
         let said = Self.words(in: words)
         // The phrase may itself begin with a yes word ("go ahead"), so it
         // is tried at the start and after each leading yes word.
@@ -323,8 +329,9 @@ struct PresentedConfirm: Identifiable, Equatable {
         // A phrase Hermes listed that is itself a refusal ("no") is no yes.
         return spokenYes.contains { phrase in
             let wanted = Self.words(in: phrase)
-            let confirmsAlone = (bareYes && VoiceCallDecisionOutcome.isYes(phrase))
-                || !VoiceThreadRouting.containsRefusal(phrase)
+            let asks = phrase.contains("?") || phrase.contains("？")
+            let confirmsAlone = !asks && ((bareYes && VoiceCallDecisionOutcome.isYes(phrase))
+                || !VoiceThreadRouting.containsRefusal(phrase))
             return !wanted.isEmpty && confirmsAlone
                 && starts.contains { said[$0...].starts(with: wanted) }
         }
