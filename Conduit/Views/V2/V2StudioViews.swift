@@ -461,13 +461,14 @@ struct V2StudioScreen: View {
     @State private var dashboardID: UUID?
     /// The switch the client was taken in: once another dashboard (or a sign-out) takes over behind Studio, its
     /// films can't be read here any more, so Studio closes rather than keep offering a Try again that can't work.
-    private let visit: UInt64
+    /// Kept as state, like the client: a parent's re-render made by that same switch never moves it forward.
+    @State private var visit: UInt64
 
     init(appState: AppState) {
         self.appState = appState
         _client = State(initialValue: appState.studioFilmsClient)
         _dashboardID = State(initialValue: appState.activeDashboardID)
-        visit = appState.dashboardSwitchGeneration
+        _visit = State(initialValue: appState.dashboardSwitchGeneration)
     }
 
     var body: some View {
