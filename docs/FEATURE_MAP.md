@@ -12219,7 +12219,7 @@ plugin adds nothing; no notifier route)
 **Open gaps**
 - A popped-out pet's own window takes no dropped files, and the desktop pet strolls only the line it was put on (Hermes Desktop's also hops between the app's panels). The phone has no free pet, so neither a drop nor wandering applies there.
 - The phone's hatching shows no step-by-step progress (Hermes streams `pet.hatch.progress`; the desktop shows it) and doesn't carry on once its sheet closes; the desktop's does. Stop while the four looks are drawn closes the sheet but can't stop Hermes' drawing: Hermes names the drawing's token only in `pet.generate.progress`, which the phone doesn't hear (the drafts are swept by Hermes); Stop while hatching cancels.
-- A call from a chat's own desktop window, or a chat on another dashboard, shows no pet by its bars.
+- A call from a chat's own desktop window, or a chat on another dashboard, shows no pet by its bars. On the phone the V1 call screens show none, and a call kept going while another dashboard is on screen reads its bot's pet from the one on screen.
 - A pet standing in for a bot's picture keeps its idle pose; the status poses stay with the small pets.
 - On the phone a pet stands in for the picture only on faces drawn by the bot's own face (Bots Home's portraits and rows, Bot Overview, the roster); a room's member faces, the new-room tile and its flight, a teammate note's face and a Bot Chat reply's mark keep the photo.
 - A far dashboard's bot (in a combined group's grid, or a chat from another dashboard) shows no pet: pets are read from the dashboard on screen.

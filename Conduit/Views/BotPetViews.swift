@@ -437,6 +437,10 @@ struct PetHatchSheet: View {
     @State private var cancelToken: String?
     @State private var error: String?
     @State private var work: Task<Void, Never>?
+    /// A picked photo still loading: Draw Looks waits for it.
+    @State private var loadingPicture = false
+    /// Let It Go deleting the hatched pet: Keep waits.
+    @State private var lettingGo = false
 
     enum Step { case describe, drawing, picking, hatching, hatched, keeping }
 
@@ -484,7 +488,7 @@ struct PetHatchSheet: View {
                                     }
                                     .buttonStyle(.plain)
                                     .disabled(step != .picking)
-                                    .accessibilityLabel(Text(AppLocalization.string("Look \(slot + 1)", table: .bots)))
+                                    .accessibilityLabel(Text(AppLocalization.string("Look \(String(slot + 1))", table: .bots)))
                                     .accessibilityAddTraits(chosen == look.index ? .isSelected : [])
                                 } else {
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -522,11 +526,12 @@ struct PetHatchSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(cancelTitle) { Task { if await letGo() { dismiss() } } }
-                        .disabled(step == .keeping)
+                        .disabled(step == .keeping || lettingGo)
                 }
                 ToolbarItem(placement: .confirmationAction) { primaryButton }
             }
             .onChange(of: picked) { _, item in
+                loadingPicture = item != nil
                 guard let item else { return }
                 Task { await loadReference(item) }
             }
@@ -547,12 +552,13 @@ struct PetHatchSheet: View {
         switch step {
         case .describe:
             Button(AppLocalization.string("Draw Looks", table: .bots)) { draw() }
-                .disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && reference == nil)
+                .disabled(loadingPicture || (prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && reference == nil))
         case .picking:
             Button(AppLocalization.string("Hatch", table: .bots)) { hatch() }
                 .disabled(chosen == nil || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         case .hatched:
             Button(AppLocalization.string("Keep", table: .bots)) { keep() }
+                .disabled(lettingGo)
         case .drawing, .hatching, .keeping:
             ProgressView()
         }
@@ -563,6 +569,7 @@ struct PetHatchSheet: View {
         let data = try? await item.loadTransferable(type: Data.self)
         // A newer pick, or Remove Picture, came while this one loaded.
         guard picked == item else { return }
+        loadingPicture = false
         guard let data, let image = UIImage(data: data),
               let jpeg = image.preparingThumbnail(of: CGSize(width: 1024, height: 1024))?.jpegData(compressionQuality: 0.85)
                 ?? image.jpegData(compressionQuality: 0.85) else {
@@ -612,8 +619,9 @@ struct PetHatchSheet: View {
             do {
                 let made = try await request.value
                 if Task.isCancelled {
-                    // Stopped while Hermes went on: what it made is let go.
-                    try? await BotPets.shared.remove(made.slug, for: profile)
+                    // Stopped while Hermes went on: what it made is let go, from a
+                    // task of its own, since this cancelled one can't send.
+                    Task { try? await BotPets.shared.remove(made.slug, for: profile) }
                     return
                 }
                 hatched = made
@@ -653,6 +661,8 @@ struct PetHatchSheet: View {
             if let cancelToken { await BotPets.shared.cancelHatch(profile, token: cancelToken) }
         case .hatched:
             guard let slug = hatched?.slug else { return true }
+            lettingGo = true
+            defer { lettingGo = false }
             do {
                 try await BotPets.shared.remove(slug, for: profile)
             } catch {
@@ -709,6 +719,8 @@ private struct PetGalleryCell: View {
             )
         }
         .buttonStyle(.plain)
+        // Not picked while it's being deleted or renamed.
+        .disabled(isBusy)
         .accessibilityLabel(Text(verbatim: pet.displayName))
         .accessibilityAddTraits(isActive ? .isSelected : [])
         .task(id: pictureKey) {
