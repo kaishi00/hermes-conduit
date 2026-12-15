@@ -335,6 +335,9 @@ extension ComposerDraftStoreTests {
         let choices = [row("a1", .assistant, "Pick one:\nYes\nNo"), row("a2", .assistant, "Yesterday it rained."), row("u1", .user, "Q")]
         XCTAssertEqual(AppState.quotedReplyMessageID(quote: "Yes", quotedIn: "u1", in: choices), "a1",
                        "unless it's a whole line of one, as its mark is drawn (#4654's review)")
+        let headed = [row("a1", .assistant, "# Yes\nThat works."), row("u1", .user, "Q")]
+        XCTAssertEqual(AppState.quotedReplyMessageID(quote: "Yes", quotedIn: "u1", in: headed), "a1",
+                       "a heading's line reads as drawn, without its mark")
         let marked = [row("a1", .assistant, "**Keep** your `secrets` safe."), row("u1", .user, "Q")]
         XCTAssertEqual(
             AppState.quotedReplyMessageID(quote: "Keep your secrets", quotedIn: "u1", in: marked), "a1",

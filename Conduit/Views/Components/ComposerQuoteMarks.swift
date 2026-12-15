@@ -50,6 +50,13 @@ enum ComposerQuoteMarks {
         marksByOwner.values.flatMap { $0.filter { $0.messageID == messageID } }
     }
 
+    /// Draws the marks of the reply's other blocks on screen again.
+    static func refreshBlocks(inMessage messageID: String, except host: SelectableTextViewHostView) {
+        for other in hosts.allObjects where other !== host && other.replyMessageID == messageID {
+            other.refreshQuoteMarks()
+        }
+    }
+
     /// Whether a block of the reply on screen has these words now.
     static func showsBlock(_ key: String, inMessage messageID: String) -> Bool {
         hosts.allObjects.contains { $0.replyMessageID == messageID && $0.window != nil && $0.quoteBlockKey == key }
@@ -79,6 +86,11 @@ extension SelectableTextViewHostView {
         }
         let tint = UIColor(Color.conduitAccent)
         let block = PinnedPassageMatch.blockKey(text)
+        // Words changed (a reply streaming): a quote selected in this block
+        // falls back to its words in the others, which draw again.
+        let keyChanged = quoteMarksBlockKey.map { $0 != block } ?? false
+        quoteMarksBlockKey = block
+        if keyChanged { ComposerQuoteMarks.refreshBlocks(inMessage: replyMessageID, except: self) }
         for mark in marks {
             // Selected in one block: that place in it, and nothing in any
             // other block, a copy of it or a line of it (issue 4524, #4654's

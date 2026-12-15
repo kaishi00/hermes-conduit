@@ -129,7 +129,7 @@ extension AppState {
         guard passage.count >= PinnedPassageMatch.minimumLineLength else {
             return earlier.last { reply in
                 reply.role == .assistant && reply.content.split(whereSeparator: \.isNewline).contains {
-                    passageFolded(String($0)) == passage
+                    passageFolded(drawnLine(String($0))) == passage
                 }
             }?.id
         }
@@ -162,6 +162,12 @@ extension AppState {
     /// Words as a selection reads them: whitespace folded, a link's text
     /// without its address, and Markdown's emphasis and code marks left
     /// out, which the drawn text doesn't show.
+    /// A Markdown line without its block mark (a heading's `#`, a quote's
+    /// `>`, a list's bullet or number), as it's drawn.
+    static func drawnLine(_ line: String) -> String {
+        line.replacingOccurrences(of: #"^\s*(#{1,6}|>|[-*+]|\d+[.)])\s+"#, with: "", options: .regularExpression)
+    }
+
     static func passageFolded(_ text: String) -> String {
         let linkText = text.replacingOccurrences(of: #"!?\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
         return PinnedReply.folded(String(linkText.filter { !"*_`~".contains($0) }), limit: .max)
