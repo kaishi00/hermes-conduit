@@ -841,9 +841,10 @@ final class GPTLiveConversationController: ObservableObject {
         bridge.connectionReplaced()
         modelTurnActive = false
         closeOpenEntries()
-        // Speech the old session never finished binds to no card; held
-        // delegations still run with the next finished turn.
+        // Speech the old session never finished binds to no card or
+        // confirmation; held delegations still run with the next finished turn.
         cardSpeechTarget = nil
+        confirmSpeechTarget = nil
         sawUserTranscript = false
         // The greeting is once per call: its fallback ended with this session
         // (retireSession let go of its hold).
@@ -1640,6 +1641,7 @@ final class GPTLiveConversationController: ObservableObject {
     private var deferredCardDelegations: [(id: String, text: String)] = []
 
     static let questionAnsweredHere = "Do not send or announce a question answer yourself. Conduit handles the user's finalized answer and will report the result."
+    static let confirmAnsweredOnScreen = "Do not send the user's answer to the confirmation on their screen, or say it was sent or done. It was already answered on the screen, and nothing was changed by voice."
     static let confirmAnsweredHere = "Do not send the user's answer to the confirmation on their screen, or say it was sent or done. Conduit answered it from their words and tells you how it went."
 
     private func captureCardSpeechTarget() {
@@ -1649,10 +1651,11 @@ final class GPTLiveConversationController: ObservableObject {
         consumedSpeechNote = Self.questionAnsweredHere
         let jobs = supervisor as? VoiceBackgroundJobSupervisor
         cardSpeechTarget = jobs?.captureCallChatQuestionAtSpeechStart()
-        // A chat's question card, or a call from Hermes about one, takes the
-        // words first; a confirmation only when nothing else waits on them.
-        confirmSpeechTarget = cardSpeechTarget == nil && jobs?.callWaitsOn == nil
-            ? jobs?.presentedConfirmForSpeech?() : nil
+        // A chat's question card, a job's question or a call from Hermes
+        // takes the words first; a confirmation only when nothing else waits
+        // on them.
+        let questionWaits = jobs.map { $0.hasCallChatQuestion || !$0.jobsWaitingOnQuestion.isEmpty || $0.callWaitsOn != nil } ?? true
+        confirmSpeechTarget = cardSpeechTarget == nil && !questionWaits ? jobs?.presentedConfirmForSpeech?() : nil
     }
 
     private func handle(_ event: GPTLiveProtocol.ServerEvent) {
@@ -1749,7 +1752,7 @@ final class GPTLiveConversationController: ObservableObject {
                        !isLocalVoiceCommand(finished), let outcome = confirmTarget.spokenAnswer(finished),
                        let answered = answer(confirmTarget, outcome) {
                         cardSpeechConsumed = true
-                        consumedSpeechNote = Self.confirmAnsweredHere
+                        consumedSpeechNote = answered ? Self.confirmAnsweredHere : Self.confirmAnsweredOnScreen
                         lastConsumedCardSpeech = text
                         settleLatestUserTurn()
                         _ = appendContext(PresentVoiceTool.spokenAnswerNote(confirmTarget, outcome: outcome, answered: answered),

@@ -948,6 +948,36 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(state.presentedScreens.prompts.map(\.title), ["B?"], "the other bot's still waits for a tap")
     }
 
+    /// GPT-Live's spoken answer (issue 4605) takes only the call's own
+    /// confirmation that is the panel in front, the one thing waiting, and
+    /// never from the turn already under way when it showed.
+    func testGPTLiveSpeechAnswersOnlyTheFrontPanelFromATurnAfterIt() async throws {
+        let state = AppState(defaults: makeScratchDefaults("PresentedScreensGPTLiveSpeech"), loadSavedConnection: false)
+        state.activeProfile = "default"
+        for (profile, title) in [("code", "B?"), ("default", "A?")] {
+            await state.presentedScreens.sync(dashboard: "host", profile: profile, installationID: "i",
+                                              takesCards: { false }) { _, _ in
+                ["ok": true, "prompts": [["id": "x", "title": title, "action_label": "OK"]]]
+            }
+        }
+        // Another bot's panel shows in front: the call's yes takes nothing.
+        XCTAssertNil(state.presentedConfirmForCallSpeech())
+        let own = try XCTUnwrap(state.presentedScreens.prompts.first { $0.title == "A?" })
+        XCTAssertNil(state.answerPresentedConfirmBySpeech(own, outcome: .confirmed, lastUserTurn: UUID()))
+
+        // Alone in front, it's taken, but not from the turn noted as it showed.
+        state.presentedScreens.answer(state.presentedScreens.prompts[0], outcome: .declined, via: .tap)
+        let front = try XCTUnwrap(state.presentedConfirmForCallSpeech())
+        XCTAssertEqual(front.title, "A?")
+        let during = UUID()
+        state.presentedScreens.noteShown(front, userTurn: during)
+        XCTAssertNil(state.answerPresentedConfirmBySpeech(front, outcome: .confirmed, lastUserTurn: during))
+        XCTAssertEqual(state.answerPresentedConfirmBySpeech(front, outcome: .confirmed, lastUserTurn: UUID()), true)
+        XCTAssertTrue(state.presentedScreens.prompts.isEmpty)
+        // Gone (answered): false, and the tap stands.
+        XCTAssertEqual(state.answerPresentedConfirmBySpeech(front, outcome: .declined, lastUserTurn: UUID()), false)
+    }
+
     /// A call running on another dashboard hears, lists and answers none of
     /// the one on screen's confirmations, even of a profile named the same.
     func testACallOnAnotherDashboardTakesNoneOfThisOnesConfirmations() async {

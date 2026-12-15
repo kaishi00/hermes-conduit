@@ -396,11 +396,13 @@ extension AppState {
     /// nil when these words can't answer it: it's no longer the one on
     /// screen, or the user's turn was already under way when it appeared
     /// (the turn noted as it showed), so the words go on as usual.
-    func answerPresentedConfirmBySpeech(_ prompt: PresentedConfirm, outcome: PresentedConfirmOutcome) -> Bool? {
+    /// `lastUserTurn` is the call's latest user turn (tests pass their own).
+    func answerPresentedConfirmBySpeech(_ prompt: PresentedConfirm, outcome: PresentedConfirmOutcome,
+                                        lastUserTurn: UUID?? = nil) -> Bool? {
         guard presentedConfirmsForCall.contains(where: { $0.isSame(as: prompt) && !$0.isExpired() }) else { return false }
         guard presentedConfirmForCallSpeech()?.isSame(as: prompt) == true else { return nil }
         if let shownAfter = presentedScreens.userTurnWhenShown[prompt.panelKey],
-           liveCallLastUserTurn().id == shownAfter { return nil }
+           (lastUserTurn ?? liveCallLastUserTurn().id) == shownAfter { return nil }
         presentedScreens.answer(prompt, outcome: outcome, via: .voice)
         // Reported (and Maps opened) in the background: the call hears now.
         Task { [weak self] in await self?.reportPresentedAnswer(prompt, outcome: outcome) }
