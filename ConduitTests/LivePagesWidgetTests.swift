@@ -68,3 +68,103 @@ final class LivePagesWidgetTests: XCTestCase {
         XCTAssertNil(LivePagesWidgetSnapshot.read(from: url))
     }
 }
+
+extension LivePagesWidgetTests {
+    @MainActor
+    private func listing(_ ids: String...) -> PagesClient {
+        PagesClient(profile: "default") { _, _, _ in
+            ["pages": ids.map { ["id": $0, "title": $0] }]
+        }
+    }
+
+    @MainActor
+    func testWidgetKeepsSnapshotWhenOnlyTheOtherStoreAnswers() async {
+        let model = PagesListModel()
+        let own = PageSource(profile: "default")
+        let other = PageSource(profile: "default", dashboardID: UUID())
+        let failed = PagesClient(profile: "default") { _, _, _ in
+            throw DashboardTicketBridgeError.http(status: 500, detail: "Unavailable")
+        }
+        let receipt = await model.reloadWithReceipt([own, other]) { $0 == own ? failed : listing("other-page") }
+        XCTAssertEqual(model.phase, .loaded)
+        XCTAssertEqual(model.rows.map(\.page.id), ["other-page"])
+        XCTAssertNil(model.widgetPages(for: "default", after: receipt))
+    }
+
+    @MainActor
+    func testWidgetAcceptsAuthoritativeEmptyListingAndRejectsAnOldReceipt() async {
+        let model = PagesListModel()
+        let own = PageSource(profile: "default")
+        let old = await model.reloadWithReceipt([own]) { _ in listing("habits") }
+        XCTAssertEqual(model.widgetPages(for: "default", after: old)?.map(\.id), ["habits"])
+        let empty = await model.reloadWithReceipt([own]) { _ in listing() }
+        XCTAssertNil(model.widgetPages(for: "default", after: old))
+        XCTAssertEqual(model.widgetPages(for: "default", after: empty)?.map(\.id), [])
+    }
+
+    @MainActor
+    func testRefreshDoesNotPublishPendingDeleteAndRejectedDeleteRestoresPage() async throws {
+        let model = PagesListModel()
+        let own = PageSource(profile: "default")
+        let original = listing("habits")
+        await model.reload([own]) { _ in original }
+        let row = try XCTUnwrap(model.rows.first)
+        var release: CheckedContinuation<Void, Never>?
+        let refusing = PagesClient(profile: "default") { _, _, _ in
+            await withCheckedContinuation { release = $0 }
+            throw DashboardTicketBridgeError.http(status: 500, detail: "Refused")
+        }
+        let deletion = Task { await model.delete(row, with: refusing) }
+        while release == nil { await Task.yield() }
+        let interim = await model.reloadWithReceipt([own]) { _ in original }
+        XCTAssertTrue(model.rows.isEmpty)
+        XCTAssertNil(model.widgetPages(for: "default", after: interim))
+        release?.resume()
+        let outcome = await deletion.value
+        XCTAssertEqual(outcome, false)
+        XCTAssertEqual(model.rows.map(\.page.id), ["habits"])
+        XCTAssertEqual(model.widgetPages(for: "default", after: interim)?.map(\.id), ["habits"])
+    }
+
+    @MainActor
+    func testWidgetReadThatPredatesConfirmedDeleteCannotRestoreThePin() async throws {
+        let model = PagesListModel()
+        let own = PageSource(profile: "default")
+        await model.reload([own]) { _ in listing("habits") }
+        let row = try XCTUnwrap(model.rows.first)
+        var release: CheckedContinuation<Void, Never>?
+        let stale = PagesClient(profile: "default") { _, _, _ in
+            await withCheckedContinuation { release = $0 }
+            return ["pages": [["id": "habits"]]]
+        }
+        let reading = Task { await model.reloadWithReceipt([own]) { _ in stale } }
+        while release == nil { await Task.yield() }
+        let removing = PagesClient(profile: "default") { _, _, _ in ["ok": true] }
+        let outcome = await model.delete(row, with: removing)
+        XCTAssertEqual(outcome, true)
+        release?.resume()
+        let receipt = await reading.value
+        XCTAssertEqual(model.widgetPages(for: "default", after: receipt)?.map(\.id), [])
+    }
+
+    @MainActor
+    func testPendingDeleteInAnotherStoreDoesNotBlockWidget() async throws {
+        let model = PagesListModel()
+        let own = PageSource(profile: "default")
+        let other = PageSource(profile: "default", dashboardID: UUID())
+        let sameSlug = listing("habits")
+        await model.reload([own, other]) { _ in sameSlug }
+        let row = try XCTUnwrap(model.rows.first(where: { $0.source == other }))
+        var release: CheckedContinuation<Void, Never>?
+        let removing = PagesClient(profile: "default") { _, _, _ in
+            await withCheckedContinuation { release = $0 }
+            return ["ok": true]
+        }
+        let deletion = Task { await model.delete(row, with: removing) }
+        while release == nil { await Task.yield() }
+        let receipt = await model.reloadWithReceipt([own, other]) { _ in sameSlug }
+        XCTAssertEqual(model.widgetPages(for: "default", after: receipt)?.map(\.id), ["habits"])
+        release?.resume()
+        _ = await deletion.value
+    }
+}

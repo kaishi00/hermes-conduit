@@ -20,9 +20,11 @@ extension AppState {
     }
 
     func removeLivePageFromWidget(_ row: PageRow) {
-        guard row.source.dashboardID == nil, row.source.profile == activeProfile,
-              let kept = LivePagesWidgetSnapshot.read(), kept.workspace == livePagesWorkspace else { return }
+        guard row.source.dashboardID == nil, row.source.profile == activeProfile else { return }
+        // Invalidate a read begun before the delete even if this is the
+        // first refresh and no snapshot has been written yet.
         livePagesReadRevision &+= 1
+        guard let kept = LivePagesWidgetSnapshot.read(), kept.workspace == livePagesWorkspace else { return }
         replaceLivePagesWidget(LivePagesWidgetSnapshot(workspace: kept.workspace,
                                                        pages: kept.pages.filter { $0.slug != row.page.id }))
     }
@@ -69,13 +71,11 @@ extension PagesListModel {
         let visit = app.dashboardSwitchGeneration
         let owner = app.livePagesWorkspace
         let revision = app.livePagesReadRevision
-        await reload(listed, client: app.pagesClient(for:))
-        guard app.livePagesWidgetInstalled, visit == app.dashboardSwitchGeneration,
-              revision == app.livePagesReadRevision, let owner, phase == .loaded,
-              listed == sources, listed.contains(where: { $0.dashboardID == nil && $0.profile == owner.profile })
-        else { return }
-        let current = rows.filter { $0.source.dashboardID == nil && $0.source.profile == owner.profile }
-        app.publishLivePages(current.map(\.page), for: owner)
+        let receipt = await reloadWithReceipt(listed, client: app.pagesClient(for:))
+        guard !Task.isCancelled, app.livePagesWidgetInstalled, visit == app.dashboardSwitchGeneration,
+              revision == app.livePagesReadRevision, let owner,
+              let pages = widgetPages(for: owner.profile, after: receipt) else { return }
+        app.publishLivePages(pages, for: owner)
     }
 }
 
