@@ -478,6 +478,16 @@ final class FeedsTests: XCTestCase {
         XCTAssertEqual(dropped.cursors, [here: "70:r_7", far: "60:r_6"])
         XCTAssertEqual(kept.cursors, [here: "70:r_7", far: "60:r_6"])
         XCTAssertFalse(dropped.rows.contains { $0.source == far })
+        // #4657's review: far shows no row, so it sets no floor and Load More
+        // reads it with here (at the floor), not alone: a page of far's
+        // that comes back empty still leaves here's next page read.
+        XCTAssertEqual(Set(FeedReportsReread.storesToPage(dropped.rows, cursors: kept.cursors)), [here, far])
+        let pageless = try [row(here, "r_0000000000000009", at: 90), row(far, "r_0000000000000008", at: 80),
+                            row(here, "r_0000000000000007", at: 70)]
+        XCTAssertEqual(FeedReportsReread.storesToPage(pageless, cursors: [here: "70:r_7", far: "80:r_8"]), [far],
+                       "only the store whose oldest is the newest of the oldest")
+        XCTAssertEqual(Set(FeedReportsReread.storesToPage([], cursors: [here: "a", far: "b"])), [here, far],
+                       "nothing shown: every store with a next page")
     }
 
     /// Issue 4522: Mark All as Read's marks land on the rows shown only on
