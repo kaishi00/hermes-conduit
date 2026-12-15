@@ -1201,7 +1201,8 @@ final class WatchDirectCallModel: ObservableObject {
             if streamsSpent {
                 finish(endRequestedAt == nil ? WatchCallEnd.streamsSpent : WatchCallEnd.byUser)
             } else if firstReadyAt != nil, endRequestedAt == nil, rejoins < Self.maxRejoins, !grantOver {
-                waitToRejoin(message)
+                // A stalled thinking session's request still hasn't run.
+                waitToRejoin(message, cause: rejoinCause.stalled ? .brokeAfterStall : .broke)
             } else {
                 finish(message)
             }
@@ -1265,8 +1266,8 @@ final class WatchDirectCallModel: ObservableObject {
             rejoin()
         } else {
             // The chime tells the user the call went, so the new session
-            // says it's back.
-            rejoinCause = .broke
+            // says it's back (and still runs a stalled request).
+            rejoinCause = rejoinCause.stalled ? .brokeAfterStall : .broke
             audio.enqueue(Self.lostChime(), sampleRate: GeminiLiveProtocol.outputSampleRate)
         }
     }
@@ -1298,7 +1299,7 @@ final class WatchDirectCallModel: ObservableObject {
         }
         if endRequestedAt == nil, rejoins < Self.maxRejoins {
             // A stalled thinking session's request still hasn't run.
-            waitToRejoin(reason, cause: rejoinCause == .thinkingStalled ? .thinkingStalled : .broke)
+            waitToRejoin(reason, cause: rejoinCause.stalled ? rejoinCause : .broke)
         } else {
             finish(reason)
         }
@@ -1359,6 +1360,8 @@ final class WatchDirectCallModel: ObservableObject {
         pendingSamples = []
         cancelFlushTimer()
         let text = WatchRejoin.prompt(transcript, after: rejoinCause)
+        // Told once: a later drop is an ordinary one.
+        rejoinCause = .broke
         let waitedSince = awaitingAnswerSince
         awaitingAnswerSince = now
         let id = callID
