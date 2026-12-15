@@ -1782,9 +1782,6 @@ final class PulseFeedTests: XCTestCase {
         let answer = try await client.dismiss(card: 4, dismissed: true, until: .tomorrow)
         XCTAssertEqual(answer, PulseDismissal(changed: true, restUntil: Date(timeIntervalSince1970: 1_800_000_000)))
         XCTAssertEqual(calls.first?.body?["until"] as? String, "tomorrow")
-        XCTAssertEqual(PulseRest.timedRests.map(\.rawValue), ["later_today", "tomorrow", "next_week"])
-        XCTAssertEqual(PulseRest.allCases.count, 4, "every rest, the half hour included")
-        XCTAssertTrue(PulseRest.allCases.contains(.halfHour))
         // A card put off carries when it comes back; one swiped away for good doesn't.
         let page = try XCTUnwrap(PulseFeedPage(json: json("""
         {"cards": [

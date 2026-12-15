@@ -234,7 +234,8 @@ struct V2PulsePage: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// Handled briefs opened again from their folded row.
     @State private var expandedBriefs: Set<Int> = []
-    /// The cards unseen when the page opened: they read as new while it's up.
+    /// The cards unseen at the visit's first read, plus any unseen one a
+    /// later read brought (issue 4566): they read as new while it's up.
     @State private var newCards: Set<Int>?
     /// The last Done or Not now, for the Undo bar.
     @State private var undo: PulseUndo?
