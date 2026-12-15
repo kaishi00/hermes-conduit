@@ -1277,9 +1277,10 @@ struct V2PulsePage: View {
                         do {
                             // False: Pulse already brought it up (its time came), so
                             // nothing was taken back; say so rather than read as done
-                            // (desktop issue 1825).
+                            // (desktop issue 1825). Only while the page is still shown,
+                            // so the note isn't read over a screen they moved to.
                             let forgotten = try await client.forget(id: undo.card)
-                            if !forgotten, appState.pulseDashboardID == dashboard {
+                            if !forgotten, appState.pulseDashboardID == dashboard, isOnScreen(in: visit) {
                                 showError(Self.alreadyBroughtUpNote)
                             }
                         } catch {
