@@ -202,7 +202,7 @@ private struct RichMediaViewer: View {
     /// its words wait for the phone to turn back, and the same player
     /// carries on throughout (issue 4641).
     private var sideways: Bool {
-        item.kind == .video && verticalSizeClass == .compact
+        item.kind == .video && UIDevice.current.userInterfaceIdiom == .phone && verticalSizeClass == .compact
     }
 
     var body: some View {

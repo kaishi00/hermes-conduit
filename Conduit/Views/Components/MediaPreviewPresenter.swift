@@ -253,9 +253,10 @@ final class MediaPreviewPresenter {
         // The rows under it stay on screen, so their `onDisappear` no longer
         // stops an inline clip: Quick Look has its own player.
         ChatAudioClipPlayer.shared.stop()
-        session.beginTurning()
         presenter.present(controller, animated: true) {
             session.didPresent = true
+            // Only a preview that showed turns: a refused one holds nothing.
+            session.beginTurning()
         }
         // UIKit refuses (and only logs) a presentation while another is in
         // flight, and then never calls the completion or the dismiss
