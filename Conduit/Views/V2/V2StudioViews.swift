@@ -1739,5 +1739,7 @@ private struct StudioShelfPreview: View {
             tried = true
         }
         .onDisappear { player?.pause() }
+        // A video turns with the phone (issue 4641); a picture keeps the app's portrait.
+        .turnsWithPhone(item.kind == "video")
     }
 }
