@@ -1515,6 +1515,15 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(folds.map(\.1), [pieces[0]])
         XCTAssertEqual(controller.transcript.filter { $0.speaker == .user }.map(\.id), [pieces[0]])
 
+        // An empty final folds nothing: the pieces stay, and no fold is told.
+        peer.onEvent?(.turnDone(role: "assistant", transcript: "Sent."))
+        peer.onEvent?(.inputTranscript("Well"))
+        peer.onEvent?(.outputTranscript("Mm."))
+        peer.onEvent?(.inputTranscript(" maybe"))
+        peer.onEvent?(.turnDone(role: "user", transcript: ""))
+        await settle(20)
+        XCTAssertEqual(folds.count, 1)
+
         // A question from the call starts waiting mid-turn: the words are its.
         var waitsOn: HermesCallRequest.Kind?
         supervisor.callDecisions = VoiceCallDecisions(waitsOn: { waitsOn }, approve: { _ in .nothingPending },
