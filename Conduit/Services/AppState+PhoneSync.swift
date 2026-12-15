@@ -6,8 +6,9 @@
 //  connection. EventKit can't wake Conduit when the calendar changes, so a
 //  pass rides every moment Conduit runs anyway: connecting to the host,
 //  coming to the foreground, sending a message, the calendar changing while
-//  Conduit is open, a Focus turning on or off, a background refresh, and a
-//  push from the host saying Hermes asked for a change. Everything goes only
+//  Conduit is open, a Focus turning on or off, a background refresh, a
+//  push from the host saying Hermes asked for a change, and a location
+//  wake whose Focus read finds it changed. Everything goes only
 //  to the dashboard and profile sharing was turned on for, over that
 //  dashboard's own connection: never through the push relay.
 //
@@ -105,6 +106,16 @@ extension AppState {
         }
         Self.phoneSyncLog.info("Phone sync (\(reason.rawValue, privacy: .public)): \(String(describing: outcome), privacy: .private)")
         return outcome
+    }
+
+    /// Reads the Focus iOS has now and, when it isn't what the host last
+    /// heard (an end the Focus filter missed while Conduit wasn't running),
+    /// sends it at once. For wakes that run no pass of their own.
+    func sendFocusIfChanged() async {
+        let preferences = phoneSync.preferences
+        guard preferences.isOn, preferences.focus else { return }
+        guard await phoneSync.refreshFocus() else { return }
+        await runPhoneSync(reason: .focusChanged)
     }
 
     /// Turns sharing on for the dashboard and profile in use, with these

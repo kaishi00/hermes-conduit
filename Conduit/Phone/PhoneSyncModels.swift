@@ -624,6 +624,22 @@ struct PhoneFocusSnapshot: Codable, Equatable {
         defaults.set(data, forKey: Self.storageKey)
     }
 
+    /// Whether `other` says the same Focus, whenever it was taken.
+    func says(_ other: PhoneFocusSnapshot) -> Bool {
+        active == other.active && label == other.label && holdCalls == other.holdCalls
+    }
+
+    /// What to keep after reading the Focus iOS has now (`live`): nil while
+    /// the kept one says the same (its time stays when it turned on or
+    /// off), or when iOS couldn't say; `live` otherwise, a missed end or
+    /// start, dated when it was read. With nothing kept, only a Focus that's
+    /// on is news.
+    static func reconciled(kept: PhoneFocusSnapshot?, live: PhoneFocusSnapshot?) -> PhoneFocusSnapshot? {
+        guard let live else { return nil }
+        guard let kept else { return live.active ? live : nil }
+        return kept.says(live) ? nil : live
+    }
+
     var json: [String: Any] {
         var value: [String: Any] = ["at": PhoneDates.format(at), "active": active, "hold_calls": holdCalls]
         if let label, !label.isEmpty { value["label"] = String(label.prefix(40)) }

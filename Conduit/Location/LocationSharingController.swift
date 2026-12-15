@@ -97,6 +97,10 @@ final class LocationSharingController: ObservableObject {
     /// AppState+Location supplies it; tests supply their own.
     var requestProvider: ((LocationBinding) async -> LocationSyncEngine.Request?)?
     var now: () -> Date = Date.init
+    /// A saved place, a visit or a significant move woke Conduit: the moments
+    /// it runs in the background, so the Focus is read again then too, as an
+    /// end the Focus filter missed has no wake of its own (issue 4594).
+    var backgroundSignal: (() -> Void)?
     var deviceConditions: @MainActor () -> DeviceConditions = { DeviceConditionsMonitor.shared.current }
 
     private var unsent: LocationUnsent
@@ -529,6 +533,7 @@ final class LocationSharingController: ObservableObject {
     // MARK: Layer 2: in the background
 
     private func placeStateChanged(_ placeID: String, inside: Bool, at date: Date) {
+        backgroundSignal?()
         guard readConfigIfNeeded(), let place = places.first(where: { $0.id == placeID }) else { return }
         let before = unsent.inside[placeID]
         unsent.inside[placeID] = inside
@@ -541,6 +546,7 @@ final class LocationSharingController: ObservableObject {
     }
 
     private func visited(_ visit: CLVisit) {
+        backgroundSignal?()
         guard readConfigIfNeeded(), settings.shares(.visit, at: now()) else { return }
         let at = visit.departureDate == .distantFuture ? visit.arrivalDate : visit.departureDate
         let location = CLLocation(
@@ -552,6 +558,7 @@ final class LocationSharingController: ObservableObject {
     }
 
     private func movedSignificantly(_ location: CLLocation) {
+        backgroundSignal?()
         guard readConfigIfNeeded(), settings.shares(.significant, at: now()) else { return }
         let drops = unsentDrops
         Task { await share(location, source: .significant, drops: drops) }

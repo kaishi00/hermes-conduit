@@ -6,7 +6,8 @@
 //  saved places as CLMonitor circular conditions (prompt arrive and leave),
 //  visits, and significant moves (only above Places precision). All three
 //  relaunch Conduit in the background without the `location` background
-//  mode, so they are set up at launch, not in a scene. Also the APNs token
+//  mode, so they are set up at launch, not in a scene, under an Always
+//  CLServiceSession taken again at each launch (issue 4595). Also the APNs token
 //  for the agent's on-demand locate (the Location Push extension), and the
 //  movement check while a voice call runs (When In Use is enough there:
 //  the call keeps Conduit running).
@@ -29,6 +30,13 @@ final class LocationBackgroundMonitor: NSObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
     private var callManager: CLLocationManager?
     private var monitor: CLMonitor?
+    /// Held while background sharing is on with Always: since iOS 18 Always
+    /// only takes effect under an explicit session, and without one CLMonitor
+    /// holds the saved places' (and walking past's) events until Conduit is
+    /// next in use, dated then (issue 4595). A session can only be started in
+    /// the foreground, but one taken again within seconds of a relaunch takes
+    /// over the last one's, so `configure` takes it before anything awaits.
+    private var serviceSession: CLServiceSession?
     private var eventsTask: Task<Void, Never>?
     private var configuring: Task<Void, Never>?
     private var visitsOn = false
@@ -53,6 +61,8 @@ final class LocationBackgroundMonitor: NSObject, CLLocationManagerDelegate {
     /// Starts or stops each signal for what the user chose. Runs at every
     /// launch while background sharing is on.
     func configure(settings: LocationSharingSettings, places: [LocationSavedPlace], bound: Bool) {
+        holdServiceSession(Self.wantsAlways(bound: bound, background: settings.background,
+                                            status: manager.authorizationStatus))
         let previous = configuring
         configuring = Task { @MainActor [weak self] in
             await previous?.value
@@ -60,9 +70,22 @@ final class LocationBackgroundMonitor: NSObject, CLLocationManagerDelegate {
         }
     }
 
+    /// Whether the background signals run, and so the Always session is held.
+    nonisolated static func wantsAlways(bound: Bool, background: Bool, status: CLAuthorizationStatus) -> Bool {
+        bound && background && status == .authorizedAlways
+    }
+
+    private func holdServiceSession(_ wanted: Bool) {
+        if wanted, serviceSession == nil {
+            serviceSession = CLServiceSession(authorization: .always)
+        } else if !wanted, let session = serviceSession {
+            session.invalidate()
+            serviceSession = nil
+        }
+    }
+
     private func apply(settings: LocationSharingSettings, places: [LocationSavedPlace], bound: Bool) async {
-        let always = manager.authorizationStatus == .authorizedAlways
-        let on = bound && settings.background && always
+        let on = Self.wantsAlways(bound: bound, background: settings.background, status: manager.authorizationStatus)
         let approximate = manager.accuracyAuthorization == .reducedAccuracy
 
         if on, !visitsOn {
