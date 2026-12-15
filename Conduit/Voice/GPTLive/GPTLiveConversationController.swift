@@ -1730,6 +1730,13 @@ final class GPTLiveConversationController: ObservableObject {
                 let finished = finishTurn(userTurnEntries, speaker: .user, text: wholeTurn ?? text)
                 openUserEntry = nil
                 userTurnEntries = []
+                // The later pieces folded in are gone: what was noted against
+                // them (a panel shown, a change arrived) now names the kept
+                // entry. An empty final folds nothing, and they stay.
+                if let kept = turnEntries.first, transcript.contains(where: { $0.id == kept }) {
+                    let removed = turnEntries.dropFirst().filter { piece in !transcript.contains { $0.id == piece } }
+                    if !removed.isEmpty { (supervisor as? VoiceBackgroundJobSupervisor)?.userTurnFolded?(removed, kept) }
+                }
                 let handledLocally = finished.map { finished in
                     finishedTurn = FinishedTurn(speaker: .user, text: finished)
                     if let target, let jobs = supervisor as? VoiceBackgroundJobSupervisor,

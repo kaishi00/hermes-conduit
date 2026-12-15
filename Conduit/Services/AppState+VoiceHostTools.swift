@@ -198,8 +198,9 @@ extension AppState {
                 while true {
                     let turn = self.liveCallLastUserTurn()
                     // The turn current when the change arrived answers
-                    // something else: wait for a later one.
-                    if let id = turn.id, id != excluding, PhoneVoiceTools.usedConfirmation != id,
+                    // something else: wait for a later one (read through a
+                    // fold, which can come while this waits).
+                    if let id = turn.id, id != PhoneVoiceTools.keptTurn(excluding), PhoneVoiceTools.usedConfirmation != id,
                        PhoneVoiceTools.confirmsChange(turn.text, cancelsAlarm: cancelsAlarm) {
                         PhoneVoiceTools.usedConfirmation = id
                         return true
@@ -441,6 +442,10 @@ extension AppState {
         supervisor.runHostTool = { [weak self] tool, arguments in
             await self?.callVoiceHostTool(tool, arguments: arguments, mode: mode)
                 ?? ["error": "That isn't available on this call."]
+        }
+        supervisor.userTurnFolded = { [weak self] (pieces: [UUID], kept: UUID) in
+            self?.presentedScreens.userTurnFolded(pieces, into: kept)
+            PhoneVoiceTools.userTurnFolded(pieces, into: kept)
         }
         let phoneWatch = fetched.local.contains { $0.key == PhoneVoiceTools.key } ? watchPhoneChanges(for: mode) : nil
         let answersConfirms = fetched.local.contains { $0.key == PresentVoiceTool.key }

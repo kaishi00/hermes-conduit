@@ -112,6 +112,40 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertNotNil(stale["error"])
         XCTAssertFalse(confirmed)
 
+        // A turn the model's words split, folded into its first piece: the
+        // panel noted against a later piece showed during it.
+        let firstPiece = UUID(), laterPiece = UUID()
+        let foldSync = PresentedScreensSync(defaults: defaults)
+        await foldSync.sync(dashboard: "host", profile: "default", installationID: "install-1") { _, _ in
+            ["ok": true, "prompts": [["id": "p2", "title": "Send?", "preview": "Hi", "action_label": "Send",
+                                      "spoken_yes": ["send it"]]]]
+        }
+        let folding = try XCTUnwrap(foldSync.prompts.first)
+        foldSync.noteShown(folding, userTurn: laterPiece)
+        foldSync.userTurnFolded([laterPiece], into: firstPiece)
+        let folded = await PresentVoiceTool.run(["action": "confirm", "id": folding.id], sync: foldSync,
+                                                lastUserTurn: { (firstPiece, "send it") }) { _, _ in confirmed = true }
+        XCTAssertNotNil(folded["error"])
+        XCTAssertFalse(confirmed)
+        // Folded while the tool waits for the words: the fold still counts.
+        let waitingPiece = UUID(), keptPiece = UUID()
+        let refold = PresentedScreensSync(defaults: defaults)
+        await refold.sync(dashboard: "host", profile: "default", installationID: "install-1") { _, _ in
+            ["ok": true, "prompts": [["id": "p3", "title": "Send?", "preview": "Hi", "action_label": "Send",
+                                      "spoken_yes": ["send it"]]]]
+        }
+        let midWait = try XCTUnwrap(refold.prompts.first)
+        refold.noteShown(midWait, userTurn: waitingPiece)
+        var reads = 0
+        let foldedMidWait = await PresentVoiceTool.run(["action": "confirm", "id": midWait.id], sync: refold, lastUserTurn: {
+            reads += 1
+            guard reads > 1 else { return (keptPiece, "hmm") }
+            refold.userTurnFolded([waitingPiece], into: keptPiece)
+            return (keptPiece, "send it")
+        }) { _, _ in confirmed = true }
+        XCTAssertNotNil(foldedMidWait["error"])
+        XCTAssertFalse(confirmed)
+
         // Tapped Not now while the spoken words were on their way: the tap stands.
         var calls = 0
         let tapped = await PresentVoiceTool.run(["action": "confirm", "id": prompt.id], sync: sync, lastUserTurn: {
@@ -301,7 +335,8 @@ extension AppStateVoiceCapabilityTests {
 
         // A no still on its way when the model called is waited for.
         await sync.sync(dashboard: "host", profile: "default", installationID: "install-1") { _, _ in
-            ["ok": true, "prompts": [["id": "p2", "title": "Send?", "preview": "Hi", "action_label": "Send"]]]
+            ["ok": true, "prompts": [["id": "p2", "title": "Send?", "preview": "Hi", "action_label": "Send",
+                                      "spoken_yes": ["send it"]]]]
         }
         let next = try XCTUnwrap(sync.prompts.first { $0.id == "p2" })
         sync.noteShown(next, userTurn: UUID())

@@ -39,10 +39,30 @@ enum PhoneVoiceTools {
         arrivalTurns[promptID] = userTurn
     }
 
+    /// Pieces of this call's folded turns, by the entry that kept their
+    /// words: a check holding a piece's id (taken before the fold) reads it
+    /// through `keptTurn`.
+    static var foldedTurns: [UUID: UUID] = [:]
+
+    /// The entry that holds `turn`'s words now.
+    static func keptTurn(_ turn: UUID?) -> UUID? {
+        turn.map { foldedTurns[$0] ?? $0 }
+    }
+
+    /// A call turn split by the model's words was folded into its first
+    /// entry: a change noted against a later piece arrived during that turn.
+    static func userTurnFolded(_ pieces: [UUID], into kept: UUID) {
+        let folded = Set(pieces)
+        for piece in pieces { foldedTurns[piece] = kept }
+        for (id, turn) in arrivalTurns where folded.contains(turn) { arrivalTurns[id] = kept }
+        if let used = usedConfirmation, folded.contains(used) { usedConfirmation = kept }
+    }
+
     /// A call starts watching: arrivals noted in an earlier call are dropped,
     /// so a change still waiting from one is anchored to this call's turn.
     static func beginWatch(waiting: Set<String>, turn: UUID?) {
         arrivalTurns = [:]
+        foldedTurns = [:]
         for id in waiting { noteArrival(id, userTurn: turn) }
     }
 

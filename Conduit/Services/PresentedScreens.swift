@@ -765,6 +765,13 @@ final class PresentedScreensSync: ObservableObject {
         userTurnWhenShown[prompt.panelKey] = userTurn
     }
 
+    /// A call turn split by the model's words was folded into its first
+    /// entry: a panel noted against a later piece showed during that turn.
+    func userTurnFolded(_ pieces: [UUID], into kept: UUID) {
+        let folded = Set(pieces)
+        for (key, turn) in userTurnWhenShown where folded.contains(turn) { userTurnWhenShown[key] = kept }
+    }
+
     private func syncOnce(dashboard: String, profile: String, installationID: String,
                           takesCards: @MainActor () -> Bool,
                           isCurrent: @MainActor () -> Bool, request: Request) async {
@@ -1065,12 +1072,12 @@ enum PresentVoiceTool {
         _ answers: @escaping @MainActor (String) -> Bool, to prompt: PresentedConfirm, sync: PresentedScreensSync,
         lastUserTurn: @escaping @MainActor () -> (id: UUID?, text: String)
     ) async -> Bool {
-        let shownAfter = sync.userTurnWhenShown[prompt.panelKey]
         let deadline = ContinuousClock.now + .seconds(2)
         func said() -> Bool {
             let turn = lastUserTurn()
             // A turn from before the panel appeared answers something else.
-            if let shownAfter, turn.id == shownAfter { return false }
+            // Read each time: a turn folded while this waits moves it.
+            if let shownAfter = sync.userTurnWhenShown[prompt.panelKey], turn.id == shownAfter { return false }
             return answers(turn.text)
         }
         while !said() {

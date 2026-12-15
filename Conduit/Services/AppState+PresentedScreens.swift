@@ -401,7 +401,7 @@ extension AppState {
     /// panel noted against any of them showed while it was under way. With
     /// none (a turn that came whole), the call's latest user turn.
     func answerPresentedConfirmBySpeech(_ prompt: PresentedConfirm, outcome: PresentedConfirmOutcome,
-                                        turnEntries: [UUID] = []) -> Bool? {
+                                        turnEntries: [UUID]) -> Bool? {
         guard presentedConfirmsForCall.contains(where: { $0.isSame(as: prompt) && !$0.isExpired() }) else { return false }
         guard presentedConfirmForCallSpeech()?.isSame(as: prompt) == true else { return nil }
         if let shownAfter = presentedScreens.userTurnWhenShown[prompt.panelKey] {
