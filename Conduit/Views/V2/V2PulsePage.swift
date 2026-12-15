@@ -343,9 +343,17 @@ struct V2PulsePage: View {
 
     /// More than the strip holds beside the tabs (`V2StatusStrip.pageToolbarLimit`).
     private var foldsSecondaryButtons: Bool {
-        guard shell.foldsPageToolbar else { return false }
-        let secondary = 1 + (offersQuietToday ? 1 : 0) + (appState.pulseExplainsLearning ? 1 : 0)
-        return (appState.pulseTakesAsks ? 1 : 0) + secondary > V2StatusStrip.pageToolbarLimit
+        Self.foldsSecondaryButtons(besideStripTabs: shell.foldsPageToolbar, takesAsks: appState.pulseTakesAsks,
+                                   offersQuiet: offersQuietToday, explainsLearning: appState.pulseExplainsLearning)
+    }
+
+    /// Quiet, Left out and Learned fold into More beside the strip's tabs
+    /// once Add and they come to more than the strip holds there; one of
+    /// them alone stays a button.
+    static func foldsSecondaryButtons(besideStripTabs: Bool, takesAsks: Bool, offersQuiet: Bool, explainsLearning: Bool) -> Bool {
+        guard besideStripTabs else { return false }
+        let secondary = 1 + (offersQuiet ? 1 : 0) + (explainsLearning ? 1 : 0)
+        return (takesAsks ? 1 : 0) + secondary > V2StatusStrip.pageToolbarLimit
     }
 
     var body: some View {

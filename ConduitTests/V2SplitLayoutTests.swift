@@ -618,6 +618,15 @@ extension SidebarLayoutTests {
         // Beside the list, and on every window without a strip, nothing folds.
         XCTAssertFalse(V2StatusStrip.pageToolbarFolds(hasStatusStrip: true, isSplit: true, isRootCovered: false))
         XCTAssertFalse(V2StatusStrip.pageToolbarFolds(hasStatusStrip: false, isSplit: false, isRootCovered: false))
+        // Pulse: Add with Quiet, Left out and Learned folds them into More.
+        XCTAssertTrue(V2PulsePage.foldsSecondaryButtons(besideStripTabs: true, takesAsks: true, offersQuiet: true, explainsLearning: true))
+        // Add and Learned alone (quiet now, no Left out) are two: no fold.
+        XCTAssertFalse(V2PulsePage.foldsSecondaryButtons(besideStripTabs: true, takesAsks: true, offersQuiet: false, explainsLearning: false))
+        // No Add: Quiet and Learned fit, a third folds.
+        XCTAssertFalse(V2PulsePage.foldsSecondaryButtons(besideStripTabs: true, takesAsks: false, offersQuiet: true, explainsLearning: false))
+        XCTAssertTrue(V2PulsePage.foldsSecondaryButtons(besideStripTabs: true, takesAsks: false, offersQuiet: true, explainsLearning: true))
+        // Not beside the strip's tabs: all four stay, whatever they are.
+        XCTAssertFalse(V2PulsePage.foldsSecondaryButtons(besideStripTabs: false, takesAsks: true, offersQuiet: true, explainsLearning: true))
     }
 
     func testReadableWidthMarginCentersAndNeverGoesNegative() {
