@@ -12221,6 +12221,7 @@ plugin adds nothing; no notifier route)
 - The phone's hatching shows no step-by-step progress (Hermes streams `pet.hatch.progress`; the desktop shows it) and doesn't carry on once its sheet closes; the desktop's does. Stop while the four looks are drawn closes the sheet but can't stop Hermes' drawing: Hermes names the drawing's token only in `pet.generate.progress`, which the phone doesn't hear (the drafts are swept by Hermes); Stop while hatching cancels.
 - A call from a chat's own desktop window, or a chat on another dashboard, shows no pet by its bars.
 - A pet standing in for a bot's picture keeps its idle pose; the status poses stay with the small pets.
+- On the phone a pet stands in for the picture only on faces drawn by the bot's own face (Bots Home's portraits and rows, Bot Overview, the roster); a room's member faces, the new-room tile and its flight, a teammate note's face and a Bot Chat reply's mark keep the photo.
 - A far dashboard's bot (in a combined group's grid, or a chat from another dashboard) shows no pet: pets are read from the dashboard on screen.
 - The phone doesn't listen for Hermes' `pet.changed` (the desktop does): a pet picked elsewhere shows there within 2 minutes.
 - The phone's working line doesn't show a wave or failed pose at a turn's end; the desktop's floating pet does.
