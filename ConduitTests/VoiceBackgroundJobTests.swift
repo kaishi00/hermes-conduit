@@ -3250,6 +3250,31 @@ extension VoiceConversationControllerTests {
         }
     }
 
+    /// #4665's review: the turn's own card, told while its send is out,
+    /// is held back, then said once when the send returns.
+    func testATurnsOwnCardDuringItsSendIsToldOnceTheSendReturns() async {
+        let (supervisor, fake) = makeThreadSupervisor()
+        let approval = ApprovalActivity(sessionId: "rt-chat", command: "rm -rf /tmp/x", description: "Delete",
+                                        choices: nil, allowPermanent: false, smartDenied: false,
+                                        status: .pending, choice: nil, error: nil)
+        var told: [VoiceBackgroundJobNotice] = []
+        supervisor.onNoticePending = { [weak supervisor] in
+            if let notice = supervisor?.takePendingNotice() { told.append(notice) }
+        }
+        var toldDuringSend = -1
+        fake.duringThreadSubmit = { [weak supervisor] in
+            supervisor?.observe(.approval(sessionId: "rt-chat", activity: approval))
+            toldDuringSend = told.count
+        }
+
+        _ = supervisor.startThreadTurn(request: "clean up")
+        guard await waitFor({ !told.isEmpty }) else { return }
+        XCTAssertEqual(toldDuringSend, 0, "nothing told while the send was out")
+        XCTAssertEqual(supervisor.jobs.first?.status, .needsInput)
+        XCTAssertEqual(told.count, 1, "told once the send returned")
+        supervisor.reset()
+    }
+
     func testAThreadTurnSettledByThePollNeverTakesAnEarlierTurnsReply() async {
         let (supervisor, fake) = makeThreadSupervisor()
         fake.threadReply = "The earlier answer."
