@@ -3272,14 +3272,17 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(toldDuringSend, 0, "nothing told while the send was out")
         XCTAssertEqual(supervisor.jobs.first?.status, .needsInput)
         XCTAssertEqual(told.count, 1, "told once the send returned")
-        // And not again on a later pass, the card still pending (#4665's review).
+        // And not again, the card still pending (#4665's review).
         await supervisor.pollOnce()
+        XCTAssertNil(supervisor.takePendingNotice(), "nothing more to tell")
         XCTAssertEqual(told.count, 1, "told once, not again")
         supervisor.reset()
     }
 
     /// #4665's review: a card told while a send that then fails (not busy)
-    /// is out is held back, then told once the failure settles.
+    /// is out is held back, then told once the send returns. The card moved
+    /// the turn on, so Hermes took it (a lost acknowledgement): the job waits
+    /// on the card, not failed.
     func testATurnsOwnCardDuringASendThatFailsIsToldAfterIt() async {
         let (supervisor, fake) = makeThreadSupervisor()
         fake.threadSubmitError = URLError(.notConnectedToInternet)
@@ -3297,14 +3300,12 @@ extension VoiceConversationControllerTests {
         }
 
         _ = supervisor.startThreadTurn(request: "clean up")
-        guard await waitFor({ !told.isEmpty }) else { return }
+        guard await waitFor({ !told.isEmpty && supervisor.jobs.first?.status == .needsInput }) else { return }
         XCTAssertEqual(toldDuringSend, 0, "nothing told while the send was out")
-        // What the failure settled into is told once: a later pass adds
-        // nothing (the failure's own words: testAFailedThreadSubmitIsReported).
-        try? await Task.sleep(nanoseconds: 200_000_000)
-        let settled = told.count
+        XCTAssertEqual(told.count, 1, "the card, told once the send returned")
         await supervisor.pollOnce()
-        XCTAssertEqual(told.count, settled, "nothing told again")
+        XCTAssertNil(supervisor.takePendingNotice(), "nothing more to tell")
+        XCTAssertEqual(told.count, 1, "told once, not again")
         supervisor.reset()
     }
 
