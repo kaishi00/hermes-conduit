@@ -1476,6 +1476,17 @@ extension VoiceConversationControllerTests {
         peer.onEvent?(.turnDone(role: "user", transcript: "Yes"))
         await settle(20)
         XCTAssertEqual(answers, 0)
+
+        // Words Conduit can't take for it (another bot's panel in front, or it
+        // appeared mid-turn) leave it, and the model hears nothing from Conduit.
+        supervisor.answerPresentedConfirmBySpeech = { _, _ in answers += 1; return nil }
+        let before = peer.appended.count
+        peer.onEvent?(.turnDone(role: "assistant", transcript: "Okay."))
+        peer.onEvent?(.inputTranscript("Send it"))
+        peer.onEvent?(.turnDone(role: "user", transcript: "Send it"))
+        await settle(20)
+        XCTAssertEqual(answers, 1)
+        XCTAssertFalse(peer.appended.dropFirst(before).contains { $0.text.contains("Conduit confirmed") })
     }
 
     func testGPTLiveJobStatusIsNotAReplyToAnOpenChatCard() async {

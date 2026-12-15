@@ -449,7 +449,7 @@ extension AppState {
         // user's words (its delegations may carry no marker, issue 4605).
         supervisor.presentedConfirmForSpeech = answersConfirms ? { [weak self] in self?.presentedConfirmForCallSpeech() } : nil
         supervisor.answerPresentedConfirmBySpeech = answersConfirms
-            ? { [weak self] prompt, outcome in self?.answerPresentedConfirmBySpeech(prompt, outcome: outcome) ?? false } : nil
+            ? { [weak self] prompt, outcome in self?.answerPresentedConfirmBySpeech(prompt, outcome: outcome) } : nil
         supervisor.hostToolsWatch = phoneWatch == nil && presentWatch == nil ? nil : AnyCancellable {
             phoneWatch?.cancel()
             presentWatch?.cancel()

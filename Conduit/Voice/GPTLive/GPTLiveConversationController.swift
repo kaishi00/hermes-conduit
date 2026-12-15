@@ -1746,12 +1746,12 @@ final class GPTLiveConversationController: ObservableObject {
                     // says "sent" before it was.
                     if let confirmTarget, let jobs = supervisor as? VoiceBackgroundJobSupervisor,
                        let answer = jobs.answerPresentedConfirmBySpeech,
-                       !isLocalVoiceCommand(finished), let outcome = confirmTarget.spokenAnswer(finished) {
+                       !isLocalVoiceCommand(finished), let outcome = confirmTarget.spokenAnswer(finished),
+                       let answered = answer(confirmTarget, outcome) {
                         cardSpeechConsumed = true
                         consumedSpeechNote = Self.confirmAnsweredHere
                         lastConsumedCardSpeech = text
                         settleLatestUserTurn()
-                        let answered = answer(confirmTarget, outcome)
                         _ = appendContext(PresentVoiceTool.spokenAnswerNote(confirmTarget, outcome: outcome, answered: answered),
                                           channel: .speakable, delegationID: nil)
                         return true

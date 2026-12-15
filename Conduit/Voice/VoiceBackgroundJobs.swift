@@ -673,8 +673,10 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// The one confirmation Hermes put on screen that the call's spoken yes
     /// or no would answer, for GPT-Live (AppState; nil without the tool).
     var presentedConfirmForSpeech: (@MainActor () -> PresentedConfirm?)?
-    /// Answers it as the user said; false when it was answered meanwhile.
-    var answerPresentedConfirmBySpeech: (@MainActor (_ prompt: PresentedConfirm, _ outcome: PresentedConfirmOutcome) -> Bool)?
+    /// Answers it as the user said: true when taken, false when it was
+    /// answered meanwhile, nil when these words can't answer it (another
+    /// panel in front, or it appeared while they spoke).
+    var answerPresentedConfirmBySpeech: (@MainActor (_ prompt: PresentedConfirm, _ outcome: PresentedConfirmOutcome) -> Bool?)?
     /// What keeps an eye on the phone for the running call (Hermes' calendar
     /// changes while it runs); dropping it stops the watch.
     var hostToolsWatch: AnyCancellable?

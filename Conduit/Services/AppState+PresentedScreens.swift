@@ -379,20 +379,28 @@ extension AppState {
     }
 
     /// The confirmation a GPT-Live call's spoken yes or no answers: the one
-    /// thing waiting on the user, the call's own bot's (a Link's question
-    /// only declines, as with the call's tool). Nil when nothing or more than one thing waits, as Classic
-    /// reads it, since which one a bare yes meant would be a guess
-    /// (issue 4605).
+    /// thing waiting on the user, the call's own bot's, and the panel on
+    /// screen (a Link's question only declines, as with the call's tool).
+    /// Nil when nothing or more than one thing waits, as Classic reads it,
+    /// since which one a bare yes meant would be a guess, or when another
+    /// bot's panel shows in front of it (issue 4605).
     func presentedConfirmForCallSpeech() -> PresentedConfirm? {
         let waiting = spokenApprovalsWaiting()
-        guard waiting.count == 1, let prompt = waiting.presented.first, !prompt.isExpired() else { return nil }
+        guard waiting.count == 1, let prompt = waiting.presented.first, !prompt.isExpired(),
+              presentedScreens.current?.isSame(as: prompt) == true else { return nil }
         return prompt
     }
 
-    /// GPT-Live's spoken answer, taken as a tap would be: false when it
-    /// was answered (or went) meanwhile, and the tap stands.
-    func answerPresentedConfirmBySpeech(_ prompt: PresentedConfirm, outcome: PresentedConfirmOutcome) -> Bool {
+    /// GPT-Live's spoken answer, taken as a tap would be. True when taken;
+    /// false when it was answered (or went) meanwhile, and the tap stands;
+    /// nil when these words can't answer it: it's no longer the one on
+    /// screen, or the user's turn was already under way when it appeared
+    /// (the turn noted as it showed), so the words go on as usual.
+    func answerPresentedConfirmBySpeech(_ prompt: PresentedConfirm, outcome: PresentedConfirmOutcome) -> Bool? {
         guard presentedConfirmsForCall.contains(where: { $0.isSame(as: prompt) && !$0.isExpired() }) else { return false }
+        guard presentedConfirmForCallSpeech()?.isSame(as: prompt) == true else { return nil }
+        if let shownAfter = presentedScreens.userTurnWhenShown[prompt.panelKey],
+           liveCallLastUserTurn().id == shownAfter { return nil }
         presentedScreens.answer(prompt, outcome: outcome, via: .voice)
         // Reported (and Maps opened) in the background: the call hears now.
         Task { [weak self] in await self?.reportPresentedAnswer(prompt, outcome: outcome) }
