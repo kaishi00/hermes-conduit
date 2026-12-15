@@ -207,7 +207,7 @@ extension AppState {
                 // just set, added or deleted.
                 if [PhoneVoiceTools.alarmTool, PhoneVoiceTools.addTool, PhoneVoiceTools.updateTool,
                     PhoneVoiceTools.removeTool].contains(tool.name) {
-                    Task { await self.runPhoneSync(reason: .answered) }
+                    Task { [weak self] in await self?.runPhoneSync(reason: .answered) }
                 }
             }
             return result
