@@ -24,6 +24,16 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertFalse(V2PulsePage.isVisible(shown: true, in: shell), "another tab selected over it")
     }
 
+    /// A refusal or a suggestion's outcome is read aloud only while the page
+    /// is shown: not under a pushed chat, another tab kept mounted over it,
+    /// or the app in the background (#4626).
+    func testAnAnnouncementWaitsForThePageToBeShown() {
+        XCTAssertTrue(V2PulsePage.announces(shown: true, tabShown: true, sceneActive: true))
+        XCTAssertFalse(V2PulsePage.announces(shown: false, tabShown: true, sceneActive: true), "a chat pushed over it")
+        XCTAssertFalse(V2PulsePage.announces(shown: true, tabShown: false, sceneActive: true), "another tab selected over it")
+        XCTAssertFalse(V2PulsePage.announces(shown: true, tabShown: true, sceneActive: false), "the app in the background")
+    }
+
     /// A card action's reload that starts after the page hid belongs to the
     /// visit of the tap, so it marks nothing seen (issue 2686). The reloads
     /// and Undo that key on this aren't tested at the view level; the visit
