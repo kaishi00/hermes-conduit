@@ -1347,9 +1347,12 @@ struct V2PulsePage: View {
 
     /// A card's request failed. It shows at the top of the list, which can
     /// be far above the card tapped, so VoiceOver says it too.
+    /// The words stay on the page for its next look; VoiceOver reads them
+    /// only while it's shown, never over a tab or app the person moved to
+    /// while the request was out (a card action's refusal, the + ask's Undo).
     private func showError(_ message: String) {
         errorMessage = message
-        AccessibilityNotification.Announcement(message).post()
+        if isShown, appState.isSceneActive { AccessibilityNotification.Announcement(message).post() }
     }
 
     private static var alreadyBroughtUpNote: String {
