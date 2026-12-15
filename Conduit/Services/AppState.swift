@@ -5115,7 +5115,8 @@ final class AppState: ObservableObject {
     /// profile, and the calendar changes Hermes asks for (AppState+PhoneSync).
     lazy var phoneSync: PhoneSyncEngine = {
         let engine = PhoneSyncEngine(calendarSource: EventKitPhoneSource(), statusSource: DevicePhoneStatusSource(),
-                                     defaults: defaults, deviceName: { UIDevice.current.name })
+                                     defaults: defaults, deviceName: { UIDevice.current.name },
+                                     focusReader: { await HermesFocusFilter.currentReading() })
         engine.onRanWithoutAsking = { [weak self] in _ = await self?.runPhoneSync(reason: .answered) }
         return engine
     }()

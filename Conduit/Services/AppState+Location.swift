@@ -44,6 +44,9 @@ extension AppState {
         controller.requestProvider = { [weak self] binding in
             await self?.locationRequest(for: binding)
         }
+        controller.backgroundSignal = { [weak self] in
+            Task { await self?.sendFocusIfChanged() }
+        }
         // A native sign-in's refresh rotates its access token, and the host
         // pass carries a copy: saved again at once, or the push extension
         // goes on sending the old token until the next connect (issue 2028).
