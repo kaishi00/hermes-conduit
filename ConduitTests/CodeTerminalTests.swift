@@ -24,6 +24,11 @@ private final class ScratchSocket: CodeSocket {
         return try await withCheckedThrowingContinuation { waiting = $0 }
     }
     func send(_ text: String) async throws { sent.append(text) }
+    func deliver(_ data: Data) {
+        guard let waiting else { frames.append(data); return }
+        self.waiting = nil
+        waiting.resume(returning: data)
+    }
     func cancel() {
         cancelled = true
         waiting?.resume(throwing: CancellationError())
@@ -146,6 +151,129 @@ final class CodeTerminalTests: XCTestCase {
         XCTAssertNil(model.selected)
         model.activate(false)
     }
+
+    @MainActor
+    func testPasteSizeAndQueueLimits() async throws {
+        let host = ScratchHost()
+        let model = CodeSession(host: host)
+        model.activate(true)
+        await settle { model.phase == .choosing }
+        model.choose(row)
+        await settle { model.phase == .live }
+        let socket = try XCTUnwrap(host.sockets.first)
+        let full = String(repeating: "é", count: 8192)
+        XCTAssertEqual(full.utf8.count, 16_384)
+        model.paste(full, bracketed: true)
+        model.paste(full, bracketed: false)
+        model.paste(full + "x", bracketed: true)
+        model.paste(full + "x", bracketed: false)
+        model.input(full + "x")
+        model.input("done")
+        await settle { socket.sent.last?.contains("done") == true }
+        let messages = try socket.sent.map { try JSONSerialization.jsonObject(with: Data($0.utf8)) as! [String: Any] }
+        XCTAssertEqual(messages.compactMap { $0["data"] as? String },
+                       ["\u{1b}[200~\(full)\u{1b}[201~", full, "done"])
+
+        // Without yielding to the sender, a paste must share the same 256 slots.
+        for _ in 0..<256 { model.input("x") }
+        XCTAssertEqual(model.phase, .live)
+        model.paste("overflow", bracketed: true)
+        XCTAssertEqual(model.phase, .disconnected)
+        XCTAssertTrue(socket.cancelled)
+        await Task.yield()
+        XCTAssertEqual(socket.sent.count, 3)
+    }
+
+    @MainActor
+    func testDisconnectAndExitPreserveOutputButRejectInput() async throws {
+        let host = ScratchHost()
+        let model = CodeSession(host: host)
+        var drawn = Data()
+        model.draw = { drawn.append($0) }
+        model.activate(true)
+        await settle { model.phase == .choosing }
+        model.choose(row)
+        await settle { model.phase == .live && !drawn.isEmpty }
+        let first = try XCTUnwrap(host.sockets.first)
+        first.cancel()
+        await settle { model.phase == .disconnected }
+        model.input("offline")
+        model.paste("offline", bracketed: true)
+        model.resume()
+        await settle { model.phase == .live }
+        let second = try XCTUnwrap(host.sockets.last)
+        XCTAssertFalse(first === second)
+        second.deliver(frame("exit", 2))
+        await settle { model.phase == .ended }
+        model.input("ended")
+        model.paste("ended", bracketed: false)
+        await Task.yield()
+        XCTAssertTrue(first.sent.isEmpty && second.sent.isEmpty)
+        XCTAssertEqual(host.offsets, [0, 2])
+        XCTAssertEqual(model.selected, row)
+        XCTAssertEqual(drawn, Data("ok".utf8))
+    }
+
+    #if os(iOS)
+    @MainActor
+    func testReadOnlyRendererAndLegacyMouseReports() async throws {
+        let host = ScratchHost()
+        let model = CodeSession(host: host)
+        let display = CodeDisplay()
+        display.bind(model)
+        let view = display.view
+        model.activate(true)
+        await settle { model.phase == .choosing }
+        model.choose(row)
+        await settle { model.phase == .live }
+        let socket = try XCTUnwrap(host.sockets.first)
+        view.acceptsInput = true
+        XCTAssertTrue(view.canBecomeFirstResponder)
+        let terminal = view.getTerminal()
+        view.feed(byteArray: Array("\u{1b}[?1000h".utf8)[...])
+        XCTAssertFalse(view.allowMouseReporting)
+        for column in [94, 95] {
+            view.allowMouseReporting = true // SwiftTerm accessory button
+            terminal.sendEvent(buttonFlags: 0, x: column, y: 0, pixelX: 0, pixelY: 0)
+            XCTAssertFalse(view.allowMouseReporting)
+        }
+        view.feed(byteArray: Array("\u{1b}[?1006h".utf8)[...])
+        terminal.sendEvent(buttonFlags: 0, x: 95, y: 0, pixelX: 0, pixelY: 0)
+        await settle { socket.sent.contains { $0.contains("96;1M") } }
+        let messages = try socket.sent.map { try JSONSerialization.jsonObject(with: Data($0.utf8)) as! [String: Any] }
+        XCTAssertEqual(messages.compactMap { $0["data"] as? String }, ["\u{1b}[<0;96;1M"])
+
+        view.acceptsInput = false
+        XCTAssertTrue(view.isUserInteractionEnabled)
+        XCTAssertTrue(view.isScrollEnabled)
+        XCTAssertFalse(view.canBecomeFirstResponder)
+        model.activate(false)
+        XCTAssertTrue(view === display.view)
+        XCTAssertTrue(view.terminalDelegate === display)
+    }
+
+    @MainActor
+    func testOnlyRetiredRenderersAreReleased() async throws {
+        let model = CodeSession(host: ScratchHost())
+        weak var first: CodeTerminalView?
+        weak var last: CodeTerminalView?
+        autoreleasepool {
+            let display = CodeDisplay()
+            display.bind(model)
+            first = display.view
+            XCTAssertNotNil(first)
+            display.reset(model)
+            last = display.view
+            XCTAssertNotNil(last)
+        }
+        // SwiftTerm schedules display and size callbacks on the main queue.
+        for _ in 0..<100 where first != nil || last != nil {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertNil(first)
+        XCTAssertNil(last)
+    }
+    #endif
 
     @MainActor
     func testRefusalAndChangedHostDoNotWrite() async {

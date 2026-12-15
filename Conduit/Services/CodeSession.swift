@@ -129,8 +129,15 @@ final class CodeSession: ObservableObject {
     }
 
     func input(_ text: String) {
-        guard !text.isEmpty, text.utf8.count <= 16_384 else { return }
+        guard !text.isEmpty, text.utf8.count <= CodeCursor.maxInputBytes else { return }
         enqueue(["type": "input", "data": text])
+    }
+
+    func paste(_ text: String, bracketed: Bool) {
+        // Check the raw paste once. Both delimiters belong in the same
+        // queued frame so a disconnect cannot split them from the text.
+        guard let payload = CodeCursor.paste(text, bracketed: bracketed) else { return }
+        enqueue(["type": "input", "data": payload])
     }
 
     func resize(columns: Int, rows: Int) {

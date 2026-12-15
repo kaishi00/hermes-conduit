@@ -47,19 +47,23 @@ struct CodeTerminalPage: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            if !connected {
+            if !connected && session.selected == nil {
                 notice(AppLocalization.string("Disconnected"))
-            } else if !supported || session.phase == .unavailable {
+            } else if connected && (!supported || session.phase == .unavailable) {
                 notice(AppLocalization.string("Terminals are unavailable on this host or profile."))
             } else if session.phase == .choosing {
                 picker
             } else if session.selected != nil {
-                CodeTerminalSurface(view: display.view, enabled: typing, pointSize: pointSize)
+                CodeTerminalSurface(view: display.view, acceptsInput: typing, pointSize: pointSize)
                     .id(ObjectIdentifier(display.view))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.black)
                     .clipped()
-                if session.phase == .disconnected { retry }
+                if !connected {
+                    Text(AppLocalization.string("Disconnected")).padding(8)
+                } else if session.phase == .disconnected {
+                    retry
+                }
                 if session.phase == .ended { Text(AppLocalization.string("Terminal ended")).padding(8) }
             } else if session.phase == .disconnected {
                 Spacer()
@@ -195,14 +199,22 @@ struct CodeTerminalPage: View {
 /// on the phone keyboard. Host escape sequences must not open URLs, change
 /// the clipboard, or change Conduit's workspace.
 @MainActor
-private final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate {
+final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate {
     @Published private(set) var view = CodeTerminalView(frame: CGRect(x: 0, y: 0, width: 360, height: 440))
     private weak var session: CodeSession?
+
+    // A tab change only detaches the socket. A new workspace discards
+    // the owner and must also stop SwiftTerm's display link.
+    isolated deinit { view.retire() }
 
     func bind(_ session: CodeSession) {
         guard self.session !== session || view.terminalDelegate == nil else { return }
         self.session = session
         view.terminalDelegate = self
+        view.allowMouseReporting = false
+        view.onPaste = { [weak session] text, bracketed in
+            session?.paste(text, bracketed: bracketed)
+        }
         view.font = UIFont.monospacedSystemFont(ofSize: 13, weight: .regular)
         view.nativeBackgroundColor = .black
         view.nativeForegroundColor = .white
@@ -214,8 +226,7 @@ private final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewD
     }
 
     func reset(_ session: CodeSession) {
-        _ = view.resignFirstResponder()
-        view.terminalDelegate = nil
+        view.retire()
         view = CodeTerminalView(frame: view.frame)
         bind(session)
     }
@@ -223,7 +234,7 @@ private final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewD
     func focus() {
         Task { @MainActor [weak self] in
             guard let self, self.session?.phase == .live, self.view.window != nil,
-                  self.view.isUserInteractionEnabled else { return }
+                  self.view.acceptsInput else { return }
             _ = self.view.becomeFirstResponder()
         }
     }
@@ -245,17 +256,54 @@ private final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewD
     func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
 }
 
-private final class CodeTerminalView: TerminalView {
+final class CodeTerminalView: TerminalView {
+    var onPaste: ((String, Bool) -> Void)?
+
+    // Keep the scroll view and selection gestures usable with a closed socket.
+    var acceptsInput = false {
+        didSet {
+            if !acceptsInput {
+                allowMouseReporting = false
+                if isFirstResponder { _ = resignFirstResponder() }
+            }
+        }
+    }
+
+    override var canBecomeFirstResponder: Bool { acceptsInput && super.canBecomeFirstResponder }
+
     override func paste(_ sender: Any?) {
-        guard isFirstResponder, let text = UIPasteboard.general.string,
-              let safe = CodeCursor.paste(text, bracketed: getTerminal().bracketedPasteMode) else { return }
-        terminalDelegate?.send(source: self, data: Array(safe.utf8)[...])
+        guard acceptsInput, isFirstResponder, let text = UIPasteboard.general.string else { return }
+        onPaste?(text, getTerminal().bracketedPasteMode)
+    }
+
+    override func mouseModeChanged(source: Terminal) {
+        // Keep the scroll view's pan gesture. The text socket cannot carry
+        // arbitrary X10 coordinates, and SwiftTerm keeps the encoding private.
+        allowMouseReporting = false
+    }
+
+    override func send(source: Terminal, data: ArraySlice<UInt8>) {
+        // SwiftTerm's accessory can re-enable mouse reporting. Suppress the
+        // whole legacy report family, including coordinates below column 95.
+        // This callback is for terminal responses, separate from typed text.
+        if data.starts(with: [0x1b, 0x5b, 0x4d]) || data.starts(with: [0x9b, 0x4d]) {
+            allowMouseReporting = false
+            return
+        }
+        super.send(source: source, data: data)
+    }
+
+    func retire() {
+        acceptsInput = false
+        onPaste = nil
+        terminalDelegate = nil
+        updateUiClosed()
     }
 }
 
 private struct CodeTerminalSurface: UIViewRepresentable {
     let view: CodeTerminalView
-    let enabled: Bool
+    let acceptsInput: Bool
     let pointSize: CGFloat
 
     func makeUIView(context: Context) -> CodeTerminalView { view }
@@ -263,7 +311,6 @@ private struct CodeTerminalSurface: UIViewRepresentable {
         if uiView.font.pointSize != pointSize {
             uiView.font = UIFont.monospacedSystemFont(ofSize: pointSize, weight: .regular)
         }
-        uiView.isUserInteractionEnabled = enabled
-        if !enabled { _ = uiView.resignFirstResponder() }
+        uiView.acceptsInput = acceptsInput
     }
 }

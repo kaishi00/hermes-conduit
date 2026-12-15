@@ -91,10 +91,12 @@ struct CodeCursor {
         return nil
     }
 
+    static let maxInputBytes = 16_384
+
     static func paste(_ text: String, bracketed: Bool) -> String? {
         // Limit a paste to one frame. Never let pasted escapes terminate
         // a bracketed paste or let an unbracketed newline submit a command.
-        guard !text.isEmpty, text.utf8.count <= 16_384 else { return nil }
+        guard !text.isEmpty, text.utf8.count <= maxInputBytes else { return nil }
         let clean = String(text.unicodeScalars.map { scalar -> Character in
             if scalar == "\n" && bracketed { return "\n" }
             return CharacterSet.controlCharacters.contains(scalar) ? " " : Character(scalar)
