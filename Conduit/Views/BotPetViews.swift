@@ -91,7 +91,7 @@ struct BotPetPicture<Face: View>: View {
                 face()
             }
         }
-        .task(id: "\(profile)\u{1F}\(shown && pictures)") {
+        .task(id: "\(pets.current().dashboard)\u{1F}\(profile)\u{1F}\(shown && pictures)") {
             guard shown, pictures else { return }
             await pets.follow(profile)
         }

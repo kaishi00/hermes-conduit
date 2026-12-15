@@ -12205,6 +12205,7 @@ plugin adds nothing; no notifier route)
 **Open gaps**
 - Stage 3, as listed in the rulings.
 - A pet standing in for a bot's picture keeps its idle pose; the status poses stay with the small pets.
+- On the phone a pet stands in for the picture only on faces drawn by the bot's own face (Bots Home, Bot Overview, the roster); a room's member faces and a Bot Chat reply's mark keep the photo.
 - A far dashboard's bot (in a combined group's grid, or a chat from another dashboard) shows no pet: pets are read from the dashboard on screen.
 - The phone doesn't listen for Hermes' `pet.changed` (the desktop does): a pet picked elsewhere shows there within 2 minutes.
 - The phone's working line doesn't show a wave or failed pose at a turn's end; the desktop's floating pet does.

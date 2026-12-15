@@ -2261,8 +2261,8 @@ struct BotOverviewSheet: View {
                         ))
                     } else {
                         // The same life as its portrait on Bots Home, its
-                        // moving picture included.
-                        BotMonogramView(bot: bot, size: 52, animates: true)
+                        // moving picture included, and still as its portrait is in Low Power Mode.
+                        BotMonogramView(bot: bot, size: 52, animates: animates)
                             .modifier(BotPortraitMotion(
                                 status: headerStatus,
                                 color: appState.botColor(bot),
