@@ -765,6 +765,43 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(sent["code"]?.first?["outcome"] as? String, "confirmed")
     }
 
+    /// Profiles' exchanges run side by side (issue 4579): two in flight at
+    /// once, answered in the other order, each keep their own list and
+    /// leave the voice profile's first.
+    func testOtherProfilesExchangesOverlapAndEachKeepItsOwn() async throws {
+        let suite = "present-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let sync = PresentedScreensSync(defaults: defaults)
+        await sync.sync(dashboard: "host", profile: "default", installationID: "i") { _, _ in
+            ["ok": true, "prompts": [["id": "a1", "title": "Send to Mei?", "action_label": "Send"]]]
+        }
+        var gates: [String: CheckedContinuation<Void, Never>] = [:]
+        func exchange(_ profile: String, _ id: String) -> PresentedScreensSync.Request {
+            { _, _ in
+                await withCheckedContinuation { gates[profile] = $0 }
+                return ["ok": true, "prompts": [["id": id, "title": "\(profile)?", "action_label": "Go"]]]
+            }
+        }
+        let code = Task { @MainActor in
+            await sync.sync(dashboard: "host", profile: "code", installationID: "i", takesCards: { false },
+                            request: exchange("code", "b1"))
+        }
+        let ops = Task { @MainActor in
+            await sync.sync(dashboard: "host", profile: "ops", installationID: "i", takesCards: { false },
+                            request: exchange("ops", "c1"))
+        }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while gates.count < 2, ContinuousClock.now < deadline { await Task.yield() }
+        XCTAssertEqual(gates.count, 2, "both asked before either answered")
+        gates["ops"]?.resume()
+        await ops.value
+        gates["code"]?.resume()
+        await code.value
+        XCTAssertEqual(sync.prompts.map(\.id), ["a1", "c1", "b1"])
+        XCTAssertEqual(sync.prompts.map(\.profile), ["default", "ops", "code"])
+    }
+
     /// A profile switch keeps every profile's confirmations; another
     /// dashboard's leave, and so do a profile the dashboard no longer lists.
     func testConfirmationsStayThroughAProfileSwitchButNotAnotherDashboard() async throws {

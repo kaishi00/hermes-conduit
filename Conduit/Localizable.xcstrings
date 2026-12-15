@@ -63995,84 +63995,84 @@
         }
       }
     },
-    "Hermes Conduit is an independent client and is not affiliated with or endorsed by Nous Research. © 2026 Milim." : {
+    "Hermes Conduit is an independent client and is not affiliated with or endorsed by Nous Research. © 2026 Hermes Conduit." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes Conduit ist ein unabhängiger Client, der weder mit Nous Research verbunden ist noch von Nous Research unterstützt wird. © 2026 Milim."
+            "value" : "Hermes Conduit ist ein unabhängiger Client, der weder mit Nous Research verbunden ist noch von Nous Research unterstützt wird. © 2026 Hermes Conduit."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes Conduit es un cliente independiente y no está afiliado a Nous Research ni cuenta con su respaldo. © 2026 Milim."
+            "value" : "Hermes Conduit es un cliente independiente y no está afiliado a Nous Research ni cuenta con su respaldo. © 2026 Hermes Conduit."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes Conduit est un client indépendant, qui n'est ni affilié à Nous Research ni approuvé par celle-ci. © 2026 Milim."
+            "value" : "Hermes Conduit est un client indépendant, qui n'est ni affilié à Nous Research ni approuvé par celle-ci. © 2026 Hermes Conduit."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes Conduit adalah klien independen dan tidak berafiliasi dengan atau didukung oleh Nous Research. © 2026 Milim."
+            "value" : "Hermes Conduit adalah klien independen dan tidak berafiliasi dengan atau didukung oleh Nous Research. © 2026 Hermes Conduit."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes Conduit è un client indipendente e non è affiliato né approvato da Nous Research. © 2026 Milim."
+            "value" : "Hermes Conduit è un client indipendente e non è affiliato né approvato da Nous Research. © 2026 Hermes Conduit."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes Conduitは独立したクライアントであり、Nous Researchとは提携しておらず、承認も受けていません。© 2026 Milim."
+            "value" : "Hermes Conduitは独立したクライアントであり、Nous Researchとは提携しておらず、承認も受けていません。© 2026 Hermes Conduit."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes Conduit은 독립 클라이언트이며 Nous Research와 제휴하거나 Nous Research의 보증을 받지 않았어요. © 2026 Milim."
+            "value" : "Hermes Conduit은 독립 클라이언트이며 Nous Research와 제휴하거나 Nous Research의 보증을 받지 않았어요. © 2026 Hermes Conduit."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes Conduit to niezależny klient, niepowiązany z firmą Nous Research ani przez nią niepopierany. © 2026 Milim."
+            "value" : "Hermes Conduit to niezależny klient, niepowiązany z firmą Nous Research ani przez nią niepopierany. © 2026 Hermes Conduit."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Hermes Conduit é um cliente independente e não é afiliado nem endossado pela Nous Research. © 2026 Milim."
+            "value" : "O Hermes Conduit é um cliente independente e não é afiliado nem endossado pela Nous Research. © 2026 Hermes Conduit."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes Conduit — независимый клиент, не связанный с Nous Research и не одобренный ею. © 2026 Milim."
+            "value" : "Hermes Conduit — независимый клиент, не связанный с Nous Research и не одобренный ею. © 2026 Hermes Conduit."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes Conduit bağımsız bir istemcidir; Nous Research ile bağlantılı değildir ve Nous Research tarafından onaylanmamıştır. © 2026 Milim."
+            "value" : "Hermes Conduit bağımsız bir istemcidir; Nous Research ile bağlantılı değildir ve Nous Research tarafından onaylanmamıştır. © 2026 Hermes Conduit."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes Conduit 为独立客户端，与 Nous Research 无关联，亦未获其认可。© 2026 Milim。"
+            "value" : "Hermes Conduit 为独立客户端，与 Nous Research 无关联，亦未获其认可。© 2026 Hermes Conduit。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes Conduit 是獨立的用戶端，與 Nous Research 沒有關聯，也未獲其背書。© 2026 Milim。"
+            "value" : "Hermes Conduit 是獨立的用戶端，與 Nous Research 沒有關聯，也未獲其背書。© 2026 Hermes Conduit。"
           }
         }
       }
@@ -224356,6 +224356,170 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你在電腦上的 Conduit Studio 裡開啟的影片，以及你的機器人在 Hermes 主機上製作的影片，會顯示在這裡。"
+          }
+        }
+      }
+    },
+    "Show Pets" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haustiere anzeigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar mascotas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher les mascottes"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tampilkan Peliharaan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra animaletti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ペットを表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "펫 표시"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokazuj zwierzaki"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar mascotes"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показывать питомцев"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Evcil Hayvanları Göster"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示宠物"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示寵物"
+          }
+        }
+      }
+    },
+    "Hermes’ pets (petdex) show beside each bot while it works: in a chat’s working line and on Bots Home. Each bot keeps its own pet on its Hermes; the switch is for this device only." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes’ Haustiere (petdex) erscheinen neben jedem Bot, während er arbeitet: in der Arbeitszeile eines Chats und auf Bots Home. Jeder Bot behält sein Haustier auf seinem Hermes; der Schalter gilt nur für dieses Gerät."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las mascotas de Hermes (petdex) aparecen junto a cada bot mientras trabaja: en la línea de trabajo de un chat y en Bots Home. Cada bot guarda su mascota en su Hermes; el interruptor es solo para este dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les mascottes de Hermes (petdex) s’affichent à côté de chaque bot pendant qu’il travaille : dans la ligne de travail d’un chat et sur Bots Home. Chaque bot garde sa mascotte sur son Hermes ; l’interrupteur ne vaut que pour cet appareil."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peliharaan Hermes (petdex) tampil di samping tiap bot saat bekerja: di baris kerja chat dan di Bots Home. Tiap bot menyimpan peliharaannya di Hermes-nya; sakelar ini hanya untuk perangkat ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gli animaletti di Hermes (petdex) appaiono accanto a ogni bot mentre lavora: nella riga di lavoro di una chat e in Bots Home. Ogni bot tiene il suo animaletto sul suo Hermes; l’interruttore vale solo per questo dispositivo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes のペット（petdex）は、各ボットの作業中にその横に表示されます（チャットの作業行と Bots Home）。ペットは各ボットの Hermes に保存されます。このスイッチはこのデバイスだけに適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes의 펫(petdex)은 각 봇이 작업하는 동안 옆에 표시됩니다(채팅의 작업 줄과 Bots Home). 각 봇의 펫은 그 봇의 Hermes에 저장되며, 이 스위치는 이 기기에만 적용됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zwierzaki Hermesa (petdex) pokazują się obok każdego bota, gdy pracuje: w wierszu pracy czatu i w Bots Home. Każdy bot trzyma swojego zwierzaka na swoim Hermesie; przełącznik dotyczy tylko tego urządzenia."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os mascotes do Hermes (petdex) aparecem ao lado de cada bot enquanto ele trabalha: na linha de trabalho de um chat e no Bots Home. Cada bot guarda seu mascote no Hermes dele; o botão vale só para este dispositivo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Питомцы Hermes (petdex) показываются рядом с каждым ботом, пока он работает: в рабочей строке чата и на Bots Home. Каждый бот хранит питомца на своём Hermes; переключатель действует только на этом устройстве."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes’in evcil hayvanları (petdex), her bot çalışırken yanında görünür: sohbetin çalışma satırında ve Bots Home’da. Her bot evcil hayvanını kendi Hermes’inde tutar; bu anahtar yalnızca bu cihaz içindir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 的宠物（petdex）会在每个机器人工作时显示在它旁边：聊天的工作行和 Bots Home 中。每个机器人的宠物保存在它的 Hermes 上；此开关只作用于这台设备。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 的寵物（petdex）會在每個機器人工作時顯示在它旁邊：聊天的工作列和 Bots Home 中。每個機器人的寵物儲存在它的 Hermes 上；此開關只作用於這台裝置。"
           }
         }
       }

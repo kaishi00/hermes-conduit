@@ -134,6 +134,35 @@ extension ProfileModelDefaultsTests {
         XCTAssertNil(defaults.data(forKey: ConduitBackgroundStore.botsKey))
     }
 
+    /// A copy not in memory is read off the main actor: nil first, drawn
+    /// once it lands, and a copy that doesn't decode counts as unreadable
+    /// (issue 4582).
+    @MainActor
+    func testBackgroundPictureIsReadOffTheMainActorWhenNotInMemory() async throws {
+        let defaults = try backgroundDefaults()
+        let folder = backgroundFolder()
+        let store = ConduitBackgroundStore(defaults: defaults, folder: folder)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 20)).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 40, height: 20))
+        }
+        let picture = try store.keepPicture(try XCTUnwrap(image.pngData()), name: "Photo")
+        XCTAssertNotNil(store.image(picture.v), "the copy just kept is in memory")
+
+        let reread = ConduitBackgroundStore(defaults: defaults, folder: folder)
+        XCTAssertTrue(reread.pictureReadable(picture.v), "on disk, so applied while it's read")
+        XCTAssertNil(reread.image(picture.v), "not read in the body")
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while reread.image(picture.v) == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNotNil(reread.image(picture.v), "drawn once it lands")
+
+        try Data("not a picture".utf8).write(to: reread.pictureURL(picture.v + 50))
+        XCTAssertNil(reread.image(picture.v + 50))
+        let gone = ContinuousClock.now.advanced(by: .seconds(5))
+        while reread.pictureReadable(picture.v + 50), ContinuousClock.now < gone { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertFalse(reread.pictureReadable(picture.v + 50), "a copy that doesn't decode leaves the glow")
+    }
+
     @MainActor
     func testBackgroundPictureIsCopiedForABotAndRemovedWithIt() throws {
         let store = ConduitBackgroundStore(defaults: try backgroundDefaults(), folder: backgroundFolder())

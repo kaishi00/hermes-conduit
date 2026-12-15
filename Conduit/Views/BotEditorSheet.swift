@@ -108,6 +108,7 @@ struct BotEditorSheet: View {
                 createDashboardRow
                 avatarHeader
                 faceSection
+                petSection
                 nameSection
                 ConduitSettingsSection(title: AppLocalization.string("Description"), symbol: "text.alignleft", tint: .blue) {
                     TextField(
@@ -529,6 +530,20 @@ struct BotEditorSheet: View {
             Text(AppLocalization.string("Shown until the bot has a picture. Its color is the bot's color in Conduit.", table: .bots))
                 .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    /// The bot's pet (petdex), kept on its Hermes profile, so only a bot
+    /// that exists has one to pick.
+    @ViewBuilder
+    private var petSection: some View {
+        if let bot = editedBot {
+            ConduitSettingsSection(title: AppLocalization.string("Pet", table: .bots), symbol: "pawprint", tint: .orange) {
+                BotPetPicker(profile: bot.name)
+                Text(AppLocalization.string("Shown beside the bot while it works, here and in Conduit for desktop. Saved on its Hermes at once.", table: .bots))
+                    .scaledFont(.footnote)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 

@@ -612,6 +612,7 @@ final class ConduitBackgroundStore: ObservableObject {
     func removePicture(_ v: Int) {
         guard v > 0 else { return }
         images.removeObject(forKey: NSNumber(value: v))
+        unreadable.remove(v)
         try? FileManager.default.removeItem(at: pictureURL(v))
     }
 
@@ -622,13 +623,72 @@ final class ConduitBackgroundStore: ObservableObject {
         images.setObject(image, forKey: NSNumber(value: v), cost: Int(pixels) * 4)
     }
 
-    /// The stored copy, read once and kept while memory allows.
+    /// The stored copy when it's in memory. Otherwise nil, and the copy is
+    /// read off the main actor, at the screen's size, and drawn once it
+    /// lands: a backdrop's body never reads a file or decodes 2560 px, and
+    /// the copy is blurred and dimmed, so the screen's size draws the same
+    /// (issue 4582).
     func image(_ v: Int) -> UIImage? {
         guard v > 0 else { return nil }
         if let image = images.object(forKey: NSNumber(value: v)) { return image }
-        guard let image = UIImage(contentsOfFile: pictureURL(v).path) else { return nil }
-        remember(image, v)
-        return image
+        read(v)
+        return nil
+    }
+
+    /// Whether the copy can be drawn: in memory, or on disk and not found
+    /// unreadable. A copy still being read counts, so the pick stays applied
+    /// (its ground drawn) until the picture lands.
+    func pictureReadable(_ v: Int) -> Bool {
+        guard v > 0, !unreadable.contains(v) else { return false }
+        return images.object(forKey: NSNumber(value: v)) != nil || hasPicture(v)
+    }
+
+    /// Versions being read, and ones whose copy didn't decode.
+    private var reading: Set<Int> = []
+    private var unreadable: Set<Int> = []
+
+    private func read(_ v: Int) {
+        guard !reading.contains(v), !unreadable.contains(v) else { return }
+        reading.insert(v)
+        let url = pictureURL(v)
+        let side = min(Self.longSide, Self.screenLongSide)
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let image = Self.decode(url, longSide: side)
+            await MainActor.run {
+                guard let self else { return }
+                self.reading.remove(v)
+                if let image {
+                    self.remember(image, v)
+                } else {
+                    self.unreadable.insert(v)
+                }
+                // Drawn now: the backdrops showing this pick read it again.
+                self.objectWillChange.send()
+            }
+        }
+    }
+
+    /// The largest screen's longest side, in pixels; the stored size
+    /// before a scene is up.
+    private static var screenLongSide: CGFloat {
+        let sides = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.screen.nativeBounds }
+            .map { max($0.width, $0.height) }
+        return sides.max() ?? longSide
+    }
+
+    /// A stored copy, decoded no larger than `longSide` (ImageIO, so the
+    /// whole copy never decodes).
+    nonisolated static func decode(_ url: URL, longSide: CGFloat) -> UIImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: longSide
+        ]
+        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: thumbnail)
     }
 
     /// Picks whose copy is gone (a restore without the folder) drop the picture: glow again if that was the kind.

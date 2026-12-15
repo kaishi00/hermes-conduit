@@ -30,6 +30,35 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(SettingsSearch.search(results, query: "   ").map(\.label), [])
     }
 
+    /// The index is built once for what it's made of: a keystroke reuses it,
+    /// another key builds it again, and it finds what the list does (issue 4581).
+    func testTheIndexIsBuiltOnceForTheSameInputs() {
+        let cache = SettingsSearch.IndexCache()
+        var builds = 0
+        let build = { () -> [SettingsSearch.Result] in
+            builds += 1
+            return [self.result("Push to talk", place: ["Voice", "Conversation"]), self.result("Réglages avancés", place: ["Advanced"])]
+        }
+        let first = cache.index(for: "en|dash|default", build: build)
+        XCTAssertEqual(SettingsSearch.search(first, query: "talk").map(\.label), ["Push to talk"])
+        let again = cache.index(for: "en|dash|default", build: build)
+        XCTAssertEqual(SettingsSearch.search(again, query: "reglages").map(\.label), ["Réglages avancés"])
+        XCTAssertEqual(builds, 1, "the same inputs: not built again")
+        _ = cache.index(for: "fr|dash|default", build: build)
+        XCTAssertEqual(builds, 2, "another language: built again")
+    }
+
+    // Issue 4581's review: a schema with as many fields but another choice
+    // gets another key; the same schema read again keeps its key.
+    func testTheSchemaKeyFollowsWhatTheSchemaSays() {
+        let honcho: [String: Any] = ["fields": ["memory.provider": ["label": "Memory provider", "options": ["honcho"]]]]
+        let other: [String: Any] = ["fields": ["memory.provider": ["label": "Memory provider", "options": ["other-provider"]]]]
+        let again: [String: Any] = ["fields": ["memory.provider": ["options": ["honcho"], "label": "Memory provider"]]]
+        XCTAssertNotEqual(SettingsSearch.schemaFingerprint(honcho), SettingsSearch.schemaFingerprint(other))
+        XCTAssertEqual(SettingsSearch.schemaFingerprint(honcho), SettingsSearch.schemaFingerprint(again))
+        XCTAssertEqual(SettingsSearch.schemaFingerprint(nil), "-")
+    }
+
     func testLabelsStartingWithTheQueryComeFirst() {
         let results = [
             result("Ask before sending to Hermes", words: ["wake"]),
