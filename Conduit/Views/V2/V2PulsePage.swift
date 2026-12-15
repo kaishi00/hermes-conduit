@@ -1284,10 +1284,11 @@ struct V2PulsePage: View {
                                 showError(Self.alreadyBroughtUpNote)
                             }
                         } catch {
-                            guard appState.pulseDashboardID == dashboard else { return }
+                            // Said only while the page is still shown, as the note above.
+                            guard appState.pulseDashboardID == dashboard, isOnScreen(in: visit) else { return }
                             showError(PulseRefusal.message(for: error))
                             // Not taken back: the bar comes back so Undo can be tried again.
-                            if self.undo == nil, isOnScreen(in: visit) { self.undo = undo }
+                            if self.undo == nil { self.undo = undo }
                         }
                     }
                 } else if let card = page?.cards.first(where: { $0.id == undo.card }) {
