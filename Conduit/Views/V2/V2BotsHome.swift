@@ -1762,7 +1762,7 @@ struct BotPortraitCell<MenuContent: View>: View {
                 // bot works. A far dashboard's bot in a combined grid has
                 // none yet: its pets are read from the dashboard on screen.
                 if dashboardBadge == nil || dashboardBadge == appState.activeDashboardID {
-                    BotPetMark(profile: bot.name, pose: PetPose(status), height: max(22, portraitSize * 0.38), moving: animates)
+                    BotPetMark(profile: bot.name, pose: PetPose(status), height: max(22, portraitSize * 0.38), moving: animates, besideFace: true)
                         .offset(x: -8)
                 }
             }

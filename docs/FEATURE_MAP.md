@@ -12175,17 +12175,20 @@ line through its pet: the notifier's `conduit_pet_say` tool and GET
 place of the step · the small pets by a bot's face: the desktop's sidebar, rooms
 and Work cards, the phone's chat working line (in the orb's place) and Bots
 Home's portraits and list rows (posed by the bot's status and its live step, clear of the badges and the status pill) · the pickers: Settings, Appearance, Pets (the Settings bot's
-pet, the show-pets switch; Settings search finds the card and its switch,
+pet, the show-pets switch, the pets-as-pictures switch; Settings search finds the card and its switch,
 not the picker's buttons) and Edit Bot, Pet,
 on both apps · `ctx.pet` for Hermes Desktop plugins (see Hermes Desktop
-plugins) · the hidden `/pet`, `/hatch` and `/generate-pet` (Hermes refuses
+plugins) · a bot's pet as its picture (an opt-in switch on the Pets card,
+this device's own, on both apps): in place of the photo on the dashboard
+on screen's bots' faces, still but where the face moves (Bots Home), with
+the small pet by the face stepping aside · the hidden `/pet`, `/hatch` and `/generate-pet` (Hermes refuses
 them for app chats) · Hermes' gallery, `pet.thumb` and `pet.select` (the
 plugin adds nothing; no notifier route)
 
-**Desktop app:** has it (desktop#1822): the floating pet and its bubble, small pets in the sidebar, rooms and on working Work cards, Settings, Appearance, Pets and Edit Bot's Pet, `ctx.pet` (`desktop/src/renderer/src/state/pets.ts`, `desktop/src/renderer/src/components/FloatingPet.tsx`); popped-out pets and Quick Ask from a pet (desktop#1909, `desktop/src/main/petWindows.ts`, `desktop/src/renderer/src/components/PetWindow.tsx`); the bot's line in both bubbles (desktop#1912, `desktop/src/renderer/src/state/petSaid.ts`).
+**Desktop app:** has it (desktop#1822): the floating pet and its bubble, small pets in the sidebar, rooms and on working Work cards, Settings, Appearance, Pets and Edit Bot's Pet, `ctx.pet` (`desktop/src/renderer/src/state/pets.ts`, `desktop/src/renderer/src/components/FloatingPet.tsx`); popped-out pets and Quick Ask from a pet (desktop#1909, `desktop/src/main/petWindows.ts`, `desktop/src/renderer/src/components/PetWindow.tsx`); the bot's line in both bubbles (desktop#1912, `desktop/src/renderer/src/state/petSaid.ts`); pets as bots' pictures (desktop#1913, `BotAvatar` in `desktop/src/renderer/src/components/BotsHome.tsx`).
 
 **Code**
-- Phone: `Conduit/Services/BotPets.swift` (the reads, by dashboard and profile, a sheet sent once per revision, the 2-minute recheck (3 s while there's no client, 15 s after a failed read), the pose order, the gallery's order; the bot's line, `PetSaidLine`, read every 5 s while the working line shows its pet), `Conduit/Views/BotPetViews.swift` (the sprite, the small pet, the Pets card and the picker), the working line in `Conduit/Views/ChatActivityRows.swift` with `petProfile` from `Conduit/Views/ChatRowState.swift`, the portraits in `Conduit/Views/V2/V2BotsHome.swift` (with the pose each bot status takes), the list rows in `Conduit/Views/BotRosterView.swift`, Edit Bot's Pet in `Conduit/Views/BotEditorSheet.swift`, the card in `Conduit/Views/AuxiliaryViews.swift`
+- Phone: `Conduit/Services/BotPets.swift` (the reads, by dashboard and profile, a sheet sent once per revision, the 2-minute recheck (3 s while there's no client, 15 s after a failed read), the pose order, the gallery's order; the bot's line, `PetSaidLine`, read every 5 s while the working line shows its pet), `Conduit/Views/BotPetViews.swift` (the sprite, the small pet, the pet as a face (`BotPetPicture`), the Pets card and the picker), the face in `Conduit/Views/BotEditorSheet.swift` (`BotAvatarView`'s `petProfile`, set by `BotMonogramView` in `Conduit/Views/BotRosterView.swift`), the working line in `Conduit/Views/ChatActivityRows.swift` with `petProfile` from `Conduit/Views/ChatRowState.swift`, the portraits in `Conduit/Views/V2/V2BotsHome.swift` (with the pose each bot status takes), the list rows in `Conduit/Views/BotRosterView.swift`, Edit Bot's Pet in `Conduit/Views/BotEditorSheet.swift`, the card in `Conduit/Views/AuxiliaryViews.swift`
 - Desktop: `desktop/src/renderer/src/state/pets.ts`, `desktop/src/renderer/src/components/PetSprite.tsx`, `desktop/src/renderer/src/components/FloatingPet.tsx`, `desktop/src/renderer/src/components/FacePet.tsx`, `desktop/src/renderer/src/components/PetPicker.tsx`, `desktop/src/renderer/src/plugins/pet.ts`, `desktop/src/main/petWindows.ts`, `desktop/src/renderer/src/components/PetWindow.tsx`, `desktop/src/renderer/src/state/petsOutList.ts`, `desktop/src/renderer/src/state/petSaid.ts`
 - Notifier: `notifier/pet_say.py`, `notifier/pet_say_tool.py`, `notifier/dashboard/api/pets.py`
 - Tests: `ConduitTests/BotPetsTests.swift`, `desktop/test/pets.test.ts`, `desktop/test/petWindows.test.ts`, `notifier/tests/test_pet_say.py`
@@ -12196,15 +12199,17 @@ plugin adds nothing; no notifier route)
 - A bot's pet is its Hermes profile's, so a pick saves on the host at once and every app shows it. Whether pets show, and the floating pet's size and place, are this device's own.
 - The bubble shows the newest plugin line, unless an ask is open, which comes first. The bot's own line goes above plugins' lines.
 - A pet pops out by being dragged past the window's edge and let go (Eric, 2026-12-14), not Hermes Desktop's shift-click; a click on it asks its bot in Quick Ask and a double click shows or hides Conduit, as Hermes Desktop's do. Only the main window's pets pop out.
+- Pets as pictures are off until picked on each device: a bot's own photo is its look first.
 - `conduit_pet_say` is offered only while a Conduit uses the profile and the bot has a pet; its line is an aside, never the reply. On the phone it shows in the working line in place of the step (no bubble), so a line said after the turn ends isn't seen there.
 
 **Open gaps**
-- Stage 2's moving picture (the pet as a bot's picture) and stage 3, as listed in the rulings.
+- Stage 3, as listed in the rulings.
+- A pet standing in for a bot's picture keeps its idle pose; the status poses stay with the small pets.
 - A far dashboard's bot (in a combined group's grid, or a chat from another dashboard) shows no pet: pets are read from the dashboard on screen.
 - The phone doesn't listen for Hermes' `pet.changed` (the desktop does): a pet picked elsewhere shows there within 2 minutes.
 - The phone's working line doesn't show a wave or failed pose at a turn's end; the desktop's floating pet does.
 
-**Checked:** 2026-12-14, #4589 with desktop#1822 (stage 1); #4592 (Bots Home list rows, review leftovers); #4593 (step poses on Bots Home, read failures); #4598 (portrait pet clear of the badges); 2026-12-15, #4677 with notifier#1619, desktop#1909 and desktop#1912 (stage 2: pop-outs, Quick Ask, the bot's line).
+**Checked:** 2026-12-14, #4589 with desktop#1822 (stage 1); #4592 (Bots Home list rows, review leftovers); #4593 (step poses on Bots Home, read failures); #4598 (portrait pet clear of the badges); 2026-12-15, #4677 with notifier#1619, desktop#1909 and desktop#1912 (stage 2: pop-outs, Quick Ask, the bot's line); #4679 with desktop#1913 (pets as pictures).
 
 ## HTML written in replies
 

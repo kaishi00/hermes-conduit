@@ -2961,7 +2961,7 @@ private struct BotsHomeItemRow<Menu: View>: View {
             // corner the row's Needs you badge leaves free; a far section's
             // bot has none, its pets aren't read.
             if farSection == nil {
-                BotPetMark(profile: bot.name, pose: PetPose(status), height: 20, moving: animates)
+                BotPetMark(profile: bot.name, pose: PetPose(status), height: 20, moving: animates, besideFace: true)
                     .offset(x: -5, y: -5)
             }
         }
@@ -3119,7 +3119,9 @@ private func botMonogramFace(bot: BotProfile, size: CGFloat, animates: Bool, app
         image: appState.botAvatarImage(for: bot),
         size: size,
         playback: animates ? appState.botAvatarPlayback(for: bot) : nil,
-        face: bot.faceLook
+        face: bot.faceLook,
+        petProfile: bot.name,
+        petMoves: animates
     )
     // Connecting fetches again: a kept row's fetch fails offline.
     .task(id: "\(bot.name)|\(bot.hasAvatar)|\(appState.botAvatarGeneration)|\(appState.isConnected)") {
