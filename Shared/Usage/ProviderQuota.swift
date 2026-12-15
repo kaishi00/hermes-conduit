@@ -178,6 +178,12 @@ struct ProviderQuota: Equatable, Identifiable {
         return nil
     }
 
+    /// Include a current entry: on iOS 27.2 a future-only explicit timeline
+    /// can draw immediately at its first reset, hiding a window too early.
+    static func timelineDates(from now: Date, resets: [Date]) -> [Date] {
+        [now] + resets
+    }
+
     /// Resets still ahead of `now`, soonest first. An open sheet schedules
     /// a redraw at each, so a limit clears when it lifts without a new read.
     func pendingResets(after now: Date) -> [Date] {

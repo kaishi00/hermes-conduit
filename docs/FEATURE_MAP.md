@@ -5721,7 +5721,7 @@ Hermes serves `model.options`) · README.md's context meter line (done)
 **Open gaps**
 - Not tried on a device: the dot's size beside the ring's percent, and the sheet with a pool's accounts.
 
-**Checked:** 2026-12-06, #4072 (the desktop drops a passed reset too, desktop#1389); 2026-12-05, #4054 (a reset that has passed is not a limit, on the sheet, the ring, Settings > Usage, a provider row and the Plan limits widget; tested); 2026-12-04, #3860 (review: reads kept per dashboard and profile, so a Settings > Usage read on screen leaves a far chat's dot; a provider with no quota line yet isn't listed; the far chat's fence tested); 2026-12-03, #3860 (added: issue 3847; a far chat reads its own dashboard's quota)
+**Checked:** 2026-12-15, #4599 (carries bpengu1n's #4577: Settings > Usage and the Context sheet start their quota redraw schedules at the current time, not a future reset; synthetic iOS 27.2 reproduction); 2026-12-06, #4072 (the desktop drops a passed reset too, desktop#1389); 2026-12-05, #4054 (a reset that has passed is not a limit, on the sheet, the ring, Settings > Usage, a provider row and the Plan limits widget; tested); 2026-12-04, #3860 (review: reads kept per dashboard and profile, so a Settings > Usage read on screen leaves a far chat's dot; a provider with no quota line yet isn't listed; the far chat's fence tested); 2026-12-03, #3860 (added: issue 3847; a far chat reads its own dashboard's quota)
 
 ## Context ring before the first message
 

@@ -28,7 +28,7 @@ struct ProviderQuotaDetail: View {
         if pending.isEmpty {
             detail(at: now)
         } else {
-            TimelineView(.explicit(pending)) { context in
+            TimelineView(.explicit(ProviderQuota.timelineDates(from: now, resets: pending))) { context in
                 detail(at: context.date)
             }
         }
@@ -192,7 +192,7 @@ struct PlanLimitsSection: View {
         if resets.isEmpty {
             otherRows(at: now)
         } else {
-            TimelineView(.explicit(resets)) { context in
+            TimelineView(.explicit(ProviderQuota.timelineDates(from: now, resets: resets))) { context in
                 otherRows(at: context.date)
             }
         }
