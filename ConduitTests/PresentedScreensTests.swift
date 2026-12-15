@@ -127,6 +127,24 @@ extension AppStateVoiceCapabilityTests {
                                                 lastUserTurn: { (firstPiece, "send it") }) { _, _ in confirmed = true }
         XCTAssertNotNil(folded["error"])
         XCTAssertFalse(confirmed)
+        // Folded while the tool waits for the words: the fold still counts.
+        let waitingPiece = UUID(), keptPiece = UUID()
+        let refold = PresentedScreensSync(defaults: defaults)
+        await refold.sync(dashboard: "host", profile: "default", installationID: "install-1") { _, _ in
+            ["ok": true, "prompts": [["id": "p3", "title": "Send?", "preview": "Hi", "action_label": "Send",
+                                      "spoken_yes": ["send it"]]]]
+        }
+        let midWait = try XCTUnwrap(refold.prompts.first)
+        refold.noteShown(midWait, userTurn: waitingPiece)
+        var reads = 0
+        let foldedMidWait = await PresentVoiceTool.run(["action": "confirm", "id": midWait.id], sync: refold, lastUserTurn: {
+            reads += 1
+            guard reads > 1 else { return (keptPiece, "hmm") }
+            refold.userTurnFolded([waitingPiece], into: keptPiece)
+            return (keptPiece, "send it")
+        }) { _, _ in confirmed = true }
+        XCTAssertNotNil(foldedMidWait["error"])
+        XCTAssertFalse(confirmed)
 
         // Tapped Not now while the spoken words were on their way: the tap stands.
         var calls = 0

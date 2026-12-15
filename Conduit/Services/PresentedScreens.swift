@@ -1072,12 +1072,12 @@ enum PresentVoiceTool {
         _ answers: @escaping @MainActor (String) -> Bool, to prompt: PresentedConfirm, sync: PresentedScreensSync,
         lastUserTurn: @escaping @MainActor () -> (id: UUID?, text: String)
     ) async -> Bool {
-        let shownAfter = sync.userTurnWhenShown[prompt.panelKey]
         let deadline = ContinuousClock.now + .seconds(2)
         func said() -> Bool {
             let turn = lastUserTurn()
             // A turn from before the panel appeared answers something else.
-            if let shownAfter, turn.id == shownAfter { return false }
+            // Read each time: a turn folded while this waits moves it.
+            if let shownAfter = sync.userTurnWhenShown[prompt.panelKey], turn.id == shownAfter { return false }
             return answers(turn.text)
         }
         while !said() {

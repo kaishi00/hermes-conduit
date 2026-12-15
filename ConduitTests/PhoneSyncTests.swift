@@ -1148,6 +1148,24 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertTrue(source.applied.isEmpty)
     }
 
+    /// A GPT-Live turn the model's words split is folded into its first
+    /// piece: a change noted against a later piece arrived during that turn,
+    /// and a check holding the piece's id reads it through the fold.
+    func testAFoldedTurnKeepsAChangesArrivalOnTheKeptPiece() {
+        let first = UUID(), later = UUID()
+        PhoneVoiceTools.beginWatch(waiting: [], turn: nil)
+        PhoneVoiceTools.noteArrival("ch_fold", userTurn: later)
+        PhoneVoiceTools.usedConfirmation = later
+        PhoneVoiceTools.userTurnFolded([later], into: first)
+        XCTAssertEqual(PhoneVoiceTools.arrivalTurns["ch_fold"], first)
+        XCTAssertEqual(PhoneVoiceTools.usedConfirmation, first)
+        XCTAssertEqual(PhoneVoiceTools.keptTurn(later), first)
+        XCTAssertEqual(PhoneVoiceTools.keptTurn(first), first)
+        PhoneVoiceTools.beginWatch(waiting: [], turn: nil)
+        PhoneVoiceTools.usedConfirmation = nil
+        XCTAssertEqual(PhoneVoiceTools.keptTurn(later), later, "a new call starts with no folds")
+    }
+
     // MARK: Voice mode setting hint
 
     func testVoiceModeNotAllowedIsToldWhereToAllowIt() {
