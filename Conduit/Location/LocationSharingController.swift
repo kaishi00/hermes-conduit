@@ -97,7 +97,8 @@ final class LocationSharingController: ObservableObject {
     /// AppState+Location supplies it; tests supply their own.
     var requestProvider: ((LocationBinding) async -> LocationSyncEngine.Request?)?
     var now: () -> Date = Date.init
-    /// A saved place, a visit or a significant move woke Conduit: the moments
+    /// A saved place, a visit, a significant move or a watched shop woke
+    /// Conduit: the moments
     /// it runs in the background, so the Focus is read again then too, as an
     /// end the Focus filter missed has no wake of its own (issue 4594).
     var backgroundSignal: (() -> Void)?
@@ -568,6 +569,7 @@ final class LocationSharingController: ObservableObject {
     /// far from it the phone was then (how late iOS told the app), and the
     /// entry goes now. Nothing inside a private place.
     private func spotEntered(_ spot: PulseSpotState.Spot, at date: Date) {
+        backgroundSignal?()
         guard readConfigIfNeeded(), watchesSpots else { return }
         let drops = unsentDrops
         Task { @MainActor in

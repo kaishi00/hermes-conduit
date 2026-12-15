@@ -1274,9 +1274,10 @@ extension NotificationE2ETests {
         XCTAssertNotEqual(digest, LocationBackgroundMonitor.monitoredDigest([LocationFixtures.home]))
     }
 
-    /// Issue 4595: the Always session behind the saved places' and walking
-    /// past's events is held exactly while their signals run.
-    func testTheAlwaysSessionIsHeldOnlyWhileBackgroundSignalsRun() {
+    /// Issue 4595: the predicate deciding whether the Always session behind
+    /// the saved places' and walking past's events is held: exactly while
+    /// their signals run. The session itself needs a device.
+    func testTheAlwaysSessionPredicateHoldsOnlyWhileBackgroundSignalsRun() {
         XCTAssertTrue(LocationBackgroundMonitor.wantsAlways(bound: true, background: true, status: .authorizedAlways))
         XCTAssertFalse(LocationBackgroundMonitor.wantsAlways(bound: true, background: true, status: .authorizedWhenInUse))
         XCTAssertFalse(LocationBackgroundMonitor.wantsAlways(bound: true, background: false, status: .authorizedAlways))
