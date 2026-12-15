@@ -2640,6 +2640,14 @@ extension AppStateMultiDashboardTests {
         XCTAssertTrue(appState.chatScreenAwaitsAnotherChat, "the twin named by both its ids")
         appState.finishChatViewportTransition(generation: toTwinByBoth)
 
+        // The chat on screen named by both its ids reads the same way: with
+        // twins on the runtime id they can't be told apart, so it's covered
+        // briefly rather than the twin left showing (the ruling's trade-off).
+        let toSelfByBoth = appState.beginExplicitChatViewportTransition()
+        appState.noteChatScreenOpening(.chat(["far-runtime", "far-stored"]), generation: toSelfByBoth, dashboardID: vps.id)
+        XCTAssertTrue(appState.chatScreenAwaitsAnotherChat, "the stored id is one only some chats on the runtime id carry")
+        appState.finishChatViewportTransition(generation: toSelfByBoth)
+
         let toShared = appState.beginExplicitChatViewportTransition()
         appState.noteChatScreenOpening(.chat(["far-runtime"]), generation: toShared, dashboardID: vps.id)
         XCTAssertFalse(appState.chatScreenAwaitsAnotherChat, "the id on screen")

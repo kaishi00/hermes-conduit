@@ -3798,9 +3798,10 @@ private struct ReviewSummaryCard: View {
     }
 
     private func readChanges() {
-        guard !askedForChanges, rowState.reviewChanges else { return }
+        guard let time = ReviewChanges.readsChanges(asked: askedForChanges, hostKeeps: rowState.reviewChanges,
+                                                    timestamp: timestamp) else { return }
         let date: Date?
-        switch ReviewChanges.cardTime(timestamp) {
+        switch time {
         case .unreadable: return
         case .none: date = nil
         case .at(let at): date = at

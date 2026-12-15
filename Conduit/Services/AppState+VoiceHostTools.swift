@@ -199,7 +199,7 @@ extension AppState {
             }, lastUserTurn: { [weak self] in self?.liveCallLastUserTurn() ?? (nil, "") }) { prompt, approve in
                 await engine.answer(prompt, approve: approve)
                 // Reported in the background: the call hears the outcome now.
-                Task { await self.runPhoneSync(reason: .answered) }
+                Task { [weak self] in await self?.runPhoneSync(reason: .answered) }
             }
             if result["error"] == nil {
                 Self.recordPhoneVoiceUse(tool, arguments: arguments, mode: mode)

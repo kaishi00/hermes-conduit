@@ -585,13 +585,11 @@ enum FeedReportsReread {
             var failed = Set<FeedSource>()
             for case .failed(let source) in answers { failed.insert(source) }
             let rows = merged.rows.filter { !(failed.contains($0.source) && dropsKept($0)) }
-            // A failed store whose kept rows all went keeps no next page:
-            // Load More would read one only for rows the list drops (issue 4522).
-            var next = merged.cursors
-            for source in failed where merged.rows.contains(where: { $0.source == source })
-                && !rows.contains(where: { $0.source == source }) {
-                next[source] = nil
-            }
+            // A failed store whose kept rows all went keeps its next page:
+            // Load More reads only reports the list shows, so older ones of
+            // its other feeds come with it, and a page with none clears it
+            // (#4650's review).
+            let next = merged.cursors
             cursors = next
             moreFailed = same ? moreFailed.filter { failed.contains($0) && next[$0] != nil } : []
             return (rows, next, !moreFailed.isEmpty)
