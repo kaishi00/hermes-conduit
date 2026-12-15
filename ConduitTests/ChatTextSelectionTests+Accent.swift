@@ -69,7 +69,7 @@ extension ChatTextSelectionTests {
         XCTAssertEqual(swatch.traitCollection.conduitAccent, .preset(.amber))
 
         model.choice = .blue
-        Self.settle(host)
+        Self.settle(host) { swatch.traitCollection.conduitAccent == .preset(.blue) }
 
         XCTAssertTrue(
             Self.isClose(try Self.centerColor(of: host.view), ConduitAccentChoice.blue.color(dark: true), tolerance: 0.05),
@@ -94,7 +94,7 @@ extension ChatTextSelectionTests {
         ))
 
         model.choice = .purple
-        Self.settle(host)
+        Self.settle(host) { textView.traitCollection.conduitAccent == .preset(.purple) }
         XCTAssertEqual(textView.traitCollection.conduitAccent, .preset(.purple))
         XCTAssertTrue(Self.isClose(
             textView.tintColor.resolvedColor(with: textView.traitCollection),
@@ -114,7 +114,7 @@ extension ChatTextSelectionTests {
         XCTAssertTrue(Self.isClose(window.tintColor.resolvedColor(with: window.traitCollection), ConduitAccentChoice.amber.color(dark: true)))
 
         model.choice = .blue
-        Self.settle(host)
+        Self.settle(host) { window.traitCollection.conduitAccent == .preset(.blue) }
         XCTAssertTrue(
             Self.isClose(window.tintColor.resolvedColor(with: window.traitCollection), ConduitAccentChoice.blue.color(dark: true)),
             "the window takes the new accent"
@@ -125,7 +125,7 @@ extension ChatTextSelectionTests {
         ), "the colour holds without the accent trait, as in the picker's process")
 
         window.overrideUserInterfaceStyle = .light
-        Self.settle(host)
+        Self.settle(host) { window.traitCollection.userInterfaceStyle == .light }
         XCTAssertTrue(
             Self.isClose(window.tintColor.resolvedColor(with: window.traitCollection), ConduitAccentChoice.blue.color(dark: false)),
             "and still follows light and dark"
@@ -143,10 +143,10 @@ extension ChatTextSelectionTests {
         defer { Self.close(window) }
 
         model.choice = .blue
-        Self.settle(host)
+        Self.settle(host) { window.traitCollection.conduitAccent == .preset(.blue) }
         let sheet = UIViewController()
         host.present(sheet, animated: false)
-        Self.settle(host)
+        Self.settle(host) { sheet.traitCollection.conduitAccent == .preset(.blue) }
         defer { sheet.dismiss(animated: false) }
 
         XCTAssertEqual(window.traitCollection.conduitAccent, .preset(.blue))
@@ -157,7 +157,7 @@ extension ChatTextSelectionTests {
         ), "and draws its accent in it")
 
         model.choice = .green
-        Self.settle(host)
+        Self.settle(host) { sheet.traitCollection.conduitAccent == .preset(.green) }
         XCTAssertEqual(sheet.traitCollection.conduitAccent, .preset(.green), "a new pick reaches an open sheet")
     }
 
@@ -195,16 +195,22 @@ extension ChatTextSelectionTests {
         return window
     }
 
+    /// Runs layout passes for at least 0.15 s, then on until `done` holds
+    /// (5 s at most): a pick reaches the window through a SwiftUI update,
+    /// which a loaded runner can leave past a fixed wait (issue 4573).
     @MainActor
-    private static func settle(_ host: UIViewController) {
-        let deadline = Date().addingTimeInterval(0.15)
-        while Date() < deadline {
+    private static func settle(_ host: UIViewController, until done: () -> Bool = { true }) {
+        let start = Date()
+        while true {
             // As UIKit's own pass would: a window override reaches the
             // window's traits before anything under it lays out.
             host.view.window?.updateTraitsIfNeeded()
             host.view.setNeedsLayout()
             host.view.layoutIfNeeded()
+            host.presentedViewController?.updateTraitsIfNeeded()
             RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+            let waited = Date().timeIntervalSince(start)
+            if waited >= 5 || (waited >= 0.15 && done()) { return }
         }
     }
 
