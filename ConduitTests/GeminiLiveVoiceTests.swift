@@ -462,7 +462,7 @@ extension VoiceConversationControllerTests {
         tokens: FakeGeminiLiveTokens,
         upgradeRefusal: GeminiLiveServerClose? = nil,
         thinking: GeminiLiveProtocol.ThinkingLevel? = nil,
-        thinkingStalls: GeminiLiveThinkingStall.Memory = .init(defaults: nil)
+        thinkingStalls: GeminiLiveThinkingStall.Memory? = nil
     ) -> (GeminiLiveSession, () -> [FakeGeminiLiveSocket]) {
         var sockets: [FakeGeminiLiveSocket] = []
         let session = GeminiLiveSession(
@@ -470,7 +470,8 @@ extension VoiceConversationControllerTests {
             systemInstruction: "test",
             functions: GeminiLiveToolBridge.functionDeclarations,
             thinking: thinking,
-            thinkingStalls: thinkingStalls,
+            // In memory only: a stall must never reach UserDefaults.
+            thinkingStalls: thinkingStalls ?? GeminiLiveThinkingStall.Memory(defaults: nil),
             openSocket: { request in
                 let socket = FakeGeminiLiveSocket(url: request.url!)
                 socket.upgradeRefusal = upgradeRefusal
