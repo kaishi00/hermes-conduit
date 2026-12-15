@@ -92,6 +92,16 @@ extension AppState {
         })
     }
 
+    /// Where an artifact's file is read: another combined dashboard's
+    /// through its kept connection, another profile's (a bot's) as that
+    /// profile, else as the profile in use.
+    func artifactMediaResolver(for item: ArtifactItem) -> GatewayMediaDataURLResolver {
+        if let dashboard = item.dashboardID {
+            return keptGatewayMediaResolver(dashboardID: dashboard, profile: item.otherProfile ?? "default")
+        }
+        return item.otherProfile.map { gatewayMediaResolver(for: $0) } ?? gatewayMediaResolver
+    }
+
     /// Where another combined dashboard's artifact files are read: its kept
     /// connection, as that profile.
     func keptGatewayMediaResolver(dashboardID: UUID, profile: String) -> GatewayMediaDataURLResolver {

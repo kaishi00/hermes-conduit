@@ -100,13 +100,10 @@ struct V2BotsView: View {
                     }
                     .disabled(!canCreate)
                 }
+                // Pulse, Artifacts, Inbox, Live Pages and Studio open from
+                // Places, not shortcuts here (Eric 2026-12-15).
                 if showsSearch {
                     searchField
-                        .transition(.opacity)
-                } else {
-                    // Pulse and Artifacts are global, not any one bot's: small
-                    // shortcuts under the title rather than cards among the bots.
-                    BotsHomeShortcuts()
                         .transition(.opacity)
                 }
             }
