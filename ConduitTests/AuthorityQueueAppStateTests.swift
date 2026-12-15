@@ -190,6 +190,25 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         XCTAssertEqual(appState.messages.filter { $0.role == .reasoning }.map(\.content), ["thinking it over"])
     }
 
+    /// A start of one of two starting sends docks the other at once: it
+    /// waits behind that turn, shown once, without waiting for the next push.
+    func testAStartOfOneStartingSendDocksTheOtherAtOnce() {
+        let appState = makeAppState()
+        appState.activeSessionId = "sess-q"
+        appState.messages = [
+            ChatMessage(id: "local-1", role: .user, content: "hi", timestamp: "1"),
+            ChatMessage(id: "local-2", role: .user, content: "more", timestamp: "2")
+        ]
+        appState.noteOwnSend(admissionID: "adm-1", rowID: "local-1")
+        appState.noteOwnSend(admissionID: "adm-2", rowID: "local-2")
+        appState.handleStreamEvent(.sessionInfo(sessionId: "sess-q", snapshot: Self.snapshot(running: false, rows: [("adm-1", "queued"), ("adm-2", "queued")])))
+        XCTAssertEqual(appState.messages.map(\.id), ["local-1", "local-2"])
+
+        appState.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-1")
+        XCTAssertEqual(appState.messages.map(\.id), ["local-1"], "the other waits in the dock, shown once")
+        XCTAssertEqual(appState.authorityQueue.queued.map(\.admissionID), ["adm-2"])
+    }
+
     /// Another chat's starting rows, left in the store, don't keep a
     /// resumed chat running when its own snapshot lists no queue.
     func testAnotherChatsStartingRowsDontRunAResumedChat() {
@@ -267,11 +286,9 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         screen.apply([first], for: "sess-q", starting: true)
         XCTAssertTrue(screen.startingGraceLapsed(generation: screen.applyGeneration))
         screen.apply([first, second], for: "sess-q", starting: true)
-        screen.setWorking("adm-1", true)
         screen.notice = "Couldn't cancel"
         let left = AuthorityQueueStore()
         left.take(from: screen)
-        XCTAssertEqual(left.working, ["adm-1"], "its buttons still wait")
         XCTAssertEqual(left.notice, "Couldn't cancel")
         XCTAssertEqual(left.queued.map(\.admissionID), ["adm-1"])
         XCTAssertEqual(left.starting, ["adm-2"])

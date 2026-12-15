@@ -266,7 +266,8 @@ final class AuthorityQueueStore: ObservableObject {
         apply(other.rows, for: sessionID, readOnly: other.readOnly)
         waitedPastGrace = other.waitedPastGrace
         starting = other.starting
-        working = other.working
+        // Not `working`: an action in flight finishes on the store it began
+        // on, so a copy here would never clear.
         notice = other.notice
     }
 }
