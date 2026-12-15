@@ -358,8 +358,9 @@ extension AppState {
     private func releaseKeptQueuedSendRow(admissionID: String) {
         shownChat.ownSendRowIDs.removeValue(forKey: admissionID)
         shownChat.startedAdmissionIDs.insert(admissionID)
-        guard var started = takeQueuedSendRow(admissionID: admissionID) else { return }
+        // Listed waiting until the next push, its send never docked or not.
         authorityQueue.drop(admissionID)
+        guard var started = takeQueuedSendRow(admissionID: admissionID) else { return }
         settleReasoningSegmentIntoTranscript()
         started.timestamp = Self.localTimestamp()
         started.queuedTurnStarted = true
