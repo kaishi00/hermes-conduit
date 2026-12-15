@@ -150,6 +150,9 @@ struct V2PulsePage: View {
     @Environment(\.v2Shell) private var shell
     /// Mounted and not under a chat pushed over it.
     @State private var isShown = false
+    /// The shell's tab is this one, as state: a task's copy of the view
+    /// holds `shell` as it was at the tap, so it reads this instead.
+    @State private var isTabShown = true
     /// On screen: shown, in the tab that shows. The shell keeps a visited
     /// tab mounted behind the one selected, where `onDisappear` never fires,
     /// so the tab's own flag counts too. Only a visible page polls the feed
@@ -358,7 +361,10 @@ struct V2PulsePage: View {
             guard !Task.isCancelled else { return }
             withAnimation(ConduitMotion.ease(reduceMotion: UIAccessibility.isReduceMotionEnabled)) { undo = nil }
         }
-        .onAppear { isShown = true }
+        .onAppear {
+            isShown = true
+            isTabShown = shell.isTabActive
+        }
         .onDisappear {
             isShown = false
             leaveVisit()
@@ -369,6 +375,7 @@ struct V2PulsePage: View {
         // Another tab selected over a page kept mounted: the visit ends as if
         // it had gone, so the next one marks its own new cards.
         .onChange(of: shell.isTabActive) { _, active in
+            isTabShown = active
             if !active {
                 leaveVisit()
                 appState.pulseShownDashboardID = nil
@@ -1346,13 +1353,13 @@ struct V2PulsePage: View {
     }
 
     /// A card's request failed. It shows at the top of the list, which can
-    /// be far above the card tapped, so VoiceOver says it too.
-    /// The words stay on the page for its next look; VoiceOver reads them
-    /// only while it's shown, never over a tab or app the person moved to
-    /// while the request was out (a card action's refusal, the + ask's Undo).
+    /// be far above the card tapped, so VoiceOver says it too, but only
+    /// while the page is shown (its tab selected, the app in front): never
+    /// over a tab or app the person moved to while the request was out.
+    /// The words stay on the page for its next look.
     private func showError(_ message: String) {
         errorMessage = message
-        if isShown, appState.isSceneActive { AccessibilityNotification.Announcement(message).post() }
+        if isShown, isTabShown, appState.isSceneActive { AccessibilityNotification.Announcement(message).post() }
     }
 
     private static var alreadyBroughtUpNote: String {
