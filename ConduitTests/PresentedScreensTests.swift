@@ -312,6 +312,12 @@ extension AppStateVoiceCapabilityTests {
         // A refusal Hermes listed as a yes still declines.
         let listedNo = PresentedConfirm(id: "p3", title: "Send?", preview: "", actionLabel: "Send", spokenYes: ["no"])
         XCTAssertEqual(listedNo.spokenAnswer("no"), .declined)
+        // A phrase that is a bare yes with a not in it ("pas de problème")
+        // is still its own phrase taken back.
+        let pasDeProbleme = PresentedConfirm(id: "p4", title: "Send?", preview: "", actionLabel: "Send",
+                                             spokenYes: ["pas de problème"])
+        XCTAssertNil(pasDeProbleme.spokenAnswer("pas de problème, non"))
+        XCTAssertEqual(pasDeProbleme.spokenAnswer("non"), .declined)
         XCTAssertNil(prompt.spokenAnswer("Should I send it?"))
         XCTAssertNil(prompt.spokenAnswer("What's the weather?"))
         XCTAssertTrue(PresentVoiceTool.spokenAnswerNote(prompt, outcome: .confirmed, answered: true).contains("don't say it's sent or done"))

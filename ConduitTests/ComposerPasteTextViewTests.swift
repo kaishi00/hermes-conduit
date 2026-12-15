@@ -866,7 +866,11 @@ final class ComposerPasteTextViewTests: XCTestCase {
     }
 
     /// #4560: when no image type has data, the banner names the data's own
-    /// failure, not the image object's "Could not coerce an item".
+    /// failure, not the image object's "Could not coerce an item". Two
+    /// wordings are the first type's: the handler's own ("Type 4 has no
+    /// data.") where NSItemProvider passes it through, and its own error
+    /// naming the type ("Cannot load representation of type public.png")
+    /// on the iOS 26 simulator.
     func testPasteItemProvidersReportsTheFirstDataErrorWhenEveryTypeFails() async {
         let view = ImagePasteTextView()
         let provider = NSItemProvider()
