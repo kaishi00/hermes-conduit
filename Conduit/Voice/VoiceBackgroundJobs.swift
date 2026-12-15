@@ -239,6 +239,26 @@ struct VoiceBackgroundJob: Identifiable, Equatable {
 }
 
 /// Where a follow-up put into a running request stands (#451).
+/// The admission a voice request's own send was given, told by that send
+/// (HermesClient.sendPrompt, from its receipt) to the request waiting on
+/// it, so another send that overlapped it, typed here or from a Shortcut,
+/// is never taken for it (#4655's review). First told wins.
+@MainActor
+final class SubmissionReceipt {
+    private(set) var admission: String?
+
+    func note(_ admission: String) {
+        guard self.admission == nil, !admission.isEmpty else { return }
+        self.admission = admission
+    }
+}
+
+/// The request whose send is under way in this task: a task-local, so it
+/// reaches the send through the composer's path too, and no other task's.
+enum SubmissionReceipts {
+    @TaskLocal static var current: SubmissionReceipt?
+}
+
 enum VoiceFollowUpState: Equatable {
     /// The interrupt is on its way to Hermes.
     case sending
@@ -407,11 +427,6 @@ struct VoiceBackgroundJobBackend {
     /// while its session is made can't file it under another bot.
     var activeProfile: @MainActor () -> String? = { nil }
     var submit: @MainActor (_ sessionID: String, _ text: String) async throws -> Void
-    /// The admission ids the session authority gave the chat's last few
-    /// sends from this device, newest last, with each send's words
-    /// (HermesClient.admissionReceipts); none on a server that names none
-    /// (issue 4338).
-    var admissionReceipts: @MainActor (_ sessionID: String) -> [(admission: String, text: String)] = { _ in [] }
     /// Tells the plugin where a job's request came from, just before its
     /// submit (TurnSurface, #888): spoken, from the Watch for a Watch call's
     /// job. Returns what forgets that report when the submit fails or a
@@ -2155,13 +2170,13 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             let prompt = Self.jobPrompt(for: trimmed.text)
             // From the report on: a typed turn's ending meanwhile waits for
             // the receipt as during the submit (#4655's review).
-            let admittedBefore = beginAdmission(jobID, sessionID: sessionID)
+            let receipt = beginAdmission(jobID)
             let dropTurnSurface = await backend.reportTurnSurface(sessionID, prompt, true)
             // A cancel while the report went sends nothing. Until the submit
             // begins, a cancel never interrupts the chat, whose running turn
             // would be another's.
             guard generation == self.generation, job(jobID)?.status == .starting else {
-                if generation == self.generation { learnAdmission(jobID, sessionID: nil, before: [], words: prompt) }
+                if generation == self.generation { learnAdmission(jobID, receipt: nil) }
                 dropTurnSurface(VoiceJobNotSentError())
                 return
             }
@@ -2173,14 +2188,16 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             defer { update(jobID) { $0.submitInFlight = false } }
             notePromptSent(prompt, for: jobID)
             do {
-                try await backend.submit(sessionID, prompt)
+                try await SubmissionReceipts.$current.withValue(receipt) {
+                    try await backend.submit(sessionID, prompt)
+                }
                 // Hermes has it: an error after this is its turn's, not a refusal.
                 if generation == self.generation {
                     update(jobID) { $0.requestTaken = true }
-                    learnAdmission(jobID, sessionID: sessionID, before: admittedBefore, words: prompt)
+                    learnAdmission(jobID, receipt: receipt)
                 }
             } catch {
-                if generation == self.generation { learnAdmission(jobID, sessionID: nil, before: [], words: prompt) }
+                if generation == self.generation { learnAdmission(jobID, receipt: nil) }
                 dropTurnSurface(error)
                 // Cancelled meanwhile: Hermes may have taken it before the
                 // answer was lost, so the cancel is repeated (issue 2295).
@@ -2947,27 +2964,23 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     private var eventsAwaitingAdmission: [UUID: [(event: StreamEvent, sessionID: String, turnFailure: TurnFailure?, admissionID: String)]] = [:]
 
     /// A request's report and submit begin: until its receipt, every event
-    /// naming an admission waits. Returns the admissions the chat's earlier
-    /// receipts named, so one of theirs isn't mistaken for this request's.
-    private func beginAdmission(_ jobID: UUID, sessionID: String) -> Set<String> {
+    /// naming an admission waits. Returns what its own send tells the
+    /// admission it was given (`SubmissionReceipts`).
+    private func beginAdmission(_ jobID: UUID) -> SubmissionReceipt {
         update(jobID) {
             $0.admissionID = nil
             $0.awaitsAdmission = true
         }
-        return Set(backend.admissionReceipts(sessionID).map(\.admission))
+        return SubmissionReceipt()
     }
 
-    /// The submit answered (`sessionID` nil: it failed or never went): the
-    /// job takes the admission its own receipt named, found by the words it
-    /// sent among the receipts that came since it began (the only one, when
-    /// the words were reshaped on the way), and the events that waited for
-    /// it are told again in order, the request's own as its, another
-    /// admission's as the chat's. With none named, they are taken as before
-    /// (issue 4338).
-    private func learnAdmission(_ jobID: UUID, sessionID: String?, before: Set<String>, words: String) {
-        let since = sessionID.map { backend.admissionReceipts($0) }?
-            .filter { !$0.admission.isEmpty && !before.contains($0.admission) } ?? []
-        let learned = since.last(where: { $0.text == words })?.admission ?? (since.count == 1 ? since[0].admission : nil)
+    /// The submit answered (`receipt` nil: it failed or never went): the job
+    /// takes the admission its own send was given, and the events that
+    /// waited for it are told again in order, the request's own as its,
+    /// another admission's as the chat's. With none named, they are taken
+    /// as before (issue 4338).
+    private func learnAdmission(_ jobID: UUID, receipt: SubmissionReceipt?) {
+        let learned = receipt?.admission
         update(jobID) {
             $0.awaitsAdmission = false
             if let learned { $0.admissionID = learned }
@@ -3231,20 +3244,22 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 // In flight whatever a typed turn's events make of its
                 // status meanwhile: a hand-back waits for the answer.
                 threadSubmitInFlight = next.id
-                let admittedBefore = beginAdmission(next.id, sessionID: target)
+                let receipt = beginAdmission(next.id)
                 let runtimeID: String
                 do {
-                    runtimeID = try await backend.submitThreadTurn(thread, target, turnText)
+                    runtimeID = try await SubmissionReceipts.$current.withValue(receipt) {
+                        try await backend.submitThreadTurn(thread, target, turnText)
+                    }
                 } catch {
                     if generation == self.generation {
                         threadSubmitInFlight = nil
-                        learnAdmission(next.id, sessionID: nil, before: [], words: turnText)
+                        learnAdmission(next.id, receipt: nil)
                     }
                     throw error
                 }
                 guard generation == self.generation else { return }
                 threadSubmitInFlight = nil
-                learnAdmission(next.id, sessionID: runtimeID.isEmpty ? target : runtimeID, before: admittedBefore, words: turnText)
+                learnAdmission(next.id, receipt: receipt)
                 // Only once Hermes took it: a turn sent back in line goes
                 // again with its own lines.
                 noteContextSent(trimmed.lines, to: thread)

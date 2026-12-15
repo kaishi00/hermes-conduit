@@ -71,18 +71,9 @@ final class FakeVoiceJobBackend {
     /// Runs inside submit, so a test can deliver events mid-submission.
     var onSubmit: (@MainActor (_ sessionID: String) -> Void)?
     /// The admission each send's receipt names, as the session authority's
-    /// does (issue 4338): a send's, or a thread turn's, recorded under its
-    /// chat once its submit returns; the chat's last one is kept otherwise.
+    /// does (issue 4338): a send's, or a thread turn's, told to the request
+    /// whose send it is (SubmissionReceipts) once its submit returns.
     var admitsOnSubmit: String?
-    private(set) var admissions: [String: [(admission: String, text: String)]] = [:]
-    /// Runs right after a submit's receipt is recorded: another send from
-    /// this device admitted then is the chat's last (#4655's review).
-    var afterReceipt: (@MainActor () -> Void)?
-
-    /// Another send from this device the authority admitted in the chat.
-    func noteOtherReceipt(_ admission: String, text: String, in sessionID: String) {
-        admissions[sessionID, default: []].append((admission, text))
-    }
     /// Awaited inside submit, after `onSubmit`, so a test can cancel while
     /// the submit is on its way.
     var duringSubmit: (@MainActor () async -> Void)?
@@ -216,10 +207,8 @@ final class FakeVoiceJobBackend {
                 self.onSubmit?(id)
                 await self.duringSubmit?()
                 if let error = self.submitError { throw error }
-                if let admission = self.admitsOnSubmit { self.admissions[id, default: []].append((admission, text)) }
-                self.afterReceipt?()
+                if let admission = self.admitsOnSubmit { SubmissionReceipts.current?.note(admission) }
             },
-            admissionReceipts: { [self] id in self.admissions[id] ?? [] },
             reportTurnSurface: { [self] id, text, fromWatch in
                 self.surfaceReports.append((id, text, fromWatch))
                 await self.onSurfaceReport?()
@@ -267,8 +256,7 @@ final class FakeVoiceJobBackend {
                 self.onThreadSubmit?()
                 await self.duringThreadSubmit?()
                 if let error = self.threadSubmitError { throw error }
-                if let admission = self.admitsOnSubmit { self.admissions[runtimeID, default: []].append((admission, text)) }
-                self.afterReceipt?()
+                if let admission = self.admitsOnSubmit { SubmissionReceipts.current?.note(admission) }
                 return runtimeID
             },
             redirect: { [self] id, text in
@@ -2213,14 +2201,16 @@ extension VoiceConversationControllerTests {
         XCTAssertNil(supervisor.jobs.first?.waitingApproval)
     }
 
-    /// #4655's review: a send typed on this device whose receipt came in
-    /// after the request's isn't the request's admission: the request
-    /// finds its own receipt by its words.
+    /// #4655's review: a send typed on this device, or from a Shortcut,
+    /// while the request's is under way is admitted in a task of its own:
+    /// its receipt isn't the request's, whichever comes in last.
     func testARequestTakesItsOwnReceiptNotAnOverlappingSends() async {
         let chat = VoiceThreadTarget(runtimeSessionID: "rt-chat", storedSessionID: "st-chat", title: "Build")
         let (supervisor, fake) = makeThreadSupervisor()
         fake.admitsOnSubmit = "adm-call"
-        fake.afterReceipt = { [weak fake] in fake?.noteOtherReceipt("adm-typed", text: "what about lunch", in: "rt-chat") }
+        fake.duringSubmit = {
+            await Task.detached { @MainActor in SubmissionReceipts.current?.note("adm-typed") }.value
+        }
         _ = await supervisor.continueJob(instructions: "and the logs", in: chat)
         guard await waitFor({ supervisor.jobs.first?.status == .running }) else { return }
         XCTAssertEqual(supervisor.jobs.first?.admissionID, "adm-call")
@@ -2230,10 +2220,14 @@ extension VoiceConversationControllerTests {
         // The same for a thread turn.
         let (turns, turnsFake) = makeThreadSupervisor()
         turnsFake.admitsOnSubmit = "adm-turn"
-        turnsFake.afterReceipt = { [weak turnsFake] in turnsFake?.noteOtherReceipt("adm-typed", text: "what about lunch", in: "rt-chat") }
+        turnsFake.duringThreadSubmit = {
+            await Task.detached { @MainActor in SubmissionReceipts.current?.note("adm-typed") }.value
+        }
         _ = turns.startThreadTurn(request: "check the build")
         guard await waitFor({ turns.jobs.first?.status == .running }) else { return }
         XCTAssertEqual(turns.jobs.first?.admissionID, "adm-turn")
+        // And outside any request's send, nothing is told.
+        XCTAssertNil(SubmissionReceipts.current)
     }
 
     /// #4655's review: the hold starts with the report. A typed turn that

@@ -3102,7 +3102,6 @@ final class AppState: ObservableObject {
                 let client = try await self.clientForVoiceRequest(about: .session(sessionID))
                 _ = try await client.sendPrompt(sessionID, text: text, surface: AppState.spokenPromptSurface, voiceTurn: true)
             },
-            admissionReceipts: { HermesClient.admissionReceipts(for: $0) },
             reportTurnSurface: { [weak self] sessionID, text, fromWatch in
                 guard let self else { return { _ in } }
                 // The call's dashboard, whose plugin takes the report: a
