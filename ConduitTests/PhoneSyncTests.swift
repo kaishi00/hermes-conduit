@@ -1166,6 +1166,31 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(PhoneVoiceTools.keptTurn(later), later, "a new call starts with no folds")
     }
 
+    /// The wait for a change's yes reads its arrival turn through a fold that
+    /// lands while it waits: the kept piece's words began before the change.
+    func testAFoldDuringTheWaitForAYesStillRefusesTheArrivalTurn() async {
+        let first = UUID(), later = UUID()
+        PhoneVoiceTools.beginWatch(waiting: [], turn: nil)
+        PhoneVoiceTools.usedConfirmation = nil
+        defer { PhoneVoiceTools.beginWatch(waiting: [], turn: nil); PhoneVoiceTools.usedConfirmation = nil }
+        var reads = 0
+        let refused = await PhoneVoiceTools.userSaysYes(cancelsAlarm: false, excluding: later, readOnce: false) {
+            reads += 1
+            guard reads > 1 else { return (later, "hmm") }
+            PhoneVoiceTools.userTurnFolded([later], into: first)
+            return (first, "yes")
+        }
+        XCTAssertFalse(refused)
+        XCTAssertGreaterThan(reads, 2, "kept reading until the deadline")
+
+        // A later turn's yes is taken, once.
+        let next = UUID()
+        let taken = await PhoneVoiceTools.userSaysYes(cancelsAlarm: false, excluding: later, readOnce: true) { (next, "yes") }
+        XCTAssertTrue(taken)
+        let again = await PhoneVoiceTools.userSaysYes(cancelsAlarm: false, excluding: nil, readOnce: true) { (next, "yes") }
+        XCTAssertFalse(again, "one yes answers one change")
+    }
+
     // MARK: Voice mode setting hint
 
     func testVoiceModeNotAllowedIsToldWhereToAllowIt() {
