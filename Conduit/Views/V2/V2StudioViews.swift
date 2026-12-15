@@ -32,6 +32,13 @@ final class StudioFilmsModel: ObservableObject {
     /// List reads started, so only the newest one's answer is shown (as the film page's reads).
     private var reads = 0
 
+    /// Another dashboard's films never show under this one, even when its read fails.
+    func forget() {
+        reads += 1
+        films = []
+        phase = .loading
+    }
+
     func reload(_ client: StudioFilmsClient) async {
         // A read started earlier (a second Refresh, a pull while one is out) that answers after a newer one never
         // puts the older list back.
@@ -511,13 +518,24 @@ struct V2StudioScreen: View {
         .onReceive(appState.$dashboardSwitchGeneration) { now in
             guard now != visit else { return }
             guard inTab else { return dismiss() }
-            // a tab stays: it takes the new dashboard's films, from the list
-            visit = now
-            client = appState.studioFilmsClient
-            dashboardID = appState.activeDashboardID
+            // a tab stays, back at its list; the new dashboard's films come once it has taken over (below)
             path = []
-            Task { await model.reload(client) }
         }
+        // The generation publishes before it's stored, and the dashboard and its connection come after it: a
+        // client made then would be the one left's, refusing every read.
+        .onChange(of: appState.activeDashboardID) { _, _ in adoptSwitch() }
+        .onChange(of: appState.isConnected) { _, _ in adoptSwitch() }
+    }
+
+    /// A tab takes the new dashboard's films, from the list, once it's connected.
+    private func adoptSwitch() {
+        guard inTab, appState.isConnected, appState.dashboardSwitchGeneration != visit else { return }
+        visit = appState.dashboardSwitchGeneration
+        client = appState.studioFilmsClient
+        dashboardID = appState.activeDashboardID
+        path = []
+        model.forget()
+        Task { await model.reload(client) }
     }
 
     @ViewBuilder

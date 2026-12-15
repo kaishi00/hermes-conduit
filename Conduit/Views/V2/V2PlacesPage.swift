@@ -92,6 +92,9 @@ final class PlacesModel: ObservableObject {
 
     @Published private(set) var films: [Film]?
     @Published private(set) var posters: [String: UIImage] = [:]
+    /// What each poster was read from (the film's update and the picture's
+    /// key): a film changed since, or a new poster, reads it again.
+    private var posterTags: [String: String] = [:]
     @Published private(set) var pulseCards: [PulseCard]?
     @Published private(set) var artifacts: [ArtifactItem]?
     private var generation = 0
@@ -102,6 +105,7 @@ final class PlacesModel: ObservableObject {
         generation += 1
         films = nil
         posters = [:]
+        posterTags = [:]
         pulseCards = nil
         artifacts = nil
     }
@@ -160,14 +164,24 @@ final class PlacesModel: ObservableObject {
             guard reading == generation else { return }
             films?[index].waiting = PlacesPreview.waiting(film)
             films?[index].ask = film.needs.first.map { "\(film.agentName($0.by)): \($0.prompt)" }
-            guard posters[summary.id] == nil, let key = PlacesPreview.poster(film),
+            guard let key = PlacesPreview.poster(film) else {
+                // its poster is gone: the film shows without one
+                posters[summary.id] = nil
+                posterTags[summary.id] = nil
+                continue
+            }
+            let tag = "\(summary.updated?.timeIntervalSince1970 ?? 0)|\(key)"
+            guard posters[summary.id] == nil || posterTags[summary.id] != tag,
                   let file = try? await client.preview(summary.id, file: key) else { continue }
             // Studio clears its previews' folder when it opens: the picture is
             // read at once and its file let go.
             let image = await Task.detached(priority: .utility) { Self.downsampled(file) }.value
             try? FileManager.default.removeItem(at: file)
             guard reading == generation else { return }
-            if let image { posters[summary.id] = image }
+            if let image {
+                posters[summary.id] = image
+                posterTags[summary.id] = tag
+            }
         }
     }
 
@@ -191,6 +205,10 @@ struct V2PlacesPage: View {
     @StateObject private var pages = PagesListModel()
     @State private var studio: StudioOpening?
     @State private var openPage: PageRow?
+    @Environment(\.v2Shell) private var shell
+    /// Shown once already: the next appearance is a page pushed over it
+    /// popping, and what was cleared or made there shows.
+    @State private var appeared = false
 
     /// Studio over Places, at a film or at its list.
     private struct StudioOpening: Identifiable {
@@ -293,12 +311,30 @@ struct V2PlacesPage: View {
             pages.reset()
             openPage = nil
         }
-        .fullScreenCover(item: $studio) { opening in
+        .onChange(of: appState.activeProfile) { _, _ in
+            // nor another bot's files and cards under this one, even when its read fails
+            model.reset()
+        }
+        .onAppear {
+            defer { appeared = true }
+            guard appeared else { return }
+            readAgain()
+        }
+        .onChange(of: shell.isTabActive) { _, active in
+            // the shell keeps a tab left: back on it, what changed meanwhile shows
+            if active { readAgain() }
+        }
+        .fullScreenCover(item: $studio, onDismiss: readAgain) { opening in
             V2StudioScreen(appState: appState, opening: opening.film)
         }
         .sheet(item: $openPage) { row in
             PageViewerSheet(summary: row.page, client: appState.pagesClient(for: row.source))
         }
+    }
+
+    private func readAgain() {
+        guard appState.isConnected else { return }
+        Task { await read() }
     }
 
     private func read() async {
