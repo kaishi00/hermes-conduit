@@ -240,8 +240,9 @@ struct V2ShellContext: Equatable {
     var foldHalves: WindowFold.Halves? { values.foldHalves }
     var hasStatusStrip: Bool { values.hasStatusStrip }
 
-    /// A page standing as its tab's root keeps the strip's tabs beside it
-    /// (`V2StatusStrip.pageToolbarFolds`): its toolbar folds to two buttons.
+    /// A page standing as its tab's root keeps the strip's tabs beside it,
+    /// on a trailing strip (`V2StatusStrip.pageToolbarFolds`): its toolbar
+    /// folds to two buttons.
     var foldsPageToolbar: Bool {
         V2StatusStrip.pageToolbarFolds(trailingStrip: values.statusStripIsTrailing, isSplit: isSplit, isRootCovered: isRootCovered)
     }
