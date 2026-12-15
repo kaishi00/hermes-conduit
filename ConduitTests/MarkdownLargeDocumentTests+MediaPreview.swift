@@ -286,6 +286,19 @@ extension MarkdownLargeDocumentTests {
         XCTAssertEqual(AttachmentPreviewFilename.make(name: "  ", uri: "/uploads/abc.png"), "abc.png")
     }
 
+    // MARK: - Turning with the phone
+
+    /// Issue 4641: a video's preview turns with an iPhone; a picture, a
+    /// recording or a document keeps the app's portrait.
+    func testMediaPreview_OnlyAVideoTurnsWithThePhone() {
+        XCTAssertTrue(MediaPreviewPresenter.turnsWithPhone(URL(fileURLWithPath: "/tmp/a/clip.mp4")))
+        XCTAssertTrue(MediaPreviewPresenter.turnsWithPhone(URL(fileURLWithPath: "/tmp/a/Trip.MOV")))
+        XCTAssertTrue(MediaPreviewPresenter.turnsWithPhone(URL(fileURLWithPath: "/tmp/a/talk.webm")))
+        XCTAssertFalse(MediaPreviewPresenter.turnsWithPhone(URL(fileURLWithPath: "/tmp/a/song.m4a")))
+        XCTAssertFalse(MediaPreviewPresenter.turnsWithPhone(URL(fileURLWithPath: "/tmp/a/report.pdf")))
+        XCTAssertFalse(MediaPreviewPresenter.turnsWithPhone(URL(fileURLWithPath: "/tmp/a/photo.png")))
+    }
+
     // MARK: - Content policy
 
     func testMediaPreview_RefusesActiveWebContentByExtensionOrMIME() {

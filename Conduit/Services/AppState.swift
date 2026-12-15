@@ -4335,7 +4335,7 @@ final class AppState: ObservableObject {
     var pendingResumeSideChatContext: String?
     /// The last call attached to a chat, which a reconnect in the same chat
     /// goes on as (#556) instead of starting a second call.
-    var lastChatCall: (recorder: VoiceTranscriptRecorder, chatID: String, runtimeID: String?, startedAt: Date, endedAt: Date)?
+    var lastChatCall: (recorder: VoiceTranscriptRecorder, chatID: String, runtimeID: String?, dashboard: String, startedAt: Date, endedAt: Date)?
     /// Calls begun so far, so a hang-up's late lookup can tell a newer call
     /// has begun since.
     var voiceCallStarts = 0

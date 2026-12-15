@@ -5101,6 +5101,18 @@ final class HermesClientTests: XCTestCase {
         XCTAssertEqual(InterfaceOrientationGate.supported(idiom: .pad, landscapeHolders: 0), .all)
     }
 
+    /// A video player holds the turning like a bot's full screen (issue
+    /// 4641), so the screens under it keep their width, and its close hands
+    /// it back once.
+    func testAVideoPlayerHoldsTheTurningUntilItCloses() {
+        let before = InterfaceOrientationGate.landscapeHolders
+        InterfaceOrientationGate.allowTurning()
+        XCTAssertEqual(InterfaceOrientationGate.landscapeHolders, before + 1)
+        XCTAssertEqual(InterfaceOrientationGate.holdLeft, .infinity, "The screens under it keep their width")
+        InterfaceOrientationGate.endLandscape()
+        XCTAssertEqual(InterfaceOrientationGate.landscapeHolders, before)
+    }
+
     /// Turned sideways for a bot's screen, an iPhone's screens under it keep
     /// the width they had (else the tabs split, rebuilding the views the
     /// screen opened from, and it closed back to the Bot Chat), until the

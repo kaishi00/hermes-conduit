@@ -624,6 +624,9 @@ final class CallSideChatTests: XCTestCase {
         XCTAssertEqual(first?.chatID, "rt-same")
         XCTAssertTrue(appState.lastChatCall?.recorder === first)
 
+        // As a call does: the hang-up lets the chat go, the next call takes it again.
+        supervisor.detachLiveThread()
+        supervisor.attachLiveThread(chat)
         appState.beginVoiceCallRecordingForTesting(engine: .localLive, turns: [])
         XCTAssertNotNil(appState.voiceCallRecorder)
         XCTAssertFalse(appState.voiceCallRecorder === first)

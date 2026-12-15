@@ -536,7 +536,8 @@ extension AppState {
                 chatID: chatID, profile: profile, now: Date(),
                 lastRuntimeID: last.runtimeID, runtimeID: resume == nil ? thread?.runtimeSessionID : nil,
                 lastChatProfile: last.recorder.chatProfile,
-                chatProfile: thread.flatMap { Self.voiceCallChatProfile(for: $0, profile: profile) }
+                chatProfile: thread.flatMap { Self.voiceCallChatProfile(for: $0, profile: profile) },
+                lastDashboard: last.dashboard, dashboard: callDashboard.id
             ) ? last : nil
         }
         lastChatCall = nil
@@ -725,7 +726,8 @@ extension AppState {
             recorder.chatProfile = Self.voiceCallChatProfile(for: attachment.thread, profile: recorder.profile)
         }
         if let chatID = recorder.chatID, let attachment {
-            lastChatCall = (recorder, chatID, attachment.thread.runtimeSessionID, attachment.startedAt, attachment.endedAt ?? Date())
+            lastChatCall = (recorder, chatID, attachment.thread.runtimeSessionID, voiceCallDashboard?.id ?? "-",
+                            attachment.startedAt, attachment.endedAt ?? Date())
         }
         voiceCallTranscriptSubscription = nil
         voiceCallRecorder = nil
@@ -799,7 +801,7 @@ extension AppState {
                         runtimeID: attachment.thread.runtimeSessionID, durableID: stored,
                         profile: attachment.thread.profile ?? recorder.profile, source: .activeList
                     )
-                    self.lastChatCall = (recorder, stored, attachment.thread.runtimeSessionID,
+                    self.lastChatCall = (recorder, stored, attachment.thread.runtimeSessionID, callDashboard?.id ?? "-",
                                          attachment.startedAt, attachment.endedAt ?? Date())
                 }
             }
