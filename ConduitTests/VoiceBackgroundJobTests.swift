@@ -2162,6 +2162,47 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(supervisor.jobs.first?.result, "Green.")
     }
 
+    /// #4655's review: words Hermes runs as the chat's next turn run under
+    /// an admission of their own; the request follows it and ends on that
+    /// turn's reply, as an own-session job's queued follow-up does.
+    func testAContinuedJobsQueuedFollowUpEndsOnItsOwnNextTurn() async throws {
+        let chat = VoiceThreadTarget(runtimeSessionID: "rt-chat", storedSessionID: "st-chat", title: "Build")
+        let (supervisor, fake) = makeThreadSupervisor()
+        fake.admitsOnSubmit = "adm-call"
+        _ = await supervisor.continueJob(instructions: "book a table for Sam", in: chat)
+        guard await waitFor({ supervisor.jobs.first?.admissionID == "adm-call" }) else { return }
+        let job = try XCTUnwrap(supervisor.jobs.first)
+        fake.redirectResults = [.queued]
+        let outcome = await supervisor.followUp(jobID: job.id, words: "make it Alex")
+        XCTAssertEqual(outcome, .queued(title: job.title))
+        supervisor.observe(.messageComplete(sessionId: "rt-chat", messageId: "m-1", content: "Booked for Sam.", reasoning: nil),
+                           admissionID: "adm-call")
+        XCTAssertTrue(supervisor.jobs.first?.status.isActive == true, "the words' own turn is still to come")
+        supervisor.observe(.messageStart(sessionId: "rt-chat"), admissionID: "adm-next")
+        supervisor.observe(.messageComplete(sessionId: "rt-chat", messageId: "m-2", content: "Changed it to Alex.", reasoning: nil),
+                           admissionID: "adm-next")
+        XCTAssertEqual(supervisor.jobs.first?.status, .finished)
+        XCTAssertEqual(supervisor.jobs.first?.result, "Changed it to Alex.")
+    }
+
+    /// #4655's review: another admission's approval while the receipt waits
+    /// is held too, then goes to the chat: the call isn't given its card.
+    func testAnotherAdmissionsApprovalWhileTheReceiptWaitsIsntTheJobs() async {
+        let chat = VoiceThreadTarget(runtimeSessionID: "rt-chat", storedSessionID: "st-chat", title: "Build")
+        let (supervisor, fake) = makeThreadSupervisor()
+        fake.admitsOnSubmit = "adm-call"
+        let approval = ApprovalActivity(sessionId: "rt-chat", command: "rm -rf /tmp/x", description: "Delete",
+                                        choices: nil, allowPermanent: false, smartDenied: false,
+                                        status: .pending, choice: nil, error: nil)
+        fake.duringSubmit = { [weak supervisor] in
+            supervisor?.observe(.approval(sessionId: "rt-chat", activity: approval), admissionID: "adm-typed")
+        }
+        _ = await supervisor.continueJob(instructions: "and the logs", in: chat)
+        guard await waitFor({ supervisor.jobs.first?.admissionID == "adm-call" }) else { return }
+        XCTAssertNotEqual(supervisor.jobs.first?.status, .needsInput, "a typed turn's card isn't the call's to answer")
+        XCTAssertNil(supervisor.jobs.first?.waitingApproval)
+    }
+
     /// Issue 4338: a phone call's thread turn in its chat takes only its
     /// own admission's reply too.
     func testAThreadTurnTakesOnlyItsOwnAdmissionsReply() async {

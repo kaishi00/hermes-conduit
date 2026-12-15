@@ -2152,11 +2152,15 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             let trimmed = Self.requestWithoutContextSent(request, sent: contextSent(to: chat))
             contextLines = trimmed.lines
             let prompt = Self.jobPrompt(for: trimmed.text)
+            // From the report on: a typed turn's ending meanwhile waits for
+            // the receipt as during the submit (#4655's review).
+            let admittedBefore = beginAdmission(jobID, sessionID: sessionID)
             let dropTurnSurface = await backend.reportTurnSurface(sessionID, prompt, true)
             // A cancel while the report went sends nothing. Until the submit
             // begins, a cancel never interrupts the chat, whose running turn
             // would be another's.
             guard generation == self.generation, job(jobID)?.status == .starting else {
+                if generation == self.generation { learnAdmission(jobID, sessionID: nil, before: nil) }
                 dropTurnSurface(VoiceJobNotSentError())
                 return
             }
@@ -2167,7 +2171,6 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             // Holds the chat through the repeated cancel below too.
             defer { update(jobID) { $0.submitInFlight = false } }
             notePromptSent(prompt, for: jobID)
-            let admittedBefore = beginAdmission(jobID, sessionID: sessionID)
             do {
                 try await backend.submit(sessionID, prompt)
                 // Hermes has it: an error after this is its turn's, not a refusal.
@@ -2935,11 +2938,12 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     private var callChatClaimWaits = 0
     /// The thread turn whose send Hermes hasn't answered yet.
     private var threadSubmitInFlight: UUID?
-    /// Ending events (completions, errors, interruptions) that named an
+    /// Ending events (completions, errors, interruptions) and asks
+    /// (approvals, questions, input and connect cards) that named an
     /// admission while their chat's request waited for its own (issue
     /// 4338), by job: each is the request's or a turn typed elsewhere's,
     /// told apart once the receipt names it.
-    private var completionsAwaitingAdmission: [UUID: [(event: StreamEvent, turnFailure: TurnFailure?, admissionID: String)]] = [:]
+    private var eventsAwaitingAdmission: [UUID: [(event: StreamEvent, turnFailure: TurnFailure?, admissionID: String)]] = [:]
 
     /// A request's submit begins: until its receipt, a completion naming an
     /// admission waits. Returns the chat's last admission before it, so a
@@ -2963,7 +2967,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             $0.awaitsAdmission = false
             if let learned { $0.admissionID = learned }
         }
-        for held in completionsAwaitingAdmission.removeValue(forKey: jobID) ?? [] {
+        for held in eventsAwaitingAdmission.removeValue(forKey: jobID) ?? [] {
             observe(held.event, turnFailure: held.turnFailure, admissionID: held.admissionID)
         }
     }
@@ -3531,7 +3535,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// boundaries, where the ledger no longer belongs to the active gateway.
     func reset() {
         generation &+= 1
-        completionsAwaitingAdmission = [:]
+        eventsAwaitingAdmission = [:]
         // A call's host tools carry its mode's consent: never the next call's.
         hostTools = []
         hostToolsMode = nil
@@ -3622,14 +3626,22 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         // isn't this request's: the call hears it as the chat's (issue 4338).
         if let admissionID, !admissionID.isEmpty, before.continuesChat || before.isThreadTurn {
             if let own = before.admissionID, own != admissionID {
-                noteUnownedChatTurn(event, sessionID: sessionID)
-                return
+                // Words the call sent on, which Hermes runs as the chat's
+                // next turn (queued) or a turn in place of the one cut off,
+                // run under an admission of their own: the request follows
+                // it (#4655's review).
+                guard before.followUp == .queued || before.followUp == .accepted else {
+                    noteUnownedChatTurn(event, sessionID: sessionID)
+                    return
+                }
+                jobs[index].admissionID = admissionID
             }
             // An event that would end the request (its completion, an
-            // error, an interruption) waits for the receipt too: another
-            // admission's could otherwise end it as cancelled or failed.
-            if before.admissionID == nil, before.awaitsAdmission, Self.endsJob(event) {
-                completionsAwaitingAdmission[before.id, default: []].append((event, turnFailure, admissionID))
+            // error, an interruption) or ask the user something waits for
+            // the receipt too: another admission's could otherwise end it as
+            // cancelled or failed, or give the call its card to answer.
+            if before.admissionID == nil, before.awaitsAdmission, Self.waitsForAdmission(event) {
+                eventsAwaitingAdmission[before.id, default: []].append((event, turnFailure, admissionID))
                 return
             }
         }
@@ -3785,9 +3797,12 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// user typed it (here or on another device). The call is told what was
     /// asked and answered, as context it can use, not something to say.
     /// The events that settle a request: held while its receipt is pending.
-    static func endsJob(_ event: StreamEvent) -> Bool {
+    /// The events a shared chat's request holds while its submit's receipt
+    /// is on its way: those that end it, and those that ask the user.
+    static func waitsForAdmission(_ event: StreamEvent) -> Bool {
         switch event {
-        case .messageComplete, .messageError, .messageInterrupted: return true
+        case .messageComplete, .messageError, .messageInterrupted,
+             .approval, .clarify, .inputPrompt, .connection: return true
         default: return false
         }
     }
