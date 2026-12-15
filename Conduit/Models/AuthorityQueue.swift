@@ -177,6 +177,9 @@ final class AuthorityQueueStore: ObservableObject {
     @Published private(set) var starting: Set<String> = []
     /// Counts applies, so a grace that lapses after a newer one changes nothing.
     private(set) var applyGeneration = 0
+    /// Rows whose grace lapsed: they wait, and a later push that would
+    /// start them doesn't hide them again.
+    private var waitedPastGrace: Set<String> = []
 
     /// How long a starting row may wait before it shows as waiting.
     static let startingGrace: Duration = .seconds(1)
@@ -197,9 +200,13 @@ final class AuthorityQueueStore: ObservableObject {
             self.sessionID = sessionID
             working = []
             notice = nil
+            waitedPastGrace = []
         }
         if self.readOnly != readOnly { self.readOnly = readOnly }
-        let startingIDs = starting ? Set(QueuedPrompt.startingRows(in: rows).map(\.admissionID)) : []
+        waitedPastGrace.formIntersection(Set(rows.map(\.admissionID)))
+        let startingIDs = starting
+            ? Set(QueuedPrompt.startingRows(in: rows).map(\.admissionID)).subtracting(waitedPastGrace)
+            : []
         if self.starting != startingIDs { self.starting = startingIDs }
         guard self.rows != rows else { return }
         self.rows = rows
@@ -217,6 +224,7 @@ final class AuthorityQueueStore: ObservableObject {
         notice = nil
         readOnly = false
         starting = []
+        waitedPastGrace = []
     }
 
     /// The rows of the apply numbered `generation` were starting and no
@@ -224,6 +232,7 @@ final class AuthorityQueueStore: ObservableObject {
     /// when they did.
     func startingGraceLapsed(generation: Int) -> Bool {
         guard generation == applyGeneration, !starting.isEmpty else { return false }
+        waitedPastGrace.formUnion(starting)
         starting = []
         return true
     }

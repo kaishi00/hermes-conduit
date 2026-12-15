@@ -18,8 +18,9 @@ extension AppState {
     /// `rows` as `chat`'s queue, as a resume gives the chat on screen its own.
     func applyKeptChatQueue(_ chat: BackgroundChat, rows: [QueuedPrompt], target: String) {
         act(on: chat) {
-            adoptOwnQueuedSends(rows)
+            // Applied first: a starting push's exemption ends with this read.
             authorityQueue.apply(rows, for: target)
+            adoptOwnQueuedSends(rows)
         }
         besideChatLive.moved(chat)
     }

@@ -23,8 +23,12 @@ extension AppState {
         let starts = snapshot.startsQueuedPrompts
         authorityQueue.apply(rows, for: sessionID, starting: starts)
         adoptOwnQueuedSends(rows)
-        guard starts else { return }
-        let state = shownChat
+        if starts { scheduleStartingGrace(for: shownChat) }
+    }
+
+    /// After `AuthorityQueueStore.startingGrace`, `state`'s starting rows,
+    /// if no newer push came, wait after all.
+    func scheduleStartingGrace(for state: ChatState) {
         let store = state.authorityQueue
         let generation = store.applyGeneration
         let lifecycle = state.turnLifecycleEvidence.revision

@@ -652,7 +652,13 @@ extension AppState {
         left.startedAdmissionIDs = screen.startedAdmissionIDs
         left.startedAdmissionAnchors = screen.startedAdmissionAnchors
         if let queueSessionID = screen.authorityQueue.sessionID {
-            left.authorityQueue.apply(screen.authorityQueue.rows, for: queueSessionID, readOnly: screen.authorityQueue.readOnly)
+            // A send about to start stays about to start, its grace going on here.
+            let starting = !screen.authorityQueue.starting.isEmpty
+            left.authorityQueue.apply(
+                screen.authorityQueue.rows, for: queueSessionID,
+                readOnly: screen.authorityQueue.readOnly, starting: starting
+            )
+            if starting { scheduleStartingGrace(for: left) }
         }
         return left
     }

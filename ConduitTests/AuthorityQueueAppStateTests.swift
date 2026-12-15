@@ -162,6 +162,21 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         XCTAssertTrue(store.starting.isEmpty)
     }
 
+    /// A row whose grace lapsed waits: a later push that would start it
+    /// doesn't hide it from the dock again, while a new row gets its grace.
+    func testARowThatWaitedPastItsGraceIsntHiddenAgain() {
+        let store = AuthorityQueueStore()
+        let waiting = QueuedPrompt(admissionID: "adm-1", text: "hi", status: .queued, sequence: 1)
+        store.apply([waiting], for: "sess-q", starting: true)
+        XCTAssertTrue(store.startingGraceLapsed(generation: store.applyGeneration))
+        store.apply([waiting], for: "sess-q", starting: true)
+        XCTAssertEqual(store.queued.map(\.admissionID), ["adm-1"])
+        let next = QueuedPrompt(admissionID: "adm-2", text: "more", status: .queued, sequence: 2)
+        store.apply([waiting, next], for: "sess-q", starting: true)
+        XCTAssertEqual(store.queued.map(\.admissionID), ["adm-1"])
+        XCTAssertEqual(store.starting, ["adm-2"])
+    }
+
     func testOnlyAQueueWithNothingStartedOrCutOffIsStarting() {
         XCTAssertEqual(QueuedPrompt.startingRows(in: [
             QueuedPrompt(admissionID: "a", text: "1", status: .queued, sequence: 1),
