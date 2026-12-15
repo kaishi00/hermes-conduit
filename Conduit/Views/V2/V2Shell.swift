@@ -237,6 +237,12 @@ struct V2ShellContext: Equatable {
     var foldHalves: WindowFold.Halves? { values.foldHalves }
     var hasStatusStrip: Bool { values.hasStatusStrip }
 
+    /// A page standing as its tab's root keeps the strip's tabs beside it
+    /// (`V2StatusStrip.pageToolbarFolds`): its toolbar folds to two buttons.
+    var foldsPageToolbar: Bool {
+        V2StatusStrip.pageToolbarFolds(hasStatusStrip: hasStatusStrip, isSplit: isSplit, isRootCovered: isRootCovered)
+    }
+
     var isSplit: Bool {
         get { values.isSplit }
         set { values.isSplit = newValue }
@@ -2748,6 +2754,22 @@ struct V2StatusStrip: Equatable {
     /// The column's margin from the screen's edge, so it's centered where
     /// iOS's controls are: a little in from the strip's middle.
     var columnOuterMargin: CGFloat { max(4, min(Self.columnOuterMargin, width - columnWidth - 4)) }
+
+    /// The most toolbar buttons a page standing as its tab's root keeps.
+    /// iOS stands them down the strip from under the clock, and the tabs
+    /// stay at its foot beside a tab's root: on the outer screen Pulse's
+    /// four ran down under the tab bar (issue 4680). Two clear it, as the
+    /// Inbox's and Artifacts' do.
+    static let pageToolbarLimit = 2
+
+    /// A page's toolbar buttons share the strip with the tabs: the window
+    /// has a strip, on one column, and nothing is pushed over the tab's
+    /// root (pushed over it, the page hides the tabs and keeps all its
+    /// buttons). Beside the list, on the inner screen, the column's bar
+    /// isn't the strip.
+    static func pageToolbarFolds(hasStatusStrip: Bool, isSplit: Bool, isRootCovered: Bool) -> Bool {
+        hasStatusStrip && !isSplit && !isRootCovered
+    }
 }
 
 /// The tab bar standing in a Duo's status strip: the same items as
