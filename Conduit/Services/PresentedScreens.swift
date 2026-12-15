@@ -274,7 +274,6 @@ struct PresentedConfirm: Identifiable, Equatable {
         if VoiceThreadRouting.containsRefusal(words) { return false }
         let said = Self.words(in: words)
         guard !said.isEmpty else { return false }
-        let leads: Set<String> = ["yes", "yeah", "yep", "ok", "okay", "sure", "please"]
         return spokenYes.contains { phrase in
             let wanted = Self.words(in: phrase)
             guard !wanted.isEmpty else { return false }
@@ -284,7 +283,57 @@ struct PresentedConfirm: Identifiable, Equatable {
             guard said.count <= wanted.count + 2, let start = Self.range(of: wanted, in: said) else { return false }
             let extra = Array(said[..<start]) + Array(said[(start + wanted.count)...])
             // A lead word in any language the call's own yes check knows.
-            return extra.allSatisfy { leads.contains($0) || VoiceCallDecisionOutcome.isYes($0) }
+            return extra.allSatisfy { Self.yesLeads.contains($0) || VoiceCallDecisionOutcome.isYes($0) }
+        }
+    }
+
+    /// GPT-Live's spoken answer, read from the user's own finished words as
+    /// the call's tool reads them: confirmed on their yes, declined on their
+    /// no, nil when they answer neither (issue 4605). Its delegations may
+    /// carry no text, and on Codex's GA endpoint no marker, so Conduit takes
+    /// the answer itself rather than wait for a tool call that can't come.
+    func spokenAnswer(_ words: String) -> PresentedConfirmOutcome? {
+        // Room work takes only its phrase ("start it"), never a bare yes.
+        let bareYes = room?.work != true
+        if isConfirmed(by: words, bareYes: bareYes) { return .confirmed }
+        // Its own phrase, then a no ("send it, no wait"): the words take
+        // the yes back or correct it, and an unclear answer leaves the
+        // panel for a tap.
+        if isDeclined(by: words), !opensWithSpokenYes(words, bareYes: bareYes) { return .declined }
+        return nil
+    }
+
+    /// The words `isConfirmed` lets stand around a phrase ("yes, send it",
+    /// "send it please").
+    private static let yesLeads: Set<String> = ["yes", "yeah", "yep", "ok", "okay", "sure", "please"]
+
+    /// Whether the words begin with one of its spoken-yes phrases, after
+    /// any yes or please-style opener ("yes, send it, no wait"). A phrase
+    /// counts only on a panel that can confirm, as `isConfirmed` asks, and
+    /// only when it is a bare yes ("pas de problème") where those confirm,
+    /// or a phrase with no refusal in it. A listed phrase written as a
+    /// question ("send it?") never counts here, which is this check's own
+    /// rule: `isConfirmed` drops the "?" and takes "send it" alone. So on
+    /// a Link question, or with a listed "send it?", a no after it declines
+    /// as a plain no does (issue 4663).
+    private func opensWithSpokenYes(_ words: String, bareYes: Bool) -> Bool {
+        guard canConfirm else { return false }
+        let said = Self.words(in: words)
+        // The phrase may itself begin with a yes word ("go ahead"), so it
+        // is tried at the start and after each leading yes word.
+        var starts = [0]
+        for (index, word) in said.enumerated() {
+            guard Self.yesLeads.contains(word) || VoiceCallDecisionOutcome.isYes(word) else { break }
+            starts.append(index + 1)
+        }
+        // A phrase Hermes listed that is itself a refusal ("no") is no yes.
+        return spokenYes.contains { phrase in
+            let wanted = Self.words(in: phrase)
+            let asks = phrase.contains("?") || phrase.contains("？")
+            let confirmsAlone = !asks && ((bareYes && VoiceCallDecisionOutcome.isYes(phrase))
+                || !VoiceThreadRouting.containsRefusal(phrase))
+            return !wanted.isEmpty && confirmsAlone
+                && starts.contains { said[$0...].starts(with: wanted) }
         }
     }
 
@@ -753,6 +802,13 @@ final class PresentedScreensSync: ObservableObject {
         userTurnWhenShown[prompt.panelKey] = userTurn
     }
 
+    /// A call turn split by the model's words was folded into its first
+    /// entry: a panel noted against a later piece showed during that turn.
+    func userTurnFolded(_ pieces: [UUID], into kept: UUID) {
+        let folded = Set(pieces)
+        for (key, turn) in userTurnWhenShown where folded.contains(turn) { userTurnWhenShown[key] = kept }
+    }
+
     private func syncOnce(dashboard: String, profile: String, installationID: String,
                           takesCards: @MainActor () -> Bool,
                           isCurrent: @MainActor () -> Bool, request: Request) async {
@@ -951,14 +1007,34 @@ enum PresentVoiceTool {
         return entry
     }
 
-    /// The quiet note a live model gets when one arrives mid-call.
-    static func note(for prompt: PresentedConfirm) -> String {
+    /// The quiet note a live model gets when one arrives mid-call. GPT-Live
+    /// may have no tool to answer with (Codex's GA endpoint takes no
+    /// markers), so Conduit answers from the user's own words there, and
+    /// its model is told to wait for that (issue 4605).
+    static func note(for prompt: PresentedConfirm, mode: LiveVoiceModeName? = nil) -> String {
         let data = (try? JSONSerialization.data(withJSONObject: describe(prompt), options: [.sortedKeys])) ?? Data()
         let details = String(data: data, encoding: .utf8) ?? ""
+        let gptLive = mode == .gptLive
         if !prompt.canConfirm {
-            return "[A linked person's Hermes asked the user something on their screen: \(details). At the next natural pause, tell the user in a sentence; they type their answer on the panel, or call \(name) with decline and its id if they say no, they won't answer. Don't interrupt the user for it.]"
+            let no = gptLive ? "Conduit hears it if they say no, they won't answer" : "call \(name) with decline and its id if they say no, they won't answer"
+            return "[A linked person's Hermes asked the user something on their screen: \(details). At the next natural pause, tell the user in a sentence; they type their answer on the panel, or \(no). Don't interrupt the user for it.]"
+        }
+        if gptLive {
+            return "[Hermes put a confirmation on the user's screen: \(details). At the next natural pause, tell the user in a sentence what it will do and ask whether to go ahead. Conduit hears their answer and answers the panel itself, then tells you how it went: don't delegate their yes or no to Hermes, and never say it's sent or done before Conduit says it was confirmed. If Conduit says nothing about it, their words weren't a clear yes or no: ask them to say yes or no, or tap the panel. Don't interrupt the user for it.]"
         }
         return "[Hermes put a confirmation on the user's screen: \(details). At the next natural pause, tell the user in a sentence what it will do and ask whether to go ahead; then call \(name) with confirm or decline and its id. Don't interrupt the user for it.]"
+    }
+
+    /// What GPT-Live hears once Conduit answered a confirmation from the
+    /// user's words; nil when it was answered on the screen meanwhile.
+    static func spokenAnswerNote(_ prompt: PresentedConfirm, outcome: PresentedConfirmOutcome, answered: Bool) -> String {
+        guard answered else {
+            return "[The confirmation \"\(prompt.title)\" was already answered on the screen or is no longer waiting; nothing was changed by voice. Don't say it was sent or done unless Hermes reports it.]"
+        }
+        if outcome == .confirmed {
+            return "[The user said yes out loud, so Conduit confirmed \"\(prompt.title)\" on their screen and Hermes goes ahead with it now. Tell them in a few words that it's going ahead. Don't delegate it again, and don't say it's sent or done: Hermes reports when it is.]"
+        }
+        return "[The user said no out loud, so Conduit declined \"\(prompt.title)\" on their screen; Hermes won't do it. Acknowledge it in a few words, and don't delegate it.]"
     }
 
     /// One call. `lastUserTurn` is the user's most recent turn in the call,
@@ -1033,12 +1109,12 @@ enum PresentVoiceTool {
         _ answers: @escaping @MainActor (String) -> Bool, to prompt: PresentedConfirm, sync: PresentedScreensSync,
         lastUserTurn: @escaping @MainActor () -> (id: UUID?, text: String)
     ) async -> Bool {
-        let shownAfter = sync.userTurnWhenShown[prompt.panelKey]
         let deadline = ContinuousClock.now + .seconds(2)
         func said() -> Bool {
             let turn = lastUserTurn()
             // A turn from before the panel appeared answers something else.
-            if let shownAfter, turn.id == shownAfter { return false }
+            // Read each time: a turn folded while this waits moves it.
+            if let shownAfter = sync.userTurnWhenShown[prompt.panelKey], turn.id == shownAfter { return false }
             return answers(turn.text)
         }
         while !said() {

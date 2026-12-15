@@ -57,6 +57,8 @@ extension AppState {
         notifierPluginUpdateTask?.cancel()
         let dashboardID = activeDashboardID
         let restartOnly = notifierPlugin.updateRunsOnlyRestarts(install: install)
+        // Kept for the run: its watchdog asks the same host the run did, whatever a later read says.
+        let updateParameter = notifierPlugin.updateProfileParameter
         let runID = notifierPluginUpdate.start(on: dashboardID, first: restartOnly ? .restartingGateway(nil) : .downloading)
         let heard = NotifierPluginUpdateHeartbeat()
         let updater = NotifierPluginUpdater(request: { [weak self] path, method, body in
@@ -76,7 +78,7 @@ extension AppState {
         }, onHost: notifierPlugin.reports(NotifierPluginUpdater.selfUpdateCapability),
            restartOnly: restartOnly,
            acceptScan: acceptScan,
-           profile: activeProfile, report: { [weak self] json in
+           profile: activeProfile, profileParameter: updateParameter, report: { [weak self] json in
             guard let self, self.activeDashboardID == dashboardID else { return }
             self.applyNotifierPluginReport(json)
         }, followedJob: { jobID in
@@ -124,7 +126,8 @@ extension AppState {
             self.notifierPluginUpdateTask = nil
             self.notifierPluginUpdate.finish(ended, run: runID, activeDashboardID: self.activeDashboardID)
         }
-        watchNotifierPluginUpdate(run: runID, heard: heard, dashboardID: dashboardID, profile: activeProfile)
+        watchNotifierPluginUpdate(run: runID, heard: heard, dashboardID: dashboardID, profile: activeProfile,
+                                  parameter: updateParameter)
     }
 
     /// Ends run `runID` when its steps go quiet past their limit, so the
@@ -132,7 +135,8 @@ extension AppState {
     /// "Downloading the plugin…" with nothing started on the host). It asks
     /// the host where the update stands and says so. `profile` is the one
     /// the run asked the host under.
-    private func watchNotifierPluginUpdate(run runID: UUID, heard: NotifierPluginUpdateHeartbeat, dashboardID: UUID?, profile: String) {
+    private func watchNotifierPluginUpdate(run runID: UUID, heard: NotifierPluginUpdateHeartbeat, dashboardID: UUID?, profile: String,
+                                           parameter: String) {
         // The run's own dashboard's state, wherever the screen goes meanwhile.
         let runtime = shownRuntime
         runtime.notifierPluginUpdateWatchdog?.cancel()
@@ -155,7 +159,8 @@ extension AppState {
                     return
                 }
                 await self.refreshNotifierPluginStatus()
-                let path = NotifierPluginUpdater.selfUpdateRequestPath(profile: profile, acceptScan: false)
+                let path = NotifierPluginUpdater.selfUpdateRequestPath(profile: profile, acceptScan: false,
+                                                                       parameter: parameter)
                 var probe: [String: Any]?
                 if stillHere() { probe = try? await self.dashboardTicketBridge?.requestJSON(path: path) }
                 guard !Task.isCancelled, runtime.notifierPluginUpdate.isRun(runID) else { return }

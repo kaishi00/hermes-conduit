@@ -103,6 +103,9 @@ final class FakeGPTLiveSessionControl: GPTLiveSessionControlling {
     /// When set, the next append reports this many pieces taken (a
     /// multi-piece append the peer cut short), then clears.
     var nextPiecesSentOverride: Int?
+    /// When set, how many of an append's generated pieces the peer takes,
+    /// by its text: 0 refuses it (not recorded, as `failAppends`).
+    var piecesTaken: ((_ text: String, _ generated: Int) -> Int)?
     private(set) var started = 0
     private(set) var stopped = 0
     private(set) var appended: [(text: String, channel: GPTLiveProtocol.Channel, delegationID: String?)] = []
@@ -120,8 +123,14 @@ final class FakeGPTLiveSessionControl: GPTLiveSessionControlling {
 
     func appendContextReceipt(_ text: String, channel: GPTLiveProtocol.Channel, delegationID: String?) -> (delivered: Bool, pieces: Int) {
         guard !failAppends else { return (false, 0) }
-        appended.append((text, channel, delegationID))
         let generated = GPTLiveProtocol.contextAppendMessages(text, channel: channel, delegationID: delegationID, dialect: dialect).count
+        if let piecesTaken {
+            let taken = min(piecesTaken(text, generated), generated)
+            guard taken > 0 else { return (false, 0) }
+            appended.append((text, channel, delegationID))
+            return (true, taken)
+        }
+        appended.append((text, channel, delegationID))
         guard let override = nextPiecesSentOverride else { return (true, generated) }
         nextPiecesSentOverride = nil
         return (override > 0, min(override, generated))
@@ -1404,6 +1413,129 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(fake.threadSubmissions.isEmpty, "No card reply was submitted as a chat turn")
     }
 
+    /// Issue 4605: on CarPlay and the phone, GPT-Live's "send it" to a
+    /// confirmation on screen answers the panel from the user's own words,
+    /// even when its delegation carries no marker (Codex's GA endpoint), and
+    /// never reaches Hermes as a request the model then calls "sent".
+    func testGPTLiveSpokenYesAnswersTheConfirmationOnScreen() async {
+        let (controller, peer, supervisor, fake) = makeGPTController(clock: Date.init)
+        let prompt = PresentedConfirm(id: "gnPC1", title: "Send this text to Brendan?", preview: "On my way",
+                                      actionLabel: "Send", spokenYes: ["send it"], profile: "default")
+        var waiting: PresentedConfirm? = prompt
+        var answers: [PresentedConfirmOutcome] = []
+        supervisor.presentedConfirmForSpeech = { waiting }
+        supervisor.answerPresentedConfirmBySpeech = { _, outcome, _ in
+            answers.append(outcome)
+            waiting = nil
+            return true
+        }
+        await controller.start()
+        defer { controller.stop() }
+        peer.becomeReady()
+        peer.onEvent?(.inputTranscript("Send it"))
+        // The model delegates before the user's turn is final, with no marker.
+        peer.onEvent?(.delegation(id: "d-send", text: "send it"))
+        peer.onEvent?(.turnDone(role: "user", transcript: "Send it"))
+        await settle(20)
+        XCTAssertEqual(answers, [.confirmed])
+        XCTAssertTrue(peer.appended.contains { $0.text.contains("Conduit confirmed \"Send this text to Brendan?\"") })
+        XCTAssertTrue(peer.appended.contains { $0.delegationID == "d-send" && $0.text == GPTLiveConversationController.confirmAnsweredHere })
+        XCTAssertTrue(fake.submissions.isEmpty, "The yes is no request for Hermes")
+
+        // Words that answer neither leave the panel for a tap and go on as usual.
+        waiting = prompt
+        peer.onEvent?(.turnDone(role: "assistant", transcript: "It's going ahead."))
+        peer.onEvent?(.inputTranscript("What's the weather like?"))
+        peer.onEvent?(.turnDone(role: "user", transcript: "What's the weather like?"))
+        await settle(20)
+        XCTAssertEqual(answers, [.confirmed])
+
+        // A no declines it.
+        peer.onEvent?(.turnDone(role: "assistant", transcript: "Sunny."))
+        peer.onEvent?(.inputTranscript("Don't send it"))
+        peer.onEvent?(.turnDone(role: "user", transcript: "Don't send it"))
+        await settle(20)
+        XCTAssertEqual(answers, [.confirmed, .declined])
+        XCTAssertTrue(peer.appended.contains { $0.text.contains("Conduit declined") })
+    }
+
+    /// A confirmation that appears after the user started speaking isn't
+    /// answered by those words: they were said before it showed.
+    func testGPTLiveYesSaidBeforeAConfirmationAppearedLeavesIt() async {
+        let (controller, peer, supervisor, _) = makeGPTController(clock: Date.init)
+        let prompt = PresentedConfirm(id: "c1", title: "Send it?", preview: "", actionLabel: "Send", spokenYes: ["send it"])
+        var waiting: PresentedConfirm?
+        var answers = 0
+        supervisor.presentedConfirmForSpeech = { waiting }
+        supervisor.answerPresentedConfirmBySpeech = { _, _, _ in answers += 1; return true }
+        await controller.start()
+        defer { controller.stop() }
+        peer.becomeReady()
+        peer.onEvent?(.inputTranscript("Yes"))
+        waiting = prompt
+        peer.onEvent?(.turnDone(role: "user", transcript: "Yes"))
+        await settle(20)
+        XCTAssertEqual(answers, 0)
+
+        // Words Conduit can't take for it (another bot's panel in front, or it
+        // appeared mid-turn) leave it, and the model hears nothing from Conduit.
+        supervisor.answerPresentedConfirmBySpeech = { _, _, _ in answers += 1; return nil }
+        let before = peer.appended.count
+        peer.onEvent?(.turnDone(role: "assistant", transcript: "Okay."))
+        peer.onEvent?(.inputTranscript("Send it"))
+        peer.onEvent?(.turnDone(role: "user", transcript: "Send it"))
+        await settle(20)
+        XCTAssertEqual(answers, 1)
+        XCTAssertFalse(peer.appended.dropFirst(before).contains { $0.text.contains("Conduit confirmed") })
+    }
+
+    /// A turn the model's words split reaches Conduit as every piece it was
+    /// spoken in, and the later pieces are folded into the first; a question
+    /// that starts waiting while the user speaks takes the words first.
+    func testGPTLiveSplitTurnPassesEveryPieceAndAMidTurnQuestionTakesTheWords() async throws {
+        let (controller, peer, supervisor, _) = makeGPTController(clock: Date.init)
+        let prompt = PresentedConfirm(id: "c1", title: "Send it?", preview: "", actionLabel: "Send", spokenYes: ["send it"])
+        var given: [[UUID]] = []
+        var folds: [([UUID], UUID)] = []
+        supervisor.presentedConfirmForSpeech = { prompt }
+        supervisor.answerPresentedConfirmBySpeech = { _, _, entries in given.append(entries); return true }
+        supervisor.userTurnFolded = { pieces, kept in folds.append((pieces, kept)) }
+        await controller.start()
+        defer { controller.stop() }
+        peer.becomeReady()
+        peer.onEvent?(.inputTranscript("Yes,"))
+        peer.onEvent?(.outputTranscript("Mm-hm."))
+        peer.onEvent?(.inputTranscript(" send it"))
+        let pieces = controller.transcript.filter { $0.speaker == .user }.map(\.id)
+        XCTAssertEqual(pieces.count, 2)
+        peer.onEvent?(.turnDone(role: "user", transcript: "Yes, send it"))
+        await settle(20)
+        XCTAssertEqual(given, [pieces])
+        XCTAssertEqual(folds.map(\.0), [[pieces[1]]])
+        XCTAssertEqual(folds.map(\.1), [pieces[0]])
+        XCTAssertEqual(controller.transcript.filter { $0.speaker == .user }.map(\.id), [pieces[0]])
+
+        // An empty final folds nothing: the pieces stay, and no fold is told.
+        peer.onEvent?(.turnDone(role: "assistant", transcript: "Sent."))
+        peer.onEvent?(.inputTranscript("Well"))
+        peer.onEvent?(.outputTranscript("Mm."))
+        peer.onEvent?(.inputTranscript(" maybe"))
+        peer.onEvent?(.turnDone(role: "user", transcript: ""))
+        await settle(20)
+        XCTAssertEqual(folds.count, 1)
+
+        // A question from the call starts waiting mid-turn: the words are its.
+        var waitsOn: HermesCallRequest.Kind?
+        supervisor.callDecisions = VoiceCallDecisions(waitsOn: { waitsOn }, approve: { _ in .nothingPending },
+                                                      answer: { _ in .nothingPending })
+        peer.onEvent?(.turnDone(role: "assistant", transcript: "Sent."))
+        peer.onEvent?(.inputTranscript("Send it"))
+        waitsOn = .question
+        peer.onEvent?(.turnDone(role: "user", transcript: "Send it"))
+        await settle(20)
+        XCTAssertEqual(given.count, 1, "the question takes the words, not the confirmation")
+    }
+
     func testGPTLiveJobStatusIsNotAReplyToAnOpenChatCard() async {
         let (controller, peer, supervisor, fake) = makeGPTController(clock: Date.init)
         supervisor.attachLiveThread(.init(runtimeSessionID: "rt-review", storedSessionID: "st-review", title: "Reviewer", profile: "reviewer"))
@@ -1935,6 +2067,333 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(second.appended.contains { $0.text.contains("The deploy finished.") }, "The line that was said")
         XCTAssertFalse(second.appended.contains { $0.text.contains("Something newer.") }, "Not a line that wasn't said")
         controller.stop()
+    }
+
+    /// A call from Hermes whose sessions are `sessions`, one per connection,
+    /// for the drop tests of its opening line.
+    private func makeDroppingGPTController(
+        _ sessions: [FakeGPTLiveSessionControl],
+        recoveryLine: String = "The deploy finished.",
+        speakLine: @escaping @MainActor (String) async -> Void,
+        clock: @escaping () -> Date
+    ) -> GPTLiveConversationController {
+        var left = sessions
+        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        let client = FakeGPTLiveClient()
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in left.removeFirst() },
+            availability: { try await client.availability() },
+            briefing: { "[rules]" },
+            openingPrompt: { "[why]" },
+            openingRecoveryLine: { recoveryLine },
+            speakLine: speakLine,
+            supervisor: supervisor,
+            requestPermission: { true },
+            now: clock,
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
+            reconnectDelay: { _ in }
+        )
+        controller.playDropCue = {}
+        controller.makeGapInput = { FakeGeminiLiveInput() }
+        sessions.forEach { $0.briefingApplied = true }
+        return controller
+    }
+
+    private static let lineNotePrefix = "[Background only. You didn't speak"
+
+    /// Half a second of 16 kHz PCM16 loud enough to count as speech.
+    private static func speechChunk() -> Data {
+        let count = Int(LiveCallGapRecorder.sampleRate * 0.5)
+        var samples = [Int16](repeating: 0, count: count)
+        for index in samples.indices where index % 2 == 0 { samples[index] = 8_000 }
+        return samples.withUnsafeBufferPointer { Data(buffer: $0) }
+    }
+
+    /// Issue 4572: a drop after the opening was asked for, before Conduit's
+    /// line began, doesn't forfeit the line: the rejoined session gets the
+    /// wait again, and Conduit says it if the model stays silent there too.
+    func testGPTLiveLineStillToSayAtADropIsSaidAfterTheRejoin() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        var said: [String] = []
+        let first = FakeGPTLiveSessionControl()
+        let second = FakeGPTLiveSessionControl()
+        let controller = makeDroppingGPTController([first, second], speakLine: { said.append($0) }, clock: { current })
+        controller.traceName = "GPT-Live"
+        await controller.start()
+        first.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        controller.checkOpening()
+        XCTAssertEqual(first.speakable.map(\.text), ["[why]", "[why]"])
+        current += GPTLiveConversationController.openingRecoveryDelay - 1
+        controller.checkOpening()
+        first.onStateChange?(.dropped)
+        await settle(until: { second.started == 1 })
+        XCTAssertTrue(said.isEmpty, "Dropped before the line began")
+        second.becomeReady()
+        await settle(10)
+        XCTAssertEqual(second.speakable.map(\.text), [GPTLiveConversationController.rejoinNote], "Never greeted again")
+        XCTAssertTrue(controller.isHoldingForOpeningForTesting, "The rejoin note gets the second ask's wait")
+        current += GPTLiveConversationController.openingRecoveryDelay - 1
+        controller.checkOpening()
+        XCTAssertTrue(said.isEmpty, "The model still has time to speak after the rejoin note")
+        current += 1
+        controller.checkOpening()
+        await settle(10)
+        XCTAssertEqual(said, ["The deploy finished."])
+        XCTAssertEqual(second.appended.filter { $0.text.hasPrefix(Self.lineNotePrefix) }.count, 1)
+        XCTAssertFalse(first.appended.contains { $0.text.hasPrefix(Self.lineNotePrefix) })
+        XCTAssertTrue(LiveCallTrace.shared.steps.contains { $0.hasSuffix("Line still to say after the drop: waiting for it again") })
+        controller.stop()
+
+        // The model answers the rejoin note: no line from Conduit.
+        said = []
+        let third = FakeGPTLiveSessionControl()
+        let fourth = FakeGPTLiveSessionControl()
+        let answered = makeDroppingGPTController([third, fourth], speakLine: { said.append($0) }, clock: { current })
+        await answered.start()
+        third.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        answered.checkOpening()
+        third.onStateChange?(.dropped)
+        await settle(until: { fourth.started == 1 })
+        fourth.becomeReady()
+        await settle(10)
+        fourth.onEvent?(.outputTranscript("I'm here: the deploy finished."))
+        current += GPTLiveConversationController.openingRecoveryDelay + 1
+        answered.checkOpening()
+        await settle(5)
+        XCTAssertTrue(said.isEmpty)
+        XCTAssertFalse(answered.isHoldingForOpeningForTesting)
+        answered.stop()
+
+        // A check that lands a second and a half past the line's time still
+        // finds the rejoined hold: it ends 2 s past, not 1 s (#4575).
+        said = []
+        let fifth = FakeGPTLiveSessionControl()
+        let sixth = FakeGPTLiveSessionControl()
+        let late = makeDroppingGPTController([fifth, sixth], speakLine: { said.append($0) }, clock: { current })
+        await late.start()
+        fifth.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        late.checkOpening()
+        fifth.onStateChange?(.dropped)
+        await settle(until: { sixth.started == 1 })
+        sixth.becomeReady()
+        await settle(10)
+        current += GPTLiveConversationController.openingRecoveryDelay + 1.5
+        late.checkOpening()
+        await settle(10)
+        XCTAssertEqual(said, ["The deploy finished."])
+        late.stop()
+    }
+
+    /// Review of #4517 (#4525): Conduit's line said whole, then a drop before
+    /// anyone spoke: the new session is told the user heard it, since the
+    /// line isn't in its recap. Once someone has spoken, it isn't.
+    func testGPTLiveLineHeardJustBeforeADropIsToldToTheNewSession() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        var said: [String] = []
+        let first = FakeGPTLiveSessionControl()
+        let second = FakeGPTLiveSessionControl()
+        let third = FakeGPTLiveSessionControl()
+        let controller = makeDroppingGPTController([first, second, third], speakLine: { said.append($0) }, clock: { current })
+        await controller.start()
+        first.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        controller.checkOpening()
+        current += GPTLiveConversationController.openingRecoveryDelay
+        controller.checkOpening()
+        await settle(10)
+        XCTAssertEqual(said, ["The deploy finished."])
+        XCTAssertEqual(first.appended.filter { $0.text.hasPrefix(Self.lineNotePrefix) }.count, 1)
+        current += 1
+        first.onStateChange?(.dropped)
+        await settle(until: { second.started == 1 })
+        second.becomeReady()
+        await settle(10)
+        let rejoinAt = second.appended.firstIndex { $0.text == GPTLiveConversationController.rejoinNote }
+        let lineAt = second.appended.firstIndex { $0.text.hasPrefix(Self.lineNotePrefix) }
+        XCTAssertNotNil(lineAt, "Told the line was heard")
+        XCTAssertLessThan(rejoinAt ?? .max, lineAt ?? .min, "After the rejoin note")
+        XCTAssertEqual(said.count, 1, "Not said again")
+        XCTAssertFalse(controller.isHoldingForOpeningForTesting)
+        // Dropped again, still before anyone spoke: the next session is told too.
+        current += 1
+        second.onStateChange?(.dropped)
+        await settle(until: { third.started == 1 })
+        third.becomeReady()
+        await settle(10)
+        XCTAssertEqual(third.appended.filter { $0.text.hasPrefix(Self.lineNotePrefix) }.count, 1, "Each new session is told")
+        controller.stop()
+
+        // The model spoke after the line: the recap has the call from there.
+        said = []
+        let fourth = FakeGPTLiveSessionControl()
+        let fifth = FakeGPTLiveSessionControl()
+        let spoke = makeDroppingGPTController([fourth, fifth], speakLine: { said.append($0) }, clock: { current })
+        await spoke.start()
+        fourth.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        spoke.checkOpening()
+        current += GPTLiveConversationController.openingRecoveryDelay
+        spoke.checkOpening()
+        await settle(10)
+        current += 1
+        fourth.onEvent?(.outputTranscript("Anything else?"))
+        current += 1
+        fourth.onStateChange?(.dropped)
+        await settle(until: { fifth.started == 1 })
+        fifth.becomeReady()
+        await settle(10)
+        XCTAssertFalse(fifth.appended.contains { $0.text.hasPrefix(Self.lineNotePrefix) })
+        spoke.stop()
+
+        // A delegation with no words after the line puts nothing in the
+        // recap: the next session is still told (GLM on #4574).
+        let sixth = FakeGPTLiveSessionControl()
+        let seventh = FakeGPTLiveSessionControl()
+        let acted = makeDroppingGPTController([sixth, seventh], speakLine: { said.append($0) }, clock: { current })
+        await acted.start()
+        sixth.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        acted.checkOpening()
+        current += GPTLiveConversationController.openingRecoveryDelay
+        acted.checkOpening()
+        await settle(10)
+        current += 1
+        sixth.onEvent?(.delegation(id: "del_after_line", text: ""))
+        await settle(10)
+        current += 1
+        sixth.onStateChange?(.dropped)
+        await settle(until: { seventh.started == 1 })
+        seventh.becomeReady()
+        await settle(10)
+        XCTAssertEqual(seventh.appended.filter { $0.text.hasPrefix(Self.lineNotePrefix) }.count, 1)
+        acted.stop()
+
+        // An empty output fragment after the line puts nothing in the recap
+        // either: the next session is still told (Muse on #4575).
+        let blankFirst = FakeGPTLiveSessionControl()
+        let blankNext = FakeGPTLiveSessionControl()
+        let blank = makeDroppingGPTController([blankFirst, blankNext], speakLine: { said.append($0) }, clock: { current })
+        await blank.start()
+        blankFirst.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        blank.checkOpening()
+        current += GPTLiveConversationController.openingRecoveryDelay
+        blank.checkOpening()
+        await settle(10)
+        current += 1
+        blankFirst.onEvent?(.outputTranscript("  "))
+        await settle(10)
+        current += 1
+        blankFirst.onStateChange?(.dropped)
+        await settle(until: { blankNext.started == 1 })
+        blankNext.becomeReady()
+        await settle(10)
+        XCTAssertEqual(blankNext.appended.filter { $0.text.hasPrefix(Self.lineNotePrefix) }.count, 1)
+        blank.stop()
+
+        // The first session took the note only in part, then the user
+        // answered: the next session isn't told the old line (Greptile on #4575).
+        let eighth = FakeGPTLiveSessionControl()
+        let ninth = FakeGPTLiveSessionControl()
+        let prefix = Self.lineNotePrefix
+        eighth.piecesTaken = { text, generated in text.hasPrefix(prefix) ? 0 : generated }
+        let answered = makeDroppingGPTController([eighth, ninth], speakLine: { said.append($0) }, clock: { current })
+        await answered.start()
+        eighth.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        answered.checkOpening()
+        current += GPTLiveConversationController.openingRecoveryDelay
+        answered.checkOpening()
+        await settle(10)
+        current += 1
+        eighth.onEvent?(.inputTranscript("Thanks, what changed?"))
+        await settle(10)
+        current += 1
+        eighth.onStateChange?(.dropped)
+        await settle(until: { ninth.started == 1 })
+        ninth.becomeReady()
+        await settle(10)
+        XCTAssertFalse(ninth.appended.contains { $0.text.hasPrefix(Self.lineNotePrefix) })
+        answered.stop()
+
+        // The user spoke while it reconnected: the said-meanwhile note
+        // carries the call on, and no session is told to wait for them,
+        // this one or the next (Muse on #4575).
+        let tenth = FakeGPTLiveSessionControl()
+        let eleventh = FakeGPTLiveSessionControl()
+        let twelfth = FakeGPTLiveSessionControl()
+        let gapInput = FakeGeminiLiveInput()
+        let transcriber = FakeLiveCallGapTranscriber()
+        transcriber.words = "What changed?"
+        let meanwhile = makeDroppingGPTController([tenth, eleventh, twelfth], speakLine: { said.append($0) }, clock: { current })
+        meanwhile.makeGapInput = { gapInput }
+        meanwhile.gapTranscriber = transcriber
+        await meanwhile.start()
+        tenth.becomeReady()
+        current += GPTLiveConversationController.openingFallbackDelay
+        meanwhile.checkOpening()
+        current += GPTLiveConversationController.openingRecoveryDelay
+        meanwhile.checkOpening()
+        await settle(10)
+        current += 1
+        tenth.onStateChange?(.dropped)
+        gapInput.onChunk?(Self.speechChunk())
+        await settle(until: { eleventh.started == 1 })
+        eleventh.becomeReady()
+        await settle(until: { !eleventh.speakable.isEmpty })
+        XCTAssertEqual(eleventh.speakable.map(\.text), [GPTLiveConversationController.rejoinNote(saidMeanwhile: "What changed?")])
+        XCTAssertFalse(eleventh.appended.contains { $0.text.hasPrefix(Self.lineNotePrefix) })
+        current += 1
+        eleventh.onStateChange?(.dropped)
+        await settle(until: { twelfth.started == 1 })
+        twelfth.becomeReady()
+        await settle(10)
+        XCTAssertFalse(twelfth.appended.contains { $0.text.hasPrefix(Self.lineNotePrefix) })
+        meanwhile.stop()
+    }
+
+    /// Review of #4517 (#4525): the line's note refused by one session, or
+    /// taken only in part, is kept and told to the next, once, after its
+    /// rejoin note.
+    func testGPTLiveLineNoteARejoinDidntTakeWholeGoesToTheNextSession() async {
+        for partly in [false, true] {
+            var current = Date(timeIntervalSince1970: 1_000)
+            let first = FakeGPTLiveSessionControl()
+            let second = FakeGPTLiveSessionControl()
+            let third = FakeGPTLiveSessionControl()
+            // Long enough to go in several pieces.
+            let line = "The deploy finished. " + String(repeating: "Every check passed on the first try. ", count: 20)
+            let controller = makeDroppingGPTController(
+                [first, second, third], recoveryLine: line,
+                speakLine: { _ in first.onStateChange?(.dropped) }, clock: { current })
+            let prefix = Self.lineNotePrefix
+            second.piecesTaken = { text, generated in
+                text.hasPrefix(prefix) ? (partly ? 1 : 0) : generated
+            }
+            await controller.start()
+            first.becomeReady()
+            current += GPTLiveConversationController.openingFallbackDelay
+            controller.checkOpening()
+            current += GPTLiveConversationController.openingRecoveryDelay
+            controller.checkOpening()
+            await settle(until: { second.started == 1 })
+            second.becomeReady()
+            await settle(10)
+            XCTAssertEqual(second.speakable.map(\.text), [GPTLiveConversationController.rejoinNote])
+            XCTAssertEqual(second.appended.filter { $0.text.hasPrefix(Self.lineNotePrefix) }.count, partly ? 1 : 0)
+            second.onStateChange?(.dropped)
+            await settle(until: { third.started == 1 })
+            third.becomeReady()
+            await settle(10)
+            let rejoinAt = third.appended.firstIndex { $0.text == GPTLiveConversationController.rejoinNote }
+            let notes = third.appended.enumerated().filter { $0.element.text.hasPrefix(Self.lineNotePrefix) }
+            XCTAssertEqual(notes.count, 1, partly ? "Taken in part: told again" : "Refused: told to the next")
+            XCTAssertLessThan(rejoinAt ?? .max, notes.first?.offset ?? .min, "After its rejoin note")
+            controller.stop()
+        }
     }
 
     func testGPTLiveGreetingHoldEndsWhenTheUserSpeaksOrItRunsOut() async {

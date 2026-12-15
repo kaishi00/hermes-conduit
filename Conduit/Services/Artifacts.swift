@@ -174,6 +174,17 @@ enum ArtifactFilter: String, CaseIterable, Identifiable, Equatable {
     }
 }
 
+/// An artifact to open as the Artifacts page shows (Places' preview).
+struct ArtifactOpenRequest: Equatable {
+    let id = UUID()
+    let at = Date()
+    let item: ArtifactItem
+
+    /// Asked just now: one the page never took (it didn't open) is
+    /// forgotten rather than opened by a later visit.
+    func isFresh(now: Date = Date()) -> Bool { now.timeIntervalSince(at) < 5 }
+}
+
 /// A day's artifacts, under one heading.
 struct ArtifactDay: Identifiable {
     let day: Date

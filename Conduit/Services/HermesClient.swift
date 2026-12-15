@@ -596,6 +596,9 @@ struct SessionRuntimeSnapshot {
     /// waiting their turn and turns a restart cut off. Nil when the snapshot
     /// lists none (the dashboard's, or a `session.info` about something else).
     let queuedPrompts: [QueuedPrompt]?
+    /// A Stop holds the queue (`queue_held`): nothing in it starts until
+    /// the person resumes it or sends again.
+    let queueHeld: Bool?
     /// The prompt cache's deadline from the snapshot's `usage`
     /// (`info.usage.cache_warm_until`, PromptCache.swift).
     let promptCache: PromptCacheReading
@@ -622,6 +625,16 @@ struct SessionRuntimeSnapshot {
                 return true
             }
         }
+    }
+
+    /// Hermes is about to start the queue's head: nothing runs, nothing
+    /// holds the queue, and it lists messages waiting with none started or
+    /// cut off (`QueuedPrompt.startingRows`). Its `running: false` is the
+    /// moment between a send's admission and its turn's start, not a turn
+    /// that ended.
+    var startsQueuedPrompts: Bool {
+        guard running == false, queueHeld != true, let queuedPrompts else { return false }
+        return !QueuedPrompt.startingRows(in: queuedPrompts).isEmpty
     }
 
     /// The in-flight projection holds text that has not reached state.db yet.
@@ -677,6 +690,7 @@ struct SessionRuntimeSnapshot {
         pendingConnectionPayload = object["pending_connection"]?.objectValue
         todoState = (object["todo_state"]?.anyValue as? [String: Any]).flatMap { AgentPlan(snapshot: $0) }
         queuedPrompts = QueuedPrompt.list(from: object["pending"])
+        queueHeld = object["queue_held"]?.boolValue
         promptCache = PromptCacheReading(frame: object["usage"].map { ["usage": $0] })
         self.inflight = inflight
         self.queued = queued
@@ -4172,6 +4186,7 @@ final class HermesClient: ObservableObject {
         if !hidden, sentToAuthority || speaksSessionAuthority || forwarded,
            let admission = result.objectValue?["admission_id"]?.stringValue, !admission.isEmpty {
             Self.admittedAdmissions[sessionId] = admission
+            SubmissionReceipts.current?.note(admission)
         } else if !hidden, !(sentToAuthority || speaksSessionAuthority) {
             Self.admittedAdmissions.removeValue(forKey: sessionId)
         }

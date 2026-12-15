@@ -1090,9 +1090,13 @@ struct SelectableTextView: UIViewRepresentable {
             textView.selectedRange = NSRange(location: clamped.location, length: 0)
             textView.resignFirstResponder()
             // The reply it was selected in, where the passage is marked.
+            let host = textView.superview as? SelectableTextViewHostView
             let messageID = (textView.delegate as? SelectableTextView.Coordinator)?.pinReplyAction?.messageID
-                ?? (textView.superview as? SelectableTextViewHostView)?.replyMessageID
-            quoteAction(selected, inMessage: messageID)
+                ?? host?.replyMessageID
+            // Which of the block's places it was selected at, so its mark
+            // goes there rather than to the first (issue 4524).
+            let occurrence = host?.quoteOccurrence(of: selected, at: clamped.location)
+            quoteAction(selected, inMessage: messageID, occurrence: occurrence)
         }
 
         // shouldInteractWith is formally deprecated in iOS 17 in favor of
@@ -1624,6 +1628,10 @@ final class SelectableTextViewHostView: UIView {
 
     /// The quote marks drawn over this block's words (ComposerQuoteMarks).
     var quoteMarkViews: [UIView] = []
+    /// The words' key when its quote marks were last drawn: once it
+    /// changes, the reply's other blocks draw theirs again, as a quote
+    /// selected here may be theirs to mark now (ComposerQuoteMarks).
+    var quoteMarksBlockKey: String?
     private var quoteMarksLaidOutSize: CGSize = .zero
 
     init(textView: UITextView) {
@@ -1676,6 +1684,12 @@ final class SelectableTextViewHostView: UIView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil { quoteMarksNeedLayout() }
+        // The reply's other blocks mark a quote selected in this one only
+        // while it's off screen: they draw again as it comes and goes
+        // (#4660's review).
+        if let replyMessageID, !ComposerQuoteMarks.marks(inMessage: replyMessageID).isEmpty {
+            ComposerQuoteMarks.refreshBlocks(inMessage: replyMessageID, except: self)
+        }
     }
 
     /// Assistive technology gets the text view, whose links are targets:

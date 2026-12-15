@@ -7,6 +7,7 @@
 //  film's inbox, over a request stub that records what it was asked.
 //
 
+import Combine
 import ImageIO
 import UIKit
 import UniformTypeIdentifiers
@@ -127,6 +128,27 @@ private final class HeldFilmRead {
     }
 }
 
+/// A host whose first list read answers only when the test lets it, with the list as it was before a film came.
+@MainActor
+private final class HeldListRead {
+    var calls = 0
+    var release = false
+
+    func client() -> StudioFilmsClient {
+        StudioFilmsClient(
+            request: { [unowned self] _, _, _ in
+                self.calls += 1
+                if self.calls == 1 {
+                    while !self.release { await Task.yield() }
+                    return ["ok": true, "films": [["id": "a1b2c3d4e5", "title": "Duel"]]]
+                }
+                return ["ok": true, "films": [["id": "a1b2c3d4e5", "title": "Duel"], ["id": "f6e5d4c3b2", "title": "Made here"]]]
+            },
+            download: { _, filename, _ in URL(fileURLWithPath: "/tmp/\(filename)") }
+        )
+    }
+}
+
 /// A host that answers a withdraw only when the test lets it.
 @MainActor
 private final class SlowWithdraw {
@@ -172,7 +194,7 @@ private func filmRecord(online: Bool = false) -> [String: Any] {
         ["id": "n3", "slot": "skip", "prompt": "Not needed", "kind": "video", "by": "nahida", "created": 6, "dropped": true],
     ]
     let agents: [[String: Any]] = [
-        ["id": "nahida", "name": "Nahida", "kind": "hermes", "chat": "s1", "chatName": "Duel · Studio", "state": "working",
+        ["id": "nahida", "name": "Nahida", "kind": "hermes", "chat": "s1", "chatName": "Duel · Studio", "profile": "nahida", "state": "working",
          "status": "Cutting the chase"],
         ["id": "cx", "name": "Codex", "kind": "codex", "state": "idle"],
         ["id": "cc", "name": "Claude Code", "kind": "claude-code", "sessionId": "studio-claude-1"],
@@ -213,6 +235,56 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertEqual(films.first?.computerName, "Asuka")
         XCTAssertEqual(films.first?.online, true)
         XCTAssertEqual(films.first?.waiting, 2)
+    }
+
+    func testOpeningStudioClearsOldPreviewsButNeverOnesDownloadedAfter() async throws {
+        let fm = FileManager.default
+        let root = AppState.studioPreviewsDirectory
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        try Data("old".utf8).write(to: root.appendingPathComponent("old.jpg"))
+        await AppState.clearStudioPreviews()
+        // a download after the folder was moved aside lands in a fresh one, out of that clearing's reach
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let fresh = root.appendingPathComponent("fresh.jpg")
+        try Data("new".utf8).write(to: fresh)
+        let leftovers = try fm.contentsOfDirectory(at: fm.temporaryDirectory, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix(AppState.studioPreviewsGonePrefix) }
+        XCTAssertEqual(leftovers, [])
+        XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("old.jpg").path))
+        XCTAssertTrue(fm.fileExists(atPath: fresh.path))
+        await AppState.clearStudioPreviews()
+        XCTAssertFalse(fm.fileExists(atPath: root.path))
+    }
+
+    func testAFilmMadeOnTheHermesHostSaysItLivesThere() async throws {
+        let stub = StudioStub()
+        let rows: [[String: Any]] = [
+            ["id": "a1b2c3d4e5", "title": "Duel", "computer": "pc-1", "computer_name": "Asuka"],
+            ["id": "f6e5d4c3b2", "title": "Opening", "computer": "hermes-host", "computer_name": "Hermes host", "online": true],
+        ]
+        stub.answers["GET \(base)"] = .success(["ok": true, "films": rows])
+        let films = try await stub.client().list()
+        XCTAssertEqual(films.map(\.onHost), [false, true])
+        var record = filmRecord()
+        record["computer"] = "hermes-host"
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": record])
+        let film = try await stub.client().film("a1b2c3d4e5")
+        XCTAssertTrue(film.onHost)
+        // its words name the host, running or not, never a computer
+        XCTAssertEqual(StudioWords.place(onHost: true, computerName: "Hermes host"), AppLocalization.string("Your Hermes host"))
+        XCTAssertEqual(StudioWords.place(onHost: false, computerName: "Asuka"), "Asuka")
+        XCTAssertEqual(StudioWords.place(onHost: false, computerName: ""), AppLocalization.string("Your computer"))
+        XCTAssertEqual(StudioWords.waiting(onHost: true), AppLocalization.string("Waiting for Studio on your Hermes host"))
+        XCTAssertEqual(StudioWords.waiting(onHost: false), AppLocalization.string("Waiting for Studio on your computer"))
+        XCTAssertEqual(StudioWords.home(film), AppLocalization.string("Studio’s engine on your Hermes host isn’t running right now. What you send waits until it starts."))
+        var running = filmRecord(online: true)
+        running["computer"] = "hermes-host"
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": running])
+        let runningFilm = try await stub.client().film("a1b2c3d4e5")
+        XCTAssertEqual(StudioWords.home(runningFilm), AppLocalization.string("This film lives on your Hermes host, where its cuts are made, so what you send is done right away."))
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord(online: true)])
+        let pcFilm = try await stub.client().film("a1b2c3d4e5")
+        XCTAssertFalse(StudioWords.home(pcFilm).contains("Hermes host"))
     }
 
     func testAFilmReadsItsCutsChangesShelfAndInbox() async throws {
@@ -315,6 +387,25 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertEqual(stub.downloads.last?.maxBytes, StudioFilmsClient.maxPreviewBytes)
     }
 
+    func testThePagesPollChangesNothingOnScreenWhenTheFilmIsTheSame() async throws {
+        let stub = StudioStub()
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        await model.reload(stub.client())
+        var changes = 0
+        let watching = model.objectWillChange.sink { changes += 1 }
+        await model.reload(stub.client())
+        XCTAssertEqual(changes, 0)
+        // a film that did change is shown
+        var record = filmRecord()
+        record["title"] = "Duel, again"
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": record])
+        await model.reload(stub.client())
+        XCTAssertGreaterThan(changes, 0)
+        XCTAssertEqual(model.film?.title, "Duel, again")
+        watching.cancel()
+    }
+
     func testAPreviewDownloadStopsOnceNobodyWaitsForIt() async throws {
         let stub = StudioStub()
         stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
@@ -361,13 +452,14 @@ final class StudioFilmsTests: XCTestCase {
     func testTheRoomTalksWithEachAgentTheWayStudioDoes() throws {
         let film = try XCTUnwrap(StudioFilm(filmRecord()))
         let talk = Dictionary(uniqueKeysWithValues: film.agents.map { ($0.id, $0.talk) })
-        XCTAssertEqual(talk["nahida"], .docked(chatName: "Duel · Studio"))
+        // the Room opens a bot's film chat on the bot's own profile
+        XCTAssertEqual(talk["nahida"], .docked(chatName: "Duel · Studio", session: "s1", profile: "nahida"))
         XCTAssertEqual(talk["cx"], .stream)
         XCTAssertEqual(talk["cc"], .stream)
         XCTAssertEqual(talk["mcp"], StudioAgent.Talk.toolsOnly)
         XCTAssertEqual(talk["bot"], StudioAgent.Talk.toolsOnly)
         // a bot's chat Studio named without a title is the film's
-        XCTAssertEqual(StudioAgent.talk(["kind": "hermes", "chat": "s2"], film: "Duel"), .docked(chatName: "Duel · Studio"))
+        XCTAssertEqual(StudioAgent.talk(["kind": "hermes", "chat": "s2"], film: "Duel"), .docked(chatName: "Duel · Studio", session: "s2", profile: nil))
         XCTAssertEqual(film.agents.first?.status, "Cutting the chase")
         // an empty line is dropped
         XCTAssertEqual(film.chats["cx"]?.map(\.text), ["Warmer", "On it"])
@@ -416,9 +508,61 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertEqual(save["text"] as? String, "The duel at dawn.")
         XCTAssertEqual(save["base"] as? String, "The duel at dusk.")
         XCTAssertTrue(StudioWords.editable(page))
-        let long = try XCTUnwrap(StudioPage(["name": "Notes", "text": String(repeating: "x", count: StudioWords.maxEditableBytes + 1)]))
+        let long = try XCTUnwrap(StudioPage(["name": "Notes", "text": String(repeating: "x", count: 29 * 1024)]))
         XCTAssertFalse(StudioWords.editable(long))
         XCTAssertNil(StudioPage(["name": "  ", "text": "x"]))
+    }
+
+    func testAPageOfferedForEditingCanBeSavedWithAnOrdinaryAddition() throws {
+        // under the size an edit takes as opened, with room for a paragraph: offered, and saved with one
+        let plain = try XCTUnwrap(StudioPage(["name": "Notes", "text": String(repeating: "x", count: 26 * 1024)]))
+        XCTAssertTrue(StudioWords.editable(plain))
+        XCTAssertTrue(StudioWords.savable(plain, draft: plain.text + String(repeating: "y", count: 3 * 1024)))
+        // a page of lines is measured as it goes, escapes and all: not offered, rather than refused after Save
+        let lines = try XCTUnwrap(StudioPage(["name": "Shots", "text": String(repeating: "a\n", count: 11 * 1024)]))
+        XCTAssertLessThan(lines.text.utf8.count, 28 * 1024)
+        XCTAssertFalse(StudioWords.editable(lines))
+        XCTAssertEqual(StudioWords.readOnlyReason(lines), AppLocalization.string("This page is too long to change on the phone."))
+        // an edit grown past one act is held before Save
+        XCTAssertFalse(StudioWords.savable(plain, draft: plain.text + String(repeating: "y", count: 10 * 1024)))
+    }
+
+    func testAnOlderListReadAnsweringLastNeverPutsTheOlderListBack() async {
+        let held = HeldListRead()
+        let client = held.client()
+        let model = StudioFilmsModel()
+        let older = Task { await model.reload(client) }
+        while held.calls == 0 { await Task.yield() }
+        await model.reload(client)
+        XCTAssertEqual(model.films.map(\.id), ["a1b2c3d4e5", "f6e5d4c3b2"])
+        held.release = true
+        await older.value
+        XCTAssertEqual(model.films.map(\.id), ["a1b2c3d4e5", "f6e5d4c3b2"])
+    }
+
+    func testAnActThatWentInIsSaidAsSentWhenTheReadAfterItFails() async throws {
+        let stub = StudioStub()
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        await model.reload(stub.client())
+        stub.answers["POST \(base)/a1b2c3d4e5/act"] = .success(["ok": true])
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .failure(DashboardTicketBridgeError.notReady)
+        let sent = await model.send(["op": "submit"], stub.client())
+        XCTAssertTrue(sent)
+        XCTAssertNil(model.actionFailure)
+        XCTAssertTrue(model.sentUnread)
+        // a read that works says no more of it
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
+        await model.reload(stub.client())
+        XCTAssertFalse(model.sentUnread)
+        XCTAssertNil(model.failure)
+        // a withdraw the host took is said the same way when the read after it fails
+        let entry = try XCTUnwrap(model.film?.inbox.first { $0.id == "e1" })
+        stub.answers["DELETE \(base)/a1b2c3d4e5/inbox/e1"] = .success(["ok": true, "withdrawn": true])
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .failure(DashboardTicketBridgeError.notReady)
+        await model.withdraw(entry, stub.client())
+        XCTAssertNil(model.actionFailure)
+        XCTAssertTrue(model.sentUnread)
     }
 
     func testAFileGoesUpUnderItsNameForTheAskItFills() async throws {

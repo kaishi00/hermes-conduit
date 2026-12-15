@@ -1201,7 +1201,8 @@ final class WatchDirectCallModel: ObservableObject {
             if streamsSpent {
                 finish(endRequestedAt == nil ? WatchCallEnd.streamsSpent : WatchCallEnd.byUser)
             } else if firstReadyAt != nil, endRequestedAt == nil, rejoins < Self.maxRejoins, !grantOver {
-                waitToRejoin(message)
+                // A stalled thinking session's request still hasn't run.
+                waitToRejoin(message, cause: rejoinCause.stalled ? .brokeAfterStall : .broke)
             } else {
                 finish(message)
             }
@@ -1265,8 +1266,8 @@ final class WatchDirectCallModel: ObservableObject {
             rejoin()
         } else {
             // The chime tells the user the call went, so the new session
-            // says it's back.
-            rejoinCause = .broke
+            // says it's back (and still runs a stalled request).
+            rejoinCause = rejoinCause.stalled ? .brokeAfterStall : .broke
             audio.enqueue(Self.lostChime(), sampleRate: GeminiLiveProtocol.outputSampleRate)
         }
     }
@@ -1297,7 +1298,8 @@ final class WatchDirectCallModel: ObservableObject {
         case .localLive: reason = String(localized: "Local Live didn't come back after the connection broke.")
         }
         if endRequestedAt == nil, rejoins < Self.maxRejoins {
-            waitToRejoin(reason)
+            // A stalled thinking session's request still hasn't run.
+            waitToRejoin(reason, cause: rejoinCause.stalled ? rejoinCause : .broke)
         } else {
             finish(reason)
         }
@@ -1358,6 +1360,8 @@ final class WatchDirectCallModel: ObservableObject {
         pendingSamples = []
         cancelFlushTimer()
         let text = WatchRejoin.prompt(transcript, after: rejoinCause)
+        // Told once: a later drop is an ordinary one.
+        rejoinCause = .broke
         let waitedSince = awaitingAnswerSince
         awaitingAnswerSince = now
         let id = callID
@@ -1565,6 +1569,10 @@ final class WatchDirectCallModel: ObservableObject {
             // Thinking: a silent start counts as working, so the stall
             // prompt and queued updates wait for IDLE.
             modelWorking = !idle
+        case .thinkingStalled:
+            // The session goes on without thinking from its next
+            // connection: a fresh one takes over and is asked again.
+            rejoinThinkingStalled()
         case .turnComplete:
             modelWorking = false
             // A turn the orb stopped isn't a silent one.
@@ -2941,6 +2949,23 @@ final class WatchDirectCallModel: ObservableObject {
         // Never Local Live's: it isn't prompted (promptIfStalled).
         if rejoins < Self.maxRejoins {
             waitToRejoin(reason, cause: .froze)
+        } else {
+            finish(reason)
+        }
+    }
+
+    /// Thinking kept the model "checking" without a function call
+    /// (GeminiLiveThinkingStall): a fresh session without thinking carries
+    /// the call on and runs what was asked.
+    private func rejoinThinkingStalled() {
+        guard let session, session.isReady, endRequestedAt == nil else { return }
+        stalls += 1
+        WatchCallLog.shared.note("directThinkingStalled", ["rejoins": rejoins, "screen": "\(scenePhase)"])
+        modelWorking = false
+        session.stop()
+        let reason = String(localized: "Gemini stopped answering.")
+        if rejoins < Self.maxRejoins {
+            waitToRejoin(reason, cause: .thinkingStalled)
         } else {
             finish(reason)
         }

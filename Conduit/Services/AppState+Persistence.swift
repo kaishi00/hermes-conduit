@@ -589,8 +589,30 @@ extension AppState {
     /// Whether a call starting now goes on as the last call kept with a
     /// chat: same chat and profile, started again within the reconnect
     /// window.
-    static func continuesChatCall(lastChatID: String, lastProfile: String, endedAt: Date, chatID: String?, profile: String, now: Date) -> Bool {
-        guard let chatID, chatID == lastChatID, profile == lastProfile else { return false }
+    /// `runtimeID`: the new call's chat's runtime id, which names the same
+    /// chat as `lastRuntimeID` when the stored id isn't known at its start:
+    /// the hang-up learned it into another dashboard's kept runtime since
+    /// dropped, or it is the runtime id itself, which the identity index
+    /// doesn't record (issue 4520). A stored id known to differ is another
+    /// chat, whatever the runtime id (two chats can share one).
+    /// By the runtime id alone, the chats' own profiles match too (a Bot
+    /// Chat's bot, nil for the workspace's): the screen's profile is the
+    /// workspace's for both.
+    static func continuesChatCall(lastChatID: String, lastProfile: String, endedAt: Date, chatID: String?, profile: String, now: Date,
+                                  lastRuntimeID: String? = nil, runtimeID: String? = nil,
+                                  lastChatProfile: String? = nil, chatProfile: String? = nil,
+                                  lastDashboard: String? = nil, dashboard: String? = nil,
+                                  sameHermes: Bool = false) -> Bool {
+        guard profile == lastProfile else { return false }
+        if let chatID {
+            guard chatID == lastChatID else { return false }
+        } else {
+            // A runtime id is one Hermes host's: on another dashboard it may
+            // name another chat, unless that dashboard is the same Hermes
+            // saved twice (`sameHermes`, combinedHermesTwins).
+            guard let runtimeID, !runtimeID.isEmpty, runtimeID == lastRuntimeID,
+                  chatProfile == lastChatProfile, dashboard == lastDashboard || sameHermes else { return false }
+        }
         let gap = now.timeIntervalSince(endedAt)
         return gap >= 0 && gap <= chatCallReconnectWindow
     }

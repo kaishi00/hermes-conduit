@@ -631,8 +631,9 @@ private struct CronWeekdayPicker: View {
     }
 }
 
-/// The job's attached skills: the profile's installed ones, with any the job
-/// names that the list doesn't (a skill since removed) kept as rows.
+/// The job's attached skills: the profile's installed ones, folded by
+/// category with a search (SkillFoldList), with any the job names that the
+/// list doesn't (a skill since removed) kept as rows.
 private struct CronSkillsPicker: View {
     @Binding var selection: [String]
     let profile: String
@@ -653,10 +654,9 @@ private struct CronSkillsPicker: View {
         return (listed + (attached ?? []) + selection).filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 
-    private var shown: [String] {
-        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return choices }
-        return choices.filter { $0.localizedCaseInsensitiveContains(text) }
+    /// The choices as switches, on for the job's skills.
+    private var rows: [BotCapability] {
+        choices.map { BotCapability(name: $0, enabled: selection.contains($0)) }
     }
 
     var body: some View {
@@ -668,16 +668,11 @@ private struct CronSkillsPicker: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 }
-                if shown.isEmpty {
-                    // A list that didn't load is asked about below; nothing to
-                    // filter from isn't a search that found none.
-                    if choices.isEmpty, installed != nil, !failed {
-                        Text(AppLocalization.string("No skills installed."))
-                            .foregroundStyle(.secondary)
-                    } else if !choices.isEmpty {
-                        Text(AppLocalization.string("No skills match."))
-                            .foregroundStyle(.secondary)
-                    }
+                // A list that didn't load is asked about below; nothing to
+                // filter from isn't a search that found none.
+                if choices.isEmpty, installed != nil, !failed {
+                    Text(AppLocalization.string("No skills installed."))
+                        .foregroundStyle(.secondary)
                 }
                 // The list didn't load: the job's own skills still show, and
                 // the installed ones are asked for again. While a read is in
@@ -685,11 +680,12 @@ private struct CronSkillsPicker: View {
                 if failed {
                     Button(AppLocalization.string("Try Again")) { Task { await load() } }
                 }
-                ForEach(shown, id: \.self) { name in
-                    Toggle(isOn: binding(name)) {
-                        Text(verbatim: name)
+                if !choices.isEmpty {
+                    // Folded by category as Edit Bot's Skills page; a skill
+                    // the list doesn't have (the job's own) goes under General.
+                    SkillFoldList(rows: rows, details: installed, query: query) { name, on in
+                        binding(name).wrappedValue = on
                     }
-                    .accessibilityIdentifier("cron.editor.skill.\(name)")
                 }
             }
         }

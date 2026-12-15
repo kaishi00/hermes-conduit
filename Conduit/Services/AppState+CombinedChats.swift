@@ -271,7 +271,12 @@ extension AppState {
         if openFarChatInPlace(session, in: dashboardID) { return }
         // The notification path refuses during a call too; saying so here
         // keeps it to the tap.
-        guard !refusesCombinedSwitchDuringCall(to: dashboardID) else { return }
+        guard !refusesCombinedSwitchDuringCall(to: dashboardID) else {
+            // Nothing opens: the chat the list closed over shows again now,
+            // as another profile's row refused does.
+            releaseChatListHold()
+            return
+        }
         PushNotificationService.shared.routeChatLink(combinedChatTarget(session, in: dashboardID))
     }
 

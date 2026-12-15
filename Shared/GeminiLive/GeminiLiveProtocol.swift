@@ -308,6 +308,11 @@ enum GeminiLiveProtocol {
         /// Thinking's `interactionStatus`: false while the model works
         /// (IN_PROGRESS), true once it is IDLE. The session consumes it.
         case interactionIdle(Bool)
+        /// Session-made: thinking kept the model "checking" without a
+        /// function call (GeminiLiveThinkingStall), so the session goes on
+        /// without thinking. One that can start fresh (`onFreshSession`)
+        /// does so itself; the Watch rejoins on it.
+        case thinkingStalled
         case toolCall([FunctionCall])
         case toolCallCancellation([String])
         case goAway(timeLeft: TimeInterval?)

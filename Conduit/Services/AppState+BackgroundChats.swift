@@ -129,10 +129,10 @@ extension AppState {
             // Its queue, as the chat on screen takes it from a resume: its
             // own messages waiting there move to the pane's dock.
             if let queued = snapshot.queuedPrompts {
-                adoptOwnQueuedSends(queued)
-                authorityQueue.apply(queued, for: sessionID)
+                applyAuthorityQueue(snapshot, rows: queued, for: sessionID)
             }
-            guard snapshot.running == false, shownChat.turnState.isRunning else { break }
+            // A queue about to start its next turn hasn't ended this one.
+            guard snapshot.running == false, !queueIsStartingATurn(in: sessionID), shownChat.turnState.isRunning else { break }
             settleReasoningSegmentIntoTranscript()
             resetReasoningSegment()
             setRunning(false)
@@ -651,9 +651,9 @@ extension AppState {
         left.ownSendRowIDs = screen.ownSendRowIDs
         left.startedAdmissionIDs = screen.startedAdmissionIDs
         left.startedAdmissionAnchors = screen.startedAdmissionAnchors
-        if let queueSessionID = screen.authorityQueue.sessionID {
-            left.authorityQueue.apply(screen.authorityQueue.rows, for: queueSessionID, readOnly: screen.authorityQueue.readOnly)
-        }
+        // A send about to start stays about to start, its grace going on here.
+        left.authorityQueue.take(from: screen.authorityQueue)
+        if !left.authorityQueue.starting.isEmpty { scheduleStartingGrace(for: left) }
         return left
     }
 

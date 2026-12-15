@@ -303,15 +303,17 @@ final class GeminiLiveSession {
     private(set) var connectionGeneration = 0
     /// Google refused to resume the conversation ("session not found or
     /// expired") and a fresh session took over: it knows nothing said so
-    /// far. `heardDropout` is false when the old connection kept serving
-    /// (a GoAway handoff), so the user heard no break. Only when this is
-    /// set does a refused resumption start fresh; otherwise it fails the
-    /// session as before. Called just before `.ready` is (re-)announced.
-    var onFreshSession: (@MainActor (_ heardDropout: Bool) -> Void)?
+    /// far. The cause is `.froze` when the old connection kept serving
+    /// (a GoAway handoff), so the user heard no break, and `.broke` when
+    /// they heard it drop. Only when this is set does a refused resumption
+    /// start fresh; otherwise it fails the session as before. A stalled
+    /// thinking session (`.thinkingStalled`) also starts fresh only then.
+    /// Called just before `.ready` is (re-)announced.
+    var onFreshSession: (@MainActor (_ cause: WatchRejoin.Cause) -> Void)?
     /// The connection being set up replaces a session Google wouldn't
-    /// resume; reported through `onFreshSession` once it is ready. nil: no
-    /// fresh start pending; otherwise whether the user heard a dropout.
-    private var startingFresh: Bool?
+    /// resume, or one whose thinking stalled; reported through
+    /// `onFreshSession` once it is ready. nil: no fresh start pending.
+    private var startingFresh: WatchRejoin.Cause?
 
     private let tokens: GeminiLiveTokenProviding
     private let openSocket: @MainActor (URLRequest) -> GeminiLiveSocket
@@ -333,6 +335,16 @@ final class GeminiLiveSession {
     private var pausedReply = false
     /// Whether the connection being set up asked for thinking.
     private var setupThinks = false
+    /// Thinking stalled on this call (or on its model within the last
+    /// day): every connection from now on runs in fast mode.
+    private var thinkingStalled = false
+    /// Thinking: fillers in the current IN_PROGRESS stretch, and whether
+    /// the stretch called a function. Fillers without one mean it stalled.
+    private var stretchFillers = 0
+    private var stretchCalledFunction = false
+    /// The model the current connection runs, for the stall memory.
+    private var connectedModel = GeminiLiveProtocol.model
+    private let thinkingStalls: GeminiLiveThinkingStall.Memory
     /// MainActor like the session: a nonisolated delay would hop to the
     /// cooperative pool and back on every retry, which tests' fixed
     /// `Task.yield` settles cannot always cover on a loaded runner.
@@ -384,6 +396,7 @@ final class GeminiLiveSession {
         googleSearch: Bool = true,
         voice: String? = nil,
         thinking: GeminiLiveProtocol.ThinkingLevel? = nil,
+        thinkingStalls: GeminiLiveThinkingStall.Memory = .shared,
         openSocket: @escaping @MainActor (URLRequest) -> GeminiLiveSocket = { URLSessionGeminiLiveSocket(request: $0) },
         reconnectDelay: @escaping @MainActor @Sendable (Int) async throws -> Void = { attempt in
             try await Task.sleep(for: .seconds(min(8, 1 << attempt)))
@@ -396,6 +409,7 @@ final class GeminiLiveSession {
         self.googleSearch = googleSearch
         self.voice = voice
         self.thinking = thinking
+        self.thinkingStalls = thinkingStalls
         self.openSocket = openSocket
         self.reconnectDelay = reconnectDelay
     }
@@ -518,7 +532,7 @@ final class GeminiLiveSession {
             // Qwen has no Google resumption handle. A reconnect must tell
             // the controller to restore context instead of claiming resume.
             resumptionHandle = nil
-            if hasConnectedOnce { startingFresh = true }
+            if hasConnectedOnce { startingFresh = .broke }
             do {
                 let request = try QwenLiveSocket.request(token: token)
                 socket = QwenLiveSocket(upstream: openSocket(request), voice: voice.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 } ?? token.qwenVoice, onTrace: onTrace)
@@ -530,8 +544,10 @@ final class GeminiLiveSession {
             socket = openSocket(URLRequest(url: token.connectURL))
         }
         let id = UUID()
-        let thinks = thinking != nil && !token.isQwen && GeminiLiveProtocol.modelThinks(token.model)
+        if !token.isQwen, thinking != nil, thinkingStalls.stalledRecently(token.model) { thinkingStalled = true }
+        let thinks = thinking != nil && !thinkingStalled && !token.isQwen && GeminiLiveProtocol.modelThinks(token.model)
         setupThinks = thinks
+        connectedModel = token.model
         let setup = GeminiLiveProtocol.setupMessage(
             model: token.model,
             systemInstruction: systemInstruction,
@@ -539,7 +555,8 @@ final class GeminiLiveSession {
             googleSearch: googleSearch,
             voice: voice,
             thinking: thinks ? thinking : nil,
-            resumptionHandle: resumptionHandle
+            // A fresh start never resumes, whatever the old connection sent.
+            resumptionHandle: startingFresh == nil ? resumptionHandle : nil
         )
         do {
             try await socket.send(try GeminiLiveProtocol.encode(setup))
@@ -611,9 +628,18 @@ final class GeminiLiveSession {
     }
 
     private func handle(_ event: GeminiLiveProtocol.ServerEvent, connection id: UUID) {
+        if case .toolCall = event, id == connectionID {
+            stretchCalledFunction = true
+            if startingFresh == .thinkingStalled { stallWasNotOne() }
+        }
         switch event {
         case .interactionIdle(let idle):
             guard thinkingConnection, id == connectionID else { return }
+            if !idle, !modelWorking {
+                // A new stretch of background work.
+                stretchFillers = 0
+                stretchCalledFunction = false
+            }
             modelWorking = !idle
             // Consumers hold stall prompts and queued updates while it works,
             // including a silent thinking start before any output.
@@ -627,6 +653,8 @@ final class GeminiLiveSession {
         case .turnComplete where thinkingConnection && modelWorking && id == connectionID:
             pausedReply = true
             onEvent?(.replyPaused)
+            stretchFillers += 1
+            if stretchFillers >= GeminiLiveThinkingStall.fillers, !stretchCalledFunction { thinkingStalledOnConnection() }
             return
         case .turnComplete:
             // A barge-in leaves a paused reply waiting: the work goes on
@@ -650,6 +678,8 @@ final class GeminiLiveSession {
             thinkingConnection = setupThinks
             modelWorking = false
             pausedReply = false
+            stretchFillers = 0
+            stretchCalledFunction = false
             let replaced = hasConnectedOnce
             hasConnectedOnce = true
             awaitingSetup = nil
@@ -660,9 +690,9 @@ final class GeminiLiveSession {
                 connectionGeneration += 1
                 onConnectionReplaced?()
             }
-            if let heardDropout = startingFresh {
+            if let cause = startingFresh {
                 startingFresh = nil
-                onFreshSession?(heardDropout)
+                onFreshSession?(cause)
             }
             if state == .ready {
                 // A handoff never left `ready`; say it again so listeners
@@ -672,6 +702,9 @@ final class GeminiLiveSession {
                 state = .ready
             }
         case .resumptionUpdate(let handle, let resumable):
+            // While a fresh session sets up, the retiring connection's
+            // handle must not come back: the new setup would resume it.
+            if startingFresh != nil, id != handoffID { break }
             if resumable, let handle { resumptionHandle = handle }
         case .goAway(let timeLeft):
             // Only the current connection's GoAway starts a handoff.
@@ -683,6 +716,42 @@ final class GeminiLiveSession {
             break
         }
         onEvent?(event)
+    }
+
+    /// Thinking kept the model "checking" without calling a function:
+    /// it goes no further on this connection. Every connection from now on
+    /// runs without thinking, and calls on this model start without it for
+    /// a day. A session that can start fresh hands off to a new server
+    /// session at once (a resumed one would keep the stalled setup), and
+    /// the controller tells it what was asked; the Watch rejoins itself on
+    /// `.thinkingStalled`.
+    private func thinkingStalledOnConnection() {
+        guard !thinkingStalled else { return }
+        geminiLiveLogger.notice("Gemini Live thinking stalled (\(self.stretchFillers, privacy: .public) fillers, no function call); going on without thinking")
+        thinkingStalled = true
+        thinkingStalls.noteStall(connectedModel)
+        onEvent?(.thinkingStalled)
+        guard onFreshSession != nil, state == .ready else { return }
+        // A GoAway handoff already under way would resume the stalled
+        // session with thinking: a fresh fast-mode one replaces it.
+        if isHandingOff { dropHandoff() }
+        resumptionHandle = nil
+        startingFresh = .thinkingStalled
+        isHandingOff = true
+        connectTask?.cancel()
+        connectTask = Task { [weak self] in await self?.connect(attempt: 0) }
+    }
+
+    /// The stalled connection called a function before the fresh session
+    /// took over: it was only slow, so the call stays on it, thinking on.
+    private func stallWasNotOne() {
+        geminiLiveLogger.notice("Gemini Live called a function after all; staying on the thinking session")
+        connectTask?.cancel()
+        dropHandoff()
+        awaitingSetup = nil
+        startingFresh = nil
+        thinkingStalled = false
+        thinkingStalls.clear(connectedModel)
     }
 
     /// Sets up the next connection while the current one keeps serving.
@@ -769,7 +838,7 @@ final class GeminiLiveSession {
         if let serverClose, serverClose.isRefusal {
             // The current connection keeps serving while a fresh session
             // sets up to take over.
-            if startFreshIfResumptionRefused(serverClose, attempt: attempt, heardDropout: false) { return }
+            if startFreshIfResumptionRefused(serverClose, attempt: attempt, cause: startingFresh ?? .froze) { return }
             fail(Self.refusalMessage(serverClose, provider: tokens.directProvider))
             return
         }
@@ -799,7 +868,7 @@ final class GeminiLiveSession {
         // A GoAway handoff whose setup send was refused: the old connection
         // still serves, so the user heard no break.
         let heardDropout = !(isHandingOff && socket != nil)
-        if startFreshIfResumptionRefused(close, attempt: attempt, heardDropout: heardDropout) { return }
+        if startFreshIfResumptionRefused(close, attempt: attempt, cause: heardDropout ? .broke : (startingFresh ?? .froze)) { return }
         fail(Self.refusalMessage(close, provider: tokens.directProvider))
     }
 
@@ -810,13 +879,13 @@ final class GeminiLiveSession {
     /// handle is dropped and the same attempt runs again as a new
     /// session, once: with no handle left, a second refusal fails as any
     /// other would.
-    private func startFreshIfResumptionRefused(_ close: GeminiLiveServerClose, attempt: Int, heardDropout: Bool) -> Bool {
+    private func startFreshIfResumptionRefused(_ close: GeminiLiveServerClose, attempt: Int, cause: WatchRejoin.Cause) -> Bool {
         guard onFreshSession != nil, resumptionHandle != nil, close.isResumptionLost else { return false }
         geminiLiveLogger.notice("Gemini Live refused to resume (closeCode=\(close.code, privacy: .public)); starting a fresh session")
         resumptionHandle = nil
         // Only one fresh connection is ever pending: the handle is gone now.
-        startingFresh = heardDropout
-        if heardDropout, state == .ready { state = .reconnecting }
+        startingFresh = cause
+        if cause == .broke, state == .ready { state = .reconnecting }
         connectTask?.cancel()
         connectTask = Task { [weak self] in await self?.connect(attempt: attempt) }
         return true

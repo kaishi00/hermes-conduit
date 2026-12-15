@@ -187,30 +187,19 @@ extension AppState {
             return ["error": "The user hasn't let this voice call use their calendar, or it isn't reachable now."]
         }
         if tool.key == PhoneVoiceTools.key {
-            let result = await PhoneVoiceTools.run(tool, arguments: arguments, engine: engine, confirmed: { cancelsAlarm, excluding in
-                // Their words reach Conduit a moment after the model heard
-                // them. Each yes answers one change or deletion.
-                let deadline = ContinuousClock.now + .seconds(2)
+            let result = await PhoneVoiceTools.run(tool, arguments: arguments, engine: engine, confirmed: { [weak self] cancelsAlarm, excluding in
+                guard let self else { return false }
                 // A Watch call's words come with its tool call: read once,
                 // so a later turn's yes can't answer this change.
                 let onWatch = !(self.isQwenLiveActive || self.isGeminiLiveActive || self.isGrokLiveActive || self.isGPTLiveActive || self.isLocalLiveActive)
                     && self.watchCallUserTurn != nil
-                while true {
-                    let turn = self.liveCallLastUserTurn()
-                    // The turn current when the change arrived answers
-                    // something else: wait for a later one.
-                    if let id = turn.id, id != excluding, PhoneVoiceTools.usedConfirmation != id,
-                       PhoneVoiceTools.confirmsChange(turn.text, cancelsAlarm: cancelsAlarm) {
-                        PhoneVoiceTools.usedConfirmation = id
-                        return true
-                    }
-                    guard !onWatch, ContinuousClock.now < deadline else { return false }
-                    do { try await Task.sleep(for: .milliseconds(250)) } catch { return false }
+                return await PhoneVoiceTools.userSaysYes(cancelsAlarm: cancelsAlarm, excluding: excluding, readOnce: onWatch) {
+                    self.liveCallLastUserTurn()
                 }
             }, lastUserTurn: { [weak self] in self?.liveCallLastUserTurn() ?? (nil, "") }) { prompt, approve in
                 await engine.answer(prompt, approve: approve)
                 // Reported in the background: the call hears the outcome now.
-                Task { await self.runPhoneSync(reason: .answered) }
+                Task { [weak self] in await self?.runPhoneSync(reason: .answered) }
             }
             if result["error"] == nil {
                 Self.recordPhoneVoiceUse(tool, arguments: arguments, mode: mode)
@@ -218,7 +207,7 @@ extension AppState {
                 // just set, added or deleted.
                 if [PhoneVoiceTools.alarmTool, PhoneVoiceTools.addTool, PhoneVoiceTools.updateTool,
                     PhoneVoiceTools.removeTool].contains(tool.name) {
-                    Task { await self.runPhoneSync(reason: .answered) }
+                    Task { [weak self] in await self?.runPhoneSync(reason: .answered) }
                 }
             }
             return result
@@ -406,6 +395,9 @@ extension AppState {
             supervisor.hostContextAt = nil
             supervisor.hostContextReads = []
             supervisor.hostToolsWatch = nil
+            supervisor.presentedConfirmForSpeech = nil
+            supervisor.answerPresentedConfirmBySpeech = nil
+            supervisor.userTurnFolded = nil
         }
         let readsAsked = Self.voiceContextReads(location: LocationSharingController.shared.letsVoiceRead(mode),
                                                 phone: phoneSync.preferences.letsVoiceUse(mode))
@@ -440,8 +432,28 @@ extension AppState {
             await self?.callVoiceHostTool(tool, arguments: arguments, mode: mode)
                 ?? ["error": "That isn't available on this call."]
         }
+        supervisor.userTurnFolded = { [weak self] (pieces: [UUID], kept: UUID) in
+            self?.presentedScreens.userTurnFolded(pieces, into: kept)
+            PhoneVoiceTools.userTurnFolded(pieces, into: kept)
+        }
         let phoneWatch = fetched.local.contains { $0.key == PhoneVoiceTools.key } ? watchPhoneChanges(for: mode) : nil
-        let presentWatch = fetched.local.contains { $0.key == PresentVoiceTool.key } ? watchPresentedConfirms(for: mode) : nil
+        let answersConfirms = fetched.local.contains { $0.key == PresentVoiceTool.key }
+        let presentWatch = answersConfirms ? watchPresentedConfirms(for: mode) : nil
+        // GPT-Live's spoken yes or no to a confirmation, read from the
+        // user's words (its delegations may carry no marker, issue 4605).
+        if answersConfirms {
+            supervisor.presentedConfirmForSpeech = { [weak self] () -> PresentedConfirm? in
+                guard let self else { return nil }
+                return self.presentedConfirmForCallSpeech()
+            }
+            supervisor.answerPresentedConfirmBySpeech = { [weak self] (prompt: PresentedConfirm, outcome: PresentedConfirmOutcome, turnEntries: [UUID]) -> Bool? in
+                guard let self else { return nil }
+                return self.answerPresentedConfirmBySpeech(prompt, outcome: outcome, turnEntries: turnEntries)
+            }
+        } else {
+            supervisor.presentedConfirmForSpeech = nil
+            supervisor.answerPresentedConfirmBySpeech = nil
+        }
         supervisor.hostToolsWatch = phoneWatch == nil && presentWatch == nil ? nil : AnyCancellable {
             phoneWatch?.cancel()
             presentWatch?.cancel()

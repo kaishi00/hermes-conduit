@@ -339,6 +339,12 @@ struct NotifierPluginStatus: Equatable {
         servesDashboardProfiles ? DashboardPath.conduitProfileParameter : "profile"
     }
 
+    /// The query parameter that names the profile on the plugin update
+    /// (DashboardPath.updateDashboardProfilesCapability).
+    var updateProfileParameter: String {
+        reports(DashboardPath.updateDashboardProfilesCapability) ? DashboardPath.conduitProfileParameter : "profile"
+    }
+
     /// The query parameter that names the profile on Linked Rooms' new
     /// drafts and room setup (DashboardPath.roomDashboardProfilesCapability).
     var roomDashboardProfileParameter: String {

@@ -929,6 +929,29 @@ final class NativeOAuthSession {
         return ticket
     }
 
+    /// What keeps Conduit running while a refresh is out; tests count it.
+    static var holdBackgroundTime: @MainActor (String) -> () -> Void = { BackgroundTaskHold.begin($0) }
+    /// How long a refresh whose answer was lost waits before it goes again.
+    static var refreshRetryDelay: Duration = .seconds(1)
+
+    /// `client.refresh`, sent once more when its answer was lost on the way
+    /// (the connection dropped, the request timed out). The server may have
+    /// rotated the grant already, and an identity provider takes the spent
+    /// refresh token again for a short grace (Pocket ID: 60 s), answering
+    /// with a fresh pair; waiting for the next refresh, minutes later, finds
+    /// it refused and signs the dashboard out (issue 4597). An answer the
+    /// server gave, a refusal included, is never sent again.
+    private func sendRefresh(_ current: NativeOAuthTokenSet) async throws -> NativeOAuthTokenSet {
+        do {
+            return try await client.refresh(current)
+        } catch let error as URLError where error.code != .cancelled {
+            guard !isInvalidated || persistsToKeychain else { throw error }
+            nativeOAuthLogger.notice("OAuth refresh: answer lost (\(error.code.rawValue, privacy: .public)); sending again")
+            try? await Task.sleep(for: Self.refreshRetryDelay)
+            return try await client.refresh(current)
+        }
+    }
+
     private func refresh(rejectedAccessToken: String? = nil) async throws {
         guard !isInvalidated else { throw CancellationError() }
         // Another request may already have refreshed the grant after this
@@ -979,8 +1002,14 @@ final class NativeOAuthSession {
             let signposter = ResponsivenessSignposts.signposter
             let refreshing = signposter.beginInterval("OAuth refresh", id: signposter.makeSignpostID())
             defer { signposter.endInterval("OAuth refresh", refreshing) }
+            // The server rotates the grant the moment the refresh lands, so
+            // its answer must be read and saved even if Conduit goes to the
+            // background meanwhile: a refresh cut off there left the spent
+            // token in the Keychain and the next one was refused (issue 4597).
+            let endBackgroundTime = Self.holdBackgroundTime("conduit.oauth.refresh")
+            defer { endBackgroundTime() }
             do {
-                let refreshed = try await self.client.refresh(current)
+                let refreshed = try await self.sendRefresh(current)
                 if self.persistsToKeychain, !current.refreshToken.isEmpty {
                     Self.recordSupersededGrant(
                         dashboardID: self.dashboardID,

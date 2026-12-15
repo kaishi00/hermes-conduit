@@ -129,6 +129,42 @@ extension NotificationE2ETests {
         XCTAssertTrue(unsent.isEmpty)
     }
 
+    // MARK: What stops shops being watched
+
+    private func spotBlock(bound: Bool = true, readable: Bool = true, shares: Bool = true,
+                           detail: LocationPrecision = .precise, authorization: CLAuthorizationStatus = .authorizedAlways,
+                           approximate: Bool = false) -> LocationSpotBlock? {
+        LocationSpotBlock.blocker(bound: bound, configReadable: readable, sharesInBackground: shares,
+                                  backgroundDetail: detail, authorization: authorization, approximate: approximate)
+    }
+
+    func testShopsAreWatchedWhenEveryConditionHolds() {
+        XCTAssertNil(spotBlock())
+    }
+
+    func testBackgroundSharingAtAreaIsNamedAsTheDetailNotTheIOSAccess() {
+        // Issue 4561: Always and Precise Location are on and sharing works, at the default Area.
+        XCTAssertEqual(spotBlock(detail: .area), .detailNotPrecise)
+        XCTAssertEqual(spotBlock(detail: .places), .detailNotPrecise)
+    }
+
+    func testIOSAccessIsNamedWhenNotAlwaysOrPreciseLocationIsOff() {
+        XCTAssertEqual(spotBlock(authorization: .authorizedWhenInUse), .iOSAccess)
+        XCTAssertEqual(spotBlock(authorization: .denied), .iOSAccess)
+        XCTAssertEqual(spotBlock(authorization: .notDetermined), .iOSAccess)
+        XCTAssertEqual(spotBlock(approximate: true), .iOSAccess)
+    }
+
+    func testNoSharingIsNamedBeforeDetailAndIOSAccess() {
+        XCTAssertEqual(spotBlock(bound: false), .notSharing)
+        XCTAssertEqual(spotBlock(readable: false), .notSharing)
+        // Background sharing off or paused.
+        XCTAssertEqual(spotBlock(shares: false), .notSharing)
+        XCTAssertEqual(spotBlock(shares: false, detail: .area, authorization: .denied, approximate: true), .notSharing)
+        // Detail is named before iOS's access.
+        XCTAssertEqual(spotBlock(detail: .area, authorization: .authorizedWhenInUse), .detailNotPrecise)
+    }
+
     // MARK: The watcher
 
     @MainActor
@@ -174,5 +210,15 @@ extension NotificationE2ETests {
         watcher.configure(enabled: false, savedPlaces: 0)
         XCTAssertEqual(watcher.room, 0)
         XCTAssertFalse(watcher.watching)
+    }
+
+    func testEachBlockShowsItsOwnLine() {
+        XCTAssertEqual(
+            LocationSpotBlock.detailNotPrecise.message,
+            AppLocalization.string("This iPhone isn't watching shops: in Settings > Location, set Detail to Precise under In the background."))
+        XCTAssertEqual(
+            LocationSpotBlock.iOSAccess.message,
+            AppLocalization.string("This iPhone isn't watching shops: in the iOS Settings app, allow Conduit's location Always, with Precise Location on."))
+        XCTAssertNotEqual(LocationSpotBlock.detailNotPrecise.message, LocationSpotBlock.iOSAccess.message)
     }
 }

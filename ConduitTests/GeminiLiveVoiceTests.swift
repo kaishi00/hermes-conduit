@@ -129,7 +129,7 @@ final class FakeGeminiLiveSessionControl: GeminiLiveSessionControlling {
     var onEvent: (@MainActor (GeminiLiveProtocol.ServerEvent) -> Void)?
     var onStateChange: (@MainActor (GeminiLiveSession.State) -> Void)?
     var onConnectionReplaced: (@MainActor () -> Void)?
-    var onFreshSession: (@MainActor (_ heardDropout: Bool) -> Void)?
+    var onFreshSession: (@MainActor (_ cause: WatchRejoin.Cause) -> Void)?
     var isReady = false
     var connectionGeneration = 0
     var transcribesWholeUtterances = false
@@ -461,7 +461,8 @@ extension VoiceConversationControllerTests {
     private func makeGeminiSession(
         tokens: FakeGeminiLiveTokens,
         upgradeRefusal: GeminiLiveServerClose? = nil,
-        thinking: GeminiLiveProtocol.ThinkingLevel? = nil
+        thinking: GeminiLiveProtocol.ThinkingLevel? = nil,
+        thinkingStalls: GeminiLiveThinkingStall.Memory? = nil
     ) -> (GeminiLiveSession, () -> [FakeGeminiLiveSocket]) {
         var sockets: [FakeGeminiLiveSocket] = []
         let session = GeminiLiveSession(
@@ -469,6 +470,8 @@ extension VoiceConversationControllerTests {
             systemInstruction: "test",
             functions: GeminiLiveToolBridge.functionDeclarations,
             thinking: thinking,
+            // In memory only: a stall must never reach UserDefaults.
+            thinkingStalls: thinkingStalls ?? GeminiLiveThinkingStall.Memory(defaults: nil),
             openSocket: { request in
                 let socket = FakeGeminiLiveSocket(url: request.url!)
                 socket.upgradeRefusal = upgradeRefusal
@@ -545,6 +548,190 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(heard.last, .turnComplete)
         XCTAssertEqual(heard.filter { $0 == .replyPaused }.count, 1)
         session.stop()
+    }
+
+    /// Issue 4588: on some keys Gemini 4 Live's thinking says "checking…"
+    /// again and again and never calls a function, so nothing reaches
+    /// Hermes. The session hands off to a fresh one without thinking, and
+    /// the next call on the model starts without it.
+    func testGeminiLiveThinkingStallHandsOffToAFreshSessionWithoutThinking() async throws {
+        let stalls = GeminiLiveThinkingStall.Memory(defaults: nil)
+        let (session, sockets) = makeGeminiSession(tokens: FakeGeminiLiveTokens(), thinking: .high, thinkingStalls: stalls)
+        var heard: [GeminiLiveProtocol.ServerEvent] = []
+        var fresh: [WatchRejoin.Cause] = []
+        session.onEvent = { heard.append($0) }
+        session.onFreshSession = { fresh.append($0) }
+        session.start()
+        await settle()
+        let first = try XCTUnwrap(sockets().first)
+        first.deliver(["setupComplete": [String: Any]()])
+        first.deliver(["sessionResumptionUpdate": ["newHandle": "h-1", "resumable": true]])
+        await settle()
+        XCTAssertEqual(session.connectionThinks, true)
+
+        // One "let me check" is normal.
+        first.deliver(["serverContent": ["turnComplete": true, "interactionStatus": "IN_PROGRESS"]])
+        await settle()
+        XCTAssertFalse(heard.contains(.thinkingStalled))
+        XCTAssertEqual(sockets().count, 1)
+
+        // A second with no function call is the stall.
+        first.deliver(["serverContent": ["turnComplete": true, "interactionStatus": "IN_PROGRESS"]])
+        await settle(until: { sockets().count == 2 })
+        XCTAssertEqual(heard.filter { $0 == .thinkingStalled }.count, 1)
+        XCTAssertTrue(stalls.stalledRecently("gemini-4-live"))
+        let setup = try XCTUnwrap(sockets()[1].sent.first?["setup"] as? [String: Any])
+        XCTAssertNil((setup["generationConfig"] as? [String: Any])?["thinkingConfig"], "the new session runs in fast mode")
+        let declarations = (((setup["tools"] as? [[String: Any]])?.first)?["functionDeclarations"] as? [[String: Any]]) ?? []
+        let behaviors = Dictionary(uniqueKeysWithValues: declarations.compactMap { d in (d["name"] as? String).map { ($0, d["behavior"] as? String) } })
+        let declared = Dictionary(uniqueKeysWithValues: GeminiLiveToolBridge.functionDeclarations.map { ($0.name, Optional($0.behavior.rawValue)) })
+        XCTAssertEqual(behaviors, declared, "fast mode keeps each function's own behavior")
+        XCTAssertNil(resumptionHandle(sockets()[1]), "a resumed session would keep the stalled setup")
+        XCTAssertFalse(first.closed, "the old connection serves until the new one is ready")
+
+        // More fillers from the old connection don't start another, and
+        // its handle doesn't come back for a later setup to resume.
+        first.deliver(["serverContent": ["turnComplete": true, "interactionStatus": "IN_PROGRESS"]])
+        first.deliver(["sessionResumptionUpdate": ["newHandle": "h-2", "resumable": true]])
+        await settle()
+        XCTAssertEqual(sockets().count, 2)
+        XCTAssertNil(session.resumptionHandle)
+
+        sockets()[1].deliver(["setupComplete": [String: Any]()])
+        await settle(until: { first.closed })
+        XCTAssertEqual(fresh, [.thinkingStalled])
+        XCTAssertEqual(session.connectionThinks, false)
+        XCTAssertEqual(session.state, .ready)
+        session.stop()
+
+        // The next call on the model starts without thinking.
+        let (next, nextSockets) = makeGeminiSession(tokens: FakeGeminiLiveTokens(), thinking: .high, thinkingStalls: stalls)
+        next.start()
+        await settle()
+        let nextSetup = try XCTUnwrap(nextSockets().first?.sent.first?["setup"] as? [String: Any])
+        XCTAssertNil((nextSetup["generationConfig"] as? [String: Any])?["thinkingConfig"])
+        next.stop()
+        XCTAssertFalse(stalls.stalledRecently("gemini-4-live", now: Date().addingTimeInterval(GeminiLiveThinkingStall.remembered + 1)), "a day later thinking is tried again")
+    }
+
+    /// A function call on the old connection before the fresh one takes
+    /// over: it wasn't a stall, so the call stays on it with thinking.
+    func testGeminiLiveFunctionCallBeforeTakeoverCancelsTheStallHandoff() async throws {
+        let stalls = GeminiLiveThinkingStall.Memory(defaults: nil)
+        let (session, sockets) = makeGeminiSession(tokens: FakeGeminiLiveTokens(), thinking: .high, thinkingStalls: stalls)
+        session.onFreshSession = { _ in XCTFail("the handoff was dropped") }
+        session.start()
+        await settle()
+        let first = try XCTUnwrap(sockets().first)
+        first.deliver(["setupComplete": [String: Any]()])
+        first.deliver(["serverContent": ["turnComplete": true, "interactionStatus": "IN_PROGRESS"]])
+        first.deliver(["serverContent": ["turnComplete": true, "interactionStatus": "IN_PROGRESS"]])
+        await settle(until: { sockets().count == 2 && sockets()[1].sent.first != nil })
+        XCTAssertTrue(stalls.stalledRecently("gemini-4-live"))
+
+        first.deliver(["toolCall": ["functionCalls": [["id": "c1", "name": "recall_memory", "args": [String: Any]()]]]])
+        await settle()
+        XCTAssertTrue(sockets()[1].closed)
+        XCTAssertFalse(first.closed)
+        XCTAssertFalse(stalls.stalledRecently("gemini-4-live"))
+        XCTAssertEqual(session.connectionThinks, true)
+        session.stop()
+    }
+
+    /// A stall while a GoAway handoff sets up: that handoff would resume
+    /// the stalled session with thinking, so a fresh one replaces it.
+    func testGeminiLiveThinkingStallReplacesAPendingGoAwayHandoff() async throws {
+        let (session, sockets) = makeGeminiSession(tokens: FakeGeminiLiveTokens(), thinking: .high)
+        var fresh: [WatchRejoin.Cause] = []
+        session.onFreshSession = { fresh.append($0) }
+        session.start()
+        await settle()
+        let first = try XCTUnwrap(sockets().first)
+        first.deliver(["setupComplete": [String: Any]()])
+        first.deliver(["sessionResumptionUpdate": ["newHandle": "h-1", "resumable": true]])
+        first.deliver(["goAway": ["timeLeft": "10s"]])
+        await settle(until: { sockets().dropFirst().first?.sent.first != nil })
+        let handoff = sockets()[1]
+        XCTAssertEqual(resumptionHandle(handoff), "h-1")
+
+        first.deliver(["serverContent": ["turnComplete": true, "interactionStatus": "IN_PROGRESS"]])
+        first.deliver(["serverContent": ["turnComplete": true, "interactionStatus": "IN_PROGRESS"]])
+        await settle(until: { sockets().count == 3 && sockets()[2].sent.first != nil })
+        XCTAssertTrue(handoff.closed, "the resuming handoff is dropped")
+        let setup = try XCTUnwrap(sockets()[2].sent.first?["setup"] as? [String: Any])
+        XCTAssertNil(resumptionHandle(sockets()[2]))
+        XCTAssertNil((setup["generationConfig"] as? [String: Any])?["thinkingConfig"])
+
+        sockets()[2].deliver(["setupComplete": [String: Any]()])
+        await settle(until: { first.closed })
+        XCTAssertEqual(fresh, [.thinkingStalled])
+        XCTAssertEqual(session.connectionThinks, false)
+        session.stop()
+    }
+
+    /// Fillers while a function the model called runs are its normal
+    /// background work, not a stall; each stretch counts on its own.
+    func testGeminiLiveThinkingFillersAroundAFunctionCallAreNotAStall() async throws {
+        let stalls = GeminiLiveThinkingStall.Memory(defaults: nil)
+        let (session, sockets) = makeGeminiSession(tokens: FakeGeminiLiveTokens(), thinking: .high, thinkingStalls: stalls)
+        var heard: [GeminiLiveProtocol.ServerEvent] = []
+        session.onEvent = { heard.append($0) }
+        session.onFreshSession = { _ in XCTFail("no stall") }
+        session.start()
+        await settle()
+        let socket = try XCTUnwrap(sockets().first)
+        socket.deliver(["setupComplete": [String: Any]()])
+        socket.deliver(["serverContent": ["turnComplete": true, "interactionStatus": "IN_PROGRESS"]])
+        socket.deliver(["toolCall": ["functionCalls": [["id": "c1", "name": "recall_memory", "args": [String: Any]()]]]])
+        socket.deliver(["serverContent": ["turnComplete": true, "interactionStatus": "IN_PROGRESS"]])
+        socket.deliver(["serverContent": ["turnComplete": true, "interactionStatus": "IN_PROGRESS"]])
+        socket.deliver(["serverContent": ["turnComplete": true, "interactionStatus": "IDLE"]])
+        // A new stretch: one filler, then the answer.
+        socket.deliver(["serverContent": ["turnComplete": true, "interactionStatus": "IN_PROGRESS"]])
+        socket.deliver(["serverContent": ["turnComplete": true, "interactionStatus": "IDLE"]])
+        await settle()
+        XCTAssertFalse(heard.contains(.thinkingStalled))
+        XCTAssertEqual(sockets().count, 1)
+        XCTAssertFalse(stalls.stalledRecently("gemini-4-live"))
+        XCTAssertEqual(session.connectionThinks, true)
+        session.stop()
+    }
+
+    func testGeminiLiveThinkingStallRejoinAsksForTheRequestAgain() {
+        let lines = [
+            WatchVoiceWire.DirectTurn(role: .user, text: "re-check the traffic", at: Date()),
+            WatchVoiceWire.DirectTurn(role: .assistant, text: "Checking…", at: Date()),
+        ]
+        let prompt = WatchRejoin.prompt(lines, after: .thinkingStalled)
+        XCTAssertTrue(prompt.contains("User: re-check the traffic"), prompt)
+        XCTAssertTrue(prompt.contains("never called a tool"), prompt)
+        XCTAssertTrue(prompt.contains("call it now"), prompt)
+        XCTAssertTrue(WatchRejoin.prompt([], after: .thinkingStalled).contains("call it now"))
+    }
+
+    func testGeminiLiveThinkingStallHeardAsALostCallStillAsksForTheRequest() {
+        let lines = [WatchVoiceWire.DirectTurn(role: .user, text: "re-check the traffic", at: Date())]
+        for prompt in [WatchRejoin.prompt(lines, after: .brokeAfterStall), WatchRejoin.prompt([], after: .brokeAfterStall)] {
+            XCTAssertTrue(prompt.contains("you're back"), prompt)
+            XCTAssertTrue(prompt.contains("never called a tool"), prompt)
+            XCTAssertTrue(prompt.contains("call it now"), prompt)
+        }
+        XCTAssertTrue(WatchRejoin.Cause.brokeAfterStall.stalled)
+        XCTAssertTrue(WatchRejoin.Cause.thinkingStalled.stalled)
+        XCTAssertFalse(WatchRejoin.Cause.broke.stalled)
+    }
+
+    @MainActor
+    func testGeminiLiveThinkingStallMemoryForgetsStallsPastTheDay() {
+        let suite = "GeminiLiveThinkingStallPrune-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let start = Date()
+        let memory = GeminiLiveThinkingStall.Memory(defaults: defaults)
+        memory.noteStall("gemini-4-live", now: start)
+        memory.noteStall("gemini-5-live", now: start.addingTimeInterval(GeminiLiveThinkingStall.remembered + 1))
+        let stored = defaults.dictionary(forKey: "geminiLive.thinkingStalledAt") ?? [:]
+        XCTAssertEqual(Set(stored.keys), ["gemini-5-live"])
     }
 
     func testGeminiLiveThinkingOnlyGoesToModelsThatTakeIt() {
@@ -785,7 +972,7 @@ extension VoiceConversationControllerTests {
     func testGeminiLiveRefusedResumptionStartsAFreshSessionOnce() async throws {
         let tokens = FakeGeminiLiveTokens()
         let (session, sockets) = makeGeminiSession(tokens: tokens)
-        var fresh: [Bool] = []
+        var fresh: [WatchRejoin.Cause] = []
         session.onFreshSession = { fresh.append($0) }
         session.start()
         await settle()
@@ -806,7 +993,7 @@ extension VoiceConversationControllerTests {
         sockets()[2].deliver(["setupComplete": [String: Any]()])
         await settle()
         XCTAssertEqual(session.state, .ready)
-        XCTAssertEqual(fresh, [true])
+        XCTAssertEqual(fresh, [.broke])
         session.stop()
     }
 
@@ -837,7 +1024,7 @@ extension VoiceConversationControllerTests {
     func testGeminiLiveRefusedHandoffResumptionStartsFreshWhileTheOldConnectionServes() async throws {
         let tokens = FakeGeminiLiveTokens()
         let (session, sockets) = makeGeminiSession(tokens: tokens)
-        var fresh: [Bool] = []
+        var fresh: [WatchRejoin.Cause] = []
         session.onFreshSession = { fresh.append($0) }
         session.start()
         await settle()
@@ -858,7 +1045,7 @@ extension VoiceConversationControllerTests {
         await settle(until: { first.closed })
         XCTAssertTrue(first.closed)
         XCTAssertEqual(session.state, .ready)
-        XCTAssertEqual(fresh, [false])
+        XCTAssertEqual(fresh, [.froze])
         session.stop()
     }
 
@@ -871,7 +1058,7 @@ extension VoiceConversationControllerTests {
         session.onEvent?(.outputTranscription("Sunny all day."))
         session.onEvent?(.turnComplete)
 
-        session.onFreshSession?(false)
+        session.onFreshSession?(.froze)
         session.becomeReady()
         current += GeminiLiveConversationController.userQuietInterval + GeminiLiveConversationController.modelQuietInterval + 1
         controller.flushPendingTextIfIdle()
@@ -891,7 +1078,7 @@ extension VoiceConversationControllerTests {
         session.onEvent?(.inputTranscription("what's the weather"))
         session.onEvent?(.outputTranscription("Sunny all"))
 
-        session.onFreshSession?(false)
+        session.onFreshSession?(.froze)
         session.becomeReady()
         XCTAssertEqual(controller.phase, .listening)
         current += GeminiLiveConversationController.userQuietInterval + GeminiLiveConversationController.modelQuietInterval + 1
@@ -933,7 +1120,7 @@ extension VoiceConversationControllerTests {
         session.onEvent?(.outputTranscription("Sunny all day."))
         session.onEvent?(.turnComplete)
 
-        session.onFreshSession?(true)
+        session.onFreshSession?(.broke)
         session.becomeReady()
         current += GeminiLiveConversationController.userQuietInterval + GeminiLiveConversationController.modelQuietInterval + 1
         controller.flushPendingTextIfIdle()

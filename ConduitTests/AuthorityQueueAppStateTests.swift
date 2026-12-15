@@ -80,6 +80,299 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         XCTAssertNil(appState.takeQueuedSendRow(admissionID: "adm-1"))
     }
 
+    /// Hermes admits every send as queued and publishes the queue before it
+    /// starts the turn: the bubble stays in the chat, the dock stays empty
+    /// and the chat keeps running, so nothing above the composer moves.
+    func testASendIntoAnIdleChatStaysInTheChatWhileItsTurnStarts() {
+        let appState = makeAppState()
+        appState.activeSessionId = "sess-q"
+        appState.messages = [ChatMessage(id: "local-1", role: .user, content: "hi", timestamp: "1")]
+        appState.turnState = .running
+
+        appState.handleStreamEvent(.sessionInfo(sessionId: "sess-q", snapshot: Self.snapshot(running: false, rows: [("adm-1", "queued")])))
+        // The receipt comes after that push, as Hermes sends them.
+        appState.noteOwnSend(admissionID: "adm-1", rowID: "local-1")
+        appState.adoptOwnQueuedSends(appState.authorityQueue.rows)
+        XCTAssertEqual(appState.messages.map(\.id), ["local-1"], "its bubble doesn't go to the dock")
+        XCTAssertTrue(appState.authorityQueue.queued.isEmpty, "the dock doesn't show it")
+        XCTAssertTrue(appState.turnState.isRunning, "the moment before its start isn't a turn that ended")
+
+        appState.handleStreamEvent(.sessionInfo(sessionId: "sess-q", snapshot: Self.snapshot(running: true, rows: [("adm-1", "started")])))
+        appState.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-1")
+        XCTAssertEqual(appState.messages.map(\.id), ["local-1"], "shown once")
+        XCTAssertTrue(appState.authorityQueue.starting.isEmpty)
+    }
+
+    /// A start that came before the next push takes the row off the dock's
+    /// list at once, so it can't show waiting once the grace lapses.
+    func testAStartBeforeTheNextPushTakesTheRowOffTheQueue() {
+        let appState = makeAppState()
+        appState.activeSessionId = "sess-q"
+        appState.messages = [ChatMessage(id: "local-1", role: .user, content: "hi", timestamp: "1")]
+        appState.handleStreamEvent(.sessionInfo(sessionId: "sess-q", snapshot: Self.snapshot(running: false, rows: [("adm-1", "queued")])))
+        appState.noteOwnSend(admissionID: "adm-1", rowID: "local-1")
+        appState.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-1")
+        XCTAssertTrue(appState.authorityQueue.rows.isEmpty)
+        XCTAssertEqual(appState.messages.map(\.id), ["local-1"])
+    }
+
+    /// A queue a Stop holds, or one waiting behind a turn, is waiting: the
+    /// user's message goes to the dock at once, as before.
+    func testAHeldQueueOrOneBehindATurnDocksAtOnce() {
+        for snapshot in [
+            Self.snapshot(running: false, rows: [("adm-1", "queued")], held: true),
+            Self.snapshot(running: true, rows: [("adm-0", "started"), ("adm-1", "queued")]),
+            Self.snapshot(running: false, rows: [("adm-0", "unknown"), ("adm-1", "queued")])
+        ] {
+            let appState = makeAppState()
+            appState.activeSessionId = "sess-q"
+            appState.messages = [ChatMessage(id: "local-1", role: .user, content: "later", timestamp: "1")]
+            appState.noteOwnSend(admissionID: "adm-1", rowID: "local-1")
+            appState.handleStreamEvent(.sessionInfo(sessionId: "sess-q", snapshot: snapshot))
+            XCTAssertTrue(appState.messages.isEmpty, "in the dock while it waits")
+            XCTAssertEqual(appState.authorityQueue.queued.map(\.admissionID), ["adm-1"])
+        }
+    }
+
+    /// Rows still waiting a second after a push that would start them show
+    /// as waiting after all, and the user's message goes to the dock.
+    func testAStartingRowStillWaitingAfterTheGraceShowsWaiting() async throws {
+        let appState = makeAppState()
+        appState.activeSessionId = "sess-q"
+        appState.messages = [ChatMessage(id: "local-1", role: .user, content: "hi", timestamp: "1")]
+        appState.turnState = .running
+        appState.noteOwnSend(admissionID: "adm-1", rowID: "local-1")
+        appState.handleStreamEvent(.sessionInfo(sessionId: "sess-q", snapshot: Self.snapshot(running: false, rows: [("adm-1", "queued")])))
+        XCTAssertEqual(appState.messages.map(\.id), ["local-1"])
+
+        try await Task.sleep(for: AuthorityQueueStore.startingGrace + .milliseconds(400))
+        XCTAssertTrue(appState.messages.isEmpty, "in the dock once it has waited")
+        XCTAssertEqual(appState.authorityQueue.queued.map(\.admissionID), ["adm-1"])
+        XCTAssertFalse(appState.turnState.isRunning, "as that push said, nothing runs")
+    }
+
+    /// A resume that finds the queue about to start reads running, and its
+    /// grace still lapses: the row shows waiting and the chat goes idle,
+    /// and the next resume neither hides the row again nor runs the chat.
+    func testAResumedStartingQueueStillLapsesToWaiting() async throws {
+        let appState = makeAppState()
+        appState.activeSessionId = "sess-q"
+        let resume = SessionResumeResult(
+            sessionId: "sess-q",
+            messages: [],
+            snapshot: Self.snapshot(running: false, rows: [("adm-1", "queued")])
+        )
+        XCTAssertTrue(appState.applyChatResume(resume))
+        XCTAssertTrue(appState.turnState.isRunning, "about to start its queue's turn")
+        XCTAssertTrue(appState.authorityQueue.queued.isEmpty)
+
+        try await Task.sleep(for: AuthorityQueueStore.startingGrace + .milliseconds(400))
+        XCTAssertEqual(appState.authorityQueue.queued.map(\.admissionID), ["adm-1"], "it waited past its grace")
+        XCTAssertFalse(appState.turnState.isRunning)
+
+        XCTAssertTrue(appState.applyChatResume(resume))
+        XCTAssertEqual(appState.authorityQueue.queued.map(\.admissionID), ["adm-1"], "not hidden again")
+        XCTAssertFalse(appState.turnState.isRunning, "a waiting queue doesn't run the chat")
+    }
+
+    /// A lapse that idles the chat ends it as a turn's end does: thinking
+    /// streamed meanwhile lands in the transcript, with no live card left.
+    func testAGraceLapsingWhileRunningSettlesItsThinking() async throws {
+        let appState = makeAppState()
+        appState.activeSessionId = "sess-q"
+        appState.turnState = .running
+        appState.handleStreamEvent(.sessionInfo(sessionId: "sess-q", snapshot: Self.snapshot(running: false, rows: [("adm-1", "queued")])))
+        appState.handleStreamEvent(.reasoningDelta(sessionId: "sess-q", text: "thinking it over"))
+
+        try await Task.sleep(for: AuthorityQueueStore.startingGrace + .milliseconds(400))
+        XCTAssertFalse(appState.turnState.isRunning)
+        XCTAssertNil(appState.liveReasoningSegment, "no live thinking card left")
+        XCTAssertEqual(appState.messages.filter { $0.role == .reasoning }.map(\.content), ["thinking it over"])
+    }
+
+    /// A start of one of two starting sends docks the other at once: it
+    /// waits behind that turn, shown once, without waiting for the next push.
+    func testAStartOfOneStartingSendDocksTheOtherAtOnce() {
+        let appState = makeAppState()
+        appState.activeSessionId = "sess-q"
+        appState.messages = [
+            ChatMessage(id: "local-1", role: .user, content: "hi", timestamp: "1"),
+            ChatMessage(id: "local-2", role: .user, content: "more", timestamp: "2")
+        ]
+        appState.noteOwnSend(admissionID: "adm-1", rowID: "local-1")
+        appState.noteOwnSend(admissionID: "adm-2", rowID: "local-2")
+        appState.handleStreamEvent(.sessionInfo(sessionId: "sess-q", snapshot: Self.snapshot(running: false, rows: [("adm-1", "queued"), ("adm-2", "queued")])))
+        XCTAssertEqual(appState.messages.map(\.id), ["local-1", "local-2"])
+
+        appState.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-1")
+        XCTAssertEqual(appState.messages.map(\.id), ["local-1"], "the other waits in the dock, shown once")
+        XCTAssertEqual(appState.authorityQueue.queued.map(\.admissionID), ["adm-2"])
+    }
+
+    /// A start of a send held in the dock ends the grace too: the other
+    /// starting send docks at once (issue 4632).
+    func testAHeldSendsStartDocksTheOtherStartingSendAtOnce() {
+        let appState = makeAppState()
+        appState.activeSessionId = "sess-q"
+        appState.messages = [
+            ChatMessage(id: "local-1", role: .user, content: "hi", timestamp: "1"),
+            ChatMessage(id: "local-2", role: .user, content: "more", timestamp: "2")
+        ]
+        appState.noteOwnSend(admissionID: "adm-1", rowID: "local-1")
+        appState.noteOwnSend(admissionID: "adm-2", rowID: "local-2")
+        appState.handleStreamEvent(.sessionInfo(sessionId: "sess-q", snapshot: Self.snapshot(running: false, rows: [("adm-1", "queued"), ("adm-2", "queued")])))
+        // The first is held in the dock as its turn starts.
+        appState.holdQueuedSendRow(appState.messages.removeFirst(), admissionID: "adm-1")
+        XCTAssertEqual(appState.messages.map(\.id), ["local-2"])
+
+        appState.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-1")
+        XCTAssertEqual(appState.messages.map(\.id), ["local-1"], "back for its turn; the other waits in the dock")
+        XCTAssertEqual(appState.authorityQueue.queued.map(\.admissionID), ["adm-2"])
+    }
+
+    /// The chat's queue about to start, asked about under another of the
+    /// chat's ids, is still that chat's (issue 4632); another chat's isn't.
+    func testAStartingQueueAnswersForItsChatUnderAnAlias() {
+        let appState = makeAppState()
+        appState.sessions = [SessionSummary(
+            id: "sess-q", alternateIds: ["rt-q"], title: "Q", model: "Hermes", updatedLabel: "",
+            profile: "default", source: .chat, isActive: true, isArchived: false
+        )]
+        appState.activeSessionId = "sess-q"
+        appState.authorityQueue.apply([QueuedPrompt(admissionID: "adm-1", text: "hi", status: .queued)], for: "sess-q", starting: true)
+        XCTAssertTrue(appState.queueIsStartingATurn(in: "sess-q"))
+        XCTAssertTrue(appState.queueIsStartingATurn(in: "rt-q"), "the same chat under its runtime id")
+        XCTAssertFalse(appState.queueIsStartingATurn(in: "sess-other"))
+    }
+
+    /// Another chat's starting rows, left in the store, don't keep a
+    /// resumed chat running when its own snapshot lists no queue.
+    func testAnotherChatsStartingRowsDontRunAResumedChat() {
+        let appState = makeAppState()
+        appState.activeSessionId = "sess-a"
+        appState.authorityQueue.apply([QueuedPrompt(admissionID: "adm-1", text: "hi", status: .queued)], for: "sess-a", starting: true)
+        XCTAssertFalse(appState.authorityQueue.starting.isEmpty)
+
+        appState.activeSessionId = "sess-b"
+        XCTAssertTrue(appState.applyChatResume(SessionResumeResult(
+            sessionId: "sess-b",
+            messages: [],
+            snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+        )))
+        XCTAssertFalse(appState.turnState.isRunning, "as its own snapshot says, nothing runs")
+    }
+
+    /// A newer push before the grace lapses decides instead.
+    func testANewerPushBeforeTheGraceLeavesItsRowsAlone() async throws {
+        let store = AuthorityQueueStore()
+        store.apply([QueuedPrompt(admissionID: "adm-1", text: "hi", status: .queued)], for: "sess-q", starting: true)
+        let generation = store.applyGeneration
+        XCTAssertTrue(store.queued.isEmpty)
+        store.apply([QueuedPrompt(admissionID: "adm-1", text: "hi", status: .started)], for: "sess-q")
+        XCTAssertFalse(store.startingGraceLapsed(generation: generation))
+        XCTAssertTrue(store.starting.isEmpty)
+    }
+
+    /// A row whose grace lapsed waits: a later push that would start it
+    /// doesn't hide it from the dock again, while a new row gets its grace.
+    func testARowThatWaitedPastItsGraceIsntHiddenAgain() {
+        let store = AuthorityQueueStore()
+        let waiting = QueuedPrompt(admissionID: "adm-1", text: "hi", status: .queued, sequence: 1)
+        store.apply([waiting], for: "sess-q", starting: true)
+        XCTAssertTrue(store.startingGraceLapsed(generation: store.applyGeneration))
+        store.apply([waiting], for: "sess-q", starting: true)
+        XCTAssertEqual(store.queued.map(\.admissionID), ["adm-1"])
+        let next = QueuedPrompt(admissionID: "adm-2", text: "more", status: .queued, sequence: 2)
+        store.apply([waiting, next], for: "sess-q", starting: true)
+        XCTAssertEqual(store.queued.map(\.admissionID), ["adm-1"])
+        XCTAssertEqual(store.starting, ["adm-2"])
+    }
+
+    /// A start that takes the row ends its grace: nothing lapses after it.
+    func testAStartTakingTheRowEndsItsGrace() {
+        let store = AuthorityQueueStore()
+        store.apply([QueuedPrompt(admissionID: "adm-1", text: "hi", status: .queued)], for: "sess-q", starting: true)
+        let generation = store.applyGeneration
+        store.drop("adm-1")
+        XCTAssertTrue(store.starting.isEmpty)
+        XCTAssertFalse(store.startingGraceLapsed(generation: generation))
+    }
+
+    /// One of several starting rows starting ends the grace for them all:
+    /// the rest wait behind its turn, and show as waiting at once.
+    func testAStartOfOneStartingRowLeavesTheRestWaiting() {
+        let store = AuthorityQueueStore()
+        store.apply([
+            QueuedPrompt(admissionID: "adm-1", text: "hi", status: .queued, sequence: 1),
+            QueuedPrompt(admissionID: "adm-2", text: "more", status: .queued, sequence: 2)
+        ], for: "sess-q", starting: true)
+        let generation = store.applyGeneration
+        XCTAssertTrue(store.started("adm-1"))
+        XCTAssertTrue(store.starting.isEmpty)
+        XCTAssertEqual(store.queued.map(\.admissionID), ["adm-2"])
+        XCTAssertFalse(store.startingGraceLapsed(generation: generation), "nothing lapses to idle the running turn")
+    }
+
+    /// A withdrawn starting row leaves the rest their grace: they may
+    /// still start, so nothing shows them waiting yet.
+    func testAWithdrawnStartingRowLeavesTheRestTheirGrace() {
+        let store = AuthorityQueueStore()
+        store.apply([
+            QueuedPrompt(admissionID: "adm-1", text: "hi", status: .queued, sequence: 1),
+            QueuedPrompt(admissionID: "adm-2", text: "more", status: .queued, sequence: 2)
+        ], for: "sess-q", starting: true)
+        store.drop("adm-1")
+        XCTAssertEqual(store.starting, ["adm-2"])
+        XCTAssertTrue(store.queued.isEmpty)
+    }
+
+    /// A chat leaving the screen takes its queue as it stands: what is
+    /// about to start, and what already waited past its grace.
+    func testALeavingChatsQueueKeepsItsGraces() {
+        let screen = AuthorityQueueStore()
+        let first = QueuedPrompt(admissionID: "adm-1", text: "hi", status: .queued, sequence: 1)
+        let second = QueuedPrompt(admissionID: "adm-2", text: "more", status: .queued, sequence: 2)
+        screen.apply([first], for: "sess-q", starting: true)
+        XCTAssertTrue(screen.startingGraceLapsed(generation: screen.applyGeneration))
+        screen.apply([first, second], for: "sess-q", starting: true)
+        screen.notice = "Couldn't cancel"
+        let left = AuthorityQueueStore()
+        left.take(from: screen)
+        XCTAssertEqual(left.notice, "Couldn't cancel")
+        XCTAssertEqual(left.queued.map(\.admissionID), ["adm-1"])
+        XCTAssertEqual(left.starting, ["adm-2"])
+        left.apply([first, second], for: "sess-q", starting: true)
+        XCTAssertEqual(left.queued.map(\.admissionID), ["adm-1"], "its lapsed row stays shown")
+    }
+
+    func testOnlyAQueueWithNothingStartedOrCutOffIsStarting() {
+        XCTAssertEqual(QueuedPrompt.startingRows(in: [
+            QueuedPrompt(admissionID: "a", text: "1", status: .queued, sequence: 1),
+            QueuedPrompt(admissionID: "b", text: "2", status: .queued, sequence: 2, steering: true)
+        ]).map(\.admissionID), ["a"])
+        XCTAssertTrue(QueuedPrompt.startingRows(in: [
+            QueuedPrompt(admissionID: "a", text: "1", status: .started, sequence: 1),
+            QueuedPrompt(admissionID: "b", text: "2", status: .queued, sequence: 2)
+        ]).isEmpty)
+        XCTAssertFalse(Self.snapshot(running: false, rows: [("a", "queued")], held: true).startsQueuedPrompts)
+        XCTAssertFalse(Self.snapshot(running: true, rows: [("a", "queued")]).startsQueuedPrompts)
+        XCTAssertTrue(Self.snapshot(running: false, rows: [("a", "queued")]).startsQueuedPrompts)
+    }
+
+    /// A `session.info` as Hermes' session authority publishes it (`_publish_pending`).
+    private static func snapshot(running: Bool, rows: [(String, String)], held: Bool = false) -> SessionRuntimeSnapshot {
+        SessionRuntimeSnapshot(object: [
+            "running": .bool(running),
+            "queue_held": .bool(held),
+            "pending": .array(rows.enumerated().map { index, row in
+                .object([
+                    "admission_id": .string(row.0), "input_id": .string("in-\(row.0)"),
+                    "text": .string("words"), "status": .string(row.1), "sequence": .number(Double(index + 1))
+                ])
+            })
+        ])
+    }
+
     private func makeAppState() -> AppState {
         let suite = "AuthorityQueueAppStateTests.\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suite) else { fatalError("Failed to create test UserDefaults suite") }

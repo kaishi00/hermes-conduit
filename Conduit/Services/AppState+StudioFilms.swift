@@ -20,6 +20,24 @@ extension AppState {
         FileManager.default.temporaryDirectory.appendingPathComponent("StudioPreviews", isDirectory: true)
     }
 
+    /// Lets every preview go: the folder is moved aside at once, so a download from here on lands in a fresh one
+    /// that no earlier visit's clearing can reach, and what was moved aside (this time's, and any a close left
+    /// behind) is removed off the main actor.
+    static func clearStudioPreviews() async {
+        let temp = FileManager.default.temporaryDirectory
+        let aside = temp.appendingPathComponent("\(studioPreviewsGonePrefix)\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.moveItem(at: studioPreviewsDirectory, to: aside)
+        let prefix = studioPreviewsGonePrefix
+        await Task.detached(priority: .utility) {
+            let gone = (try? FileManager.default.contentsOfDirectory(at: temp, includingPropertiesForKeys: nil)) ?? []
+            for url in gone where url.lastPathComponent.hasPrefix(prefix) {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }.value
+    }
+
+    nonisolated static let studioPreviewsGonePrefix = "StudioPreviews-gone-"
+
     /// The films on the dashboard on screen's host.
     var studioFilmsClient: StudioFilmsClient {
         let visit = dashboardSwitchGeneration

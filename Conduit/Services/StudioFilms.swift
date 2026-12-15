@@ -18,6 +18,8 @@ struct StudioFilmSummary: Identifiable, Equatable, Hashable {
     let computerName: String
     /// Whether that computer's Studio is open now, so what the phone sends is done at once.
     let online: Bool
+    /// The film lives on the Hermes host itself (Studio's engine there, the computer `hermes-host`), where its cuts are made.
+    let onHost: Bool
     let updated: Date?
     /// What the phone sent that the computer hasn't done yet.
     let waiting: Int
@@ -28,6 +30,7 @@ struct StudioFilmSummary: Identifiable, Equatable, Hashable {
         title = StudioFilmsClient.text(raw["title"]) ?? id
         computerName = StudioFilmsClient.text(raw["computer_name"]) ?? ""
         online = raw["online"] as? Bool ?? false
+        onHost = StudioFilmsClient.text(raw["computer"]) == StudioFilmsClient.hostComputer
         updated = PagesClient.date(raw["updated"])
         waiting = (raw["waiting"] as? NSNumber)?.intValue ?? 0
     }
@@ -235,8 +238,9 @@ struct StudioPage: Identifiable, Equatable {
 /// An agent working on the film, and how the Room talks with it.
 struct StudioAgent: Identifiable, Equatable {
     enum Talk: Equatable {
-        /// A Hermes bot's chat for the film, in Conduit's chats.
-        case docked(chatName: String)
+        /// A Hermes bot's chat for the film, in Conduit's chats: its session
+        /// and the bot's profile, which the Room opens it on.
+        case docked(chatName: String, session: String, profile: String?)
         /// A conversation Studio runs itself (Codex, or a Claude Code Studio started), shown whole in the Room.
         case stream
         /// It reaches Studio over its tools only.
@@ -265,8 +269,9 @@ struct StudioAgent: Identifiable, Equatable {
     static func talk(_ raw: [String: Any], film: String) -> Talk {
         switch raw["kind"] as? String {
         case "hermes":
-            guard StudioFilmsClient.text(raw["chat"]) != nil else { return .toolsOnly }
-            return .docked(chatName: StudioFilmsClient.text(raw["chatName"]) ?? "\(film.prefix(80)) · Studio")
+            guard let session = StudioFilmsClient.text(raw["chat"]) else { return .toolsOnly }
+            return .docked(chatName: StudioFilmsClient.text(raw["chatName"]) ?? "\(film.prefix(80)) · Studio",
+                           session: session, profile: StudioFilmsClient.text(raw["profile"]))
         case "codex":
             return .stream
         case "claude-code":
@@ -294,11 +299,14 @@ struct StudioChatLine: Equatable {
 }
 
 /// A film's copy (`GET /studio/films/{film}`): what the phone's Studio shows.
-struct StudioFilm {
+/// Equatable so a read that brings back the same film changes nothing on screen.
+struct StudioFilm: Equatable {
     let id: String
     let title: String
     let computerName: String
     let online: Bool
+    /// The film lives on the Hermes host itself, where its cuts are made.
+    let onHost: Bool
     /// The record's time as the host keeps it, sent back with each act as
     /// `seen`, so the computer can tell one made on an older picture.
     let updatedStamp: Double?
@@ -327,6 +335,7 @@ struct StudioFilm {
         title = StudioFilmsClient.text(raw["title"]) ?? StudioFilmsClient.text(view["title"]) ?? id
         computerName = StudioFilmsClient.text(raw["computer_name"]) ?? ""
         online = raw["online"] as? Bool ?? false
+        onHost = StudioFilmsClient.text(raw["computer"]) == StudioFilmsClient.hostComputer
         updatedStamp = PagesClient.date(raw["updated"])?.timeIntervalSince1970
         let cuts = view["cuts"] as? [String: Any] ?? [:]
         working = StudioCut(cuts["working"])
@@ -391,8 +400,13 @@ struct StudioFilmsClient {
 
     /// Whether `act` is small enough for the film's inbox.
     static func fits(_ act: [String: Any]) -> Bool {
-        guard let data = try? JSONSerialization.data(withJSONObject: act) else { return false }
-        return data.count <= maxActBytes
+        actBytes(act) <= maxActBytes
+    }
+
+    /// The size of `act` as it goes, as JSON; one that can't go as JSON is past any limit.
+    static func actBytes(_ act: [String: Any]) -> Int {
+        guard let data = try? JSONSerialization.data(withJSONObject: act) else { return Int.max }
+        return data.count
     }
 
     enum Failure: Error, Equatable {
@@ -501,6 +515,9 @@ struct StudioFilmsClient {
     private static func isOK(_ answer: [String: Any]) -> Bool {
         answer["ok"] as? Bool ?? true
     }
+
+    /// The computer Studio's engine on the Hermes host is to the plugin: a film a bot makes there lives there.
+    static let hostComputer = "hermes-host"
 
     /// The host's film ids (studio_store.py's ID_RE).
     static func isFilmID(_ id: String) -> Bool {

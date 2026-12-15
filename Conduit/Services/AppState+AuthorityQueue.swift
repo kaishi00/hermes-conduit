@@ -11,6 +11,65 @@
 import Foundation
 
 extension AppState {
+    /// A snapshot's queue for the chat in scope (the chat on screen, or a
+    /// kept one inside `act(on:)`): the user's own sends it lists waiting
+    /// move to the dock. Rows it is about to start
+    /// (`SessionRuntimeSnapshot.startsQueuedPrompts`) don't show waiting,
+    /// and a send among them stays in the transcript: Hermes lists every
+    /// send waiting for a moment before it starts it, and the bubble went
+    /// to the dock and back, bouncing the chat after every send. Rows still
+    /// waiting after `AuthorityQueueStore.startingGrace` show as before.
+    func applyAuthorityQueue(_ snapshot: SessionRuntimeSnapshot, rows: [QueuedPrompt], for sessionID: String) {
+        authorityQueue.apply(rows, for: sessionID, starting: snapshot.startsQueuedPrompts)
+        adoptOwnQueuedSends(rows)
+        if !authorityQueue.starting.isEmpty { scheduleStartingGrace(for: shownChat) }
+    }
+
+    /// `sessionID`'s queue, in the chat in scope, has rows about to start,
+    /// so its snapshot's `running: false` is the moment before their turn,
+    /// not a turn that ended. Rows whose grace lapsed don't count: they
+    /// wait. Another chat's rows, left from before this one opened, don't
+    /// either.
+    func queueIsStartingATurn(in sessionID: String) -> Bool {
+        // The chat under any of its ids: a `session.info` under an alias is
+        // the same chat (issue 4632).
+        guard let queued = authorityQueue.sessionID, !authorityQueue.starting.isEmpty else { return false }
+        return queued == sessionID || knownSessionIDs(for: queued).contains(sessionID)
+    }
+
+    /// After `AuthorityQueueStore.startingGrace`, `state`'s starting rows,
+    /// if no newer push came, wait after all.
+    func scheduleStartingGrace(for state: ChatState) {
+        let store = state.authorityQueue
+        let generation = store.applyGeneration
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: AuthorityQueueStore.startingGrace)
+            // A newer push, or a start or withdrawal that took its row (started, drop), decides instead.
+            guard let self, store.startingGraceLapsed(generation: generation) else { return }
+            // They wait after all: as that snapshot said, nothing runs.
+            self.inChat(state) {
+                self.adoptOwnQueuedSends(store.rows)
+                if self.turnState.isRunning {
+                    // As a turn's end does (no turn ran, so this is usually nothing).
+                    self.settleReasoningSegmentIntoTranscript()
+                    self.resetReasoningSegment()
+                    self.setRunning(false)
+                }
+            }
+        }
+    }
+
+    /// Runs `body` in `state`'s chat: the one on screen, or a kept one
+    /// (`act(on:)`). A chat no longer kept runs nothing.
+    private func inChat(_ state: ChatState, _ body: () -> Void) {
+        if state === shownChat {
+            body()
+        } else if let kept = backgroundChats.first(where: { $0.state === state }) {
+            act(on: kept, body)
+            besideChatLive.moved(kept)
+        }
+    }
+
     /// The queue the dock shows, while it is the open chat's.
     func authorityQueueIsOpenChat(_ sessionID: String?) -> Bool {
         guard let sessionID, let activeSessionId else { return false }

@@ -239,6 +239,9 @@ final class PhoneSyncEngine: ObservableObject {
     private let defaults: UserDefaults
     private let now: () -> Date
     private let deviceName: () -> String
+    /// The Focus iOS has now (HermesFocusFilter.current), read each pass so
+    /// an end the filter missed goes too (issue 4594). Nil reads nothing.
+    private let focusReader: (@MainActor () async -> PhoneFocusSnapshot?)?
     var calendar: Calendar
     private var running: Task<Outcome, Never>?
     private var turnOffs = 0
@@ -293,8 +296,10 @@ final class PhoneSyncEngine: ObservableObject {
         defaults: UserDefaults = .standard,
         calendar: Calendar = .current,
         now: @escaping () -> Date = Date.init,
-        deviceName: @escaping () -> String = { "iPhone" }
+        deviceName: @escaping () -> String = { "iPhone" },
+        focusReader: (@MainActor () async -> PhoneFocusSnapshot?)? = nil
     ) {
+        self.focusReader = focusReader
         self.calendarSource = calendarSource
         self.statusSource = statusSource
         self.alarmSource = alarmSource
@@ -318,6 +323,25 @@ final class PhoneSyncEngine: ObservableObject {
             self.state = PhoneSyncState()
             stateUnread = true
         }
+    }
+
+    /// Reads the Focus iOS has now and keeps it when it says something else
+    /// than the kept one. True when it did: a pass then sends it.
+    @discardableResult
+    func refreshFocus() async -> Bool {
+        guard let focusReader else { return false }
+        let live = await focusReader()
+        guard let changed = PhoneFocusSnapshot.reconciled(kept: PhoneFocusSnapshot.load(from: defaults), live: live)
+        else { return false }
+        changed.save(to: defaults)
+        return true
+    }
+
+    /// Whether the kept Focus isn't what the host last took: a send that
+    /// failed after `refreshFocus` kept it is tried again at the next wake.
+    var focusUnsent: Bool {
+        guard preferences.focus, let focus = PhoneFocusSnapshot.load(from: defaults) else { return false }
+        return Self.hash(focus.json) != state.focusHash
     }
 
     func savePreferences(_ preferences: PhoneSyncPreferences) {
@@ -690,6 +714,7 @@ final class PhoneSyncEngine: ObservableObject {
             // The host forgets it when it's off, so turning it back on sends it again.
             newStatusHash = nil
         }
+        if preferences.focus { await refreshFocus() }
         if preferences.focus, let focus = PhoneFocusSnapshot.load(from: defaults) {
             let hash = Self.hash(focus.json)
             if full || hash != state.focusHash {

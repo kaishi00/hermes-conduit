@@ -3,12 +3,12 @@
 //  Conduit
 //
 //  Conduit Studio on the phone (stage 2 of Studio on iPhone): the films
-//  Conduit for desktop keeps a copy of on the host, opened from Bots Home.
-//  Lighter than Studio on the computer, which stays the film's home: watch
-//  a Cut and leave notes at a moment, look over Your changes and send them,
-//  approve or turn down what's on the Shelf. What the person does waits in
-//  the film's inbox on the host until Studio is open on that computer,
-//  which does it as its own window would and says how it went.
+//  Conduit for desktop keeps a copy of on the host, opened from Places.
+//  Lighter than Studio on the film's home, the computer or the Hermes host
+//  itself: watch a Cut and leave notes at a moment, look over Your changes
+//  and send them, approve or turn down what's on the Shelf. What the person
+//  does waits in the film's inbox on the host until Studio runs where the
+//  film lives, which does it as its own window would and says how it went.
 //
 
 import AVKit
@@ -29,11 +29,28 @@ final class StudioFilmsModel: ObservableObject {
     @Published private(set) var films: [StudioFilmSummary] = []
     @Published private(set) var phase: Phase = .loading
 
+    /// List reads started, so only the newest one's answer is shown (as the film page's reads).
+    private var reads = 0
+
+    /// Another dashboard's films never show under this one, even when its read fails.
+    func forget() {
+        reads += 1
+        films = []
+        phase = .loading
+    }
+
     func reload(_ client: StudioFilmsClient) async {
+        // A read started earlier (a second Refresh, a pull while one is out) that answers after a newer one never
+        // puts the older list back.
+        reads += 1
+        let read = reads
         do {
-            films = try await client.list()
+            let films = try await client.list()
+            guard read == reads else { return }
+            self.films = films
             phase = .loaded
         } catch {
+            guard read == reads else { return }
             if films.isEmpty { phase = .failed(StudioWords.failure(error)) }
         }
     }
@@ -47,6 +64,9 @@ final class StudioFilmModel: ObservableObject {
     @Published private(set) var failure: String?
     /// Why something the person did didn't go; kept until something they do goes.
     @Published private(set) var actionFailure: String?
+    /// Something the person did went into the film's inbox, but the read after it didn't answer: the page says it
+    /// went rather than that it failed, until a read works.
+    @Published private(set) var sentUnread = false
     @Published private(set) var sending = false
     /// A file of the person's own is on its way (the busy flag above covers every act).
     @Published private(set) var uploading = false
@@ -82,8 +102,10 @@ final class StudioFilmModel: ObservableObject {
         do {
             let film = try await client.film(id)
             guard read == reads else { return }
-            self.film = film
-            failure = nil
+            // the page's poll reads the film every 15 s: an unchanged one changes nothing on screen
+            if film != self.film { self.film = film }
+            if failure != nil { failure = nil }
+            if sentUnread { sentUnread = false }
         } catch {
             guard read == reads else { return }
             failure = StudioWords.failure(error)
@@ -107,6 +129,8 @@ final class StudioFilmModel: ObservableObject {
         }
         actionFailure = nil
         Haptics.selection()
+        // gone in, not yet read back: the newest read that works says no more of it, whichever read that is
+        sentUnread = true
         await reload(client)
         return true
     }
@@ -152,6 +176,8 @@ final class StudioFilmModel: ObservableObject {
         }
         actionFailure = nil
         Haptics.selection()
+        // gone in, not yet read back: the newest read that works says no more of it, whichever read that is
+        sentUnread = true
         await reload(client)
         return true
     }
@@ -171,6 +197,8 @@ final class StudioFilmModel: ObservableObject {
             if try await client.withdraw(id, entry: entry.id) {
                 actionFailure = nil
                 Haptics.selection()
+                // taken back, not yet read back: a failed read says sent, never that the withdraw failed
+                sentUnread = true
             } else {
                 actionFailure = AppLocalization.string("That had already gone to Studio, so it couldn’t be taken back.")
             }
@@ -292,9 +320,25 @@ enum StudioWords {
         }
     }
 
+    /// Where a film lives, as its row in the list names it.
+    static func place(onHost: Bool, computerName: String) -> String {
+        if onHost { return AppLocalization.string("Your Hermes host") }
+        return computerName.isEmpty ? AppLocalization.string("Your computer") : computerName
+    }
+
+    /// What a sent change waits on.
+    static func waiting(onHost: Bool) -> String {
+        onHost ? AppLocalization.string("Waiting for Studio on your Hermes host") : AppLocalization.string("Waiting for Studio on your computer")
+    }
+
     /// Where the film lives, and whether what the phone sends is done now.
     static func home(_ film: StudioFilm) -> String {
-        let computer = film.computerName.isEmpty ? AppLocalization.string("Your computer") : film.computerName
+        if film.onHost {
+            return film.online
+                ? AppLocalization.string("This film lives on your Hermes host, where its cuts are made, so what you send is done right away.")
+                : AppLocalization.string("Studio’s engine on your Hermes host isn’t running right now. What you send waits until it starts.")
+        }
+        let computer = place(onHost: false, computerName: film.computerName)
         return film.online
             ? String(format: AppLocalization.string("Studio is open on %@, so what you send is done right away."), computer)
             : String(format: AppLocalization.string("Studio isn’t open on %@. What you send waits until it opens there."), computer)
@@ -322,12 +366,19 @@ enum StudioWords {
             : String(format: AppLocalization.string("Newest version by %@"), by)
     }
 
-    /// The most of a page the phone sends back changed: its text and the
-    /// text it was opened as both go in one act, which the host keeps under 64 KB.
-    static let maxEditableBytes = 28 * 1024
+    /// Room a page offered for editing keeps for what the person adds: its
+    /// text and the text it was opened as both go in one act, measured as
+    /// JSON (escapes included), which the host keeps under 64 KB.
+    static let editRoomBytes = 4 * 1024
 
+    /// Whether the page can be changed here: saving it with `editRoomBytes` more still fits one act.
     static func editable(_ page: StudioPage) -> Bool {
-        !page.local && page.text.utf8.count <= maxEditableBytes
+        !page.local && StudioFilmsClient.actBytes(StudioFilmsClient.savePage(page, text: page.text)) <= StudioFilmsClient.maxActBytes - editRoomBytes
+    }
+
+    /// Whether `draft` of `page` can be saved from here, checked before Save rather than after.
+    static func savable(_ page: StudioPage, draft: String) -> Bool {
+        StudioFilmsClient.fits(StudioFilmsClient.savePage(page, text: draft))
     }
 
     /// Why a page can only be read here, or nil when it can be changed.
@@ -404,43 +455,87 @@ enum StudioWords {
 
 // MARK: - The films
 
-/// Studio's films, over Bots Home: the list, and each film pushed from it.
+/// Studio's films, over Places or as a tab of its own: the list, and each
+/// film pushed from it.
 struct V2StudioScreen: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     let appState: AppState
+    /// A tab of its own (Settings > Appearance > Tabs): no Close, and a
+    /// switch to another dashboard reads that one's films rather than closing.
+    let inTab: Bool
     @Environment(\.dismiss) private var dismiss
+    /// The films pushed over the list: the one Places opened, then any the person opens.
+    @State private var path: [StudioFilmSummary]
     @StateObject private var model = StudioFilmsModel()
     /// Taken once as Studio opens, so after a switch to another dashboard its
     /// reads are refused rather than asking the new one for this one's films.
     @State private var client: StudioFilmsClient
+    /// The dashboard the films were read from, taken with the client: a bot's film chat opens there.
+    @State private var dashboardID: UUID?
+    /// The switch the client was taken in: once another dashboard (or a sign-out) takes over behind Studio, its
+    /// films can't be read here any more, so Studio closes rather than keep offering a Try again that can't work.
+    /// Kept as state, like the client: a parent's re-render made by that same switch never moves it forward.
+    @State private var visit: UInt64
 
-    init(appState: AppState) {
+    /// `opening`: a film Places' preview was tapped on, pushed from the start.
+    init(appState: AppState, inTab: Bool = false, opening: StudioFilmSummary? = nil) {
         self.appState = appState
+        self.inTab = inTab
+        _path = State(initialValue: opening.map { [$0] } ?? [])
         _client = State(initialValue: appState.studioFilmsClient)
+        _dashboardID = State(initialValue: appState.activeDashboardID)
+        _visit = State(initialValue: appState.dashboardSwitchGeneration)
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             content
                 .navigationTitle(AppLocalization.string("Studio"))
-                .navigationBarTitleDisplayMode(.inline)
+                .navigationBarTitleDisplayMode(inTab ? .large : .inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(AppLocalization.string("Close")) { dismiss() }
+                    if !inTab {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(AppLocalization.string("Close")) { dismiss() }
+                        }
                     }
                 }
                 .navigationDestination(for: StudioFilmSummary.self) { film in
-                    V2StudioFilmPage(client: client, summary: film)
+                    V2StudioFilmPage(client: client, summary: film) { session, profile in
+                        // the chat opens in Conduit's chats, on the bot's profile, once Studio is out of the way
+                        if !inTab { dismiss() }
+                        appState.openAppLink(.session(id: session, profile: profile, dashboard: dashboardID?.uuidString))
+                    }
                 }
         }
         .task {
-            // what a download still finishing after the last close wrote goes too
-            try? FileManager.default.removeItem(at: AppState.studioPreviewsDirectory)
+            // what a download still finishing after the last close wrote goes too, off the main thread; a film's
+            // page lets its own previews go when it closes (forgetPreviews), so pushing one keeps them
+            await AppState.clearStudioPreviews()
             await model.reload(client)
         }
-        .onDisappear {
-            try? FileManager.default.removeItem(at: AppState.studioPreviewsDirectory)
+        // a switch behind Studio (a notification for another dashboard opens its chat) or a sign-out: what's under
+        // Studio is another Hermes now, and the chat the person tapped shows
+        .onReceive(appState.$dashboardSwitchGeneration) { now in
+            guard now != visit else { return }
+            guard inTab else { return dismiss() }
+            // a tab stays, back at its list; the new dashboard's films come once it has taken over (below)
+            path = []
         }
+        // The generation publishes before it's stored, and the dashboard and its connection come after it: a
+        // client made then would be the one left's, refusing every read.
+        .onChange(of: appState.activeDashboardID) { _, _ in adoptSwitch() }
+        .onChange(of: appState.isConnected) { _, _ in adoptSwitch() }
+    }
+
+    /// A tab takes the new dashboard's films, from the list, once it's connected.
+    private func adoptSwitch() {
+        guard inTab, appState.isConnected, appState.dashboardSwitchGeneration != visit else { return }
+        visit = appState.dashboardSwitchGeneration
+        client = appState.studioFilmsClient
+        dashboardID = appState.activeDashboardID
+        path = []
+        model.forget()
+        Task { await model.reload(client) }
     }
 
     @ViewBuilder
@@ -455,7 +550,7 @@ struct V2StudioScreen: View {
             }
         case .loaded where model.films.isEmpty:
             // a film the computer opens after this shows up on Refresh
-            StudioMessage(text: AppLocalization.string("Films you open in Conduit Studio on your computer show up here."),
+            StudioMessage(text: AppLocalization.string("Films you open in Conduit Studio on your computer, and the ones your bots make on your Hermes host, show up here."),
                           action: AppLocalization.string("Refresh")) {
                 Task { await model.reload(client) }
             }
@@ -483,7 +578,7 @@ private struct StudioFilmRow: View {
                     .fill(film.online ? Color.green : Color.secondary.opacity(0.5))
                     .frame(width: 7, height: 7)
                     .accessibilityHidden(true)
-                Text(verbatim: film.computerName.isEmpty ? AppLocalization.string("Your computer") : film.computerName)
+                Text(verbatim: StudioWords.place(onHost: film.onHost, computerName: film.computerName))
                 if film.waiting > 0 {
                     Text(verbatim: String(format: AppLocalization.string("Waiting: %lld"), film.waiting))
                         .foregroundStyle(Color.conduitAccent)
@@ -546,12 +641,16 @@ struct V2StudioFilmPage: View {
     /// Studio's own, taken once as it opened (see V2StudioScreen).
     let client: StudioFilmsClient
     let summary: StudioFilmSummary
+    /// Opens a bot's film chat from the Room (V2StudioScreen closes Studio for it).
+    let openChat: (_ session: String, _ profile: String?) -> Void
     @StateObject private var model: StudioFilmModel
     @State private var place = StudioPlace.watch
 
-    init(client: StudioFilmsClient, summary: StudioFilmSummary) {
+    init(client: StudioFilmsClient, summary: StudioFilmSummary,
+         openChat: @escaping (_ session: String, _ profile: String?) -> Void) {
         self.client = client
         self.summary = summary
+        self.openChat = openChat
         _model = StateObject(wrappedValue: StudioFilmModel(id: summary.id))
     }
 
@@ -585,10 +684,19 @@ struct V2StudioFilmPage: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, 6)
                 // the same words from an act and a read show once
-                ForEach([model.actionFailure, model.failure == model.actionFailure ? nil : model.failure].compactMap { $0 }, id: \.self) { failure in
+                ForEach([model.actionFailure, model.failure == model.actionFailure || model.sentUnread ? nil : model.failure].compactMap { $0 }, id: \.self) { failure in
                     Text(verbatim: failure)
                         .scaledFont(.caption)
                         .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 6)
+                }
+                // what the person did went in; only the read after it didn't answer, so it isn't said as a failure
+                if model.sentUnread {
+                    Text(verbatim: AppLocalization.string("Sent to the film. It shows here once your Hermes answers again."))
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 16)
                         .padding(.bottom, 6)
@@ -598,7 +706,7 @@ struct V2StudioFilmPage: View {
                 case .changes: StudioChanges(film: film, model: model, client: client)
                 case .shelf: StudioShelf(film: film, model: model, client: client)
                 case .plan: StudioPlan(film: film, model: model, client: client)
-                case .room: StudioRoom(film: film, model: model, client: client)
+                case .room: StudioRoom(film: film, model: model, client: client, openChat: openChat)
                 }
             } else if let failure = model.failure {
                 StudioMessage(text: failure) {
@@ -836,7 +944,7 @@ private struct StudioChanges: View {
             if !film.inbox.isEmpty {
                 Section {
                     ForEach(Array(film.inbox.reversed())) { entry in
-                        StudioInboxRow(entry: entry) {
+                        StudioInboxRow(entry: entry, onHost: film.onHost) {
                             Task { await model.withdraw(entry, client) }
                         }
                         .disabled(model.sending)
@@ -861,6 +969,8 @@ private struct StudioChanges: View {
 
 private struct StudioInboxRow: View {
     let entry: StudioInboxEntry
+    /// The film lives on the Hermes host: what waits, waits for Studio's engine there.
+    var onHost = false
     let withdraw: () -> Void
 
     var body: some View {
@@ -903,7 +1013,7 @@ private struct StudioInboxRow: View {
 
     private var state: String {
         switch entry.state {
-        case .waiting: return AppLocalization.string("Waiting for Studio on your computer")
+        case .waiting: return StudioWords.waiting(onHost: onHost)
         case .applied: return AppLocalization.string("Done")
         case .refused:
             return entry.why.map { String(format: AppLocalization.string("Not done: %@"), $0) }
@@ -1090,7 +1200,7 @@ private struct StudioPageSheet: View {
                                 }
                             }
                         }
-                        .disabled(model.sending || draft == editing.text)
+                        .disabled(model.sending || draft == editing.text || !StudioWords.savable(editing, draft: draft))
                     }
                 } else {
                     ToolbarItem(placement: .cancellationAction) {
@@ -1107,10 +1217,22 @@ private struct StudioPageSheet: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                if let failure = model.actionFailure {
+                // said while typing, so Save isn't the first the person hears of it
+                // the edit's own size first: an earlier act's words would leave a disabled Save unexplained
+                if let failure = editing.flatMap({ StudioWords.savable($0, draft: draft) ? nil
+                    : AppLocalization.string("That’s too long to send from the phone. Shorten it, or change it in Studio on your computer.") }) ?? model.actionFailure {
                     Text(verbatim: failure)
                         .scaledFont(.caption)
                         .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(.bar)
+                } else if editing == nil, model.sentUnread {
+                    // the save went in; the page shows it once a read answers
+                    Text(verbatim: AppLocalization.string("Sent to the film. It shows here once your Hermes answers again."))
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
@@ -1127,6 +1249,8 @@ private struct StudioRoom: View {
     let film: StudioFilm
     @ObservedObject var model: StudioFilmModel
     let client: StudioFilmsClient
+    /// Opens a bot's film chat in Conduit's chats (Studio closes for it).
+    let openChat: (_ session: String, _ profile: String?) -> Void
     @State private var talking: StudioAgent?
 
     var body: some View {
@@ -1153,14 +1277,24 @@ private struct StudioRoom: View {
                     }
                     switch agent.talk {
                     case .stream:
-                        Button(AppLocalization.string("Talk")) { talking = agent }
+                        Button(AppLocalization.string("Talk")) {
+                            Haptics.light()
+                            talking = agent
+                        }
                             .buttonStyle(.bordered)
                             .scaledFont(.subheadline)
-                    case .docked(let chatName):
-                        Text(verbatim: String(format: AppLocalization.string("Talk with %1$@ in the chat “%2$@” in your chats."),
-                                              agent.name, chatName))
-                            .scaledFont(.caption)
-                            .foregroundStyle(.secondary)
+                    case .docked(let chatName, let session, let profile):
+                        Button {
+                            Haptics.light()
+                            openChat(session, profile)
+                        } label: {
+                            Label(String(format: AppLocalization.string("Open %@"), chatName),
+                                  systemImage: "bubble.left.and.bubble.right")
+                        }
+                        .buttonStyle(.bordered)
+                        .scaledFont(.subheadline)
+                        .accessibilityHint(String(format: AppLocalization.string("Talk with %1$@ in the chat “%2$@” in your chats."),
+                                                  agent.name, chatName))
                     case .toolsOnly:
                         EmptyView()
                     }
@@ -1218,6 +1352,12 @@ private struct StudioAgentChat: View {
                         Text(verbatim: failure)
                             .scaledFont(.caption)
                             .foregroundStyle(.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else if model.sentUnread {
+                        // the line went in; the conversation shows it once a read answers
+                        Text(verbatim: AppLocalization.string("Sent to the film. It shows here once your Hermes answers again."))
+                            .scaledFont(.caption)
+                            .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     HStack(alignment: .bottom) {
@@ -1522,7 +1662,12 @@ private struct StudioShelfRow: View {
         // a preview the sheet fetched again after a failed thumbnail shows here too
         .task(id: "\(item.file)|\(film.previews.contains(item.file))|\(model.previews[item.file] != nil)") {
             guard item.kind == "image", let url = await model.preview(item.file, client), !Task.isCancelled else { return }
-            thumbnail = StudioWords.picture(at: url, maxPixelSize: 192)
+            // read and decoded off the main thread, so a scroll through the Shelf never waits on it
+            let picture = await Task.detached(priority: .utility) {
+                StudioWords.picture(at: url, maxPixelSize: 192)
+            }.value
+            guard !Task.isCancelled else { return }
+            thumbnail = picture
         }
     }
 
@@ -1616,7 +1761,12 @@ private struct StudioShelfPreview: View {
             url = await model.preview(item.file, client)
             guard !Task.isCancelled else { return }
             if let url, item.kind == "image" {
-                image = StudioWords.picture(at: url, maxPixelSize: 2048)
+                // a 2048 px decode, off the main thread: the sheet is up and answering before the picture lands
+                let picture = await Task.detached(priority: .userInitiated) {
+                    StudioWords.picture(at: url, maxPixelSize: 2048)
+                }.value
+                guard !Task.isCancelled else { return }
+                image = picture
             }
             if let url, item.kind == "video" || item.kind == "audio" {
                 let player = AVPlayer(url: url)
@@ -1626,5 +1776,7 @@ private struct StudioShelfPreview: View {
             tried = true
         }
         .onDisappear { player?.pause() }
+        // A video turns with the phone (issue 4641); a picture keeps the app's portrait.
+        .turnsWithPhone(item.kind == "video")
     }
 }

@@ -96,7 +96,7 @@ struct PulseCard: Equatable, Identifiable {
     /// Swiped away ("Not now"), or put away by Wrong time on a thumbs down
     /// (0.86.0): in Done and cleared.
     var dismissedAt: Date?
-    /// Not now until a time (later today, tomorrow, next week), or Wrong
+    /// Not now until a time (30 minutes, later today, tomorrow, next week), or Wrong
     /// time until a better one (0.86.0): when it comes back as new
     /// (0.78.3), nil for one swiped away for good.
     var restUntil: Date?
@@ -1302,8 +1302,9 @@ extension PulseClient {
         _ = try await request("\(Self.path)/acted", "POST", body)
     }
 
-    /// Not now: swipes a card away (nothing learned) until later today,
-    /// tomorrow or next week (`until`, 0.78.3), or for good, or puts it
+    /// Not now: swipes a card away (nothing learned) for 30 minutes
+    /// (`half_hour`, `pulse_half_hour`) or until later today, tomorrow or
+    /// next week (`until`, 0.78.3), or for good, or puts it
     /// back; whether it changed, and when it comes back.
     @discardableResult
     func dismiss(card: Int, dismissed: Bool, until: PulseRest? = nil) async throws -> PulseDismissal {
@@ -1544,10 +1545,25 @@ extension AppState {
             && (card.canBeDone || card.isFound && pulsePlugin.reports(PulseClient.foundActionsCapability))
     }
 
+    /// What Not now offers on this dashboard: its times, and +30 minutes where
+    /// the plugin reports `pulse_half_hour` along with `pulse_rest` (an older
+    /// plugin refuses the time). Whether a card may also be put away for
+    /// good is `canPutPulseCardAwayForGood`, which no time changes.
+    func pulseRestChoices(now: Date = Date(), night: PulseNight? = nil, brief: Int? = nil,
+                          calendar: Calendar = .current) -> [PulseRest] {
+        PulseRest.choices(now: now, night: night, brief: brief,
+                          halfHour: pulsePlugin.reports(PulseClient.restCapability)
+                              && pulsePlugin.reports(PulseClient.halfHourCapability),
+                          calendar: calendar)
+    }
+
     /// Not now's "Don't bring it back" on this card: one with no Done (a
     /// whole report), which otherwise could only be put off and came back.
     /// A card with Done has that for good; swiped away with no time, the
-    /// thing behind it would only rest a week.
+    /// thing behind it would only rest a week. It is the plain Not now's
+    /// only: Done is Done's own button, a card keeps this eligibility whether
+    /// or not +30 minutes is offered, and +30 minutes is never a way to skip
+    /// a card for good.
     func canPutPulseCardAwayForGood(_ card: PulseCard) -> Bool {
         !canMarkPulseCardDone(card)
     }
@@ -1961,6 +1977,10 @@ extension PulseClient {
     /// Not now asks until when: later today, tomorrow or next week, and the
     /// card comes back as new then (0.78.3).
     static let restCapability = "pulse_rest"
+    /// Not now also offers +30 minutes: `until: "half_hour"`, back as new
+    /// exactly 1800 seconds on, night or not. A plugin without it refuses
+    /// that time, so the app never offers it there.
+    static let halfHourCapability = "pulse_half_hour"
     /// The Pulse screen's + adds something for Pulse to bring up later, as
     /// "@pulse" does in a chat (0.227.0, notifier issue 1274).
     static let asksCapability = "pulse_asks"
@@ -2014,15 +2034,25 @@ extension PulseClient {
 
 /// What Not now puts a card off until, as the plugin names it. Wrong time
 /// puts a card away until a time of the plugin's, told the same way.
+/// `timedRests` are the three times every plugin with `pulse_rest` takes;
+/// `halfHour` is offered only through `choices(halfHour: true)`, for a
+/// plugin that reports `pulse_half_hour`.
 enum PulseRest: String, CaseIterable, Identifiable {
+    case halfHour = "half_hour"
     case laterToday = "later_today"
     case tomorrow
     case nextWeek = "next_week"
+
+    /// The times a plugin from before `pulse_half_hour` takes, in menu order.
+    /// `allCases` keeps all four, so a surface that walks every rest names
+    /// the half hour too (issue 4566).
+    static let timedRests: [PulseRest] = [.laterToday, .tomorrow, .nextWeek]
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .halfHour: AppLocalization.string("+30 minutes", table: .pulse)
         case .laterToday: AppLocalization.string("Later today", table: .pulse)
         case .tomorrow: AppLocalization.string("Tomorrow", table: .pulse)
         case .nextWeek: AppLocalization.string("Next week", table: .pulse)
@@ -2032,6 +2062,7 @@ enum PulseRest: String, CaseIterable, Identifiable {
     /// The Undo bar's line once a card is put off.
     var undoMessage: String {
         switch self {
+        case .halfHour: AppLocalization.string("Put off for 30 minutes. It comes back as new then.", table: .pulse)
         case .laterToday: AppLocalization.string("Put off until later today. It comes back as new then.", table: .pulse)
         case .tomorrow: AppLocalization.string("Put off until tomorrow. It comes back as new then.", table: .pulse)
         case .nextWeek: AppLocalization.string("Put off until next week. It comes back as new then.", table: .pulse)
@@ -2045,25 +2076,48 @@ enum PulseRest: String, CaseIterable, Identifiable {
     /// before the next morning brief (`brief`, minutes into the day; 07:00,
     /// the brief's own default, when the feed doesn't say), so once today's
     /// brief has gone, or is under forty minutes away, it's tomorrow's, as
-    /// Tomorrow is. It would say tomorrow twice.
-    static func choices(now: Date = Date(), night: PulseNight? = nil, brief: Int? = nil,
+    /// Tomorrow is. It would say tomorrow twice. With `halfHour` (the plugin
+    /// reports `pulse_half_hour`) +30 minutes comes first, at any hour: it
+    /// is exactly 1800 seconds, so no night, 23:00 or brief moves it. It
+    /// defaults to false, so a caller that doesn't know the capability
+    /// offers what it always did.
+    static func choices(now: Date = Date(), night: PulseNight? = nil, brief: Int? = nil, halfHour: Bool = false,
                         calendar: Calendar = .current) -> [PulseRest] {
+        let timed = timedChoices(now: now, night: night, brief: brief, calendar: calendar)
+        return halfHour ? [PulseRest.halfHour] + timed : timed
+    }
+
+    private static func timedChoices(now: Date, night: PulseNight?, brief: Int?, calendar: Calendar) -> [PulseRest] {
         let parts = calendar.dateComponents([.hour, .minute], from: now)
         let minute = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
         var end = 23 * 60
         if let night {
             if night.contains(minute) {
                 let today = (brief ?? 7 * 60) - 10 - minute >= 30
-                return today ? allCases : [.tomorrow, .nextWeek]
+                return today ? timedRests : [.tomorrow, .nextWeek]
             }
             if night.start > minute { end = min(end, night.start) }
         }
-        return minute >= end - 30 ? [.tomorrow, .nextWeek] : allCases
+        return minute >= end - 30 ? [.tomorrow, .nextWeek] : timedRests
+    }
+
+    /// The Undo bar's line for a card just put off. +30 minutes keeps what
+    /// was chosen: its time can cross midnight, and the day it lands on
+    /// isn't what the user asked for ("tomorrow" at 23:50 would be wrong).
+    /// Any other time, and one the app didn't choose (Wrong time's), says the
+    /// time the plugin set (`returning`), as later today asked for at 22:40
+    /// comes back tomorrow.
+    static func undoMessage(chosen: PulseRest?, back: Date, now: Date = Date(),
+                            calendar: Calendar = .current) -> String {
+        if chosen == .halfHour { return PulseRest.halfHour.undoMessage }
+        return returning(back, now: now, calendar: calendar).undoMessage
     }
 
     /// The choice a time the plugin set comes to, for the Undo bar (Not
     /// now's or Wrong time's): later today, tomorrow, or next week (the
-    /// brief's day a week on).
+    /// brief's day a week on). It never says +30 minutes: a time alone can't
+    /// tell it from later today, or from tomorrow across midnight, so a caller
+    /// that knows the choice uses `undoMessage(chosen:back:)`.
     static func returning(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> PulseRest {
         switch Self.days(to: date, now: now, calendar: calendar) {
         case ...0: .laterToday

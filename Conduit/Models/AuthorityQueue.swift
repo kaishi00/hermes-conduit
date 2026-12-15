@@ -93,6 +93,17 @@ struct QueuedPrompt: Equatable, Identifiable {
         )
     }
 
+    /// The rows a snapshot that says nothing runs and nothing holds the
+    /// queue is about to start: its waiting rows, when no turn has
+    /// started and none was cut off. Hermes admits every send as queued,
+    /// publishes the queue, then starts its head and publishes again
+    /// (gateway/session_authority.py `_admitted`, `_schedule`), so a send
+    /// into an idle chat is listed waiting for a moment first.
+    static func startingRows(in rows: [QueuedPrompt]) -> [QueuedPrompt] {
+        guard !rows.contains(where: { $0.status == .started || $0.status == .unknown }) else { return [] }
+        return rows.filter { $0.status == .queued && !$0.steering }
+    }
+
     /// The chat's queue from a snapshot's `pending`, oldest first; nil when
     /// the snapshot has no such list (the dashboard's, or a `session.info`
     /// that isn't about the queue), which says nothing about it.
@@ -160,19 +171,43 @@ final class AuthorityQueueStore: ObservableObject {
     /// queue's verbs: they show, with nothing to do on them (Eric, 2026-11-27).
     @Published private(set) var readOnly = false
 
+    /// Rows about to start (`QueuedPrompt.startingRows`): they aren't
+    /// shown waiting, and a send of the user's among them stays in the
+    /// transcript, until they've waited `startingGrace`.
+    @Published private(set) var starting: Set<String> = []
+    /// Counts applies, so a grace that lapses after a newer one changes nothing.
+    private(set) var applyGeneration = 0
+    /// Rows whose grace lapsed: they wait, and a later push that would
+    /// start them doesn't hide them again.
+    private var waitedPastGrace: Set<String> = []
+
+    /// How long a starting row may wait before it shows as waiting.
+    static let startingGrace: Duration = .seconds(1)
+
     /// Messages waiting their turn.
-    var queued: [QueuedPrompt] { rows.filter { $0.status == .queued && !$0.steering } }
+    var queued: [QueuedPrompt] {
+        rows.filter { $0.status == .queued && !$0.steering && !starting.contains($0.admissionID) }
+    }
     /// Turns a restart cut off.
     var lost: [QueuedPrompt] { rows.filter { $0.status == .unknown } }
     var isEmpty: Bool { queued.isEmpty && lost.isEmpty }
 
-    func apply(_ rows: [QueuedPrompt], for sessionID: String, readOnly: Bool = false) {
+    /// `starting`: the rows came in a snapshot that starts them
+    /// (`SessionRuntimeSnapshot.startsQueuedPrompts`).
+    func apply(_ rows: [QueuedPrompt], for sessionID: String, readOnly: Bool = false, starting: Bool = false) {
+        applyGeneration &+= 1
         if self.sessionID != sessionID {
             self.sessionID = sessionID
             working = []
             notice = nil
+            waitedPastGrace = []
         }
         if self.readOnly != readOnly { self.readOnly = readOnly }
+        waitedPastGrace.formIntersection(Set(rows.map(\.admissionID)))
+        let startingIDs = starting
+            ? Set(QueuedPrompt.startingRows(in: rows).map(\.admissionID)).subtracting(waitedPastGrace)
+            : []
+        if self.starting != startingIDs { self.starting = startingIDs }
         guard self.rows != rows else { return }
         self.rows = rows
         // A row Hermes no longer lists has nothing left to wait for.
@@ -181,12 +216,25 @@ final class AuthorityQueueStore: ObservableObject {
 
     /// Another chat opened, or the socket isn't the authority's.
     func clear() {
-        guard sessionID != nil || !rows.isEmpty || notice != nil || readOnly else { return }
+        applyGeneration &+= 1
+        guard sessionID != nil || !rows.isEmpty || notice != nil || readOnly || !starting.isEmpty else { return }
         sessionID = nil
         rows = []
         working = []
         notice = nil
         readOnly = false
+        starting = []
+        waitedPastGrace = []
+    }
+
+    /// The rows of the apply numbered `generation` were starting and no
+    /// newer apply came: they wait after all, and show as waiting. True
+    /// when they did.
+    func startingGraceLapsed(generation: Int) -> Bool {
+        guard generation == applyGeneration, !starting.isEmpty else { return false }
+        waitedPastGrace.formUnion(starting)
+        starting = []
+        return true
     }
 
     func row(_ admissionID: String) -> QueuedPrompt? {
@@ -202,5 +250,32 @@ final class AuthorityQueueStore: ObservableObject {
     func drop(_ admissionID: String) {
         rows.removeAll { $0.admissionID == admissionID }
         working.remove(admissionID)
+        // Withdrawn: its grace has nothing left to decide. The rest keep theirs.
+        if starting.contains(admissionID) { starting.remove(admissionID) }
+    }
+
+    /// A row whose turn started leaves the queue. Had it been about to
+    /// start, the rest no longer start now: they wait behind its turn, and
+    /// their grace ends. True when it did.
+    @discardableResult
+    func started(_ admissionID: String) -> Bool {
+        let endsGrace = starting.contains(admissionID)
+        drop(admissionID)
+        guard endsGrace else { return false }
+        waitedPastGrace.formUnion(starting)
+        starting = []
+        return true
+    }
+
+    /// `other`'s queue as it stands, its rows about to start and those
+    /// whose grace lapsed included (a chat leaving the screen).
+    func take(from other: AuthorityQueueStore) {
+        guard let sessionID = other.sessionID else { return }
+        apply(other.rows, for: sessionID, readOnly: other.readOnly)
+        waitedPastGrace = other.waitedPastGrace
+        starting = other.starting
+        // Not `working`: an action in flight finishes on the store it began
+        // on, so a copy here would never clear.
+        notice = other.notice
     }
 }

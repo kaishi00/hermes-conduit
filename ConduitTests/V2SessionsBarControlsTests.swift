@@ -2,9 +2,10 @@
 //  V2SessionsBarControlsTests.swift
 //  Conduit
 //
-//  Settings > Appearance > Sessions bar (issue #2012): the four preferences
-//  and the resolve step that turns them, the stored Sessions/Projects page
-//  and Pulse's own capability into what the bar shows. In an extension of
+//  Settings > Appearance > Sessions bar (issue #2012): its preferences and
+//  the resolve step that turns them and the stored Sessions/Projects page
+//  into what the bar shows (Pulse, Artifacts, Inbox and Live Pages moved
+//  to Places, Eric 2026-12-15). In an extension of
 //  SidebarLayoutTests, so the test planner sees no new class.
 //
 
@@ -19,9 +20,6 @@ extension SidebarLayoutTests {
                 V2SessionsBarControls(
                     profiles: .all,
                     showsProjects: true,
-                    showsPulse: true,
-                    showsArtifacts: true,
-                    showsInbox: false,
                     presentation: .sessions
                 )
             )
@@ -68,39 +66,6 @@ extension SidebarLayoutTests {
         withSessionsBarDefaults { defaults in
             defaults.set("future", forKey: V2ChatsView.presentationKey)
             XCTAssertEqual(resolveSessionsBar(defaults).presentation, .sessions)
-        }
-    }
-
-    func testSessionsBarPulsePreferenceCannotEnableAnUnavailableScreen() {
-        withSessionsBarDefaults { defaults in
-            defaults.set(true, forKey: V2SessionsBarPreferences.showsPulseKey)
-            XCTAssertFalse(resolveSessionsBar(defaults, pulseAvailable: false).showsPulse)
-        }
-    }
-
-    func testSessionsBarPulseCanBeHiddenWhenAvailable() {
-        withSessionsBarDefaults { defaults in
-            defaults.set(false, forKey: V2SessionsBarPreferences.showsPulseKey)
-            XCTAssertFalse(resolveSessionsBar(defaults).showsPulse)
-        }
-    }
-
-    func testSessionsBarArtifactsCanBeHiddenWithoutHidingOtherControls() {
-        withSessionsBarDefaults { defaults in
-            defaults.set(false, forKey: V2SessionsBarPreferences.showsArtifactsKey)
-            let controls = resolveSessionsBar(defaults)
-            XCTAssertFalse(controls.showsArtifacts)
-            XCTAssertTrue(controls.showsProjects)
-            XCTAssertTrue(controls.showsPulse)
-        }
-    }
-
-    func testSessionsBarInboxFollowsAvailabilityAndPreference() {
-        withSessionsBarDefaults { defaults in
-            XCTAssertFalse(V2SessionsBarControls.resolve(defaults: defaults, pulseAvailable: true, inboxAvailable: false).showsInbox)
-            XCTAssertTrue(V2SessionsBarControls.resolve(defaults: defaults, pulseAvailable: true, inboxAvailable: true).showsInbox)
-            defaults.set(false, forKey: V2SessionsBarPreferences.showsInboxKey)
-            XCTAssertFalse(V2SessionsBarControls.resolve(defaults: defaults, pulseAvailable: true, inboxAvailable: true).showsInbox)
         }
     }
 
@@ -206,13 +171,7 @@ extension SidebarLayoutTests {
         body(defaults)
     }
 
-    private func resolveSessionsBar(
-        _ defaults: UserDefaults,
-        pulseAvailable: Bool = true
-    ) -> V2SessionsBarControls {
-        V2SessionsBarControls.resolve(
-            defaults: defaults,
-            pulseAvailable: pulseAvailable
-        )
+    private func resolveSessionsBar(_ defaults: UserDefaults) -> V2SessionsBarControls {
+        V2SessionsBarControls.resolve(defaults: defaults)
     }
 }

@@ -12,6 +12,23 @@ import XCTest
 @testable import Conduit
 
 extension HermesClientTests {
+    func testQuotaTimelineShowsASingleWindowUntilItsReset() throws {
+        let now = Date(timeIntervalSince1970: 2_000_000_000)
+        let reset = now.addingTimeInterval(3600)
+        let quota = try XCTUnwrap(ProviderQuota(row: [
+            "slug": "openai-codex",
+            "usage": ["windows": [[
+                "label": "Weekly", "used_percent": 25, "resets_at": reset.ISO8601Format(),
+            ]]],
+        ]))
+        let dates = ProviderQuota.timelineDates(from: now, resets: quota.pendingResets(after: now))
+        XCTAssertEqual(dates, [now, reset])
+        XCTAssertEqual(quota.current(at: try XCTUnwrap(dates.first)).windows.count, 1)
+        XCTAssertNotNil(quota.summary(at: try XCTUnwrap(dates.first)))
+        XCTAssertTrue(quota.current(at: try XCTUnwrap(dates.last)).windows.isEmpty)
+        XCTAssertNil(quota.summary(at: try XCTUnwrap(dates.last)))
+    }
+
     private static let usageResponse: [String: Any] = [
         "period_days": 7,
         "daily": [[String: Any]]([

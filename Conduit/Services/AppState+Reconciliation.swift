@@ -3497,13 +3497,16 @@ extension AppState {
             turnState = .unsupportedGateway
             errorMessage = AppLocalization.string("Update Hermes to send, stop, and steer messages from Conduit. This version can't report whether a reply is still running.")
             return true
+        } else if result.snapshot.running == false, queueIsStartingATurn(in: result.sessionId) {
+            // About to start its queue's next turn: no turn ended.
+            turnState = .running
         } else {
             turnState = TurnState.fromGatewayRunning(result.snapshot.running)
         }
         // A resume that says the turn is over settles it, as setRunning(false)
         // does: its notes are no longer running (a forced idle that only
         // unsticks a sync keeps them; their ids are unique to this turn).
-        if result.snapshot.running == false { shownChat.runningTurnNoteIDs = [] }
+        if result.snapshot.running == false, !queueIsStartingATurn(in: result.sessionId) { shownChat.runningTurnNoteIDs = [] }
         // The resume snapshot is authoritative about the turn state.
         shownChat.turnLifecycleEvidence = TurnLifecycleEvidence(
             revision: shownChat.turnLifecycleEvidence.revision &+ 1,
@@ -4196,8 +4199,7 @@ extension AppState {
             // Waiting behind a running turn (another client's, which this
             // socket didn't see start) or a turn a restart cut off: the
             // user's own send moves to the dock.
-            adoptOwnQueuedSends(queued)
-            authorityQueue.apply(queued, for: requestedSessionID)
+            applyAuthorityQueue(snapshot, rows: queued, for: requestedSessionID)
         }
     }
 

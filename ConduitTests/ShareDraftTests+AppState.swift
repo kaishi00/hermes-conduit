@@ -179,7 +179,42 @@ extension ShareDraftTests {
         appState.pickUpSharedDrafts()
 
         XCTAssertEqual(inbox.pending().map(\.envelope.id), [envelope.id], "this run's own mark never sets its draft aside")
+        XCTAssertEqual(appState.sharedDraftLaunch?.envelopeID, envelope.id, "and the same run opens it again")
         XCTAssertNil(appState.errorMessage)
+    }
+
+    /// A sign-out's `forgetDrafts` drops the dashboard's shared drafts on
+    /// their way to a composer and clears their own opening mark, never
+    /// another draft's (issue 4533).
+    @MainActor
+    func testForgettingADashboardsDraftsClearsOnlyTheirOwnOpeningMark() async throws {
+        let appState = try makeAppState(active: home, dashboards: [home])
+        let delivered = try share(workspace: WidgetWorkspaceID(dashboardID: home.id, profile: "default"))
+        appState.pickUpSharedDrafts()
+        guard await waitForDelivery(appState) else { return }
+        let request = try XCTUnwrap(appState.composerRestoreRequests.last)
+        XCTAssertEqual(request.sharedDraftID, delivered.id)
+        XCTAssertEqual(openingMark(appState)?["draft"], delivered.id.uuidString)
+        defer { request.draft.attachments.compactMap { URL(string: $0.uri) }.forEach { try? FileManager.default.removeItem(at: $0) } }
+
+        // Another draft starts opening: the mark is now its.
+        let next = UUID()
+        appState.noteSharedDraftOpening(next)
+        appState.forgetDrafts(ofDashboard: home.id)
+        XCTAssertFalse(appState.composerRestoreRequests.contains { $0.dashboardID == home.id })
+        XCTAssertEqual(openingMark(appState)?["draft"], next.uuidString, "the other draft's mark stays")
+
+        // With only its own draft opening, the mark goes with it.
+        appState.sharedDraftOpeningEnded(next)
+        inbox.remove(id: delivered.id)
+        let second = try share(workspace: WidgetWorkspaceID(dashboardID: home.id, profile: "default"))
+        appState.pickUpSharedDrafts()
+        guard await waitForDelivery(appState) else { return }
+        let secondRequest = try XCTUnwrap(appState.composerRestoreRequests.last)
+        defer { secondRequest.draft.attachments.compactMap { URL(string: $0.uri) }.forEach { try? FileManager.default.removeItem(at: $0) } }
+        XCTAssertEqual(openingMark(appState)?["draft"], second.id.uuidString)
+        appState.forgetDrafts(ofDashboard: home.id)
+        XCTAssertNil(openingMark(appState), "its own mark goes with the dropped request")
     }
 
     @MainActor

@@ -97,6 +97,11 @@ final class LocationSharingController: ObservableObject {
     /// AppState+Location supplies it; tests supply their own.
     var requestProvider: ((LocationBinding) async -> LocationSyncEngine.Request?)?
     var now: () -> Date = Date.init
+    /// A saved place, a visit, a significant move or a watched shop woke
+    /// Conduit: the moments it runs in the background. The Focus is read
+    /// again then too, as an end the Focus filter missed has no wake of its
+    /// own (issue 4594).
+    var backgroundSignal: (() -> Void)?
     var deviceConditions: @MainActor () -> DeviceConditions = { DeviceConditionsMonitor.shared.current }
 
     private var unsent: LocationUnsent
@@ -459,9 +464,16 @@ final class LocationSharingController: ObservableObject {
     /// Whether this iPhone may watch shops for Pulse: background sharing at
     /// Precise (a shop's name and how far the phone was from it say as much
     /// as a precise fix), with Always and precise location, not paused.
-    var watchesSpots: Bool {
-        config.binding != nil && !configUnreadable && settings.backgroundPrecision == .precise
-            && settings.shares(.place, at: now()) && fixes.authorizationStatus == .authorizedAlways && !fixes.isApproximate
+    var watchesSpots: Bool { spotBlock == nil }
+
+    /// The first condition of `watchesSpots` that fails, for Settings > Pulse
+    /// to say which.
+    var spotBlock: LocationSpotBlock? {
+        LocationSpotBlock.blocker(
+            bound: config.binding != nil, configReadable: !configUnreadable,
+            sharesInBackground: settings.shares(.place, at: now()),
+            backgroundDetail: settings.backgroundPrecision,
+            authorization: fixes.authorizationStatus, approximate: fixes.isApproximate)
     }
 
     // MARK: Layer 1: talking to Hermes
@@ -522,6 +534,7 @@ final class LocationSharingController: ObservableObject {
     // MARK: Layer 2: in the background
 
     private func placeStateChanged(_ placeID: String, inside: Bool, at date: Date) {
+        backgroundSignal?()
         guard readConfigIfNeeded(), let place = places.first(where: { $0.id == placeID }) else { return }
         let before = unsent.inside[placeID]
         unsent.inside[placeID] = inside
@@ -534,6 +547,7 @@ final class LocationSharingController: ObservableObject {
     }
 
     private func visited(_ visit: CLVisit) {
+        backgroundSignal?()
         guard readConfigIfNeeded(), settings.shares(.visit, at: now()) else { return }
         let at = visit.departureDate == .distantFuture ? visit.arrivalDate : visit.departureDate
         let location = CLLocation(
@@ -545,6 +559,7 @@ final class LocationSharingController: ObservableObject {
     }
 
     private func movedSignificantly(_ location: CLLocation) {
+        backgroundSignal?()
         guard readConfigIfNeeded(), settings.shares(.significant, at: now()) else { return }
         let drops = unsentDrops
         Task { await share(location, source: .significant, drops: drops) }
@@ -554,6 +569,7 @@ final class LocationSharingController: ObservableObject {
     /// far from it the phone was then (how late iOS told the app), and the
     /// entry goes now. Nothing inside a private place.
     private func spotEntered(_ spot: PulseSpotState.Spot, at date: Date) {
+        backgroundSignal?()
         guard readConfigIfNeeded(), watchesSpots else { return }
         let drops = unsentDrops
         Task { @MainActor in

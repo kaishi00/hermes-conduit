@@ -732,6 +732,27 @@ extension NotificationE2ETests {
         XCTAssertEqual(controller.unsentSpotEntryCount, 0, "Nothing left: a second forget changes nothing")
     }
 
+    /// Every background wake reads the Focus again (issue 4594): a saved
+    /// place, a significant move and a watched shop each fire the signal,
+    /// even when they share nothing themselves (#4618's review).
+    @MainActor
+    func testEveryBackgroundWakeSignalsAFocusRead() {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("location-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let engine = LocationSyncEngine(store: LocationSyncStateStore(url: folder.appendingPathComponent("state.json")),
+                                        keys: LocationKeyStore.memory())
+        let controller = LocationSharingController(engine: engine, config: LocationFixtures.config(background: false),
+                                                   unsent: LocationUnsent(), writeStoredConfig: { _ in true })
+        var signals = 0
+        controller.backgroundSignal = { signals += 1 }
+        controller.monitor.placeStateChanged?("p_unknown", true, LocationFixtures.at)
+        controller.monitor.movedSignificantly?(CLLocation(latitude: 51.53, longitude: -0.07))
+        let spot = PulseSpotState.Spot(id: "s1", watchID: "0.c12", name: "Bloom & Co",
+                                       latitude: 51.53, longitude: -0.07, radius: 750)
+        controller.spots.entered?(spot, LocationFixtures.at)
+        XCTAssertEqual(signals, 3)
+    }
+
     /// A voice mode's read switched while the sharing choices are on their
     /// way keeps them pending: the host has the old list, so a next send
     /// that fails still leaves the new one to go (#3119's review, issue 3124).
@@ -1272,6 +1293,16 @@ extension NotificationE2ETests {
         XCTAssertEqual(digest.count, 64)
         XCTAssertFalse(digest.contains("51.5"))
         XCTAssertNotEqual(digest, LocationBackgroundMonitor.monitoredDigest([LocationFixtures.home]))
+    }
+
+    /// Issue 4595: the predicate deciding whether the Always session behind
+    /// the saved places' and walking past's events is held: exactly while
+    /// their signals run. The session itself needs a device.
+    func testTheAlwaysSessionPredicateHoldsOnlyWhileBackgroundSignalsRun() {
+        XCTAssertTrue(LocationBackgroundMonitor.wantsAlways(bound: true, background: true, status: .authorizedAlways))
+        XCTAssertFalse(LocationBackgroundMonitor.wantsAlways(bound: true, background: true, status: .authorizedWhenInUse))
+        XCTAssertFalse(LocationBackgroundMonitor.wantsAlways(bound: true, background: false, status: .authorizedAlways))
+        XCTAssertFalse(LocationBackgroundMonitor.wantsAlways(bound: false, background: true, status: .authorizedAlways))
     }
 
     func testTheSavedPlacesMonitorNameIsLettersAndDigitsOnly() {

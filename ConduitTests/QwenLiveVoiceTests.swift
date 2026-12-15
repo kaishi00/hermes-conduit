@@ -517,7 +517,7 @@ extension HermesVoiceGatewayTimeoutTests {
                 return socket
             },
             reconnectDelay: { _ in })
-        var fresh: [Bool] = []
+        var fresh: [WatchRejoin.Cause] = []
         session.onFreshSession = { fresh.append($0) }
         defer { session.stop() }
         session.start()
@@ -537,7 +537,7 @@ extension HermesVoiceGatewayTimeoutTests {
         second.deliver(["type": "session.updated"])
         await qwenWait { session.state == .ready }
         XCTAssertEqual(session.state, .ready)
-        XCTAssertEqual(fresh, [true], "the new session is told the call so far")
+        XCTAssertEqual(fresh, [.broke], "the new session is told the call so far")
     }
 }
 

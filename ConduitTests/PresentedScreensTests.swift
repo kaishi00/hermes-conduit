@@ -112,6 +112,40 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertNotNil(stale["error"])
         XCTAssertFalse(confirmed)
 
+        // A turn the model's words split, folded into its first piece: the
+        // panel noted against a later piece showed during it.
+        let firstPiece = UUID(), laterPiece = UUID()
+        let foldSync = PresentedScreensSync(defaults: defaults)
+        await foldSync.sync(dashboard: "host", profile: "default", installationID: "install-1") { _, _ in
+            ["ok": true, "prompts": [["id": "p2", "title": "Send?", "preview": "Hi", "action_label": "Send",
+                                      "spoken_yes": ["send it"]]]]
+        }
+        let folding = try XCTUnwrap(foldSync.prompts.first)
+        foldSync.noteShown(folding, userTurn: laterPiece)
+        foldSync.userTurnFolded([laterPiece], into: firstPiece)
+        let folded = await PresentVoiceTool.run(["action": "confirm", "id": folding.id], sync: foldSync,
+                                                lastUserTurn: { (firstPiece, "send it") }) { _, _ in confirmed = true }
+        XCTAssertNotNil(folded["error"])
+        XCTAssertFalse(confirmed)
+        // Folded while the tool waits for the words: the fold still counts.
+        let waitingPiece = UUID(), keptPiece = UUID()
+        let refold = PresentedScreensSync(defaults: defaults)
+        await refold.sync(dashboard: "host", profile: "default", installationID: "install-1") { _, _ in
+            ["ok": true, "prompts": [["id": "p3", "title": "Send?", "preview": "Hi", "action_label": "Send",
+                                      "spoken_yes": ["send it"]]]]
+        }
+        let midWait = try XCTUnwrap(refold.prompts.first)
+        refold.noteShown(midWait, userTurn: waitingPiece)
+        var reads = 0
+        let foldedMidWait = await PresentVoiceTool.run(["action": "confirm", "id": midWait.id], sync: refold, lastUserTurn: {
+            reads += 1
+            guard reads > 1 else { return (keptPiece, "hmm") }
+            refold.userTurnFolded([waitingPiece], into: keptPiece)
+            return (keptPiece, "send it")
+        }) { _, _ in confirmed = true }
+        XCTAssertNotNil(foldedMidWait["error"])
+        XCTAssertFalse(confirmed)
+
         // Tapped Not now while the spoken words were on their way: the tap stands.
         var calls = 0
         let tapped = await PresentVoiceTool.run(["action": "confirm", "id": prompt.id], sync: sync, lastUserTurn: {
@@ -260,6 +294,49 @@ extension AppStateVoiceCapabilityTests {
             XCTAssertFalse(prompt.isDeclined(by: unsure), unsure)
         }
         XCTAssertTrue(PresentVoiceTool.note(for: prompt).contains("with confirm or decline and its id"))
+        // GPT-Live may have no tool to answer with: Conduit answers from the
+        // user's words, and its model waits to hear how it went (issue 4605).
+        let gptNote = PresentVoiceTool.note(for: prompt, mode: .gptLive)
+        XCTAssertFalse(gptNote.contains(PresentVoiceTool.name))
+        XCTAssertTrue(gptNote.contains("never say it's sent or done before Conduit says it was confirmed"))
+        XCTAssertEqual(prompt.spokenAnswer("send it"), .confirmed)
+        XCTAssertEqual(prompt.spokenAnswer("Yes"), .confirmed)
+        XCTAssertEqual(prompt.spokenAnswer("Don't send it"), .declined)
+        XCTAssertNil(prompt.spokenAnswer("send it, no wait"))
+        XCTAssertNil(prompt.spokenAnswer("yes, send it, no wait"))
+        XCTAssertEqual(prompt.spokenAnswer("No thanks"), .declined)
+        // A phrase that opens with a yes word is still its own phrase.
+        let goAhead = PresentedConfirm(id: "p2", title: "Send?", preview: "", actionLabel: "Send", spokenYes: ["go ahead"])
+        XCTAssertNil(goAhead.spokenAnswer("go ahead, no wait"))
+        XCTAssertNil(goAhead.spokenAnswer("yes, go ahead, no wait"))
+        // A refusal Hermes listed as a yes still declines.
+        let listedNo = PresentedConfirm(id: "p3", title: "Send?", preview: "", actionLabel: "Send", spokenYes: ["no"])
+        XCTAssertEqual(listedNo.spokenAnswer("no"), .declined)
+        // A phrase that is a bare yes with a not in it ("pas de problème")
+        // is still its own phrase taken back.
+        let pasDeProbleme = PresentedConfirm(id: "p4", title: "Send?", preview: "", actionLabel: "Send",
+                                             spokenYes: ["pas de problème"])
+        XCTAssertNil(pasDeProbleme.spokenAnswer("pas de problème, non"))
+        XCTAssertEqual(pasDeProbleme.spokenAnswer("non"), .declined)
+        // Issue 4663: only a phrase that would confirm alone is taken back.
+        // A Link question with nothing to Share confirms on nothing, and a
+        // listed phrase written as a question isn't a yes: a no after either
+        // declines as a plain no does.
+        let question = PresentedConfirm(id: "p5", title: "Share?", preview: "", actionLabel: "Share",
+                                        spokenYes: ["go ahead"], link: PresentedLink(id: "l1", name: "Ana", share: false))
+        XCTAssertEqual(question.spokenAnswer("go ahead, no wait"), .declined)
+        let asked = PresentedConfirm(id: "p6", title: "Send?", preview: "", actionLabel: "Send", spokenYes: ["send it?"])
+        XCTAssertEqual(asked.spokenAnswer("send it, no wait"), .declined)
+        // Room work takes only its phrase, never a bare yes: "pas de
+        // problème", a bare yes with a not in it, declines there.
+        let roomWork = PresentedConfirm(id: "p7", title: "Start?", preview: "", actionLabel: "Start",
+                                        spokenYes: ["pas de problème"],
+                                        room: PresentedRoom(id: "zoo-trip", name: "Zoo trip", work: true))
+        XCTAssertEqual(roomWork.spokenAnswer("pas de problème, non"), .declined)
+        XCTAssertNil(prompt.spokenAnswer("Should I send it?"))
+        XCTAssertNil(prompt.spokenAnswer("What's the weather?"))
+        XCTAssertTrue(PresentVoiceTool.spokenAnswerNote(prompt, outcome: .confirmed, answered: true).contains("don't say it's sent or done"))
+        XCTAssertTrue(PresentVoiceTool.spokenAnswerNote(prompt, outcome: .confirmed, answered: false).contains("already answered on the screen"))
         for no in ["no", "Not now.", "don't send it", "cancel", "decline", "decline it", "I refuse", "not yet", "nein", "不要", "拒绝", "先不",
                    "Don't share", "Don't answer", "Don't start", "Don't send the email", "Cancel the email", "No, forget it",
                    "Cancel the email, please", "Cancel the email.", "我不想发", "送らないで",
@@ -288,7 +365,8 @@ extension AppStateVoiceCapabilityTests {
 
         // A no still on its way when the model called is waited for.
         await sync.sync(dashboard: "host", profile: "default", installationID: "install-1") { _, _ in
-            ["ok": true, "prompts": [["id": "p2", "title": "Send?", "preview": "Hi", "action_label": "Send"]]]
+            ["ok": true, "prompts": [["id": "p2", "title": "Send?", "preview": "Hi", "action_label": "Send",
+                                      "spoken_yes": ["send it"]]]]
         }
         let next = try XCTUnwrap(sync.prompts.first { $0.id == "p2" })
         sync.noteShown(next, userTurn: UUID())
@@ -765,6 +843,43 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(sent["code"]?.first?["outcome"] as? String, "confirmed")
     }
 
+    /// Profiles' exchanges run side by side (issue 4579): two in flight at
+    /// once, answered in the other order, each keep their own list and
+    /// leave the voice profile's first.
+    func testOtherProfilesExchangesOverlapAndEachKeepItsOwn() async throws {
+        let suite = "present-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let sync = PresentedScreensSync(defaults: defaults)
+        await sync.sync(dashboard: "host", profile: "default", installationID: "i") { _, _ in
+            ["ok": true, "prompts": [["id": "a1", "title": "Send to Mei?", "action_label": "Send"]]]
+        }
+        var gates: [String: CheckedContinuation<Void, Never>] = [:]
+        func exchange(_ profile: String, _ id: String) -> PresentedScreensSync.Request {
+            { _, _ in
+                await withCheckedContinuation { gates[profile] = $0 }
+                return ["ok": true, "prompts": [["id": id, "title": "\(profile)?", "action_label": "Go"]]]
+            }
+        }
+        let code = Task { @MainActor in
+            await sync.sync(dashboard: "host", profile: "code", installationID: "i", takesCards: { false },
+                            request: exchange("code", "b1"))
+        }
+        let ops = Task { @MainActor in
+            await sync.sync(dashboard: "host", profile: "ops", installationID: "i", takesCards: { false },
+                            request: exchange("ops", "c1"))
+        }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while gates.count < 2, ContinuousClock.now < deadline { await Task.yield() }
+        XCTAssertEqual(gates.count, 2, "both asked before either answered")
+        gates["ops"]?.resume()
+        await ops.value
+        gates["code"]?.resume()
+        await code.value
+        XCTAssertEqual(sync.prompts.map(\.id), ["a1", "c1", "b1"])
+        XCTAssertEqual(sync.prompts.map(\.profile), ["default", "ops", "code"])
+    }
+
     /// A profile switch keeps every profile's confirmations; another
     /// dashboard's leave, and so do a profile the dashboard no longer lists.
     func testConfirmationsStayThroughAProfileSwitchButNotAnotherDashboard() async throws {
@@ -898,6 +1013,38 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(state.presentedScreens.prompts.map(\.title), ["B?"], "the other bot's still waits for a tap")
     }
 
+    /// GPT-Live's spoken answer (issue 4605) takes only the call's own
+    /// confirmation that is the panel in front, the one thing waiting, and
+    /// never from the turn already under way when it showed.
+    func testGPTLiveSpeechAnswersOnlyTheFrontPanelFromATurnAfterIt() async throws {
+        let state = AppState(defaults: makeScratchDefaults("PresentedScreensGPTLiveSpeech"), loadSavedConnection: false)
+        state.activeProfile = "default"
+        for (profile, title) in [("code", "B?"), ("default", "A?")] {
+            await state.presentedScreens.sync(dashboard: "host", profile: profile, installationID: "i",
+                                              takesCards: { false }) { _, _ in
+                ["ok": true, "prompts": [["id": "x", "title": title, "action_label": "OK"]]]
+            }
+        }
+        // Another bot's panel shows in front: the call's yes takes nothing.
+        XCTAssertNil(state.presentedConfirmForCallSpeech())
+        let own = try XCTUnwrap(state.presentedScreens.prompts.first { $0.title == "A?" })
+        XCTAssertNil(state.answerPresentedConfirmBySpeech(own, outcome: .confirmed, turnEntries: [UUID()]))
+
+        // Alone in front, it's taken, but not from the turn noted as it showed.
+        state.presentedScreens.answer(state.presentedScreens.prompts[0], outcome: .declined, via: .tap)
+        let front = try XCTUnwrap(state.presentedConfirmForCallSpeech())
+        XCTAssertEqual(front.title, "A?")
+        let during = UUID()
+        state.presentedScreens.noteShown(front, userTurn: during)
+        XCTAssertNil(state.answerPresentedConfirmBySpeech(front, outcome: .confirmed, turnEntries: [during]))
+        // A turn the model's words split: the panel showed during its later piece.
+        XCTAssertNil(state.answerPresentedConfirmBySpeech(front, outcome: .confirmed, turnEntries: [UUID(), during]))
+        XCTAssertEqual(state.answerPresentedConfirmBySpeech(front, outcome: .confirmed, turnEntries: [UUID()]), true)
+        XCTAssertTrue(state.presentedScreens.prompts.isEmpty)
+        // Gone (answered): false, and the tap stands.
+        XCTAssertEqual(state.answerPresentedConfirmBySpeech(front, outcome: .declined, turnEntries: [UUID()]), false)
+    }
+
     /// A call running on another dashboard hears, lists and answers none of
     /// the one on screen's confirmations, even of a profile named the same.
     func testACallOnAnotherDashboardTakesNoneOfThisOnesConfirmations() async {
@@ -949,5 +1096,105 @@ extension AppStateVoiceCapabilityTests {
         state.noteMapsNavigateExpected("p1")
         XCTAssertEqual(state.mapsNavigateExpected?.promptID, "p1")
         XCTAssertEqual(state.mapsNavigateExpected?.profile, "code")
+    }
+}
+
+/// `syncPresentedScreens`' own schedule, through AppState and a held bridge
+/// (issue 4591): the voice profile's exchange first and alone, then the
+/// other profiles at most `presentedScreensAtOnce` at a time; none starts
+/// after the deadline; a dashboard switch leaves the queued ones unasked.
+extension AppStateVoiceCapabilityTests {
+    private func presentedScheduleApp(
+        profiles: [String]
+    ) throws -> (AppState, HeldDashboardRequests) {
+        let suite = "present-schedule-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.notifierPlugin = NotifierPluginStatus(state: .reported(
+            version: NotifierPluginStatus.recommendedVersion, capabilities: [PresentedScreensSync.capability]))
+        appState.connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        appState.activeProfile = "default"
+        appState.profiles = profiles
+        let held = HeldDashboardRequests(baseURL: "https://one.example")
+        addTeardownBlock { @MainActor in held.shutdown() }
+        appState.dashboardTicketBridge = held.bridge
+        return (appState, held)
+    }
+
+    /// The profile an exchange asked: the default profile's path has no query.
+    private func exchangedProfile(_ sent: HeldDashboardRequests.Sent) -> String {
+        let items = URLComponents(string: "https://x/?\(sent.query ?? "")")?.queryItems ?? []
+        return items.first { $0.name == "profile" }?.value ?? "default"
+    }
+
+    private static let noPrompts: [String: Any] = ["ok": true, "prompts": [[String: Any]]()]
+
+    /// Long enough for a sixth exchange to start if the schedule let it.
+    private func settle() async throws { try await Task.sleep(for: .milliseconds(300)) }
+
+    func testEveryProfilesExchangeGoesVoiceFirstThenFourAtATime() async throws {
+        let others = ["a", "b", "c", "d", "e", "f"]
+        let (appState, held) = try presentedScheduleApp(profiles: ["default"] + others)
+        XCTAssertEqual(AppState.presentedScreensAtOnce, 4)
+
+        let sweep = Task { await appState.syncPresentedScreens(everyProfile: true) }
+        try await held.waitForRequests(1)
+        try await settle()
+        XCTAssertEqual(held.sent.map(exchangedProfile), ["default"], "the voice profile's goes alone")
+
+        try await held.answer(Self.noPrompts)
+        try await held.waitForRequests(5)
+        try await settle()
+        // Each request waits on its own cookie lookup first, so the four
+        // can arrive in any order.
+        XCTAssertEqual(held.sent.first.map(exchangedProfile), "default")
+        XCTAssertEqual(Set(held.sent.dropFirst().map(exchangedProfile)), ["a", "b", "c", "d"], "then four at once")
+
+        try await held.answer(Self.noPrompts)
+        try await held.waitForRequests(6)
+        try await settle()
+        XCTAssertEqual(held.sent.count, 6, "a fifth only once one of the four ended")
+
+        for _ in 0..<5 { try await held.answer(Self.noPrompts) }
+        await sweep.value
+        XCTAssertEqual(held.sent.first.map(exchangedProfile), "default")
+        XCTAssertEqual(held.sent.map(exchangedProfile).sorted(), (["default"] + others).sorted(), "each profile asked once")
+    }
+
+    func testNoProfilesExchangeStartsAfterThePushWakesDeadline() async throws {
+        let (appState, held) = try presentedScheduleApp(profiles: ["default", "a", "b", "c", "d", "e"])
+        // Past the cookie lookups' worst case (2 s each, the first alone,
+        // then four at once), so all five start before it.
+        let deadline = Date().addingTimeInterval(8)
+        let sweep = Task { await appState.syncPresentedScreens(everyProfile: true, deadline: deadline) }
+        try await held.waitForRequests(1)
+        try await held.answer(Self.noPrompts)
+        try await held.waitForRequests(5)
+
+        // The deadline passes with all four running: the fifth never starts.
+        try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow) + 0.2))
+        for _ in 0..<4 { try await held.answer(Self.noPrompts) }
+        await sweep.value
+        XCTAssertEqual(held.sent.first.map(exchangedProfile), "default")
+        XCTAssertEqual(Set(held.sent.dropFirst().map(exchangedProfile)), ["a", "b", "c", "d"])
+        XCTAssertEqual(held.sent.count, 5)
+    }
+
+    func testADashboardSwitchLeavesTheQueuedExchangesUnasked() async throws {
+        let (appState, held) = try presentedScheduleApp(profiles: ["default", "a", "b", "c", "d", "e"])
+        let other = HeldDashboardRequests(baseURL: "https://two.example")
+        addTeardownBlock { @MainActor in other.shutdown() }
+        let sweep = Task { await appState.syncPresentedScreens(everyProfile: true) }
+        try await held.waitForRequests(1)
+        try await held.answer(Self.noPrompts)
+        try await held.waitForRequests(5)
+
+        // Another dashboard while four run and one waits its turn.
+        appState.dashboardTicketBridge = other.bridge
+        for _ in 0..<4 { try await held.answer(Self.noPrompts) }
+        await sweep.value
+        XCTAssertEqual(held.sent.count, 5, "the queued profile isn't asked of the dashboard left")
+        XCTAssertTrue(other.sent.isEmpty, "nor of the new one: they aren't its profiles")
     }
 }

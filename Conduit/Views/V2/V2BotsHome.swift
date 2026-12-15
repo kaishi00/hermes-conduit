@@ -3,8 +3,8 @@
 //  Conduit
 //
 //  Bots Home, Conduit's first tab: every bot as a portrait on a phone's
-//  grid, or as a row in its list view (BotsHomeList.swift), with Pulse and
-//  Artifacts as small shortcuts under the title. A portrait and its name
+//  grid, or as a row in its list view (BotsHomeList.swift); Pulse,
+//  Artifacts and the other pages open from Places. A portrait and its name
 //  open the bot's Bot Chat; Info in its touch and hold menu opens its Bot
 //  Overview (its chat, its work and its artifacts), and so does the status
 //  pill on it when its work is doing something. Group Chats follow the
@@ -15,102 +15,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import TipKit
-
-/// A named shortcut under Bots Home's title: Pulse, Artifacts. A small chip
-/// (issue 3845: the big pills crowded the bots), its target still 44 points
-/// tall.
-struct V2ShortcutPill: View {
-    let systemImage: String
-    let title: String
-    var tint: Color = .primary
-    /// Something new behind it (Pulse's unseen cards).
-    var dot = false
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: systemImage)
-                .scaledFont(.caption.weight(.semibold))
-                .foregroundStyle(tint)
-                .accessibilityHidden(true)
-            Text(verbatim: title)
-                .scaledFont(.footnote.weight(.semibold))
-                .foregroundStyle(Color.primary)
-                .lineLimit(1)
-            if dot {
-                Circle()
-                    .fill(Color.conduitAccent)
-                    .frame(width: 6, height: 6)
-                    .accessibilityHidden(true)
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(minHeight: 32)
-        .conduitGlassControl(cornerRadius: 16, interactive: false)
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-    }
-}
-
-/// Pulse, Artifacts, Inbox, Live Pages and Studio, under Bots Home's title.
-/// All are global: Pulse isn't any one bot's, Artifacts and Live Pages list
-/// every bot's with the profile's own, and a Studio film is the host's.
-struct BotsHomeShortcuts: View {
-    /// Bots Home's held updates (`V2ShownUpdates`): hidden or covered,
-    /// it doesn't redraw on AppState's publishes (audit 1722).
-    @EnvironmentObject private var updates: V2ShownUpdates
-    private var appState: AppState { updates.appState }
-    /// Studio's films, over Bots Home as Studio's own window is over the
-    /// computer's: a place of its own, closed when done.
-    @State private var showsStudio = false
-
-    var body: some View {
-        // Four pills don't fit every phone: they scroll sideways then,
-        // rather than squeeze their names.
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                pills
-                Spacer(minLength: 0)
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) { pills }
-            }
-        }
-        .fullScreenCover(isPresented: $showsStudio) {
-            V2StudioScreen(appState: appState)
-        }
-    }
-
-    @ViewBuilder
-    private var pills: some View {
-        if appState.showsPulseScreen {
-            V2PulseButton(named: true)
-        }
-        NavigationLink(value: V2Route.artifacts) {
-            V2ShortcutPill(systemImage: "square.grid.2x2", title: AppLocalization.string("Artifacts"))
-        }
-        .buttonStyle(PressableButtonStyle())
-        .simultaneousGesture(TapGesture().onEnded { Haptics.selection() })
-        .accessibilityLabel(AppLocalization.string("Artifacts"))
-        .accessibilityIdentifier("bots.artifacts")
-        if appState.showsInboxScreen {
-            V2InboxButton(named: true)
-        }
-        if appState.offersPages {
-            V2PagesButton(named: true)
-        }
-        if appState.supportsStudioFilms {
-            Button {
-                Haptics.selection()
-                showsStudio = true
-            } label: {
-                V2ShortcutPill(systemImage: "film.stack", title: AppLocalization.string("Studio"))
-            }
-            .buttonStyle(PressableButtonStyle())
-            .accessibilityLabel(AppLocalization.string("Studio"))
-            .accessibilityIdentifier("bots.studio")
-        }
-    }
-}
 
 /// A sheet over Bots Home (an overview, Reorder Bots, a new room or bot)
 /// covers its grid: the portraits keep still under it, and a finish waits
@@ -1213,6 +1117,21 @@ enum BotDragPayload {
     }
 }
 
+extension PetPose {
+    /// A bot's pet's pose for what its Bots Home status says (grid and list):
+    /// a reply on a thinking step reviews and one waiting on the person
+    /// waits, as the chat's working line poses them.
+    init(_ status: BotPortraitStatus) {
+        switch status {
+        case .needsYou, .waitingOn: self = .waiting
+        case .replying(let step) where ConduitOrb.waitsOnPerson(step): self = .waiting
+        case .replying(let step) where step?.phase == .thinking: self = .review
+        case .working, .agents, .helping, .replying, .inRooms: self = .run
+        case .idle: self = .idle
+        }
+    }
+}
+
 /// What a bot's status line on Bots Home says: what needs the user first,
 /// then what's working, else nothing. It never names the policy: that's a
 /// setting, in Edit Bot.
@@ -1739,6 +1658,18 @@ struct BotPortraitCell<MenuContent: View>: View {
                 askerColor: askerColor(status)
             ))
             .scaleEffect(mergeReady ? 1.1 : 1)
+            .overlay(alignment: .leading) {
+                // The bot's pet (petdex), small at the face's leading edge,
+                // the one place nothing else sits (the pin, the Needs you
+                // badge, the check and the dashboard badge hold the corners;
+                // the status pill the lower edge), moving only while the
+                // bot works. A far dashboard's bot in a combined grid has
+                // none yet: its pets are read from the dashboard on screen.
+                if dashboardBadge == nil || dashboardBadge == appState.activeDashboardID {
+                    BotPetMark(profile: bot.name, pose: PetPose(status), height: max(22, portraitSize * 0.38), moving: animates, besideFace: true)
+                        .offset(x: -8)
+                }
+            }
             .overlay(alignment: .topLeading) {
                 // Pinned: first among the bots, as in Hermes Desktop.
                 if bot.isPinned {
@@ -2234,8 +2165,8 @@ struct BotOverviewSheet: View {
                         ))
                     } else {
                         // The same life as its portrait on Bots Home, its
-                        // moving picture included.
-                        BotMonogramView(bot: bot, size: 52, animates: true)
+                        // moving picture included, and still as its portrait is in Low Power Mode.
+                        BotMonogramView(bot: bot, size: 52, animates: animates)
                             .modifier(BotPortraitMotion(
                                 status: headerStatus,
                                 color: appState.botColor(bot),

@@ -32,31 +32,6 @@
 import SwiftUI
 import UIKit
 
-/// The Chats bar's Pulse button: a dot while cards are unseen.
-struct V2PulseButton: View {
-    @EnvironmentObject private var appState: AppState
-    /// Bots Home's shortcut: a named pill beside Artifacts' rather than
-    /// the Sessions bar's icon (`V2ShortcutPill`).
-    var named = false
-
-    var body: some View {
-        NavigationLink(value: V2Route.pulse) {
-            if named {
-                V2ShortcutPill(systemImage: "waveform.path.ecg", title: AppLocalization.string("Pulse"),
-                               tint: Color.conduitAccent, dot: appState.pulseUnseen > 0)
-            } else {
-                V2CapsuleIcon(systemImage: "waveform.path.ecg", dot: appState.pulseUnseen > 0 ? Color.conduitAccent : nil)
-            }
-        }
-        .buttonStyle(PressableButtonStyle())
-        .simultaneousGesture(TapGesture().onEnded { Haptics.selection() })
-        .accessibilityLabel(appState.pulseUnseen > 0
-            ? AppLocalization.string("Pulse, new cards", table: .pulse)
-            : AppLocalization.string("Pulse"))
-        .accessibilityIdentifier(named ? "bots.pulse" : "chats.pulse")
-    }
-}
-
 /// The Chats tab's feed read, mounted by the tab rather than carried by the
 /// Pulse button: hiding the button (Sessions bar) must not stop the dot and
 /// the chats' marks updating. Only the tab that shows runs it, as the
@@ -150,6 +125,9 @@ struct V2PulsePage: View {
     @Environment(\.v2Shell) private var shell
     /// Mounted and not under a chat pushed over it.
     @State private var isShown = false
+    /// The shell's tab is this one, as state: a task's copy of the view
+    /// holds `shell` as it was at the tap, so it reads this instead.
+    @State private var isTabShown = true
     /// On screen: shown, in the tab that shows. The shell keeps a visited
     /// tab mounted behind the one selected, where `onDisappear` never fires,
     /// so the tab's own flag counts too. Only a visible page polls the feed
@@ -189,11 +167,24 @@ struct V2PulsePage: View {
     static func keepsLineMark(confirmedAt: Date, readStarted: Date) -> Bool {
         confirmedAt >= readStarted
     }
+
+    /// The cards New lists after a read: the ones unseen when the visit's
+    /// first read landed, and any unseen one a later read brings, as a card
+    /// back from a rest or one Pulse just made (issue 4566). The first read
+    /// marks the rest seen, so a later unseen card arrived during the visit.
+    static func newCards(_ current: Set<Int>?, after cards: [PulseCard]) -> Set<Int> {
+        let unseen = Set(cards.filter { $0.seenAt == nil && !$0.isCleared }.map(\.id))
+        return current.map { $0.union(unseen) } ?? unseen
+    }
     @ObservedObject var appLanguage = AppLanguageStore.shared
 
     @State private var page: PulseFeedPage?
     @State private var loadError: String?
     @State private var errorMessage: String?
+    /// A refusal that landed while the page was hidden, so VoiceOver held
+    /// it back: kept through the reads that land before the person comes
+    /// back, and cleared by the first read after they've seen it.
+    @State private var unseenRefusal: String?
     /// A note on what the last rating changed.
     @State private var learnedNote: String?
     @State private var focusedCard: Int?
@@ -225,7 +216,8 @@ struct V2PulsePage: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// Handled briefs opened again from their folded row.
     @State private var expandedBriefs: Set<Int> = []
-    /// The cards unseen when the page opened: they read as new while it's up.
+    /// The cards unseen at the visit's first read, plus any unseen one a
+    /// later read brought (issue 4566): they read as new while it's up.
     @State private var newCards: Set<Int>?
     /// The last Done or Not now, for the Undo bar.
     @State private var undo: PulseUndo?
@@ -348,7 +340,10 @@ struct V2PulsePage: View {
             guard !Task.isCancelled else { return }
             withAnimation(ConduitMotion.ease(reduceMotion: UIAccessibility.isReduceMotionEnabled)) { undo = nil }
         }
-        .onAppear { isShown = true }
+        .onAppear {
+            isShown = true
+            isTabShown = shell.isTabActive
+        }
         .onDisappear {
             isShown = false
             leaveVisit()
@@ -359,6 +354,7 @@ struct V2PulsePage: View {
         // Another tab selected over a page kept mounted: the visit ends as if
         // it had gone, so the next one marks its own new cards.
         .onChange(of: shell.isTabActive) { _, active in
+            isTabShown = active
             if !active {
                 leaveVisit()
                 appState.pulseShownDashboardID = nil
@@ -432,12 +428,14 @@ struct V2PulsePage: View {
             titleVisibility: .visible,
             presenting: restCard
         ) { card in
-            ForEach(PulseRest.choices(night: page?.night, brief: page?.briefTime)) { rest in
+            ForEach(appState.pulseRestChoices(night: page?.night, brief: page?.briefTime)) { rest in
                 Button(rest.title) { dismiss(card, true, until: rest) }
             }
             // No Done on it (a whole report): the only way off the screen for good.
             if appState.canPutPulseCardAwayForGood(card) {
-                Button(AppLocalization.string("Don't bring it back", table: .pulse)) { dismiss(card, true) }
+                Button(AppLocalization.string("Skip") + " · " + AppLocalization.string("Don't bring it back", table: .pulse)) {
+                    dismiss(card, true)
+                }
             }
         } message: { card in
             // With Don't bring it back in the menu, "then" is only the times'.
@@ -1263,12 +1261,20 @@ struct V2PulsePage: View {
                     let visit = visit
                     Task {
                         do {
-                            _ = try await client.forget(id: undo.card)  // false: already gone
+                            // False: Pulse already brought it up (its time came), so
+                            // nothing was taken back; say so rather than read as done
+                            // (desktop issue 1825). Only while the page is still shown,
+                            // so the note isn't read over a screen they moved to.
+                            let forgotten = try await client.forget(id: undo.card)
+                            if !forgotten, appState.pulseDashboardID == dashboard, isOnScreen(in: visit) {
+                                showError(Self.alreadyBroughtUpNote)
+                            }
                         } catch {
-                            guard appState.pulseDashboardID == dashboard else { return }
+                            // Said only while the page is still shown, as the note above.
+                            guard appState.pulseDashboardID == dashboard, isOnScreen(in: visit) else { return }
                             showError(PulseRefusal.message(for: error))
                             // Not taken back: the bar comes back so Undo can be tried again.
-                            if self.undo == nil, isOnScreen(in: visit) { self.undo = undo }
+                            if self.undo == nil { self.undo = undo }
                         }
                     }
                 } else if let card = page?.cards.first(where: { $0.id == undo.card }) {
@@ -1305,7 +1311,8 @@ struct V2PulsePage: View {
         expandedWhy = []
     }
 
-    private func showUndo(_ action: PulseUndo.Action, card: Int, back: Date? = nil, visit: UUID) {
+    private func showUndo(_ action: PulseUndo.Action, card: Int, back: Date? = nil, rest: PulseRest? = nil,
+                          visit: UUID) {
         // The page was left before the plugin answered: no bar comes back
         // later, in this visit or the next.
         guard isOnScreen(in: visit) else { return }
@@ -1316,7 +1323,8 @@ struct V2PulsePage: View {
         } else if action == .dismissed {
             message = AppLocalization.string("Moved to Done and cleared. Pulse learned nothing from it.", table: .pulse)
             // Put off until a time: the one the plugin set, as the cleared row says it.
-            if let back { message = PulseRest.returning(back).undoMessage }
+            // +30 minutes says what was chosen: its time can fall after midnight.
+            if let back { message = PulseRest.undoMessage(chosen: rest, back: back) }
         }
         // Called after the plugin answers: read the setting at animation time.
         withAnimation(ConduitMotion.ease(reduceMotion: UIAccessibility.isReduceMotionEnabled)) { undo = PulseUndo(card: card, action: action, message: message) }
@@ -1324,12 +1332,45 @@ struct V2PulsePage: View {
     }
 
     /// A card's request failed. It shows at the top of the list, which can
-    /// be far above the card tapped, so VoiceOver says it too.
+    /// be far above the card tapped, so VoiceOver says it too, but only
+    /// while the page is shown (its tab selected, the app in front): never
+    /// over a tab or app the person moved to while the request was out.
+    /// The words stay on the page for its next look.
     private func showError(_ message: String) {
         errorMessage = message
-        AccessibilityNotification.Announcement(message).post()
+        unseenRefusal = announce(message) ? nil : message
     }
 
+    /// Said by VoiceOver only while the page is shown: a refusal or a
+    /// suggestion's outcome that lands after the person moved on stays on
+    /// the page and isn't read over where they are.
+    @discardableResult
+    private func announce(_ message: String) -> Bool {
+        guard Self.announces(shown: isShown, tabShown: isTabShown, sceneActive: appState.isSceneActive) else { return false }
+        AccessibilityNotification.Announcement(message).post()
+        return true
+    }
+
+    static func announces(shown: Bool, tabShown: Bool, sceneActive: Bool) -> Bool {
+        shown && tabShown && sceneActive
+    }
+
+    /// The error line and the refusal not seen yet once a read lands: a
+    /// refusal shown while the page was hidden stays until the first read
+    /// the person is on screen for, which marks it seen; any other error
+    /// line (or one a newer one replaced) clears (issue 4631).
+    static func afterRead(error: String?, unseen: String?, onScreen: Bool) -> (error: String?, unseen: String?) {
+        guard let unseen, error == unseen else { return (nil, nil) }
+        return onScreen ? (error, nil) : (error, unseen)
+    }
+
+    private static var alreadyBroughtUpNote: String {
+        AppLocalization.string("Pulse already brought that up, so there's nothing to undo.", table: .pulse)
+    }
+
+    /// Said wherever the person is, unlike `announce`: Do it took them to
+    /// the chat, so this note is the only place they learn Pulse wasn't
+    /// told, on the dashboard on screen and on a far one alike.
     private static var untoldNote: String {
         AppLocalization.string("Pulse couldn't be told about this one. Tap Done once it's taken care of.", table: .pulse)
     }
@@ -2176,6 +2217,7 @@ struct V2PulsePage: View {
                         // screen's Pulse by now, where the orange note
                         // would land on another card of the same id. The
                         // card stays on its own Pulse with its Done button.
+                        // Said wherever they are (untoldNote).
                         AccessibilityNotification.Announcement(Self.untoldNote).post()
                     }
                 }
@@ -2216,6 +2258,7 @@ struct V2PulsePage: View {
                 } catch {
                     guard appState.pulseDashboardID == dashboard else { return }
                     untoldCards.insert(card.id)
+                    // Said wherever they are (untoldNote), not by announce.
                     AccessibilityNotification.Announcement(Self.untoldNote).post()
                 }
             }
@@ -2324,11 +2367,13 @@ struct V2PulsePage: View {
             page = shown
             // The read has the brief line marks confirmed before it started.
             briefLineMarks = briefLineMarks.filter { Self.keepsLineMark(confirmedAt: $0.value.at, readStarted: started) }
-            if newCards == nil, isOnScreen(in: visit) {
-                newCards = Set(loaded.cards.filter { $0.seenAt == nil && !$0.isCleared }.map(\.id))
-            }
+            if isOnScreen(in: visit) { newCards = Self.newCards(newCards, after: loaded.cards) }
             loadError = nil
-            errorMessage = nil
+            // A refusal the person hasn't seen yet stays for their next look;
+            // the first read they're on screen for marks it seen.
+            (errorMessage, unseenRefusal) = Self.afterRead(
+                error: errorMessage, unseen: unseenRefusal,
+                onScreen: Self.announces(shown: isShown, tabShown: isTabShown, sceneActive: appState.isSceneActive))
             learnedNote = nil
             appState.readingPulseRuntime { appState.applyPulseFeed(loaded) }
             if let request = appState.pulseOpenRequest, isOnScreen(in: visit) { focus(request) }
@@ -2420,7 +2465,7 @@ struct V2PulsePage: View {
     }
 
     /// Not now (or Put back): off the list into Done and cleared, nothing
-    /// learned, until later today, tomorrow or next week when asked; the
+    /// learned, for 30 minutes or until later today, tomorrow or next week when asked; the
     /// card moves at once.
     private func dismiss(_ card: PulseCard, _ dismissed: Bool, until: PulseRest? = nil) {
         finishingCards.insert(card.id)
@@ -2441,7 +2486,7 @@ struct V2PulsePage: View {
                     if focusedCard == card.id, dismissed { focusedCard = nil; voiceOverCard = nil }
                     if !dismissed { unfold(card) }
                 }
-                if dismissed { showUndo(.dismissed, card: card.id, back: answer.restUntil, visit: visit) }
+                if dismissed { showUndo(.dismissed, card: card.id, back: answer.restUntil, rest: until, visit: visit) }
                 errorMessage = nil
             } catch {
                 guard appState.pulseDashboardID == dashboard else { return }
@@ -2563,7 +2608,7 @@ struct V2PulsePage: View {
                 setProposal(answer, on: card.id)
                 errorMessage = nil
                 guard let change = undo ? answer.undoID : answer.changeID else {
-                    AccessibilityNotification.Announcement(answer.stateText).post()
+                    announce(answer.stateText)
                     return
                 }
                 let outcome = await appState.applyPulseApproval(change, kind: proposal.phoneChangeKind(undo: undo), sharing: sharing,
@@ -2573,7 +2618,7 @@ struct V2PulsePage: View {
                 guard appState.pulseDashboardID == dashboard,
                       let settled = page?.cards.first(where: { $0.id == card.id })?.proposal else { return }
                 if !settled.isInFlight {
-                    AccessibilityNotification.Announcement(settled.stateText).post()
+                    announce(settled.stateText)
                 } else if outcome == .off {
                     // This phone never gets it: the device sharing the calendar does.
                     showError(AppLocalization.string(
@@ -2615,7 +2660,7 @@ struct V2PulsePage: View {
                     }
                     if focusedCard == card.id { focusedCard = nil; voiceOverCard = nil }
                 }
-                AccessibilityNotification.Announcement(answer.stateText).post()
+                announce(answer.stateText)
                 errorMessage = nil
             } catch {
                 guard appState.pulseDashboardID == dashboard else { return }

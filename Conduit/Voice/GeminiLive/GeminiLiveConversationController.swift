@@ -730,8 +730,8 @@ final class GeminiLiveConversationController: ObservableObject {
                 self.tools.beginEnding()
             }
         }
-        session.onFreshSession = { [weak self] heardDropout in
-            self?.freshSessionStarted(heardDropout: heardDropout)
+        session.onFreshSession = { [weak self] cause in
+            self?.freshSessionStarted(cause: cause)
         }
         self.session = session
         input.onChunk = { [weak self] chunk in self?.microphoneChunk(chunk) }
@@ -1409,6 +1409,10 @@ final class GeminiLiveConversationController: ObservableObject {
             } else {
                 modelWorking = true
             }
+        case .thinkingStalled:
+            // The session hands off to one without thinking; its fresh
+            // start tells the model what went unanswered.
+            trace("Gemini thinking stalled without a tool call: going on without thinking")
         case .setupComplete, .goAway, .resumptionUpdate:
             break
         }
@@ -1512,10 +1516,11 @@ final class GeminiLiveConversationController: ObservableObject {
         gapTask = nil
     }
 
-    /// Google wouldn't resume the conversation, so a new server session
-    /// took over without it: the model is told what was said so far (the
-    /// Watch's rejoin wording) before anything else goes out.
-    private func freshSessionStarted(heardDropout: Bool) {
+    /// Google wouldn't resume the conversation, or thinking stalled, so a
+    /// new server session took over without it: the model is told what
+    /// was said so far (the Watch's rejoin wording) before anything else
+    /// goes out.
+    private func freshSessionStarted(cause: WatchRejoin.Cause) {
         tools.serverSessionStarted()
         // A turn the lost session was in never completes. After a handoff
         // nothing else ends it (a dropout already did via `.reconnecting`),
@@ -1535,7 +1540,7 @@ final class GeminiLiveConversationController: ObservableObject {
         let lines = transcript.map { entry in
             WatchVoiceWire.DirectTurn(role: entry.speaker == .user ? .user : .assistant, text: entry.text, at: at)
         }
-        pendingTextTurns.insert(WatchRejoin.prompt(lines, after: heardDropout ? .broke : .froze), at: 0)
+        pendingTextTurns.insert(WatchRejoin.prompt(lines, after: cause), at: 0)
         scheduleIdleFlush()
     }
 

@@ -81,6 +81,54 @@ extension HermesVoiceGatewayTimeoutTests {
                                                             callID: "call-other"), "An answer to another call is refused")
     }
 
+    /// Issue 4594: iOS runs the Focus filter only while Conduit runs, so an
+    /// end while it wasn't running is read from iOS's own Focus at the next
+    /// pass and goes then, dated when it was read.
+    func testPhoneSyncSendsAFocusEndTheFilterMissed() async throws {
+        let host = FakePhoneHost()
+        var live: PhoneFocusSnapshot? = PhoneFocusSnapshot(active: true, label: "Work", holdCalls: true,
+                                                           at: Date(timeIntervalSince1970: 1_760_300_000))
+        let engine = makePhoneEngine(source: FakePhoneCalendarSource(), focusReader: { live })
+        engine.savePreferences(phonePreferences())
+
+        _ = await engine.sync(deadline: .distantFuture, request: host.handle)
+        let first = try XCTUnwrap(host.batches.last?["focus"] as? [String: Any])
+        XCTAssertEqual(first["active"] as? Bool, true)
+        XCTAssertEqual(first["at"] as? String, PhoneDates.format(Date(timeIntervalSince1970: 1_760_000_000)),
+                       "The same Focus keeps the time it turned on")
+
+        // The Focus ended with no filter run: the next pass sends the end.
+        live = PhoneFocusSnapshot(active: false, label: nil, holdCalls: false, at: Date(timeIntervalSince1970: 1_760_400_100))
+        let kept = await engine.refreshFocus()
+        XCTAssertTrue(kept)
+        XCTAssertTrue(engine.focusUnsent, "Kept but not sent yet: a later wake sends it")
+        let sent = host.batches.count
+        _ = await engine.sync(deadline: .distantFuture, request: host.handle)
+        XCTAssertGreaterThan(host.batches.count, sent)
+        let ended = try XCTUnwrap(host.batches.last?["focus"] as? [String: Any])
+        XCTAssertEqual(ended["active"] as? Bool, false)
+        XCTAssertEqual(ended["at"] as? String, PhoneDates.format(Date(timeIntervalSince1970: 1_760_400_100)))
+
+        // iOS can't say: the kept Focus stays, and nothing new goes.
+        XCTAssertFalse(engine.focusUnsent, "The host has the end")
+        live = nil
+        let changed = await engine.refreshFocus()
+        XCTAssertFalse(changed)
+    }
+
+    func testFocusReconciledOnlyWhenItSaysSomethingElse() {
+        let on = PhoneFocusSnapshot(active: true, label: "Work", holdCalls: false, at: Date(timeIntervalSince1970: 1))
+        let onLater = PhoneFocusSnapshot(active: true, label: "Work", holdCalls: false, at: Date(timeIntervalSince1970: 2))
+        let off = PhoneFocusSnapshot(active: false, label: nil, holdCalls: false, at: Date(timeIntervalSince1970: 3))
+        let other = PhoneFocusSnapshot(active: true, label: "Sleep", holdCalls: true, at: Date(timeIntervalSince1970: 4))
+        XCTAssertNil(PhoneFocusSnapshot.reconciled(kept: on, live: onLater), "Same Focus: its time stays")
+        XCTAssertEqual(PhoneFocusSnapshot.reconciled(kept: on, live: off), off)
+        XCTAssertEqual(PhoneFocusSnapshot.reconciled(kept: on, live: other), other)
+        XCTAssertNil(PhoneFocusSnapshot.reconciled(kept: on, live: nil), "iOS couldn't say")
+        XCTAssertNil(PhoneFocusSnapshot.reconciled(kept: nil, live: off), "Nothing kept: no Focus isn't news")
+        XCTAssertEqual(PhoneFocusSnapshot.reconciled(kept: nil, live: on), on)
+    }
+
     func testPhoneSyncSendsOnlyWhatChanged() async throws {
         let source = FakePhoneCalendarSource()
         source.events = [phoneEvent("e_1", "Dentist"), phoneEvent("e_2", "Gym")]
@@ -1098,6 +1146,49 @@ extension HermesVoiceGatewayTimeoutTests {
                                       lastUserTurn: { (UUID(), "yes") }, answer: answer)
         XCTAssertEqual(excluded, arrival)
         XCTAssertTrue(source.applied.isEmpty)
+    }
+
+    /// A GPT-Live turn the model's words split is folded into its first
+    /// piece: a change noted against a later piece arrived during that turn,
+    /// and a check holding the piece's id reads it through the fold.
+    func testAFoldedTurnKeepsAChangesArrivalOnTheKeptPiece() {
+        let first = UUID(), later = UUID()
+        PhoneVoiceTools.beginWatch(waiting: [], turn: nil)
+        PhoneVoiceTools.noteArrival("ch_fold", userTurn: later)
+        PhoneVoiceTools.usedConfirmation = later
+        PhoneVoiceTools.userTurnFolded([later], into: first)
+        XCTAssertEqual(PhoneVoiceTools.arrivalTurns["ch_fold"], first)
+        XCTAssertEqual(PhoneVoiceTools.usedConfirmation, first)
+        XCTAssertEqual(PhoneVoiceTools.keptTurn(later), first)
+        XCTAssertEqual(PhoneVoiceTools.keptTurn(first), first)
+        PhoneVoiceTools.beginWatch(waiting: [], turn: nil)
+        PhoneVoiceTools.usedConfirmation = nil
+        XCTAssertEqual(PhoneVoiceTools.keptTurn(later), later, "a new call starts with no folds")
+    }
+
+    /// The wait for a change's yes reads its arrival turn through a fold that
+    /// lands while it waits: the kept piece's words began before the change.
+    func testAFoldDuringTheWaitForAYesStillRefusesTheArrivalTurn() async {
+        let first = UUID(), later = UUID()
+        PhoneVoiceTools.beginWatch(waiting: [], turn: nil)
+        PhoneVoiceTools.usedConfirmation = nil
+        defer { PhoneVoiceTools.beginWatch(waiting: [], turn: nil); PhoneVoiceTools.usedConfirmation = nil }
+        var reads = 0
+        let refused = await PhoneVoiceTools.userSaysYes(cancelsAlarm: false, excluding: later, readOnce: false) {
+            reads += 1
+            guard reads > 1 else { return (later, "hmm") }
+            PhoneVoiceTools.userTurnFolded([later], into: first)
+            return (first, "yes")
+        }
+        XCTAssertFalse(refused)
+        XCTAssertGreaterThan(reads, 2, "kept reading until the deadline")
+
+        // A later turn's yes is taken, once.
+        let next = UUID()
+        let taken = await PhoneVoiceTools.userSaysYes(cancelsAlarm: false, excluding: later, readOnce: true) { (next, "yes") }
+        XCTAssertTrue(taken)
+        let again = await PhoneVoiceTools.userSaysYes(cancelsAlarm: false, excluding: nil, readOnce: true) { (next, "yes") }
+        XCTAssertFalse(again, "one yes answers one change")
     }
 
     // MARK: Voice mode setting hint
@@ -2139,7 +2230,8 @@ extension HermesVoiceGatewayTimeoutTests {
                                  photos: PhonePhotoSource? = nil,
                                  folder given: URL? = nil, defaults givenDefaults: UserDefaults? = nil,
                                  keys box: PhoneKeyBox = PhoneKeyBox(),
-                                 now: @escaping () -> Date = { Date(timeIntervalSince1970: 1_760_400_000) }) -> PhoneSyncEngine {
+                                 now: @escaping () -> Date = { Date(timeIntervalSince1970: 1_760_400_000) },
+                                 focusReader: (@MainActor () async -> PhoneFocusSnapshot?)? = nil) -> PhoneSyncEngine {
         let folder = given ?? FileManager.default.temporaryDirectory.appendingPathComponent("phone-sync-\(UUID().uuidString)", isDirectory: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
         let defaults = givenDefaults ?? UserDefaults(suiteName: "phone-sync-\(UUID().uuidString)")!
@@ -2151,7 +2243,8 @@ extension HermesVoiceGatewayTimeoutTests {
         return PhoneSyncEngine(calendarSource: source, statusSource: FakePhoneStatusSource(), alarmSource: alarms,
                                contactsSource: contacts, shortcutRunner: shortcuts ?? FakePhoneShortcutRunner(),
                                photoSource: photos ?? FakePhonePhotoSource(), store: PhoneSyncStateStore(url: folder.appendingPathComponent("state.json")),
-                               keys: keys, defaults: defaults, calendar: calendar, now: now)
+                               keys: keys, defaults: defaults, calendar: calendar, now: now,
+                               focusReader: focusReader)
     }
 
     private func phonePreferences() -> PhoneSyncPreferences {

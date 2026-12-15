@@ -809,23 +809,174 @@ final class ComposerPasteTextViewTests: XCTestCase {
         await fulfillment(of: [callback], timeout: 5.0)
     }
 
-    func testPasteItemProvidersFallsBackToUIImageWhenImageDataFails() async {
+    func testImageTypesKeepTheProvidersOrder() {
+        let ordered = ImagePasteTextView.orderedImageTypeIdentifiers([
+            UTType.gif.identifier,
+            UTType.tiff.identifier,
+            UTType.pdf.identifier,
+            UTType.png.identifier,
+            UTType.gif.identifier,
+            UTType.image.identifier,
+            UTType.jpeg.identifier
+        ])
+
+        XCTAssertEqual(ordered, [
+            UTType.gif.identifier,
+            UTType.tiff.identifier,
+            UTType.png.identifier,
+            UTType.image.identifier,
+            UTType.jpeg.identifier
+        ])
+    }
+
+    /// #4560: a provider that lists a type with no readable data first (as a
+    /// copied screenshot can) still pastes from the next image type.
+    func testPasteItemProvidersTriesTheNextImageTypeWhenTheFirstHasNoData() async {
         let view = ImagePasteTextView()
-        let expectedImage = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { rendererContext in
-            UIColor.systemOrange.setFill()
-            rendererContext.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
-        }
-        let expectedError = NSError(
-            domain: "ComposerPasteTextViewTests",
-            code: 2,
-            userInfo: [NSLocalizedDescriptionKey: "The raw image representation failed."]
-        )
+        let expectedData = Data([0xFF, 0xD8, 0xFF, 0xD9])
         let provider = NSItemProvider()
         provider.registerDataRepresentation(
             forTypeIdentifier: UTType.png.identifier,
             visibility: .all
         ) { completion in
-            completion(nil, expectedError)
+            completion(nil, NSError(domain: "ComposerPasteTextViewTests", code: 3))
+            return nil
+        }
+        provider.registerDataRepresentation(
+            forTypeIdentifier: UTType.jpeg.identifier,
+            visibility: .all
+        ) { completion in
+            completion(expectedData, nil)
+            return nil
+        }
+
+        let callback = expectation(description: "second image type callback")
+        view.onPastedImage = { pastedImage in
+            XCTAssertEqual(pastedImage.data, expectedData)
+            XCTAssertEqual(pastedImage.typeIdentifier, UTType.jpeg.identifier)
+            callback.fulfill()
+        }
+        view.onPastedImageError = { message in
+            XCTFail("The second image type should paste, got: \(message)")
+        }
+
+        view.paste(itemProviders: [provider])
+
+        await fulfillment(of: [callback], timeout: 5.0)
+    }
+
+    /// #4560: when no image type has data, the banner names the data's own
+    /// failure, not the image object's "Could not coerce an item". Two
+    /// wordings are the first type's: the handler's own ("Type 4 has no
+    /// data.") where NSItemProvider passes it through, and its own error
+    /// naming the type ("Cannot load representation of type public.png")
+    /// on the iOS 26 simulator.
+    func testPasteItemProvidersReportsTheFirstDataErrorWhenEveryTypeFails() async {
+        let view = ImagePasteTextView()
+        let provider = NSItemProvider()
+        for (type, code) in [(UTType.png, 4), (UTType.jpeg, 5)] {
+            provider.registerDataRepresentation(
+                forTypeIdentifier: type.identifier,
+                visibility: .all
+            ) { completion in
+                completion(nil, NSError(
+                    domain: "ComposerPasteTextViewTests",
+                    code: code,
+                    userInfo: [NSLocalizedDescriptionKey: "Type \(code) has no data."]
+                ))
+                return nil
+            }
+        }
+
+        // The image object fails with its own, different error; the data
+        // error must still be the one shown.
+        provider.registerObject(ofClass: UIImage.self, visibility: .all) { completion in
+            completion(nil, NSError(
+                domain: "ComposerPasteTextViewTests",
+                code: 6,
+                userInfo: [NSLocalizedDescriptionKey: "The image object has no image."]
+            ))
+            return nil
+        }
+
+        let callback = expectation(description: "pasted image error callback")
+        view.onPastedImageError = { message in
+            // The first type's failure: its own words, or, where
+            // NSItemProvider puts its own error in their place (the iOS 26
+            // simulator), the one that names its type.
+            XCTAssertTrue(
+                message.contains("Type 4 has no data.") || message.contains(UTType.png.identifier),
+                message
+            )
+            XCTAssertFalse(message.contains("Type 5 has no data."), message)
+            XCTAssertFalse(message.contains(UTType.jpeg.identifier), message)
+            XCTAssertFalse(message.contains("The image object has no image."), message)
+            callback.fulfill()
+        }
+
+        view.paste(itemProviders: [provider])
+
+        await fulfillment(of: [callback], timeout: 5.0)
+    }
+
+    /// #4560: a provider whose only type UTType can't resolve as an image
+    /// (a copied screenshot may list just `com.apple.uikit.image`) is still
+    /// a picture when its data decodes; non-decodable types are skipped.
+    func testProviderWithOnlyUnresolvedTypesPastesDataThatDecodes() async {
+        let view = ImagePasteTextView()
+        let pngData = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).pngData { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(
+            forTypeIdentifier: "com.example.conduit.not-bytes",
+            visibility: .all
+        ) { completion in
+            completion(Data("not an image".utf8), nil)
+            return nil
+        }
+        provider.registerDataRepresentation(
+            forTypeIdentifier: "com.example.conduit.screenshot",
+            visibility: .all
+        ) { completion in
+            completion(pngData, nil)
+            return nil
+        }
+
+        let callback = expectation(description: "decoded data pasted")
+        view.onPastedImage = { pastedImage in
+            XCTAssertFalse(pastedImage.data.isEmpty)
+            XCTAssertNotNil(UIImage(data: pastedImage.data))
+            XCTAssertEqual(pastedImage.typeIdentifier, UTType.png.identifier)
+            callback.fulfill()
+        }
+        view.onPastedImageError = { message in
+            XCTFail("Decodable data should paste, got: \(message)")
+        }
+
+        view.loadPastedImage(from: provider, editorIdentity: view.editorIdentity)
+
+        await fulfillment(of: [callback], timeout: 5.0)
+    }
+
+    /// A failing PNG data representation next to a UIImage object. The
+    /// object writes other image types too (HEIC first on iOS 26, then
+    /// JPEG), so the next type in the provider's list delivers it; the
+    /// test asserts that outcome (image bytes of an image type), not a
+    /// route.
+    func testPasteItemProvidersPastesAnImageWhenOneRegisteredDataRepresentationFails() async {
+        let view = ImagePasteTextView()
+        let expectedImage = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { rendererContext in
+            UIColor.systemOrange.setFill()
+            rendererContext.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(
+            forTypeIdentifier: UTType.png.identifier,
+            visibility: .all
+        ) { completion in
+            completion(nil, NSError(domain: "ComposerPasteTextViewTests", code: 2))
             return nil
         }
         provider.registerObject(ofClass: UIImage.self, visibility: .all) { completion in
@@ -833,14 +984,45 @@ final class ComposerPasteTextViewTests: XCTestCase {
             return nil
         }
 
-        let callback = expectation(description: "fallback image callback")
+        let callback = expectation(description: "image callback")
         view.onPastedImage = { pastedImage in
-            XCTAssertFalse(pastedImage.data.isEmpty)
-            XCTAssertEqual(pastedImage.typeIdentifier, UTType.png.identifier)
+            XCTAssertNotNil(UIImage(data: pastedImage.data))
+            XCTAssertTrue(
+                UTType(pastedImage.typeIdentifier)?.conforms(to: .image) == true,
+                pastedImage.typeIdentifier
+            )
             callback.fulfill()
         }
         view.onPastedImageError = { message in
-            XCTFail("Image object fallback should succeed, got: \(message)")
+            XCTFail("A later type or the image object should paste, got: \(message)")
+        }
+
+        view.paste(itemProviders: [provider])
+
+        await fulfillment(of: [callback], timeout: 5.0)
+    }
+
+    /// A provider that holds only a UIImage object (no data representation
+    /// of its own) pastes it.
+    func testPasteItemProvidersPastesAProviderThatHoldsOnlyAUIImageObject() async {
+        let view = ImagePasteTextView()
+        let expectedImage = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { rendererContext in
+            UIColor.systemOrange.setFill()
+            rendererContext.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        let provider = NSItemProvider()
+        provider.registerObject(ofClass: UIImage.self, visibility: .all) { completion in
+            completion(expectedImage, nil)
+            return nil
+        }
+
+        let callback = expectation(description: "object-only image callback")
+        view.onPastedImage = { pastedImage in
+            XCTAssertNotNil(UIImage(data: pastedImage.data))
+            callback.fulfill()
+        }
+        view.onPastedImageError = { message in
+            XCTFail("The image object should paste, got: \(message)")
         }
 
         view.paste(itemProviders: [provider])

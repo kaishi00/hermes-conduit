@@ -1148,6 +1148,7 @@ private struct SettingsHome: View {
     /// Settings search: kept while a result's page is open, so Back comes
     /// back to the results.
     @State private var query = ""
+    @State private var searchIndexCache = SettingsSearch.IndexCache()
     @FocusState private var searchFocused: Bool
     @EnvironmentObject private var appState: AppState
     @Environment(\.v2Shell) private var shell
@@ -1188,7 +1189,7 @@ private struct SettingsHome: View {
                 VStack(spacing: v2Layout ? 24 : 14) {
                     SettingsSearchField(query: $query, focused: $searchFocused)
                     if searching {
-                        SettingsSearchResults(results: SettingsSearch.search(searchResults, query: query), query: query, open: openResult)
+                        SettingsSearchResults(results: SettingsSearch.search(searchIndex, query: query), query: query, open: openResult)
                     } else {
                         // Erased: home's groups as part of one nested view
                         // type overflowed the main thread's stack on iOS 18
@@ -1315,12 +1316,28 @@ private struct SettingsHome: View {
             .padding(.top, v2Layout ? -12 : 2)
     }
 
-    /// What Settings search looks through: home's rows, the cards on the
-    /// pages home lists, and the config pages' fields.
-    private var searchResults: [SettingsSearch.Result] {
+    /// What Settings search looks through (home's rows, the cards on the
+    /// pages home lists, and the config pages' fields), built once for
+    /// what they're made of: the language, the dashboard and profile,
+    /// home's rows and the kept config schema. A keystroke or an unrelated
+    /// publish reuses them (issue 4581).
+    private var searchIndex: SettingsSearch.Index {
+        let groups = homeGroups
+        let schema = appState.keptAnswer(AppState.KeptRoute.configSchema)
+        let rows = groups.flatMap { group in group.rows.map { [group.title, $0.id, $0.title, $0.detail].joined(separator: "\u{1F}") } }
+        let key = [
+            "\(appLanguage.selection)", appState.activeDashboardID?.uuidString ?? "", appState.activeProfile,
+            // What the schema says, read with it: a changed answer builds
+            // the index again, the same one read again doesn't.
+            SettingsSearch.schemaFingerprint(schema),
+        ] + rows
+        return searchIndexCache.index(for: key.joined(separator: "\u{1E}")) { searchResults(groups, schema: schema.map(ProfileConfigSchema.init(json:))) }
+    }
+
+    private func searchResults(_ groups: [SettingsHomeGroup], schema keptSchema: ProfileConfigSchema?) -> [SettingsSearch.Result] {
         var pageTitles: [SettingsDestination: String] = [:]
         var results: [SettingsSearch.Result] = []
-        for group in homeGroups {
+        for group in groups {
             for row in group.rows {
                 var page: SettingsDestination?
                 if case .open(let destination) = row.action {
@@ -1333,7 +1350,7 @@ private struct SettingsHome: View {
         results += SettingsSearch.cardResults(pageTitles: pageTitles)
         // The config pages, built from their fields.
         // Only the fields this Hermes has: its pages leave the others out.
-        let schema = appState.keptProfileConfigSchema() ?? ProfileConfigSchema()
+        let schema = keptSchema ?? ProfileConfigSchema()
         func fields(_ page: SettingsDestination, _ sections: [SettingsSearch.FieldCard]) {
             guard let pageTitle = pageTitles[page] else { return }
             results += SettingsSearch.fieldResults(page: page, pageTitle: pageTitle, sections: SettingsSearch.shown(sections, schema: schema))
@@ -3991,10 +4008,6 @@ private struct AppearanceSettingsDetail: View {
     @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
     @AppStorage(V2SessionsBarPreferences.Profiles.key) private var sessionsBarProfiles = V2SessionsBarPreferences.Profiles.defaultValue
     @AppStorage(V2SessionsBarPreferences.showsProjectsKey) private var sessionsBarProjects = V2SessionsBarPreferences.showsProjectsDefault
-    @AppStorage(V2SessionsBarPreferences.showsPulseKey) private var sessionsBarPulse = V2SessionsBarPreferences.showsPulseDefault
-    @AppStorage(V2SessionsBarPreferences.showsArtifactsKey) private var sessionsBarArtifacts = V2SessionsBarPreferences.showsArtifactsDefault
-    @AppStorage(V2SessionsBarPreferences.showsInboxKey) private var sessionsBarInbox = V2SessionsBarPreferences.showsInboxDefault
-    @AppStorage(V2SessionsBarPreferences.showsPagesKey) private var sessionsBarPages = V2SessionsBarPreferences.showsPagesDefault
     @AppStorage(ChatVoiceButtonAction.key) private var chatVoiceButton = ChatVoiceButtonAction.defaultValue.rawValue
     @AppStorage(ProjectChatsInChats.key) private var projectChats = ProjectChatsInChats.defaultValue
     @AppStorage(ConduitAccent.storageKey) private var accentChoice = ConduitAccent.defaultValue
@@ -4186,14 +4199,6 @@ private struct AppearanceSettingsDetail: View {
                         }
                     ))
                         .tint(.conduitAccent)
-                    Toggle("Pulse", isOn: $sessionsBarPulse)
-                        .tint(.conduitAccent)
-                    Toggle("Artifacts", isOn: $sessionsBarArtifacts)
-                        .tint(.conduitAccent)
-                    Toggle("Inbox", isOn: $sessionsBarInbox)
-                        .tint(.conduitAccent)
-                    Toggle("Live Pages", isOn: $sessionsBarPages)
-                        .tint(.conduitAccent)
                 }
 
                 // The composer's mic, keyboard up or down (issue 4082). A
@@ -4239,6 +4244,11 @@ private struct AppearanceSettingsDetail: View {
                     .pickerStyle(.segmented)
                 }
             }
+
+            // Hermes' pets (petdex): the Settings bot's, and whether this
+            // device shows them (BotPets).
+            BotPetsSettingsSection(profile: appState.activeProfile,
+                                   botTitle: appState.profileDisplayName(appState.activeProfile))
 
             // V2's wide windows: the list beside the open chat, or the
             // chat on its own (#1164). The chat's top bar switches it too.
@@ -5386,7 +5396,7 @@ private struct AboutSettingsDetail: View {
                 }
             }
             ConduitSettingsSection(title: AppLocalization.string("Disclaimer", table: .settings), symbol: "info.circle", tint: .conduitAura) {
-                Text("Hermes Conduit is an independent client and is not affiliated with or endorsed by Nous Research. © 2026 Milim.")
+                Text("Hermes Conduit is an independent client and is not affiliated with or endorsed by Nous Research. © 2026 Hermes Conduit.")
                     .scaledFont(.footnote).foregroundStyle(.secondary)
             }
         }.navigationTitle("Help & privacy")

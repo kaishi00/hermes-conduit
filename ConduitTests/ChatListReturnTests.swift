@@ -444,6 +444,86 @@ final class ChatListReturnTests: XCTestCase {
         XCTAssertEqual(appState.chatListClosedForOpen, "open", "atlas doesn't own the newer hold")
     }
 
+    /// Issue 4530: a far Bot Chat open from Needs you takes its own hold,
+    /// even with the list already down: the list tap's older open settling
+    /// late leaves it, and the far open's failure hands the chat back.
+    func testAFarOpenAfterAListTapTakesItsOwnHold() {
+        let (appState, replied) = chatWithAReplyUnderTheList()
+        appState.dismissSidebarDrawer(opening: true)
+        let older = appState.chatListHoldID
+        let far = appState.takeChatListHoldForFarOpen()
+        XCTAssertNotEqual(older, far)
+
+        appState.releaseChatListHold(hold: older)
+        XCTAssertEqual(appState.chatListClosedForOpen, "open", "the list tap's late cleanup leaves the far open's hold")
+        XCTAssertTrue(appState.isSessionUnread(replied))
+        appState.releaseFarOpenHold(after: nil, hold: far)
+        XCTAssertNil(appState.chatListClosedForOpen, "nothing opened: the chat shows again")
+    }
+
+    /// Issue 4530: a far open after a Bot Chat tap owns the hold from
+    /// there: the Bot Chat's end leaves it, and the far open's own failure
+    /// hands it back (the Bot Chat's owner no longer blocks it).
+    func testAFarOpenTakesTheHoldFromAnEarlierBotChatOpen() {
+        let (appState, replied) = chatWithAReplyUnderTheList()
+        appState.beginOpeningBotChat("atlas")
+        XCTAssertEqual(appState.chatListHoldOwner, "atlas")
+        let far = appState.takeChatListHoldForFarOpen()
+        XCTAssertNil(appState.chatListHoldOwner)
+
+        appState.endOpeningBotChat("atlas")
+        XCTAssertEqual(appState.chatListClosedForOpen, "open", "atlas's end leaves the far open's hold")
+        XCTAssertTrue(appState.isSessionUnread(replied))
+        appState.releaseFarOpenHold(after: .retry, hold: far)
+        XCTAssertNil(appState.chatListClosedForOpen)
+    }
+
+    /// Issue 4530: a far open a newer navigation superseded leaves the hold
+    /// to that navigation; one that opened leaves it to the open landing.
+    func testASupersededOrOpenedFarOpenLeavesTheHold() {
+        let (appState, _) = chatWithAReplyUnderTheList()
+        appState.dismissSidebarDrawer(opening: true)
+        let far = appState.takeChatListHoldForFarOpen()
+        appState.releaseFarOpenHold(after: .superseded, hold: far)
+        XCTAssertEqual(appState.chatListClosedForOpen, "open")
+        appState.releaseFarOpenHold(after: .opened, hold: far)
+        XCTAssertEqual(appState.chatListClosedForOpen, "open")
+        appState.releaseFarOpenHold(after: .failed, hold: far)
+        XCTAssertNil(appState.chatListClosedForOpen)
+    }
+
+    /// Issue 4530: another profile's row in All that a running call
+    /// refuses to switch to opens nothing, so the chat under the list
+    /// shows again at once.
+    func testACallRefusingAnotherProfilesRowHandsTheChatUnderTheListBack() {
+        let (appState, _) = chatWithAReplyUnderTheList()
+        appState.profiles = [appState.activeProfile, "work"]
+        appState.isNativeHermesCallActive = true
+        XCTAssertTrue(appState.isCallEndingProfileSwitch)
+        appState.dismissSidebarDrawer(opening: true)
+        XCTAssertEqual(appState.chatListClosedForOpen, "open")
+
+        appState.openListedSession(row("work-chat", profile: "work", count: 1, lastActivityAt: Date().timeIntervalSince1970))
+        XCTAssertNil(appState.chatListClosedForOpen, "the call refused the switch: nothing opens")
+        XCTAssertEqual(appState.activeSessionId, "open")
+    }
+
+    /// #4649's review: another workspace's row a call refuses hands the
+    /// chat under the list back too.
+    func testACallRefusingAnotherWorkspacesRowHandsTheChatUnderTheListBack() {
+        let (appState, _) = chatWithAReplyUnderTheList()
+        appState.isNativeHermesCallActive = true
+        let elsewhere = UUID()
+        XCTAssertTrue(appState.isCallEndingDashboardSwitch(to: elsewhere))
+        appState.dismissSidebarDrawer(opening: true)
+        XCTAssertEqual(appState.chatListClosedForOpen, "open")
+
+        appState.openCombinedChat(row("far-chat", profile: appState.activeProfile, count: 1,
+                                      lastActivityAt: Date().timeIntervalSince1970), in: elsewhere)
+        XCTAssertNil(appState.chatListClosedForOpen, "the call refused the switch: nothing opens")
+        XCTAssertEqual(appState.activeSessionId, "open")
+    }
+
     /// Issue 4405: a New Chat in a folder for the profile in use whose
     /// create starts nothing hands the chat under the list back at once.
     func testAFailedNewChatInAFolderHandsTheChatUnderTheListBack() async {

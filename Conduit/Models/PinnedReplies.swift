@@ -362,22 +362,112 @@ enum PinnedPassageMatch {
     /// The UTF-16 ranges of `text` that show `passage`: all of it when the
     /// block holds all of it, else each of its lines the block holds (a
     /// passage selected across several blocks shows a part in each).
-    static func ranges(of passage: String, in text: String) -> [NSRange] {
+    ///
+    /// `occurrence`: which of the block's matches of all of it, counted from
+    /// 0, when the block holds it more than once (the one a quote was
+    /// selected at); the first when it holds fewer. `keepsShortLines`: a
+    /// line shorter than `minimumLineLength` still shows where it is a whole
+    /// line of the block (a composer's quote of `Yes` and `No` across two
+    /// blocks), never inside a longer one (issue 4524).
+    static func ranges(of passage: String, in text: String, occurrence: Int? = nil,
+                       keepsShortLines: Bool = false) -> [NSRange] {
         let haystack = Folded(text)
         guard !haystack.characters.isEmpty else { return [] }
         let whole = PinnedReply.folded(passage, limit: .max)
         guard !whole.isEmpty else { return [] }
+        if let occurrence, occurrence > 0 {
+            let all = haystack.ranges(of: whole, overlapping: true)
+            if all.indices.contains(occurrence) { return [all[occurrence]] }
+        }
+        // A short passage no block was named for (a quote given back with
+        // only its words) is found as a whole line, so it shows there too,
+        // never inside a longer word (#4660's review).
+        if occurrence == nil, keepsShortLines, whole.count < minimumLineLength {
+            return wholeLineRange(of: whole, in: text).map { [$0] } ?? []
+        }
         if let range = haystack.range(of: whole) { return [range] }
         var ranges: [NSRange] = []
         var seen = Set<String>()
         for line in passage.split(whereSeparator: \.isNewline) {
             let folded = PinnedReply.folded(String(line), limit: .max)
-            guard folded.count >= minimumLineLength, seen.insert(folded).inserted,
-                  let range = haystack.range(of: folded) else { continue }
-            ranges.append(range)
+            guard !folded.isEmpty, seen.insert(folded).inserted else { continue }
+            if folded.count >= minimumLineLength {
+                if let range = haystack.range(of: folded) { ranges.append(range) }
+            } else if keepsShortLines, let range = wholeLineRange(of: folded, in: text) {
+                ranges.append(range)
+            }
         }
         return ranges.sorted { $0.location < $1.location }
     }
+
+    /// Whether `text` holds where `passage` starts, so a quote's number goes
+    /// there: one line, wherever it shows; several, the block holds all of
+    /// it, or the first of the pieces `found` in it (`ranges`) is its first
+    /// line, so a block holding a later line, and the first one's words
+    /// later on, takes no number (a short first line only as a whole line,
+    /// so `No` isn't found in `Nobody`; #4660's review).
+    static func holdsStart(of passage: String, in text: String, found: [NSRange]) -> Bool {
+        let head = passage.split(whereSeparator: \.isNewline).first.map(String.init) ?? passage
+        guard head != passage else { return true }
+        if !wholeRanges(of: passage, in: text).isEmpty { return true }
+        guard let first = found.first,
+              let start = ranges(of: head, in: text, keepsShortLines: true).first else { return false }
+        return start.location == first.location
+    }
+
+    /// The UTF-16 ranges of every match of all of `passage` in `text`, in
+    /// order, overlapping ones included (`ha ha` in `ha ha ha` twice), as
+    /// a quote's occurrence counts them.
+    static func wholeRanges(of passage: String, in text: String) -> [NSRange] {
+        let whole = PinnedReply.folded(passage, limit: .max)
+        guard !whole.isEmpty else { return [] }
+        return Folded(text).ranges(of: whole, overlapping: true)
+    }
+
+    /// A key for a block's words, the same across launches (a quote kept in
+    /// a draft names the block it was selected in by it).
+    static func blockKey(_ text: String) -> String {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in PinnedReply.folded(text, limit: .max).utf8 {
+            hash ^= UInt64(byte)
+            hash &*= 0x0000_0100_0000_01b3
+        }
+        return String(hash, radix: 16)
+    }
+
+    /// The range of the line of `text` whose words, whitespace folded, are
+    /// `folded`.
+    private static func wholeLineRange(of folded: String, in text: String) -> NSRange? {
+        let lines = text as NSString
+        var found: NSRange?
+        lines.enumerateSubstrings(in: NSRange(location: 0, length: lines.length), options: .byLines) { line, range, _, stop in
+            guard let line else { return }
+            // A list item or a quote draws its mark in the line (`•\tYes`,
+            // `1.\tYes`, `☐\tYes`, `│ Yes`): the words are the line without it.
+            // The line as written comes first, so a line that only reads like
+            // one (`• X` typed as words) is found as itself.
+            // Then without its quote bars alone (`│ - X` read as `- X`), then
+            // without its whole mark.
+            func cut(_ pattern: String) -> (String, Int) {
+                let mark = (line as NSString).range(of: pattern, options: .regularExpression)
+                let offset = mark.location == NSNotFound ? 0 : NSMaxRange(mark)
+                return ((line as NSString).substring(from: offset), offset)
+            }
+            for (words, shift) in [(line, 0), cut(drawnQuoteBars), cut(drawnLineMark)]
+            where PinnedReply.folded(words, limit: .max) == folded {
+                guard let inLine = Folded(words).range(of: folded) else { continue }
+                found = NSRange(location: range.location + shift + inLine.location, length: inLine.length)
+                stop.pointee = true
+                return
+            }
+        }
+        return found
+    }
+
+    /// A drawn quote line's bars alone.
+    private static let drawnQuoteBars = #"^\s*(?:│\s?)+"#
+    /// The mark a drawn list item or quote line starts with.
+    private static let drawnLineMark = #"^\s*(?:(?:│\s?)+(?:(?:[-*+]|\d+[.)])\s+)?|(?:[•☑☐]|\d+[.)])\s+)"#
 
     /// `text` with whitespace folded as `PinnedReply.folded` does, and
     /// where each kept character sits in the original's UTF-16.
@@ -410,18 +500,27 @@ enum PinnedPassageMatch {
         }
 
         func range(of needle: String) -> NSRange? {
+            ranges(of: needle, limit: 1).first
+        }
+
+        /// Every match, in order; none overlapping the one before unless
+        /// `overlapping`.
+        func ranges(of needle: String, limit: Int = .max, overlapping: Bool = false) -> [NSRange] {
             let target = Array(needle)
-            guard !target.isEmpty, target.count <= characters.count else { return nil }
+            guard !target.isEmpty, target.count <= characters.count else { return [] }
+            var found: [NSRange] = []
             var index = 0
-            while index + target.count <= characters.count {
+            while index + target.count <= characters.count, found.count < limit {
                 if characters[index] == target[0],
                    characters[index..<(index + target.count)].elementsEqual(target) {
                     let start = starts[index]
-                    return NSRange(location: start, length: ends[index + target.count - 1] - start)
+                    found.append(NSRange(location: start, length: ends[index + target.count - 1] - start))
+                    index += overlapping ? 1 : target.count
+                    continue
                 }
                 index += 1
             }
-            return nil
+            return found
         }
     }
 }

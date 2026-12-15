@@ -58,19 +58,70 @@ enum SettingsSearch {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
     }
 
+    /// The results, folded once: what a keystroke searches (issue 4581).
+    struct Index {
+        let results: [Result]
+        fileprivate let labels: [String]
+        fileprivate let haystacks: [String]
+
+        init(_ results: [Result]) {
+            let folded = results.map { SettingsSearch.folded($0.label) }
+            self.results = results
+            labels = folded
+            haystacks = results.indices.map { index in
+                let result = results[index]
+                return ([folded[index]] + result.place.map(SettingsSearch.folded) + result.words.map(SettingsSearch.folded))
+                    .joined(separator: "\n")
+            }
+        }
+    }
+
+    /// Keeps the index while what it's built from stays the same: a
+    /// keystroke, or a publish while the field is open, searches the one
+    /// built, as nothing it reads changes between keystrokes (issue 4581).
+    /// A class, so the view's body can fill it without an update.
+    /// The kept config schema in a few characters, for the index's key:
+    /// it changes with any field, label or choice, and only then. Read
+    /// from the same copy the index is built from, so the two can't
+    /// disagree while a new answer is still being written (issue 4581's
+    /// review).
+    static func schemaFingerprint(_ schema: [String: Any]?) -> String {
+        guard let schema else { return "-" }
+        guard let data = try? JSONSerialization.data(withJSONObject: schema, options: [.sortedKeys]) else { return "?" }
+        var hasher = Hasher()
+        hasher.combine(data)
+        return "\(data.count):\(hasher.finalize())"
+    }
+
+    final class IndexCache {
+        private var key: String?
+        private var index: Index?
+
+        func index(for key: String, build: () -> [Result]) -> Index {
+            if let index, self.key == key { return index }
+            let built = Index(build())
+            self.key = key
+            index = built
+            return built
+        }
+    }
+
     /// The results for `query`: every typed word in the label, the place or
     /// the other words, the ones whose label starts with the query first,
     /// then a label word starting with it, then the label holding it.
     static func search(_ results: [Result], query: String) -> [Result] {
+        search(Index(results), query: query)
+    }
+
+    static func search(_ index: Index, query: String) -> [Result] {
         let words = folded(query).split(whereSeparator: \.isWhitespace).map(String.init)
         guard let first = words.first else { return [] }
         let whole = words.joined(separator: " ")
         let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "-–—/&·,.()\"'“”‘’«»„「」"))
         var scored: [(result: Result, score: Int, order: Int)] = []
-        for (order, result) in results.enumerated() {
-            let label = folded(result.label)
-            let haystack = ([label] + result.place.map(folded) + result.words.map(folded)).joined(separator: "\n")
-            guard words.allSatisfy({ haystack.contains($0) }) else { continue }
+        for (order, result) in index.results.enumerated() {
+            let label = index.labels[order]
+            guard words.allSatisfy({ index.haystacks[order].contains($0) }) else { continue }
             let score: Int
             if label.hasPrefix(whole) {
                 score = 0

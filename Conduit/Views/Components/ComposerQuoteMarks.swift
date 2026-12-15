@@ -16,6 +16,9 @@ enum ComposerQuoteMarks {
         let number: Int
         /// The composer that holds it, which opens its comment.
         let owner: UUID
+        /// The block it was selected in and which of its matches: no other
+        /// block's copy is marked.
+        var occurrence: QuoteOccurrence? = nil
     }
 
     private static var marksByOwner: [UUID: [Mark]] = [:]
@@ -32,7 +35,7 @@ enum ComposerQuoteMarks {
     static func publish(owner: UUID, reference: ComposerReplyReference?, open: @escaping (Int) -> Void) {
         let marks = (reference?.quotes ?? []).enumerated().compactMap { index, quote -> Mark? in
             guard quote.isPassage, let messageID = quote.messageID else { return nil }
-            return Mark(messageID: messageID, passage: quote.text, number: index + 1, owner: owner)
+            return Mark(messageID: messageID, passage: quote.text, number: index + 1, owner: owner, occurrence: quote.occurrence)
         }
         guard marksByOwner[owner] ?? [] != marks else {
             openers[owner] = marks.isEmpty ? nil : open
@@ -45,6 +48,25 @@ enum ComposerQuoteMarks {
 
     static func marks(inMessage messageID: String) -> [Mark] {
         marksByOwner.values.flatMap { $0.filter { $0.messageID == messageID } }
+    }
+
+    /// Draws the marks of the reply's other blocks on screen again.
+    static func refreshBlocks(inMessage messageID: String, except host: SelectableTextViewHostView) {
+        // Once: a block it redraws whose words changed too doesn't redraw
+        // them all again.
+        guard !refreshingBlocks else { return }
+        refreshingBlocks = true
+        defer { refreshingBlocks = false }
+        for other in hosts.allObjects where other !== host && other.replyMessageID == messageID {
+            other.refreshQuoteMarks()
+        }
+    }
+
+    private static var refreshingBlocks = false
+
+    /// Whether a block of the reply on screen has these words now.
+    static func showsBlock(_ key: String, inMessage messageID: String) -> Bool {
+        hosts.allObjects.contains { $0.replyMessageID == messageID && $0.window != nil && $0.quoteBlockKey == key }
     }
 
     static func open(_ mark: Mark) {
@@ -70,8 +92,31 @@ extension SelectableTextViewHostView {
             return InlineTextPictures.drawnRanges(ranges, offsets: readable.drawnOffsets)
         }
         let tint = UIColor(Color.conduitAccent)
+        let block = PinnedPassageMatch.blockKey(text)
+        // Words changed (a reply streaming): a quote selected in this block
+        // falls back to its words in the others, which draw again.
+        let keyChanged = quoteMarksBlockKey.map { $0 != block } ?? false
+        quoteMarksBlockKey = block
+        if keyChanged { ComposerQuoteMarks.refreshBlocks(inMessage: replyMessageID, except: self) }
         for mark in marks {
-            let ranges = drawn(PinnedPassageMatch.ranges(of: mark.passage, in: text))
+            // Selected in one block: that place in it, and nothing in any
+            // other block, a copy of it or a line of it (issue 4524, #4654's
+            // review). Two blocks with the very same words share a key, so
+            // both are marked. A block whose words changed since (a reply
+            // still streaming then) is no longer there: the passage is
+            // looked for as if no block were named.
+            var occurrence: Int?
+            if let selected = mark.occurrence {
+                if selected.block == block {
+                    occurrence = selected.index
+                } else if ComposerQuoteMarks.showsBlock(selected.block, inMessage: replyMessageID) {
+                    continue
+                }
+            }
+            // A composer's quote keeps its short lines (`Yes`, `No`) where
+            // each is a whole line, as the pin flash doesn't.
+            let found = PinnedPassageMatch.ranges(of: mark.passage, in: text, occurrence: occurrence, keepsShortLines: true)
+            let ranges = drawn(found)
             guard !ranges.isEmpty else { continue }
             let rects = passageRects(for: ranges)
             guard let first = rects.first else { continue }
@@ -86,8 +131,7 @@ extension SelectableTextViewHostView {
             }
             // The number goes where the passage starts: on the block that
             // holds its first line, when it runs across several.
-            let head = mark.passage.split(whereSeparator: \.isNewline).first.map(String.init) ?? mark.passage
-            guard !PinnedPassageMatch.ranges(of: head, in: text).isEmpty else { continue }
+            guard PinnedPassageMatch.holdsStart(of: mark.passage, in: text, found: found) else { continue }
             let badge = QuoteMarkBadge(number: mark.number, tint: tint) { ComposerQuoteMarks.open(mark) }
             let size = badge.intrinsicContentSize
             badge.frame = CGRect(
@@ -99,6 +143,28 @@ extension SelectableTextViewHostView {
             addSubview(badge)
             quoteMarkViews.append(badge)
         }
+    }
+
+    /// The key of this block's words as a quote names them.
+    var quoteBlockKey: String {
+        PinnedPassageMatch.blockKey(InlineTextPictures.readable(displayedAttributedText)?.string ?? displayedText)
+    }
+
+    /// This block and which of its matches of `passage` a selection starting
+    /// at `location` (in the drawn text) is, so a copy in another block isn't
+    /// marked too (#4654's review); nil when the block doesn't hold it.
+    func quoteOccurrence(of passage: String, at location: Int) -> QuoteOccurrence? {
+        let readable = InlineTextPictures.readable(displayedAttributedText)
+        let text = readable?.string ?? displayedText
+        let matches = PinnedPassageMatch.wholeRanges(of: passage, in: text)
+        guard !matches.isEmpty else { return nil }
+        let drawnMatches = matches.map { match in
+            readable.flatMap { InlineTextPictures.drawnRanges([match], offsets: $0.drawnOffsets).first } ?? match
+        }
+        // The match the selection starts at; else the first after it.
+        let index = drawnMatches.firstIndex { $0.location == location }
+            ?? drawnMatches.firstIndex { NSMaxRange($0) > location } ?? 0
+        return QuoteOccurrence(block: PinnedPassageMatch.blockKey(text), index: index)
     }
 
     /// A size change moves the words: the marks follow once layout settles.

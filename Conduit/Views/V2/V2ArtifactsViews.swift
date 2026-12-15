@@ -384,6 +384,13 @@ private struct ArtifactsList: View {
                                       offersMissing: hostServes))
         // Before the first frame, so nothing comes or goes when Hermes answers.
         .onAppear { showKept(currentKey) }
+        // Places' preview pushed the page for one artifact: it opens as a
+        // tap on its row would.
+        .onChange(of: appState.artifactOpenRequest, initial: true) { _, request in
+            guard scope == .profile, let request else { return }
+            appState.artifactOpenRequest = nil
+            if request.isFresh() { open(request.item) }
+        }
         // A kind this host doesn't serve (another dashboard's older plugin)
         // goes back to All, so no hidden chip stays picked.
         .onChange(of: offeredFilters) { _, offered in
@@ -1054,11 +1061,7 @@ private struct ArtifactsList: View {
 
     /// Another profile's files are read through that profile.
     private func resolver(for item: ArtifactItem) -> GatewayMediaDataURLResolver {
-        // Another combined dashboard's are read through its kept connection.
-        if let dashboard = item.dashboardID {
-            return appState.keptGatewayMediaResolver(dashboardID: dashboard, profile: item.otherProfile ?? "default")
-        }
-        return item.otherProfile.map { appState.gatewayMediaResolver(for: $0) } ?? appState.gatewayMediaResolver
+        appState.artifactMediaResolver(for: item)
     }
 
     private func accessibilityName(_ item: ArtifactItem) -> String {
@@ -2037,7 +2040,7 @@ private struct ArtifactIcon: View {
 /// A picture's thumbnail, or a video's first frame (read from the host and
 /// kept small), in a grid tile. A video the host can't give whole (past the
 /// read limit) keeps its play glyph.
-private struct ArtifactThumbnail: View {
+struct ArtifactThumbnail: View {
     let item: ArtifactItem
     let resolver: GatewayMediaDataURLResolver
     let dashboard: UUID?

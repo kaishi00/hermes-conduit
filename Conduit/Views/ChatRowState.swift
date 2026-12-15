@@ -16,6 +16,9 @@ struct ChatRowState: Equatable {
     /// The open conversation's agent: a Bot Chat's bot, else the profile.
     var agentIdentity = ConversationAgentIdentity.workspace(name: "", photoURL: nil)
     var agentGlowTint: Color?
+    /// The profile whose pet the working line shows (BotPets): the open
+    /// chat's bot, or nil for a chat whose dashboard isn't the one on screen.
+    var petProfile: String?
     var isBusy = false
     var isBranchingChat = false
     var isOffline = false
@@ -111,6 +114,7 @@ struct ChatRowState: Equatable {
         activeProfile = profile
         agentIdentity = appState.conversationAgentIdentity
         agentGlowTint = appState.profileGlowTint(appState.conversationIdentityProfile)
+        petProfile = appState.chatOnScreenIsInScope ? appState.conversationIdentityProfile : nil
         isBusy = appState.chatOnScreenIsBusy
         isBranchingChat = appState.isBranchingChat
         isOffline = appState.offlineChatPresentation != nil
