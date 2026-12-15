@@ -3230,6 +3230,11 @@ extension VoiceConversationControllerTests {
                      StreamEvent.clarify(sessionId: "rt-chat", activity: clarify)] {
             let (supervisor, fake) = makeThreadSupervisor()
             fake.threadSubmitError = VoiceThreadBusyError()
+            // #4664's review: nor is the call told of it while the send is out.
+            var told: [VoiceBackgroundJobNotice] = []
+            supervisor.onNoticePending = { [weak supervisor] in
+                if let notice = supervisor?.takePendingNotice() { told.append(notice) }
+            }
             fake.duringThreadSubmit = { [weak supervisor, weak fake] in
                 guard let supervisor, fake?.threadSubmissions.count == 1 else { return }
                 supervisor.observe(card)
@@ -3240,6 +3245,7 @@ extension VoiceConversationControllerTests {
             XCTAssertNil(supervisor.jobs.first?.waitingApproval, "the typed turn's card isn't the waiting turn's")
             XCTAssertNil(supervisor.jobs.first?.waitingQuestion, "nor its question")
             XCTAssertNotEqual(supervisor.jobs.first?.status, .needsInput)
+            XCTAssertTrue(told.isEmpty, "the call isn't handed the typed turn's card")
             supervisor.reset()
         }
     }
