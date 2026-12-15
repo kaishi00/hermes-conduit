@@ -4186,6 +4186,7 @@ final class HermesClient: ObservableObject {
         if !hidden, sentToAuthority || speaksSessionAuthority || forwarded,
            let admission = result.objectValue?["admission_id"]?.stringValue, !admission.isEmpty {
             Self.admittedAdmissions[sessionId] = admission
+            Self.noteAdmissionReceipt(admission, text: text, for: sessionId)
         } else if !hidden, !(sentToAuthority || speaksSessionAuthority) {
             Self.admittedAdmissions.removeValue(forKey: sessionId)
         }
@@ -4283,6 +4284,23 @@ final class HermesClient: ObservableObject {
     }
 
     @MainActor private static var admittedAdmissions: [String: String] = [:]
+
+    /// The chat's last few admission receipts from this device, newest
+    /// last, with the words each send carried: a request that waited for its
+    /// own finds it by its words, not as the chat's last send, which another
+    /// send that overlapped it may have been (#4655's review).
+    static func admissionReceipts(for sessionId: String) -> [(admission: String, text: String)] {
+        admissionReceiptLog[sessionId] ?? []
+    }
+
+    private static func noteAdmissionReceipt(_ admission: String, text: String, for sessionId: String) {
+        var receipts = admissionReceiptLog[sessionId] ?? []
+        receipts.append((admission, text))
+        admissionReceiptLog[sessionId] = Array(receipts.suffix(admissionReceiptsKept))
+    }
+
+    private static let admissionReceiptsKept = 8
+    @MainActor private static var admissionReceiptLog: [String: [(admission: String, text: String)]] = [:]
 
     /// Scoped like any chat request: another profile's chat (a Bot Chat)
     /// is found only under its own profile, and without it Hermes answers
