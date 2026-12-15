@@ -23,6 +23,19 @@ final class ReviewChangesTests: XCTestCase {
                        .at(Date(timeIntervalSince1970: 1_797_242_400)))
     }
 
+    /// Issue 4536: an open card reads its changes once, only while its host
+    /// keeps them (so a capability that lands late reads then), never on a
+    /// time that doesn't read.
+    func testAnOpenCardReadsItsChangesOnceWhileItsHostKeepsThem() {
+        XCTAssertNil(ReviewChanges.readsChanges(asked: false, hostKeeps: false, timestamp: ""), "no capability yet")
+        XCTAssertEqual(ReviewChanges.readsChanges(asked: false, hostKeeps: true, timestamp: ""), ReviewChanges.CardTime.none,
+                       "it landed: read now")
+        XCTAssertNil(ReviewChanges.readsChanges(asked: true, hostKeeps: true, timestamp: ""), "already asked")
+        XCTAssertNil(ReviewChanges.readsChanges(asked: false, hostKeeps: true, timestamp: "yesterday-ish"), "unreadable time")
+        XCTAssertEqual(ReviewChanges.readsChanges(asked: false, hostKeeps: true, timestamp: "1700000000"),
+                       .at(Date(timeIntervalSince1970: 1_700_000_000)))
+    }
+
     func testParseKeepsOnlyChangesItKnows() {
         let reviews = ReviewChanges.parse(["reviews": [
             ["id": "r", "at": 5.0, "summary": "Memory updated", "changes": [

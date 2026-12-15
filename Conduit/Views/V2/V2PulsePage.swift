@@ -1380,6 +1380,15 @@ struct V2PulsePage: View {
         shown && tabShown && sceneActive
     }
 
+    /// The error line and the refusal not seen yet once a read lands: a
+    /// refusal shown while the page was hidden stays until the first read
+    /// the person is on screen for, which marks it seen; any other error
+    /// line (or one a newer one replaced) clears (issue 4631).
+    static func afterRead(error: String?, unseen: String?, onScreen: Bool) -> (error: String?, unseen: String?) {
+        guard let unseen, error == unseen else { return (nil, nil) }
+        return onScreen ? (error, nil) : (error, unseen)
+    }
+
     private static var alreadyBroughtUpNote: String {
         AppLocalization.string("Pulse already brought that up, so there's nothing to undo.", table: .pulse)
     }
@@ -2387,12 +2396,9 @@ struct V2PulsePage: View {
             loadError = nil
             // A refusal the person hasn't seen yet stays for their next look;
             // the first read they're on screen for marks it seen.
-            if unseenRefusal == nil || errorMessage != unseenRefusal {
-                errorMessage = nil
-                unseenRefusal = nil
-            } else if Self.announces(shown: isShown, tabShown: isTabShown, sceneActive: appState.isSceneActive) {
-                unseenRefusal = nil
-            }
+            (errorMessage, unseenRefusal) = Self.afterRead(
+                error: errorMessage, unseen: unseenRefusal,
+                onScreen: Self.announces(shown: isShown, tabShown: isTabShown, sceneActive: appState.isSceneActive))
             learnedNote = nil
             appState.readingPulseRuntime { appState.applyPulseFeed(loaded) }
             if let request = appState.pulseOpenRequest, isOnScreen(in: visit) { focus(request) }

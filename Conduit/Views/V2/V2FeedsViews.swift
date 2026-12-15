@@ -732,18 +732,17 @@ struct V2FeedReportsPage: View {
     }
 
     /// The next page of each store whose oldest report read is the list's
-    /// floor; a failed page keeps its cursor for the next try.
+    /// floor, and of each with no row shown; a failed page keeps its cursor
+    /// for the next try.
     private func loadMore() async {
         guard !loadingMore, !cursors.isEmpty, isListed else { return }
         let reading = generation
-        let floors = cursors.keys.map { source in
-            (source, loaded.lazy.filter { $0.source == source }.map(\.report.at).min() ?? Date.distantFuture)
-        }
-        guard let floor = floors.map({ $0.1 }).max() else { return }
+        let sources = FeedReportsReread.storesToPage(loaded, cursors: cursors)
+        guard !sources.isEmpty else { return }
         loadingMore = true
         moreFailed = false
         defer { loadingMore = false }
-        for (source, oldest) in floors where oldest == floor {
+        for source in sources {
             guard let cursor = cursors[source] else { continue }
             let dashboard = source.dashboardID ?? appState.activeDashboardID
             do {

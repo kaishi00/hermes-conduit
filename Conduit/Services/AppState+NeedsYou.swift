@@ -617,6 +617,12 @@ extension AppState {
                     if let reveal, self.pendingNeedsYouReveal?.opening == reveal.opening {
                         self.pendingNeedsYouReveal = nil
                     }
+                    // A newer navigation owns what shows next; a room that
+                    // opened or went meanwhile doesn't, so the chat the
+                    // list closed over shows again now (#4649's review).
+                    if self.chatViewportTransitionGeneration == viewport {
+                        self.releaseFarOpenHold(after: nil, hold: hold)
+                    }
                     return
                 }
                 guard let outcome = await self.openFarBotChatNotification(target, of: bot, in: dashboardID) else {

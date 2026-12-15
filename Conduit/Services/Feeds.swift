@@ -585,13 +585,11 @@ enum FeedReportsReread {
             var failed = Set<FeedSource>()
             for case .failed(let source) in answers { failed.insert(source) }
             let rows = merged.rows.filter { !(failed.contains($0.source) && dropsKept($0)) }
-            // A failed store whose kept rows all went keeps no next page:
-            // Load More would read one only for rows the list drops (issue 4522).
-            var next = merged.cursors
-            for source in failed where merged.rows.contains(where: { $0.source == source })
-                && !rows.contains(where: { $0.source == source }) {
-                next[source] = nil
-            }
+            // A failed store whose kept rows all went keeps its next page:
+            // Load More reads it with the stores at the floor, so older
+            // reports of its other feeds come with it, and a page with none
+            // clears it (#4650's review, `storesToPage`).
+            let next = merged.cursors
             cursors = next
             moreFailed = same ? moreFailed.filter { failed.contains($0) && next[$0] != nil } : []
             return (rows, next, !moreFailed.isEmpty)
@@ -621,6 +619,23 @@ enum FeedReportsReread {
         }
         guard let floor = floors.max() else { return loaded }
         return loaded.filter { $0.report.at >= floor }
+    }
+
+    /// The stores Load More reads next: those whose oldest report read is
+    /// the list's floor (as `shown` takes it), and those with a next page
+    /// but no row shown, such as a failed store whose kept rows all went.
+    /// Those set no floor, so a page of theirs that comes back empty never
+    /// leaves the others unread with no row left to ask for more (#4657's
+    /// review); the desktop's `storesToPage` does the same.
+    static func storesToPage(_ loaded: [FeedReportRow], cursors: [FeedSource: String]) -> [FeedSource] {
+        let oldest = Dictionary(uniqueKeysWithValues: cursors.keys.map { source in
+            (source, loaded.lazy.filter { $0.source == source }.map(\.report.at).min())
+        })
+        let floor = oldest.values.compactMap { $0 }.max()
+        return cursors.keys.filter { source in
+            guard let at = oldest[source] ?? nil else { return true }
+            return at == floor
+        }
     }
 
     /// The page Mark All as Read was tapped on: its marks land on the rows

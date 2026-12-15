@@ -92,6 +92,16 @@ enum ReviewChanges {
         return MessageTimestampFormatter.date(from: timestamp).map(CardTime.at) ?? .unreadable
     }
 
+    /// Whether an open card reads its changes now, and by which time: once,
+    /// only while its host keeps them (a capability that lands with the card
+    /// already open reads then), never on a time that doesn't read
+    /// (issue 4536). Nil: no read.
+    static func readsChanges(asked: Bool, hostKeeps: Bool, timestamp: String) -> CardTime? {
+        guard !asked, hostKeeps else { return nil }
+        let time = cardTime(timestamp)
+        return time == .unreadable ? nil : time
+    }
+
     private static func squashed(_ text: String) -> String {
         text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }

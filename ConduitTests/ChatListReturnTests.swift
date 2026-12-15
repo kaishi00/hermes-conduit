@@ -508,6 +508,22 @@ final class ChatListReturnTests: XCTestCase {
         XCTAssertEqual(appState.activeSessionId, "open")
     }
 
+    /// #4649's review: another workspace's row a call refuses hands the
+    /// chat under the list back too.
+    func testACallRefusingAnotherWorkspacesRowHandsTheChatUnderTheListBack() {
+        let (appState, _) = chatWithAReplyUnderTheList()
+        appState.isNativeHermesCallActive = true
+        let elsewhere = UUID()
+        XCTAssertTrue(appState.isCallEndingDashboardSwitch(to: elsewhere))
+        appState.dismissSidebarDrawer(opening: true)
+        XCTAssertEqual(appState.chatListClosedForOpen, "open")
+
+        appState.openCombinedChat(row("far-chat", profile: appState.activeProfile, count: 1,
+                                      lastActivityAt: Date().timeIntervalSince1970), in: elsewhere)
+        XCTAssertNil(appState.chatListClosedForOpen, "the call refused the switch: nothing opens")
+        XCTAssertEqual(appState.activeSessionId, "open")
+    }
+
     /// Issue 4405: a New Chat in a folder for the profile in use whose
     /// create starts nothing hands the chat under the list back at once.
     func testAFailedNewChatInAFolderHandsTheChatUnderTheListBack() async {
