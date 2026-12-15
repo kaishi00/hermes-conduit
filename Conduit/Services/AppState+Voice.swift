@@ -772,7 +772,11 @@ extension AppState {
             if recorder.chatID == nil, !recorder.savedWithChat, recorder.sessionID == nil,
                let attachment, !attachment.resumed,
                callClient != nil || onScreen,
-               let stored = await self?.hostStoredChatID(for: attachment.thread, using: callClient,
+               let stored = await self?.hostStoredChatID(for: attachment.thread,
+                                                         // The chat's profile, else the call's
+                                                         // while another is on screen.
+                                                         profile: attachment.thread.profile ?? (onScreen ? nil : recorder.profile),
+                                                         using: callClient,
                                                          dashboardID: onScreen ? nil : callDashboard?.owner?.dashboardID,
                                                          screenIsTheCalls: onScreen),
                recorder.chatID == nil {
@@ -1554,11 +1558,14 @@ extension AppState {
     /// gave its kept runtime a new one).
     /// `screenIsTheCalls`: the dashboard on screen is the call's, so its
     /// client may answer when the call's own can't (issue 4520).
-    func hostStoredChatID(for thread: VoiceThreadTarget, using callClient: HermesClient? = nil,
+    /// `profile`: the chat's, else the call's (nil: the one on screen),
+    /// named by the hang-up, since the hand-back may already have cleared
+    /// the call's state `callThreadProfile` reads.
+    func hostStoredChatID(for thread: VoiceThreadTarget, profile: String?,
+                          using callClient: HermesClient? = nil,
                           dashboardID: UUID? = nil, screenIsTheCalls: Bool = true) async -> String? {
         if let read = hostStoredChatIDForTesting { return await read(thread, callClient) }
         let clients = storedChatIDClients(using: callClient, dashboardID: dashboardID, screenIsTheCalls: screenIsTheCalls)
-        let profile = callThreadProfile(thread)
         return await Self.firstStoredChatID(for: thread.runtimeSessionID, from: clients.map { client -> () async throws -> [LiveSessionStatus] in
             { try await client.activeSessions(inProfile: profile) }
         })
