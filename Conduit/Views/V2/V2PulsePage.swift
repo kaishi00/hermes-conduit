@@ -1359,7 +1359,20 @@ struct V2PulsePage: View {
     /// The words stay on the page for its next look.
     private func showError(_ message: String) {
         errorMessage = message
-        if isShown, isTabShown, appState.isSceneActive { AccessibilityNotification.Announcement(message).post() }
+        announce(message)
+    }
+
+    /// Said by VoiceOver only while the page is shown: a refusal or a
+    /// suggestion's outcome that lands after the person moved on stays on
+    /// the page and isn't read over where they are.
+    private func announce(_ message: String) {
+        if Self.announces(shown: isShown, tabShown: isTabShown, sceneActive: appState.isSceneActive) {
+            AccessibilityNotification.Announcement(message).post()
+        }
+    }
+
+    static func announces(shown: Bool, tabShown: Bool, sceneActive: Bool) -> Bool {
+        shown && tabShown && sceneActive
     }
 
     private static var alreadyBroughtUpNote: String {
@@ -2212,6 +2225,8 @@ struct V2PulsePage: View {
                         // screen's Pulse by now, where the orange note
                         // would land on another card of the same id. The
                         // card stays on its own Pulse with its Done button.
+                        // Said wherever they are: Do it took them to the
+                        // chat, so this is the only place it's told.
                         AccessibilityNotification.Announcement(Self.untoldNote).post()
                     }
                 }
@@ -2597,7 +2612,7 @@ struct V2PulsePage: View {
                 setProposal(answer, on: card.id)
                 errorMessage = nil
                 guard let change = undo ? answer.undoID : answer.changeID else {
-                    AccessibilityNotification.Announcement(answer.stateText).post()
+                    announce(answer.stateText)
                     return
                 }
                 let outcome = await appState.applyPulseApproval(change, kind: proposal.phoneChangeKind(undo: undo), sharing: sharing,
@@ -2607,7 +2622,7 @@ struct V2PulsePage: View {
                 guard appState.pulseDashboardID == dashboard,
                       let settled = page?.cards.first(where: { $0.id == card.id })?.proposal else { return }
                 if !settled.isInFlight {
-                    AccessibilityNotification.Announcement(settled.stateText).post()
+                    announce(settled.stateText)
                 } else if outcome == .off {
                     // This phone never gets it: the device sharing the calendar does.
                     showError(AppLocalization.string(
@@ -2649,7 +2664,7 @@ struct V2PulsePage: View {
                     }
                     if focusedCard == card.id { focusedCard = nil; voiceOverCard = nil }
                 }
-                AccessibilityNotification.Announcement(answer.stateText).post()
+                announce(answer.stateText)
                 errorMessage = nil
             } catch {
                 guard appState.pulseDashboardID == dashboard else { return }
