@@ -318,6 +318,21 @@ extension AppStateVoiceCapabilityTests {
                                              spokenYes: ["pas de problème"])
         XCTAssertNil(pasDeProbleme.spokenAnswer("pas de problème, non"))
         XCTAssertEqual(pasDeProbleme.spokenAnswer("non"), .declined)
+        // Issue 4663: only a phrase that would confirm alone is taken back.
+        // A Link question with nothing to Share confirms on nothing, and a
+        // listed phrase written as a question isn't a yes: a no after either
+        // declines as a plain no does.
+        let question = PresentedConfirm(id: "p5", title: "Share?", preview: "", actionLabel: "Share",
+                                        spokenYes: ["share it"], link: PresentedLink(id: "l1", name: "Ana", share: false))
+        XCTAssertEqual(question.spokenAnswer("share it, no wait"), .declined)
+        let asked = PresentedConfirm(id: "p6", title: "Send?", preview: "", actionLabel: "Send", spokenYes: ["send it?"])
+        XCTAssertEqual(asked.spokenAnswer("send it, no wait"), .declined)
+        // Room work takes only its phrase, never a bare yes: "pas de
+        // problème", a bare yes with a not in it, declines there.
+        let roomWork = PresentedConfirm(id: "p7", title: "Start?", preview: "", actionLabel: "Start",
+                                        spokenYes: ["pas de problème"],
+                                        room: PresentedRoom(id: "zoo-trip", name: "Zoo trip", work: true))
+        XCTAssertEqual(roomWork.spokenAnswer("pas de problème, non"), .declined)
         XCTAssertNil(prompt.spokenAnswer("Should I send it?"))
         XCTAssertNil(prompt.spokenAnswer("What's the weather?"))
         XCTAssertTrue(PresentVoiceTool.spokenAnswerNote(prompt, outcome: .confirmed, answered: true).contains("don't say it's sent or done"))
