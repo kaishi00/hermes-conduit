@@ -12163,7 +12163,9 @@ ends in an error. On the desktop the pet of the bot on screen floats over the
 window and its bubble answers that chat's approval or question, and a pet
 dragged past the window's edge floats over every app in a window of its own;
 the phone shows small ones only. A bot with a pet can say a short line
-through it (the notifier's `conduit_pet_say`).
+through it (the notifier's `conduit_pet_say`). A bot's pets can be hatched
+with Hermes' image model, renamed, exported and removed, and its pet stands
+by a call's level bars.
 
 **Siblings:** the desktop's floating pet, its bubble (the chat's open ask,
 the Needs you count, a plugin's `ctx.pet` lines, the bot's own line) and its size and place on
@@ -12181,17 +12183,23 @@ on both apps · `ctx.pet` for Hermes Desktop plugins (see Hermes Desktop
 plugins) · a bot's pet as its picture (an opt-in switch on the Pets card,
 this device's own, on both apps): in place of the photo on the dashboard
 on screen's bots' faces, still but where the face moves (Bots Home), with
-the small pet by the face stepping aside · the hidden `/pet`, `/hatch` and `/generate-pet` (Hermes refuses
+the small pet by the face stepping aside · hatching a new pet (Hermes' `pet.generate`, `pet.hatch`, kept with
+`pet.select` or let go with `pet.remove`): the desktop picker's Hatch a New
+Pet and the phone gallery's Hatch… · managing a bot's pets: uninstall a
+petdex pet, rename, export (Hermes' zip) or delete a hatched one, in the
+desktop gallery's hover actions and the phone gallery's long-press menu ·
+the pet on a call: beside the desktop call's bars in every mode, over the
+phone's call screens' bars (Live and Classic), posed by the call · the hidden `/pet`, `/hatch` and `/generate-pet` (Hermes refuses
 them for app chats) · Hermes' gallery, `pet.thumb` and `pet.select` (the
 plugin adds nothing; no notifier route)
 
-**Desktop app:** has it (desktop#1822): the floating pet and its bubble, small pets in the sidebar, rooms and on working Work cards, Settings, Appearance, Pets and Edit Bot's Pet, `ctx.pet` (`desktop/src/renderer/src/state/pets.ts`, `desktop/src/renderer/src/components/FloatingPet.tsx`); popped-out pets and Quick Ask from a pet (desktop#1909, `desktop/src/main/petWindows.ts`, `desktop/src/renderer/src/components/PetWindow.tsx`); the bot's line in both bubbles (desktop#1912, `desktop/src/renderer/src/state/petSaid.ts`); pets as bots' pictures (desktop#1913, `BotAvatar` in `desktop/src/renderer/src/components/BotsHome.tsx`).
+**Desktop app:** has it (desktop#1822): the floating pet and its bubble, small pets in the sidebar, rooms and on working Work cards, Settings, Appearance, Pets and Edit Bot's Pet, `ctx.pet` (`desktop/src/renderer/src/state/pets.ts`, `desktop/src/renderer/src/components/FloatingPet.tsx`); popped-out pets and Quick Ask from a pet (desktop#1909, `desktop/src/main/petWindows.ts`, `desktop/src/renderer/src/components/PetWindow.tsx`); the bot's line in both bubbles (desktop#1912, `desktop/src/renderer/src/state/petSaid.ts`); pets as bots' pictures (desktop#1913, `BotAvatar` in `desktop/src/renderer/src/components/BotsHome.tsx`); hatching, rename, export and remove (desktop#1914, `desktop/src/renderer/src/state/petHatch.ts`, `desktop/src/renderer/src/components/PetHatch.tsx`); the pet on a call (desktop#1915, `desktop/src/renderer/src/components/CallPet.tsx`).
 
 **Code**
-- Phone: `Conduit/Services/BotPets.swift` (the reads, by dashboard and profile, a sheet sent once per revision, the 2-minute recheck (3 s while there's no client, 15 s after a failed read), the pose order, the gallery's order; the bot's line, `PetSaidLine`, read every 5 s while the working line shows its pet), `Conduit/Views/BotPetViews.swift` (the sprite, the small pet, the pet as a face (`BotPetPicture`), the Pets card and the picker), the face in `Conduit/Views/BotEditorSheet.swift` (`BotAvatarView`'s `petProfile`, set by `BotMonogramView` in `Conduit/Views/BotRosterView.swift`), the working line in `Conduit/Views/ChatActivityRows.swift` with `petProfile` from `Conduit/Views/ChatRowState.swift`, the portraits in `Conduit/Views/V2/V2BotsHome.swift` (with the pose each bot status takes), the list rows in `Conduit/Views/BotRosterView.swift`, Edit Bot's Pet in `Conduit/Views/BotEditorSheet.swift`, the card in `Conduit/Views/AuxiliaryViews.swift`
-- Desktop: `desktop/src/renderer/src/state/pets.ts`, `desktop/src/renderer/src/components/PetSprite.tsx`, `desktop/src/renderer/src/components/FloatingPet.tsx`, `desktop/src/renderer/src/components/FacePet.tsx`, `desktop/src/renderer/src/components/PetPicker.tsx`, `desktop/src/renderer/src/plugins/pet.ts`, `desktop/src/main/petWindows.ts`, `desktop/src/renderer/src/components/PetWindow.tsx`, `desktop/src/renderer/src/state/petsOutList.ts`, `desktop/src/renderer/src/state/petSaid.ts`
+- Phone: `Conduit/Services/BotPets.swift` (the reads, by dashboard and profile, a sheet sent once per revision, the 2-minute recheck (3 s while there's no client, 15 s after a failed read), the pose order, the gallery's order; the bot's line, `PetSaidLine`, read every 5 s while the working line shows its pet), `Conduit/Views/BotPetViews.swift` (the sprite, the small pet, the pet as a face (`BotPetPicture`), the Pets card, the picker, the gallery's long-press menu, `PetHatchSheet`, the call pose `PetPose(call:)`), the call screens' pets in `Conduit/Views/LiveVoiceCallSheet.swift` and `Conduit/Views/VoiceConversationSheet.swift`, the face in `Conduit/Views/BotEditorSheet.swift` (`BotAvatarView`'s `petProfile`, set by `BotMonogramView` in `Conduit/Views/BotRosterView.swift`), the working line in `Conduit/Views/ChatActivityRows.swift` with `petProfile` from `Conduit/Views/ChatRowState.swift`, the portraits in `Conduit/Views/V2/V2BotsHome.swift` (with the pose each bot status takes), the list rows in `Conduit/Views/BotRosterView.swift`, Edit Bot's Pet in `Conduit/Views/BotEditorSheet.swift`, the card in `Conduit/Views/AuxiliaryViews.swift`
+- Desktop: `desktop/src/renderer/src/state/pets.ts`, `desktop/src/renderer/src/components/PetSprite.tsx`, `desktop/src/renderer/src/components/FloatingPet.tsx`, `desktop/src/renderer/src/components/FacePet.tsx`, `desktop/src/renderer/src/components/PetPicker.tsx`, `desktop/src/renderer/src/plugins/pet.ts`, `desktop/src/main/petWindows.ts`, `desktop/src/renderer/src/components/PetWindow.tsx`, `desktop/src/renderer/src/state/petsOutList.ts`, `desktop/src/renderer/src/state/petSaid.ts`, `desktop/src/renderer/src/state/petHatch.ts`, `desktop/src/renderer/src/components/PetHatch.tsx`, `desktop/src/renderer/src/components/CallPet.tsx`
 - Notifier: `notifier/pet_say.py`, `notifier/pet_say_tool.py`, `notifier/dashboard/api/pets.py`
-- Tests: `ConduitTests/BotPetsTests.swift`, `desktop/test/pets.test.ts`, `desktop/test/petWindows.test.ts`, `notifier/tests/test_pet_say.py`
+- Tests: `ConduitTests/BotPetsTests.swift`, `desktop/test/pets.test.ts`, `desktop/test/petWindows.test.ts`, `desktop/test/petHatch.test.ts`, `desktop/test/callPet.test.ts`, `notifier/tests/test_pet_say.py`
 
 **Rulings**
 - All of it, in three stages (Eric, 2026-12-14): 1) the free pet on the desktop, the pickers, a pet per bot and a bubble you can act on, `ctx.pet`; 2) a pet popped out of the window by dragging it past the edge, one per bot, opening Quick Ask, a bot that speaks through its pet, the pet as a bot's moving picture; 3) pets in calls, a file dropped on a pet, roaming, hatching, rename, export and remove.
@@ -12199,17 +12207,21 @@ plugin adds nothing; no notifier route)
 - A bot's pet is its Hermes profile's, so a pick saves on the host at once and every app shows it. Whether pets show, and the floating pet's size and place, are this device's own.
 - The bubble shows the newest plugin line, unless an ask is open, which comes first. The bot's own line goes above plugins' lines.
 - A pet pops out by being dragged past the window's edge and let go (Eric, 2026-12-14), not Hermes Desktop's shift-click; a click on it asks its bot in Quick Ask and a double click shows or hides Conduit, as Hermes Desktop's do. Only the main window's pets pop out.
+- Hatching and managing follow Hermes Desktop: only a pet Hermes hatched renames, exports and deletes for good (a second press on the desktop, a confirmation on the phone); a petdex pet only uninstalls, and the gallery can install it again. A hatched pet is installed but not the bot's until kept; one let go, or stopped mid-hatch, is deleted.
+- On a call the pet waits while the call listens, waves while it speaks, runs while it connects and droops when it fails (and reviews while Classic thinks, on the desktop).
 - Pets as pictures are off until picked on each device: a bot's own photo is its look first.
 - `conduit_pet_say` is offered only while a Conduit uses the profile and the bot has a pet; its line is an aside, never the reply. On the phone it shows in the working line in place of the step (no bubble), so a line said after the turn ends isn't seen there.
 
 **Open gaps**
-- Stage 3, as listed in the rulings.
+- Stage 3's file dropped on a pet and roaming, on the desktop (the phone has no free pet, so neither applies there).
+- The phone's hatching shows no step-by-step progress (Hermes streams `pet.hatch.progress`; the desktop shows it) and doesn't carry on once its sheet closes; the desktop's does.
+- A call from a chat's own desktop window, or a chat on another dashboard, shows no pet by its bars.
 - A pet standing in for a bot's picture keeps its idle pose; the status poses stay with the small pets.
 - A far dashboard's bot (in a combined group's grid, or a chat from another dashboard) shows no pet: pets are read from the dashboard on screen.
 - The phone doesn't listen for Hermes' `pet.changed` (the desktop does): a pet picked elsewhere shows there within 2 minutes.
 - The phone's working line doesn't show a wave or failed pose at a turn's end; the desktop's floating pet does.
 
-**Checked:** 2026-12-14, #4589 with desktop#1822 (stage 1); #4592 (Bots Home list rows, review leftovers); #4593 (step poses on Bots Home, read failures); #4598 (portrait pet clear of the badges); 2026-12-15, #4677 with notifier#1619, desktop#1909 and desktop#1912 (stage 2: pop-outs, Quick Ask, the bot's line); #4679 with desktop#1913 (pets as pictures).
+**Checked:** 2026-12-14, #4589 with desktop#1822 (stage 1); #4592 (Bots Home list rows, review leftovers); #4593 (step poses on Bots Home, read failures); #4598 (portrait pet clear of the badges); 2026-12-15, #4677 with notifier#1619, desktop#1909 and desktop#1912 (stage 2: pop-outs, Quick Ask, the bot's line); #4679 with desktop#1913 (pets as pictures); #4681 with desktop#1914 and desktop#1915 (stage 3: hatching, managing, calls).
 
 ## HTML written in replies
 

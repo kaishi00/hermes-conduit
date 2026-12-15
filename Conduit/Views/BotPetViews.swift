@@ -7,6 +7,7 @@
 //  and the picker in Settings > Appearance and Edit Bot.
 //
 
+import PhotosUI
 import SwiftUI
 
 /// One pose of a pet's sheet, playing while `moving`, else its first frame.
@@ -34,6 +35,21 @@ struct PetSpriteView: View {
             }
         }
         .accessibilityHidden(true)
+    }
+}
+
+extension PetPose {
+    /// A call's moment as the bot's pet acts it: listening waits on you,
+    /// speaking waves, connecting runs, a failed call droops; muted, idle
+    /// and ending rest.
+    init(call phase: LiveVoiceCallPhase) {
+        switch phase {
+        case .connecting: self = .run
+        case .listening: self = .waiting
+        case .speaking: self = .wave
+        case .failed: self = .failed
+        case .idle, .muted, .ending: self = .idle
+        }
     }
 }
 
@@ -215,6 +231,14 @@ private struct PetGallerySheet: View {
     @State private var error: String?
     @State private var attempt = 0
     @State private var query = ""
+    @State private var canHatch = false
+    @State private var hatching = false
+    @State private var naming: PetGalleryEntry?
+    @State private var newName = ""
+    @State private var deleting: PetGalleryEntry?
+    @State private var shared: SharedPetFile?
+    @State private var busy: String?
+    @State private var actionError: String?
 
     var body: some View {
         NavigationStack {
@@ -231,13 +255,21 @@ private struct PetGallerySheet: View {
                         ScrollView {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 12)], spacing: 12) {
                                 ForEach(shown) { pet in
-                                    PetGalleryCell(profile: profile, pet: pet, isActive: pet.slug == gallery.active && gallery.enabled) {
+                                    PetGalleryCell(profile: profile, pet: pet, isActive: pet.slug == gallery.active && gallery.enabled,
+                                                   isBusy: busy == pet.slug) {
                                         Haptics.light()
                                         onPick(pet.slug)
                                     }
+                                    .contextMenu { manageMenu(pet) }
                                 }
                             }
                             .padding(16)
+                            if let actionError {
+                                Text(verbatim: actionError)
+                                    .scaledFont(.footnote)
+                                    .foregroundStyle(.red)
+                                    .padding(.horizontal, 16)
+                            }
                         }
                     }
                 } else if let error {
@@ -262,6 +294,14 @@ private struct PetGallerySheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(AppLocalization.string("Cancel")) { dismiss() }
                 }
+                if canHatch {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(AppLocalization.string("Hatch…", table: .bots)) {
+                            Haptics.light()
+                            hatching = true
+                        }
+                    }
+                }
             }
             .task(id: attempt) {
                 do {
@@ -270,6 +310,339 @@ private struct PetGallerySheet: View {
                     self.error = error.localizedDescription
                 }
             }
+            .task(id: profile) { canHatch = await BotPets.shared.canHatch(profile) }
+            .sheet(isPresented: $hatching) {
+                PetHatchSheet(profile: profile) {
+                    hatching = false
+                    attempt += 1
+                }
+            }
+            .sheet(item: $shared) { file in
+                PetShareSheet(url: file.url)
+            }
+            .alert(AppLocalization.string("Rename Pet", table: .bots), isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
+                TextField(AppLocalization.string("Name"), text: $newName)
+                Button(AppLocalization.string("Cancel"), role: .cancel) { naming = nil }
+                Button(AppLocalization.string("Rename")) {
+                    if let pet = naming { manage(pet) { try await rename(pet) } }
+                    naming = nil
+                }
+            }
+            .confirmationDialog(
+                AppLocalization.string("Delete this pet for good? Hermes hatched it, so it can’t be installed again.", table: .bots),
+                isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                titleVisibility: .visible
+            ) {
+                Button(AppLocalization.string("Delete Pet", table: .bots), role: .destructive) {
+                    if let pet = deleting { manage(pet) { try await remove(pet) } }
+                    deleting = nil
+                }
+            }
+        }
+    }
+
+    /// A pet's long-press menu: uninstall an installed petdex pet; rename,
+    /// export or delete one Hermes hatched (Hermes renames and exports only those).
+    @ViewBuilder
+    private func manageMenu(_ pet: PetGalleryEntry) -> some View {
+        if pet.installed {
+            if pet.generated {
+                Button {
+                    newName = pet.displayName
+                    naming = pet
+                } label: { Label(AppLocalization.string("Rename…"), systemImage: "pencil") }
+                Button {
+                    manage(pet) { shared = SharedPetFile(url: try await BotPets.shared.export(pet.slug, for: profile)) }
+                } label: { Label(AppLocalization.string("Export…", table: .bots), systemImage: "square.and.arrow.up") }
+                Button(role: .destructive) { deleting = pet } label: {
+                    Label(AppLocalization.string("Delete Pet", table: .bots), systemImage: "trash")
+                }
+            } else {
+                Button(role: .destructive) { manage(pet) { try await remove(pet) } } label: {
+                    Label(AppLocalization.string("Uninstall", table: .bots), systemImage: "trash")
+                }
+            }
+        }
+    }
+
+    private func manage(_ pet: PetGalleryEntry, _ action: @escaping () async throws -> Void) {
+        Task {
+            busy = pet.slug
+            actionError = nil
+            do {
+                try await action()
+                Haptics.success()
+            } catch {
+                actionError = error.localizedDescription
+                Haptics.error()
+            }
+            busy = nil
+        }
+    }
+
+    private func remove(_ pet: PetGalleryEntry) async throws {
+        try await BotPets.shared.remove(pet.slug, for: profile)
+        gallery = gallery?.without(pet.slug)
+    }
+
+    private func rename(_ pet: PetGalleryEntry) async throws {
+        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != pet.displayName else { return }
+        let renamed = try await BotPets.shared.rename(pet.slug, to: name, for: profile)
+        guard var held = gallery else { return }
+        if held.active == pet.slug { held.active = renamed.slug }
+        held.pets = held.pets.map { entry in
+            guard entry.slug == pet.slug else { return entry }
+            return PetGalleryEntry(slug: renamed.slug, displayName: renamed.displayName, installed: entry.installed,
+                                   spritesheetURL: entry.spritesheetURL, curated: entry.curated, generated: entry.generated)
+        }
+        gallery = held
+    }
+}
+
+/// An exported pet's zip, for the share sheet.
+private struct SharedPetFile: Identifiable {
+    let url: URL
+    var id: String { url.path }
+}
+
+private struct PetShareSheet: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+/// Hatching a new pet with Hermes' image model, as Hermes Desktop does: a
+/// description or a picture, four first looks, one picked and named, hatched
+/// (a few minutes), then kept as the bot's pet or let go.
+struct PetHatchSheet: View {
+    let profile: String
+    let onDone: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var prompt = ""
+    @State private var picked: PhotosPickerItem?
+    @State private var reference: String?
+    @State private var referenceImage: UIImage?
+    @State private var token: String?
+    @State private var looks: [PetDraftLook] = []
+    @State private var chosen: Int?
+    @State private var name = ""
+    @State private var hatched: (slug: String, sheet: PetSheet?)?
+    @State private var step: Step = .describe
+    @State private var cancelToken: String?
+    @State private var error: String?
+    @State private var work: Task<Void, Never>?
+
+    enum Step { case describe, drawing, picking, hatching, hatched, keeping }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                switch step {
+                case .describe:
+                    Section {
+                        TextField(AppLocalization.string("A sleepy red panda in a scarf", table: .bots), text: $prompt, axis: .vertical)
+                            .lineLimit(1...4)
+                        PhotosPicker(selection: $picked, matching: .images) {
+                            Label(referenceImage == nil ? AppLocalization.string("Add a Picture…", table: .bots)
+                                                        : AppLocalization.string("Change Picture…", table: .bots), systemImage: "photo")
+                        }
+                        if let referenceImage {
+                            HStack {
+                                Image(uiImage: referenceImage).resizable().scaledToFit().frame(height: 60)
+                                Spacer()
+                                Button(AppLocalization.string("Remove Picture", table: .bots), role: .destructive) {
+                                    picked = nil
+                                    reference = nil
+                                    self.referenceImage = nil
+                                }
+                            }
+                        }
+                    } footer: {
+                        Text(AppLocalization.string("Describe the pet, or give a picture for it to look like. Hermes’ image model draws four looks to pick from; hatching one takes a few minutes.", table: .bots))
+                    }
+                case .drawing, .picking, .hatching:
+                    Section {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 10) {
+                            ForEach(0..<4, id: \.self) { slot in
+                                if slot < looks.count {
+                                    let look = looks[slot]
+                                    Button {
+                                        Haptics.light()
+                                        chosen = look.index
+                                    } label: {
+                                        Image(uiImage: look.image).resizable().scaledToFit()
+                                            .frame(maxWidth: .infinity, minHeight: 110)
+                                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(.secondarySystemBackground)))
+                                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .strokeBorder(Color.conduitAccent, lineWidth: chosen == look.index ? 2 : 0))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(step != .picking)
+                                    .accessibilityLabel(Text(AppLocalization.string("Look \(slot + 1)", table: .bots)))
+                                    .accessibilityAddTraits(chosen == look.index ? .isSelected : [])
+                                } else {
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .fill(Color(.secondarySystemBackground))
+                                        .frame(minHeight: 110)
+                                        .overlay(ProgressView())
+                                }
+                            }
+                        }
+                        if step == .picking {
+                            TextField(AppLocalization.string("Name"), text: $name)
+                        }
+                    } footer: {
+                        Text(step == .drawing ? AppLocalization.string("Drawing four looks…", table: .bots)
+                             : step == .hatching ? AppLocalization.string("Hatching… This takes a few minutes; you can leave this open.", table: .bots)
+                             : AppLocalization.string("Pick a look and name it.", table: .bots))
+                    }
+                case .hatched, .keeping:
+                    Section {
+                        HStack(alignment: .bottom, spacing: 14) {
+                            if let sheet = hatched?.sheet {
+                                PetSpriteView(sheet: sheet, pose: .wave, height: 96)
+                            }
+                            Text(verbatim: hatched?.sheet?.displayName ?? name)
+                                .scaledFont(.headline)
+                        }
+                    }
+                }
+                if let error {
+                    Text(verbatim: error).scaledFont(.footnote).foregroundStyle(.red)
+                }
+            }
+            .navigationTitle(AppLocalization.string("Hatch a New Pet", table: .bots))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(cancelTitle) { Task { await letGo(); dismiss() } }
+                        .disabled(step == .keeping)
+                }
+                ToolbarItem(placement: .confirmationAction) { primaryButton }
+            }
+            .onChange(of: picked) { _, item in
+                guard let item else { return }
+                Task { await loadReference(item) }
+            }
+        }
+        .interactiveDismissDisabled(step != .describe)
+    }
+
+    private var cancelTitle: String {
+        switch step {
+        case .hatched: return AppLocalization.string("Let It Go", table: .bots)
+        case .drawing, .hatching: return AppLocalization.string("Stop")
+        default: return AppLocalization.string("Cancel")
+        }
+    }
+
+    @ViewBuilder
+    private var primaryButton: some View {
+        switch step {
+        case .describe:
+            Button(AppLocalization.string("Draw Looks", table: .bots)) { draw() }
+                .disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && reference == nil)
+        case .picking:
+            Button(AppLocalization.string("Hatch", table: .bots)) { hatch() }
+                .disabled(chosen == nil || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        case .hatched:
+            Button(AppLocalization.string("Keep", table: .bots)) { keep() }
+        case .drawing, .hatching, .keeping:
+            ProgressView()
+        }
+    }
+
+    private func loadReference(_ item: PhotosPickerItem) async {
+        error = nil
+        guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data),
+              let jpeg = image.preparingThumbnail(of: CGSize(width: 1024, height: 1024))?.jpegData(compressionQuality: 0.85)
+                ?? image.jpegData(compressionQuality: 0.85) else {
+            error = AppLocalization.string("That picture couldn’t be read.", table: .bots)
+            return
+        }
+        referenceImage = image
+        reference = "data:image/jpeg;base64," + jpeg.base64EncodedString()
+    }
+
+    private func draw() {
+        let words = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        error = nil
+        step = .drawing
+        looks = []
+        work = Task {
+            do {
+                let drawn = try await BotPets.shared.draftLooks(profile, prompt: words, reference: reference)
+                guard !Task.isCancelled else { return }
+                token = drawn.token
+                looks = drawn.looks
+                chosen = drawn.looks.first?.index
+                name = PetHatchName.from(words)
+                step = .picking
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.error = error.localizedDescription
+                step = .describe
+            }
+        }
+    }
+
+    private func hatch() {
+        guard let token, let chosen else { return }
+        let cancel = UUID().uuidString
+        cancelToken = cancel
+        error = nil
+        step = .hatching
+        let words = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let given = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        work = Task {
+            do {
+                let made = try await BotPets.shared.hatch(profile, token: token, index: chosen, name: given, prompt: words, cancel: cancel)
+                if Task.isCancelled {
+                    // Stopped while Hermes went on: what it made is let go.
+                    try? await BotPets.shared.remove(made.slug, for: profile)
+                    return
+                }
+                hatched = made
+                step = .hatched
+                Haptics.success()
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.error = error.localizedDescription
+                step = .picking
+            }
+        }
+    }
+
+    private func keep() {
+        guard let slug = hatched?.slug else { return }
+        step = .keeping
+        Task {
+            do {
+                try await BotPets.shared.choose(slug, for: profile)
+                Haptics.success()
+                onDone()
+            } catch {
+                self.error = error.localizedDescription
+                step = .hatched
+            }
+        }
+    }
+
+    /// Stops what's on its way, or deletes a hatched pet not kept.
+    private func letGo() async {
+        work?.cancel()
+        switch step {
+        case .drawing:
+            if let token { await BotPets.shared.cancelHatch(profile, token: token) }
+        case .hatching:
+            if let cancelToken { await BotPets.shared.cancelHatch(profile, token: cancelToken) }
+        case .hatched:
+            if let slug = hatched?.slug { try? await BotPets.shared.remove(slug, for: profile) }
+        default:
+            break
         }
     }
 }
@@ -279,6 +652,7 @@ private struct PetGalleryCell: View {
     let profile: String
     let pet: PetGalleryEntry
     let isActive: Bool
+    var isBusy = false
     let action: () -> Void
     @State private var picture: UIImage?
 
@@ -299,6 +673,7 @@ private struct PetGalleryCell: View {
                         Image(systemName: "pawprint")
                             .foregroundStyle(.tertiary)
                     }
+                    if isBusy { ProgressView() }
                 }
                 .frame(width: 64, height: 70)
                 Text(verbatim: pet.displayName)
