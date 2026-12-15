@@ -303,14 +303,15 @@ private struct PetGallerySheet: View {
                     }
                 }
             }
-            .task(id: attempt) {
+            .task(id: "\(profile)\u{1F}\(attempt)") {
                 do {
                     gallery = try await BotPets.shared.gallery(profile)
                 } catch {
                     self.error = error.localizedDescription
                 }
+                // Asked again with each Try Again, so a sheet opened before the connection still offers Hatch….
+                canHatch = await BotPets.shared.canHatch(profile)
             }
-            .task(id: profile) { canHatch = await BotPets.shared.canHatch(profile) }
             .sheet(isPresented: $hatching) {
                 PetHatchSheet(profile: profile) {
                     hatching = false
@@ -366,6 +367,8 @@ private struct PetGallerySheet: View {
     }
 
     private func manage(_ pet: PetGalleryEntry, _ action: @escaping () async throws -> Void) {
+        // One action at a time, so one's end doesn't clear another's busy mark.
+        guard busy == nil else { return }
         Task {
             busy = pet.slug
             actionError = nil
@@ -561,6 +564,8 @@ struct PetHatchSheet: View {
               let jpeg = image.preparingThumbnail(of: CGSize(width: 1024, height: 1024))?.jpegData(compressionQuality: 0.85)
                 ?? image.jpegData(compressionQuality: 0.85) else {
             error = AppLocalization.string("That picture couldn’t be read.", table: .bots)
+            // Let go, so the same picture can be picked again.
+            picked = nil
             return
         }
         referenceImage = image
@@ -635,8 +640,8 @@ struct PetHatchSheet: View {
     private func letGo() async {
         work?.cancel()
         switch step {
-        case .drawing:
-            if let token { await BotPets.shared.cancelHatch(profile, token: token) }
+        // Drawing can't be stopped from here: Hermes names its token only in pet.generate.progress, which the
+        // phone doesn't hear, and sweeps the drafts itself.
         case .hatching:
             if let cancelToken { await BotPets.shared.cancelHatch(profile, token: cancelToken) }
         case .hatched:

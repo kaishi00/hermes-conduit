@@ -559,7 +559,8 @@ final class BotPets: ObservableObject {
     /// hatched one deleted for good.
     func remove(_ slug: String, for profile: String) async throws {
         guard let client = current().client else { throw HermesError.notConnected }
-        _ = try await client.pet("pet.remove", profile: profile, params: ["slug": slug])
+        let answer = try await client.pet("pet.remove", profile: profile, params: ["slug": slug])
+        guard answer["ok"]?.boolValue != false else { throw PetHatchError.refused }
         await read(profile, fresh: true)
     }
 
