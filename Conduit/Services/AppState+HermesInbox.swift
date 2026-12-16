@@ -160,7 +160,10 @@ extension AppState {
             if HermesClient.isMissingRPCMethod(error) {
                 runtime.hermesInbox.applyUnsupported(inScope: scope)
             } else {
-                hermesInboxLogger.warning("inbox.list failed: \(LogRedaction.message(error), privacy: .public)")
+                // Another profile's failure logs its own cause beside the wrapper's words.
+                let cause = (error as? HermesInboxOtherProfileFailure).map { "\($0): \(LogRedaction.message($0.underlying))" }
+                    ?? LogRedaction.message(error)
+                hermesInboxLogger.warning("inbox.list failed: \(cause, privacy: .public)")
                 runtime.hermesInbox.applyError(
                     AppLocalization.string("Could not load Inbox."),
                     inScope: scope
@@ -265,9 +268,12 @@ extension AppState {
                 openOtherProfileChat(item.sessionID, inProfile: otherProfile)
                 return
             }
+            let dashboardID = activeDashboardID
             Task { @MainActor [weak self] in
                 await self?.markHermesInboxItemRead(item.sessionID, read: true)
-                self?.openOtherProfileChat(item.sessionID, inProfile: otherProfile)
+                // A dashboard switch while the read was out: the run isn't this dashboard's (CodeRabbit on #4738).
+                guard let self, self.activeDashboardID == dashboardID else { return }
+                self.openOtherProfileChat(item.sessionID, inProfile: otherProfile)
             }
             return
         }

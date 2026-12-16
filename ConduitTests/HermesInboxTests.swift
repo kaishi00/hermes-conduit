@@ -441,4 +441,21 @@ final class HermesInboxTests: XCTestCase {
         XCTAssertEqual(AppState.hermesInboxRPCProfile("rei", client: nil), "rei")
         XCTAssertEqual(AppState.hermesInboxRPCProfile("default", client: "rei"), "default")
     }
+
+    /// Only the profile in use answering -32601 hides the Inbox: another
+    /// profile's wrapped answer reads as a failed refresh (#4738's reviews).
+    @MainActor
+    func testAnotherProfilesMissingMethodIsAFailedRefreshNotUnsupported() {
+        let missing = RpcError(code: -32601, message: "Method not found: inbox.list")
+        XCTAssertTrue(HermesClient.isMissingRPCMethod(missing))
+        XCTAssertFalse(HermesClient.isMissingRPCMethod(AppState.HermesInboxOtherProfileFailure(underlying: missing)))
+    }
+
+    /// Unread counts that add past Int.max saturate instead of trapping.
+    func testMergedUnreadCountsSaturate() {
+        let big = HermesInboxListResponse(items: [], unreadCount: Int.max)
+        let one = HermesInboxListResponse(items: [], unreadCount: 1)
+        XCTAssertEqual(HermesInboxListResponse.merging([(profile: "a", response: big), (profile: "b", response: one)]).unreadCount, Int.max)
+        XCTAssertEqual(HermesInboxListResponse.merging([(profile: "a", response: one), (profile: "b", response: one)]).unreadCount, 2)
+    }
 }

@@ -115,7 +115,12 @@ extension HermesInboxListResponse {
             if ($0.profile ?? "") != ($1.profile ?? "") { return ($0.profile ?? "") < ($1.profile ?? "") }
             return $0.sessionID < $1.sessionID
         }
-        return HermesInboxListResponse(items: items, unreadCount: lists.reduce(0) { $0 + $1.response.unreadCount })
+        // A count no profile could hold saturates rather than traps (CodeRabbit on #4738).
+        let unread = lists.reduce(0) { sum, list in
+            let (total, overflow) = sum.addingReportingOverflow(list.response.unreadCount)
+            return overflow ? Int.max : total
+        }
+        return HermesInboxListResponse(items: items, unreadCount: unread)
     }
 }
 
