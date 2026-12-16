@@ -1179,7 +1179,8 @@ struct GroupMemberBubble: View {
 
     /// The member's tag, when the room can be addressed to it.
     private var handle: String? {
-        // A member taken out keeps its name, not a mention or a Reply to it.
+        // A member taken out keeps its name, not a mention or a Reply to it;
+        // quoting what it said still works (it quotes the message).
         guard roomEventID != nil, member?.isFormer != true,
               let handle = member?.handle?.trimmingCharacters(in: .whitespacesAndNewlines),
               !handle.isEmpty else { return nil }
