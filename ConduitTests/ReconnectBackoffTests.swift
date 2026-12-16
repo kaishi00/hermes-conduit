@@ -219,6 +219,21 @@ extension CarPlayTransportRecoveryTests {
         XCTAssertEqual(appState.connectionTimeline?.events.count, 0)
     }
 
+    /// A launch in the background has no process start to count from (the
+    /// app delegate clears it): opened within 20 s, its sign-in still keeps
+    /// its own start.
+    func testABackgroundLaunchOpenedSoonKeepsItsOwnStart() {
+        let appState = makeBackoffAppState(BackoffRecorder())
+        appState.launchStartForTimeline = nil
+        appState.beginSignInTimeline("cold launch, password sign-in", coldLaunch: true)
+        XCTAssertFalse(appState.launchTimelineAwaitsScreen)
+        let signInStart = appState.connectionTimeline?.startedAt
+        appState.noteLaunchScreenUp()
+        XCTAssertEqual(appState.connectionTimeline?.startedAt, signInStart)
+        XCTAssertEqual(appState.connectionTimeline?.trigger, "cold launch, password sign-in")
+        XCTAssertEqual(appState.connectionTimeline?.events.count, 0)
+    }
+
     /// A slow request lands in the timeline by its method name while the
     /// timeline records, and not after its window or when it was quick.
     func testASlowRequestIsListedWhileTheTimelineRecords() {
