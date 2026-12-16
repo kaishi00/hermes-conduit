@@ -383,11 +383,14 @@ extension AppState {
     /// screen (a Link's question only declines, as with the call's tool).
     /// Nil when nothing or more than one thing waits, as Classic reads it,
     /// since which one a bare yes meant would be a guess, or when another
-    /// bot's panel shows in front of it (issue 4605).
+    /// bot's panel shows in front of it (issue 4605), or when it waited from
+    /// before the call and its model hasn't listed it yet, so a yes may
+    /// answer the model's own question instead (issue 4682).
     func presentedConfirmForCallSpeech() -> PresentedConfirm? {
         let waiting = spokenApprovalsWaiting()
         guard waiting.count == 1, let prompt = waiting.presented.first, !prompt.isExpired(),
-              presentedScreens.current?.isSame(as: prompt) == true else { return nil }
+              presentedScreens.current?.isSame(as: prompt) == true,
+              !presentedScreens.waitingFromBeforeCall.contains(prompt.panelKey) else { return nil }
         return prompt
     }
 
@@ -423,6 +426,9 @@ extension AppState {
         // call's model never hears what it says.
         let turnAtStart = liveCallLastUserTurn().id
         for prompt in presentedScreens.prompts { presentedScreens.noteShown(prompt, userTurn: turnAtStart) }
+        // Never told to this call's model: a yes answers one only once it
+        // has listed them (its tool says to, early in the call).
+        presentedScreens.noteWaitingFromBeforeCall(presentedScreens.prompts)
         return presentedScreens.$prompts
             .receive(on: DispatchQueue.main)
             .sink { [weak self] prompts in
