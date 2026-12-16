@@ -1270,7 +1270,10 @@ extension AppState {
     /// dashboards were read for sure (before the first unlock they may not
     /// be, and an empty list then isn't a removal).
     func endSharingWithRemovedDashboards(saved: Set<UUID>? = nil) {
-        let saved = saved ?? Set(savedDashboardRegistry.dashboards.map(\.id))
+        // A dashboard this build can't read isn't removed: it's kept with
+        // the saved ones, and while one has no id to read, nothing ends.
+        guard let unreadable = SavedDashboardRegistryStore.unreadableDashboardIDs() else { return }
+        let saved = (saved ?? Set(savedDashboardRegistry.dashboards.map(\.id))).union(unreadable)
         LocationSharingController.shared.endSharing(unlessBoundTo: saved)
         dropRelayPairingsOfRemovedDashboards(saved: saved)
         // Each turn-off checks that sharing still goes there when it runs:

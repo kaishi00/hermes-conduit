@@ -176,6 +176,76 @@ final class SavedDashboardRegistryTests: XCTestCase {
         XCTAssertEqual(SavedDashboardRegistryStore.setAsideRecords(), [Data("damaged".utf8)])
     }
 
+    func testARestoreKeepsWhatItsOwnSaveSetAside() throws {
+        let older = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://mac.tailnet.ts.net")
+        SavedDashboardRegistryStore.setAside(try JSONEncoder().encode(SavedDashboardRegistry(dashboards: [older])))
+        // The main record still holds one this build can't read, as when
+        // setting it aside at load failed: the restore's save sets it aside.
+        let vps = UUID()
+        let saved = #"{"schemaVersion":1,"dashboards":[{"id":"\#(vps.uuidString)","label":"VPS","normalizedURL":"https://hermes.example.com"},{"id":"not-a-uuid","label":"Pi","normalizedURL":"https://pi.example.com"}]}"#
+        KeychainHelper.saveDashboardRegistryData(Data(saved.utf8))
+        let readable = try XCTUnwrap(SavedDashboardRegistryStore.read().registry)
+
+        let restored = SavedDashboardRegistryStore.restoringSetAside(into: readable)
+
+        XCTAssertEqual(restored.dashboards.map(\.id), [vps, older.id])
+        XCTAssertEqual(SavedDashboardRegistryStore.read(), .registry(restored))
+        let records = SavedDashboardRegistryStore.setAsideRecords()
+        XCTAssertEqual(records.count, 1, "The one restored leaves; the one its save set aside stays")
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(records.first)) as? [String: Any])
+        let entries = try XCTUnwrap(object["dashboards"] as? [[String: Any]])
+        XCTAssertEqual(entries.map { $0["label"] as? String }, ["Pi"])
+    }
+
+    func testARestoreWhoseCopiesCantBeRetiredWaits() throws {
+        let kept = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://mac.tailnet.ts.net")
+        let record = try JSONEncoder().encode(SavedDashboardRegistry(dashboards: [kept]))
+        let damaged = Data("damaged".utf8)
+        SavedDashboardRegistryStore.setAside(record)
+        SavedDashboardRegistryStore.setAside(damaged)
+
+        backend.failingAccounts = [KeychainHelper.setAsideDashboardRegistryAccount]
+        let restored = SavedDashboardRegistryStore.restoringSetAside(into: SavedDashboardRegistry())
+        backend.failingAccounts = []
+
+        // Shown while its copy is still aside, a removal would come back.
+        XCTAssertTrue(restored.dashboards.isEmpty)
+        XCTAssertEqual(SavedDashboardRegistryStore.read(), .registry(SavedDashboardRegistry()), "The registry goes back")
+        XCTAssertEqual(SavedDashboardRegistryStore.setAsideRecords(), [record, damaged])
+        XCTAssertEqual(SavedDashboardRegistryStore.restoringSetAside(into: SavedDashboardRegistry()).dashboards.map(\.id), [kept.id])
+        XCTAssertEqual(SavedDashboardRegistryStore.setAsideRecords(), [damaged])
+    }
+
+    func testDashboardsThisBuildCantReadAreKnownByID() throws {
+        XCTAssertEqual(SavedDashboardRegistryStore.unreadableDashboardIDs(), [])
+        let pi = UUID()
+        // An id this build reads, in an entry it can't.
+        let saved = #"{"schemaVersion":1,"dashboards":[{"id":"\#(pi.uuidString)","label":7,"normalizedURL":"https://pi.example.com"}]}"#
+        KeychainHelper.saveDashboardRegistryData(Data(saved.utf8))
+        XCTAssertEqual(SavedDashboardRegistryStore.unreadableDashboardIDs(), [pi])
+        // One with no id to read: which are saved isn't known.
+        SavedDashboardRegistryStore.setAside(Data("damaged".utf8))
+        XCTAssertNil(SavedDashboardRegistryStore.unreadableDashboardIDs())
+    }
+
+    func testAMigrationThatCantBeSavedKeepsTheOldRecords() {
+        // Nothing in the main record is readable here, and it can't be set
+        // aside, so the migrated registry can't be saved over it.
+        let saved = #"{"schemaVersion":1,"dashboards":[{"id":"not-a-uuid","label":"VPS","normalizedURL":"https://hermes.example.com"}]}"#
+        KeychainHelper.saveDashboardRegistryData(Data(saved.utf8))
+        KeychainHelper.saveConnection(HermesConnection(baseUrl: legacyURL, ticket: "legacy"))
+        KeychainHelper.saveCredentials(legacyCredentials)
+        backend.failingAccounts = [KeychainHelper.setAsideDashboardRegistryAccount]
+        defer { backend.failingAccounts = [] }
+
+        let registry = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        if let id = registry.activeDashboardID { track(id) }
+
+        XCTAssertEqual(KeychainHelper.loadDashboardRegistryData(), Data(saved.utf8))
+        XCTAssertEqual(KeychainHelper.loadCredentials(), legacyCredentials, "Kept for the next launch to migrate again")
+        XCTAssertEqual(KeychainHelper.loadConnection()?.ticket, "legacy")
+    }
+
     func testARecordThatCantBeSetAsideIsntSavedOver() {
         let record = Data("not a registry".utf8)
         KeychainHelper.saveDashboardRegistryData(record)

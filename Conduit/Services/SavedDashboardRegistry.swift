@@ -290,6 +290,11 @@ enum SavedDashboardRegistryStore {
             case .absent, .unreadable: return nil
             }
         }
+
+        var isPartly: Bool {
+            if case .partly = self { return true }
+            return false
+        }
     }
 
     static func read() -> Stored {
@@ -349,12 +354,15 @@ enum SavedDashboardRegistryStore {
     /// The dashboards set aside by an earlier build that this one can read,
     /// back in the registry beside those saved since (one at the same
     /// address is already back). What it still can't read stays aside, and
-    /// so does everything while the registry with them back isn't saved.
+    /// so does everything while the registry with them back isn't saved, or
+    /// while what came back can't be taken out of what's aside.
     static func restoringSetAside(into registry: SavedDashboardRegistry) -> SavedDashboardRegistry {
         let records = setAsideRecords()
         guard !records.isEmpty else { return registry }
         var merged = registry
-        var stillAside: [Data] = []
+        // What each record leaves aside once it's back: nothing, the part
+        // still unreadable, or all of it.
+        var leaves: [Data: Data?] = [:]
         for record in records {
             let stored = decode(record)
             for dashboard in stored.registry?.dashboards ?? []
@@ -362,17 +370,54 @@ enum SavedDashboardRegistryStore {
                 merged.dashboards.append(dashboard)
             }
             switch stored {
-            case .partly(_, let rest): stillAside.append(rest)
-            case .unreadable(let unread): stillAside.append(unread)
-            case .registry, .absent: break
+            case .partly(_, let rest): leaves[record] = .some(rest)
+            case .unreadable: leaves[record] = .some(record)
+            case .registry, .absent: leaves[record] = .some(nil)
             }
         }
         // The registry first: a restore that can't be saved waits, whole,
         // for the next launch, rather than show rows a removal couldn't keep
         // out.
         if merged != registry, !save(merged) { return registry }
-        if stillAside != records { saveSetAside(stillAside) }
+        // Only the records restored here leave: one that save set aside (the
+        // main record's unreadable part) stays.
+        let now = setAsideRecords()
+        var left: [Data] = []
+        for record in now {
+            let leaving = leaves[record] ?? .some(record)
+            if let leaving, !left.contains(leaving) { left.append(leaving) }
+        }
+        if left != now, !saveSetAside(left) {
+            // What came back is still aside, so a removal would come back
+            // from it: the registry goes back to what it was, and the
+            // restore waits for the next launch.
+            if merged != registry { save(registry) }
+            return registry
+        }
         return merged
+    }
+
+    /// The ids of the dashboards this build can't read, in the main record
+    /// and set aside, so a sweep for removed dashboards doesn't take one of
+    /// them for removed. Nil while one has no id to read: then which are
+    /// saved isn't known.
+    static func unreadableDashboardIDs() -> Set<UUID>? {
+        var records = setAsideRecords()
+        switch read() {
+        case .partly(_, let rest): records.append(rest)
+        case .unreadable(let record): records.append(record)
+        case .absent, .registry: break
+        }
+        var ids = Set<UUID>()
+        for record in records {
+            guard let object = (try? JSONSerialization.jsonObject(with: record)) as? [String: Any],
+                  let entries = object["dashboards"] as? [Any] else { return nil }
+            for entry in entries {
+                guard let id = ((entry as? [String: Any])?["id"] as? String).flatMap(UUID.init(uuidString:)) else { return nil }
+                ids.insert(id)
+            }
+        }
+        return ids
     }
 
     /// The registry read entry by entry, so one dashboard this build can't
@@ -581,8 +626,9 @@ enum SavedDashboardMigrator {
             let existing = SavedDashboardRegistryStore.restoringSetAside(into: read)
             // The password record is adoptLeftoverCredentials' to retire:
             // still unreadable, it waits for a load that can read it. While
-            // dashboards are set aside it may be one of theirs.
-            adoptLeftoverCredentials(into: existing, keepingUnmatched: !SavedDashboardRegistryStore.setAsideRecords().isEmpty)
+            // dashboards are set aside, or still in the main record when
+            // setting them aside failed, it may be one of theirs.
+            adoptLeftoverCredentials(into: existing, keepingUnmatched: stored.isPartly || !SavedDashboardRegistryStore.setAsideRecords().isEmpty)
             if !LegacyDashboardReader.read(defaults: defaults).isEmpty {
                 LegacyDashboardReader.retireLegacy(keepingCredentials: true)
             }
@@ -647,7 +693,9 @@ enum SavedDashboardMigrator {
             activeDashboardID: plan.dashboardID,
             dashboards: [dashboard]
         )
-        SavedDashboardRegistryStore.save(registry)
+        // Not saved (a record there it can't set aside): the legacy records
+        // stay for the next launch to migrate again.
+        guard SavedDashboardRegistryStore.save(registry) else { return registry }
         if plan.retiresLegacy {
             // A password not read here may only be unreadable: earlier
             // builds saved it readable only while unlocked, and a call can
