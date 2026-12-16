@@ -325,14 +325,29 @@ final class BotPets: ObservableObject {
         return (state?.client, state?.activeDashboardID?.uuidString ?? "")
     }
 
+    /// A far combined dashboard's kept connection (nil while it's down): its
+    /// bots' pets are read there, as its Bot's Screen is.
+    var farClient: (UUID) -> HermesClient? = { dashboardID in
+        AppStateRuntimeRegistry.shared.existing?.runtime(for: dashboardID)?.client
+    }
+
+    /// The client and dashboard a bot's pet is read on: `dashboard`'s (a far
+    /// combined dashboard's bot), else the one on screen's.
+    func place(_ dashboard: UUID?) -> (client: HermesClient?, dashboard: String) {
+        let now = current()
+        guard let dashboard, dashboard.uuidString != now.dashboard else { return now }
+        return (farClient(dashboard), dashboard.uuidString)
+    }
+
     static func key(dashboard: String, profile: String) -> String {
         let name = profile.trimmingCharacters(in: .whitespacesAndNewlines)
         return "\(dashboard)\n\((name.isEmpty ? "default" : name).lowercased())"
     }
 
-    /// The bot's pet on the dashboard on screen, if it has one and it's been read.
-    func pet(for profile: String) -> PetSheet? {
-        guard let held = sheets[Self.key(dashboard: current().dashboard, profile: profile)] else { return nil }
+    /// The bot's pet on the dashboard on screen (or `dashboard`, a far
+    /// one's bot), if it has one and it's been read.
+    func pet(for profile: String, on dashboard: UUID? = nil) -> PetSheet? {
+        guard let held = sheets[Self.key(dashboard: place(dashboard).dashboard, profile: profile)] else { return nil }
         return held
     }
 
@@ -350,12 +365,12 @@ final class BotPets: ObservableObject {
 
     /// Keeps the bot's pet read while the view that calls it shows: now,
     /// then on each recheck, until the view's task is cancelled.
-    func follow(_ profile: String) async {
+    func follow(_ profile: String, on dashboard: UUID? = nil) async {
         while !Task.isCancelled {
-            await want(profile)
+            await want(profile, on: dashboard)
             // No client yet (still connecting): look again soon; a read
             // that failed again in a little while; else at the recheck.
-            let now = current()
+            let now = place(dashboard)
             let wait = now.client == nil ? Self.noClientSeconds
                 : failed.contains(Self.key(dashboard: now.dashboard, profile: profile)) ? Self.failedSeconds
                 : Self.recheckSeconds
@@ -364,19 +379,19 @@ final class BotPets: ObservableObject {
     }
 
     /// Reads the bot's pet unless a read is going or one is recent.
-    func want(_ profile: String) async {
-        let now = current()
+    func want(_ profile: String, on dashboard: UUID? = nil) async {
+        let now = place(dashboard)
         let key = Self.key(dashboard: now.dashboard, profile: profile)
         if let at = readAt[key], Date().timeIntervalSince(at) < Self.recheckSeconds { return }
-        await read(profile)
+        await read(profile, on: dashboard)
     }
 
     /// Reads a bot's pet: the cheap `pet.info.meta` first, then the sheet
     /// only when its revision isn't the one held. A read already going is
     /// joined; `fresh` (after a pick) reads again at once, and an older read
     /// still going writes nothing, so an answer from before the pick never stands.
-    func read(_ profile: String, fresh: Bool = false) async {
-        let now = current()
+    func read(_ profile: String, on dashboard: UUID? = nil, fresh: Bool = false) async {
+        let now = place(dashboard)
         guard let client = now.client else { return }
         noteClient(client, dashboard: now.dashboard)
         guard !unsupported.contains(now.dashboard) else { return }

@@ -96,6 +96,24 @@ final class BotPetsTests: XCTestCase {
         XCTAssertEqual(BotPets.key(dashboard: "a", profile: " "), BotPets.key(dashboard: "a", profile: "default"))
     }
 
+    func testAFarDashboardsBotIsReadOnItsOwnDashboard() {
+        let pets = BotPets()
+        let onScreen = UUID()
+        let far = UUID()
+        pets.current = { (nil, onScreen.uuidString) }
+        var asked: [UUID] = []
+        pets.farClient = { asked.append($0); return nil }
+        XCTAssertEqual(pets.place(nil).dashboard, onScreen.uuidString)
+        XCTAssertEqual(pets.place(onScreen).dashboard, onScreen.uuidString)
+        XCTAssertEqual(asked, [], "the dashboard on screen reads on its own client")
+        XCTAssertEqual(pets.place(far).dashboard, far.uuidString)
+        XCTAssertEqual(asked, [far])
+        // Its pet is kept under its own dashboard, never the screen's same-named bot's.
+        XCTAssertNil(pets.pet(for: "furina", on: far))
+        XCTAssertNotEqual(BotPets.key(dashboard: pets.place(far).dashboard, profile: "furina"),
+                          BotPets.key(dashboard: pets.place(nil).dashboard, profile: "furina"))
+    }
+
     func testASaidLineLastsAsAskedFromWhenItWasRead() throws {
         let seen = Date(timeIntervalSince1970: 1_000)
         let line = try XCTUnwrap(PetSaidLine(["said": ["id": "a", "text": " On it ", "tone": "wait", "at": 5_000, "until": 5_020]], seen: seen))

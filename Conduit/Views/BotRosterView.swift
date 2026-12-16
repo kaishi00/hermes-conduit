@@ -2931,7 +2931,9 @@ private struct BotsHomeItemRow<Menu: View>: View {
                         .flatMap { ProfileAvatarImageCache.image(at: $0) },
                     size: size,
                     playback: nil,
-                    face: bot.faceLook
+                    face: bot.faceLook,
+                    petProfile: bot.name,
+                    petDashboard: farSection.dashboardID
                 )
             } else {
                 // 44 at the default Text Size, scaled by the face itself.
@@ -2959,11 +2961,10 @@ private struct BotsHomeItemRow<Menu: View>: View {
         .overlay(alignment: .topLeading) {
             // The bot's pet (petdex), as on the grid's portraits, on the
             // corner the row's Needs you badge leaves free; a far section's
-            // bot has none, its pets aren't read.
-            if farSection == nil {
-                BotPetMark(profile: bot.name, pose: PetPose(status), height: 20, moving: animates, besideFace: true)
-                    .offset(x: -5, y: -5)
-            }
+            // bot's is read from its own dashboard.
+            BotPetMark(profile: bot.name, dashboard: farSection?.dashboardID, pose: PetPose(status), height: 20,
+                       moving: animates, besideFace: true)
+                .offset(x: -5, y: -5)
         }
     }
 }
@@ -3065,19 +3066,24 @@ struct BotMonogramView: View {
     /// screen (Bots Home's portraits, the Bot Overview).
     let animates: Bool
 
+    /// A far combined dashboard's bot (Bots Home's combined grid): its pet
+    /// is read from there.
+    let dashboard: UUID?
+
     /// `size` at the default Text Size: 36 on a row, larger on Bots Home's
     /// portraits.
-    init(bot: BotProfile, size: CGFloat = 36, animates: Bool = false) {
+    init(bot: BotProfile, size: CGFloat = 36, animates: Bool = false, dashboard: UUID? = nil) {
         self.bot = bot
         self.animates = animates
+        self.dashboard = dashboard
         _avatarSize = ScaledMetric(wrappedValue: size, relativeTo: .body)
     }
 
     var body: some View {
         if let held {
-            BotMonogramHeldFace(bot: bot, size: avatarSize, animates: animates, updates: held)
+            BotMonogramHeldFace(bot: bot, size: avatarSize, animates: animates, dashboard: dashboard, updates: held)
         } else {
-            BotMonogramLiveFace(bot: bot, size: avatarSize, animates: animates)
+            BotMonogramLiveFace(bot: bot, size: avatarSize, animates: animates, dashboard: dashboard)
         }
     }
 }
@@ -3087,10 +3093,11 @@ private struct BotMonogramHeldFace: View {
     let bot: BotProfile
     let size: CGFloat
     let animates: Bool
+    let dashboard: UUID?
     @ObservedObject var updates: V2ShownUpdates
 
     var body: some View {
-        botMonogramFace(bot: bot, size: size, animates: animates, appState: updates.appState)
+        botMonogramFace(bot: bot, size: size, animates: animates, dashboard: dashboard, appState: updates.appState)
     }
 }
 
@@ -3099,10 +3106,11 @@ private struct BotMonogramLiveFace: View {
     let bot: BotProfile
     let size: CGFloat
     let animates: Bool
+    let dashboard: UUID?
     @EnvironmentObject private var appState: AppState
 
     var body: some View {
-        botMonogramFace(bot: bot, size: size, animates: animates, appState: appState)
+        botMonogramFace(bot: bot, size: size, animates: animates, dashboard: dashboard, appState: appState)
     }
 }
 
@@ -3111,7 +3119,7 @@ private struct BotMonogramLiveFace: View {
 /// of the view that follows (a view holding only AppState would compare
 /// equal and skip it).
 @MainActor @ViewBuilder
-private func botMonogramFace(bot: BotProfile, size: CGFloat, animates: Bool, appState: AppState) -> some View {
+private func botMonogramFace(bot: BotProfile, size: CGFloat, animates: Bool, dashboard: UUID?, appState: AppState) -> some View {
     BotAvatarView(
         name: bot.name,
         label: bot.displayLabel,
@@ -3121,6 +3129,7 @@ private func botMonogramFace(bot: BotProfile, size: CGFloat, animates: Bool, app
         playback: animates ? appState.botAvatarPlayback(for: bot) : nil,
         face: bot.faceLook,
         petProfile: bot.name,
+        petDashboard: dashboard,
         petMoves: animates
     )
     // Connecting fetches again: a kept row's fetch fails offline.

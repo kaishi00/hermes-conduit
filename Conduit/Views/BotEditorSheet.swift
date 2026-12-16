@@ -1256,16 +1256,17 @@ struct BotAvatarView: View {
     var face: StarterFace? = nil
     /// A person's picture stays round; a bot's takes the picked BotFaceShape.
     var round: Bool = false
-    /// The bot, on the dashboard on screen, whose pet stands in for this
-    /// face when the phone uses pets as pictures (BotPetPicture); nil for
-    /// a far dashboard's bot or a person. Moves with `petMoves`.
+    /// The bot whose pet stands in for this face when the phone uses pets
+    /// as pictures (BotPetPicture); nil for a person. Moves with `petMoves`.
     var petProfile: String? = nil
+    /// The far combined dashboard `petProfile` is on, nil for the one on screen.
+    var petDashboard: UUID? = nil
     var petMoves = false
 
     var body: some View {
         Group {
             if let petProfile {
-                BotPetPicture(profile: petProfile, size: size, moving: petMoves,
+                BotPetPicture(profile: petProfile, dashboard: petDashboard, size: size, moving: petMoves,
                               background: Self.color(for: colorString, name: name)) { picture }
             } else {
                 picture

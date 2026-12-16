@@ -57,6 +57,8 @@ extension PetPose {
 /// otherwise, so the place it sits in keeps its own look.
 struct BotPetMark: View {
     let profile: String
+    /// A far combined dashboard's bot: its pet is read from that dashboard.
+    var dashboard: UUID? = nil
     var pose: PetPose = .idle
     var height: CGFloat = 22
     var moving = true
@@ -71,13 +73,13 @@ struct BotPetMark: View {
 
     var body: some View {
         Group {
-            if shown, !(besideFace && pictures), let sheet = pets.pet(for: profile) {
+            if shown, !(besideFace && pictures), let sheet = pets.pet(for: profile, on: dashboard) {
                 PetSpriteView(sheet: sheet, pose: pose, height: height, moving: moving && pose != .idle)
             }
         }
-        .task(id: "\(profile)\u{1F}\(shown)\u{1F}\(follows)") {
+        .task(id: "\(dashboard?.uuidString ?? "")\u{1F}\(profile)\u{1F}\(shown)\u{1F}\(follows)") {
             guard shown, follows else { return }
-            await pets.follow(profile)
+            await pets.follow(profile, on: dashboard)
         }
     }
 }
@@ -88,6 +90,8 @@ struct BotPetMark: View {
 /// picture plays.
 struct BotPetPicture<Face: View>: View {
     let profile: String
+    /// A far combined dashboard's bot: its pet is read from that dashboard.
+    var dashboard: UUID? = nil
     let size: CGFloat
     let moving: Bool
     let background: Color
@@ -98,7 +102,7 @@ struct BotPetPicture<Face: View>: View {
 
     var body: some View {
         Group {
-            if shown, pictures, let sheet = pets.pet(for: profile) {
+            if shown, pictures, let sheet = pets.pet(for: profile, on: dashboard) {
                 ZStack {
                     background.opacity(0.35)
                     PetSpriteView(sheet: sheet, pose: .idle, height: size * 0.92, moving: moving)
@@ -107,9 +111,9 @@ struct BotPetPicture<Face: View>: View {
                 face()
             }
         }
-        .task(id: "\(pets.current().dashboard)\u{1F}\(profile)\u{1F}\(shown && pictures)") {
+        .task(id: "\(pets.place(dashboard).dashboard)\u{1F}\(profile)\u{1F}\(shown && pictures)") {
             guard shown, pictures else { return }
-            await pets.follow(profile)
+            await pets.follow(profile, on: dashboard)
         }
     }
 }

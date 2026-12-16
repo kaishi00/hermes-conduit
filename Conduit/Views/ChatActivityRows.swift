@@ -468,7 +468,9 @@ struct ChatWorkingLine: View {
     /// What the bot is saying through its pet (`conduit_pet_say`), while
     /// its pet shows in this line.
     private var petSaid: PetSaidLine? {
-        guard petsShown, !repliesElsewhere, let profile = rowState.petProfile, pets.pet(for: profile) != nil else { return nil }
+        // Lines are read from the dashboard on screen's plugin only.
+        guard petsShown, !repliesElsewhere, rowState.petDashboard == nil, let profile = rowState.petProfile,
+              pets.pet(for: profile) != nil else { return nil }
         return pets.said(for: profile)
     }
 
@@ -527,8 +529,8 @@ struct ChatWorkingLine: View {
                 HStack(spacing: 6) {
                     // The bot's pet (petdex), when it has one, in the orb's
                     // place: running at work, reviewing while it thinks.
-                    if petsShown, let profile = rowState.petProfile, pets.pet(for: profile) != nil {
-                        BotPetMark(profile: profile, pose: petPose, height: 24, follows: false)
+                    if petsShown, let profile = rowState.petProfile, pets.pet(for: profile, on: rowState.petDashboard) != nil {
+                        BotPetMark(profile: profile, dashboard: rowState.petDashboard, pose: petPose, height: 24, follows: false)
                     } else {
                         ConduitOrb(state: orbState)
                     }
@@ -544,13 +546,14 @@ struct ChatWorkingLine: View {
         }
         .accessibilityElement(children: .ignore)
         // On the switch too, so turning pets on reads the pet and off stops.
-        .task(id: petsShown ? rowState.petProfile : nil) {
+        .task(id: petsShown ? rowState.petProfile.map { "\(rowState.petDashboard?.uuidString ?? "")\u{1F}\($0)" } : nil) {
             guard petsShown, let profile = rowState.petProfile else { return }
-            await pets.follow(profile)
+            await pets.follow(profile, on: rowState.petDashboard)
         }
-        // What the bot says through its pet, read while it has one here.
-        .task(id: petsShown && pets.pet(for: rowState.petProfile ?? "") != nil ? rowState.petProfile : nil) {
-            guard petsShown, let profile = rowState.petProfile, pets.pet(for: profile) != nil else { return }
+        // What the bot says through its pet, read while it has one here (the
+        // dashboard on screen's bot: the line is its plugin's).
+        .task(id: petsShown && rowState.petDashboard == nil && pets.pet(for: rowState.petProfile ?? "") != nil ? rowState.petProfile : nil) {
+            guard petsShown, rowState.petDashboard == nil, let profile = rowState.petProfile, pets.pet(for: profile) != nil else { return }
             await pets.followSaid(profile)
         }
         .accessibilityLabel(AppLocalization.string("\(identity.name) is working", table: .chat))
