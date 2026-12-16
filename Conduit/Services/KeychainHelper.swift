@@ -471,6 +471,9 @@ enum KeychainHelper {
                 moved = false
                 continue
             }
+            // A delete refused leaves a copy under an id no row has, which
+            // nothing reads; the move counts as done, so a retry can't copy
+            // it back over a later sign-out of the row kept.
             delete(account: from)
         }
         return moved

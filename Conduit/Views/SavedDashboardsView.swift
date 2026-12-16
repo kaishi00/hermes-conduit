@@ -235,9 +235,10 @@ struct SavedDashboardsSettingsDetail: View {
 
     private func removeDashboard(_ row: SavedDashboardRowModel) {
         let wasActive = row.isActive
-        appState.removeDashboard(row.dashboard.id)
+        let removed = appState.removeDashboard(row.dashboard.id)
         rebuildRows()
-        if wasActive { close() }
+        // A removal the store refused keeps it, and the page says so.
+        if removed, wasActive { close() }
     }
 }
 
@@ -255,10 +256,9 @@ struct SavedDashboardRowModel: Identifiable {
     static func rows(_ appState: AppState) -> [SavedDashboardRowModel] {
         appState.savedDashboardRegistry.dashboards.map { dashboard in
             let id = dashboard.id
-            let hasAuth = id == appState.activeDashboardID
-                || KeychainHelper.loadCredentials(dashboardID: id) != nil
-                || KeychainHelper.loadConnection(dashboardID: id) != nil
-                || KeychainHelper.loadNativeOAuthTokens(dashboardID: id) != nil
+            // As switching reads it: a password saved for another address
+            // isn't this one's (issue 4710).
+            let hasAuth = id == appState.activeDashboardID || appState.hasSavedSignIn(dashboardID: id)
             return SavedDashboardRowModel(
                 dashboard: dashboard,
                 isActive: id == appState.activeDashboardID,

@@ -1102,6 +1102,59 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: olderVPS.id))
     }
 
+    /// Issue 4710: a copy at a removed dashboard's address that the list's
+    /// own save set aside, and that couldn't then be taken out, is taken out
+    /// at the next foreground, and the list reads as unsaved until it is.
+    func testARefusedTrimAfterTheRemovalsSaveIsTriedAgain() throws {
+        let mac = dashboard("Mac", "https://mac.tailnet.ts.net")
+        let vps = dashboard("VPS", "https://hermes.example.com")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps]))
+        // The main record also holds an entry at the VPS's address this
+        // build can't read: the removal's save sets it aside.
+        let older = UUID()
+        let entries = [mac, vps].map { #"{"id":"\#($0.id.uuidString)","label":"\#($0.label)","normalizedURL":"\#($0.normalizedURL)"}"# }
+        let saved = #"{"schemaVersion":1,"dashboards":[\#(entries.joined(separator: ",")),{"id":"\#(older.uuidString)","label":7,"normalizedURL":"https://hermes.example.com"}]}"#
+        KeychainHelper.saveDashboardRegistryData(Data(saved.utf8))
+        KeychainHelper.saveCredentials(
+            DashboardCredentials(baseURL: vps.normalizedURL, username: "hermes", password: "old", requiresFaceID: false),
+            dashboardID: older
+        )
+        // Setting it aside lands; taking it out again doesn't.
+        let aside = KeychainHelper.setAsideDashboardRegistryAccount
+        let keychain: InMemoryKeychainBackend = backend
+        keychain.afterWrite = { [weak keychain] account in
+            // Taking its only row out deletes the record: refuse that too.
+            if account == aside {
+                keychain?.failingAccounts = [aside]
+                keychain?.failingDeletes = [aside]
+            }
+        }
+        defer {
+            backend.afterWrite = nil
+            backend.failingAccounts = []
+            backend.failingDeletes = []
+            KeychainHelper.clearSetAsideDashboardRegistry()
+            KeychainHelper.clearCredentials(dashboardID: older)
+        }
+
+        XCTAssertTrue(appState.removeDashboard(vps.id))
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboards.map(\.id), [mac.id])
+        XCTAssertTrue(appState.savedDashboardsUnsaved, "What's aside still holds it")
+        XCTAssertEqual(SavedDashboardRegistryStore.unreadableDashboardIDs(), [older])
+        XCTAssertEqual(appState.pendingSetAsideForgets.first?.aside, [older], "Not counted as saved meanwhile")
+
+        XCTAssertEqual(appState.pendingSetAsideForgets.map(\.id), [vps.id])
+        backend.afterWrite = nil
+        backend.failingAccounts = []
+        backend.failingDeletes = []
+        appState.retryUnsavedDashboardRegistry()
+
+        XCTAssertFalse(appState.savedDashboardsUnsaved)
+        XCTAssertTrue(appState.pendingSetAsideForgets.isEmpty)
+        XCTAssertEqual(SavedDashboardRegistryStore.unreadableDashboardIDs(), [])
+        XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: older), "Its records go with it")
+    }
+
     /// Issue 4710: a saved password is sent only to its dashboard's own
     /// address, so one left on http after a move to https never is.
     func testASavedPasswordIsOnlySentToItsDashboardsAddress() {

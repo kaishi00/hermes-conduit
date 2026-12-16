@@ -344,6 +344,12 @@ final class AppState: ObservableObject {
     /// (issue 4710). Saved Dashboards says so, and the next change or the
     /// next foreground writes them again.
     @Published var savedDashboardsUnsaved = false
+    /// Removed dashboards whose copy set aside couldn't be taken out after
+    /// the list without them was saved: the next foreground tries again,
+    /// and Saved Dashboards says the list isn't saved until it lands.
+    /// `aside`: the rows set aside it takes out, which the sweep for removed
+    /// dashboards doesn't count as saved meanwhile.
+    var pendingSetAsideForgets: [(id: UUID, normalizedURL: String, aside: Set<UUID>)] = []
     /// The saved multi-dashboard registry (#148). `activeDashboardID` is the
     /// dashboard the user last chose — set at switch intent, kept on failed
     /// switches, so a selected target never silently falls back to another
