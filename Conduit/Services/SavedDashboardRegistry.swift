@@ -372,6 +372,7 @@ enum SavedDashboardRegistryStore {
             switch stored {
             case .partly(_, let rest): leaves[record] = .some(rest)
             case .unreadable: leaves[record] = .some(record)
+            // (decode never gives .absent: that's only no record at all.)
             case .registry, .absent: leaves[record] = .some(nil)
             }
         }
@@ -411,9 +412,10 @@ enum SavedDashboardRegistryStore {
         }
         var ids = Set<UUID>()
         for record in records {
-            // Not JSON at all: no build reads a dashboard from it.
-            guard let object = (try? JSONSerialization.jsonObject(with: record)) as? [String: Any] else { continue }
-            guard let entries = object["dashboards"] as? [Any] else { return nil }
+            // Not JSON at all: no build reads a dashboard from it. JSON of
+            // another shape may be a later build's.
+            guard let parsed = try? JSONSerialization.jsonObject(with: record, options: [.fragmentsAllowed]) else { continue }
+            guard let entries = (parsed as? [String: Any])?["dashboards"] as? [Any] else { return nil }
             for entry in entries {
                 guard let id = ((entry as? [String: Any])?["id"] as? String).flatMap(UUID.init(uuidString:)) else { return nil }
                 ids.insert(id)
@@ -622,10 +624,11 @@ enum SavedDashboardMigrator {
         // An empty registry beside an old password is an upgrade that ran on
         // a locked phone with only that password saved, which it couldn't
         // read: migrate again now that it can.
-        // Not when that registry is only what this build could read of it:
-        // the password may be a dashboard's it couldn't.
+        // Not when that registry is only what this build could read of it,
+        // or dashboards are set aside: the password may be one's it couldn't.
         if let read = stored.registry,
-           !(read.dashboards.isEmpty && !stored.isPartly && KeychainHelper.loadCredentials() != nil) {
+           !(read.dashboards.isEmpty && !stored.isPartly && SavedDashboardRegistryStore.setAsideRecords().isEmpty
+             && KeychainHelper.loadCredentials() != nil) {
             // What an earlier build set aside and this one can read is back.
             let existing = SavedDashboardRegistryStore.restoringSetAside(into: read)
             // The password record is adoptLeftoverCredentials' to retire:

@@ -641,12 +641,19 @@ extension AppState {
         }
         if let credentials = KeychainHelper.loadCredentials(dashboardID: id),
            Self.normalizedDashboardURL(credentials.baseURL) != newURL {
-            if sameHermes, sameListener || SavedDashboardAddress.isSecure(newURL), Self.normalizedDashboardURL(credentials.baseURL) == oldURL {
+            let savedForOld = Self.normalizedDashboardURL(credentials.baseURL) == oldURL
+                || SavedDashboardAddress.isSameListener(Self.normalizedDashboardURL(credentials.baseURL), oldURL)
+            if sameHermes, sameListener || SavedDashboardAddress.isSecure(newURL), savedForOld {
                 KeychainHelper.saveCredentials(
                     DashboardCredentials(baseURL: newURL, username: credentials.username,
                                          password: credentials.password, requiresFaceID: credentials.requiresFaceID),
                     dashboardID: id
                 )
+                // A password that didn't move would still be sent to the old
+                // address, over http after a move to https: it goes instead.
+                if KeychainHelper.loadCredentials(dashboardID: id).map({ Self.normalizedDashboardURL($0.baseURL) }) != newURL {
+                    clearSavedPassword(dashboardID: id)
+                }
             } else {
                 clearSavedPassword(dashboardID: id)
             }
