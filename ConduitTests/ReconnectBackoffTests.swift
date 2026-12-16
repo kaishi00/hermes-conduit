@@ -223,8 +223,16 @@ extension CarPlayTransportRecoveryTests {
     /// app delegate clears it): opened within 20 s, its sign-in still keeps
     /// its own start.
     func testABackgroundLaunchOpenedSoonKeepsItsOwnStart() {
+        let foreground = makeBackoffAppState(BackoffRecorder())
+        let processStart = Date().addingTimeInterval(-0.5)
+        foreground.launchStartForTimeline = processStart
+        foreground.noteLaunchState(.inactive)
+        XCTAssertEqual(foreground.launchStartForTimeline, processStart)
+
         let appState = makeBackoffAppState(BackoffRecorder())
-        appState.launchStartForTimeline = nil
+        appState.launchStartForTimeline = processStart
+        appState.noteLaunchState(.background)
+        XCTAssertNil(appState.launchStartForTimeline)
         appState.beginSignInTimeline("cold launch, password sign-in", coldLaunch: true)
         XCTAssertFalse(appState.launchTimelineAwaitsScreen)
         let signInStart = appState.connectionTimeline?.startedAt

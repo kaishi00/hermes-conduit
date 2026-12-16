@@ -43,9 +43,7 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
             // Health data) keeps its sign-in's own start in Last
             // connection, also when it is opened within the launch's 20 s:
             // nobody waited for it then.
-            if application.applicationState == .background {
-                AppStateRuntimeRegistry.shared.appState.launchStartForTimeline = nil
-            }
+            AppStateRuntimeRegistry.shared.appState.noteLaunchState(application.applicationState)
             // Low Power Mode and Low Data Mode stretch every poll.
             DeviceConditionsMonitor.shared.start()
             WatchVoiceLink.shared.activate()
