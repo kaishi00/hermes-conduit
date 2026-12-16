@@ -834,17 +834,28 @@ extension AppState {
         // trustworthy shared identifier exists — question text is the only
         // compatibility signal, and a full batch push must match the whole
         // question set, never just its first question.
+        //
+        // A settled copy goes only when it belongs to this ask of the
+        // question: it sits after the last message the user sent before
+        // Hermes' card. One from an earlier turn that asked the same words
+        // is a question of its own and keeps its record.
+        let liveIndex = messages.firstIndex { $0.clarify?.requestId == activity.requestId } ?? messages.endIndex
+        let turnStart = messages[..<liveIndex].lastIndex { $0.role == .user } ?? -1
         var supersededRequestIds: [String] = []
-        messages.removeAll { message in
+        var supersededIndices = IndexSet()
+        for (offset, message) in messages.enumerated() {
             guard let clarify = message.clarify,
                   clarify.requestId.hasPrefix(PendingDecisionPayload.relayRequestPrefix),
                   Self.pushCopyGivesWayToHermesCard(clarify),
                   Self.pushCardSupersededBy(clarify, live: activity) else {
-                return false
+                continue
             }
+            let settled = clarify.presentationStatus == .answered || clarify.presentationStatus == .expired
+            if settled && offset < turnStart { continue }
             supersededRequestIds.append(clarify.requestId)
-            return true
+            supersededIndices.insert(offset)
         }
+        messages.remove(atOffsets: supersededIndices)
         // The superseded card must also leave the presentation cache —
         // the ordinary flush re-appends still-pending stored cards, so
         // an in-memory-only removal would resurface as a duplicate

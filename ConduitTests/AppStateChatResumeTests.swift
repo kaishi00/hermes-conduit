@@ -4711,6 +4711,35 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertFalse(AppState.pushCopyGivesWayToHermesCard(answeredHere), "an answer given here stays")
     }
 
+    func testASettledPushCopyFromAnEarlierAskOfTheSameWordsStays() async {
+        // The same words asked again in a later turn are a question of their
+        // own: Hermes' new card takes only the copies of this ask.
+        let harness = makeHarness()
+        let appState = harness.appState
+        appState.activeSessionId = "stored-a"
+        let question = ClarifyQuestion(id: "q0", question: "Which environment?",
+                                       choices: [ClarifyChoice(label: "Staging", value: "Staging")])
+        var earlier = ClarifyActivity(requestId: "conduit-push-old111", questions: [question])
+        earlier.questions[0].status = .expired
+        earlier.isExpired = true
+        earlier.error = "This question ran out of time."
+        var thisAsk = ClarifyActivity(requestId: "conduit-push-new222", questions: [question])
+        thisAsk.questions[0].status = .expired
+        thisAsk.isExpired = true
+        thisAsk.error = "This question was already answered elsewhere."
+        appState.messages = [
+            ChatMessage(id: "clarify-conduit-push-old111", role: .clarify, content: "Which environment?",
+                        timestamp: "1", clarify: earlier),
+            ChatMessage(id: "user-2", role: .user, content: "Try again", timestamp: "2"),
+            ChatMessage(id: "clarify-conduit-push-new222", role: .clarify, content: "Which environment?",
+                        timestamp: "3", clarify: thisAsk)
+        ]
+
+        appState.removePushCardsSuperseded(by: ClarifyActivity(requestId: "gateway-rid-2", questions: [question]))
+        XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["conduit-push-old111"],
+                       "the earlier ask keeps its card; this ask's settled copy gives way")
+    }
+
     func testAResumeDropsACachedPushCopyOfHermesCard() async {
         // The reported case: the notification's copy is cached, and a resume
         // brings it back beside Hermes' own card for the same question.
