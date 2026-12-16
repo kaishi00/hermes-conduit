@@ -1270,7 +1270,7 @@ private struct ArtifactsList: View {
                                showFailure: Bool = true) async -> Bool {
         guard !Task.isCancelled, stillOwns(key) else { return false }
         // A video or a sound plays as it arrives, never downloaded whole first.
-        if await resolver.openStreamed(path, title: item.name) { return true }
+        if await resolver.openStreamed(path, title: item.name, stillWanted: { stillOwns(key) }) { return true }
         guard !Task.isCancelled, stillOwns(key) else { return false }
         switch await resolver.file(for: path) {
         case .downloaded(let read):

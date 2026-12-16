@@ -1365,7 +1365,7 @@ struct KanbanTaskDetailView: View {
         if let asset = await store.streamAttachment(attachment) {
             guard stillCurrent() else { return }
             let shown = MediaPreviewPresenter.shared.presentStream(asset, title: attachment.filename) { [store] in
-                try? await store.downloadAttachment(attachment)
+                try await store.downloadAttachment(attachment)
             }
             if shown { return }
         }

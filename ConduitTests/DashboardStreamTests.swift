@@ -49,7 +49,7 @@ final class DashboardStreamTests: XCTestCase {
     }
 
     func testTheAssetUsesConduitsOwnSchemeSoEveryAskIsSigned() {
-        let loader = DashboardStreamLoader(sign: { URLRequest(url: URL(string: "https://example.invalid/a")!) },
+        let loader = DashboardStreamLoader(sign: { _ in URLRequest(url: URL(string: "https://example.invalid/a")!) },
                                            session: .shared,
                                            probe: DashboardStreamProbe(length: 10, mimeType: "video/mp4"),
                                            filename: "clip.mp4")

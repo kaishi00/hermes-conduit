@@ -17,7 +17,7 @@ extension MediaPreviewPresenter {
     /// screen to present from.
     @discardableResult
     func presentStream(_ asset: AVURLAsset, title: String,
-                       download: (@MainActor () async -> DashboardDownloadedFile?)?) -> Bool {
+                       download: (@MainActor () async throws -> DashboardDownloadedFile)?) -> Bool {
         guard !Task.isCancelled, let presenter = Self.topViewController() else { return false }
         // A clip playing inline in a row would talk over this one.
         ChatAudioClipPlayer.shared.stop()
@@ -33,7 +33,7 @@ extension MediaPreviewPresenter {
 final class StreamedMediaController: UINavigationController {
     private let player: AVPlayer
     private let playerController = AVPlayerViewController()
-    private let download: (@MainActor () async -> DashboardDownloadedFile?)?
+    private let download: (@MainActor () async throws -> DashboardDownloadedFile)?
     private let turns: Bool
     private var turning = false
     private var statusWatch: NSKeyValueObservation?
@@ -41,7 +41,7 @@ final class StreamedMediaController: UINavigationController {
     private var interruption: NSObjectProtocol?
     private var sharing: Task<Void, Never>?
 
-    init(asset: AVURLAsset, title: String, download: (@MainActor () async -> DashboardDownloadedFile?)?) {
+    init(asset: AVURLAsset, title: String, download: (@MainActor () async throws -> DashboardDownloadedFile)?) {
         player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
         self.download = download
         turns = GatewayMediaKind(path: title) != .audio
@@ -129,22 +129,45 @@ final class StreamedMediaController: UINavigationController {
     }
 
     /// Downloads the whole file, then offers it to the share sheet, which
-    /// removes the copy when it closes.
+    /// removes the copy when it closes. A spinner stands in for Share while
+    /// it downloads, and a download that fails says why.
     private func share() {
         guard sharing == nil, let download else { return }
         let button = playerController.navigationItem.rightBarButtonItem
-        button?.isEnabled = false
+        let spinner = UIActivityIndicatorView(style: .medium)
+        spinner.startAnimating()
+        let waiting = UIBarButtonItem(customView: spinner)
+        waiting.accessibilityLabel = AppLocalization.string("Share")
+        playerController.navigationItem.rightBarButtonItem = waiting
         sharing = Task { @MainActor [weak self] in
             defer {
-                button?.isEnabled = true
+                self?.playerController.navigationItem.rightBarButtonItem = button
                 self?.sharing = nil
             }
-            guard let file = await download() else { return }
+            let file: DashboardDownloadedFile
+            do {
+                file = try await download()
+            } catch DashboardTicketBridgeError.oversizedResponse {
+                self?.shareFailed(AppLocalization.string("Too large to open on this phone"))
+                return
+            } catch {
+                if !Task.isCancelled { self?.shareFailed(AppLocalization.string("Couldn't open the share sheet. Try again.")) }
+                return
+            }
             guard !Task.isCancelled, self?.presentingViewController != nil else {
                 MediaPreviewPresenter.removeDirectory(file.directory)
                 return
             }
-            _ = MediaPreviewPresenter.shared.presentShare(stagedFile: file.file, in: file.directory)
+            if !MediaPreviewPresenter.shared.presentShare(stagedFile: file.file, in: file.directory) {
+                self?.shareFailed(AppLocalization.string("Couldn't open the share sheet. Try again."))
+            }
         }
+    }
+
+    private func shareFailed(_ message: String) {
+        guard presentingViewController != nil, presentedViewController == nil else { return }
+        let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: AppLocalization.string("OK"), style: .default))
+        present(alert, animated: true)
     }
 }

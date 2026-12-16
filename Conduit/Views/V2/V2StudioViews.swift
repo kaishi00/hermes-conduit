@@ -231,6 +231,13 @@ final class StudioFilmModel: ObservableObject {
         return film.previews.contains(file) || Self.onHostPlays(film, file)
     }
 
+    /// Whether the host lists a preview of `file`. Loads key on it as well as
+    /// on `playable`: a host file whose stream failed waits on its preview,
+    /// and the preview's arrival has to start the load again.
+    func hasPreview(_ file: String) -> Bool {
+        film?.previews.contains(file) == true
+    }
+
     /// A film on the host whose engine serves `file` in a form the phone plays.
     private static func onHostPlays(_ film: StudioFilm, _ file: String) -> Bool {
         film.onHost && StudioFilmsClient.isHostFile(file) && StudioFilmsClient.playsOnPhone(file)
@@ -792,7 +799,7 @@ private struct StudioWatch: View {
     /// preview yet (it may come after Watch opens) and Try again.
     private var loadKey: String {
         guard let cut else { return "" }
-        return "\(cut.file)|\(model.playable(cut.file))|\(attempt)"
+        return "\(cut.file)|\(model.playable(cut.file))|\(model.hasPreview(cut.file))|\(attempt)"
     }
 
     var body: some View {
@@ -1738,6 +1745,8 @@ private struct StudioShelfPreview: View {
     @State private var tried = false
     /// Counts Try again after a failed download.
     @State private var attempt = 0
+    /// The attempt whose stream is playing: a preview listed meanwhile doesn't restart it.
+    @State private var streamedAttempt: Int?
 
     private var available: Bool {
         model.playable(item.file)
@@ -1793,7 +1802,9 @@ private struct StudioShelfPreview: View {
             }
         }
         // Comes back by itself when the host's preview appears or goes.
-        .task(id: "\(attempt)-\(available)") {
+        .task(id: "\(attempt)-\(available)-\(model.hasPreview(item.file))") {
+            if streamedAttempt == attempt, player != nil { return }
+            streamedAttempt = nil
             player?.pause()
             player = nil
             url = nil
@@ -1807,6 +1818,7 @@ private struct StudioShelfPreview: View {
                 self.player = player
                 player.play()
                 tried = true
+                streamedAttempt = attempt
                 return
             }
             guard !Task.isCancelled else { return }

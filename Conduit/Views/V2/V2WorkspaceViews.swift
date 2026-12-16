@@ -956,7 +956,7 @@ struct WorkspaceFolderView: View {
         let resolver = resolver
         Task {
             // A video or a sound plays as it arrives, never downloaded whole first.
-            if isOpening(token), await resolver.openStreamed(entry.path, title: entry.name) {
+            if isOpening(token), await resolver.openStreamed(entry.path, title: entry.name, stillWanted: { isOpening(token) }) {
                 _ = finishOpening(token)
                 return
             }

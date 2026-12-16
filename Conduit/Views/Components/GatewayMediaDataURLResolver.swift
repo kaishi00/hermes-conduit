@@ -280,13 +280,19 @@ final class GatewayMediaDataURLResolver {
 
     /// Opens a gateway video or sound in the player as it arrives, Share
     /// downloading it then; false when it doesn't stream (the caller
-    /// downloads it as before).
-    func openStreamed(_ path: String, title: String? = nil) async -> Bool {
+    /// downloads it as before). `stillWanted` is asked once the stream
+    /// answers, before the player opens: a screen left meanwhile says no,
+    /// and nothing opens over the next one.
+    func openStreamed(_ path: String, title: String? = nil, stillWanted: () -> Bool = { true }) async -> Bool {
         guard let asset = await stream(for: path), !Task.isCancelled else { return false }
+        guard stillWanted() else { return true }
         let name = title ?? (path as NSString).lastPathComponent
         return MediaPreviewPresenter.shared.presentStream(asset, title: name) { [self] in
-            guard case .downloaded(let download) = await self.file(for: path) else { return nil }
-            return download
+            switch await self.file(for: path) {
+            case .downloaded(let download): return download
+            case .tooLarge: throw DashboardTicketBridgeError.oversizedResponse(limit: DashboardFileDownloadLimits.maxBytes)
+            case .unavailable: throw DashboardTicketBridgeError.notReady
+            }
         }
     }
 

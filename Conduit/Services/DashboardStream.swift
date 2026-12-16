@@ -62,7 +62,9 @@ final class DashboardStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unc
     /// The most one answer holds before it's handed to the player.
     private static let chunkBytes = 64 * 1024
 
-    typealias Sign = @Sendable () async throws -> URLRequest
+    /// Signs a request for the file; given the request the server just
+    /// refused (a 401), it signs past that sign-in instead.
+    typealias Sign = @Sendable (_ rejected: URLRequest?) async throws -> URLRequest
 
     /// Whether AVPlayer opens a file of this name as it is: a WebM, MKV,
     /// Ogg or FLAC doesn't, so those keep their download (and Quick Look).
@@ -94,22 +96,9 @@ final class DashboardStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unc
     /// The route's answer to its first two bytes: nil when it sends the
     /// file whole, so the caller downloads it as before.
     static func probe(_ sign: Sign, session: URLSession) async throws -> DashboardStreamProbe? {
-        var request = try await sign()
-        request.httpMethod = "GET"
-        request.timeoutInterval = 30
-        request.setValue("*/*", forHTTPHeaderField: "Accept")
-        request.setValue("bytes=0-1", forHTTPHeaderField: "Range")
-        let (bytes, response): (URLSession.AsyncBytes, URLResponse)
-        do {
-            (bytes, response) = try await session.bytes(for: request)
-        } catch {
-            throw DashboardTicketBridge.mappedTransportError(error)
-        }
+        let (bytes, http) = try await ranged("bytes=0-1", sign: sign, session: session)
         // never read the rest: a route that ignored the range would send the whole file
         defer { bytes.task.cancel() }
-        guard let http = response as? HTTPURLResponse else {
-            throw DashboardTicketBridgeError.http(status: 0, detail: "No response from the dashboard.")
-        }
         if http.statusCode == 401 { throw DashboardTicketBridgeError.signInRequired }
         if http.statusCode == 200 { return nil }
         guard let length = DashboardStreamProbe.length(status: http.statusCode,
@@ -120,6 +109,35 @@ final class DashboardStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unc
             )
         }
         return DashboardStreamProbe(length: length, mimeType: http.mimeType)
+    }
+
+    /// One ranged ask, signed. A 401 (a token the server revoked before
+    /// its stored expiry) is signed past and sent once more, as
+    /// `downloadFile` does; the answer to that is the caller's to read.
+    static func ranged(_ range: String, sign: Sign, session: URLSession) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
+        func send(_ rejected: URLRequest?) async throws -> (URLSession.AsyncBytes, HTTPURLResponse, URLRequest) {
+            var request = try await sign(rejected)
+            request.httpMethod = "GET"
+            request.timeoutInterval = 30
+            request.setValue("*/*", forHTTPHeaderField: "Accept")
+            request.setValue(range, forHTTPHeaderField: "Range")
+            let (bytes, response): (URLSession.AsyncBytes, URLResponse)
+            do {
+                (bytes, response) = try await session.bytes(for: request)
+            } catch {
+                throw DashboardTicketBridge.mappedTransportError(error)
+            }
+            guard let http = response as? HTTPURLResponse else {
+                bytes.task.cancel()
+                throw DashboardTicketBridgeError.http(status: 0, detail: "No response from the dashboard.")
+            }
+            return (bytes, http, request)
+        }
+        let (bytes, http, request) = try await send(nil)
+        guard http.statusCode == 401 else { return (bytes, http) }
+        bytes.task.cancel()
+        let (again, answer, _) = try await send(request)
+        return (again, answer)
     }
 
     /// An asset AVPlayer plays through this loader; it holds the loader.
@@ -161,15 +179,11 @@ final class DashboardStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unc
         let held = Held(loadingRequest)
         let task = Task { [sign, session, weak self] in
             do {
-                var request = try await sign()
-                request.httpMethod = "GET"
-                request.timeoutInterval = 30
-                request.setValue("*/*", forHTTPHeaderField: "Accept")
-                request.setValue(range, forHTTPHeaderField: "Range")
-                let (bytes, response) = try await session.bytes(for: request)
+                let (bytes, http) = try await Self.ranged(range, sign: sign, session: session)
                 defer { bytes.task.cancel() }
-                guard let http = response as? HTTPURLResponse, http.statusCode == 206 else {
-                    throw DashboardTicketBridgeError.http(status: (response as? HTTPURLResponse)?.statusCode ?? 0,
+                if http.statusCode == 401 { throw DashboardTicketBridgeError.signInRequired }
+                guard http.statusCode == 206 else {
+                    throw DashboardTicketBridgeError.http(status: http.statusCode,
                                                           detail: "The dashboard stopped sending this file in parts.")
                 }
                 var chunk = Data()
@@ -226,11 +240,21 @@ extension DashboardTicketBridge {
     ) async throws -> AVURLAsset? {
         guard !isInvalidated else { throw DashboardTicketBridgeError.notReady }
         // each stretch is signed afresh, so a sign-in renewed while it plays is used
-        let sign: DashboardStreamLoader.Sign = { [weak self] in
+        let sign: DashboardStreamLoader.Sign = { [weak self] rejected in
             guard let self else { throw DashboardTicketBridgeError.notReady }
-            return try await self.fileDownloadRequest(path: path)
+            return try await self.streamRequest(path: path, replacing: rejected)
         }
         guard let probe = try await DashboardStreamLoader.probe(sign, session: session) else { return nil }
         return DashboardStreamLoader(sign: sign, session: session, probe: probe, filename: filename).asset(filename: filename)
+    }
+
+    /// A stretch's signed request; after a 401 with a token not yet
+    /// expired, signed past that token as `downloadFile`'s retry is.
+    private func streamRequest(path: String, replacing rejected: URLRequest?) async throws -> URLRequest {
+        if let rejected {
+            guard let nativeOAuthSession, !isInvalidated else { throw DashboardTicketBridgeError.signInRequired }
+            return try await nativeOAuthSession.authorizedRequest(path: path, replacing: rejected)
+        }
+        return try await fileDownloadRequest(path: path)
     }
 }
