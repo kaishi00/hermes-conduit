@@ -395,6 +395,14 @@ extension ComposerDraftStoreTests {
         XCTAssertNil(SessionRewindSnapshot.text(of: .string(
             "look\n[screenshot]\n<memory-context>\n[System note: recalled]\n</memory-context>\n\nA plugin note."
         )))
+        // So did a clip turn: /retry and /undo never take Hermes' hint
+        // lines for the person's words.
+        XCTAssertNil(SessionRewindSnapshot.text(of: .string(
+            "[Audio attached at: /root/.hermes/media/song.mp3 | 0:42]\nWhat is this song?"
+        )))
+        XCTAssertNil(SessionRewindSnapshot.text(of: .string(
+            "[The user attached an audio file at: /root/.hermes/media/song.mp3]\nWhat is this song?"
+        )))
         XCTAssertEqual(
             SessionRewindSnapshot.text(of: .string("redo this\n\n<memory-context>\nrecalled\n</memory-context>")),
             "redo this"
