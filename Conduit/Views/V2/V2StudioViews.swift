@@ -219,6 +219,12 @@ final class StudioFilmModel: ObservableObject {
         guard let film else { return nil }
         let preview = film.previews.contains(file)
         guard preview || Self.onHostPlays(film, file) else { return nil }
+        if brokenStreams.contains(file) {
+            // a stream that broke while playing: the preview's download plays it instead
+            if preview { return nil }
+            // the engine's file is all there is: Try again streams it afresh
+            brokenStreams.remove(file)
+        }
         // With no preview listed, the engine's file is all there is: its
         // failure marks the file as a failed preview would (Try again).
         if !preview {
@@ -237,6 +243,18 @@ final class StudioFilmModel: ObservableObject {
             if !Task.isCancelled, !preview { failedPreviews.insert(file) }
             return nil
         }
+    }
+
+    /// Files whose stream failed once it was playing (the probe answered, a
+    /// later stretch didn't): their preview downloads instead.
+    private var brokenStreams: Set<String> = []
+
+    /// A streamed `file`'s player failed after it opened. With a preview
+    /// listed, the next load downloads it; without, the file reads as a
+    /// failed preview, so Watch and the Shelf offer Try again.
+    func streamBroke(_ file: String) {
+        brokenStreams.insert(file)
+        if film?.previews.contains(file) != true { failedPreviews.insert(file) }
     }
 
     /// Whether `file` can play on the phone now: the host keeps its preview,
@@ -801,6 +819,8 @@ private struct StudioWatch: View {
     @State private var shownFile: String?
     /// Counts Try again, so a failed download is asked for again.
     @State private var attempt = 0
+    /// Watches a streamed player for a stretch the host stops sending.
+    @State private var streamWatch: NSKeyValueObservation?
     @FocusState private var writing: Bool
 
     /// The Approved Cut when it's picked, or when it's the only Cut there is.
@@ -957,13 +977,32 @@ private struct StudioWatch: View {
         // played as it arrives; a host that sends files only whole gets the download
         if let asset = await model.stream(cut.file, client) {
             guard key == loadKey, !Task.isCancelled else { return }
-            player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+            let item = AVPlayerItem(asset: asset)
+            let file = cut.file
+            streamWatch = item.observe(\.status, options: [.new]) { item, _ in
+                guard item.status == .failed else { return }
+                Task { @MainActor in streamBroke(file) }
+            }
+            player = AVPlayer(playerItem: item)
             shownFile = cut.file
             return
         }
+        guard key == loadKey, !Task.isCancelled else { return }
         guard let url = await model.preview(cut.file, client), key == loadKey, !Task.isCancelled else { return }
         player = AVPlayer(url: url)
         shownFile = cut.file
+    }
+
+    /// The streamed `file` stopped playing: its preview downloads instead
+    /// (a load again), or, with none, Try again shows.
+    private func streamBroke(_ file: String) {
+        guard shownFile == file else { return }
+        streamWatch = nil
+        player?.pause()
+        player = nil
+        shownFile = nil
+        model.streamBroke(file)
+        if model.hasPreview(file) { attempt += 1 }
     }
 }
 
@@ -1765,9 +1804,23 @@ private struct StudioShelfPreview: View {
     @State private var attempt = 0
     /// The attempt whose stream is playing: a preview listed meanwhile doesn't restart it.
     @State private var streamedAttempt: Int?
+    /// Watches a streamed player for a stretch the host stops sending.
+    @State private var streamWatch: NSKeyValueObservation?
 
     private var available: Bool {
         model.playable(item.file)
+    }
+
+    /// The stream this attempt opened stopped playing: the preview
+    /// downloads instead (a load again), or, with none, Try again shows.
+    private func streamBroke(_ run: Int) {
+        guard run == attempt, streamedAttempt == run else { return }
+        streamWatch = nil
+        player?.pause()
+        player = nil
+        streamedAttempt = nil
+        model.streamBroke(item.file)
+        if model.hasPreview(item.file) { attempt += 1 } else { tried = true }
     }
 
     var body: some View {
@@ -1832,7 +1885,13 @@ private struct StudioShelfPreview: View {
             // that sends files only whole, or a picture, gets the download as before.
             if item.kind == "video" || item.kind == "audio", let asset = await model.stream(item.file, client) {
                 guard !Task.isCancelled else { return }
-                let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+                let streamed = AVPlayerItem(asset: asset)
+                let run = attempt
+                streamWatch = streamed.observe(\.status, options: [.new]) { streamed, _ in
+                    guard streamed.status == .failed else { return }
+                    Task { @MainActor in streamBroke(run) }
+                }
+                let player = AVPlayer(playerItem: streamed)
                 self.player = player
                 player.play()
                 tried = true
