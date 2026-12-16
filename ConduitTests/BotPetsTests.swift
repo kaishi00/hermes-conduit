@@ -96,22 +96,34 @@ final class BotPetsTests: XCTestCase {
         XCTAssertEqual(BotPets.key(dashboard: "a", profile: " "), BotPets.key(dashboard: "a", profile: "default"))
     }
 
-    func testAFarDashboardsBotIsReadOnItsOwnDashboard() {
+    func testAFarDashboardsBotIsReadOnItsOwnDashboard() throws {
         let pets = BotPets()
         let onScreen = UUID()
         let far = UUID()
-        pets.current = { (nil, onScreen.uuidString) }
+        let screenClient = HermesClient(connection: HermesConnection(baseUrl: "https://screen.example", ticket: "t"), profile: "default")
+        let farClient = HermesClient(connection: HermesConnection(baseUrl: "https://far.example", ticket: "t"), profile: "default")
+        pets.current = { (screenClient, onScreen.uuidString) }
         var asked: [UUID] = []
-        pets.farClient = { asked.append($0); return nil }
-        XCTAssertEqual(pets.place(nil).dashboard, onScreen.uuidString)
+        pets.farClient = { asked.append($0); return $0 == far ? farClient : nil }
+        XCTAssertTrue(pets.place(nil).client === screenClient)
+        XCTAssertTrue(pets.place(onScreen).client === screenClient)
         XCTAssertEqual(pets.place(onScreen).dashboard, onScreen.uuidString)
         XCTAssertEqual(asked, [], "the dashboard on screen reads on its own client")
+        XCTAssertTrue(pets.place(far).client === farClient)
         XCTAssertEqual(pets.place(far).dashboard, far.uuidString)
-        XCTAssertEqual(asked, [far])
-        // Its pet is kept under its own dashboard, never the screen's same-named bot's.
-        XCTAssertNil(pets.pet(for: "furina", on: far))
-        XCTAssertNotEqual(BotPets.key(dashboard: pets.place(far).dashboard, profile: "furina"),
-                          BotPets.key(dashboard: pets.place(nil).dashboard, profile: "furina"))
+        XCTAssertEqual(asked, [far, far])
+        // The same profile's pet on each dashboard is its own.
+        let image = try sheetImage()
+        let screenSheet = PetSheet.from(["enabled": .bool(true), "slug": .string("ember"), "spritesheetRevision": .string("1"),
+                                         "frameW": .number(4), "frameH": .number(4)], image: image)
+        let farSheet = PetSheet.from(["enabled": .bool(true), "slug": .string("moss"), "spritesheetRevision": .string("2"),
+                                      "frameW": .number(4), "frameH": .number(4)], image: image)
+        pets.holdForTesting(screenSheet, profile: "furina", dashboard: onScreen.uuidString)
+        pets.holdForTesting(farSheet, profile: "furina", dashboard: far.uuidString)
+        XCTAssertEqual(pets.pet(for: "furina")?.slug, "ember")
+        XCTAssertEqual(pets.pet(for: "Furina", on: onScreen)?.slug, "ember")
+        XCTAssertEqual(pets.pet(for: "furina", on: far)?.slug, "moss")
+        XCTAssertNil(pets.pet(for: "furina", on: UUID()), "an unread dashboard's bot has none yet")
     }
 
     func testASaidLineLastsAsAskedFromWhenItWasRead() throws {
@@ -137,7 +149,7 @@ final class BotPetsTests: XCTestCase {
         let answers = Answers()
         answers.left = [.read(["said": ["id": "a", "text": "Halfway there", "at": 0, "until": 60]]), .failed, .none]
         let done = expectation(description: "read three times")
-        pets.readSaid = { _ in
+        pets.readSaid = { _, _ in
             guard !answers.left.isEmpty else { return .none }
             let next = answers.left.removeFirst()
             if answers.left.isEmpty { done.fulfill() }

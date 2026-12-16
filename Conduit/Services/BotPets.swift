@@ -351,6 +351,11 @@ final class BotPets: ObservableObject {
         return held
     }
 
+    /// A sheet held as if read, for tests.
+    func holdForTesting(_ sheet: PetSheet?, profile: String, dashboard: String) {
+        sheets[Self.key(dashboard: dashboard, profile: profile)] = .some(sheet)
+    }
+
     /// Whether the bot's pet has been read (the picker waits before saying "None").
     func isRead(_ profile: String) -> Bool {
         sheets[Self.key(dashboard: current().dashboard, profile: profile)] != nil
@@ -492,28 +497,34 @@ final class BotPets: ObservableObject {
     /// asked from then, whatever the host's clock says.
     private var saidSeen: [String: Date] = [:]
 
-    /// Reads the line for the dashboard on screen: nil when there's none,
-    /// or its plugin has no /pet-said; a failed read keeps what showed.
-    var readSaid: @MainActor (_ profile: String) async -> PetSaidRead = { profile in
-        guard let state = AppStateRuntimeRegistry.shared.existing, state.isConnected,
-              state.notifierPlugin.reports(PetSaidLine.capability), let bridge = state.dashboardTicketBridge else { return .none }
+    /// Reads the line on the dashboard on screen (or `dashboard`, a far one's
+    /// kept connection): nil when there's none, or its plugin has no
+    /// /pet-said; a failed read keeps what showed.
+    var readSaid: @MainActor (_ profile: String, _ dashboard: UUID?) async -> PetSaidRead = { profile, dashboard in
+        guard let state = AppStateRuntimeRegistry.shared.existing else { return .none }
+        let far = dashboard.flatMap { $0 == state.activeDashboardID ? nil : state.runtime(for: $0) }
+        let connected = far?.isConnected ?? (dashboard == nil || dashboard == state.activeDashboardID ? state.isConnected : false)
+        let plugin = far?.notifierPlugin ?? state.notifierPlugin
+        let bridge = dashboard == nil || dashboard == state.activeDashboardID ? state.dashboardTicketBridge : far?.dashboardTicketBridge
+        guard connected, plugin.reports(PetSaidLine.capability), let bridge else { return .none }
         let path = DashboardPath.withProfile(PetSaidLine.path, profile: profile)
         guard let answer = try? await bridge.requestJSON(path: path, timeoutMilliseconds: 6_000) else { return .failed }
         return .read(answer)
     }
 
-    /// What the bot is saying through its pet now, on the dashboard on screen.
-    func said(for profile: String, now: Date = Date()) -> PetSaidLine? {
-        guard let line = said[Self.key(dashboard: current().dashboard, profile: profile)], line.until > now else { return nil }
+    /// What the bot is saying through its pet now, on the dashboard on
+    /// screen (or `dashboard`, a far one's bot).
+    func said(for profile: String, on dashboard: UUID? = nil, now: Date = Date()) -> PetSaidLine? {
+        guard let line = said[Self.key(dashboard: place(dashboard).dashboard, profile: profile)], line.until > now else { return nil }
         return line
     }
 
     /// Keeps the bot's line read while the working line shows: every
     /// `saidSeconds`, sooner as a line runs out, until the task is cancelled.
-    func followSaid(_ profile: String) async {
+    func followSaid(_ profile: String, on dashboard: UUID? = nil) async {
         while !Task.isCancelled {
-            let key = Self.key(dashboard: current().dashboard, profile: profile)
-            switch await readSaid(profile) {
+            let key = Self.key(dashboard: place(dashboard).dashboard, profile: profile)
+            switch await readSaid(profile, dashboard) {
             case .none:
                 if said[key] != nil { said[key] = nil }
             case .failed:

@@ -468,10 +468,9 @@ struct ChatWorkingLine: View {
     /// What the bot is saying through its pet (`conduit_pet_say`), while
     /// its pet shows in this line.
     private var petSaid: PetSaidLine? {
-        // Lines are read from the dashboard on screen's plugin only.
-        guard petsShown, !repliesElsewhere, rowState.petDashboard == nil, let profile = rowState.petProfile,
-              pets.pet(for: profile) != nil else { return nil }
-        return pets.said(for: profile)
+        guard petsShown, !repliesElsewhere, let profile = rowState.petProfile,
+              pets.pet(for: profile, on: rowState.petDashboard) != nil else { return nil }
+        return pets.said(for: profile, on: rowState.petDashboard)
     }
 
     private var phrase: String {
@@ -550,11 +549,12 @@ struct ChatWorkingLine: View {
             guard petsShown, let profile = rowState.petProfile else { return }
             await pets.follow(profile, on: rowState.petDashboard)
         }
-        // What the bot says through its pet, read while it has one here (the
-        // dashboard on screen's bot: the line is its plugin's).
-        .task(id: petsShown && rowState.petDashboard == nil && pets.pet(for: rowState.petProfile ?? "") != nil ? rowState.petProfile : nil) {
-            guard petsShown, rowState.petDashboard == nil, let profile = rowState.petProfile, pets.pet(for: profile) != nil else { return }
-            await pets.followSaid(profile)
+        // What the bot says through its pet, read while it has one here, from
+        // its own dashboard's plugin.
+        .task(id: petsShown && pets.pet(for: rowState.petProfile ?? "", on: rowState.petDashboard) != nil
+              ? rowState.petProfile.map { "\(rowState.petDashboard?.uuidString ?? "")\u{1F}\($0)" } : nil) {
+            guard petsShown, let profile = rowState.petProfile, pets.pet(for: profile, on: rowState.petDashboard) != nil else { return }
+            await pets.followSaid(profile, on: rowState.petDashboard)
         }
         .accessibilityLabel(AppLocalization.string("\(identity.name) is working", table: .chat))
         .accessibilityValue(phrase)
