@@ -397,3 +397,37 @@ final class ConnectionTimelineHistoryStore: @unchecked Sendable {
         queue.sync {}
     }
 }
+
+/// The last Send tap, step by step (issue 4716): a send that went nowhere
+/// leaves no request in the connection timeline (fast requests aren't
+/// listed, and one refused before it went has none), so Gateway Diagnostics
+/// shows where it stopped, under the connection timeline and copied with
+/// it. The same rules: English only, and never hosts, session ids, titles,
+/// the message's words or server error text.
+@MainActor
+final class SendTrace {
+    static let shared = SendTrace()
+
+    private(set) var timeline: ConnectionTimeline?
+
+    /// A Send tap (or Return): a new trace.
+    func begin(_ label: String) {
+        timeline = ConnectionTimeline(trigger: "last Send tap")
+        note(label)
+    }
+
+    /// A step of the send on its way. Nothing before the first tap.
+    func note(_ label: String, since startedAt: Date? = nil, error: Error? = nil) {
+        timeline?.record(label, since: startedAt, error: error)
+    }
+
+    /// The tap's first line: what it sent and the composer's state then.
+    static func tapLabel(hasText: Bool, attachments: Int, screenshot: Bool, waitsForChat: Bool, stagingDrop: Bool) -> String {
+        var parts: [String] = [hasText ? "text" : "no text"]
+        if attachments > 0 { parts.append(attachments == 1 ? "1 file" : "\(attachments) files") }
+        if screenshot { parts.append("a screenshot") }
+        if waitsForChat { parts.append("chat not ready") }
+        if stagingDrop { parts.append("a drop still staging") }
+        return "Send tapped: " + parts.joined(separator: ", ")
+    }
+}

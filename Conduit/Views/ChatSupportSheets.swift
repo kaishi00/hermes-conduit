@@ -169,13 +169,15 @@ struct GatewayDiagnosticsSheet: View {
     }
 
     /// The connection timeline, then the last call from Hermes (#449), the
-    /// last Grok Live, Qwen Live or Local Live call's steps and the last
-    /// Read Aloud reading's (issue 1641), so one Copy takes them all.
+    /// last Grok Live, Qwen Live or Local Live call's steps, the last
+    /// Read Aloud reading's (issue 1641) and the last Send tap's (issue
+    /// 4716), so one Copy takes them all.
     private var lastConnectionReport: String? {
         let reports = [
             appState.connectionTimeline?.report,
             appState.connectionHistory.report(excluding: appState.connectionTimeline),
-            appState.connectionDrops.report(), HermesCallTrace.shared.timeline?.report, LiveCallTrace.shared.report, LiveCallTrace.readAloud.report
+            appState.connectionDrops.report(), HermesCallTrace.shared.timeline?.report, LiveCallTrace.shared.report, LiveCallTrace.readAloud.report,
+            SendTrace.shared.timeline?.report
         ].compactMap { $0 }
         return reports.isEmpty ? nil : reports.joined(separator: "\n\n")
     }

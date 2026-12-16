@@ -267,4 +267,27 @@ extension DashboardTicketBridgeTests {
         XCTAssertEqual(events, ["Dashboard page process ended"])
         bridge.invalidate()
     }
+
+    @MainActor
+    func testTheLastSendTapIsTracedWithoutItsWords() {
+        // Issue 4716: a Send that went nowhere says where it stopped, by
+        // state alone, never the message's words.
+        XCTAssertEqual(
+            SendTrace.tapLabel(hasText: true, attachments: 1, screenshot: false, waitsForChat: true, stagingDrop: false),
+            "Send tapped: text, 1 file, chat not ready"
+        )
+        XCTAssertEqual(
+            SendTrace.tapLabel(hasText: false, attachments: 2, screenshot: true, waitsForChat: false, stagingDrop: true),
+            "Send tapped: no text, 2 files, a screenshot, a drop still staging"
+        )
+        let trace = SendTrace()
+        trace.note("before any tap")
+        XCTAssertNil(trace.timeline, "nothing is traced before the first tap")
+        trace.begin("Send tapped: text")
+        trace.note("Held: files wait until the chat is ready")
+        XCTAssertEqual(trace.timeline?.events.map(\.label), ["Send tapped: text", "Held: files wait until the chat is ready"])
+        XCTAssertTrue(trace.timeline?.report.hasPrefix("Conduit connection timeline: last Send tap") == true)
+        trace.begin("Send tapped: no text, 1 file")
+        XCTAssertEqual(trace.timeline?.events.count, 1, "each tap starts its own trace")
+    }
 }
