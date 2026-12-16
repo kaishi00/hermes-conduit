@@ -807,7 +807,7 @@ struct SessionRewindSnapshot: Equatable {
             let typed = MessageNormalizer.removingTurnContext(text, stored: true)
             // A clip went with it (Hermes' `[Audio attached at: …]` lines):
             // more than text, as a picture is.
-            guard MessageNormalizer.liftClipHints(typed, messageId: "").attachments.isEmpty else { return nil }
+            guard !MessageNormalizer.holdsClipLines(typed) else { return nil }
             return MessageNormalizer.trailingInlineImageMarkers(typed).count > 0 ? nil : typed
         case .array(let parts)? where !parts.isEmpty:
             var words: [String] = []
@@ -915,7 +915,8 @@ struct SessionRewindReceipt: Equatable {
         }
         rewoundCount = counted ?? 1
         let words = object["message"]?.stringValue ?? ""
-        text = words.isEmpty ? nil : words
+        // A clip turn's prefill is Hermes' lines, not the person's words.
+        text = words.isEmpty || MessageNormalizer.holdsClipLines(words) ? nil : words
         let rest = lines.dropFirst().joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         filesLine = rest.isEmpty ? nil : rest
     }
@@ -5755,7 +5756,9 @@ final class HermesClient: ObservableObject {
 
     /// `media.attach_bytes` refused the clip or doesn't exist (a Hermes
     /// before 1.0.4: -32601; a file Hermes doesn't read as audio or video:
-    /// 4016, or the authority's 4001): it still goes up, as a file.
+    /// 4016 or 4018, or the authority's contract check, a 4001
+    /// `invalid_params`): it still goes up, as a file. Any other 4001
+    /// would refuse a file too, so the send fails.
     static func isNativeClipRefusal(_ error: Error) -> Bool {
         if isMissingRPCMethod(error) { return true }
         guard let rpcError = error as? RpcError else { return false }
@@ -7785,12 +7788,20 @@ enum MessageNormalizer {
     /// A user turn's clips as attachments (a sent file's chip, which plays
     /// them), and its text without the lines above, as Hermes Desktop lifts
     /// them (`liftMediaHints`). Text without clips comes back as it is.
+    /// Whether a stored turn holds any of Hermes' clip lines (a hint, a
+    /// video's frame group, the soundtrack's marker, a text-mode note):
+    /// more than the person's words.
+    static func holdsClipLines(_ text: String) -> Bool {
+        liftClipHints(text, messageId: "").content != text
+    }
+
     static func liftClipHints(
         _ text: String,
         messageId: String
     ) -> (content: String, attachments: [Attachment]) {
         guard text.contains(" attached at: ") || text.contains("[Video frames from ")
-                || text.contains("[The user attached a") || text.contains("[The user sent a") else {
+                || text.contains("[The user attached a") || text.contains("[The user sent a")
+                || text.contains("[audio omitted: ") else {
             return (text, [])
         }
         var paths: [String] = []
