@@ -287,7 +287,9 @@ extension AppState {
 
     /// `trigger` names what started the restore in the connection
     /// timeline and the call trace.
-    func loadSavedConnection(trigger: String = "cold launch") {
+    static let coldLaunchTrigger = "cold launch"
+
+    func loadSavedConnection(trigger: String = AppState.coldLaunchTrigger) {
         #if DEBUG
         if let stub = Self.uiTestFailedConnectionStub() {
             let failureKind = Self.uiTestFailureKind()
@@ -328,8 +330,10 @@ extension AppState {
         // retried on screen, then the user picked another dashboard) owns
         // the flow.
         let switchGeneration = dashboardSwitchGeneration
+        // A cold launch's timeline may count from the process start.
+        let coldLaunch = trigger == Self.coldLaunchTrigger
         if KeychainHelper.loadNativeOAuthTokens(dashboardID: activeID) != nil {
-            beginConnectionTimeline("\(trigger), browser sign-in (OAuth)")
+            beginSignInTimeline("\(trigger), browser sign-in (OAuth)", coldLaunch: coldLaunch)
             presentOfflineChatIfAvailable(dashboardID: activeID)
             showLogin = false
             isConnecting = true
@@ -342,10 +346,11 @@ extension AppState {
                 )
             }
         } else if let credentials = KeychainHelper.loadCredentials(dashboardID: activeID) {
-            beginConnectionTimeline(
+            beginSignInTimeline(
                 credentials.requiresFaceID
                     ? "\(trigger), password sign-in with Face ID"
-                    : "\(trigger), password sign-in"
+                    : "\(trigger), password sign-in",
+                coldLaunch: coldLaunch
             )
             // A Face ID-protected dashboard reveals its saved copy only after
             // this launch's Face ID succeeds (restoreSavedCredentials).
@@ -366,7 +371,7 @@ extension AppState {
                 )
             }
         } else if let saved = KeychainHelper.loadConnection(dashboardID: activeID) {
-            beginConnectionTimeline("\(trigger), browser sign-in (saved ticket)")
+            beginSignInTimeline("\(trigger), browser sign-in (saved ticket)", coldLaunch: coldLaunch)
             presentOfflineChatIfAvailable(dashboardID: activeID)
             // Keep the authenticated app shell in place while WebKit restores
             // its cookie process. A cold WebKit launch is not evidence that the

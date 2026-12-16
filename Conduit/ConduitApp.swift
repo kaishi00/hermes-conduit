@@ -496,6 +496,8 @@ struct ConduitApp: App {
             // unless its screen names another bot (desktop#1265).
             .environment(\.conduitBackgroundOwner, ConduitBackgroundOwner(dashboard: appState.activeDashboardID, profile: appState.activeProfile))
             .background(WindowAccentTint(choice: accentChoice))
+            // A cold launch's timeline notes when its first screen is up.
+            .onAppear { appState.noteLaunchScreenUp() }
             // Notes touches app-wide so the backdrop can rest when idle.
             .background(InteractionIdleTouchProbe())
             // On a Mac, a mouse wheel over a list with swipe actions
