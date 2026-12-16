@@ -576,6 +576,9 @@ final class AppState: ObservableObject {
     /// with what each was read from: every Bots and Chats view reads them
     /// several times a redraw, hidden tabs' included (CombinedBotsMemo).
     var combinedBotsMemo = CombinedBotsMemo()
+    /// How long a sync's older pages wait before their failed read goes
+    /// again (loadDeferredCatalogPages). Test seam.
+    var deferredCatalogRetryDelay: Duration = .seconds(2)
     /// Each other combined dashboard's count of new Pulse cards (all-live
     /// stage 4d), read through its kept connection.
     @Published var combinedDashboardPulse: [UUID: CombinedDashboardPulse] = [:]
