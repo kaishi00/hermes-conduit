@@ -141,7 +141,7 @@ struct ConnectionTimeline: Equatable, Codable {
 
     /// One formatter for every line: the sheet reads the list each second.
     /// Only the main thread writes a summary.
-    private static let summaryClock: DateFormatter = {
+    static let summaryClock: DateFormatter = {
         let clock = DateFormatter()
         clock.locale = Locale(identifier: "en_US_POSIX")
         clock.dateFormat = "MM-dd HH:mm:ss"
@@ -423,7 +423,11 @@ final class SendTrace {
     @discardableResult
     func begin(_ label: String) -> Int {
         tap += 1
-        timeline = ConnectionTimeline(trigger: "last Send tap")
+        // Its clock time, as the earlier connections' lines have theirs: the
+        // trace stays until the next tap, under later connections too.
+        let clock = ConnectionTimeline.summaryClock
+        clock.timeZone = .current
+        timeline = ConnectionTimeline(trigger: "last Send tap, \(clock.string(from: Date()))")
         note(label)
         return tap
     }
@@ -432,13 +436,29 @@ final class SendTrace {
     /// (one kept again for a reconnect keeps its tap), else the latest tap
     /// (a later tap's words join it).
     func noteWaiting(_ id: UUID) {
+        // A requeue that joins a message already waiting keeps that
+        // message's owner.
+        if Self.sending != nil, waiting[id] != nil { return }
         waiting = [id: Self.sending ?? tap]
+    }
+
+    /// A waiting message went back to the draft instead of going.
+    func forgetWaiting(_ id: UUID) {
+        waiting[id] = nil
     }
 
     /// The tap a waiting message came from, for its delivery's `sending`;
     /// one saved before a relaunch belongs to no tap.
     func tap(waiting id: UUID) -> Int {
         waiting.removeValue(forKey: id) ?? -1
+    }
+
+    /// A step of a send the composer made (a tap's, or its waiting
+    /// message's): a voice turn, a call or a link's send writes nothing
+    /// into the tap's trace.
+    func noteSend(_ label: String, since startedAt: Date? = nil, error: Error? = nil) {
+        guard Self.sending != nil else { return }
+        note(label, since: startedAt, error: error)
     }
 
     /// A step of the send on its way. Nothing before the first tap, nor
