@@ -452,8 +452,10 @@ enum KeychainHelper {
     /// grant, password, Cloudflare token) to another: each goes only where
     /// the other has none of its own, and leaves once the other has one
     /// (issue 4710, a set-aside row skipped for one at its address).
-    static func moveScopedRecords(from source: UUID, to target: UUID) {
-        guard source != target else { return }
+    @discardableResult
+    static func moveScopedRecords(from source: UUID, to target: UUID) -> Bool {
+        guard source != target else { return true }
+        var moved = true
         let bases: [(String, CFString)] = [
             (key, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly),
             (dashboardCookieKey, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly),
@@ -465,9 +467,13 @@ enum KeychainHelper {
             let from = scopedAccount(base, dashboardID: source)
             guard let data = load(account: from) else { continue }
             let to = scopedAccount(base, dashboardID: target)
-            if load(account: to) == nil, !save(data, account: to, accessibility: accessibility) { continue }
+            if load(account: to) == nil, !save(data, account: to, accessibility: accessibility) {
+                moved = false
+                continue
+            }
             delete(account: from)
         }
+        return moved
     }
 
     /// Whether the record was written.

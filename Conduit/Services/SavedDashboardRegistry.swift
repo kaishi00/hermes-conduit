@@ -351,7 +351,8 @@ enum SavedDashboardRegistryStore {
     private static func saveSetAside(_ records: [Data]) -> Bool {
         guard !records.isEmpty else {
             KeychainHelper.clearSetAsideDashboardRegistry()
-            return true
+            // A delete the Keychain refused leaves the records there.
+            return setAsideRecords().isEmpty
         }
         guard let data = try? JSONEncoder().encode(records) else { return false }
         return KeychainHelper.saveSetAsideDashboardRegistryData(data)
@@ -372,12 +373,12 @@ enum SavedDashboardRegistryStore {
         // A row skipped for one at its address with another id: its scoped
         // password, cookies and ticket go to the row kept (Eric 2026-12-16,
         // issue 4710), so a second spelling of one address loses nothing.
-        var moves: [(from: UUID, to: UUID)] = []
+        var moves: [(from: UUID, to: UUID, record: Data)] = []
         for record in records {
             let stored = decode(record)
             for dashboard in stored.registry?.dashboards ?? [] where merged.dashboard(with: dashboard.id) == nil {
                 if let kept = merged.dashboard(atNormalizedURL: dashboard.normalizedURL) {
-                    if !moves.contains(where: { $0.from == dashboard.id }) { moves.append((dashboard.id, kept.id)) }
+                    if !moves.contains(where: { $0.from == dashboard.id }) { moves.append((dashboard.id, kept.id, record)) }
                 } else {
                     merged.dashboards.append(dashboard)
                 }
@@ -393,6 +394,11 @@ enum SavedDashboardRegistryStore {
         // for the next launch, rather than show rows a removal couldn't keep
         // out.
         if merged != registry, !save(merged) { return registry }
+        // A record whose skipped row's sign-in couldn't move stays aside
+        // whole, so the next launch tries the move again.
+        for move in moves where !KeychainHelper.moveScopedRecords(from: move.from, to: move.to) {
+            leaves[move.record] = .some(move.record)
+        }
         // Only the records restored here leave: one that save set aside (the
         // main record's unreadable part) stays.
         let now = setAsideRecords()
@@ -408,7 +414,6 @@ enum SavedDashboardRegistryStore {
             if merged != registry { save(registry) }
             return registry
         }
-        for move in moves { KeychainHelper.moveScopedRecords(from: move.from, to: move.to) }
         return merged
     }
 

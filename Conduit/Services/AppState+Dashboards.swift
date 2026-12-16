@@ -971,7 +971,7 @@ extension AppState {
             settleExpiredWidgetDashboardSwitch(generation: generation, widgetLease: widgetLease)
             return
         }
-        if let credentials = KeychainHelper.loadCredentials(dashboardID: id) {
+        if let credentials = savedSignInCredentials(dashboardID: id) {
             if !credentials.requiresFaceID {
                 presentOfflineChatIfAvailable(dashboardID: id)
                 if offlineChatPresentation != nil {
@@ -1228,8 +1228,12 @@ extension AppState {
             savedDashboardsUnsaved = true
             return false
         }
+        // The save can set aside the main record's unreadable part, which
+        // may hold a row at this address: that goes too.
+        let forgottenAgain = SavedDashboardRegistryStore.forgetSetAside(id, normalizedURL: removed.normalizedURL)
+        if forgottenAgain == nil { savedDashboardsUnsaved = true }
         // A row aside at its address under another id had records of its own.
-        for other in forgottenAside where other != id && savedDashboardRegistry.dashboard(with: other) == nil {
+        for other in forgottenAside.union(forgottenAgain ?? []) where other != id && savedDashboardRegistry.dashboard(with: other) == nil {
             KeychainHelper.clearConnection(dashboardID: other)
             KeychainHelper.clearCredentials(dashboardID: other)
             KeychainHelper.clearCloudflareAccess(dashboardID: other)
