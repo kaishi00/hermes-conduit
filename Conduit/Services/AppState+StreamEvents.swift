@@ -730,13 +730,14 @@ extension AppState {
                 matchingIndex = nil
             }
         }
+        let completedTool: ToolActivity?
         if let index = matchingIndex {
             let existing = messages[index].tool
             // A completion that names no tool, or only Tool Search's
             // wrapper, keeps the tool its start named.
             let keepsName = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || (ToolSearchBridge.isWrapper(name) && ToolSearchBridge.isConcrete(existing?.name))
-            messages[index].tool = ToolActivity(
+            let updatedTool = ToolActivity(
                 id: stableToolID ?? existing?.id,
                 name: keepsName ? (existing?.name ?? "") : name,
                 input: existing?.input,
@@ -746,15 +747,21 @@ extension AppState {
                 duration: existing?.duration
                     ?? ChatStepTiming.elapsed(from: messages[index].timestamp, to: Date())
             )
+            messages[index].tool = updatedTool
+            completedTool = updatedTool
         } else {
+            let newTool = ToolActivity(id: stableToolID, name: name, input: nil, output: output, status: .complete)
             messages.append(ChatMessage(
                 id: "tool-complete-\(Date().timeIntervalSince1970)",
                 role: .tool,
                 content: "",
                 timestamp: Self.localTimestamp(),
-                tool: ToolActivity(id: stableToolID, name: name, input: nil, output: output, status: .complete)
+                tool: newTool
             ))
+            completedTool = newTool
         }
+        let scopeProfile = liveChatScope?.profile ?? presentationProfile(for: streamSessionId)
+        let scopeSessionIDs = liveChatScope.map { Array($0.sessionIDs) } ?? presentationCacheSessionIDs(for: streamSessionId)
         // Off screen too: the record keys on the message and tool, and a
         // chat left mid-tool would otherwise restore it as still running.
         // A left chat's own ids and profile, never the chat on screen's: a
@@ -763,9 +770,20 @@ extension AppState {
             named: name,
             toolID: resolvedCacheToolID,
             messageID: adoptedMessageID,
-            profile: liveChatScope?.profile ?? presentationProfile(for: streamSessionId),
-            sessionIDs: liveChatScope.map { Array($0.sessionIDs) } ?? presentationCacheSessionIDs(for: streamSessionId)
+            profile: scopeProfile,
+            sessionIDs: scopeSessionIDs
         )
+        if let completedTool, completedTool.name.lowercased() == RichCard.toolName, floatingLiveCard.active != nil {
+            let cards = RichCard.cards(for: completedTool)
+            if cards.contains(where: { $0.live != nil }) {
+                floatingLiveCard.updateIfMatching(
+                    cards: cards,
+                    dashboardID: activeDashboardID,
+                    profile: scopeProfile,
+                    sessionIDs: scopeSessionIDs
+                )
+            }
+        }
     }
 
     func applyStreamEvent(

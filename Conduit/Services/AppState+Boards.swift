@@ -217,4 +217,36 @@ extension AppState {
             return try await bridge.requestJSON(path: path)
         }
     }
+
+    // MARK: - Floating live cards (#4702)
+
+    /// Pops a `live` card out of the open chat into the floating overlay (or
+    /// closes it if the same live card is already floating).
+    func toggleFloatLiveCard(_ card: RichCard) {
+        guard offlineChatPresentation == nil, card.live != nil else { return }
+        let sessionIDs = activeChatArtifactSessionIDs
+        let primaryID = activeSessionId ?? sessionIDs.first ?? ""
+        guard !primaryID.isEmpty else { return }
+        let profile = activeChatStoreProfile
+        let title = sessions.first(where: { sessionIDs.contains($0.id) })?.title
+        floatingLiveCard.toggleFloat(
+            card,
+            dashboardID: activeDashboardID,
+            profile: profile,
+            sessionID: primaryID,
+            sessionIDs: sessionIDs,
+            chatTitle: title,
+            gatewayResolver: gatewayMediaResolver
+        )
+    }
+
+    /// Jumps back to the chat that owns `state` when the user taps the
+    /// floating card or restores from system Picture in Picture.
+    func openFloatingLiveCardChat(_ state: FloatingLiveCardState) {
+        guard !state.primarySessionID.isEmpty else { return }
+        openLinkedSession(
+            state.primarySessionID,
+            unavailable: AppLocalization.string("That chat is no longer available.")
+        )
+    }
 }

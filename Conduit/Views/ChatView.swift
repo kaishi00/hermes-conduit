@@ -3180,7 +3180,13 @@ struct ChatBoardView: View {
             } else if current.isEmpty {
                 RichLiveUpdatedLine(title: board.cards.first?.title)
             } else {
-                RichCardsView(cards: current, tabs: board.tabs && current.count > 1)
+                let canFloat = appState.offlineChatPresentation == nil
+                RichCardsView(
+                    cards: current,
+                    tabs: board.tabs && current.count > 1,
+                    floatingController: canFloat ? appState.floatingLiveCard : nil,
+                    onFloatLiveCard: canFloat ? { card in appState.toggleFloatLiveCard(card) } : nil
+                )
             }
             if followUps, rowID == rowState.followUpBoardRowID, !board.followUps.isEmpty {
                 RichBoardFollowUps(followUps: board.followUps, composer: appState.predictive,

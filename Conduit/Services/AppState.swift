@@ -5143,6 +5143,16 @@ final class AppState: ObservableObject {
         sync.onCards = { [weak self] cards in self?.showPresentedCards(cards) }
         return sync
     }()
+    /// Floating live card popped out of a chat into an in-app overlay and
+    /// system Picture in Picture (FloatingLiveCardController.swift, issue 4702).
+    lazy var floatingLiveCard: FloatingLiveCardController = {
+        let controller = FloatingLiveCardController()
+        controller.onRestoreFromPiP = { [weak self, weak controller] in
+            guard let self, let state = controller?.active else { return }
+            self.openFloatingLiveCardChat(state)
+        }
+        return controller
+    }()
     /// A card Hermes showed during a Classic voice conversation, open over it.
     @Published var classicVoiceCard: PresentedCard?
     /// The cards `classicVoiceCard` holds, so ones arriving while it's open

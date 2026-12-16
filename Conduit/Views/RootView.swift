@@ -64,6 +64,12 @@ struct RootView: View {
                     .accessibilityHidden(true)
             }
 
+            if !appState.showLogin && (appState.connection != nil || appState.offlineChatPresentation != nil) {
+                FloatingLiveCardOverlay(controller: appState.floatingLiveCard) { state in
+                    appState.openFloatingLiveCardChat(state)
+                }
+            }
+
             if showPrivacyShield {
                 ZStack {
                     Rectangle()
