@@ -509,6 +509,7 @@ extension AppStateVoiceCapabilityTests {
         let liveKey = try XCTUnwrap(resolver.liveCardFrameKey(for: "desktop-agent#0", chat: "chat-a"))
         let otherChatLiveKey = try XCTUnwrap(resolver.liveCardFrameKey(for: "desktop-agent#0", chat: "chat-b"))
         XCTAssertNotEqual(liveKey, otherChatLiveKey, "two chats sharing a live card name must not share cached frames")
+        XCTAssertNil(resolver.liveCardFrameKey(for: "desktop-agent#0", chat: nil), "surfaces without chat identity skip prior-frame reuse")
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4))
         let frame = renderer.image { ctx in
             UIColor.systemBlue.setFill()

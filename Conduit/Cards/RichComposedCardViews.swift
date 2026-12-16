@@ -22,7 +22,7 @@ struct RichComposedCard: View {
     var body: some View {
         RichInfoCardFrame(title: card.title, source: card.source) {
             VStack(alignment: .leading, spacing: 12) {
-                ForEach(Array(shownSections.enumerated()), id: \.offset) { sectionIndex, section in
+                ForEach(shownSections, id: \.offset) { sectionIndex, section in
                     RichComposedSection(card: card, section: section, sectionIndex: sectionIndex, values: $values)
                 }
                 if card.sections.contains(where: \.more) {
@@ -77,8 +77,8 @@ struct RichComposedCard: View {
     /// The open chat's test for one chat under two ids (AppState).
     private var sameChat: @MainActor (String, String) -> Bool { context?.sameChat ?? { $0 == $1 } }
 
-    private var shownSections: [RichSection] {
-        open ? card.sections : card.sections.filter { !$0.more }
+    private var shownSections: [(offset: Int, element: RichSection)] {
+        open ? Array(card.sections.enumerated()) : card.sections.enumerated().filter { !$0.element.more }
     }
 
     private func restart() {

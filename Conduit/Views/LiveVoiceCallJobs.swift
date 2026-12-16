@@ -306,7 +306,10 @@ struct LiveVoiceScreenCardSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                let callMediaResolver = appState.gatewayMediaResolver(forDashboard: appState.voiceCallDashboardID)
+                let callMediaResolver = appState.gatewayMediaResolver(
+                    forDashboard: appState.voiceCallDashboardID,
+                    profile: appState.voiceCallProfile
+                )
                 VStack(alignment: .leading, spacing: 16) {
                     if !cards.isEmpty {
                         // A call going on on another dashboard reads its

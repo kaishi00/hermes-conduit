@@ -4344,6 +4344,9 @@ final class AppState: ObservableObject {
     var voiceCallStarts = 0
     /// The call kept with its chat whose transcript is open (#556).
     @Published var chatCallTranscript: VoiceChatCall?
+    /// Profile under which `chatCallTranscript` was fetched, so media in its
+    /// cards resolves against the call's profile rather than `activeProfile`.
+    var chatCallTranscriptProfile: String?
     /// The call card tap whose fetch may still set the transcript.
     var chatCallTranscriptRequest: UUID?
     /// A call Hermes made (#449) that the live call now connecting answers.
