@@ -823,7 +823,9 @@ extension AppState {
         // plugin-minted), so one logical clarify never renders two
         // answerable cards. A copy whose relay answer failed (.error) goes
         // too: it is still answerable, and Hermes' card is the answer path
-        // now. Resolved history stays visible, and a
+        // now. So does one settled with no answer from this device (the
+        // plugin released it as Hermes' card won): Hermes' card holds the
+        // record (issue 4683). A copy this device answered stays, and a
         // .submitting card is left alone: its relay answer may already
         // be in flight and will settle it by request id.
         //
@@ -836,7 +838,7 @@ extension AppState {
         messages.removeAll { message in
             guard let clarify = message.clarify,
                   clarify.requestId.hasPrefix(PendingDecisionPayload.relayRequestPrefix),
-                  clarify.presentationStatus == .pending || clarify.presentationStatus == .error,
+                  Self.pushCopyGivesWayToHermesCard(clarify),
                   Self.pushCardSupersededBy(clarify, live: activity) else {
                 return false
             }
@@ -860,6 +862,24 @@ extension AppState {
                 profile: presentationProfile(for: activeSessionId),
                 sessionIDs: cacheSessionIDs
             )
+        }
+    }
+
+    /// Whether a relay copy of a question leaves the chat for Hermes' own
+    /// card of it: still answerable, its relay answer failed, or settled
+    /// with no answer from this device (answered elsewhere, released or run
+    /// out), whose record Hermes' card already holds (issue 4683). A copy
+    /// whose answer is on its way, or that this device answered, stays.
+    static func pushCopyGivesWayToHermesCard(_ clarify: ClarifyActivity) -> Bool {
+        switch clarify.presentationStatus {
+        case .pending, .error:
+            return true
+        case .submitting:
+            return false
+        case .answered, .expired:
+            return !clarify.questions.contains { question in
+                question.status == .submitting || (question.status == .answered && question.answer != nil)
+            }
         }
     }
 

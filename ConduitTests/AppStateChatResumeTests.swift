@@ -4677,6 +4677,40 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["gateway-rid-1"])
     }
 
+    /// The plugin releases its parked copy as soon as Hermes' card wins, so
+    /// the copy can read "answered elsewhere" before Hermes' card settles:
+    /// it goes then too, and one question shows one card (issue 4683). A
+    /// copy this device answered keeps its answer.
+    func testAPushCopyReleasedAsAnsweredElsewhereGoesWhenHermesCardIsAnswered() async {
+        let harness = makeHarness()
+        let appState = harness.appState
+        appState.activeSessionId = "stored-a"
+        let question = ClarifyQuestion(id: "q0", question: "Which color?",
+                                       choices: [ClarifyChoice(label: "Red", value: "Red")])
+        var released = ClarifyActivity(requestId: "conduit-push-abc123", questions: [question])
+        released.questions[0].status = .expired
+        released.isExpired = true
+        released.error = "This question was already answered elsewhere."
+        var answeredHere = ClarifyActivity(requestId: "conduit-push-def456", questions: [question])
+        answeredHere.questions[0].status = .answered
+        answeredHere.questions[0].answer = "Red"
+        appState.messages = [
+            ChatMessage(id: "clarify-gateway-rid-1", role: .clarify, content: "Which color?", timestamp: "1",
+                        clarify: ClarifyActivity(requestId: "gateway-rid-1", questions: [question])),
+            ChatMessage(id: "clarify-conduit-push-abc123", role: .clarify, content: "Which color?",
+                        timestamp: "2", clarify: released)
+        ]
+        var hermesCard = ClarifyActivity(requestId: "gateway-rid-1", questions: [question])
+        hermesCard.questions[0].status = .answered
+        hermesCard.questions[0].answer = "Red"
+
+        appState.keepQuestionCopiesOut(answeredOn: hermesCard)
+        XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["gateway-rid-1"])
+
+        XCTAssertTrue(AppState.pushCopyGivesWayToHermesCard(released))
+        XCTAssertFalse(AppState.pushCopyGivesWayToHermesCard(answeredHere), "an answer given here stays")
+    }
+
     func testAResumeDropsACachedPushCopyOfHermesCard() async {
         // The reported case: the notification's copy is cached, and a resume
         // brings it back beside Hermes' own card for the same question.
