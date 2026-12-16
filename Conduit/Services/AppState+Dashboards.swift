@@ -1233,8 +1233,9 @@ extension AppState {
         // One refused waits for the next foreground's retry, and Saved
         // Dashboards keeps saying the list isn't saved until it lands.
         let forgottenAgain = SavedDashboardRegistryStore.forgetSetAside(id, normalizedURL: removed.normalizedURL)
-        if forgottenAgain == nil {
-            pendingSetAsideForgets.append((id, removed.normalizedURL))
+        if forgottenAgain == nil, !pendingSetAsideForgets.contains(where: { $0.id == id }) {
+            let aside = SavedDashboardRegistryStore.setAsideIDs(matching: id, normalizedURL: removed.normalizedURL)
+            pendingSetAsideForgets.append((id, removed.normalizedURL, aside))
         }
         // A row aside at its address under another id had records of its own.
         for other in forgottenAside.union(forgottenAgain ?? []) where other != id && savedDashboardRegistry.dashboard(with: other) == nil {
@@ -1375,10 +1376,12 @@ extension AppState {
             if let removed { endSharing(boundTo: removed) }
             return
         }
-        var saved = (saved ?? Set(savedDashboardRegistry.dashboards.map(\.id))).union(unreadable)
-        // The one just removed is removed, even while a copy of it waits to
-        // be taken out of what's set aside.
-        if let removed { saved.remove(removed) }
+        // A removed dashboard whose copy still waits to be taken out of
+        // what's set aside is removed, not kept with the unreadable ones.
+        var waiting = pendingSetAsideForgets.reduce(into: Set<UUID>()) { $0.formUnion($1.aside); $0.insert($1.id) }
+        if let removed { waiting.insert(removed) }
+        let saved = (saved ?? Set(savedDashboardRegistry.dashboards.map(\.id)))
+            .union(unreadable.subtracting(waiting))
         LocationSharingController.shared.endSharing(unlessBoundTo: saved)
         dropRelayPairingsOfRemovedDashboards(saved: saved)
         endHealthAndPhoneSharing(unlessBoundTo: saved)

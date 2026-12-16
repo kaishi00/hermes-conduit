@@ -1123,11 +1123,16 @@ final class AppStateMultiDashboardTests: XCTestCase {
         let aside = KeychainHelper.setAsideDashboardRegistryAccount
         let keychain: InMemoryKeychainBackend = backend
         keychain.afterWrite = { [weak keychain] account in
-            if account == aside { keychain?.failingAccounts = [aside] }
+            // Taking its only row out deletes the record: refuse that too.
+            if account == aside {
+                keychain?.failingAccounts = [aside]
+                keychain?.failingDeletes = [aside]
+            }
         }
         defer {
             backend.afterWrite = nil
             backend.failingAccounts = []
+            backend.failingDeletes = []
             KeychainHelper.clearSetAsideDashboardRegistry()
             KeychainHelper.clearCredentials(dashboardID: older)
         }
@@ -1136,37 +1141,18 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertEqual(appState.savedDashboardRegistry.dashboards.map(\.id), [mac.id])
         XCTAssertTrue(appState.savedDashboardsUnsaved, "What's aside still holds it")
         XCTAssertEqual(SavedDashboardRegistryStore.unreadableDashboardIDs(), [older])
+        XCTAssertEqual(appState.pendingSetAsideForgets.first?.aside, [older], "Not counted as saved meanwhile")
 
+        XCTAssertEqual(appState.pendingSetAsideForgets.map(\.id), [vps.id])
         backend.afterWrite = nil
         backend.failingAccounts = []
+        backend.failingDeletes = []
         appState.retryUnsavedDashboardRegistry()
 
         XCTAssertFalse(appState.savedDashboardsUnsaved)
+        XCTAssertTrue(appState.pendingSetAsideForgets.isEmpty)
         XCTAssertEqual(SavedDashboardRegistryStore.unreadableDashboardIDs(), [])
         XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: older), "Its records go with it")
-    }
-
-    /// Issue 4710: a skipped row's sign-in whose copy can't be deleted from
-    /// under its old id hasn't moved: its record stays aside for the next try.
-    func testAMoveWhoseSourceCantBeDeletedIsntDone() {
-        let from = UUID(), to = UUID()
-        KeychainHelper.saveCredentials(
-            DashboardCredentials(baseURL: "https://mac.tailnet.ts.net", username: "hermes", password: "s3cret", requiresFaceID: false),
-            dashboardID: from
-        )
-        backend.failingDeletes = [KeychainHelper.scopedAccount("hermes-conduit.credentials.v1", dashboardID: from)]
-        defer {
-            backend.failingDeletes = []
-            KeychainHelper.clearCredentials(dashboardID: from)
-            KeychainHelper.clearCredentials(dashboardID: to)
-        }
-
-        XCTAssertFalse(KeychainHelper.moveScopedRecords(from: from, to: to))
-        XCTAssertEqual(KeychainHelper.loadCredentials(dashboardID: to)?.password, "s3cret")
-
-        backend.failingDeletes = []
-        XCTAssertTrue(KeychainHelper.moveScopedRecords(from: from, to: to))
-        XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: from))
     }
 
     /// Issue 4710: a saved password is sent only to its dashboard's own

@@ -417,6 +417,25 @@ enum SavedDashboardRegistryStore {
         return merged
     }
 
+    /// The ids of the rows set aside that a removal of `id` at
+    /// `normalizedURL` takes out, read without writing: while that write is
+    /// refused they're a removed dashboard's, not saved ones.
+    static func setAsideIDs(matching id: UUID, normalizedURL: String) -> Set<UUID> {
+        var ids = Set<UUID>()
+        for record in setAsideRecords() {
+            guard let object = (try? JSONSerialization.jsonObject(with: record)) as? [String: Any],
+                  let entries = object["dashboards"] as? [Any] else { continue }
+            for case let entry as [String: Any] in entries {
+                guard let entryID = (entry["id"] as? String).flatMap(UUID.init(uuidString:)) else { continue }
+                let url = entry["normalizedURL"] as? String
+                if entryID == id || url.map({ $0 == normalizedURL || SavedDashboardAddress.isSameListener($0, normalizedURL) }) ?? false {
+                    ids.insert(entryID)
+                }
+            }
+        }
+        return ids
+    }
+
     /// Takes a removed dashboard out of what's set aside, by its id and by
     /// its address, so a restore can't bring it back (issue 4710). Entries
     /// this build can't read stay unless their id or address is the removed

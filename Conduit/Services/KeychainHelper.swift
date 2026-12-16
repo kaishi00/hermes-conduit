@@ -471,10 +471,10 @@ enum KeychainHelper {
                 moved = false
                 continue
             }
+            // A delete refused leaves a copy under an id no row has, which
+            // nothing reads; the move counts as done, so a retry can't copy
+            // it back over a later sign-out of the row kept.
             delete(account: from)
-            // A delete refused leaves the copy under the old id: the move
-            // isn't done, so the record stays aside and it's tried again.
-            if load(account: from) != nil { moved = false }
         }
         return moved
     }
