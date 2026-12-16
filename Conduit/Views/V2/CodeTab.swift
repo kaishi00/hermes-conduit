@@ -31,7 +31,7 @@ struct CodeTerminalPage: View {
     @StateObject private var display = CodeDisplay()
     @Environment(\.scenePhase) private var scene
     @State private var restoreKeyboard = true
-    @ScaledMetric(relativeTo: .body) private var pointSize: CGFloat = 13
+    @ScaledMetric(relativeTo: .body) private var pointSize: CGFloat = CodeDisplay.pointSize
     let active: Bool
     let connected: Bool
     let supported: Bool
@@ -123,7 +123,7 @@ struct CodeTerminalPage: View {
             }
             .lineLimit(1)
             .accessibilityElement(children: .combine)
-            .accessibilityHint(session.selected.map { Text(verbatim: $0.title) } ?? Text(""))
+            .modifier(CodeHeaderHint(title: session.selected?.title))
             .frame(maxWidth: .infinity, alignment: .leading)
             if session.selected != nil {
                 if typing {
@@ -207,6 +207,8 @@ struct CodeTerminalPage: View {
 /// the clipboard, or change Conduit's workspace.
 @MainActor
 final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate {
+    /// The terminal's text size before Dynamic Type scales it.
+    nonisolated static let pointSize: CGFloat = 13
     @Published private(set) var view = CodeTerminalView(frame: CGRect(x: 0, y: 0, width: 360, height: 440))
     private weak var session: CodeSession?
 
@@ -218,11 +220,11 @@ final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate 
         guard self.session !== session || view.terminalDelegate == nil else { return }
         self.session = session
         view.terminalDelegate = self
+        view.font = UIFont.monospacedSystemFont(ofSize: Self.pointSize, weight: .regular)
         view.allowMouseReporting = false
         view.onPaste = { [weak session] text, bracketed in
             session?.paste(text, bracketed: bracketed)
         }
-        view.font = UIFont.monospacedSystemFont(ofSize: 13, weight: .regular)
         view.nativeBackgroundColor = .black
         view.nativeForegroundColor = .white
         view.keyboardAppearance = .dark
@@ -319,5 +321,13 @@ private struct CodeTerminalSurface: UIViewRepresentable {
             uiView.font = UIFont.monospacedSystemFont(ofSize: pointSize, weight: .regular)
         }
         uiView.acceptsInput = acceptsInput
+    }
+}
+
+/// Names the attached terminal to VoiceOver, and nothing when none is.
+private struct CodeHeaderHint: ViewModifier {
+    let title: String?
+    func body(content: Content) -> some View {
+        if let title, !title.isEmpty { content.accessibilityHint(Text(verbatim: title)) } else { content }
     }
 }

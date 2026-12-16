@@ -63,6 +63,8 @@ extension SidebarLayoutTests {
         ]
         let shown = PlacesPreview.pulseCards(cards)
         XCTAssertEqual(shown.map(\.id), [4, 2])
+        // Newest first whatever order the feed sends them in.
+        XCTAssertEqual(PlacesPreview.pulseCards(cards.reversed()).map(\.id), [4, 2])
         // Nothing open: no cards, so Places shows Pulse as one row.
         XCTAssertTrue(PlacesPreview.pulseCards([cards[1]]).isEmpty)
     }

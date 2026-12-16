@@ -646,6 +646,27 @@ extension SidebarLayoutTests {
         XCTAssertNil(V2StatusStrip(insets: EdgeInsets(top: 24, leading: 0, bottom: 20, trailing: 84), isPhone: false))
     }
 
+    func testAPageBesideADuosStripTabsFoldsItsToolbar() {
+        // Pulse as its tab's root on the outer screen: its buttons share
+        // the strip with the tabs, so it keeps two (issue 4680).
+        XCTAssertTrue(V2StatusStrip.pageToolbarFolds(hasStatusStrip: true, isSplit: false, isRootCovered: false))
+        XCTAssertEqual(V2StatusStrip.pageToolbarLimit, 2)
+        // Pushed over a tab's root, the page hides the tabs and keeps all.
+        XCTAssertFalse(V2StatusStrip.pageToolbarFolds(hasStatusStrip: true, isSplit: false, isRootCovered: true))
+        // Beside the list, and on every window without a strip, nothing folds.
+        XCTAssertFalse(V2StatusStrip.pageToolbarFolds(hasStatusStrip: true, isSplit: true, isRootCovered: false))
+        XCTAssertFalse(V2StatusStrip.pageToolbarFolds(hasStatusStrip: false, isSplit: false, isRootCovered: false))
+        // Pulse: Add with Quiet, Left out and Learned folds them into More.
+        XCTAssertTrue(V2PulsePage.foldsSecondaryButtons(besideStripTabs: true, takesAsks: true, offersQuiet: true, explainsLearning: true))
+        // Add and Learned alone (quiet now, no Left out) are two: no fold.
+        XCTAssertFalse(V2PulsePage.foldsSecondaryButtons(besideStripTabs: true, takesAsks: true, offersQuiet: false, explainsLearning: false))
+        // No Add: Quiet and Learned fit, a third folds.
+        XCTAssertFalse(V2PulsePage.foldsSecondaryButtons(besideStripTabs: true, takesAsks: false, offersQuiet: true, explainsLearning: false))
+        XCTAssertTrue(V2PulsePage.foldsSecondaryButtons(besideStripTabs: true, takesAsks: false, offersQuiet: true, explainsLearning: true))
+        // Not beside the strip's tabs: all four stay, whatever they are.
+        XCTAssertFalse(V2PulsePage.foldsSecondaryButtons(besideStripTabs: false, takesAsks: true, offersQuiet: true, explainsLearning: true))
+    }
+
     func testReadableWidthMarginCentersAndNeverGoesNegative() {
         XCTAssertEqual(ReadableWidth.margin(available: 400, maxWidth: ReadableWidth.chat), 0)
         XCTAssertEqual(ReadableWidth.margin(available: 760, maxWidth: 760), 0)

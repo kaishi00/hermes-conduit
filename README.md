@@ -256,7 +256,7 @@ The app connects to Hermes' WebSocket (`/api/ws`) and REST routes after signing 
 Key places:
 - `Conduit/Services/HermesClient.swift` - WebSocket client and RPC layer
 - `Conduit/Services/AppState.swift` (and its `AppState+*.swift` extensions) - state and session lifecycle
-- `Conduit/Views/V2/` - the app shell: Bots, Sessions, Tasks, Settings
+- `Conduit/Views/V2/` - the app shell: Bots, Sessions, Tasks, Places, Settings
 - `Conduit/Voice/` - Classic voice, dictation and the live voice engines (Gemini Live, Qwen Live, GPT-Live, Grok Live, Local Live)
 - `Conduit/Health`, `Conduit/Location`, `Conduit/Phone` - opt-in phone data sync
 - `ConduitWatch/` - the Apple Watch app
