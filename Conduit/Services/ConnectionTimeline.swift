@@ -428,10 +428,11 @@ final class SendTrace {
         return tap
     }
 
-    /// The message `id` waits for its chat, from the latest tap (a later
-    /// tap's words join it).
+    /// The message `id` waits for its chat: from the send it came from
+    /// (one kept again for a reconnect keeps its tap), else the latest tap
+    /// (a later tap's words join it).
     func noteWaiting(_ id: UUID) {
-        waiting = [id: tap]
+        waiting = [id: Self.sending ?? tap]
     }
 
     /// The tap a waiting message came from, for its delivery's `sending`;

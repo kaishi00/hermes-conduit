@@ -300,5 +300,9 @@ extension DashboardTicketBridgeTests {
         SendTrace.$sending.withValue(waitingTap) { trace.note("Left the composer") }
         XCTAssertEqual(trace.timeline?.events.count, 1, "a waiting message's delivery writes only into its own tap's trace")
         XCTAssertEqual(trace.tap(waiting: UUID()), -1, "a message saved before a relaunch belongs to no tap")
+        // Kept again for a reconnect while a later tap began: it keeps its own tap.
+        let again = UUID()
+        SendTrace.$sending.withValue(waitingTap) { trace.noteWaiting(again) }
+        XCTAssertEqual(trace.tap(waiting: again), waitingTap)
     }
 }
