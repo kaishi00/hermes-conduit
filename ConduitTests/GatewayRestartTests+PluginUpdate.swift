@@ -2093,6 +2093,21 @@ extension GatewayRestartTests {
         XCTAssertEqual(NotifierPluginUpdater.hostOutcome(["step": "done", "version": "0.63.0"]), .updated(version: "0.63.0"))
     }
 
+    /// Notifier issue 1628: a pull that stashed the plugin's own edits says so in the status too,
+    /// a finished update's row and a failure's words alike.
+    func testAnUpdateThatStashedLocalEditsSaysSo() {
+        let note = NotifierPluginUpdater.stashedEditsNote
+        let done = NotifierPluginUpdater.hostOutcome(["step": "done", "version": "0.300.0", "local_edits_stashed": true])
+        XCTAssertEqual(done, .updated(version: "0.300.0", stashedEdits: true))
+        let row = NotifierPluginUpdateStatusView.row(for: done!, plugin: NotifierPluginStatus())
+        XCTAssertEqual(row?.detail, note)
+        XCTAssertNil(NotifierPluginUpdateStatusView.row(for: .updated(version: "0.300.0"), plugin: NotifierPluginStatus())?.detail)
+        XCTAssertEqual(NotifierPluginUpdater.hostOutcome(["step": "failed", "detail": "no", "local_edits_stashed": true]),
+                       .failed(detail: "no " + note))
+        XCTAssertEqual(NotifierPluginUpdater.hostOutcome(["step": "failed", "code": "restart_needed", "local_edits_stashed": true]),
+                       .needsDashboardRestart(detail: note))
+    }
+
     // MARK: - What a restart waits on (GatewayWork.swift)
 
     func testTheWorkARestartWaitsOnIsNamed() throws {

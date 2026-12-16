@@ -218,7 +218,8 @@ extension AppState {
             if Task.isCancelled || activeDashboardID != dashboardID { return outcome }
             return .failed(detail: AppLocalization.string("The plugin is updated, but the gateway didn't come back. Run hermes gateway status on the host.", table: .notifications))
         }
-        if case .updated(let version?) = outcome { return .updated(version: version) }
+        if case .updated(let version?, let stashed) = outcome { return .updated(version: version, stashedEdits: stashed) }
+        if case .updated(_, let stashed) = outcome { return .updated(version: notifierPlugin.runningVersion, stashedEdits: stashed) }
         return .updated(version: notifierPlugin.runningVersion)
     }
 
