@@ -17,8 +17,11 @@ struct ChatRowState: Equatable {
     var agentIdentity = ConversationAgentIdentity.workspace(name: "", photoURL: nil)
     var agentGlowTint: Color?
     /// The profile whose pet the working line shows (BotPets): the open
-    /// chat's bot, or nil for a chat whose dashboard isn't the one on screen.
+    /// chat's bot.
     var petProfile: String?
+    /// The far combined dashboard the open chat is on (its bot's pet is read
+    /// there), nil for the dashboard on screen's.
+    var petDashboard: UUID?
     var isBusy = false
     var isBranchingChat = false
     var isOffline = false
@@ -106,6 +109,12 @@ struct ChatRowState: Equatable {
         return unsavedReplySpeed
     }
 
+    /// The dashboard a chat's bot's pet is read on: none (the one on screen)
+    /// for a chat in scope, else the far chat's own.
+    static func petDashboard(inScope: Bool, chatDashboard: UUID?) -> UUID? {
+        inScope ? nil : chatDashboard
+    }
+
     /// `facts`: the transcript's own (ChatView's TranscriptModel), worked out
     /// once per change of its rows; else from AppState's rows on screen.
     @MainActor
@@ -114,7 +123,8 @@ struct ChatRowState: Equatable {
         activeProfile = profile
         agentIdentity = appState.conversationAgentIdentity
         agentGlowTint = appState.profileGlowTint(appState.conversationIdentityProfile)
-        petProfile = appState.chatOnScreenIsInScope ? appState.conversationIdentityProfile : nil
+        petProfile = appState.conversationIdentityProfile
+        petDashboard = Self.petDashboard(inScope: appState.chatOnScreenIsInScope, chatDashboard: appState.chatOnScreenDashboardID)
         isBusy = appState.chatOnScreenIsBusy
         isBranchingChat = appState.isBranchingChat
         isOffline = appState.offlineChatPresentation != nil

@@ -377,8 +377,10 @@ struct LiveVoiceCallSheet: View {
                 Spacer(minLength: 16)
             }
             VStack(spacing: 0) {
-                // The call's bot's pet, small over the bars, acting the call.
-                BotPetMark(profile: appState.liveCallHeaderProfile, pose: PetPose(call: phase), height: 40)
+                // The call's bot's pet, small over the bars, acting the call,
+                // read from the call's own dashboard while another one shows.
+                BotPetMark(profile: appState.liveCallHeaderProfile, dashboard: appState.callDashboardOffScreen,
+                           pose: PetPose(call: phase), height: 40)
                 V2CallLevelBars(phase: phase)
                     .frame(height: dynamicTypeSize.isAccessibilitySize ? 64 : 96)
                     .padding(.horizontal, 28)

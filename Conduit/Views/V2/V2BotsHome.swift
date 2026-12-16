@@ -1641,7 +1641,7 @@ struct BotPortraitCell<MenuContent: View>: View {
         // 72 at the default Text Size (larger with one or two bots); the
         // monogram scales it once, up to accessibility1 (about 115 from 72),
         // so a two-column cell still holds it.
-        return BotMonogramView(bot: bot, size: portraitSize, animates: animates)
+        return BotMonogramView(bot: bot, size: portraitSize, animates: animates, dashboard: dashboardBadge)
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             // Where its face flies from when it joins a room being started.
             .anchorPreference(key: BotsHomeAnchorKey.self, value: .bounds) { [BotsHomeAnchorKey.bot(bot.name): $0] }
@@ -1663,12 +1663,11 @@ struct BotPortraitCell<MenuContent: View>: View {
                 // the one place nothing else sits (the pin, the Needs you
                 // badge, the check and the dashboard badge hold the corners;
                 // the status pill the lower edge), moving only while the
-                // bot works. A far dashboard's bot in a combined grid has
-                // none yet: its pets are read from the dashboard on screen.
-                if dashboardBadge == nil || dashboardBadge == appState.activeDashboardID {
-                    BotPetMark(profile: bot.name, pose: PetPose(status), height: max(22, portraitSize * 0.38), moving: animates, besideFace: true)
-                        .offset(x: -8)
-                }
+                // bot works. A far dashboard's bot in a combined grid reads
+                // its pet from its own dashboard.
+                BotPetMark(profile: bot.name, dashboard: dashboardBadge, pose: PetPose(status), height: max(22, portraitSize * 0.38),
+                           moving: animates, besideFace: true)
+                    .offset(x: -8)
             }
             .overlay(alignment: .topLeading) {
                 // Pinned: first among the bots, as in Hermes Desktop.
@@ -2149,7 +2148,10 @@ struct BotOverviewSheet: View {
                             image: url.flatMap { ProfileAvatarImageCache.image(at: $0) },
                             size: 52,
                             playback: playback,
-                            face: bot.faceLook
+                            face: bot.faceLook,
+                            petProfile: bot.name,
+                            petDashboard: farDashboardID,
+                            petMoves: animates
                         )
                         .modifier(BotPortraitMotion(
                             status: headerStatus,
