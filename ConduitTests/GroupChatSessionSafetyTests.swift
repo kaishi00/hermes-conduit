@@ -1280,6 +1280,7 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         final class Box {
             var updates: [(String, String, Int, [[String: Any]])] = []
             var refusal: Error?
+            var answer: GroupRoom?
         }
         let box = Box()
         let peer = GroupMember(memberID: "theirs", profile: "sage", handle: "sage", displayName: "Sage",
@@ -1301,7 +1302,7 @@ final class GroupChatSessionSafetyTests: XCTestCase {
             membersUpdate: { _, roomID, eventID, revision, members in
                 if let refusal = box.refusal { throw refusal }
                 box.updates.append((roomID, eventID, revision, members))
-                return room
+                return box.answer ?? room
             }
         )
         let appState = makeAppState(operations: operations)
@@ -1316,8 +1317,17 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         XCTAssertFalse(appState.activeRoomCanRemove(peer), "another person's agent leaves over Links, not here")
 
         let sloane = try XCTUnwrap(appState.activeRoomBotsToAdd.first)
+        let joined = GroupMember(memberID: "sloane", profile: "sloane", handle: "sloane", displayName: "Sloane",
+                                 target: [:], extra: [:])
+        box.answer = GroupRoom(roomID: room.roomID, name: room.name, members: room.members + [joined],
+                               authorityGatewayID: room.authorityGatewayID, authorityEpoch: 1, revision: 8,
+                               createdAt: 0, updatedAt: 0, disbandedAt: nil, latestSeq: 0)
         let added = await appState.changeActiveRoomMembers(adding: sloane, eventID: "members-1", roomID: "room-1")
         XCTAssertNil(added)
+        // The room the host answered with is the one Members shows and the next change starts from.
+        XCTAssertEqual(appState.activeRoomSurface?.room.revision, 8)
+        XCTAssertEqual(appState.activeRoomSurface?.room.members.map(\.memberID).last, "sloane")
+        XCTAssertEqual(appState.groupRooms.first { $0.roomID == "room-1" }?.revision, 8)
         let update = try XCTUnwrap(box.updates.last)
         XCTAssertEqual(update.0, "room-1")
         XCTAssertEqual(update.1, "members-1")
@@ -1330,7 +1340,8 @@ final class GroupChatSessionSafetyTests: XCTestCase {
 
         let removed = await appState.changeActiveRoomMembers(removing: writer, eventID: "members-2", roomID: "room-1")
         XCTAssertNil(removed)
-        XCTAssertEqual(box.updates.last?.3.compactMap { $0["member_id"] as? String }, ["researcher", "theirs"])
+        XCTAssertEqual(box.updates.last?.2, 8, "the second change sends the revision the first one made")
+        XCTAssertEqual(box.updates.last?.3.compactMap { $0["member_id"] as? String }, ["researcher", "theirs", "sloane"])
 
         // Another person's agent isn't taken out here: nothing is sent.
         let count = box.updates.count

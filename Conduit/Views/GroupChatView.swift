@@ -2724,7 +2724,7 @@ struct GroupRoomSettingsSheet: View {
     }
 
     private var canSave: Bool {
-        loaded && !isSaving && !purposeTooLong && !notesTooLong
+        loaded && !isSaving && !changingMembers && !purposeTooLong && !notesTooLong
             && (draft.routing != .lead || GroupRoomTurns.member(withID: draft.leadMemberID, in: members) != nil)
             && normalized(draft) != original
     }
@@ -2805,7 +2805,7 @@ struct GroupRoomSettingsSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(AppLocalization.string("Cancel")) { dismiss() }
-                        .disabled(isSaving)
+                        .disabled(isSaving || changingMembers)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if isSaving {
@@ -2817,9 +2817,9 @@ struct GroupRoomSettingsSheet: View {
                 }
             }
         }
-        // A save in flight finishes in the sheet, so its failure is seen
-        // and a retry keeps its event id.
-        .interactiveDismissDisabled(isSaving)
+        // A save or a member change in flight finishes in the sheet, so
+        // its failure is seen and a retry keeps its event id.
+        .interactiveDismissDisabled(isSaving || changingMembers)
         .onAppear {
             guard !loaded, let context = appState.activeRoomContext else { return }
             draft = context

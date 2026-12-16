@@ -80,11 +80,12 @@ extension AppState {
             rows.append(["member_id": bot.name, "profile": bot.name, "handle": handle, "display_name": bot.displayLabel])
         }
         let epoch = groupRoomEpoch
+        let changed: GroupRoom
         do {
             if let operation = groupChatOperations.membersUpdate {
-                _ = try await operation(client, room.roomID, eventID, room.revision, rows)
+                changed = try await operation(client, room.roomID, eventID, room.revision, rows)
             } else {
-                _ = try await client.groupsMembersUpdate(
+                changed = try await client.groupsMembersUpdate(
                     roomID: room.roomID, eventID: eventID, expectedRevision: room.revision, members: rows
                 )
             }
@@ -93,8 +94,20 @@ extension AppState {
             return Self.roomMembersRefusal(error)
         }
         guard groupRoomEpoch == epoch else { return nil }
+        adoptChangedRoom(changed)
         await pollActiveRoomNow(epoch: epoch)
         return nil
+    }
+
+    /// Take the room the host answered a roster change with: its members
+    /// and revision, on screen and in the room list, so Members shows the
+    /// change and the next one sends the new revision.
+    func adoptChangedRoom(_ changed: GroupRoom) {
+        guard let surface = activeRoomSurface, surface.room.roomID == changed.roomID else { return }
+        activeRoomSurface = GroupRoomSurface(dashboardID: surface.dashboardID, room: changed, copy: surface.copy)
+        if let index = groupRooms.firstIndex(where: { $0.roomID == changed.roomID }) {
+            groupRooms[index] = changed
+        }
     }
 
     /// What a refused roster change says, in the words Hermes' reasons mean.
