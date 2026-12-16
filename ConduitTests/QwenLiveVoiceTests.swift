@@ -539,6 +539,124 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(session.state, .ready)
         XCTAssertEqual(fresh, [.broke], "the new session is told the call so far")
     }
+
+    // MARK: Bailian (百炼) Token Plan
+
+    private static func tokenPlanToken(_ credential: String = "st-plan", voice: String? = "longanqian") -> GeminiLiveToken {
+        GeminiLiveToken(token: credential, expiresAt: nil, newSessionExpiresAt: nil,
+            model: "qwen-audio-3.0-realtime-plus",
+            webSocketURL: URL(string: "wss://token-plan.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime?model=qwen-audio-3.0-realtime-plus")!,
+            voice: voice, provider: .qwen)
+    }
+
+    /// A plan key goes only to the Token Plan's own host; a temporary key
+    /// works there as anywhere.
+    @MainActor
+    func testTokenPlanTakesItsPlanKeyOnlyOnItsOwnHost() throws {
+        let short = Self.tokenPlanToken()
+        XCTAssertTrue(short.isQwenTokenPlan)
+        XCTAssertEqual(try QwenLiveSocket.request(token: short).value(forHTTPHeaderField: "Authorization"), "Bearer st-plan")
+        let plan = Self.tokenPlanToken("sk-sp-plan")
+        XCTAssertEqual(try QwenLiveSocket.request(token: plan).value(forHTTPHeaderField: "Authorization"), "Bearer sk-sp-plan")
+        XCTAssertFalse(plan.connectURL.absoluteString.contains("sk-sp-plan"))
+        let elsewhere = GeminiLiveToken(token: "sk-sp-plan", expiresAt: nil, newSessionExpiresAt: nil,
+            model: "qwen3.8-omni-flash-realtime",
+            webSocketURL: URL(string: "wss://workspace.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime")!, provider: .qwen)
+        XCTAssertFalse(elsewhere.isQwenTokenPlan)
+        XCTAssertThrowsError(try QwenLiveSocket.request(token: elsewhere), "a plan key never goes to a workspace host")
+        let permanent = GeminiLiveToken(token: "sk-other", expiresAt: nil, newSessionExpiresAt: nil,
+            model: short.model, webSocketURL: short.webSocketURL, provider: .qwen)
+        XCTAssertThrowsError(try QwenLiveSocket.request(token: permanent))
+    }
+
+    /// The plan's qwen-audio speaks only its own voices: an omni voice
+    /// chosen on the phone gives way to the host's.
+    @MainActor
+    func testTokenPlanVoiceIsALonganVoice() {
+        XCTAssertEqual(Self.tokenPlanToken(voice: nil).qwenVoice, "longanqian")
+        let token = Self.tokenPlanToken(voice: "longanlufeng")
+        XCTAssertEqual(token.qwenVoice(choosing: nil), "longanlufeng")
+        XCTAssertEqual(token.qwenVoice(choosing: "Cherry"), "longanlufeng")
+        XCTAssertEqual(token.qwenVoice(choosing: " longanxiaoxin "), "longanxiaoxin")
+        let omni = GeminiLiveToken(token: "st-test", expiresAt: nil, newSessionExpiresAt: nil,
+            model: "qwen3.8-omni-flash-realtime",
+            webSocketURL: URL(string: "wss://workspace.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime")!, provider: .qwen)
+        XCTAssertEqual(omni.qwenVoice(choosing: "Cherry"), "Cherry")
+        XCTAssertEqual(omni.qwenVoice(choosing: nil), "Tina")
+    }
+
+    /// The plan's settings are qwen-audio's flat ones, with the same tools.
+    @MainActor
+    func testTokenPlanSetupUsesQwenAudioSettings() throws {
+        let setup = GeminiLiveProtocol.setupMessage(systemInstruction: "Use Hermes.", functions: [
+            .init(name: "start_job", description: "Work", parameters: ["type": "OBJECT", "properties": [
+                "request": ["type": "STRING"]]], behavior: .nonBlocking),
+        ], resumptionHandle: nil)
+        let update = QwenLiveSocket.tokenPlanSessionUpdate(setup: setup["setup"] as! [String: Any], voice: "longanqian")
+        XCTAssertEqual(update["type"] as? String, "session.update")
+        let session = try XCTUnwrap(update["session"] as? [String: Any])
+        XCTAssertEqual(session["voice"] as? String, "longanqian")
+        XCTAssertEqual(session["input_audio_format"] as? String, "pcm")
+        XCTAssertEqual(session["output_audio_format"] as? String, "pcm")
+        XCTAssertEqual(session["instructions"] as? String, "Use Hermes.")
+        XCTAssertEqual((session["turn_detection"] as? [String: Any])?["type"] as? String, "server_vad")
+        XCTAssertNil(session["audio"], "the omni model's nested audio settings")
+        XCTAssertNil(session["input_audio_transcription"], "qwen-audio transcribes on its own")
+        let function = try XCTUnwrap((session["tools"] as? [[String: Any]])?.first?["function"] as? [String: Any])
+        XCTAssertEqual(function["name"] as? String, "start_job")
+        XCTAssertEqual((function["parameters"] as? [String: Any])?["type"] as? String, "object")
+    }
+
+    /// Against a mock socket: setup, a tool call and its answer, speech and
+    /// transcripts run as on the omni model; a photo frame sends nothing,
+    /// and the keepalive leaves out the voice and turn detection, which
+    /// qwen-audio takes only at setup.
+    @MainActor
+    func testTokenPlanCallRunsOnAMockSocket() async throws {
+        let fake = QwenTestSocket()
+        let start = ContinuousClock.now
+        var clock = start
+        let socket = QwenLiveSocket(upstream: fake, voice: "longanqian", tokenPlan: true, now: { clock }, keepsAliveOnItsOwn: false)
+        defer { socket.close() }
+        try await socket.send(GeminiLiveProtocol.encode(GeminiLiveProtocol.setupMessage(
+            systemInstruction: "Be brief.", functions: [], resumptionHandle: nil)))
+        XCTAssertEqual((fake.sent.first?["session"] as? [String: Any])?["voice"] as? String, "longanqian")
+        fake.frames = [["type": "session.created"], ["type": "session.updated"]]
+        XCTAssertEqual(GeminiLiveProtocol.decode(try await socket.receive()), [.setupComplete])
+
+        fake.frames = [
+            ["type": "conversation.item.input_audio_transcription.completed", "transcript": "明天天气"],
+            ["type": "response.created"],
+            ["type": "response.output_item.added", "item": ["type": "function_call", "call_id": "c1", "name": "start_job"]],
+            ["type": "response.function_call_arguments.done", "call_id": "c1", "arguments": "{\"request\":\"weather\"}"],
+            ["type": "response.done", "response": ["status": "completed"]],
+        ]
+        XCTAssertEqual(GeminiLiveProtocol.decode(try await socket.receive()), [.inputTranscription("明天天气")])
+        let call = GeminiLiveProtocol.decode(try await socket.receive())
+        guard case .toolCall(let calls)? = call.first else { return XCTFail("expected a tool call, got \(call)") }
+        XCTAssertEqual(calls.first?.id, "c1")
+        XCTAssertEqual(GeminiLiveProtocol.decode(try await socket.receive()), [.turnComplete])
+        try await socket.send(GeminiLiveProtocol.encode(GeminiLiveProtocol.toolResponseMessage(
+            id: "c1", name: "start_job", result: ["result": "Sunny"], scheduling: .whenIdle)))
+        XCTAssertEqual(fake.sent.suffix(2).map { $0["type"] as? String }, ["conversation.item.create", "response.create"])
+        fake.frames = [["type": "response.created"], ["type": "response.audio.delta", "delta": Data([5, 6, 7, 8]).base64EncodedString()],
+                       ["type": "response.audio_transcript.delta", "delta": "晴"], ["type": "response.done"]]
+        XCTAssertFalse(GeminiLiveProtocol.decode(try await socket.receive()).isEmpty)
+        XCTAssertEqual(GeminiLiveProtocol.decode(try await socket.receive()), [.outputTranscription("晴")])
+        XCTAssertEqual(GeminiLiveProtocol.decode(try await socket.receive()), [.turnComplete])
+
+        let sentBeforePhoto = fake.sent.count
+        try await socket.send(GeminiLiveProtocol.encode(GeminiLiveProtocol.message(for: .image(jpeg: Data([0xFF, 0xD8])))))
+        XCTAssertEqual(fake.sent.count, sentBeforePhoto, "qwen-audio takes no picture")
+
+        clock = start + .seconds(600)
+        let kept = await socket.keepAliveIfQuiet()
+        XCTAssertTrue(kept)
+        let keepalive = try XCTUnwrap(fake.sent.last?["session"] as? [String: Any])
+        XCTAssertEqual(keepalive["instructions"] as? String, "Be brief.")
+        XCTAssertNil(keepalive["voice"])
+        XCTAssertNil(keepalive["turn_detection"])
+    }
 }
 
 private let qwenIdleError: [String: Any] = ["type": "error", "error": [

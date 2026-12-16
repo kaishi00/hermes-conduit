@@ -311,6 +311,9 @@ final class GeminiLiveConversationController: ObservableObject {
         let text: String
     }
     @Published private(set) var finishedTurn: FinishedTurn?
+    /// Whether the call's model takes a photo from the call screen's
+    /// Camera: not the Bailian Token Plan's voice-only qwen-audio.
+    @Published private(set) var takesPhotos = true
 
     var isActive: Bool {
         switch phase {
@@ -1206,6 +1209,7 @@ final class GeminiLiveConversationController: ObservableObject {
             // The model the host names decides, not the setting alone: a
             // Thinking level asked of an older model connects without one.
             if let thinks = session?.connectionThinks { tools.holdsJobCalls = !thinks }
+            if let session, takesPhotos != session.takesPhotos { takesPhotos = session.takesPhotos }
             if audioPaused, !restartAudioAfterPause(audioReturned: false) {
                 // Still paused: the microphone stays off until the other
                 // sound ends, and nothing is sent the user can't hear.

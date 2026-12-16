@@ -78,10 +78,29 @@ struct GeminiLiveToken: Equatable {
     var effectiveProvider: DirectLiveProvider { provider ?? (model.hasPrefix("qwen") ? .qwen : .gemini) }
     var isQwen: Bool { effectiveProvider == .qwen }
 
+    /// The Bailian (百炼) Token Plan's realtime host: a Hermes whose
+    /// DashScope key is a plan key (`sk-sp-`) calls `qwen-audio` there, with
+    /// the plan's own voices and session settings.
+    static let qwenTokenPlanHost = "token-plan.cn-beijing.maas.aliyuncs.com"
+
+    /// A Qwen call on the Token Plan's realtime model (`qwen-audio`), which
+    /// takes voice only: no photos, `longan` voices.
+    var isQwenTokenPlan: Bool { isQwen && webSocketURL.host?.lowercased() == Self.qwenTokenPlanHost }
+
     /// Qwen rejects empty voice names; nil or whitespace uses its default.
     var qwenVoice: String {
         let value = voice?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return value.isEmpty ? "Tina" : value
+        return value.isEmpty ? (isQwenTokenPlan ? "longanqian" : "Tina") : value
+    }
+
+    /// The voice a Qwen call asks for: this device's choice, else the host's.
+    /// The Token Plan's model speaks only its own voices, so a choice made
+    /// for the omni model (Tina, Cherry…) gives way to the host's there.
+    func qwenVoice(choosing chosen: String?) -> String {
+        let value = chosen?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !value.isEmpty else { return qwenVoice }
+        if isQwenTokenPlan, !value.lowercased().hasPrefix("longan") { return qwenVoice }
+        return value
     }
 
     /// The URL to open: the plugin's WebSocket URL with the single-use token
