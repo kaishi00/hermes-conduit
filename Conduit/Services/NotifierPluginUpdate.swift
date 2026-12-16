@@ -289,7 +289,8 @@ struct NotifierPluginUpdater {
         let outcome = outcomeAfterStall(job: job, plugin: plugin, runStarted: runStarted, followedJobID: followedJobID)
         guard case .updated = outcome else { return outcome }
         guard await gatewayBack() else {
-            return .failed(detail: AppLocalization.string("The plugin is updated, but the gateway didn't come back. Run hermes gateway status on the host.", table: .notifications))
+            // A pull that stashed edits still says so when the gateway is what failed (DeepSeek on #4735).
+            return .failed(detail: NotifierPluginUpdateState.detail(AppLocalization.string("The plugin is updated, but the gateway didn't come back. Run hermes gateway status on the host.", table: .notifications), stashedEdits: outcome.stashedEdits))
         }
         return outcome
     }
