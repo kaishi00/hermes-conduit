@@ -32,6 +32,7 @@ struct RichCardImage<Content: View>: View {
     @ViewBuilder let content: (AsyncImagePhase) -> Content
 
     @Environment(\.gatewayMediaFiles) private var gatewayMediaFiles
+    @Environment(\.richCardActions) private var cardActions
     @State private var phase: AsyncImagePhase = .empty
     @State private var loadedIdentity: String?
 
@@ -51,14 +52,23 @@ struct RichCardImage<Content: View>: View {
         self.content = content
     }
 
-    private var gatewayCacheKey: String? {
+    private var gatewayDiskCacheKey: String? {
         guard case .gateway(let path, let mtime) = source else { return nil }
         return gatewayMediaFiles?.imageCacheKey(forCardMediaPath: path, mtime: mtime)
     }
 
+    /// Memory cache key includes `maxPixelSize` when larger than the default
+    /// tile decode (2048px) so full-screen viewers (4096px) re-decode sharply
+    /// from the shared disk cache instead of stopping at the tile's decode.
+    private var gatewayMemoryCacheKey: String? {
+        guard let diskKey = gatewayDiskCacheKey else { return nil }
+        let pixels = Int(maxPixelSize)
+        return pixels == 2048 ? diskKey : "\(diskKey)@\(pixels)"
+    }
+
     private var liveFrameKey: String? {
         guard let liveSlot else { return nil }
-        return gatewayMediaFiles?.liveCardFrameKey(for: liveSlot)
+        return gatewayMediaFiles?.liveCardFrameKey(for: liveSlot, chat: cardActions?.chat)
     }
 
     private var loadIdentity: String {
@@ -66,12 +76,13 @@ struct RichCardImage<Content: View>: View {
         case .remote(let url):
             return "remote|\(url.absoluteString)|\(Int(maxPixelSize))"
         case .gateway(let path, let mtime):
-            return "gateway|\(path)|\(mtime.map(String.init) ?? "")|\(gatewayCacheKey ?? "")|\(Int(maxPixelSize))"
+            return "gateway|\(path)|\(mtime.map(String.init) ?? "")|\(gatewayDiskCacheKey ?? "")|\(Int(maxPixelSize))"
         }
     }
 
     /// Synchronous first-frame lookup: cached image if already in memory, else
-    /// the live card's previous frame while the next frame loads.
+    /// a smaller tile decode while full-screen decodes at higher resolution,
+    /// else the live card's previous frame while the next frame loads.
     private var displayedPhase: AsyncImagePhase {
         if loadedIdentity == loadIdentity { return phase }
         switch source {
@@ -80,8 +91,12 @@ struct RichCardImage<Content: View>: View {
                 return .success(Image(uiImage: cached))
             }
         case .gateway:
-            if let key = gatewayCacheKey, let cached = TranscriptPictureMemory.image(for: key) {
+            if let key = gatewayMemoryCacheKey, let cached = TranscriptPictureMemory.image(for: key) {
                 return .success(Image(uiImage: cached))
+            }
+            if let diskKey = gatewayDiskCacheKey, diskKey != gatewayMemoryCacheKey,
+               let fallback = TranscriptPictureMemory.image(for: diskKey) {
+                return .success(Image(uiImage: fallback))
             }
             if let liveKey = liveFrameKey, let previous = TranscriptPictureMemory.liveCardFrame(for: liveKey) {
                 return .success(Image(uiImage: previous))
@@ -118,9 +133,10 @@ struct RichCardImage<Content: View>: View {
             loadedIdentity = identity
 
         case .gateway(let path, _):
-            let cacheKey = gatewayCacheKey
+            let diskKey = gatewayDiskCacheKey
+            let memoryKey = gatewayMemoryCacheKey
             let liveKey = liveFrameKey
-            if let cacheKey, let cached = TranscriptPictureMemory.image(for: cacheKey) {
+            if let memoryKey, let cached = TranscriptPictureMemory.image(for: memoryKey) {
                 if let liveKey { TranscriptPictureMemory.rememberLiveCardFrame(cached, for: liveKey) }
                 phase = .success(Image(uiImage: cached))
                 loadedIdentity = identity
@@ -128,11 +144,11 @@ struct RichCardImage<Content: View>: View {
             }
             let maxPixels = maxPixelSize
             let keptGeneration = TranscriptImageCache.generation
-            if let cacheKey,
-               let kept = await Self.keptGatewayImage(cacheKey, maxPixelSize: maxPixels) {
+            if let diskKey,
+               let kept = await Self.keptGatewayImage(diskKey, maxPixelSize: maxPixels) {
                 guard !Task.isCancelled else { return }
                 if keptGeneration == TranscriptImageCache.generation {
-                    TranscriptPictureMemory.remember(kept, for: cacheKey)
+                    if let memoryKey { TranscriptPictureMemory.remember(kept, for: memoryKey) }
                     if let liveKey { TranscriptPictureMemory.rememberLiveCardFrame(kept, for: liveKey) }
                 }
                 phase = .success(Image(uiImage: kept))
@@ -154,11 +170,11 @@ struct RichCardImage<Content: View>: View {
                     return .unavailable
                 }
                 let outcome = BoundedRemoteImage.decode(data, maxPixelSize: maxPixels)
-                if let cacheKey, case .image = outcome {
+                if let diskKey, case .image = outcome {
                     TranscriptImageCache.store(
                         data,
                         fileExtension: TranscriptImageCache.fileExtension(forDataURL: dataURL),
-                        for: cacheKey,
+                        for: diskKey,
                         generation: generation
                     )
                 }
@@ -168,7 +184,7 @@ struct RichCardImage<Content: View>: View {
             switch decoded {
             case .image(let image):
                 if generation == TranscriptImageCache.generation {
-                    if let cacheKey { TranscriptPictureMemory.remember(image, for: cacheKey) }
+                    if let memoryKey { TranscriptPictureMemory.remember(image, for: memoryKey) }
                     if let liveKey { TranscriptPictureMemory.rememberLiveCardFrame(image, for: liveKey) }
                 }
                 phase = .success(Image(uiImage: image))
@@ -365,9 +381,16 @@ private struct RichMediaViewer: View {
                         .accessibilityAddTraits(.startsMediaSession)
                 } else if let source = item.imageSource {
                     RichCardImage(source: source, maxPixelSize: 4096) { phase in
-                        if case .success(let image) = phase {
+                        switch phase {
+                        case .success(let image):
                             image.resizable().scaledToFit()
-                        } else {
+                        case .failure:
+                            Image(systemName: "photo")
+                                .scaledFont(.largeTitle)
+                                .foregroundStyle(.secondary)
+                        case .empty:
+                            ProgressView()
+                        @unknown default:
                             ProgressView()
                         }
                     }

@@ -325,9 +325,11 @@ final class GatewayMediaDataURLResolver {
 
     /// Scoped memory key for the last rendered frame of a `live` card, so
     /// re-showing the card swaps its image in place without flashing blank.
-    func liveCardFrameKey(for liveName: String) -> String? {
+    /// Includes `chat` when known so two chats with the same `live` name on
+    /// the same dashboard/profile never cross-flash each other's screenshot.
+    func liveCardFrameKey(for liveName: String, chat: String? = nil) -> String? {
         guard currentAppState != nil, !liveName.isEmpty else { return nil }
-        return "livecard|\(dashboardID?.uuidString ?? "")|\(profile)|\(liveName)"
+        return "livecard|\(dashboardID?.uuidString ?? "")|\(profile)|\(chat ?? "")|\(liveName)"
     }
 }
 

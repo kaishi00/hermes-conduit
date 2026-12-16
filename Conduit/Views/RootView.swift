@@ -415,6 +415,7 @@ struct MainView: View {
             VoiceChatCallTranscriptSheet(call: call)
                 // A saved call's cards were kept by its chat's dashboard.
                 .environment(\.richCardHostDashboard, appState.richCardHostDashboard)
+                .environment(\.gatewayMediaFiles, appState.gatewayMediaResolver(forDashboard: appState.richCardHostDashboard))
                 .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }

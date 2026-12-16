@@ -500,7 +500,9 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertNotEqual(keyA, keyB, "an updated mtime must invalidate the path cache key")
         XCTAssertNotEqual(keyA, keyNone)
 
-        let liveKey = try XCTUnwrap(resolver.liveCardFrameKey(for: "desktop-agent#0"))
+        let liveKey = try XCTUnwrap(resolver.liveCardFrameKey(for: "desktop-agent#0", chat: "chat-a"))
+        let otherChatLiveKey = try XCTUnwrap(resolver.liveCardFrameKey(for: "desktop-agent#0", chat: "chat-b"))
+        XCTAssertNotEqual(liveKey, otherChatLiveKey, "two chats sharing a live card name must not share cached frames")
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4))
         let frame = renderer.image { ctx in
             UIColor.systemBlue.setFill()

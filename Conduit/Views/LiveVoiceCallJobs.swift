@@ -306,24 +306,25 @@ struct LiveVoiceScreenCardSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
+                let callMediaResolver = appState.gatewayMediaResolver(forDashboard: appState.voiceCallDashboardID)
                 VStack(alignment: .leading, spacing: 16) {
                     if !cards.isEmpty {
                         // A call going on on another dashboard reads its
-                        // diffs and rounds on that dashboard's Hermes.
+                        // diffs, rounds and local card media on that dashboard's Hermes.
                         RichCardsView(cards: cards)
                             .environment(\.richCardHostDashboard, appState.voiceCallDashboardID)
+                            .environment(\.gatewayMediaFiles, callMediaResolver)
                     }
                     if !markdown.isEmpty {
                         // Hermes' own images (MEDIA: paths) load through the gateway.
                         let profile = appState.activeProfile
-                        let resolver = appState.gatewayMediaResolver
                         let _ = imageGallery.update { [markdown] in
-                            ChatImageGallery.markdownItems(markdown, resolver: resolver, recognizesGatewayMedia: true)
+                            ChatImageGallery.markdownItems(markdown, resolver: callMediaResolver, recognizesGatewayMedia: true)
                         }
                         MarkdownText(source: markdown, gatewayMediaDataURL: { path in
                             await appState.gatewayMediaDataURL(for: path, profile: profile)
                         })
-                        .environment(\.gatewayMediaFiles, resolver)
+                        .environment(\.gatewayMediaFiles, callMediaResolver)
                         .environment(\.imageGallery, imageGallery)
                     }
                 }

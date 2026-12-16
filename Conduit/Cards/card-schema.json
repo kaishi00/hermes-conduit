@@ -297,12 +297,12 @@
         "type": "array",
         "minItems": 1,
         "maxItems": 12,
-        "description": "media only: the photos, videos or audio, in order. Direct https links you actually found, or a local image file you produced on the host (like a screenshot path from a tool result).",
+        "description": "media only: the photos, videos or audio, in order. Direct https links you actually found, or a local image file inside the gateway's images, screenshots or cache folder (like a screenshot path from a tool result).",
         "items": {
           "type": "object",
           "properties": {
             "kind": {"type": "string", "enum": ["image", "video", "audio"], "description": "What it is."},
-            "url": {"type": "string", "format": "media-uri", "maxLength": 500, "description": "A direct https link to the file or stream (like .jpg, .png, .mp4, .m3u8, .mp3 or .m4a), not a page; for an image, may also be a local image file you produced on the host (like /path/to/shot.png or MEDIA:/path/to/shot.png)."},
+            "url": {"type": "string", "format": "media-uri", "maxLength": 500, "description": "A direct https link to the file or stream (like .jpg, .png, .mp4, .m3u8, .mp3 or .m4a), not a page; for an image, may also be a local image file inside the gateway's images, screenshots or cache folder (like /path/to/shot.png or MEDIA:/path/to/shot.png)."},
             "title": {"type": "string", "maxLength": 120, "description": "Its title."},
             "by": {"type": "string", "maxLength": 80, "description": "Who made it: the artist, channel or photographer."},
             "caption": {"type": "string", "maxLength": 300, "description": "A line about it."},
@@ -611,7 +611,7 @@
                   "tone": {"type": "string", "enum": ["neutral", "accent", "good", "warning", "bad"], "description": "text, metric, badge, icon and progress: neutral if left out."},
                   "value": {"type": "string", "maxLength": 2000, "description": "metric: the value, like 72% or $1.2M. field: what it starts filled in with (a toggle on or off, a choice one of options, a date a real day as YYYY-MM-DD or YYYY-MM-DDTHH:MM)."},
                   "change": {"type": "string", "maxLength": 40, "description": "metric: how it moved, like +4%."},
-                  "url": {"type": "string", "format": "media-uri", "maxLength": 500, "description": "image: a direct https image URL you actually found, or a local image file you produced on the host (like /path/to/shot.png or MEDIA:/path/to/shot.png)."},
+                  "url": {"type": "string", "format": "media-uri", "maxLength": 500, "description": "image: a direct https image URL you actually found, or a local image file inside the gateway's images, screenshots or cache folder (like /path/to/shot.png or MEDIA:/path/to/shot.png)."},
                   "mtime": {"type": "integer", "minimum": 0, "description": "image: host-filled modification time in milliseconds for a local image."},
                   "progress": {"type": "number", "minimum": 0, "maximum": 1, "description": "progress: how far along, 0 to 1."},
                   "input": {"type": "string", "enum": ["text", "choice", "toggle", "date", "number"], "description": "field: what the user fills in."},
