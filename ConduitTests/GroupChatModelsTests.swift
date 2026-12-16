@@ -960,6 +960,20 @@ final class GroupChatModelsTests: XCTestCase {
         XCTAssertNil(GroupRoomTurns.localProfile(of: nil))
     }
 
+    func testAMemberSavedBeforeFormerMembersDecodes() throws {
+        // A kept room list saved by an earlier build has no isFormer key.
+        let saved = #"{"memberID":"ada","profile":"ada","handle":"ada","displayName":"Ada","extra":{},"previousNames":[],"isYours":false}"#
+        let member = try JSONDecoder().decode(GroupMember.self, from: Data(saved.utf8))
+        XCTAssertEqual(member.memberID, "ada")
+        XCTAssertFalse(member.isFormer)
+        // And one taken out is saved without it: the replay works it out again.
+        var former = member
+        former.isFormer = true
+        let again = try JSONDecoder().decode(GroupMember.self, from: JSONEncoder().encode(former))
+        XCTAssertFalse(again.isFormer)
+        XCTAssertEqual(again.displayName, "Ada")
+    }
+
     func testAMembersChangeSaysWhoJoinedAndWhoLeft() throws {
         let ada: [String: Any] = ["member_id": "ada", "profile": "ada", "handle": "ada", "display_name": "Ada"]
         let linus: [String: Any] = ["member_id": "linus", "profile": "linus", "handle": "linus", "display_name": "Linus"]

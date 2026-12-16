@@ -96,6 +96,12 @@ struct GroupMember: Equatable, Codable {
     /// room can be addressed to (issue 4704).
     var isFormer = false
 
+    /// What a kept room list saves: everything but `isFormer`, which the
+    /// room's replay works out again, so a list saved before it decodes.
+    private enum CodingKeys: String, CodingKey {
+        case memberID, profile, handle, displayName, target, extra, previousNames, owner, isYours, out
+    }
+
     /// A member on another installation (target kind `peer`): its turns run
     /// on someone else's Hermes, over the room's link.
     var isPeer: Bool { target?["kind"]?.stringValue == "peer" }
