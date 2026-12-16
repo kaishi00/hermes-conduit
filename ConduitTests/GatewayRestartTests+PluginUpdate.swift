@@ -2095,11 +2095,11 @@ extension GatewayRestartTests {
 
     /// Notifier issue 1628: a pull that stashed the plugin's own edits says so in the status too,
     /// a finished update's row and a failure's words alike.
-    func testAnUpdateThatStashedLocalEditsSaysSo() {
+    func testAnUpdateThatStashedLocalEditsSaysSo() throws {
         let note = NotifierPluginUpdater.stashedEditsNote
-        let done = NotifierPluginUpdater.hostOutcome(["step": "done", "version": "0.300.0", "local_edits_stashed": true])
+        let done = try XCTUnwrap(NotifierPluginUpdater.hostOutcome(["step": "done", "version": "0.300.0", "local_edits_stashed": true]))
         XCTAssertEqual(done, .updated(version: "0.300.0", stashedEdits: true))
-        let row = NotifierPluginUpdateStatusView.row(for: done!, plugin: NotifierPluginStatus())
+        let row = NotifierPluginUpdateStatusView.row(for: done, plugin: NotifierPluginStatus())
         XCTAssertEqual(row?.detail, note)
         XCTAssertNil(NotifierPluginUpdateStatusView.row(for: .updated(version: "0.300.0"), plugin: NotifierPluginStatus())?.detail)
         XCTAssertEqual(NotifierPluginUpdater.hostOutcome(["step": "failed", "detail": "no", "local_edits_stashed": true]),
@@ -2113,6 +2113,22 @@ extension GatewayRestartTests {
         XCTAssertEqual(NotifierPluginUpdateState.detail("Gone.", stashedEdits: true), "Gone. " + note)
         XCTAssertEqual(NotifierPluginUpdateState.detail("Gone. " + note, stashedEdits: true), "Gone. " + note)
         XCTAssertEqual(NotifierPluginUpdateState.detail("Gone.", stashedEdits: false), "Gone.")
+    }
+
+    /// A quiet run whose host job stashed edits keeps the note when the gateway doesn't come back (DeepSeek on #4735).
+    func testAQuietRunThatStashedEditsKeepsTheNoteWhenTheGatewayStaysDown() async {
+        let current = NotifierPluginStatus.recommendedVersion
+        let upToDate = NotifierPluginStatus(state: .reported(version: current, capabilities: Set(NotifierPluginStatus.usedCapabilities)),
+                                            runtime: .init(loadedVersion: current, restartNeeded: false, bootID: nil))
+        let job: [String: Any] = ["id": "j1", "step": "done", "version": current, "local_edits_stashed": true]
+        let notBack = await NotifierPluginUpdater.settleStall(job: job, plugin: upToDate, runStarted: Date(),
+                                                              followedJobID: "j1") { false }
+        guard case .failed(let detail) = notBack else { return XCTFail("\(notBack)") }
+        XCTAssertTrue(detail?.contains("gateway didn't come back") == true)
+        XCTAssertTrue(notBack.stashedEdits)
+        let back = await NotifierPluginUpdater.settleStall(job: job, plugin: upToDate, runStarted: Date(),
+                                                           followedJobID: "j1") { true }
+        XCTAssertEqual(back, .updated(version: current, stashedEdits: true))
     }
 
     // MARK: - What a restart waits on (GatewayWork.swift)
