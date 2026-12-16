@@ -259,6 +259,7 @@ struct PageViewerSheet: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @ScaledMetric(relativeTo: .body) private var slideControlFontSize: CGFloat = 16
 
     let id: String
     let client: PagesClient
@@ -352,7 +353,7 @@ struct PageViewerSheet: View {
                         }
                     }
                     if let html, LivePresentation.recognizes(html) {
-                        Button { presentation = PresentationDeck(title: title, html: html) } label: {
+                        Button { preparePresentation(html) } label: {
                             Label("Present slides", systemImage: "play.rectangle")
                         }
                         .accessibilityIdentifier("livePages.presentSlides")
@@ -383,7 +384,7 @@ struct PageViewerSheet: View {
             }
         }
         .fullScreenCover(item: $presentation) { deck in
-            PresentedLivePage(title: deck.title, html: deck.html)
+            PresentedLivePage(deck: deck)
         }
         .task { await load(reloading: html != nil) }
         .alert(Text("Couldn't open the share sheet. Try again."), isPresented: $shareFailed) {
@@ -459,6 +460,20 @@ struct PageViewerSheet: View {
         }
     }
 
+    private func preparePresentation(_ html: String) {
+        let framedHTML = HTMLPreviewPage.framed(
+            html, theme: HTMLPreviewTheme(light: colorScheme == .light),
+            presentation: .fullScreen,
+            headAddition: LivePresentation.prelude(
+                previous: AppLocalization.string("Previous slide"),
+                next: AppLocalization.string("Next slide"),
+                countLabel: AppLocalization.string("Slide"),
+                controlFontSize: Double(slideControlFontSize)
+            )
+        )
+        presentation = PresentationDeck(title: title, framedHTML: framedHTML)
+    }
+
     /// The page's HTML as a file, for the share sheet.
     private func share() {
         guard let html else { return }
@@ -471,38 +486,28 @@ struct PageViewerSheet: View {
     }
 }
 
-/// Freeze the selected version when Present is tapped, even if an in-flight
-/// Live Page refresh later changes the ordinary reader.
+/// Keep the selected version and its framed theme fixed for the whole
+/// presentation. Environment changes must not reload the web view mid-deck.
 private struct PresentationDeck: Identifiable {
     let id = UUID()
     let title: String
-    let html: String
+    let framedHTML: String
 }
 
 /// Presentation can use the existing isolated HTML renderer, but does
 /// not expose the Live Page's host storage bridge or persist slide state.
 private struct PresentedLivePage: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var colorScheme
-    let title: String
-    let html: String
+    let deck: PresentationDeck
 
     var body: some View {
         NavigationStack {
             HTMLPreviewWebView(
-                html: HTMLPreviewPage.framed(
-                    html, theme: HTMLPreviewTheme(light: colorScheme == .light),
-                    presentation: .fullScreen,
-                    headAddition: LivePresentation.prelude(
-                        previous: AppLocalization.string("Previous slide"),
-                        next: AppLocalization.string("Next slide"),
-                        countLabel: AppLocalization.string("Slide")
-                    )
-                ),
+                html: deck.framedHTML,
                 interactive: true,
                 onFailed: { dismiss() }
             )
-            .navigationTitle(Text(verbatim: title))
+            .navigationTitle(Text(verbatim: deck.title))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }

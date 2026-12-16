@@ -6,7 +6,7 @@ enum LivePresentation {
     static let marker = "<!-- conduit:slides-v1 -->"
 
     static func recognizes(_ html: String) -> Bool {
-        html.prefix(256).range(of: #"^[\t\n\f\r ]*<!doctype html>[\t\n\f\r ]+<!-- conduit:slides-v1 -->"#,
+        html.prefix(256).range(of: #"^[\t\n\f\r ]*<!doctype html>[\t\n\f\r ]*<!-- conduit:slides-v1 -->"#,
                                options: [.regularExpression, .caseInsensitive]) != nil
     }
 
@@ -16,30 +16,34 @@ enum LivePresentation {
     Make it a self-contained HTML document. Start with <!doctype html> followed on the next line by <!-- conduit:slides-v1 -->. In the body place the slides inside one <main data-conduit-deck>. Each slide must be a direct <section data-conduit-slide> child with its own heading. Use responsive CSS and keep every slide readable on a phone; no CDN, external fonts, JavaScript, or custom navigation needed. Conduit adds presentation controls. Keep the unpresented HTML usable as a scrolling document. When I ask for revisions, publish a new version of the same page, not a duplicate.
     """
 
-    static func prelude(previous: String, next: String, countLabel: String) -> String {
+    static func prelude(previous: String, next: String, countLabel: String, controlFontSize: Double = 16) -> String {
         let labels = [previous, next, countLabel]
         // An HTML parser must never see a closing script tag in label data.
         guard let data = try? JSONEncoder().encode(labels),
               let encoded = String(data: data, encoding: .utf8) else { return "" }
         let safe = encoded.replacingOccurrences(of: "<", with: "\\u003c")
-        return css + "<script>\n" + "(\(runtime))(\(safe));" + "\n</script>"
+        let size = controlFontSize.isFinite ? Int(min(max(controlFontSize, 16), 64).rounded()) : 16
+        return css(controlFontSize: size) + "<script>\n" + "(\(runtime))(\(safe));" + "\n</script>"
     }
 
-    private static let css = """
-    <style>
-    html.conduit-presenting body{padding-bottom:4.5rem!important}
-    html.conduit-presenting [data-conduit-slide][hidden]{display:none!important}
-    #conduit-slide-controls{position:fixed;z-index:2147483646;right:0;bottom:0;left:0;
-      background:#171923;color:#fff;display:flex;align-items:center;justify-content:center;
-      gap:1rem;min-height:3.5rem;padding:.25rem 1rem max(.25rem,env(safe-area-inset-bottom));
-      font:600 1rem -apple-system,BlinkMacSystemFont,sans-serif}
-    #conduit-slide-controls button{border:1px solid #a0a9bc;background:#242a38;color:#fff;
-      border-radius:.7rem;font:inherit;font-size:1.3rem;width:3rem;height:2.75rem;cursor:pointer}
-    #conduit-slide-controls button:disabled{opacity:.4;cursor:default}
-    #conduit-slide-controls button:focus-visible{outline:3px solid #a9d3ff;outline-offset:2px}
-    #conduit-slide-count{min-width:4.5rem;text-align:center;font-variant-numeric:tabular-nums}
-    </style>
-    """
+    private static func css(controlFontSize: Int) -> String {
+        """
+        <style>
+        html.conduit-presenting{--conduit-slide-control-size:\(controlFontSize)px}
+        html.conduit-presenting body{padding-bottom:calc(var(--conduit-slide-control-size) * 3.75 + env(safe-area-inset-bottom))!important}
+        html.conduit-presenting [data-conduit-slide][hidden]{display:none!important}
+        #conduit-slide-controls{position:fixed;z-index:2147483646;right:0;bottom:0;left:0;
+          background:#171923;color:#fff;display:flex;align-items:center;justify-content:center;
+          gap:clamp(.25rem,3vw,1rem);min-height:3.5em;padding:.25rem .5rem max(.25rem,env(safe-area-inset-bottom));
+          font:600 var(--conduit-slide-control-size) -apple-system,BlinkMacSystemFont,sans-serif}
+        #conduit-slide-controls button{border:1px solid #a0a9bc;background:#242a38;color:#fff;
+          border-radius:.7rem;font:inherit;font-size:1.3em;min-width:44px;min-height:44px;width:2.3em;height:1.8em;cursor:pointer}
+        #conduit-slide-controls button:disabled{opacity:.4;cursor:default}
+        #conduit-slide-controls button:focus-visible{outline:3px solid #a9d3ff;outline-offset:2px}
+        #conduit-slide-count{min-width:0;text-align:center;font-variant-numeric:tabular-nums}
+        </style>
+        """
+    }
 
     private static let runtime = #"""
     function(labels) {

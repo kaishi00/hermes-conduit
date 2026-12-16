@@ -18,6 +18,8 @@ final class LivePresentationTests: XCTestCase {
 
     func testOnlyExplicitlyMarkedPagesPresent() {
         XCTAssertTrue(LivePresentation.recognizes(deck))
+        XCTAssertTrue(LivePresentation.recognizes("<!DOCTYPE HTML><!-- conduit:slides-v1 --><html>"))
+        XCTAssertFalse(LivePresentation.recognizes("<!doctype html><!-- other --><!-- conduit:slides-v1 -->"))
         XCTAssertFalse(LivePresentation.recognizes("<!doctype html><p><!-- conduit:slides-v1 --></p>"))
         XCTAssertFalse(LivePresentation.recognizes("<!doctype html><html><h1>Ordinary page</h1></html>"))
         XCTAssertFalse(LivePresentation.recognizes("<!doctype html>\n<!-- conduit:slides-v2 -->"))
@@ -33,7 +35,7 @@ final class LivePresentationTests: XCTestCase {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         let view = WKWebView(frame: .zero, configuration: config)
-        let prelude = LivePresentation.prelude(previous: "Previous", next: "Next", countLabel: "Slide")
+        let prelude = LivePresentation.prelude(previous: "Previous", next: "Next", countLabel: "Slide", controlFontSize: 32)
         view.loadHTMLString(deck.replacingOccurrences(of: "<head>", with: "<head>" + prelude), baseURL: nil)
 
         var ready = false
@@ -49,6 +51,8 @@ final class LivePresentationTests: XCTestCase {
         func visibleSlide() async throws -> String? {
             try await view.evaluateJavaScript("document.querySelector('[data-conduit-slide]:not([hidden]) h1').textContent") as? String
         }
+        let font = try await view.evaluateJavaScript("getComputedStyle(document.querySelector('#conduit-slide-controls')).fontSize") as? String
+        XCTAssertEqual(font, "32px")
         let first = try await visibleSlide()
         XCTAssertEqual(first, "One")
         _ = try await view.evaluateJavaScript("document.querySelector('#conduit-slide-controls button:last-child').click()")
