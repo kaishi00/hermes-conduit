@@ -414,7 +414,7 @@ enum SavedDashboardRegistryStore {
         for record in records {
             // Not JSON at all: no build reads a dashboard from it. JSON of
             // another shape may be a later build's.
-            guard let parsed = try? JSONSerialization.jsonObject(with: record) else { continue }
+            guard let parsed = try? JSONSerialization.jsonObject(with: record, options: [.fragmentsAllowed]) else { continue }
             guard let entries = (parsed as? [String: Any])?["dashboards"] as? [Any] else { return nil }
             for entry in entries {
                 guard let id = ((entry as? [String: Any])?["id"] as? String).flatMap(UUID.init(uuidString:)) else { return nil }

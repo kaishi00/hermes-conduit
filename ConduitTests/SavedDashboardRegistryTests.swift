@@ -230,6 +230,9 @@ final class SavedDashboardRegistryTests: XCTestCase {
         // isn't known.
         SavedDashboardRegistryStore.setAside(Data("[1, 2]".utf8))
         XCTAssertNil(SavedDashboardRegistryStore.unreadableDashboardIDs())
+        KeychainHelper.clearSetAsideDashboardRegistry()
+        SavedDashboardRegistryStore.setAside(Data(#""a later build's""#.utf8))
+        XCTAssertNil(SavedDashboardRegistryStore.unreadableDashboardIDs(), "a bare JSON value is JSON too")
         // Nor with one that has no id to read.
         KeychainHelper.clearSetAsideDashboardRegistry()
         SavedDashboardRegistryStore.setAside(Data(#"{"schemaVersion":1,"dashboards":[{"label":"VPS"}]}"#.utf8))
