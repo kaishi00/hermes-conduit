@@ -428,8 +428,8 @@ extension AppState {
         // a yes to its own question would answer one unseen (issue 4682).
         // GPT-Live, which answers from the user's words, has them in its
         // briefing instead, so they're told before its opening and before a
-        // yes, not at its first pause (livePresentedConfirmsInstructions). A
-        // reconnect prepares the call's tools again, so its session hears them too.
+        // yes, not at its first pause (livePresentedConfirmsInstructions); each
+        // session's briefing is built again, so a reconnect's hears them too.
         if mode != .gptLive { announcePresentedConfirms(presentedScreens.prompts, mode: mode) }
         return presentedScreens.$prompts
             .receive(on: DispatchQueue.main)
