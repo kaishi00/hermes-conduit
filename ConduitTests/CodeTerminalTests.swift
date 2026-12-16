@@ -1,0 +1,298 @@
+import XCTest
+@testable import Conduit
+
+private let folder = CodeWorkspace(dashboard: UUID(), baseURL: "https://example.invalid/team",
+                                   profile: "A & B", folder: "/work/Docs + CLI")!
+private let row = CodeShell(id: "t1", root: folder.folder, title: "Terminal", exited: false)
+
+private func frame(_ type: String, _ end: Int, _ output: [UInt8] = [], start: Int = 0,
+                   shell: String = row.id) -> Data {
+    try! JSONSerialization.data(withJSONObject: [
+        "type": type, "start": start, "end": end, "b64": Data(output).base64EncodedString(),
+        "terminal": ["id": shell, "root": folder.folder, "title": "Terminal", "exited": false]
+    ])
+}
+
+@MainActor
+private final class ScratchSocket: CodeSocket {
+    var sent: [String] = []
+    var cancelled = false
+    var frames: [Data] = []
+    private var waiting: CheckedContinuation<Data, Error>?
+    func read() async throws -> Data {
+        if !frames.isEmpty { return frames.removeFirst() }
+        return try await withCheckedThrowingContinuation { waiting = $0 }
+    }
+    func send(_ text: String) async throws { sent.append(text) }
+    func deliver(_ data: Data) {
+        guard let waiting else { frames.append(data); return }
+        self.waiting = nil
+        waiting.resume(returning: data)
+    }
+    func cancel() {
+        cancelled = true
+        waiting?.resume(throwing: CancellationError())
+        waiting = nil
+    }
+}
+
+@MainActor
+private final class ScratchHost: CodeHost {
+    let workspace = folder
+    var current = true
+    var creations = 0
+    var offsets: [Int] = []
+    var sockets: [ScratchSocket] = []
+    var refuse = false
+
+    func list() async throws -> [CodeShell] {
+        if refuse { throw CodeFailure.unavailable }
+        return [row]
+    }
+    func create() async throws -> CodeShell {
+        creations += 1
+        return row
+    }
+    func open(id: String, since: Int) async throws -> CodeSocket {
+        XCTAssertEqual(id, row.id)
+        offsets.append(since)
+        let socket = ScratchSocket()
+        let text = Array("ok".utf8)
+        socket.frames = [frame("hello", 2), frame("output", 2, text)]
+        sockets.append(socket)
+        return socket
+    }
+}
+
+final class CodeTerminalTests: XCTestCase {
+    func testFolderAndProfileNeverFallBack() throws {
+        XCTAssertEqual(try folder.listPath(),
+                       "/api/plugins/conduit_push/terminals?conduit_profile=A%20%26%20B&root=%2Fwork%2FDocs%20%2B%20CLI")
+        let query = folder.socketQuery(ticket: "test", id: row.id, since: 8)
+        XCTAssertEqual(query.map(\.name), ["ticket", "conduit_profile", "id", "since"])
+        XCTAssertEqual(query.compactMap(\.value), ["test", "A & B", row.id, "8"])
+        XCTAssertFalse(CodeShell(id: "t1", root: "/other", title: "Terminal", exited: false).matches(folder))
+        for path in ["", ".", "~/work", "relative", "/a/../b"] {
+            XCTAssertNil(CodeWorkspace(dashboard: UUID(), baseURL: "https://example.invalid", profile: "dev", folder: path))
+        }
+    }
+
+    func testReconnectUsesBytesAndIgnoresOverlappingReplay() throws {
+        var cursor = CodeCursor()
+        func take(_ data: Data) throws -> Data? {
+            try cursor.consume(JSONDecoder().decode(CodeFrame.self, from: data), shell: row, workspace: folder)
+        }
+        XCTAssertThrowsError(try take(frame("output", 1, [1])))
+        XCTAssertThrowsError(try take(frame("hello", 0, shell: "other")))
+        XCTAssertNil(try take(frame("hello", 2)))
+        XCTAssertEqual(cursor.end, 0)
+        XCTAssertEqual(try take(frame("output", 2, [0xe2, 0x9c])), Data([0xe2, 0x9c]))
+        cursor.reconnect()
+        XCTAssertNil(try take(frame("hello", 3)))
+        XCTAssertEqual(try take(frame("output", 3, [0xe2, 0x9c, 0x93])), Data([0x93]))
+        XCTAssertNil(try take(frame("output", 3, [0x93])))
+        XCTAssertThrowsError(try take(frame("output", 9, [1])))
+        cursor.reconnect()
+        XCTAssertEqual(try take(frame("hello", 10, start: 9)), Data([27, 99]))
+        XCTAssertEqual(try take(frame("output", 10, [42])), Data([42]))
+        XCTAssertNil(try take(frame("exit", 10)))
+        XCTAssertTrue(cursor.exited)
+    }
+
+    func testPasteDoesNotSubmitOrInjectTerminalControls() {
+        XCTAssertEqual(CodeCursor.paste("a\r\nb\u{1b}[201~", bracketed: false), "a  b [201~")
+        XCTAssertEqual(CodeCursor.paste("a\nb", bracketed: true), "\u{1b}[200~a\nb\u{1b}[201~")
+        XCTAssertNil(CodeCursor.paste(String(repeating: "a", count: 16385), bracketed: true))
+    }
+
+    @MainActor
+    private func settle(_ check: () -> Bool) async {
+        for _ in 0..<200 {
+            if check() { return }
+            await Task.yield()
+        }
+        XCTAssertTrue(check())
+    }
+
+    @MainActor
+    func testExplicitStartResizeInputSwitchAndDetach() async throws {
+        let host = ScratchHost()
+        let model = CodeSession(host: host)
+        var drawn = Data()
+        model.draw = { drawn.append($0) }
+        model.activate(true)
+        await settle { model.phase == .choosing }
+        XCTAssertEqual(host.creations, 0)
+        XCTAssertTrue(host.sockets.isEmpty)
+        model.resize(columns: 42, rows: 18)
+        model.newTerminal()
+        model.newTerminal()
+        await settle { model.phase == .live && !drawn.isEmpty }
+        let first = try XCTUnwrap(host.sockets.first)
+        model.input("hello")
+        model.input("\u{1b}")
+        model.resize(columns: 81, rows: 12)
+        await settle { first.sent.count == 4 }
+        let sent = try first.sent.map { try JSONSerialization.jsonObject(with: Data($0.utf8)) as! [String: Any] }
+        XCTAssertEqual(sent.compactMap { $0["data"] as? String }, ["hello", "\u{1b}"])
+        XCTAssertEqual(sent.compactMap { $0["cols"] as? Int }, [42, 81])
+        model.activate(false)
+        model.input("hidden")
+        XCTAssertTrue(first.cancelled)
+        model.activate(true)
+        await settle { model.phase == .live && host.sockets.last?.sent.count == 1 }
+        XCTAssertEqual(host.creations, 1)
+        XCTAssertEqual(host.offsets, [0, 2])
+        XCTAssertEqual(drawn, Data("ok".utf8))
+        XCTAssertEqual(first.sent.count, 4)
+        XCTAssertTrue(host.sockets.last?.sent.first?.contains("resize") == true)
+        model.detach()
+        await settle { model.phase == .choosing }
+        XCTAssertNil(model.selected)
+        model.activate(false)
+    }
+
+    @MainActor
+    func testPasteSizeAndQueueLimits() async throws {
+        let host = ScratchHost()
+        let model = CodeSession(host: host)
+        model.activate(true)
+        await settle { model.phase == .choosing }
+        model.choose(row)
+        await settle { model.phase == .live }
+        let socket = try XCTUnwrap(host.sockets.first)
+        let full = String(repeating: "é", count: 8192)
+        XCTAssertEqual(full.utf8.count, 16_384)
+        model.paste(full, bracketed: true)
+        model.paste(full, bracketed: false)
+        model.paste(full + "x", bracketed: true)
+        model.paste(full + "x", bracketed: false)
+        model.input(full + "x")
+        model.input("done")
+        await settle { socket.sent.last?.contains("done") == true }
+        let messages = try socket.sent.map { try JSONSerialization.jsonObject(with: Data($0.utf8)) as! [String: Any] }
+        XCTAssertEqual(messages.compactMap { $0["data"] as? String },
+                       ["\u{1b}[200~\(full)\u{1b}[201~", full, "done"])
+
+        // Without yielding to the sender, a paste must share the same 256 slots.
+        for _ in 0..<256 { model.input("x") }
+        XCTAssertEqual(model.phase, .live)
+        model.paste("overflow", bracketed: true)
+        XCTAssertEqual(model.phase, .disconnected)
+        XCTAssertTrue(socket.cancelled)
+        await Task.yield()
+        XCTAssertEqual(socket.sent.count, 3)
+    }
+
+    @MainActor
+    func testDisconnectAndExitPreserveOutputButRejectInput() async throws {
+        let host = ScratchHost()
+        let model = CodeSession(host: host)
+        var drawn = Data()
+        model.draw = { drawn.append($0) }
+        model.activate(true)
+        await settle { model.phase == .choosing }
+        model.choose(row)
+        await settle { model.phase == .live && !drawn.isEmpty }
+        let first = try XCTUnwrap(host.sockets.first)
+        first.cancel()
+        await settle { model.phase == .disconnected }
+        model.input("offline")
+        model.paste("offline", bracketed: true)
+        model.resume()
+        await settle { model.phase == .live }
+        let second = try XCTUnwrap(host.sockets.last)
+        XCTAssertFalse(first === second)
+        second.deliver(frame("exit", 2))
+        await settle { model.phase == .ended }
+        model.input("ended")
+        model.paste("ended", bracketed: false)
+        await Task.yield()
+        XCTAssertTrue(first.sent.isEmpty && second.sent.isEmpty)
+        XCTAssertEqual(host.offsets, [0, 2])
+        XCTAssertEqual(model.selected, row)
+        XCTAssertEqual(drawn, Data("ok".utf8))
+    }
+
+    #if os(iOS)
+    @MainActor
+    func testReadOnlyRendererAndLegacyMouseReports() async throws {
+        let host = ScratchHost()
+        let model = CodeSession(host: host)
+        let display = CodeDisplay()
+        display.bind(model)
+        let view = display.view
+        model.activate(true)
+        await settle { model.phase == .choosing }
+        model.choose(row)
+        await settle { model.phase == .live }
+        let socket = try XCTUnwrap(host.sockets.first)
+        view.acceptsInput = true
+        XCTAssertTrue(view.canBecomeFirstResponder)
+        let terminal = view.getTerminal()
+        view.feed(byteArray: Array("\u{1b}[?1000h".utf8)[...])
+        XCTAssertFalse(view.allowMouseReporting)
+        for column in [94, 95] {
+            view.allowMouseReporting = true // SwiftTerm accessory button
+            terminal.sendEvent(buttonFlags: 0, x: column, y: 0, pixelX: 0, pixelY: 0)
+            XCTAssertFalse(view.allowMouseReporting)
+        }
+        view.feed(byteArray: Array("\u{1b}[?1006h".utf8)[...])
+        terminal.sendEvent(buttonFlags: 0, x: 95, y: 0, pixelX: 0, pixelY: 0)
+        await settle { socket.sent.contains { $0.contains("96;1M") } }
+        let messages = try socket.sent.map { try JSONSerialization.jsonObject(with: Data($0.utf8)) as! [String: Any] }
+        XCTAssertEqual(messages.compactMap { $0["data"] as? String }, ["\u{1b}[<0;96;1M"])
+
+        view.acceptsInput = false
+        XCTAssertTrue(view.isUserInteractionEnabled)
+        XCTAssertTrue(view.isScrollEnabled)
+        XCTAssertFalse(view.canBecomeFirstResponder)
+        model.activate(false)
+        XCTAssertTrue(view === display.view)
+        XCTAssertTrue(view.terminalDelegate === display)
+    }
+
+    @MainActor
+    func testOnlyRetiredRenderersAreReleased() async throws {
+        let model = CodeSession(host: ScratchHost())
+        weak var first: CodeTerminalView?
+        weak var last: CodeTerminalView?
+        autoreleasepool {
+            let display = CodeDisplay()
+            display.bind(model)
+            first = display.view
+            XCTAssertNotNil(first)
+            display.reset(model)
+            last = display.view
+            XCTAssertNotNil(last)
+        }
+        // SwiftTerm schedules display and size callbacks on the main queue.
+        for _ in 0..<100 where first != nil || last != nil {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertNil(first)
+        XCTAssertNil(last)
+    }
+    #endif
+
+    @MainActor
+    func testRefusalAndChangedHostDoNotWrite() async {
+        let host = ScratchHost()
+        let model = CodeSession(host: host)
+        host.refuse = true
+        model.activate(true)
+        await settle { model.phase == .unavailable }
+        model.newTerminal()
+        XCTAssertEqual(host.creations, 0)
+        host.refuse = false
+        model.resume()
+        await settle { model.phase == .choosing }
+        model.choose(row)
+        await settle { model.phase == .live }
+        host.current = false
+        model.input("blocked")
+        await Task.yield()
+        XCTAssertTrue(host.sockets[0].sent.isEmpty)
+        model.activate(false)
+    }
+}

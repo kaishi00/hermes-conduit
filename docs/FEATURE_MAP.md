@@ -1273,11 +1273,13 @@ hidden), the split layout (Settings beside the Sessions list and the bar
 under the list key on the tab, not its place), the drawer shell (no tabs;
 its own "Open to"), Watch and CarPlay (no tabs), the notifier (its prefs
 store takes any key) · Live Pages as a tab (its root the list, no chat
-pushed over it, out of the bar where the plugin has no `pages`; see Pages)
+pushed over it, out of the bar where the plugin has no `pages`; see Pages) ·
+the Code tab (off by default, held only where the plugin reports `terminals`; see Coding workspace and Keyboard shortcuts)
 
 **Desktop app:** partly: the window's leading rail holds Bots, Chats, Tasks, Pulse, Artifacts, Inbox and Needs you (⌘1 to ⌘7), then Live Pages, Studio and Code (so it needs no Places: the rail is its Places), each of those three only while it's offered (a dashboard in reach keeps pages, Studio's switch is on, the Workbench's switch is on: Settings › Browser & this computer, where Code's line in the rail's menu points while it's off, desktop#1858; `desktop/src/renderer/src/state/railSections.ts` visibleRailSections), all shown until the user changes it; right-clicking the rail pins or unpins them (Chats and Settings stay), dragging reorders them, the dragged tab lifting and the others sliding apart (dnd kit, desktop#922), and a hidden one something else opens stands in its place while it shows, with no key. A section's own menu also has Move up and Move down, for the keyboard. The rail's layout is kept on that computer (`conduit.railSections.v1` in its localStorage), not in `app.tabs`, since the phone's defaults and five-tab cap would hide sections the desktop shows and the desktop works with no phone: an exception to "One list is the whole setting" that Eric accepted for the desktop's rail (2026-11-24, desktop#470, carrying desktop#458; `desktop/src/renderer/src/state/railSections.ts`, `desktop/src/renderer/src/components/SectionRail.tsx`). A launch opens on the first tab of the synced layout, read as `app.tabs` and kept per dashboard (`desktop/src/renderer/src/state/launchTab.ts`, desktop#160), or the rail's first pinned section when that tab is unpinned there (desktop#470), and Settings > Appearance > Open on picks that tab on the desktop with no phone needed, moving it to the front of the same `app.tabs` and hiding past five shown as the phone does, pinning its section in the rail and saying under the choice when that section is unpinned later (desktop#476; `desktop/src/renderer/src/components/AppearancePage.tsx`, desktop#164). Open on reads the phone's Places and Studio tabs: they count toward the five, Places is never hidden, and a launch passes over both (desktop#1922, `desktop/src/renderer/src/state/launchTab.ts`).
 
 **Code**
+- The Code tab is off by default and holds no chat. See `Conduit/Views/V2/CodeTab.swift` and `docs/CODE_IOS.md`.
 - The layout and its store: `Conduit/Views/V2/V2TabLayout.swift` (V2TabLayout: stored, shown, first(without:), bar(selected:without:), madeAtLaunch, alwaysShown, optional, mostShown, canShow; V2TabLayoutStore with tabs, unavailable and setAvailable; V2TabsOrderSheet)
 - The bars and the launch tab: `Conduit/Views/V2/V2Shell.swift` (tabLayout, init's opensOn and showsPulse, tabs' barTabs and dotted, V2CapsuleTabBar and V2StripTabBar's tabs, V2TabDot), `Conduit/Views/RootView.swift` (the shell's showsPulse)
 - The page tabs: `Conduit/Views/V2/V2Shell.swift` (V2Tab.pulse, .artifacts, .places and .studio, isPage, chatTabs, conversationTab's fromPageTab, pulsePath and artifactsPath, path(of:) and changePath, tabRoot's pulse and artifacts cases, openConversation, closeConversation, the pulseOpenRequest and showsPulseScreen handlers, V2ReopenedConversation.kept and launch)
@@ -1299,6 +1301,7 @@ pushed over it, out of the bar where the plugin has no `pages`; see Pages)
 - The shell, the bars, the menus and the sheet read the layout from one store that publishes only when it changes, not `@AppStorage`, which redraws on every defaults write (issue 2154). The menu bar still observes nothing of AppState's (2026-11-13, #2378).
 
 **Open gaps**
+- Not seen on a device yet: the Code tab in the bar and on a Duo's strip.
 - Not seen on a device yet: the sheet, five tabs in the bar on a small phone (a long name shrinks to 0.8 before it's cut) and on a Duo's strip, where a fifth icon brings the bar's top to about 341 pt, 9 pt under iOS's window controls by the simulator's numbers.
 - With five tabs shown, a hidden tab something else opens stands in as a sixth while it shows, and the names shrink or cut to fit.
 - With Pulse a tab, the page can also be open under Bots or Sessions at the same time: each copy reads the feed for itself.
@@ -1306,7 +1309,7 @@ pushed over it, out of the bar where the plugin has no `pages`; see Pages)
 - With Bots hidden, a bot's own chats open in Sessions' stack.
 - A layout from before Places with five tabs shown loses its last page from the bar on the update (Places takes the place); nothing says so beyond the page being in Places.
 
-**Checked:** 2026-12-15, #4688 (a Pulse notification with Pulse not a tab pushes it in Places, the ruling's wording); 2026-12-15, #4684 (Places, always in the bar between Tasks and Settings, and Studio as an optional tab, Eric's 2026-12-15 ruling; the pills and the Sessions bar's buttons give way to Places; Edit Tabs' footer in every language; desktop#1922 reads both names for Open on); 2026-12-08, #4214, carrying #4200 (Live Pages as an optional tab, Eric's ruling in Pages; the Appearance caption and README name it); 2026-11-24, #3228 (the ruling records the exception for the desktop's rail, Eric's 2026-11-24 decision on desktop#458; the phone's tabs, Edit Tabs, its captions and Sync needed no change); 2026-11-20, #2882 (the ruling names the desktop's Open on, which writes this list: Eric's 2026-11-19 ruling that the desktop works standalone; the phone's tabs, Edit Tabs and its captions needed no change); 2026-11-15, #2544 (a Pulse this dashboard lacks can come off in Edit Tabs to free its place, Eric's pick on issue 2432; the bar, ⌘ keys and Sync needed no change); 2026-11-13, #2382 (Pulse's switch reads off and dimmed on a dashboard without Pulse, whatever the layout says, from #2380's review); 2026-11-13, #2380 (Pulse and Artifacts as optional tabs, five at most, each holding its own chat; an older build's save keeps a newer one's names in place); added at #2378.
+**Checked:** 2026-12-15, #4686, carrying #4642 (Code as an optional tab, with Studio, since #4684; Eric's ruling in Coding workspace; not one of Places' places, as it's a terminal, not a page; the Appearance caption and README name it); 2026-12-15, #4688 (a Pulse notification with Pulse not a tab pushes it in Places, the ruling's wording); 2026-12-15, #4684 (Places, always in the bar between Tasks and Settings, and Studio as an optional tab, Eric's 2026-12-15 ruling; the pills and the Sessions bar's buttons give way to Places; Edit Tabs' footer in every language; desktop#1922 reads both names for Open on); 2026-12-08, #4214, carrying #4200 (Live Pages as an optional tab, Eric's ruling in Pages; the Appearance caption and README name it); 2026-11-24, #3228 (the ruling records the exception for the desktop's rail, Eric's 2026-11-24 decision on desktop#458; the phone's tabs, Edit Tabs, its captions and Sync needed no change); 2026-11-20, #2882 (the ruling names the desktop's Open on, which writes this list: Eric's 2026-11-19 ruling that the desktop works standalone; the phone's tabs, Edit Tabs and its captions needed no change); 2026-11-15, #2544 (a Pulse this dashboard lacks can come off in Edit Tabs to free its place, Eric's pick on issue 2432; the bar, ⌘ keys and Sync needed no change); 2026-11-13, #2382 (Pulse's switch reads off and dimmed on a dashboard without Pulse, whatever the layout says, from #2380's review); 2026-11-13, #2380 (Pulse and Artifacts as optional tabs, five at most, each holding its own chat; an older build's save keeps a newer one's names in place); added at #2378.
 
 ## Places
 
@@ -3722,18 +3725,19 @@ Approvals & safety (done: the host's Allow terminals switch, which host
 pages follow too) · chat links (done: a localhost link in a reply opens in a
 Browser tab while the bench is open) · the chat's step cards (done: the
 timeline lands on the same steps, and the chat scrolls to the one it's on) · the phone
-(not needed: Eric, 2026-11-25, the phone stays as it is; it has no
-workbench) · Shared browser (not needed: the side panel's Browser is for
+(done for terminals only: an optional Code tab, off by default, Eric
+2026-12-15, #4686; no Changes, Files, Browser tabs or timeline there) · Shared browser (not needed: the side panel's Browser is for
 the web and keeps each bot's sign-ins; the bench's Browser tabs stay for the
 host's own pages, which that one doesn't open) · Bot Chats and project chats (gap: the bench opens beside a
 chat with a folder in Chats; a Bot Chat open in Bots doesn't offer it yet) ·
 the Watch, CarPlay and group rooms (not needed: no folder
 workspace) · Text: the desktop's captions and shortcut list (done);
-README and docs don't describe the workbench
+the iOS Code tab (see The tabs' order and the tab Conduit opens on) and its guide in `docs/CODE_IOS.md` (done)
 
 **Desktop app:** has it: the workbench (`desktop/src/renderer/src/components/Workbench.tsx`, desktop#622), Changes (`desktop/src/renderer/src/components/ChangesView.tsx`), terminals (`desktop/src/renderer/src/components/TerminalDrawer.tsx`), the shared tab strip (`desktop/src/renderer/src/components/TabStrip.tsx`) and Browser tabs (`desktop/src/renderer/src/components/BrowserView.tsx`, desktop#629), the timeline with the bot's commands (`desktop/src/renderer/src/components/BenchTimeline.tsx`, desktop#638), Code on the rail showing the terminal across the pane (desktop#1858, carrying stephenlthorn's desktop#1803), and Settings › Browser & this computer › Workbench, which turns the Workbench and Code off on that computer (`desktop/src/renderer/src/components/WorkbenchSetting.tsx`, desktop#1858).
 
 **Code**
+- The iOS Code tab: `Conduit/Views/V2/CodeTab.swift` (CodeDisplay, CodeTerminalView). It reads the existing terminal routes through `Conduit/Services/DashboardCodeHost.swift`, `Conduit/Services/CodeTerminal.swift` and `Conduit/Services/CodeSession.swift`. Switching tabs preserves the renderer, and disconnect or exit leaves scrollback readable. Detaching or replacing the workspace releases it. See `ConduitTests/CodeTerminalTests.swift` and `docs/CODE_IOS.md`.
 - Plugin Git: `notifier/workspace_git.py` (Git, LocalRunner, SshRunner, for_workspace), `notifier/dashboard/api/source_control.py` (GET status, diff, log, branches; POST init, stage, unstage, discard, commit, switch, pull, push, fetch)
 - Plugin terminals: `notifier/terminal_host.py` (Terminal, TerminalHost, its scrollback and viewers), `notifier/dashboard/api/terminals.py` (list, create, close, rename, settings, and the socket)
 - Plugin host pages: `notifier/dashboard/api/workspace_preview.py` (ANY /workspace/preview/{port}/{path}, wrapped)
@@ -3753,15 +3757,17 @@ README and docs don't describe the workbench
 - Git shows a file that holds keys or passwords in the lists but never its contents, as the Folder does; push and pull never ask for a password (batch mode), and a repository's commands wait for each other.
 - The timeline (453): the chat's steps on a scrubber under the bench's tabs, oldest at the left: what was asked, and each command, file written or read, page opened and other tool (the cards and the plan the chat draws are left out). Landing on a step moves the chat, the bot's commands and Files to it: the chat scrolls there, the bot's commands to its command, Files opens its file (Changes and Browser tabs stay as they are, see Open gaps); Now follows the chat again. The full list sits behind the step's label. It needs nothing from the plugin (desktop#638).
 - The bot's commands are the drawer's first tab, never closed and read-only: each command it ran in this chat with its output and a failed exit code. A host without terminals still has it (desktop#638).
-- GitHub pull requests are out of v1. The phone is unchanged (Eric, 2026-11-25).
+- GitHub pull requests are out of v1 (Eric, 2026-11-25).
+- The phone gets the terminal only, as an optional Code tab, off by default (Eric, 2026-12-15, #4686 carrying stephenlthorn's #4642, for reattaching to a Claude Code or Codex session left running on the host): it follows the open chat's folder and workspace profile on this dashboard, never a docked chat or a group room, lists or starts the host's terminals through the same routes and socket, and starts no command itself. Changes, Files, Browser tabs and the timeline stay on the desktop, as the 2026-11-25 ruling had it.
 - Source control is off on a hosted install, as terminals and host pages are: its routes answer 403 "Source control is off on a hosted Hermes", and 503 while the files policy can't be read. Every diff passes --no-ext-diff (an external diff tool's output isn't a diff Conduit reads), and the ext:: and fd:: transports are never allowed; hooks and credential helpers still run on a personal host. Host pages and terminal settings answer the dashboard's owner only, never a Hermes Desktop ticket for one profile (2026-12-11, notifier #1479). A refusal on a hosted install takes no slot of the Git rate limit (notifier #1480).
 
 **Open gaps**
+- The iOS Code tab hasn't been tried on a device yet: the software keyboard and its accessory row, rotation, reconnect after a network drop, and Claude Code itself.
 - A Bot Chat open in Bots doesn't offer the bench yet.
 - The timeline doesn't move Changes or a Browser tab: Changes shows the folder as it is now, not at the step.
 - A host page's live reload socket (Vite's or Next's HMR) doesn't pass through yet: the page works, and Reload shows a change.
 
-**Checked:** 2026-12-15, #4614 (ruling: the desktop Workbench can be turned off, with desktop#1858); 2026-12-11, #4381 with notifier #1480 (terminal settings named with host pages; hosted refusal takes no Git slot); 2026-12-11, #4379 with notifier #1479 (source control off on a hosted install; host pages owner only; Desktop: not needed, Changes shows the route's reason); 2026-12-03, #3820 (a Browser tab's passkey request ends instead of spinning on a Mac and Linux, by a preload with no API, desktop#1166, Eric's go recorded); 2026-12-02, #3732 (the Settings page is named Approvals & safety now, stage 2b of the Settings map); 2026-11-29, #3547 (Siblings: Shared browser); 2026-11-26, #3364 (the timeline and the bot's commands, desktop#638; before it #3352, Browser tabs, and #3344, the workbench with Changes, Files and terminals)
+**Checked:** 2026-12-15, #4686, carrying #4642 (the phone's optional Code tab, terminals only, Eric's ruling; docs/CODE_IOS.md; desktop: already has Code, desktop#1858); 2026-12-15, #4614 (ruling: the desktop Workbench can be turned off, with desktop#1858); 2026-12-11, #4381 with notifier #1480 (terminal settings named with host pages; hosted refusal takes no Git slot); 2026-12-11, #4379 with notifier #1479 (source control off on a hosted install; host pages owner only; Desktop: not needed, Changes shows the route's reason); 2026-12-03, #3820 (a Browser tab's passkey request ends instead of spinning on a Mac and Linux, by a preload with no API, desktop#1166, Eric's go recorded); 2026-12-02, #3732 (the Settings page is named Approvals & safety now, stage 2b of the Settings map); 2026-11-29, #3547 (Siblings: Shared browser); 2026-11-26, #3364 (the timeline and the bot's commands, desktop#638; before it #3352, Browser tabs, and #3344, the workbench with Changes, Files and terminals)
 
 ## Shared browser
 
@@ -6506,7 +6512,8 @@ Hardware-keyboard shortcuts on an iPad and a Mac (and an iPhone with a
 keyboard): the menu bar's commands, the keys a screen keeps for itself,
 ⌘Return in the composer and the Keyboard Shortcuts sheet (issue 2219).
 
-**Siblings:** the menu bar on a Mac and an iPad (⌘N New Chat in place of
+**Siblings:** the Code tab (see Coding workspace) ·
+the menu bar on a Mac and an iPad (⌘N New Chat in place of
 New Window, ⌘, Settings, ⌘1 to ⌘5 the tabs, ⌘+ ⌘− ⌘0 the chat text size,
 ⌘/ the sheet) · the iPad's ⌘-held overlay (the same items) · the V2 tab
 shell (the tabs, in the user's order: The tabs' order and the tab Conduit
@@ -6525,12 +6532,13 @@ keys (screen-local, unchanged), the Watch and CarPlay (no keyboard)
 **Desktop app:** has it: keyboard shortcuts and their sheet (`desktop/src/renderer/src/components/ShortcutsSheet.tsx`, desktop#25); ⌘1 to ⌘6 (Ctrl+1 to Ctrl+6) follow the rail's pinned sections in the user's order, the Mac's View menu and the sheet's Go to rows with them, and an unpinned section has no key (desktop#470); ⌘\ or Ctrl+\ also shows or hides the chat list, desktop only (desktop#224); Ctrl with the scroll wheel (a trackpad's pinch) also steps the chat text size, in the main window and a chat's own, desktop only (desktop#510); Settings > Live Call picks global keys that start a call in a small window from anywhere, listed in the sheet and beside the tray's Start Live Call, with Quick Ask's beside them, the phone's equivalents being Siri and the Action button (desktop#663); Call in This Chat's keys start one in the chat on screen, listed in the sheet too (desktop#803); ⌘⇧R (Ctrl+Shift+R) records in the composer on screen (the main window, a chat's own, a docked chat or Quick Ask) and ends a recording as Dictate, ⌘Enter (Ctrl+Enter) while recording sends the voice message, and ⌘K (Ctrl+K) also opens the sheet (desktop#1275, desktop issue 1173); ⌘⇧N (Ctrl+Shift+N) is New Window, a saved Hermes in a window of its own, desktop only (A window per dashboard, desktop#1382); with dashboard windows open, the Live Call keys go to the window with a call running, else the Hermes window used last (desktop#1384).
 
 **Code**
+- The Code tab disables hidden chat controls and keeps tab navigation. See `Conduit/Services/KeyboardShortcuts.swift`.
 - Catalog, commands and sheet: `Conduit/Services/KeyboardShortcuts.swift` (ConduitKeyboardShortcut, KeyboardCommands with nothingInFront, ConduitKeyboardCommands, KeyboardShortcutsSheet), `Conduit/ConduitApp.swift` (`.commands`)
 - Tabs and the sheet: `Conduit/Views/V2/V2Shell.swift` (tabRequests; isChatCovered and chatTakesKeys for a chat's own keys), `Conduit/Views/RootView.swift` (MainView: the drawer shell's ⌘,, the sheet on shortcutListRequests)
 - Screens' own: `Conduit/Views/ChatView.swift` (stopFromKeyboard), `Conduit/Views/V2/V2ChatsView.swift` (searchCommand), `Conduit/Views/V2/V2ConversationScreen.swift` (chat list and artifacts buttons)
 - ⌘Return: `Conduit/Views/Components/ReturnKeyTextView.swift` (commandReturnKeyCommand), `Conduit/Views/Components/ComposerReturnKey.swift` (commandReturnSends)
 - Settings: `Conduit/Views/AuxiliaryViews.swift` (ComposerReturnKeySettings)
-- Tests: `ConduitTests/ComposerReturnKeyTests.swift` (testCommandReturn…, testShortcutGlyphsAreWrittenInTheMenuBarsOrder, testNoTwoShortcutsShareAKey, testTextSize…), `scripts/tests/test_chats_search_command_source_contract.py`, `scripts/tests/test_keyboard_shortcut_gates_source_contract.py`
+- Tests: `ConduitTests/ComposerReturnKeyTests.swift` (testCommandReturn…, testShortcutGlyphsAreWrittenInTheMenuBarsOrder, testNoTwoShortcutsShareAKey, testTextSize…), `scripts/tests/test_chats_search_command_source_contract.py`, `scripts/tests/test_keyboard_shortcut_gates_source_contract.py` (test_code_tab_turns_off_the_chats_keys_while_it_shows for the Code tab)
 
 **Rulings**
 - One catalog names every key; the menu, the screens' shortcuts and the sheet all read it, so the list shown can't drift from the keys that work (2026-11-11, #2224).
@@ -6550,7 +6558,7 @@ keys (screen-local, unchanged), the Watch and CarPlay (no keyboard)
 - Not yet tried on a device: the menus on a Mac and an iPad, and whether ⌘+ fires from ⌘= on a US layout (it's registered as "+").
 - No Back (⌘[) or next/previous chat: Back in a split window means different things per column. Left for the maintainer to decide.
 
-**Checked:** 2026-11-13, #2380 (up to ⌘5 with Pulse or Artifacts as tabs; the keys count the bar's own list); 2026-11-13, #2378 (⌘1 to ⌘4 and the sheet's Go to rows follow the user's tab order, issue 2084); 2026-11-12, #2270 (⌘V in a transcript on a Mac goes to its composer; Siblings only); 2026-11-11, #2241 (the sheet's Chats footer on where ⌃⌘S and ⌥⌘A work; the Return callbacks' live Bot Chat check); added at #2224.
+**Checked:** 2026-12-15, #4686, carrying #4642 (the Code tab keeps tab navigation and turns off the chat's keys while it shows); 2026-11-13, #2380 (up to ⌘5 with Pulse or Artifacts as tabs; the keys count the bar's own list); 2026-11-13, #2378 (⌘1 to ⌘4 and the sheet's Go to rows follow the user's tab order, issue 2084); 2026-11-12, #2270 (⌘V in a transcript on a Mac goes to its composer; Siblings only); 2026-11-11, #2241 (the sheet's Chats footer on where ⌃⌘S and ⌥⌘A work; the Return callbacks' live Bot Chat check); added at #2224.
 
 ## Hover tooltips
 

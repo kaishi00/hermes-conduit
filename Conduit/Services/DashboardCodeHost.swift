@@ -1,0 +1,105 @@
+import Foundation
+
+extension AppState {
+    /// Match the Workbench's chat folder. A docked chat, room, pending
+    /// switch or unloaded chat must never fall back to the main host.
+    var codeWorkspace: CodeWorkspace? {
+        guard actingOnRuntimeOnScreen, farChat == nil, activeRoomSurface == nil,
+              !showLogin, !isProfileSwitching, !chatScreenAwaitsAnotherChat,
+              let id = activeDashboardID, let saved = savedDashboardRegistry.dashboard(with: id),
+              let session = activeSessionId, !session.isEmpty, let folder = chatWorkspaceFolder
+        else { return nil }
+        return CodeWorkspace(dashboard: id, baseURL: saved.normalizedURL, profile: workspaceProfile, folder: folder)
+    }
+}
+
+@MainActor
+final class DashboardCodeHost: CodeHost {
+    private weak var app: AppState?
+    let workspace: CodeWorkspace
+
+    init(app: AppState, workspace: CodeWorkspace) {
+        self.app = app
+        self.workspace = workspace
+    }
+
+    private var bridge: DashboardTicketBridge? {
+        guard let app, app.isConnected, app.codeWorkspace == workspace,
+              app.notifierPlugin.reports("terminals"), let bridge = app.dashboardTicketBridge,
+              bridge.requestAuthorizer.dashboardID == workspace.dashboard,
+              bridge.requestAuthorizer.baseURL == workspace.baseURL,
+              !bridge.requestAuthorizer.isInvalidated else { return nil }
+        return bridge
+    }
+    var current: Bool { bridge != nil }
+
+    private func request<T: Decodable>(_ path: String, body: [String: Any]? = nil) async throws -> T {
+        guard let owner = bridge else { throw CodeFailure.changed }
+        let result = try await owner.requestJSON(path: path, method: body == nil ? "GET" : "POST",
+                                                 body: body, timeoutMilliseconds: 20_000,
+                                                 readsOnly: body == nil, beforeSend: { [weak self, weak owner] in
+            guard let owner, self?.bridge === owner, !Task.isCancelled else { throw CodeFailure.changed }
+        })
+        guard bridge === owner, !Task.isCancelled, result["ok"] as? Bool == true else { throw CodeFailure.changed }
+        return try JSONDecoder().decode(T.self, from: JSONSerialization.data(withJSONObject: result))
+    }
+
+    func list() async throws -> [CodeShell] {
+        struct Listing: Decodable {
+            let available, enabled: Bool
+            let terminals: [CodeShell]
+        }
+        let listing: Listing = try await request(workspace.listPath())
+        guard listing.available, listing.enabled else { throw CodeFailure.unavailable }
+        return listing.terminals.filter { $0.matches(workspace) && !$0.exited }
+    }
+
+    func create() async throws -> CodeShell {
+        struct Created: Decodable { let terminal: CodeShell }
+        let created: Created = try await request(workspace.createPath, body: ["root": workspace.folder])
+        guard created.terminal.matches(workspace) else { throw CodeFailure.invalid }
+        return created.terminal
+    }
+
+    func open(id: String, since: Int) async throws -> CodeSocket {
+        guard let owner = bridge else { throw CodeFailure.changed }
+        let ticket = try await owner.mintTicket()
+        guard bridge === owner, !ticket.isEmpty, !Task.isCancelled else { throw CodeFailure.changed }
+        let url = try ConnectionURLPolicy.webSocketURL(baseURL: workspace.baseURL,
+            path: CodeWorkspace.path + "/socket", queryItems: workspace.socketQuery(ticket: ticket, id: id, since: since))
+        let request = URLRequest(url: url).applyingProxyHeaders(cloudflare: owner.cloudflareAccess)
+        let authorized = try await owner.requestAuthorizer.authorizeUpgrade(request)
+        guard bridge === owner, !Task.isCancelled else { throw CodeFailure.changed }
+        let socket = owner.requestAuthorizer.webSocketTask(with: authorized)
+        socket.maximumMessageSize = 512 * 1024
+        socket.resume()
+        return DashboardCodeSocket(task: socket) { [weak self, weak owner] in
+            guard let owner else { return false }
+            return self?.bridge === owner
+        }
+    }
+}
+
+@MainActor
+private final class DashboardCodeSocket: CodeSocket {
+    let task: URLSessionWebSocketTask
+    let current: () -> Bool
+    init(task: URLSessionWebSocketTask, current: @escaping () -> Bool) {
+        self.task = task
+        self.current = current
+    }
+    func read() async throws -> Data {
+        let message = try await task.receive()
+        guard current() else { throw CodeFailure.changed }
+        switch message {
+        case .string(let text): return Data(text.utf8)
+        case .data(let bytes): return bytes
+        @unknown default: throw CodeFailure.invalid
+        }
+    }
+    func send(_ text: String) async throws {
+        guard current() else { throw CodeFailure.changed }
+        try await task.send(.string(text))
+    }
+    func cancel() { task.cancel(with: .goingAway, reason: nil) }
+}
