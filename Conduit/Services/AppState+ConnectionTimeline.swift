@@ -259,6 +259,8 @@ extension AppState {
         // the extension set the number since: set it again even if unchanged.
         appIconBadgeShown = nil
         scheduleAppIconBadgeRefresh()
+        // A dashboards list the store refused earlier is written again (issue 4710).
+        if phase == .active { retryUnsavedDashboardRegistry() }
         if phase != .active {
             responseHapticConclusionTask?.cancel()
             responseHapticConclusionTask = nil

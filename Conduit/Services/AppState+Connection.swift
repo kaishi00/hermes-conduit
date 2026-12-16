@@ -345,7 +345,7 @@ extension AppState {
                     switchGeneration: switchGeneration
                 )
             }
-        } else if let credentials = KeychainHelper.loadCredentials(dashboardID: activeID) {
+        } else if let credentials = savedSignInCredentials(dashboardID: activeID) {
             beginSignInTimeline(
                 credentials.requiresFaceID
                     ? "\(trigger), password sign-in with Face ID"
@@ -1638,7 +1638,7 @@ extension AppState {
             guard refreshTransportContinuation() else { return }
             if let bridgeError = error as? DashboardTicketBridgeError, case .signInRequired = bridgeError {
                 var silentRenewalReauthError: Error?
-                let scopedCredentials = activeDashboardID.flatMap { KeychainHelper.loadCredentials(dashboardID: $0) }
+                let scopedCredentials = activeDashboardID.flatMap { savedSignInCredentials(dashboardID: $0) }
                 if let credentials = scopedCredentials,
                    credentials.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")) == savedConnection.baseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/")) {
                     do {

@@ -1044,6 +1044,83 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: lan.id), "Not sent to the old address over http")
     }
 
+    /// Issue 4710: a removal the list can't save removes nothing, and says so.
+    func testARemovalTheListCantSaveRemovesNothing() {
+        let mac = dashboard("Mac", "https://mac.tailnet.ts.net")
+        let vps = dashboard("VPS", "https://hermes.example.com")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps]))
+        let password = DashboardCredentials(baseURL: vps.normalizedURL, username: "hermes", password: "s3cret", requiresFaceID: false)
+        KeychainHelper.saveCredentials(password, dashboardID: vps.id)
+        // A record this build can't read, which can't be set aside.
+        KeychainHelper.saveDashboardRegistryData(Data("not a registry".utf8))
+        backend.failingAccounts = [KeychainHelper.setAsideDashboardRegistryAccount]
+
+        XCTAssertFalse(appState.removeDashboard(vps.id))
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboards.map(\.id), [mac.id, vps.id])
+        XCTAssertEqual(KeychainHelper.loadCredentials(dashboardID: vps.id), password, "Nothing torn down")
+        XCTAssertTrue(appState.savedDashboardsUnsaved)
+
+        // A change the store refuses stays on screen and is written again later.
+        appState.renameDashboard(mac.id, to: "Studio")
+        XCTAssertTrue(appState.savedDashboardsUnsaved)
+        backend.failingAccounts = []
+        appState.retryUnsavedDashboardRegistry()
+        XCTAssertFalse(appState.savedDashboardsUnsaved)
+        XCTAssertEqual(SavedDashboardRegistryStore.load()?.dashboard(with: mac.id)?.label, "Studio")
+
+        XCTAssertTrue(appState.removeDashboard(vps.id))
+        XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: vps.id))
+    }
+
+    /// Issue 4710: a removed dashboard leaves what's set aside too, by id and
+    /// by address, so no restore brings it back; another id at its address
+    /// takes its records with it.
+    func testARemovedDashboardDoesntComeBackFromWhatsSetAside() throws {
+        let mac = dashboard("Mac", "https://mac.tailnet.ts.net")
+        let vps = dashboard("VPS", "https://hermes.example.com")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps]))
+        let olderVPS = SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://Hermes.example.com")
+        let pi = dashboard("Pi", "https://pi.example.com")
+        SavedDashboardRegistryStore.setAside(try JSONEncoder().encode(SavedDashboardRegistry(dashboards: [vps, olderVPS, pi])))
+        SavedDashboardRegistryStore.setAside(Data("damaged".utf8))
+        KeychainHelper.saveCredentials(
+            DashboardCredentials(baseURL: olderVPS.normalizedURL, username: "hermes", password: "old", requiresFaceID: false),
+            dashboardID: olderVPS.id
+        )
+        defer {
+            KeychainHelper.clearSetAsideDashboardRegistry()
+            KeychainHelper.clearCredentials(dashboardID: olderVPS.id)
+        }
+
+        XCTAssertTrue(appState.removeDashboard(vps.id))
+
+        let records = SavedDashboardRegistryStore.setAsideRecords()
+        XCTAssertEqual(records.count, 2)
+        XCTAssertEqual(records.last, Data("damaged".utf8))
+        let left = try JSONDecoder().decode(SavedDashboardRegistry.self, from: try XCTUnwrap(records.first))
+        XCTAssertEqual(left.dashboards.map(\.id), [pi.id])
+        XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: olderVPS.id))
+    }
+
+    /// Issue 4710: a saved password is sent only to its dashboard's own
+    /// address, so one left on http after a move to https never is.
+    func testASavedPasswordIsOnlySentToItsDashboardsAddress() {
+        let lan = dashboard("Lab", "https://192.168.1.10")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: lan.id, dashboards: [lan]))
+        KeychainHelper.saveCredentials(
+            DashboardCredentials(baseURL: "http://192.168.1.10", username: "hermes", password: "s3cret", requiresFaceID: false),
+            dashboardID: lan.id
+        )
+        XCTAssertNil(appState.savedSignInCredentials(dashboardID: lan.id))
+        XCTAssertFalse(appState.hasSavedSignIn(dashboardID: lan.id))
+
+        KeychainHelper.saveCredentials(
+            DashboardCredentials(baseURL: "https://192.168.1.10:443", username: "hermes", password: "s3cret", requiresFaceID: false),
+            dashboardID: lan.id
+        )
+        XCTAssertEqual(appState.savedSignInCredentials(dashboardID: lan.id)?.password, "s3cret", "Another spelling of the same listener")
+    }
+
     func testAnotherSpellingOfASavedAddressIsThatDashboard() {
         let mac = dashboard("Mac", "https://mac.tailnet.ts.net")
         let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac]))

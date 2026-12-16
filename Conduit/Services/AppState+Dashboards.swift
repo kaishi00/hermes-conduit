@@ -506,8 +506,7 @@ extension AppState {
         let label = SavedDashboardLabel.derive(from: normalized, existingLabels: registry.dashboards.map(\.label))
         let isFirstDashboard = registry.dashboards.isEmpty
         registry.dashboards.append(SavedDashboard(id: id, label: label, normalizedURL: normalized))
-        savedDashboardRegistry = registry
-        SavedDashboardRegistryStore.save(registry)
+        commitDashboardRegistry(registry)
         // Its first connection offers Finish setting up on Chats.
         dashboardsFinishingSetup.insert(id)
         if isFirstDashboard {
@@ -570,8 +569,7 @@ extension AppState {
         if savedDashboardRegistry.activeDashboardID != id {
             var registry = savedDashboardRegistry
             registry.activeDashboardID = id
-            savedDashboardRegistry = registry
-            SavedDashboardRegistryStore.save(registry)
+            commitDashboardRegistry(registry)
         }
         if let stored = defaults.string(forKey: Self.chatResumeServerIdentityKey),
            let normalizedStored = Self.normalizedChatResumeServerIdentity(stored),
@@ -599,8 +597,7 @@ extension AppState {
         var registry = savedDashboardRegistry
         registry.dashboards[index].pendingURL = url == registry.dashboards[index].normalizedURL ? nil : url
         guard registry != savedDashboardRegistry else { return }
-        savedDashboardRegistry = registry
-        SavedDashboardRegistryStore.save(registry)
+        commitDashboardRegistry(registry)
     }
 
     /// The saved dashboard as its next sign-in reaches it: an address edited
@@ -674,8 +671,7 @@ extension AppState {
             let others = registry.dashboards.filter { $0.id != id }.map(\.label)
             registry.dashboards[index].label = SavedDashboardLabel.automatic(for: registry.dashboards[index], existingLabels: others)
         }
-        savedDashboardRegistry = registry
-        SavedDashboardRegistryStore.save(registry)
+        commitDashboardRegistry(registry)
         relabelWidgetSnapshot(dashboardID: id)
         if !sameHermes {
             // The old address's host reported them; the new one reports its own.
@@ -723,8 +719,7 @@ extension AppState {
             registry.dashboards[index].pendingURL = nil
         }
         guard registry != savedDashboardRegistry else { return }
-        savedDashboardRegistry = registry
-        SavedDashboardRegistryStore.save(registry)
+        commitDashboardRegistry(registry)
     }
 
     private static func normalizedDashboardURL(_ url: String) -> String {
@@ -747,10 +742,26 @@ extension AppState {
         return KeychainHelper.loadCredentials(dashboardID: dashboardID)
     }
 
+    /// The dashboard's saved password, only while it was saved for the
+    /// dashboard's own address (another spelling of that listener counts):
+    /// one a failed write and failed delete left behind for an old address,
+    /// http before a move to https, is never sent (issue 4710). A dashboard
+    /// not in the list yet keeps what it has.
+    func savedSignInCredentials(dashboardID: UUID) -> DashboardCredentials? {
+        guard let credentials = KeychainHelper.loadCredentials(dashboardID: dashboardID) else { return nil }
+        guard let dashboard = savedDashboardRegistry.dashboard(with: dashboardID) else { return credentials }
+        return Self.passwordIsForAddress(credentials, of: dashboard) ? credentials : nil
+    }
+
+    static func passwordIsForAddress(_ credentials: DashboardCredentials, of dashboard: SavedDashboard) -> Bool {
+        let saved = normalizedDashboardURL(credentials.baseURL)
+        return saved == dashboard.normalizedURL || SavedDashboardAddress.isSameListener(saved, dashboard.normalizedURL)
+    }
+
     /// How a saved dashboard can sign in without typing, for the sign-in
     /// screen's list. Reads the Keychain: call it off the render path.
     func savedSignIn(for id: UUID) -> SavedSignInKind {
-        if let credentials = KeychainHelper.loadCredentials(dashboardID: id) {
+        if let credentials = savedSignInCredentials(dashboardID: id) {
             return credentials.requiresFaceID ? .biometric : .password
         }
         if KeychainHelper.loadConnection(dashboardID: id) != nil
@@ -769,8 +780,7 @@ extension AppState {
               savedDashboardRegistry.dashboards[index].username != trimmed else { return }
         var registry = savedDashboardRegistry
         registry.dashboards[index].username = trimmed
-        savedDashboardRegistry = registry
-        SavedDashboardRegistryStore.save(registry)
+        commitDashboardRegistry(registry)
     }
 
     /// Sign Out deletes the saved password but keeps its username on the
@@ -961,7 +971,7 @@ extension AppState {
             settleExpiredWidgetDashboardSwitch(generation: generation, widgetLease: widgetLease)
             return
         }
-        if let credentials = KeychainHelper.loadCredentials(dashboardID: id) {
+        if let credentials = savedSignInCredentials(dashboardID: id) {
             if !credentials.requiresFaceID {
                 presentOfflineChatIfAvailable(dashboardID: id)
                 if offlineChatPresentation != nil {
@@ -1111,8 +1121,7 @@ extension AppState {
         guard savedDashboardRegistry.activeDashboardID != id else { return }
         var registry = savedDashboardRegistry
         registry.activeDashboardID = id
-        savedDashboardRegistry = registry
-        SavedDashboardRegistryStore.save(registry)
+        commitDashboardRegistry(registry)
     }
 
     /// A dashboard's unsent drafts, its rooms' words, files and sends on
@@ -1204,8 +1213,31 @@ extension AppState {
     /// secure state. Removing the active dashboard leaves Conduit
     /// disconnected with the dashboard selection/add flow presented — no
     /// other saved dashboard is auto-connected.
-    func removeDashboard(_ id: UUID) {
-        guard let removed = savedDashboardRegistry.dashboard(with: id) else { return }
+    ///
+    /// The list without it is written first: a write the store refuses
+    /// (issue 4710) removes nothing, so nothing that can't be undone is torn
+    /// down for a dashboard that would come back at the next launch. False
+    /// then, and Saved Dashboards says the list couldn't be saved. So is
+    /// one set aside by an earlier build: it leaves what's aside first, by id
+    /// and by address, so no restore brings it back.
+    @discardableResult
+    func removeDashboard(_ id: UUID) -> Bool {
+        guard let removed = savedDashboardRegistry.dashboard(with: id) else { return false }
+        guard let forgottenAside = SavedDashboardRegistryStore.forgetSetAside(id, normalizedURL: removed.normalizedURL),
+              SavedDashboardRegistryStore.save(Self.registry(savedDashboardRegistry, removing: id)) else {
+            savedDashboardsUnsaved = true
+            return false
+        }
+        // The save can set aside the main record's unreadable part, which
+        // may hold a row at this address: that goes too.
+        let forgottenAgain = SavedDashboardRegistryStore.forgetSetAside(id, normalizedURL: removed.normalizedURL)
+        if forgottenAgain == nil { savedDashboardsUnsaved = true }
+        // A row aside at its address under another id had records of its own.
+        for other in forgottenAside.union(forgottenAgain ?? []) where other != id && savedDashboardRegistry.dashboard(with: other) == nil {
+            KeychainHelper.clearConnection(dashboardID: other)
+            KeychainHelper.clearCredentials(dashboardID: other)
+            KeychainHelper.clearCloudflareAccess(dashboardID: other)
+        }
         // Read before the sign-out below, which forgets them.
         let reportedGatewayIDs = relayGatewayIDs(of: id)
         // A live call going on through it ends with it.
@@ -1222,19 +1254,8 @@ extension AppState {
         // Sign Out keeps the Cloudflare token; forgetting the dashboard
         // doesn't.
         KeychainHelper.clearCloudflareAccess(dashboardID: id)
-        var registry = savedDashboardRegistry
-        let groupBefore = registry.combinedGroupIDs
-        registry.dashboards.removeAll { $0.id == id }
-        if registry.activeDashboardID == id { registry.activeDashboardID = nil }
-        // A group of two that loses one is no group: the one left is out of
-        // it, its Combine switch off, rather than rejoining whatever the
-        // person combines next (issue 4707). A switch turned on alone, as
-        // the first step of making a group, stays on.
-        if groupBefore.contains(id), registry.combinedGroupIDs.isEmpty {
-            for index in registry.dashboards.indices where groupBefore.contains(registry.dashboards[index].id) {
-                registry.dashboards[index].combined = nil
-            }
-        }
+        // Again from the list as the teardown left it.
+        let registry = Self.registry(savedDashboardRegistry, removing: id)
         // Extra proxy headers are server configuration, not session auth:
         // sign-out keeps them, forgetting the server drops them — unless
         // another saved dashboard is still reached through the same origin.
@@ -1243,8 +1264,7 @@ extension AppState {
            !registry.dashboards.contains(where: { CustomHeaderPolicy.origin(forServerURL: $0.normalizedURL) == removedOrigin }) {
             CustomHeaderStore.shared.removeHeaders(forServerURL: removed.normalizedURL)
         }
-        savedDashboardRegistry = registry
-        SavedDashboardRegistryStore.save(registry)
+        commitDashboardRegistry(registry)
         // A group that fell to one lets its other kept connection go.
         letGoKeptRuntimesOutsideTheGroup()
         removeDashboardScopedPresentation(id)
@@ -1264,10 +1284,46 @@ extension AppState {
         // Log to Hermes events waiting for it, and its inbox keys.
         ShortcutInboxQueue.forgetDashboard(id)
         // Location, health and phone sharing bound to it.
-        endSharingWithRemovedDashboards()
+        endSharingWithRemovedDashboards(removed: id)
         if wasActive {
             showLogin = true
         }
+        return true
+    }
+
+    /// `registry` without dashboard `id`. A group of two that loses one is no
+    /// group: the one left is out of it, its Combine switch off, rather than
+    /// rejoining whatever the person combines next (issue 4707). A switch
+    /// turned on alone, as the first step of making a group, stays on.
+    static func registry(_ registry: SavedDashboardRegistry, removing id: UUID) -> SavedDashboardRegistry {
+        var registry = registry
+        let groupBefore = registry.combinedGroupIDs
+        registry.dashboards.removeAll { $0.id == id }
+        if registry.activeDashboardID == id { registry.activeDashboardID = nil }
+        if groupBefore.contains(id), registry.combinedGroupIDs.isEmpty {
+            for index in registry.dashboards.indices where groupBefore.contains(registry.dashboards[index].id) {
+                registry.dashboards[index].combined = nil
+            }
+        }
+        return registry
+    }
+
+    /// Publishes `registry` and writes it. A write the store refused (it
+    /// couldn't set aside a record this build can't read) keeps the change on
+    /// screen and says so in Saved Dashboards; the next change, or the next
+    /// foreground, writes the list again (issue 4710). Whether it was written.
+    @discardableResult
+    func commitDashboardRegistry(_ registry: SavedDashboardRegistry) -> Bool {
+        savedDashboardRegistry = registry
+        let saved = SavedDashboardRegistryStore.save(registry)
+        savedDashboardsUnsaved = !saved
+        return saved
+    }
+
+    /// Writes a list the store refused earlier, once more.
+    func retryUnsavedDashboardRegistry() {
+        guard savedDashboardsUnsaved else { return }
+        commitDashboardRegistry(savedDashboardRegistry)
     }
 
     /// Location, health and phone sharing each go only to the dashboard they
@@ -1279,13 +1335,35 @@ extension AppState {
     /// connect for one removed before this ran: connected, the saved
     /// dashboards were read for sure (before the first unlock they may not
     /// be, and an empty list then isn't a removal).
-    func endSharingWithRemovedDashboards(saved: Set<UUID>? = nil) {
+    ///
+    /// `removed`: the dashboard Remove Dashboard just took out. While a
+    /// dashboard this build can't read has no id, which are saved isn't
+    /// known, so only sharing bound to it ends, and the rest waits (issue
+    /// 4710).
+    func endSharingWithRemovedDashboards(saved: Set<UUID>? = nil, removed: UUID? = nil) {
         // A dashboard this build can't read isn't removed: it's kept with
-        // the saved ones, and while one has no id to read, nothing ends.
-        guard let unreadable = SavedDashboardRegistryStore.unreadableDashboardIDs() else { return }
+        // the saved ones.
+        guard let unreadable = SavedDashboardRegistryStore.unreadableDashboardIDs() else {
+            if let removed { endSharing(boundTo: removed) }
+            return
+        }
         let saved = (saved ?? Set(savedDashboardRegistry.dashboards.map(\.id))).union(unreadable)
         LocationSharingController.shared.endSharing(unlessBoundTo: saved)
         dropRelayPairingsOfRemovedDashboards(saved: saved)
+        endHealthAndPhoneSharing(unlessBoundTo: saved)
+    }
+
+    /// Location, health and phone sharing bound to `removed`, and only it.
+    private func endSharing(boundTo removed: UUID) {
+        LocationSharingController.shared.endSharing(boundTo: removed)
+        var others = Set<UUID>()
+        if let destination = healthSyncPreferences.destination { others.insert(destination.dashboardID) }
+        if let destination = phoneSync.preferences.destination { others.insert(destination.dashboardID) }
+        others.remove(removed)
+        endHealthAndPhoneSharing(unlessBoundTo: others)
+    }
+
+    private func endHealthAndPhoneSharing(unlessBoundTo saved: Set<UUID>) {
         // Each turn-off checks that sharing still goes there when it runs:
         // a turn-on for the dashboard in use may have come first.
         if let destination = healthSyncPreferences.destination, !saved.contains(destination.dashboardID) {
@@ -1322,8 +1400,7 @@ extension AppState {
             registry.dashboards[index].label = trimmed
         }
         guard registry != savedDashboardRegistry else { return }
-        savedDashboardRegistry = registry
-        SavedDashboardRegistryStore.save(registry)
+        commitDashboardRegistry(registry)
         relabelWidgetSnapshot(dashboardID: id)
     }
 
@@ -1345,8 +1422,7 @@ extension AppState {
         }
         guard registry != savedDashboardRegistry else { return }
         let relabelled = registry.dashboards[index].label != savedDashboardRegistry.dashboards[index].label
-        savedDashboardRegistry = registry
-        SavedDashboardRegistryStore.save(registry)
+        commitDashboardRegistry(registry)
         if relabelled { relabelWidgetSnapshot(dashboardID: id) }
     }
 }

@@ -41,6 +41,14 @@ struct SavedDashboardsSettingsDetail: View {
                 Text(AppLocalization.string("Switch between your saved Hermes dashboards. Each dashboard keeps its own sign-in and cookies on this device. Touch and hold one to rename it.", table: .connection))
                     .scaledFont(.footnote)
                     .foregroundStyle(.secondary)
+                if appState.savedDashboardsUnsaved {
+                    // The store refused the write (issue 4710): what's here may not be what opens next time.
+                    Label(AppLocalization.string("Conduit couldn't save this list on this iPhone just now. It tries again with your next change and when you come back to Conduit.", table: .connection),
+                          systemImage: "exclamationmark.triangle.fill")
+                        .scaledFont(.footnote)
+                        .foregroundStyle(.orange)
+                        .accessibilityIdentifier("settings.dashboards-unsaved")
+                }
                 ForEach(rows) { row in
                     rowView(row)
                 }
