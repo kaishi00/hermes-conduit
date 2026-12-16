@@ -723,11 +723,6 @@ final class PresentedScreensSync: ObservableObject {
     /// The user's last turn in the call when each confirmation appeared:
     /// words from before it was on screen can't confirm it.
     private(set) var userTurnWhenShown: [String: UUID] = [:]
-    /// Confirmations already waiting when the call began, by panel key.
-    /// Its model hasn't heard of them, so a yes to its own question would
-    /// take one: the user's words answer one on their own only once the
-    /// model has listed it (issue 4682). The call's tool still answers it.
-    private(set) var waitingFromBeforeCall: Set<String> = []
     /// New cards from Hermes, as each exchange brings them.
     var onCards: (@MainActor (_ cards: [PresentedCard]) -> Void)?
     /// The profile whose cards are handed on: the one voice runs on. Cards
@@ -777,7 +772,6 @@ final class PresentedScreensSync: ObservableObject {
             self.dashboard = dashboard
             prompts = []
             userTurnWhenShown = [:]
-            waitingFromBeforeCall = []
             cardsProfile = nil
             seenCardIDs = nil
         }
@@ -806,17 +800,6 @@ final class PresentedScreensSync: ObservableObject {
     func noteShown(_ prompt: PresentedConfirm, userTurn: UUID?) {
         guard userTurnWhenShown[prompt.panelKey] == nil, let userTurn else { return }
         userTurnWhenShown[prompt.panelKey] = userTurn
-    }
-
-    /// A call begins with these on screen: its model hasn't heard of them.
-    func noteWaitingFromBeforeCall(_ prompts: [PresentedConfirm]) {
-        waitingFromBeforeCall = Set(prompts.map(\.panelKey))
-    }
-
-    /// The call's model listed these, so it knows of them: the user's
-    /// words may answer them from here on.
-    func noteListed(_ prompts: [PresentedConfirm]) {
-        waitingFromBeforeCall.subtract(prompts.map(\.panelKey))
     }
 
     /// A call turn split by the model's words was folded into its first
@@ -871,7 +854,6 @@ final class PresentedScreensSync: ObservableObject {
         prompts = kept + listed.filter { !keptIDs.contains($0.id) }
         let stillListed = Set(prompts.map(\.panelKey))
         userTurnWhenShown = userTurnWhenShown.filter { stillListed.contains($0.key) }
-        waitingFromBeforeCall.formIntersection(stillListed)
         if takesCards() { takeCards(response["cards"], profile: profile) }
     }
 
@@ -1068,7 +1050,6 @@ enum PresentVoiceTool {
         let action = arguments["action"] as? String ?? "list"
         let own = profile.map { sync.prompts(from: $0) } ?? sync.prompts.filter { !$0.isExpired() }
         if action == "list" {
-            sync.noteListed(own)
             let waiting = own.map(describe)
             let data = (try? JSONSerialization.data(withJSONObject: waiting, options: [.sortedKeys])) ?? Data()
             return ["confirmations": String(data: data, encoding: .utf8) ?? "[]"]

@@ -1045,36 +1045,28 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(state.answerPresentedConfirmBySpeech(front, outcome: .declined, turnEntries: [UUID()]), false)
     }
 
-    /// A confirmation already on screen as the call begins was never told to
-    /// its model, so a yes answering the model's own question doesn't take
-    /// it; once the model has listed it, the user's words do (issue 4682).
-    /// One that arrives during the call is told as it shows, so isn't held.
-    func testAConfirmationFromBeforeTheCallWaitsUntilTheModelListsIt() async throws {
+    /// A confirmation already on screen as a call begins is told to its
+    /// model as the call starts, as one that shows during it is, so a yes
+    /// doesn't answer a panel the model never named (issue 4682). Another
+    /// bot's waits on its panel for a tap and isn't told.
+    func testConfirmationsWaitingFromBeforeTheCallAreToldAsItStarts() async {
         let state = AppState(defaults: makeScratchDefaults("PresentedScreensBeforeCall"), loadSavedConnection: false)
         state.activeProfile = "default"
-        await state.presentedScreens.sync(dashboard: "host", profile: "default", installationID: "i",
-                                          takesCards: { false }) { _, _ in
-            ["ok": true, "prompts": [["id": "old", "title": "Delete the draft?", "action_label": "Delete"]]]
+        for (profile, title) in [("code", "Their draft?"), ("default", "Delete the draft?")] {
+            await state.presentedScreens.sync(dashboard: "host", profile: profile, installationID: "i",
+                                              takesCards: { false }) { _, _ in
+                ["ok": true, "prompts": [["id": "x", "title": title, "action_label": "Delete"]]]
+            }
         }
+        let supervisor = state.voiceBackgroundJobSupervisor
+        supervisor.hostToolsMode = .gptLive
         let watch = state.watchPresentedConfirms(for: .gptLive)
         defer { watch.cancel() }
-        let old = try XCTUnwrap(state.presentedScreens.prompts.first)
-        XCTAssertNil(state.presentedConfirmForCallSpeech())
-        XCTAssertNil(state.answerPresentedConfirmBySpeech(old, outcome: .confirmed, turnEntries: [UUID()]))
-        XCTAssertEqual(state.presentedScreens.prompts.count, 1, "it still waits")
-
-        let listing = await state.callPresentVoiceTool(["action": "list"])
-        XCTAssertTrue(listing["confirmations"]?.contains("Delete the draft?") == true)
-        XCTAssertEqual(state.presentedConfirmForCallSpeech()?.id, "old")
-        XCTAssertEqual(state.answerPresentedConfirmBySpeech(old, outcome: .confirmed, turnEntries: [UUID()]), true)
-        XCTAssertTrue(state.presentedScreens.prompts.isEmpty)
-
-        // Shown during the call: told as it arrives, so it isn't held.
-        await state.presentedScreens.sync(dashboard: "host", profile: "default", installationID: "i",
-                                          takesCards: { false }) { _, _ in
-            ["ok": true, "prompts": [["id": "new", "title": "Send it?", "action_label": "Send"]]]
-        }
-        XCTAssertEqual(state.presentedConfirmForCallSpeech()?.id, "new")
+        let told = supervisor.pendingChatContext.filter { $0.contains("confirmation on the user's screen") }
+        XCTAssertEqual(told.count, 1)
+        XCTAssertTrue(told.first?.contains("Delete the draft?") == true)
+        XCTAssertTrue(told.first?.contains("Conduit hears their answer") == true, "GPT-Live's own wording")
+        XCTAssertFalse(told.contains { $0.contains("Their draft?") })
     }
 
     /// A call running on another dashboard hears, lists and answers none of

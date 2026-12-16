@@ -383,14 +383,11 @@ extension AppState {
     /// screen (a Link's question only declines, as with the call's tool).
     /// Nil when nothing or more than one thing waits, as Classic reads it,
     /// since which one a bare yes meant would be a guess, or when another
-    /// bot's panel shows in front of it (issue 4605), or when it waited from
-    /// before the call and its model hasn't listed it yet, so a yes may
-    /// answer the model's own question instead (issue 4682).
+    /// bot's panel shows in front of it (issue 4605).
     func presentedConfirmForCallSpeech() -> PresentedConfirm? {
         let waiting = spokenApprovalsWaiting()
         guard waiting.count == 1, let prompt = waiting.presented.first, !prompt.isExpired(),
-              presentedScreens.current?.isSame(as: prompt) == true,
-              !presentedScreens.waitingFromBeforeCall.contains(prompt.panelKey) else { return nil }
+              presentedScreens.current?.isSame(as: prompt) == true else { return nil }
         return prompt
     }
 
@@ -426,24 +423,34 @@ extension AppState {
         // call's model never hears what it says.
         let turnAtStart = liveCallLastUserTurn().id
         for prompt in presentedScreens.prompts { presentedScreens.noteShown(prompt, userTurn: turnAtStart) }
-        // Never told to this call's model: a yes answers one only once it
-        // has listed them (its tool says to, early in the call).
-        presentedScreens.noteWaitingFromBeforeCall(presentedScreens.prompts)
+        // Those already waiting are told as the call's session begins, as one
+        // that shows during it is: otherwise its model never hears of them, and
+        // a yes to its own question would answer one unseen (issue 4682).
+        // A reconnect prepares the call's tools again, so its session hears them too.
+        announcePresentedConfirms(presentedScreens.prompts, mode: mode)
         return presentedScreens.$prompts
             .receive(on: DispatchQueue.main)
             .sink { [weak self] prompts in
                 guard let self else { return }
-                let supervisor = self.voiceBackgroundJobSupervisor
                 let fresh = prompts.filter { !known.contains($0.panelKey) }
                 known = Set(prompts.map(\.panelKey))
                 let turn = self.liveCallLastUserTurn().id
                 for prompt in fresh { self.presentedScreens.noteShown(prompt, userTurn: turn) }
-                let callProfile = self.voiceCallProfile
-                let own = self.callDashboardOffScreen != nil ? []
-                    : fresh.filter { Self.profilesMatch($0.profile, callProfile) }
-                guard !own.isEmpty, supervisor.hostToolsMode == mode,
-                      self.isQwenLiveActive || self.isGeminiLiveActive || self.isGPTLiveActive || self.isGrokLiveActive || self.isLocalLiveActive else { return }
-                for prompt in own { supervisor.notePhoneChange(PresentVoiceTool.note(for: prompt, mode: mode)) }
+                guard self.isQwenLiveActive || self.isGeminiLiveActive || self.isGPTLiveActive
+                    || self.isGrokLiveActive || self.isLocalLiveActive else { return }
+                self.announcePresentedConfirms(fresh, mode: mode)
             }
+    }
+
+    /// Tells the call's model about the call's own bot's confirmations among
+    /// these, so the user can answer them out loud. Another bot's waits on
+    /// its panel for a tap.
+    private func announcePresentedConfirms(_ prompts: [PresentedConfirm], mode: LiveVoiceModeName) {
+        let supervisor = voiceBackgroundJobSupervisor
+        guard callDashboardOffScreen == nil, supervisor.hostToolsMode == mode else { return }
+        let callProfile = voiceCallProfile
+        for prompt in prompts where Self.profilesMatch(prompt.profile, callProfile) && !prompt.isExpired() {
+            supervisor.notePhoneChange(PresentVoiceTool.note(for: prompt, mode: mode))
+        }
     }
 }
