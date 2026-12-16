@@ -551,8 +551,9 @@ struct ChatWorkingLine: View {
         }
         // What the bot says through its pet, read while it has one here, from
         // its own dashboard's plugin.
-        .task(id: petsShown && pets.pet(for: rowState.petProfile ?? "", on: rowState.petDashboard) != nil
-              ? rowState.petProfile.map { "\(rowState.petDashboard?.uuidString ?? "")\u{1F}\($0)" } : nil) {
+        .task(id: petsShown ? rowState.petProfile.flatMap { profile in
+            pets.pet(for: profile, on: rowState.petDashboard) == nil ? nil : "\(rowState.petDashboard?.uuidString ?? "")\u{1F}\(profile)"
+        } : nil) {
             guard petsShown, let profile = rowState.petProfile, pets.pet(for: profile, on: rowState.petDashboard) != nil else { return }
             await pets.followSaid(profile, on: rowState.petDashboard)
         }

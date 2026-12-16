@@ -126,6 +126,12 @@ final class BotPetsTests: XCTestCase {
         XCTAssertNil(pets.pet(for: "furina", on: UUID()), "an unread dashboard's bot has none yet")
     }
 
+    func testAFarChatsWorkingLineReadsItsBotsPetOnItsOwnDashboard() {
+        let far = UUID()
+        XCTAssertEqual(ChatRowState.petDashboard(inScope: false, chatDashboard: far), far)
+        XCTAssertNil(ChatRowState.petDashboard(inScope: true, chatDashboard: far), "a chat in scope reads on the dashboard on screen")
+    }
+
     func testASaidLineLastsAsAskedFromWhenItWasRead() throws {
         let seen = Date(timeIntervalSince1970: 1_000)
         let line = try XCTUnwrap(PetSaidLine(["said": ["id": "a", "text": " On it ", "tone": "wait", "at": 5_000, "until": 5_020]], seen: seen))

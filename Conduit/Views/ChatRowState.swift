@@ -109,6 +109,12 @@ struct ChatRowState: Equatable {
         return unsavedReplySpeed
     }
 
+    /// The dashboard a chat's bot's pet is read on: none (the one on screen)
+    /// for a chat in scope, else the far chat's own.
+    static func petDashboard(inScope: Bool, chatDashboard: UUID?) -> UUID? {
+        inScope ? nil : chatDashboard
+    }
+
     /// `facts`: the transcript's own (ChatView's TranscriptModel), worked out
     /// once per change of its rows; else from AppState's rows on screen.
     @MainActor
@@ -118,7 +124,7 @@ struct ChatRowState: Equatable {
         agentIdentity = appState.conversationAgentIdentity
         agentGlowTint = appState.profileGlowTint(appState.conversationIdentityProfile)
         petProfile = appState.conversationIdentityProfile
-        petDashboard = appState.chatOnScreenIsInScope ? nil : appState.chatOnScreenDashboardID
+        petDashboard = Self.petDashboard(inScope: appState.chatOnScreenIsInScope, chatDashboard: appState.chatOnScreenDashboardID)
         isBusy = appState.chatOnScreenIsBusy
         isBranchingChat = appState.isBranchingChat
         isOffline = appState.offlineChatPresentation != nil

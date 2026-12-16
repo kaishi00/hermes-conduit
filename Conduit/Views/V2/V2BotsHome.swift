@@ -2148,7 +2148,10 @@ struct BotOverviewSheet: View {
                             image: url.flatMap { ProfileAvatarImageCache.image(at: $0) },
                             size: 52,
                             playback: playback,
-                            face: bot.faceLook
+                            face: bot.faceLook,
+                            petProfile: bot.name,
+                            petDashboard: farDashboardID,
+                            petMoves: animates
                         )
                         .modifier(BotPortraitMotion(
                             status: headerStatus,
