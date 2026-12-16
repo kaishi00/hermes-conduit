@@ -46,6 +46,35 @@ struct LivePagesWidgetSnapshot: Codable, Equatable {
         self.pages = unique
     }
 
+    private enum CodingKeys: String, CodingKey { case workspace, pages }
+
+    // A persisted ID is not authoritative. Rebuild it from the owning
+    // workspace and the page slug, keeping the format of existing pins.
+    private struct StoredPage: Decodable {
+        let slug: String
+        let title: String
+        let summary: String
+        let version: Int
+        let updated: Date?
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        let workspace = try values.decode(WidgetWorkspaceID.self, forKey: .workspace)
+        var stored = try values.nestedUnkeyedContainer(forKey: .pages)
+        var pages: [Page] = []
+        var slugs: Set<String> = []
+        while !stored.isAtEnd, pages.count < 100 {
+            let row = try stored.decode(StoredPage.self)
+            // Same slug grammar as PagesClient, without linking it into the widget.
+            guard row.slug.range(of: #"^[a-z0-9-]{3,64}$"#, options: .regularExpression) != nil,
+                  slugs.insert(row.slug).inserted else { continue }
+            pages.append(Page(workspace: workspace, slug: row.slug, title: row.title,
+                              summary: row.summary, version: row.version, updated: row.updated))
+        }
+        self.init(workspace: workspace, pages: pages)
+    }
+
     func resolve(_ link: LivePagesWidgetLink, in current: WidgetWorkspaceID?) -> Page? {
         guard workspace == current else { return nil }
         return pages.first { $0.id == link.id }
@@ -122,19 +151,27 @@ struct LivePagesWidgetLink: Identifiable, Equatable {
     static let list = LivePagesWidgetLink(id: "all")
     private static let prefix = "conduit://widget/live-pages/"
 
+    private static let listURL = URL(string: "conduit://widget/live-pages/all")!
+
     private init(id: String) { self.id = id }
 
-    init(page: LivePagesWidgetSnapshot.Page) { id = page.id }
+    private static func isPageID(_ id: String) -> Bool {
+        id.utf8.count == 64 && id.allSatisfy { "0123456789abcdef".contains($0) }
+    }
+
+    init(page: LivePagesWidgetSnapshot.Page) {
+        id = Self.isPageID(page.id) ? page.id : Self.list.id
+    }
 
     init?(url: URL) {
         let raw = url.absoluteString
         guard raw.hasPrefix(Self.prefix) else { return nil }
         let key = String(raw.dropFirst(Self.prefix.count))
-        guard key == Self.list.id || (key.utf8.count == 64 && key.allSatisfy({ "0123456789abcdef".contains($0) })) else { return nil }
+        guard key == Self.list.id || Self.isPageID(key) else { return nil }
         id = key
     }
 
-    var url: URL { URL(string: Self.prefix + id)! }
+    var url: URL { URL(string: Self.prefix + id) ?? Self.listURL }
 }
 
 /// A medium or large List widget keeps its browse destination even when

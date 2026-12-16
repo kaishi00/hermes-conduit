@@ -3,6 +3,30 @@ import XCTest
 
 @MainActor
 final class AppStateWidgetLaunchTests: XCTestCase {
+    func testLivePagesWidgetRoutesPinAndListAndConsumesMalformedLinks() throws {
+        let suite = "AppStateWidgetLaunchTests.live-pages.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let current = dashboard("Current", id: "00000000-0000-0000-0000-0000000000a0")
+        let appState = makeAppState(defaults: defaults, active: current, dashboards: [current])
+        let workspace = WidgetWorkspaceID(dashboardID: current.id, profile: "default")
+        let page = LivePagesWidgetSnapshot.Page(workspace: workspace, slug: "test-page", title: "Page",
+                                                summary: "", version: 1, updated: nil)
+        let pin = LivePagesWidgetLink(page: page)
+
+        XCTAssertTrue(appState.routeWidgetLaunchURL(pin.url))
+        XCTAssertEqual(appState.livePagesWidgetLink, pin)
+        XCTAssertTrue(appState.routeWidgetLaunchURL(LivePagesWidgetLink.list.url))
+        XCTAssertEqual(appState.livePagesWidgetLink, .list)
+
+        appState.livePagesWidgetLink = nil
+        let malformed = try XCTUnwrap(URL(string: "conduit://widget/live-pages/open?profile=another"))
+        XCTAssertTrue(appState.routeWidgetLaunchURL(malformed))
+        XCTAssertNil(appState.livePagesWidgetLink)
+        XCTAssertFalse(appState.hasPendingExplicitNavigation)
+        XCTAssertEqual(appState.activeDashboardID, current.id)
+    }
+
     func testAdmittedWidgetLaunchTakesPriorityOverAutomaticReturnSurface() throws {
         let suite = "AppStateWidgetLaunchTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

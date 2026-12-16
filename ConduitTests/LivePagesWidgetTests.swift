@@ -226,3 +226,47 @@ extension LivePagesWidgetTests {
         }
     }
 }
+
+extension LivePagesWidgetTests {
+    func testDecodedWidgetSnapshotPreservesExistingPinsOnRoundTrip() throws {
+        let page = make()
+        let snapshot = LivePagesWidgetSnapshot(workspace: workspace, pages: [page])
+        let decoded = try JSONDecoder().decode(LivePagesWidgetSnapshot.self, from: JSONEncoder().encode(snapshot))
+        XCTAssertEqual(decoded, snapshot)
+        XCTAssertEqual(decoded.selection(pin: page.id, limit: 1), [page])
+    }
+
+    func testDecodedWidgetSnapshotRebuildsIdentityAndBoundsStoredRows() throws {
+        let page = make()
+        let snapshot = LivePagesWidgetSnapshot(workspace: workspace, pages: [page])
+        let encoded = try JSONEncoder().encode(snapshot)
+        var raw = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        let rows = try XCTUnwrap(raw["pages"] as? [[String: Any]])
+        var first = try XCTUnwrap(rows.first)
+        first["id"] = "bad id/?"
+        first["title"] = String(repeating: "x", count: 300)
+        first["summary"] = "one\n two " + String(repeating: "y", count: 600)
+        var duplicate = first
+        duplicate["id"] = String(repeating: "f", count: 64)
+        var invalid = first
+        invalid["slug"] = "../not-a-page"
+        raw["pages"] = [invalid, first, duplicate] + (1...115).map { index in
+            var entry = first
+            entry["slug"] = "page-\(index)"
+            return entry
+        }
+
+        let decoded = try JSONDecoder().decode(LivePagesWidgetSnapshot.self,
+                                                from: JSONSerialization.data(withJSONObject: raw))
+        XCTAssertEqual(decoded.pages.count, 100)
+        XCTAssertEqual(Set(decoded.pages.map(\.id)).count, 100)
+        let canonical = try XCTUnwrap(decoded.pages.first)
+        XCTAssertEqual(canonical.id, page.id)
+        XCTAssertEqual(canonical.slug, page.slug)
+        XCTAssertEqual(canonical.title.count, 120)
+        XCTAssertEqual(canonical.summary.count, 280)
+        XCTAssertTrue(canonical.summary.hasPrefix("one two "))
+        let link = LivePagesWidgetLink(page: canonical)
+        XCTAssertEqual(LivePagesWidgetLink(url: link.url), link)
+    }
+}
