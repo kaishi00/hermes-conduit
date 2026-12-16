@@ -972,7 +972,8 @@ enum PresentVoiceTool {
             + "confirm: only right after the user said yes or the confirming phrase out loud in this call; Conduit "
             + "checks their words and refuses otherwise. decline: only right after the user said no or not now out "
             + "loud in this call; Conduit checks their words too and refuses otherwise. Before asking, "
-            + "tell the user in a sentence what it will do (from its title and preview).",
+            + "tell the user in a sentence what it will do (from its title and preview). List once early in the call: "
+            + "some may be waiting from before it.",
         parameters: [
             "type": "object",
             "properties": [

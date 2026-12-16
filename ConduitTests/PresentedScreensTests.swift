@@ -1045,6 +1045,45 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(state.answerPresentedConfirmBySpeech(front, outcome: .declined, turnEntries: [UUID()]), false)
     }
 
+    /// A confirmation already on screen as a call begins is told to its
+    /// model as the call starts, so a yes doesn't answer a panel the model
+    /// never named (issue 4682): GPT-Live, which answers from the user's
+    /// words, has it in its briefing, before its opening; the other live
+    /// modes get the note a panel shown during the call gets. Another bot's
+    /// waits on its panel for a tap and isn't told.
+    func testConfirmationsWaitingFromBeforeTheCallAreToldAsItStarts() async {
+        let state = AppState(defaults: makeScratchDefaults("PresentedScreensBeforeCall"), loadSavedConnection: false)
+        state.activeProfile = "default"
+        for (profile, title) in [("code", "Their draft?"), ("default", "Delete the draft?")] {
+            await state.presentedScreens.sync(dashboard: "host", profile: profile, installationID: "i",
+                                              takesCards: { false }) { _, _ in
+                ["ok": true, "prompts": [["id": "x", "title": title, "action_label": "Delete"]]]
+            }
+        }
+        let supervisor = state.voiceBackgroundJobSupervisor
+        func told() -> [String] { supervisor.pendingChatContext.filter { $0.contains("confirmation on the user's screen") } }
+
+        supervisor.hostToolsMode = .gptLive
+        supervisor.hostTools = [PresentVoiceTool.tool]
+        let gptWatch = state.watchPresentedConfirms(for: .gptLive)
+        XCTAssertTrue(told().isEmpty, "GPT-Live has them in its briefing, not at its first pause")
+        let briefing = state.gptLiveBriefing()
+        XCTAssertTrue(briefing.contains("Delete the draft?"))
+        XCTAssertTrue(briefing.contains("Conduit hears their answer"), "GPT-Live's own wording")
+        XCTAssertFalse(briefing.contains("Their draft?"))
+        gptWatch.cancel()
+        supervisor.hostTools = []
+        XCTAssertEqual(state.livePresentedConfirmsInstructions(mode: .gptLive), "", "a call that takes no confirmations")
+
+        supervisor.hostToolsMode = .geminiLive
+        let watch = state.watchPresentedConfirms(for: .geminiLive)
+        defer { watch.cancel() }
+        XCTAssertEqual(told().count, 1)
+        XCTAssertTrue(told().first?.contains("Delete the draft?") == true)
+        XCTAssertTrue(told().first?.contains("with confirm or decline and its id") == true)
+        XCTAssertFalse(told().contains { $0.contains("Their draft?") })
+    }
+
     /// A call running on another dashboard hears, lists and answers none of
     /// the one on screen's confirmations, even of a profile named the same.
     func testACallOnAnotherDashboardTakesNoneOfThisOnesConfirmations() async {

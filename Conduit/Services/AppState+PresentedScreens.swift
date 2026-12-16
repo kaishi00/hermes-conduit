@@ -423,21 +423,49 @@ extension AppState {
         // call's model never hears what it says.
         let turnAtStart = liveCallLastUserTurn().id
         for prompt in presentedScreens.prompts { presentedScreens.noteShown(prompt, userTurn: turnAtStart) }
+        // Those already waiting are told as the call's session begins, as one
+        // that shows during it is: otherwise its model never hears of them, and
+        // a yes to its own question would answer one unseen (issue 4682).
+        // GPT-Live, which answers from the user's words, has them in its
+        // briefing instead, so they're told before its opening and before a
+        // yes, not at its first pause (livePresentedConfirmsInstructions). A
+        // reconnect prepares the call's tools again, so its session hears them too.
+        if mode != .gptLive { announcePresentedConfirms(presentedScreens.prompts, mode: mode) }
         return presentedScreens.$prompts
             .receive(on: DispatchQueue.main)
             .sink { [weak self] prompts in
                 guard let self else { return }
-                let supervisor = self.voiceBackgroundJobSupervisor
                 let fresh = prompts.filter { !known.contains($0.panelKey) }
                 known = Set(prompts.map(\.panelKey))
                 let turn = self.liveCallLastUserTurn().id
                 for prompt in fresh { self.presentedScreens.noteShown(prompt, userTurn: turn) }
-                let callProfile = self.voiceCallProfile
-                let own = self.callDashboardOffScreen != nil ? []
-                    : fresh.filter { Self.profilesMatch($0.profile, callProfile) }
-                guard !own.isEmpty, supervisor.hostToolsMode == mode,
-                      self.isQwenLiveActive || self.isGeminiLiveActive || self.isGPTLiveActive || self.isGrokLiveActive || self.isLocalLiveActive else { return }
-                for prompt in own { supervisor.notePhoneChange(PresentVoiceTool.note(for: prompt, mode: mode)) }
+                guard self.isQwenLiveActive || self.isGeminiLiveActive || self.isGPTLiveActive
+                    || self.isGrokLiveActive || self.isLocalLiveActive else { return }
+                self.announcePresentedConfirms(fresh, mode: mode)
             }
+    }
+
+    /// The call's own bot's confirmations waiting as its session begins, for
+    /// GPT-Live's briefing: its model hears of them before its opening, so
+    /// a yes isn't taken for a panel it never named (issue 4682). Empty when
+    /// this call doesn't take confirmations.
+    func livePresentedConfirmsInstructions(mode: LiveVoiceModeName) -> String {
+        let supervisor = voiceBackgroundJobSupervisor
+        guard supervisor.hostToolsMode == mode, supervisor.hostTools.contains(where: { $0.key == PresentVoiceTool.key })
+        else { return "" }
+        let waiting = presentedConfirmsForCall.filter { !$0.isExpired() }
+        return waiting.isEmpty ? "" : "\n\n" + waiting.map { PresentVoiceTool.note(for: $0, mode: mode) }.joined(separator: "\n")
+    }
+
+    /// Tells the call's model about the call's own bot's confirmations among
+    /// these, so the user can answer them out loud. Another bot's waits on
+    /// its panel for a tap.
+    private func announcePresentedConfirms(_ prompts: [PresentedConfirm], mode: LiveVoiceModeName) {
+        let supervisor = voiceBackgroundJobSupervisor
+        guard callDashboardOffScreen == nil, supervisor.hostToolsMode == mode else { return }
+        let callProfile = voiceCallProfile
+        for prompt in prompts where Self.profilesMatch(prompt.profile, callProfile) && !prompt.isExpired() {
+            supervisor.notePhoneChange(PresentVoiceTool.note(for: prompt, mode: mode))
+        }
     }
 }
