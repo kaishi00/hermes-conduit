@@ -729,6 +729,12 @@ struct V2PlacesPage: View {
                                 .scaledFont(.subheadline.weight(.semibold))
                                 .foregroundStyle(Color.primary)
                                 .lineLimit(1)
+                            if let profile = appState.hermesInboxProfileLabel(item) {
+                                Text(verbatim: profile)
+                                    .scaledFont(.caption.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
                             if !item.trimmedPreview.isEmpty {
                                 Text(verbatim: item.trimmedPreview)
                                     .scaledFont(.caption)

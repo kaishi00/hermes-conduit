@@ -109,7 +109,12 @@ extension HermesInboxListResponse {
                 return tagged
             }
         }
-        items.sort { $0.deliveredAt > $1.deliveredAt }
+        // Same-second runs keep one order whichever profile answered first.
+        items.sort {
+            if $0.deliveredAt != $1.deliveredAt { return $0.deliveredAt > $1.deliveredAt }
+            if ($0.profile ?? "") != ($1.profile ?? "") { return ($0.profile ?? "") < ($1.profile ?? "") }
+            return $0.sessionID < $1.sessionID
+        }
         return HermesInboxListResponse(items: items, unreadCount: lists.reduce(0) { $0 + $1.response.unreadCount })
     }
 }

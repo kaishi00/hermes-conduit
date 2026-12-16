@@ -23,7 +23,19 @@ extension AppState {
     /// Inbox's feeds read them (issue 4615).
     var hermesInboxProfiles: [String] {
         guard isAllProfilesChatsOn else { return [activeProfile] }
-        return [activeProfile] + allProfilesIncluded.filter { !Self.profilesMatch($0, activeProfile) }
+        var profiles = [activeProfile]
+        for profile in allProfilesIncluded where !profiles.contains(where: { Self.profilesMatch($0, profile) }) {
+            profiles.append(profile)
+        }
+        return profiles
+    }
+
+    /// The profile name a run from another profile shows on its row, with
+    /// All profiles on, as All's rows in Chats do (issue 4615); nil for the
+    /// profile in use.
+    func hermesInboxProfileLabel(_ item: HermesInboxItem) -> String? {
+        guard let profile = item.profile, !Self.profilesMatch(profile, activeProfile) else { return nil }
+        return profileDisplayName(profile)
     }
 
     /// The `profile` an Inbox RPC on `client` names for a run listed from

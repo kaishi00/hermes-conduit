@@ -417,6 +417,22 @@ final class HermesInboxTests: XCTestCase {
         XCTAssertEqual(merged.unreadCount, 5)
     }
 
+    func testSameSecondRunsKeepOneOrderWhicheverProfileAnsweredFirst() {
+        let at = Date(timeIntervalSince1970: 100)
+        let a = HermesInboxItem(sessionID: "a", jobID: "j1", jobName: "A", deliveredAt: at, preview: "", unread: false, running: false)
+        let b = HermesInboxItem(sessionID: "b", jobID: "j2", jobName: "B", deliveredAt: at, preview: "", unread: false, running: false)
+        let one = HermesInboxListResponse.merging([
+            (profile: "rei", response: HermesInboxListResponse(items: [b], unreadCount: 0)),
+            (profile: "default", response: HermesInboxListResponse(items: [a], unreadCount: 0)),
+        ])
+        let other = HermesInboxListResponse.merging([
+            (profile: "default", response: HermesInboxListResponse(items: [a], unreadCount: 0)),
+            (profile: "rei", response: HermesInboxListResponse(items: [b], unreadCount: 0)),
+        ])
+        XCTAssertEqual(one.items.map(\.sessionID), ["a", "b"])
+        XCTAssertEqual(other.items.map(\.sessionID), ["a", "b"])
+    }
+
     @MainActor
     func testAnotherProfilesRunIsReadInItsOwnProfile() {
         XCTAssertNil(AppState.hermesInboxRPCProfile(nil, client: "rei"))
