@@ -1320,16 +1320,23 @@ extension AppState {
     func commitDashboardRegistry(_ registry: SavedDashboardRegistry) -> Bool {
         savedDashboardRegistry = registry
         let saved = SavedDashboardRegistryStore.save(registry)
+        forgetPendingSetAside()
         savedDashboardsUnsaved = !saved || !pendingSetAsideForgets.isEmpty
         return saved
     }
 
-    /// Writes a list the store refused earlier, once more, and takes a
-    /// removed dashboard out of what's set aside where that was refused, so
-    /// a restore can't bring it back and the sweep for removed dashboards
-    /// ends its sharing (issue 4710).
+    /// Writes a list the store refused earlier, once more.
     func retryUnsavedDashboardRegistry() {
         guard savedDashboardsUnsaved else { return }
+        commitDashboardRegistry(savedDashboardRegistry)
+    }
+
+    /// Takes a removed dashboard out of what's set aside where that was
+    /// refused after its removal was saved, with the next change or the next
+    /// foreground, so a restore can't bring it back and the sweep for
+    /// removed dashboards ends its sharing (issue 4710).
+    private func forgetPendingSetAside() {
+        guard !pendingSetAsideForgets.isEmpty else { return }
         var forgotten = Set<UUID>()
         pendingSetAsideForgets.removeAll { pending in
             guard let ids = SavedDashboardRegistryStore.forgetSetAside(pending.id, normalizedURL: pending.normalizedURL) else {
@@ -1338,7 +1345,6 @@ extension AppState {
             forgotten.formUnion(ids)
             return true
         }
-        commitDashboardRegistry(savedDashboardRegistry)
         // A row aside at its address under another id had records of its own.
         for other in forgotten where savedDashboardRegistry.dashboard(with: other) == nil {
             KeychainHelper.clearConnection(dashboardID: other)
