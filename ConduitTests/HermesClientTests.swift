@@ -3938,7 +3938,14 @@ final class HermesClientTests: XCTestCase {
             ]
         ]], to: socket)
         let result = await tail.value
-        XCTAssertEqual(result, SubagentTail(available: true, text: "Reading the files.\n\n› read_file\n\nFound it.", truncated: false))
+        XCTAssertEqual(result?.text, "Reading the files.\n\n› read_file\n\nFound it.")
+        XCTAssertEqual(result?.available, true)
+        XCTAssertEqual(result?.truncated, false)
+        XCTAssertEqual(result?.entries, [
+            .said(id: "index-1", text: "Reading the files."),
+            .tool(id: "index-2", name: "read_file", preview: nil, arguments: nil),
+            .said(id: "index-4", text: "Found it."),
+        ])
     }
 
     /// A card a roster moved to the chat's new runtime: the session the
@@ -4013,7 +4020,30 @@ final class HermesClientTests: XCTestCase {
             ]
         ]], to: socket)
         let result = await tail.value
-        XCTAssertEqual(result, SubagentTail(available: true, text: "Check the tests too\n\nOn it.", truncated: true))
+        XCTAssertEqual(result?.text, "Check the tests too\n\nOn it.")
+        XCTAssertEqual(result?.truncated, true)
+        XCTAssertEqual(result?.entries.count, 2)
+    }
+
+    /// Issue 4544: each tool call is a row of its own, by its call's id, with
+    /// the preview Hermes keeps beside it; two calls to one tool stay two.
+    func testStoredTranscriptToolRowsKeepTheirCallsAndPreviews() {
+        let raw: [[String: Any]] = [
+            ["row_kind": "message", "role": "user", "text": "Goal"],
+            ["row_kind": "message", "role": "tool", "name": "read_file", "tool_call_id": "c1",
+             "context": "Tests/ResumeTests.swift\nlines 1-40", "args": ["path": "Tests/ResumeTests.swift"]],
+            ["row_kind": "message", "role": "tool", "name": "read_file", "tool_call_id": "c2", "context": "Sources/App.swift"],
+            ["row_kind": "message", "role": "tool", "name": "terminal", "row_id": 9],
+        ]
+        let rows = raw.map { $0.compactMapValues { AnyCodable(optionalJSONObject: $0) } }
+        let entries = SubagentTail.entries(fromTranscriptRows: rows, startsAtGoal: true)
+        XCTAssertEqual(entries, [
+            .tool(id: "call-c1", name: "read_file", preview: "Tests/ResumeTests.swift\nlines 1-40", arguments: #"{"path":"Tests\/ResumeTests.swift"}"#),
+            .tool(id: "call-c2", name: "read_file", preview: "Sources/App.swift", arguments: nil),
+            .tool(id: "row-9", name: "terminal", preview: nil, arguments: nil),
+        ])
+        XCTAssertTrue(entries[2].isNameOnlyTool)
+        XCTAssertFalse(entries[0].isNameOnlyTool)
     }
 
     func testStoredTranscriptTextKeepsAUserRowWhenThePageStartsLater() {
