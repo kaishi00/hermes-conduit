@@ -291,11 +291,28 @@ enum KeychainHelper {
         load(account: dashboardRegistryAccount)
     }
 
-    /// Removes the registry record. Used by tests to reset cross-test
-    /// Keychain state; production never deletes the registry (migration
-    /// idempotency depends on its presence).
+    /// Removes the registry record and its set-aside copy. Used by tests to
+    /// reset cross-test Keychain state; production never deletes the
+    /// registry (migration idempotency depends on its presence).
     static func clearDashboardRegistry() {
         delete(account: dashboardRegistryAccount)
+        clearSetAsideDashboardRegistry()
+    }
+
+    /// A registry record this build couldn't read in full (a newer build's,
+    /// or damaged), kept for a build that can (issue 4706).
+    static let setAsideDashboardRegistryAccount = "hermes-conduit.dashboard-registry.v1.set-aside"
+
+    static func saveSetAsideDashboardRegistryData(_ data: Data) {
+        save(data, account: setAsideDashboardRegistryAccount)
+    }
+
+    static func loadSetAsideDashboardRegistryData() -> Data? {
+        load(account: setAsideDashboardRegistryAccount)
+    }
+
+    static func clearSetAsideDashboardRegistry() {
+        delete(account: setAsideDashboardRegistryAccount)
     }
 
     // MARK: Dashboard-scoped secure records (multi-server, #148)

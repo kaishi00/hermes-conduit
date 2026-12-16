@@ -90,6 +90,66 @@ final class SavedDashboardRegistryTests: XCTestCase {
         XCTAssertNil(registry.dashboard(with: id)?.pendingURL)
     }
 
+    // MARK: - A record this build can't read (issue 4706)
+
+    func testARecordThisBuildCantReadIsSetAsideNotSavedOver() throws {
+        let id = UUID()
+        // A newer build's shape, and damage: neither is no record.
+        let newer = #"{"schemaVersion":2,"activeDashboardID":"\#(id.uuidString)","dashboards":[{"id":"\#(id.uuidString)","label":"Mac","normalizedURL":"https://mac.tailnet.ts.net"}]}"#
+        for record in [Data(newer.utf8), Data("not a registry".utf8)] {
+            KeychainHelper.clearDashboardRegistry()
+            KeychainHelper.saveDashboardRegistryData(record)
+            XCTAssertEqual(SavedDashboardRegistryStore.read(), .unreadable(record))
+            XCTAssertNil(SavedDashboardRegistryStore.load())
+
+            let registry = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+
+            XCTAssertTrue(registry.dashboards.isEmpty)
+            XCTAssertEqual(KeychainHelper.loadDashboardRegistryData(), record, "Never saved over")
+            XCTAssertEqual(KeychainHelper.loadSetAsideDashboardRegistryData(), record)
+            // A dashboard added meanwhile is saved beside the copy set aside.
+            SavedDashboardRegistryStore.save(SavedDashboardRegistry(dashboards: [SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://hermes.example.com")]))
+            XCTAssertEqual(KeychainHelper.loadSetAsideDashboardRegistryData(), record)
+        }
+    }
+
+    func testOneDashboardThisBuildCantReadLeavesTheOthers() throws {
+        let mac = UUID()
+        // The second entry's id is no UUID: only it is set aside.
+        let saved = #"{"schemaVersion":1,"activeDashboardID":"\#(mac.uuidString)","dashboards":[{"id":"\#(mac.uuidString)","label":"Mac","normalizedURL":"https://mac.tailnet.ts.net"},{"id":"not-a-uuid","label":"VPS","normalizedURL":"https://hermes.example.com"}]}"#
+        KeychainHelper.saveDashboardRegistryData(Data(saved.utf8))
+
+        let registry = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+
+        XCTAssertEqual(registry.dashboards.map(\.id), [mac])
+        XCTAssertEqual(registry.activeDashboardID, mac)
+        XCTAssertEqual(KeychainHelper.loadDashboardRegistryData(), Data(saved.utf8), "Loading saves nothing over it")
+        let setAside = try XCTUnwrap(KeychainHelper.loadSetAsideDashboardRegistryData())
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: setAside) as? [String: Any])
+        let entries = try XCTUnwrap(object["dashboards"] as? [[String: Any]])
+        XCTAssertEqual(entries.map { $0["label"] as? String }, ["VPS"])
+        XCTAssertNil(object["activeDashboardID"])
+    }
+
+    func testDashboardsSetAsideComeBackOnceABuildCanReadThem() throws {
+        let kept = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://mac.tailnet.ts.net")
+        let readded = SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://hermes.example.com")
+        // What an older build set aside, readable now: Mac, and VPS, which
+        // was added again meanwhile under a new id.
+        let setAside = SavedDashboardRegistry(activeDashboardID: kept.id, dashboards: [
+            kept, SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://Hermes.example.com"),
+        ])
+        KeychainHelper.saveSetAsideDashboardRegistryData(try JSONEncoder().encode(setAside))
+        SavedDashboardRegistryStore.save(SavedDashboardRegistry(activeDashboardID: readded.id, dashboards: [readded]))
+
+        let registry = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+
+        XCTAssertEqual(registry.dashboards.map(\.id), [readded.id, kept.id])
+        XCTAssertEqual(registry.activeDashboardID, readded.id)
+        XCTAssertEqual(SavedDashboardRegistryStore.load(), registry)
+        XCTAssertNil(KeychainHelper.loadSetAsideDashboardRegistryData())
+    }
+
     func testDashboardLookupByIDAndURL() {
         let a = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://mac.tailnet.ts.net")
         let b = SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://hermes.example.com")
@@ -503,5 +563,30 @@ final class SavedDashboardRegistryTests: XCTestCase {
         let registry = SavedDashboardRegistry(dashboards: [saved])
         XCTAssertEqual(registry.dashboard(onOtherSchemeOf: "https://mac.lan:9119")?.id, saved.id)
         XCTAssertNil(registry.dashboard(onOtherSchemeOf: "http://mac.lan:9119"))
+    }
+
+    // MARK: - One address spelled two ways (issue 4708)
+
+    func testAnAddressSpelledAnotherWayIsTheSameListener() {
+        XCTAssertTrue(SavedDashboardAddress.isSameListener("https://Mac.tailnet.ts.net", "https://mac.tailnet.ts.net"))
+        XCTAssertTrue(SavedDashboardAddress.isSameListener("https://mac.lan:443", "https://mac.lan"))
+        XCTAssertTrue(SavedDashboardAddress.isSameListener("http://MAC.lan:80/hermes/", "http://mac.lan/hermes"))
+        // Another scheme is a move, not a spelling; another port or path may be another Hermes.
+        XCTAssertFalse(SavedDashboardAddress.isSameListener("https://mac.lan", "http://mac.lan"))
+        XCTAssertFalse(SavedDashboardAddress.isSameListener("https://mac.lan:8443", "https://mac.lan"))
+        XCTAssertFalse(SavedDashboardAddress.isSameListener("https://mac.lan/Hermes", "https://mac.lan/hermes"))
+        XCTAssertFalse(SavedDashboardAddress.isSameListener("https://other.lan", "https://mac.lan"))
+
+        let saved = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://mac.lan")
+        // A row an earlier build saved twice keeps resolving to itself.
+        let twice = SavedDashboard(id: UUID(), label: "Mac 2", normalizedURL: "https://Mac.lan")
+        let registry = SavedDashboardRegistry(dashboards: [saved, twice])
+        XCTAssertEqual(registry.dashboard(atNormalizedURL: "https://mac.lan:443")?.id, saved.id)
+        XCTAssertEqual(registry.dashboard(atNormalizedURL: "https://Mac.lan")?.id, twice.id)
+        XCTAssertNil(registry.dashboard(atNormalizedURL: "https://mac.lan:8443"))
+
+        var moving = SavedDashboard(id: UUID(), label: "Studio", normalizedURL: "https://studio.lan")
+        moving.pendingURL = "https://new.lan"
+        XCTAssertEqual(SavedDashboardRegistry(dashboards: [moving]).dashboard(claiming: "https://NEW.lan:443")?.id, moving.id)
     }
 }

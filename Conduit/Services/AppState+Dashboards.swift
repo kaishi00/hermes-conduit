@@ -1213,8 +1213,18 @@ extension AppState {
         // doesn't.
         KeychainHelper.clearCloudflareAccess(dashboardID: id)
         var registry = savedDashboardRegistry
+        let groupBefore = registry.combinedGroupIDs
         registry.dashboards.removeAll { $0.id == id }
         if registry.activeDashboardID == id { registry.activeDashboardID = nil }
+        // A group of two that loses one is no group: the one left is out of
+        // it, its Combine switch off, rather than rejoining whatever the
+        // person combines next (issue 4707). A switch turned on alone, as
+        // the first step of making a group, stays on.
+        if groupBefore.contains(id), registry.combinedGroupIDs.isEmpty {
+            for index in registry.dashboards.indices where groupBefore.contains(registry.dashboards[index].id) {
+                registry.dashboards[index].combined = nil
+            }
+        }
         // Extra proxy headers are server configuration, not session auth:
         // sign-out keeps them, forgetting the server drops them — unless
         // another saved dashboard is still reached through the same origin.

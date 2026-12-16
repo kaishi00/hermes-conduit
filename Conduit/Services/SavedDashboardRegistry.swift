@@ -105,15 +105,20 @@ struct SavedDashboardRegistry: Codable, Equatable {
 
     /// The saved dashboard currently reached at this normalized address.
     /// Normalized URLs are unique in the registry: adoption dedupes by URL,
-    /// so two saved entries can never resolve to one server.
+    /// so two saved entries can never resolve to one server. Another
+    /// spelling of a saved address (the host's case, the scheme's own port
+    /// written out) is that dashboard too, never a second row (issue 4708).
     func dashboard(atNormalizedURL url: String) -> SavedDashboard? {
         dashboards.first { $0.normalizedURL == url }
+            ?? dashboards.first { SavedDashboardAddress.isSameListener(url, $0.normalizedURL) }
     }
 
     /// The saved dashboard reached at this address, or moving there at its
     /// next reconnect.
     func dashboard(claiming url: String) -> SavedDashboard? {
-        dashboard(atNormalizedURL: url) ?? dashboards.first { $0.pendingURL == url }
+        dashboard(atNormalizedURL: url)
+            ?? dashboards.first { $0.pendingURL == url }
+            ?? dashboards.first { $0.pendingURL.map { SavedDashboardAddress.isSameListener(url, $0) } ?? false }
     }
 
     /// The ID a connection to this address belongs to: the saved dashboard's
@@ -143,6 +148,16 @@ enum SavedDashboardAddress {
         let firstPort = first.port ?? defaultPort(firstScheme), secondPort = second.port ?? defaultPort(secondScheme)
         let eachOnItsOwn = firstPort == defaultPort(firstScheme) && secondPort == defaultPort(secondScheme)
         return (firstPort == secondPort || eachOnItsOwn) && path(first) == path(second)
+    }
+
+    /// Whether two normalized addresses are one listener spelled two ways on
+    /// one scheme: the host in another case, or the scheme's own port
+    /// written out (`:443`, `:80`). The path is the same, case included.
+    static func isSameListener(_ first: String, _ second: String) -> Bool {
+        guard let first = URL(string: first), let second = URL(string: second),
+              let scheme = first.scheme?.lowercased(), scheme == second.scheme?.lowercased(),
+              let host = first.host?.lowercased(), !host.isEmpty, host == second.host?.lowercased() else { return false }
+        return (first.port ?? defaultPort(scheme)) == (second.port ?? defaultPort(scheme)) && path(first) == path(second)
     }
 
     /// Whether the address is on https, however its scheme is spelled.
@@ -248,15 +263,119 @@ enum SavedDashboardLabel {
 /// Keychain-backed registry persistence. The record is written LAST during
 /// migration — its presence is the idempotency gate, so a migration that dies
 /// halfway leaves no registry and the next launch retries from legacy state.
+///
+/// A record this build can't read (a newer build's shape, a newer
+/// `schemaVersion`, or damage) is never taken for none: it isn't migrated
+/// or saved over, and what this build can't read is set aside for one that
+/// can (issue 4706). One dashboard this build can't read leaves the others.
 enum SavedDashboardRegistryStore {
     static let keychainAccount = "hermes-conduit.dashboard-registry.v1"
 
-    static func load() -> SavedDashboardRegistry? {
-        guard let data = KeychainHelper.loadDashboardRegistryData(),
-              let registry = try? JSONDecoder().decode(SavedDashboardRegistry.self, from: data) else {
-            return nil
+    /// The registry record as this build reads it.
+    enum Stored: Equatable {
+        /// No record: nothing saved yet.
+        case absent
+        /// Read whole.
+        case registry(SavedDashboardRegistry)
+        /// The dashboards this build can read; `rest` is the record with
+        /// only the ones it can't.
+        case partly(SavedDashboardRegistry, rest: Data)
+        /// Nothing in it readable here.
+        case unreadable(Data)
+
+        var registry: SavedDashboardRegistry? {
+            switch self {
+            case .registry(let registry), .partly(let registry, _): return registry
+            case .absent, .unreadable: return nil
+            }
         }
-        return registry
+    }
+
+    static func read() -> Stored {
+        guard let data = KeychainHelper.loadDashboardRegistryData() else { return .absent }
+        return decode(data)
+    }
+
+    static func load() -> SavedDashboardRegistry? {
+        read().registry
+    }
+
+    static func decode(_ data: Data) -> Stored {
+        guard let lossy = try? JSONDecoder().decode(LossyRegistry.self, from: data),
+              lossy.schemaVersion <= SavedDashboardRegistry.currentSchemaVersion else { return .unreadable(data) }
+        let registry = SavedDashboardRegistry(activeDashboardID: lossy.activeDashboardID, dashboards: lossy.dashboards)
+        guard !lossy.unreadableIndices.isEmpty else { return .registry(registry) }
+        return .partly(registry, rest: rest(of: data, keeping: lossy.unreadableIndices) ?? data)
+    }
+
+    /// The record with only these dashboards: what a later build gets back.
+    private static func rest(of data: Data, keeping indices: [Int]) -> Data? {
+        guard var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let entries = object["dashboards"] as? [Any] else { return nil }
+        object["dashboards"] = indices.filter { entries.indices.contains($0) }.map { entries[$0] }
+        object["activeDashboardID"] = nil
+        return try? JSONSerialization.data(withJSONObject: object)
+    }
+
+    /// Keeps what this build can't read, for a build that can. The first
+    /// set aside stays until then.
+    static func setAside(_ data: Data) {
+        guard KeychainHelper.loadSetAsideDashboardRegistryData() == nil else { return }
+        KeychainHelper.saveSetAsideDashboardRegistryData(data)
+    }
+
+    /// The dashboards set aside by an earlier build that this one can read,
+    /// back in the registry beside those saved since (one at the same
+    /// address is already back). What it still can't read stays aside.
+    static func restoringSetAside(into registry: SavedDashboardRegistry) -> SavedDashboardRegistry {
+        guard let data = KeychainHelper.loadSetAsideDashboardRegistryData() else { return registry }
+        let stored = decode(data)
+        guard let kept = stored.registry else { return registry }
+        var merged = registry
+        for dashboard in kept.dashboards
+        where merged.dashboard(with: dashboard.id) == nil && merged.dashboard(atNormalizedURL: dashboard.normalizedURL) == nil {
+            merged.dashboards.append(dashboard)
+        }
+        // The registry first: a restore cut short is retried.
+        if merged != registry { save(merged) }
+        if case .partly(_, let rest) = stored {
+            KeychainHelper.saveSetAsideDashboardRegistryData(rest)
+        } else {
+            KeychainHelper.clearSetAsideDashboardRegistry()
+        }
+        return merged
+    }
+
+    /// The registry read entry by entry, so one dashboard this build can't
+    /// read doesn't take the rest with it.
+    private struct LossyRegistry: Decodable {
+        var schemaVersion: Int
+        var activeDashboardID: UUID?
+        var dashboards: [SavedDashboard] = []
+        var unreadableIndices: [Int] = []
+
+        private enum CodingKeys: String, CodingKey { case schemaVersion, activeDashboardID, dashboards }
+
+        /// Any value, read past.
+        private struct Skipped: Decodable {
+            init(from decoder: Decoder) throws {}
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+            activeDashboardID = try? container.decodeIfPresent(UUID.self, forKey: .activeDashboardID)
+            var entries = try container.nestedUnkeyedContainer(forKey: .dashboards)
+            while !entries.isAtEnd {
+                let index = entries.currentIndex
+                if let dashboard = try? entries.decode(SavedDashboard.self) {
+                    dashboards.append(dashboard)
+                } else {
+                    _ = try entries.decode(Skipped.self)
+                    unreadableIndices.append(index)
+                }
+            }
+        }
     }
 
     static func save(_ registry: SavedDashboardRegistry) {
@@ -398,11 +517,27 @@ enum SavedDashboardMigrator {
     /// connection. Idempotent, retryable, and crash-safe by construction:
     /// see `SavedDashboardMigration.outcome`.
     static func loadRegistry(defaults: UserDefaults = .standard) -> SavedDashboardRegistry {
+        let stored = SavedDashboardRegistryStore.read()
+        switch stored {
+        case .unreadable(let record):
+            // A record this build can't read at all (a newer build's, or
+            // damaged) is not no record: nothing is migrated or saved over
+            // it, and it's set aside for a build that can (issue 4706).
+            // Dashboards added meanwhile are saved beside it.
+            SavedDashboardRegistryStore.setAside(record)
+            return SavedDashboardRegistry()
+        case .partly(_, let rest):
+            SavedDashboardRegistryStore.setAside(rest)
+        case .absent, .registry:
+            break
+        }
         // An empty registry beside an old password is an upgrade that ran on
         // a locked phone with only that password saved, which it couldn't
         // read: migrate again now that it can.
-        if let existing = SavedDashboardRegistryStore.load(),
-           !(existing.dashboards.isEmpty && KeychainHelper.loadCredentials() != nil) {
+        if let read = stored.registry,
+           !(read.dashboards.isEmpty && KeychainHelper.loadCredentials() != nil) {
+            // What an earlier build set aside and this one can read is back.
+            let existing = SavedDashboardRegistryStore.restoringSetAside(into: read)
             // The password record is adoptLeftoverCredentials' to retire:
             // still unreadable, it waits for a load that can read it.
             adoptLeftoverCredentials(into: existing)
