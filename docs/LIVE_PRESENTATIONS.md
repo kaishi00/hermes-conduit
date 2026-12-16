@@ -9,7 +9,7 @@ Try the [three-slide sample deck](examples/live-presentation.html), or use it as
 
 ## Authoring contract
 
-Publish through the existing Live Pages tool. Start with a standard HTML doctype, then the exact opt-in comment:
+Publish through the existing Live Pages tool. Start with a standard HTML doctype, then the exact opt-in comment (on the next line or right after it):
 
 ```html
 <!doctype html>
@@ -28,4 +28,4 @@ Publish through the existing Live Pages tool. Start with a standard HTML doctype
 
 Style the content as responsive HTML and keep slide sections direct children of the deck. Conduit supplies slide navigation only in presentation mode. Ordinary Live Pages are unchanged. Present mode uses the existing isolated web preview without the host storage bridge. It does not add a canvas editor, speaker notes, or PowerPoint export.
 
-The new button and presentation viewer are iPhone/iPad only. On desktop the same artifact still opens as a Live Page with all slides visible; there is no desktop presentation mode in this change. The notifier, widget, search, and share routes are unchanged.
+Conduit for desktop has both too: Create presentation in the Live Pages header and Present slides in a page's full screen view. The notifier, widget, search, and share routes are unchanged.

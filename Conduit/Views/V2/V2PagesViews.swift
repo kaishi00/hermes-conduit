@@ -352,7 +352,7 @@ struct PageViewerSheet: View {
                         }
                     }
                     if let html, LivePresentation.recognizes(html) {
-                        Button { presentation = PresentationDeck(title: title, html: html) } label: {
+                        Button { presentation = PresentationDeck(title: title, html: html, light: colorScheme == .light) } label: {
                             Label("Present slides", systemImage: "play.rectangle")
                         }
                         .accessibilityIdentifier("livePages.presentSlides")
@@ -383,7 +383,7 @@ struct PageViewerSheet: View {
             }
         }
         .fullScreenCover(item: $presentation) { deck in
-            PresentedLivePage(title: deck.title, html: deck.html)
+            PresentedLivePage(title: deck.title, html: deck.html, light: deck.light)
         }
         .task { await load(reloading: html != nil) }
         .alert(Text("Couldn't open the share sheet. Try again."), isPresented: $shareFailed) {
@@ -471,27 +471,29 @@ struct PageViewerSheet: View {
     }
 }
 
-/// Freeze the selected version when Present is tapped, even if an in-flight
-/// Live Page refresh later changes the ordinary reader.
+/// Freeze the selected version and the theme when Present is tapped, so an
+/// in-flight Live Page refresh or a light/dark switch mid-talk doesn't load
+/// the deck again and put it back on its first slide.
 private struct PresentationDeck: Identifiable {
     let id = UUID()
     let title: String
     let html: String
+    let light: Bool
 }
 
 /// Presentation can use the existing isolated HTML renderer, but does
 /// not expose the Live Page's host storage bridge or persist slide state.
 private struct PresentedLivePage: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var colorScheme
     let title: String
     let html: String
+    let light: Bool
 
     var body: some View {
         NavigationStack {
             HTMLPreviewWebView(
                 html: HTMLPreviewPage.framed(
-                    html, theme: HTMLPreviewTheme(light: colorScheme == .light),
+                    html, theme: HTMLPreviewTheme(light: light),
                     presentation: .fullScreen,
                     headAddition: LivePresentation.prelude(
                         previous: AppLocalization.string("Previous slide"),

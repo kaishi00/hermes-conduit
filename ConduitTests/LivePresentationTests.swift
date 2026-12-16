@@ -21,6 +21,8 @@ final class LivePresentationTests: XCTestCase {
         XCTAssertFalse(LivePresentation.recognizes("<!doctype html><p><!-- conduit:slides-v1 --></p>"))
         XCTAssertFalse(LivePresentation.recognizes("<!doctype html><html><h1>Ordinary page</h1></html>"))
         XCTAssertFalse(LivePresentation.recognizes("<!doctype html>\n<!-- conduit:slides-v2 -->"))
+        // A republish that compacts the two lines still presents.
+        XCTAssertTrue(LivePresentation.recognizes("<!doctype html><!-- conduit:slides-v1 --><html></html>"))
     }
 
     func testPresenterEscapesLocalizedLabelsForAnHTMLScript() {

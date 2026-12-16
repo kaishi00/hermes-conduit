@@ -1,12 +1,13 @@
 import Foundation
 
-/// The first line after the doctype opts into presentation mode. Ordinary
+/// The comment right after the doctype (a line break between them or not)
+/// opts into presentation mode. Ordinary
 /// pages, including documents that quote the marker, keep their usual viewer.
 enum LivePresentation {
     static let marker = "<!-- conduit:slides-v1 -->"
 
     static func recognizes(_ html: String) -> Bool {
-        html.prefix(256).range(of: #"^[\t\n\f\r ]*<!doctype html>[\t\n\f\r ]+<!-- conduit:slides-v1 -->"#,
+        html.prefix(256).range(of: #"^[\t\n\f\r ]*<!doctype html>[\t\n\f\r ]*<!-- conduit:slides-v1 -->"#,
                                options: [.regularExpression, .caseInsensitive]) != nil
     }
 
