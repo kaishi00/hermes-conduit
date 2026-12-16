@@ -34,6 +34,19 @@ extension ConnectionFailureTests {
         )
     }
 
+    /// A cold launch counts from the process start only when its sign-in
+    /// began soon after it: a launch that waited for a dashboard pick, or
+    /// a prewarmed process, counts from its own start.
+    func testALaunchCountsFromTheProcessStartOnlyWhenItWasRecent() {
+        let now = Date(timeIntervalSinceReferenceDate: 10_000)
+        XCTAssertEqual(ProcessLaunch.timelineStart(processStartedAt: now.addingTimeInterval(-2), now: now), now.addingTimeInterval(-2))
+        XCTAssertNil(ProcessLaunch.timelineStart(processStartedAt: now.addingTimeInterval(-ProcessLaunch.longestCounted - 1), now: now))
+        XCTAssertNil(ProcessLaunch.timelineStart(processStartedAt: now.addingTimeInterval(1), now: now))
+        XCTAssertNil(ProcessLaunch.timelineStart(processStartedAt: nil, now: now))
+        let started = try? XCTUnwrap(ProcessLaunch.startedAt, "The kernel names this process's start")
+        XCTAssertLessThanOrEqual(started ?? .distantFuture, Date())
+    }
+
     func testTimelineFailureNamesTheKindNeverTheServerText() {
         let start = Date(timeIntervalSinceReferenceDate: 1_000)
         var timeline = ConnectionTimeline(trigger: "reconnect", startedAt: start)

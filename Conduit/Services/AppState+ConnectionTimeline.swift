@@ -19,9 +19,10 @@ extension AppState {
 
     /// Starts a fresh timeline. Used where a launch, a return to the app or
     /// a reconnect begins; every step after it lands in this one.
-    func beginConnectionTimeline(_ trigger: String) {
+    func beginConnectionTimeline(_ trigger: String, startedAt: Date = Date()) {
         keepConnectionTimelineInHistory()
-        connectionTimeline = ConnectionTimeline(trigger: trigger)
+        launchTimelineAwaitsScreen = false
+        connectionTimeline = ConnectionTimeline(trigger: trigger, startedAt: startedAt)
         // A call from Hermes races these (#449).
         HermesCallTrace.shared.note("Connection: \(trigger)")
     }
@@ -31,6 +32,35 @@ extension AppState {
     func keepConnectionTimelineInHistory() {
         guard let connectionTimeline, connectionHistory.keep(connectionTimeline) else { return }
         connectionHistoryStore?.save(connectionHistory)
+    }
+
+    /// The process start a cold launch's timeline counts from, once per
+    /// launch: nil after the first take, under tests, or when the sign-in
+    /// starts too long after the process did.
+    func takeLaunchStartForTimeline(now: Date = Date()) -> Date? {
+        defer { launchStartForTimeline = nil }
+        return ProcessLaunch.timelineStart(processStartedAt: launchStartForTimeline, now: now)
+    }
+
+    /// A sign-in's timeline. A cold launch's counts from the process start
+    /// (`launchStart`), so its offsets and chat ready time are the whole
+    /// launch's, and notes where its sign-in began and when its first
+    /// screen came up (noteLaunchScreenUp).
+    func beginSignInTimeline(_ trigger: String, launchStart: Date?) {
+        guard let launchStart else {
+            beginConnectionTimeline(trigger)
+            return
+        }
+        beginConnectionTimeline("\(trigger), timed from the app's start", startedAt: launchStart)
+        noteConnectionStep("Sign-in starts")
+        launchTimelineAwaitsScreen = true
+    }
+
+    /// The app's first screen is up: a cold launch's timeline notes when.
+    func noteLaunchScreenUp() {
+        guard launchTimelineAwaitsScreen else { return }
+        launchTimelineAwaitsScreen = false
+        noteConnectionStep("Screen up")
     }
 
     /// Starts a timeline only when none is still recording, so a reconnect

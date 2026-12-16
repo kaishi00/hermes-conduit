@@ -13,6 +13,35 @@
 
 import Foundation
 
+/// When this process started, from the kernel, so a cold launch's
+/// timeline also counts what ran before its sign-in began: loading the
+/// app, the app delegate's set-up and AppState's start.
+enum ProcessLaunch {
+    static let startedAt: Date? = {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&mib, u_int(mib.count), &info, &size, nil, 0) == 0 else { return nil }
+        let start = info.kp_proc.p_un.__p_starttime
+        guard start.tv_sec > 0 else { return nil }
+        return Date(timeIntervalSince1970: TimeInterval(start.tv_sec) + TimeInterval(start.tv_usec) / 1_000_000)
+    }()
+
+    /// A sign-in that starts later than this after the process (a launch
+    /// that waited for a dashboard to be picked, a prewarmed process) is
+    /// timed from its own start: the wait wasn't the launch's.
+    static let longestCounted: TimeInterval = 20
+
+    /// The start a cold launch's timeline counts from, or nil when the
+    /// process start is unknown, in the future or too long ago.
+    static func timelineStart(processStartedAt: Date?, now: Date = Date()) -> Date? {
+        guard let processStartedAt else { return nil }
+        let since = now.timeIntervalSince(processStartedAt)
+        guard since >= 0, since <= longestCounted else { return nil }
+        return processStartedAt
+    }
+}
+
 struct ConnectionTimeline: Equatable, Codable {
     struct Event: Equatable, Codable {
         /// Seconds since the timeline began.

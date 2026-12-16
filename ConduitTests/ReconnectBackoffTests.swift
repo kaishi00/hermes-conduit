@@ -178,6 +178,29 @@ extension CarPlayTransportRecoveryTests {
         XCTAssertNotNil(appState.connectionHistory.report(excluding: appState.connectionTimeline))
     }
 
+    /// A cold launch's timeline counts from the process start, once: where
+    /// its sign-in began and its first screen came up are steps, and a later
+    /// sign-in's timeline starts from its own start.
+    func testAColdLaunchTimelineCountsFromTheAppsStart() {
+        let appState = makeBackoffAppState(BackoffRecorder())
+        let processStart = Date().addingTimeInterval(-1.5)
+        appState.launchStartForTimeline = processStart
+        appState.beginSignInTimeline("cold launch, password sign-in", launchStart: appState.takeLaunchStartForTimeline())
+        appState.noteLaunchScreenUp()
+        appState.noteLaunchScreenUp()
+        let timeline = appState.connectionTimeline
+        XCTAssertEqual(timeline?.startedAt, processStart)
+        XCTAssertEqual(timeline?.trigger, "cold launch, password sign-in, timed from the app's start")
+        XCTAssertEqual(timeline?.events.map(\.label), ["Sign-in starts", "Screen up"], "The screen is noted once")
+        XCTAssertEqual(timeline?.events.first?.offset ?? 0, 1.5, accuracy: 0.5)
+        XCTAssertNil(appState.takeLaunchStartForTimeline(), "Only the launch's first sign-in counts from the app's start")
+
+        appState.beginSignInTimeline("retry on screen, password sign-in", launchStart: nil)
+        appState.noteLaunchScreenUp()
+        XCTAssertEqual(appState.connectionTimeline?.trigger, "retry on screen, password sign-in")
+        XCTAssertEqual(appState.connectionTimeline?.events.count, 0)
+    }
+
     /// A slow request lands in the timeline by its method name while the
     /// timeline records, and not after its window or when it was quick.
     func testASlowRequestIsListedWhileTheTimelineRecords() {
