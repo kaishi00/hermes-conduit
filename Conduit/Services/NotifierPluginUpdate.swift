@@ -765,7 +765,7 @@ struct NotifierPluginUpdater {
     }
 
     /// The plugin's own words for a pull that stashed its local edits (its STASHED_EDITS_NOTE).
-    static var stashedEditsNote: String {
+    nonisolated static var stashedEditsNote: String {
         AppLocalization.string("Your own edits to the plugin conflicted with the update, so Hermes kept them in a git stash on the host.", table: .notifications)
     }
 
