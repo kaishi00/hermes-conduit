@@ -5716,6 +5716,49 @@ final class HermesClient: ObservableObject {
         return path
     }
 
+    /// Stages an audio file or video for the chat's next prompt
+    /// (`media.attach_bytes`, Hermes 1.0.4+), as Hermes Desktop sends one:
+    /// Hermes hands it to a model that takes audio or video natively (GPT-6.3
+    /// Astra) as the clip itself, and to any other as a note naming its path.
+    /// Held for the next prompt like a picture, and on the authority named in
+    /// its `attachments`, so `detachImage` takes it back. Returns the staged
+    /// path. A Hermes without the method throws -32601
+    /// (`isNativeClipRefusal`), and the clip goes as a file instead.
+    func attachMedia(_ sessionId: String, base64: String, filename: String) async throws -> String? {
+        let result = try await rpc("media.attach_bytes", params: [
+            "session_id": sessionId,
+            "content_base64": base64,
+            "filename": filename
+        ], timeout: Self.uploadTimeout(forPayloadCharacters: base64.utf8.count))
+        let path = result.objectValue?["path"]?.stringValue
+        if speaksSessionAuthority, let path, !path.isEmpty,
+           let mime = result.objectValue?["mime"]?.stringValue, !mime.isEmpty {
+            Self.authorityStagedImages[sessionId, default: []].append(["path": path, "mime": mime])
+        }
+        return path
+    }
+
+    /// Hermes' own audio and video extensions (`agent/media_input.py`
+    /// AUDIO_EXTENSIONS, VIDEO_EXTENSIONS): the files `media.attach_bytes`
+    /// takes. Hermes decides per model whether one goes in natively.
+    nonisolated static let nativeClipExtensions: Set<String> = [
+        "wav", "mp3", "m4a", "aac", "ogg", "oga", "opus", "flac", "weba", "aiff", "aif", "amr",
+        "mp4", "mov", "m4v", "mkv", "avi", "mpeg", "mpg", "3gp", "wmv", "flv", "webm"
+    ]
+
+    static func isNativeClip(filename: String) -> Bool {
+        nativeClipExtensions.contains(URL(fileURLWithPath: filename).pathExtension.lowercased())
+    }
+
+    /// `media.attach_bytes` refused the clip or doesn't exist (a Hermes
+    /// before 1.0.4: -32601; a file Hermes doesn't read as audio or video:
+    /// 4016, or the authority's 4001): it still goes up, as a file.
+    static func isNativeClipRefusal(_ error: Error) -> Bool {
+        if isMissingRPCMethod(error) { return true }
+        guard let rpcError = error as? RpcError else { return false }
+        return rpcError.code == 4016 || rpcError.code == 4018 || rpcError.code == 4001
+    }
+
     /// Images staged on the authority for each chat's next prompt, as
     /// `prompt.submit`'s `attachments` names them. Shared by every client,
     /// like the dashboard's own list, so a reconnect between staging and
@@ -7689,8 +7732,9 @@ enum MessageNormalizer {
         stored: Bool = false
     ) -> (content: String, rawContent: String?, attachments: [Attachment]?) {
         let typed = removingTurnContext(source, stored: stored)
+        let clips = liftClipHints(typed, messageId: messageId)
         let images = splitUserImageReferences(
-            typed,
+            clips.content,
             messageId: messageId,
             rowId: rowId,
             imageScope: imageScope
@@ -7699,10 +7743,88 @@ enum MessageNormalizer {
             removingContextFooter(images.content),
             messageId: messageId
         )
-        guard files.content != images.content else { return images }
-        let attachments = files.attachments + (images.attachments ?? [])
+        guard files.content != images.content || !clips.attachments.isEmpty else { return images }
+        let attachments = files.attachments + clips.attachments + (images.attachments ?? [])
         // Without Hermes' picture stand-ins, which a branch must not replay.
         return (files.content, images.rawContent ?? typed, attachments.isEmpty ? nil : attachments)
+    }
+
+    /// The lines Hermes 1.0.4 writes in a user turn for an audio file or
+    /// video sent as a clip (`agent/media_input.py`, and the history's
+    /// projection of them in `tui_gateway/session_history.py`): one hint per
+    /// clip naming its path, a video's frame group (its label, then its
+    /// frames' `[screenshot]` lines), the soundtrack's marker in a saved
+    /// row, and the notes naming the path when the model took it as text.
+    /// None of it is the person's words.
+    private static let clipHintLine = try? NSRegularExpression(
+        pattern: #"^\[(?:Audio|Video) attached at: (.+?)(?: \| [^\]|]*)?\]$"#
+    )
+    private static let clipNoteLine = try? NSRegularExpression(
+        pattern: #"^\[The user attached (?:an audio file|a video) at: (.+)\]$"#
+    )
+    private static let inboundClipNoteLine = try? NSRegularExpression(
+        pattern: #"^\[The user sent (?:an audio file|a video) attachment: '.*?'\. It is saved at: (.+?)\. Its content is not inlined here\..*\]$"#
+    )
+
+    private static func clipPath(_ line: String) -> String? {
+        let range = NSRange(line.startIndex..<line.endIndex, in: line)
+        for expression in [clipHintLine, clipNoteLine, inboundClipNoteLine] {
+            if let match = expression?.firstMatch(in: line, range: range),
+               let path = Range(match.range(at: 1), in: line) {
+                let value = line[path].trimmingCharacters(in: .whitespaces)
+                if !value.isEmpty { return value }
+            }
+        }
+        return nil
+    }
+
+    /// A user turn's clips as attachments (a sent file's chip, which plays
+    /// them), and its text without the lines above, as Hermes Desktop lifts
+    /// them (`liftMediaHints`). Text without clips comes back as it is.
+    static func liftClipHints(
+        _ text: String,
+        messageId: String
+    ) -> (content: String, attachments: [Attachment]) {
+        guard text.contains(" attached at: ") || text.contains("[Video frames from ")
+                || text.contains("[The user attached a") || text.contains("[The user sent a") else {
+            return (text, [])
+        }
+        var paths: [String] = []
+        var kept: [String] = []
+        var inFrameGroup = false
+        let lines = text.components(separatedBy: "\n")
+        for line in lines {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let path = clipPath(trimmed) {
+                paths.append(path)
+                continue
+            }
+            if trimmed.hasPrefix("[Video frames from "), trimmed.hasSuffix("]") {
+                inFrameGroup = true
+                continue
+            }
+            if trimmed == "[audio omitted: not kept in saved history]" { continue }
+            if inFrameGroup, isStoredPictureLine(trimmed) || trimmed == inlineImageMarker { continue }
+            inFrameGroup = false
+            kept.append(line)
+        }
+        guard !paths.isEmpty || kept.count != lines.count else { return (text, []) }
+        var content = kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        // A clip sent without words gets Hermes' own caption.
+        if !paths.isEmpty, content == "What's in this attachment?" { content = "" }
+        let attachments = paths.enumerated().map { index, path in
+            let url = URL(fileURLWithPath: path)
+            let type = url.pathExtension.isEmpty ? nil : UTType(filenameExtension: url.pathExtension)
+            return Attachment(
+                id: "\(messageId)-gateway-clip-\(index)",
+                name: url.lastPathComponent.isEmpty
+                    ? AppLocalization.string("Attached file", table: .connection) : url.lastPathComponent,
+                uri: path,
+                mimeType: AttachmentTypePolicy.mimeType(for: type),
+                kind: AttachmentTypePolicy.kind(for: type)
+            )
+        }
+        return (content, attachments)
     }
 
     /// A prompt kept as parts (text, then its pictures) without the text
