@@ -960,6 +960,59 @@ final class GroupChatModelsTests: XCTestCase {
         XCTAssertNil(GroupRoomTurns.localProfile(of: nil))
     }
 
+    func testAMemberSavedBeforeFormerMembersDecodes() throws {
+        // A kept room list saved by an earlier build has no isFormer key.
+        let saved = #"{"memberID":"ada","profile":"ada","handle":"ada","displayName":"Ada","extra":{},"previousNames":[],"isYours":false}"#
+        let member = try JSONDecoder().decode(GroupMember.self, from: Data(saved.utf8))
+        XCTAssertEqual(member.memberID, "ada")
+        XCTAssertFalse(member.isFormer)
+        // And one taken out is saved without it: the replay works it out again.
+        var former = member
+        former.isFormer = true
+        let again = try JSONDecoder().decode(GroupMember.self, from: JSONEncoder().encode(former))
+        XCTAssertFalse(again.isFormer)
+        XCTAssertEqual(again.displayName, "Ada")
+    }
+
+    func testAMembersChangeSaysWhoJoinedAndWhoLeft() throws {
+        let ada: [String: Any] = ["member_id": "ada", "profile": "ada", "handle": "ada", "display_name": "Ada"]
+        let linus: [String: Any] = ["member_id": "linus", "profile": "linus", "handle": "linus", "display_name": "Linus"]
+        let sloane: [String: Any] = ["member_id": "sloane", "profile": "sloane", "handle": "sloane", "display_name": "Sloane"]
+        let changed = GroupEvent(
+            roomID: "room", seq: 4, eventID: "members:1", kind: "room.members_changed",
+            actor: GroupActor(kind: "system", id: "gateway", profile: nil, displayName: nil, connectionID: nil),
+            authorityEpoch: nil,
+            payload: ["previous_members": any([ada, linus]), "members": any([ada, sloane])], createdAt: 0
+        )
+        let change = try XCTUnwrap(GroupRoomTurns.membersChange(changed))
+        XCTAssertEqual(change.joined.map(\.memberID), ["sloane"])
+        XCTAssertEqual(change.left.map(\.memberID), ["linus"])
+        // Linus keeps his name on what he said before he left.
+        let now = [ada, sloane].compactMap { GroupDecoders.member(any($0)) }
+        XCTAssertEqual(GroupRoomTurns.formerMembers(in: [changed], besides: now).map(\.displayName), ["Linus"])
+        // He isn't one the room can be addressed to any more: no mention, no Reply to him.
+        XCTAssertEqual(GroupRoomTurns.formerMembers(in: [changed], besides: now).map(\.isFormer), [true])
+        XCTAssertFalse(now.contains { $0.isFormer })
+        // An older host's event without both lists says only that they changed.
+        let bare = GroupEvent(roomID: "room", seq: 5, eventID: "members:2", kind: "room.members_changed",
+                              actor: changed.actor, authorityEpoch: nil, payload: [:], createdAt: 0)
+        XCTAssertNil(GroupRoomTurns.membersChange(bare))
+
+        // The row sent back for a kept member: the host's fields alone.
+        let member = try XCTUnwrap(GroupDecoders.member(any(
+            ["member_id": "m1", "profile": "ada", "handle": "ada", "target": ["kind": "local", "profile": "ada"],
+             "previous_names": ["ada-old"], "seat": 2])))
+        let row = try XCTUnwrap(member.rosterRow)
+        XCTAssertEqual(Set(row.keys), ["member_id", "profile", "handle", "target"])
+        XCTAssertNil(GroupDecoders.member(any(["profile": "ada"]))?.rosterRow)
+
+        // What the host can seat, when it says.
+        let capabilities = try XCTUnwrap(GroupCapabilitiesDecoder.decode(any(
+            ["methods": ["groups.list"], "seatable_profiles": ["ada", "sloane"]])))
+        XCTAssertEqual(capabilities.seatableProfiles, ["ada", "sloane"])
+        XCTAssertNil(GroupCapabilitiesDecoder.decode(any(["methods": ["groups.list"]]))?.seatableProfiles)
+    }
+
     func testAMessagesSpeakerIsFoundByItsActorWithoutAMemberID() throws {
         let furina = try XCTUnwrap(GroupDecoders.member(any(["member_id": "m1", "profile": "furina", "handle": "furina"])))
         let message = GroupEvent(

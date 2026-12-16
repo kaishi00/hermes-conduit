@@ -43,6 +43,27 @@ final class HermesInboxAppStateTests: XCTestCase {
         XCTAssertFalse(appState.hermesInboxAutoRefreshAllowed)
     }
 
+    /// Issue 4615: with All profiles on, the Inbox reads the profile in use
+    /// first, then All's others in order, each once whatever its spelling.
+    func testInboxProfilesLeadWithTheOneInUseAndListEachOnce() {
+        let suite = "HermesInboxAppStateTests.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else {
+            XCTFail("Failed to create test UserDefaults suite")
+            return
+        }
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.profiles = ["default", "atlas", "Nova", "nova"]
+        appState.activeProfile = "atlas"
+        XCTAssertEqual(appState.hermesInboxProfiles, ["atlas"], "All off: the profile in use alone")
+
+        appState.allProfilesChatsSettings[dashboard: appState.activeDashboardID].isOn = true
+        XCTAssertEqual(appState.hermesInboxProfiles, ["atlas", "default", "Nova"])
+
+        appState.allProfilesChatsSettings[dashboard: appState.activeDashboardID].excluded = ["default"]
+        XCTAssertEqual(appState.hermesInboxProfiles, ["atlas", "Nova"])
+    }
+
     /// Tapping a row (or Open in its menu) brings the run's chat forward:
     /// the shell pushes it once the list stops covering it (issue 4361).
     func testOpeningAnItemUncoversTheChat() {

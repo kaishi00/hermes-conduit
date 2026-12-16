@@ -155,6 +155,64 @@ final class SavedDashboardRegistryTests: XCTestCase {
         XCTAssertEqual(SavedDashboardRegistryStore.setAsideRecords(), [damaged])
     }
 
+    /// Issue 4710 (Eric 2026-12-16): a set-aside row skipped for the one
+    /// saved at its address gives that one its password, cookies and ticket,
+    /// where it has none of its own.
+    func testASkippedSetAsideRowsRecordsMoveToTheRowKept() throws {
+        let kept = SavedDashboard(id: track(UUID()), label: "VPS", normalizedURL: "https://hermes.example.com")
+        let older = SavedDashboard(id: track(UUID()), label: "VPS", normalizedURL: "https://Hermes.example.com")
+        let password = DashboardCredentials(baseURL: older.normalizedURL, username: "hermes", password: "s3cret", requiresFaceID: false)
+        KeychainHelper.saveCredentials(password, dashboardID: older.id)
+        KeychainHelper.saveDashboardCookies(Data("older cookies".utf8), dashboardID: older.id)
+        KeychainHelper.saveDashboardCookies(Data("kept cookies".utf8), dashboardID: kept.id)
+        SavedDashboardRegistryStore.setAside(try JSONEncoder().encode(SavedDashboardRegistry(dashboards: [older])))
+        SavedDashboardRegistryStore.save(SavedDashboardRegistry(activeDashboardID: kept.id, dashboards: [kept]))
+
+        let registry = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+
+        XCTAssertEqual(registry.dashboards.map(\.id), [kept.id])
+        XCTAssertEqual(KeychainHelper.loadCredentials(dashboardID: kept.id), password)
+        XCTAssertEqual(KeychainHelper.loadDashboardCookies(dashboardID: kept.id), Data("kept cookies".utf8), "Its own stay")
+        XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: older.id))
+        XCTAssertNil(KeychainHelper.loadDashboardCookies(dashboardID: older.id))
+        XCTAssertTrue(SavedDashboardRegistryStore.setAsideRecords().isEmpty)
+    }
+
+    /// Issue 4710: a record set aside that isn't JSON holds no dashboard a
+    /// build could restore, so the old password migrates beside it.
+    func testARecordNoBuildCouldRestoreDoesntHoldTheOldPassword() {
+        SavedDashboardRegistryStore.setAside(Data("damaged".utf8))
+        SavedDashboardRegistryStore.save(SavedDashboardRegistry())
+        KeychainHelper.saveCredentials(legacyCredentials)
+        XCTAssertFalse(SavedDashboardMigrator.legacyMayBelongElsewhere())
+
+        let registry = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        let id = registry.dashboards.first?.id
+        if let id { _ = track(id) }
+
+        XCTAssertEqual(registry.dashboards.map(\.normalizedURL), [legacyURL])
+        XCTAssertEqual(id.flatMap { KeychainHelper.loadCredentials(dashboardID: $0) }, legacyCredentials)
+        XCTAssertNil(KeychainHelper.loadCredentials())
+    }
+
+    /// Issue 4710: while dashboards are set aside where a build could restore
+    /// them, the old ticket and Cloudflare token wait with the old password.
+    func testTheOldRecordsWaitWhileDashboardsAreSetAside() {
+        let mac = SavedDashboard(id: track(UUID()), label: "Mac", normalizedURL: "https://other.example.com")
+        SavedDashboardRegistryStore.save(SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac]))
+        // JSON a later build may read: it stays aside.
+        SavedDashboardRegistryStore.setAside(Data(#"{"schemaVersion":1,"dashboards":[{"label":"VPS"}]}"#.utf8))
+        KeychainHelper.saveConnection(HermesConnection(baseUrl: legacyURL, ticket: "legacy"))
+        XCTAssertTrue(SavedDashboardMigrator.legacyMayBelongElsewhere())
+
+        _ = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        XCTAssertEqual(KeychainHelper.loadConnection()?.ticket, "legacy")
+
+        KeychainHelper.clearSetAsideDashboardRegistry()
+        _ = SavedDashboardMigrator.loadRegistry(defaults: defaults)
+        XCTAssertNil(KeychainHelper.loadConnection())
+    }
+
     func testARestoreThatCantBeSavedKeepsWhatWasSetAside() throws {
         let kept = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://mac.tailnet.ts.net")
         let record = try JSONEncoder().encode(SavedDashboardRegistry(dashboards: [kept]))

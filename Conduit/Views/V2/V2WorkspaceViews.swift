@@ -955,6 +955,12 @@ struct WorkspaceFolderView: View {
         let token = startOpening(entry)
         let resolver = resolver
         Task {
+            // A video or a sound plays as it arrives, never downloaded whole first.
+            if isOpening(token), await resolver.openStreamed(entry.path, title: entry.name, stillWanted: { isOpening(token) }) {
+                _ = finishOpening(token)
+                return
+            }
+            guard isOpening(token) else { return }
             switch await resolver.file(for: entry.path) {
             case .downloaded(let read):
                 guard let download = HeldListOpen.downloadToShow(read, stillOwned: isOpening(token)) else { return }

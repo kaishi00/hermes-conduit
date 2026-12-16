@@ -1290,6 +1290,10 @@ extension AppState {
         }
     }
 
+    /// One poll of the open room now, after a change of the user's
+    /// (Members in Group Settings).
+    func pollActiveRoomNow(epoch: Int) async { await pollActiveRoomOnce(epoch: epoch) }
+
     private func pollActiveRoomOnce(epoch: Int) async {
         // Backgrounded, or the room's tab hidden: skip the tick (no RPCs
         // while nobody sees the room); the loop resumes polling on the
@@ -1346,6 +1350,12 @@ extension AppState {
                 // Most ticks bring the same status: publishing it anyway
                 // redrew everything watching AppState every 3 s (#1827).
                 if activeRoomDriverStatus != driver { activeRoomDriverStatus = driver }
+                // A roster changed elsewhere (another device, Hermes
+                // Desktop) comes in with a newer revision: Members shows it
+                // and the next change sends it (issue 4704).
+                if let shown = activeRoomSurface?.room, shown.roomID == room.roomID, room.revision > shown.revision {
+                    adoptChangedRoom(room)
+                }
                 sweepRoomApprovalAnswers()
             }
         } catch is CancellationError {

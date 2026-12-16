@@ -1183,9 +1183,10 @@ extension AppState {
         Task { [weak self] in
             guard let self else { return }
             let calls: [VoiceChatCall]
+            let fetchProfile = link.chatProfile ?? link.profile
             do {
                 // A Bot Chat's calls are kept in its bot's profile.
-                calls = try await self.voiceHistoryClient.chatCalls(chatID: chatID, callID: link.callID, profile: link.chatProfile ?? link.profile)
+                calls = try await self.voiceHistoryClient.chatCalls(chatID: chatID, callID: link.callID, profile: fetchProfile)
             } catch VoiceHistoryError.pluginMissing, VoiceHistoryError.rowUnavailable, VoiceHistoryError.unsupported {
                 guard self.chatCallTranscriptRequest == request else { return }
                 self.errorMessage = unavailable
@@ -1209,6 +1210,7 @@ extension AppState {
                 self.errorMessage = unavailable
                 return
             }
+            self.chatCallTranscriptProfile = fetchProfile
             self.chatCallTranscript = call
         }
     }

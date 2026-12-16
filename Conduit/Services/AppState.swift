@@ -339,6 +339,17 @@ final class AppState: ObservableObject {
             }
         }
     }
+    /// The saved dashboards on screen weren't written: the store refused the
+    /// write while it couldn't set aside a record this build can't read
+    /// (issue 4710). Saved Dashboards says so, and the next change or the
+    /// next foreground writes them again.
+    @Published var savedDashboardsUnsaved = false
+    /// Removed dashboards whose copy set aside couldn't be taken out after
+    /// the list without them was saved: the next foreground tries again,
+    /// and Saved Dashboards says the list isn't saved until it lands.
+    /// `aside`: the rows set aside it takes out, which the sweep for removed
+    /// dashboards doesn't count as saved meanwhile.
+    var pendingSetAsideForgets: [(id: UUID, normalizedURL: String, aside: Set<UUID>)] = []
     /// The saved multi-dashboard registry (#148). `activeDashboardID` is the
     /// dashboard the user last chose — set at switch intent, kept on failed
     /// switches, so a selected target never silently falls back to another
@@ -2250,6 +2261,15 @@ final class AppState: ObservableObject {
     lazy var connectionHistory: ConnectionTimelineHistory = connectionHistoryStore?.load() ?? ConnectionTimelineHistory()
     var connectionHistoryStore: ConnectionTimelineHistoryStore? =
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil ? .shared : nil
+    /// When this process started, for the cold launch's timeline: it counts
+    /// from there, so its chat ready time is the launch's whole wait. Taken
+    /// once (takeLaunchStartForTimeline); tests and a prewarmed process
+    /// start none, and a launch in the background clears it (AppDelegate).
+    /// Test seam.
+    var launchStartForTimeline: Date? = ProcessLaunch.countsForTimeline(ProcessInfo.processInfo.environment)
+        ? ProcessLaunch.startedAt : nil
+    /// The launch's timeline waits for its first screen ("Screen up").
+    var launchTimelineAwaitsScreen = false
     /// The chat socket's drops since launch, under the timeline in
     /// Diagnostics & logs. Not @Published, like the timeline.
     var connectionDrops = ConnectionDropHistory()
@@ -4344,6 +4364,9 @@ final class AppState: ObservableObject {
     var voiceCallStarts = 0
     /// The call kept with its chat whose transcript is open (#556).
     @Published var chatCallTranscript: VoiceChatCall?
+    /// Profile under which `chatCallTranscript` was fetched, so media in its
+    /// cards resolves against the call's profile rather than `activeProfile`.
+    var chatCallTranscriptProfile: String?
     /// The call card tap whose fetch may still set the transcript.
     var chatCallTranscriptRequest: UUID?
     /// A call Hermes made (#449) that the live call now connecting answers.

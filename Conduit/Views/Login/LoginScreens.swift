@@ -672,6 +672,14 @@ struct LoginDashboardsScreen: View {
                     }
                 }
                 .settingsCard()
+                if appState.savedDashboardsUnsaved {
+                    // A removal the store refused keeps the row (issue 4710).
+                    Label(AppLocalization.string("Conduit couldn't save this list on this iPhone just now. It tries again with your next change and when you come back to Conduit.", table: .connection),
+                          systemImage: "exclamationmark.triangle.fill")
+                        .scaledFont(.footnote)
+                        .foregroundStyle(.orange)
+                        .accessibilityIdentifier("login.dashboards-unsaved")
+                }
             }
             if mayOpenSignInPage {
                 PrivateSignInPageToggle(identifier: "login.dashboards.private-sign-in")
