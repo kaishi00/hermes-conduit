@@ -178,8 +178,10 @@ extension AppState {
         guard profiles.count > 1 else {
             return try await client.inboxList(limit: HermesInboxListResponse.defaultLimit)
         }
+        // Named before the read: a switch while it's out must not tag these
+        // runs with the profile switched to.
+        let ownProfile = profiles[0]
         let own = try await client.inboxList(limit: HermesInboxListResponse.defaultLimit)
-        let ownProfile = activeProfile
         var lists: [(profile: String, response: HermesInboxListResponse)] = [(ownProfile, own)]
         try await withThrowingTaskGroup(of: (String, HermesInboxListResponse).self) { group in
             for profile in profiles.dropFirst() {
