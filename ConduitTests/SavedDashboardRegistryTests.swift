@@ -168,8 +168,24 @@ final class SavedDashboardRegistryTests: XCTestCase {
         let restored = SavedDashboardRegistryStore.restoringSetAside(into: SavedDashboardRegistry())
         backend.failingAccounts = []
 
-        XCTAssertEqual(restored.dashboards.map(\.id), [kept.id], "Back for this launch")
-        XCTAssertEqual(SavedDashboardRegistryStore.setAsideRecords(), [record, Data("damaged".utf8)], "and still aside for the next")
+        // Not shown until it can be saved: a removal meanwhile would come
+        // back from what's still aside.
+        XCTAssertTrue(restored.dashboards.isEmpty)
+        XCTAssertEqual(SavedDashboardRegistryStore.setAsideRecords(), [record, Data("damaged".utf8)], "Still aside for the next launch")
+        XCTAssertEqual(SavedDashboardRegistryStore.restoringSetAside(into: SavedDashboardRegistry()).dashboards.map(\.id), [kept.id])
+        XCTAssertEqual(SavedDashboardRegistryStore.setAsideRecords(), [Data("damaged".utf8)])
+    }
+
+    func testARecordThatCantBeSetAsideIsntSavedOver() {
+        let record = Data("not a registry".utf8)
+        KeychainHelper.saveDashboardRegistryData(record)
+        backend.failingAccounts = [KeychainHelper.setAsideDashboardRegistryAccount]
+        defer { backend.failingAccounts = [] }
+
+        XCTAssertTrue(SavedDashboardMigrator.loadRegistry(defaults: defaults).dashboards.isEmpty)
+        // Adding a dashboard meanwhile doesn't write over what nothing kept.
+        XCTAssertFalse(SavedDashboardRegistryStore.save(SavedDashboardRegistry(dashboards: [SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://hermes.example.com")])))
+        XCTAssertEqual(KeychainHelper.loadDashboardRegistryData(), record)
     }
 
     func testDashboardLookupByIDAndURL() {
@@ -598,6 +614,8 @@ final class SavedDashboardRegistryTests: XCTestCase {
         XCTAssertFalse(SavedDashboardAddress.isSameListener("https://mac.lan:8443", "https://mac.lan"))
         XCTAssertFalse(SavedDashboardAddress.isSameListener("https://mac.lan/Hermes", "https://mac.lan/hermes"))
         XCTAssertFalse(SavedDashboardAddress.isSameListener("https://other.lan", "https://mac.lan"))
+        // An encoded slash is another path.
+        XCTAssertFalse(SavedDashboardAddress.isSameListener("https://mac.lan/a%2Fb", "https://mac.lan/a/b"))
 
         let saved = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://mac.lan")
         // A row an earlier build saved twice keeps resolving to itself.

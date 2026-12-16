@@ -168,7 +168,8 @@ enum SavedDashboardAddress {
     private static func defaultPort(_ scheme: String) -> Int { scheme == "https" ? 443 : 80 }
 
     private static func path(_ url: URL) -> String {
-        var path = url.path
+        // As written: an encoded slash is another path, not a separator.
+        var path = url.path(percentEncoded: true)
         while path.hasSuffix("/") { path.removeLast() }
         return path
     }
@@ -318,10 +319,6 @@ enum SavedDashboardRegistryStore {
         return try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
     }
 
-    /// The most records kept aside at once. Past it, the ones already kept
-    /// stay: they're the oldest copies of what was lost.
-    static let setAsideLimit = 8
-
     /// What earlier launches set aside, each a record (or part of one) a
     /// build couldn't read.
     static func setAsideRecords() -> [Data] {
@@ -330,12 +327,13 @@ enum SavedDashboardRegistryStore {
     }
 
     /// Keeps what this build can't read, for a build that can, beside
-    /// whatever an earlier launch set aside.
-    static func setAside(_ data: Data) {
+    /// whatever an earlier launch set aside. Whether it's kept.
+    @discardableResult
+    static func setAside(_ data: Data) -> Bool {
         var records = setAsideRecords()
-        guard !records.contains(data), records.count < setAsideLimit else { return }
+        guard !records.contains(data) else { return true }
         records.append(data)
-        saveSetAside(records)
+        return saveSetAside(records)
     }
 
     @discardableResult
@@ -369,8 +367,10 @@ enum SavedDashboardRegistryStore {
             case .registry, .absent: break
             }
         }
-        // The registry first: a restore cut short is retried.
-        if merged != registry, !save(merged) { return merged }
+        // The registry first: a restore that can't be saved waits, whole,
+        // for the next launch, rather than show rows a removal couldn't keep
+        // out.
+        if merged != registry, !save(merged) { return registry }
         if stillAside != records { saveSetAside(stillAside) }
         return merged
     }
@@ -407,9 +407,19 @@ enum SavedDashboardRegistryStore {
         }
     }
 
-    /// Whether the registry was written.
+    /// Whether the registry was written. A record there this build can't
+    /// read in full is set aside first, and while it can't be, it isn't
+    /// written over.
     @discardableResult
     static func save(_ registry: SavedDashboardRegistry) -> Bool {
+        switch read() {
+        case .unreadable(let record):
+            guard setAside(record) else { return false }
+        case .partly(_, let rest):
+            guard setAside(rest) else { return false }
+        case .absent, .registry:
+            break
+        }
         guard let data = try? JSONEncoder().encode(registry) else { return false }
         return KeychainHelper.saveDashboardRegistryData(data)
     }
@@ -570,8 +580,9 @@ enum SavedDashboardMigrator {
             // What an earlier build set aside and this one can read is back.
             let existing = SavedDashboardRegistryStore.restoringSetAside(into: read)
             // The password record is adoptLeftoverCredentials' to retire:
-            // still unreadable, it waits for a load that can read it.
-            adoptLeftoverCredentials(into: existing)
+            // still unreadable, it waits for a load that can read it. While
+            // dashboards are set aside it may be one of theirs.
+            adoptLeftoverCredentials(into: existing, keepingUnmatched: !SavedDashboardRegistryStore.setAsideRecords().isEmpty)
             if !LegacyDashboardReader.read(defaults: defaults).isEmpty {
                 LegacyDashboardReader.retireLegacy(keepingCredentials: true)
             }
@@ -649,13 +660,18 @@ enum SavedDashboardMigrator {
 
     /// A legacy password left by a migration that ran on a locked phone
     /// joins the dashboard saved for its address, unless that dashboard
-    /// has a password of its own by now. Once read, the legacy record goes.
-    static func adoptLeftoverCredentials(into registry: SavedDashboardRegistry) {
+    /// has a password of its own by now. Once read, the legacy record goes,
+    /// unless no dashboard saved has its address and it's `keepingUnmatched`
+    /// (dashboards set aside may hold it).
+    static func adoptLeftoverCredentials(into registry: SavedDashboardRegistry, keepingUnmatched: Bool = false) {
         guard let credentials = KeychainHelper.loadCredentials() else { return }
         let normalized = (try? ConnectionURLPolicy.normalizedBaseURL(credentials.baseURL))
             ?? credentials.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let dashboardID = registry.dashboardID(atNormalizedURL: normalized),
-           KeychainHelper.loadCredentials(dashboardID: dashboardID) == nil {
+        guard let dashboardID = registry.dashboardID(atNormalizedURL: normalized) else {
+            if !keepingUnmatched { KeychainHelper.clearCredentials() }
+            return
+        }
+        if KeychainHelper.loadCredentials(dashboardID: dashboardID) == nil {
             KeychainHelper.saveCredentials(credentials, dashboardID: dashboardID)
         }
         KeychainHelper.clearCredentials()

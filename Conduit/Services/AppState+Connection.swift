@@ -1713,6 +1713,10 @@ extension AppState {
                 )
             } else {
                 guard refreshTransportContinuation() else { return }
+                // A failure of the dashboard switched away from (or
+                // disconnected) says nothing about the one on screen now:
+                // it would start the combined group's fail-over there.
+                guard switchGenerationIsCurrent(renewalSwitchGeneration) else { return }
                 retryQuietlyAfterFailedRenewal(error)
             }
             return
