@@ -1400,6 +1400,7 @@ enum GroupRoomTurns {
             renamed.previousNames = member.previousNames
             renamed.owner = member.owner
             renamed.isYours = member.isYours
+            renamed.isFormer = member.isFormer
             renamed.out = member.out
             for name in [old] + bot.previousNames where !name.isEmpty && !renamed.previousNames.contains(name) {
                 renamed.previousNames.append(name)

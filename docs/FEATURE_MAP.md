@@ -12789,7 +12789,7 @@ Bots Home (its room tiles read the room's members as the host lists them)
 **Code**
 - Wire: `Conduit/Services/HermesClient.swift` (groupsMembersUpdate), `Conduit/Services/GroupChatModels.swift` (GroupCapabilities.seatableProfiles, GroupMember.rosterRow, GroupRoomTurns.membersChange and formerMembers)
 - App: `Conduit/Services/AppState+RoomMembers.swift` (activeRoomEditsMembers, activeRoomBotsToAdd, activeRoomCanRemove, changeActiveRoomMembers, roomMembersRefusal), `Conduit/Services/RoomDrafts.swift` (BotMentions.roomHandle)
-- Screens: `Conduit/Views/GroupChatView.swift` (GroupRoomSettingsSheet's membersSection, GroupSystemEventCaption's room.members_changed), `Conduit/Views/TranscriptModel.swift` (GroupRoomTranscript.rows names former members)
+- Screens: `Conduit/Views/GroupChatView.swift` (GroupRoomSettingsSheet's membersSection, GroupSystemEventCaption's room.members_changed, the transcript's gallery roster with former members), `Conduit/Views/TranscriptModel.swift` (GroupRoomTranscript.rows names former members)
 - Tests: `ConduitTests/GroupChatModelsTests.swift` (testAMembersChangeSaysWhoJoinedAndWhoLeft), `ConduitTests/GroupChatSessionSafetyTests.swift` (testMembersAreAddedAndTakenOutWithTheKeptRowsAsTheHostGaveThem)
 
 **Rulings**
