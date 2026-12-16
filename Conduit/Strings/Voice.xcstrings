@@ -55561,84 +55561,84 @@
         }
       }
     },
-    "On a Bailian (百炼) Token Plan, DASHSCOPE_API_KEY is the plan's sk-sp- key, the one Hermes' Alibaba models use, and no workspace is needed." : {
+    "On a Bailian (百炼) Token Plan, DASHSCOPE_API_KEY is the plan's sk-sp- key, the one Hermes' Alibaba models use, and no workspace is needed. If the plan can't give a short-lived credential, your iPhone or Watch gets the plan key for the call." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mit einem Bailian (百炼) Token Plan ist DASHSCOPE_API_KEY der sk-sp--Schlüssel des Plans, derselbe, den Hermes' Alibaba-Modelle nutzen, und es wird kein Workspace gebraucht."
+            "value" : "Mit einem Bailian (百炼) Token Plan ist DASHSCOPE_API_KEY der sk-sp--Schlüssel des Plans, derselbe, den Hermes' Alibaba-Modelle nutzen, und es wird kein Workspace gebraucht. Kann der Plan keinen kurzlebigen Zugang ausstellen, bekommt dein iPhone oder deine Watch für den Anruf den Plan-Schlüssel."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Con un Bailian (百炼) Token Plan, DASHSCOPE_API_KEY es la clave sk-sp- del plan, la misma que usan los modelos de Alibaba de Hermes, y no hace falta ningún espacio de trabajo."
+            "value" : "Con un Bailian (百炼) Token Plan, DASHSCOPE_API_KEY es la clave sk-sp- del plan, la misma que usan los modelos de Alibaba de Hermes, y no hace falta ningún espacio de trabajo. Si el plan no puede dar una credencial de corta duración, tu iPhone o tu Watch recibe la clave del plan para la llamada."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Avec un Bailian (百炼) Token Plan, DASHSCOPE_API_KEY est la clé sk-sp- du forfait, celle qu'utilisent les modèles Alibaba de Hermes, et aucun espace de travail n'est nécessaire."
+            "value" : "Avec un Bailian (百炼) Token Plan, DASHSCOPE_API_KEY est la clé sk-sp- du forfait, celle qu'utilisent les modèles Alibaba de Hermes, et aucun espace de travail n'est nécessaire. Si le forfait ne peut pas fournir d'identifiant temporaire, ton iPhone ou ta Watch reçoit la clé du forfait pour l'appel."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dengan Bailian (百炼) Token Plan, DASHSCOPE_API_KEY adalah kunci sk-sp- milik paket, yang juga dipakai model Alibaba di Hermes, dan tidak perlu workspace."
+            "value" : "Dengan Bailian (百炼) Token Plan, DASHSCOPE_API_KEY adalah kunci sk-sp- milik paket, yang juga dipakai model Alibaba di Hermes, dan tidak perlu workspace. Jika paket tidak dapat memberikan kredensial berumur pendek, iPhone atau Watch kamu menerima kunci paket untuk panggilan itu."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Con un Bailian (百炼) Token Plan, DASHSCOPE_API_KEY è la chiave sk-sp- del piano, la stessa usata dai modelli Alibaba di Hermes, e non serve alcun workspace."
+            "value" : "Con un Bailian (百炼) Token Plan, DASHSCOPE_API_KEY è la chiave sk-sp- del piano, la stessa usata dai modelli Alibaba di Hermes, e non serve alcun workspace. Se il piano non può fornire una credenziale di breve durata, il tuo iPhone o Watch riceve la chiave del piano per la chiamata."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bailian（百炼）Token Plan では、DASHSCOPE_API_KEY はプランの sk-sp- キー（Hermes の Alibaba モデルが使うもの）で、ワークスペースは不要です。"
+            "value" : "Bailian（百炼）Token Plan では、DASHSCOPE_API_KEY はプランの sk-sp- キー（Hermes の Alibaba モデルが使うもの）で、ワークスペースは不要です。プランが短期間の認証情報を発行できない場合、iPhone または Watch が通話用にプランキーを受け取ります。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bailian(百炼) Token Plan에서는 DASHSCOPE_API_KEY가 플랜의 sk-sp- 키(Hermes의 Alibaba 모델이 쓰는 키)이며, 워크스페이스는 필요 없습니다."
+            "value" : "Bailian(百炼) Token Plan에서는 DASHSCOPE_API_KEY가 플랜의 sk-sp- 키(Hermes의 Alibaba 모델이 쓰는 키)이며, 워크스페이스는 필요 없습니다. 플랜이 단기 자격 증명을 발급할 수 없으면 iPhone 또는 Watch가 통화용으로 플랜 키를 받습니다."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "W planie Bailian (百炼) Token Plan DASHSCOPE_API_KEY to klucz planu sk-sp-, ten sam, którego używają modele Alibaba w Hermes, a obszar roboczy nie jest potrzebny."
+            "value" : "W planie Bailian (百炼) Token Plan DASHSCOPE_API_KEY to klucz planu sk-sp-, ten sam, którego używają modele Alibaba w Hermes, a obszar roboczy nie jest potrzebny. Jeśli plan nie może wydać krótkotrwałego poświadczenia, iPhone lub Watch dostaje do rozmowy klucz planu."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Com um Bailian (百炼) Token Plan, DASHSCOPE_API_KEY é a chave sk-sp- do plano, a mesma que os modelos Alibaba do Hermes usam, e não é preciso workspace."
+            "value" : "Com um Bailian (百炼) Token Plan, DASHSCOPE_API_KEY é a chave sk-sp- do plano, a mesma que os modelos Alibaba do Hermes usam, e não é preciso workspace. Se o plano não puder fornecer uma credencial de curta duração, seu iPhone ou Watch recebe a chave do plano para a chamada."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "С Bailian (百炼) Token Plan DASHSCOPE_API_KEY — это ключ плана sk-sp-, тот же, что используют модели Alibaba в Hermes, а рабочее пространство не нужно."
+            "value" : "С Bailian (百炼) Token Plan DASHSCOPE_API_KEY — это ключ плана sk-sp-, тот же, что используют модели Alibaba в Hermes, а рабочее пространство не нужно. Если план не может выдать краткосрочный ключ, iPhone или Watch получает для звонка ключ плана."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bailian (百炼) Token Plan ile DASHSCOPE_API_KEY, planın sk-sp- anahtarıdır (Hermes'in Alibaba modellerinin kullandığı anahtar) ve çalışma alanı gerekmez."
+            "value" : "Bailian (百炼) Token Plan ile DASHSCOPE_API_KEY, planın sk-sp- anahtarıdır (Hermes'in Alibaba modellerinin kullandığı anahtar) ve çalışma alanı gerekmez. Plan kısa ömürlü bir kimlik bilgisi veremezse iPhone'un veya Watch'un arama için plan anahtarını alır."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "使用百炼 Token Plan 时，DASHSCOPE_API_KEY 填套餐的 sk-sp- 密钥（即 Hermes 的阿里云模型所用的密钥），无需填写业务空间。"
+            "value" : "使用百炼 Token Plan 时，DASHSCOPE_API_KEY 填套餐的 sk-sp- 密钥（即 Hermes 的阿里云模型所用的密钥），无需填写业务空间。如果套餐无法签发短期凭证，iPhone 或 Apple Watch 会在通话时拿到套餐密钥。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "使用百煉 Token Plan 時，DASHSCOPE_API_KEY 填方案的 sk-sp- 金鑰（即 Hermes 的阿里雲模型所用的金鑰），無需填寫業務空間。"
+            "value" : "使用百煉 Token Plan 時，DASHSCOPE_API_KEY 填方案的 sk-sp- 金鑰（即 Hermes 的阿里雲模型所用的金鑰），無需填寫業務空間。如果方案無法簽發短期憑證，iPhone 或 Apple Watch 會在通話時取得方案金鑰。"
           }
         }
       }

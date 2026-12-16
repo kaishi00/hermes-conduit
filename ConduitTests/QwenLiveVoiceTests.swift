@@ -575,14 +575,14 @@ extension HermesVoiceGatewayTimeoutTests {
     func testTokenPlanVoiceIsALonganVoice() {
         XCTAssertEqual(Self.tokenPlanToken(voice: nil).qwenVoice, "longanqian")
         let token = Self.tokenPlanToken(voice: "longanlufeng")
-        XCTAssertEqual(token.qwenVoice(choosing: nil), "longanlufeng")
-        XCTAssertEqual(token.qwenVoice(choosing: "Cherry"), "longanlufeng")
-        XCTAssertEqual(token.qwenVoice(choosing: " longanxiaoxin "), "longanxiaoxin")
+        XCTAssertEqual(token.chosenQwenVoice(nil), "longanlufeng")
+        XCTAssertEqual(token.chosenQwenVoice("Cherry"), "longanlufeng")
+        XCTAssertEqual(token.chosenQwenVoice(" longanxiaoxin "), "longanxiaoxin")
         let omni = GeminiLiveToken(token: "st-test", expiresAt: nil, newSessionExpiresAt: nil,
             model: "qwen3.8-omni-flash-realtime",
             webSocketURL: URL(string: "wss://workspace.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime")!, provider: .qwen)
-        XCTAssertEqual(omni.qwenVoice(choosing: "Cherry"), "Cherry")
-        XCTAssertEqual(omni.qwenVoice(choosing: nil), "Tina")
+        XCTAssertEqual(omni.chosenQwenVoice("Cherry"), "Cherry")
+        XCTAssertEqual(omni.chosenQwenVoice(nil), "Tina")
     }
 
     /// The plan's settings are qwen-audio's flat ones, with the same tools.
@@ -622,7 +622,8 @@ extension HermesVoiceGatewayTimeoutTests {
             systemInstruction: "Be brief.", functions: [], resumptionHandle: nil)))
         XCTAssertEqual((fake.sent.first?["session"] as? [String: Any])?["voice"] as? String, "longanqian")
         fake.frames = [["type": "session.created"], ["type": "session.updated"]]
-        XCTAssertEqual(GeminiLiveProtocol.decode(try await socket.receive()), [.setupComplete])
+        let frame1 = GeminiLiveProtocol.decode(try await socket.receive())
+        XCTAssertEqual(frame1, [.setupComplete])
 
         fake.frames = [
             ["type": "conversation.item.input_audio_transcription.completed", "transcript": "明天天气"],
@@ -631,19 +632,24 @@ extension HermesVoiceGatewayTimeoutTests {
             ["type": "response.function_call_arguments.done", "call_id": "c1", "arguments": "{\"request\":\"weather\"}"],
             ["type": "response.done", "response": ["status": "completed"]],
         ]
-        XCTAssertEqual(GeminiLiveProtocol.decode(try await socket.receive()), [.inputTranscription("明天天气")])
+        let frame2 = GeminiLiveProtocol.decode(try await socket.receive())
+        XCTAssertEqual(frame2, [.inputTranscription("明天天气")])
         let call = GeminiLiveProtocol.decode(try await socket.receive())
         guard case .toolCall(let calls)? = call.first else { return XCTFail("expected a tool call, got \(call)") }
         XCTAssertEqual(calls.first?.id, "c1")
-        XCTAssertEqual(GeminiLiveProtocol.decode(try await socket.receive()), [.turnComplete])
+        let frame3 = GeminiLiveProtocol.decode(try await socket.receive())
+        XCTAssertEqual(frame3, [.turnComplete])
         try await socket.send(GeminiLiveProtocol.encode(GeminiLiveProtocol.toolResponseMessage(
             id: "c1", name: "start_job", result: ["result": "Sunny"], scheduling: .whenIdle)))
         XCTAssertEqual(fake.sent.suffix(2).map { $0["type"] as? String }, ["conversation.item.create", "response.create"])
         fake.frames = [["type": "response.created"], ["type": "response.audio.delta", "delta": Data([5, 6, 7, 8]).base64EncodedString()],
                        ["type": "response.audio_transcript.delta", "delta": "晴"], ["type": "response.done"]]
-        XCTAssertFalse(GeminiLiveProtocol.decode(try await socket.receive()).isEmpty)
-        XCTAssertEqual(GeminiLiveProtocol.decode(try await socket.receive()), [.outputTranscription("晴")])
-        XCTAssertEqual(GeminiLiveProtocol.decode(try await socket.receive()), [.turnComplete])
+        let frame4 = GeminiLiveProtocol.decode(try await socket.receive())
+        XCTAssertFalse(frame4.isEmpty)
+        let frame5 = GeminiLiveProtocol.decode(try await socket.receive())
+        XCTAssertEqual(frame5, [.outputTranscription("晴")])
+        let frame6 = GeminiLiveProtocol.decode(try await socket.receive())
+        XCTAssertEqual(frame6, [.turnComplete])
 
         let sentBeforePhoto = fake.sent.count
         try await socket.send(GeminiLiveProtocol.encode(GeminiLiveProtocol.message(for: .image(jpeg: Data([0xFF, 0xD8])))))

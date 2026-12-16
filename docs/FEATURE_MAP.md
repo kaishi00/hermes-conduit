@@ -2540,7 +2540,7 @@ Hermes calls · tools and jobs · consent · saved transcripts · notifier token
 
 **Code**
 - Adapter: `Shared/GeminiLive/QwenLiveSocket.swift`, `Shared/GeminiLive/GeminiLiveSession.swift`
-- Token Plan: `QwenLiveSocket.tokenPlanSessionUpdate`, `keepaliveUpdate`, `request(token:)`'s plan key; `GeminiLiveToken.isQwenTokenPlan`, `qwenVoice(choosing:)`; the call screen's Camera (`GeminiLiveConversationController.takesPhotos`); notifier `_qwen_token_plan_settings`, `mint_qwen_live_token`'s plan-key answer; tests in `ConduitTests/QwenLiveVoiceTests.swift` (testTokenPlan…) and `notifier/tests/test_qwen_live.py`
+- Token Plan: `QwenLiveSocket.tokenPlanSessionUpdate`, `keepaliveUpdate`, `request(token:)`'s plan key; `GeminiLiveToken.isQwenTokenPlan`, `chosenQwenVoice(_:)`; the call screen's Camera (`GeminiLiveConversationController.takesPhotos`); notifier `_qwen_token_plan_settings`, `mint_qwen_live_token`'s plan-key answer; tests in `ConduitTests/QwenLiveVoiceTests.swift` (testTokenPlan…) and `notifier/tests/test_qwen_live.py`
 - Credentials: `Shared/GeminiLive/GeminiLiveToken.swift`, `Conduit/Voice/GeminiLive/GeminiLiveTokenClient.swift`
 - Watch wire: `Shared/WatchVoice/WatchDirectWire.swift`, `Shared/WatchVoice/WatchVoiceWire.swift`
 - Provider setup: `docs/QWEN_LIVE.md`; notifier: `notifier/dashboard/api/gemini_qwen_live.py`

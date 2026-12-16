@@ -540,7 +540,7 @@ final class GeminiLiveSession {
             if hasConnectedOnce { startingFresh = .broke }
             do {
                 let request = try QwenLiveSocket.request(token: token)
-                socket = QwenLiveSocket(upstream: openSocket(request), voice: token.qwenVoice(choosing: voice),
+                socket = QwenLiveSocket(upstream: openSocket(request), voice: token.chosenQwenVoice(voice),
                                         tokenPlan: token.isQwenTokenPlan, onTrace: onTrace)
             } catch {
                 fail(UserFacingError.message(for: error))

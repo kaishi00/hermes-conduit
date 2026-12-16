@@ -48,7 +48,9 @@ There is no server-side provider selector.
 
 - Gemini uses `/gemini-live/status` and `/gemini-live/token`.
 - Qwen uses `/qwen-live/status` and `/qwen-live/token`.
-- The host returns a temporary Qwen credential, never the permanent key.
+- The host returns a temporary Qwen credential, never a pay-as-you-go key.
+  On a Bailian Token Plan that can't mint one, it returns the plan key for
+  the plan's host alone (see On a Bailian Token Plan above).
 - Phone and Watch connect directly to Alibaba Cloud for audio. Credentials
   and tools can use the existing encrypted Watch grant; audio does not.
 - Watch reconnects request `qwen_live_token` for Qwen and `live_token` for

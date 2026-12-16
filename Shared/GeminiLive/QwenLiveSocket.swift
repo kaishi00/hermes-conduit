@@ -231,11 +231,11 @@ final class QwenLiveSocket: GeminiLiveSocket {
         return ["type": "session.update", "session": [
             "modalities": ["audio", "text"],
             "voice": voice,
-            "instructions": omni["instructions"] ?? "",
+            "instructions": omni["instructions"] as? String ?? "",
             "input_audio_format": "pcm",
             "output_audio_format": "pcm",
             "turn_detection": ["type": "server_vad", "threshold": 0.5, "silence_duration_ms": 800],
-            "tools": omni["tools"] ?? [],
+            "tools": omni["tools"] as? [[String: Any]] ?? [],
         ]]
     }
 

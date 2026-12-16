@@ -96,7 +96,7 @@ struct GeminiLiveToken: Equatable {
     /// The voice a Qwen call asks for: this device's choice, else the host's.
     /// The Token Plan's model speaks only its own voices, so a choice made
     /// for the omni model (Tina, Cherry…) gives way to the host's there.
-    func qwenVoice(choosing chosen: String?) -> String {
+    func chosenQwenVoice(_ chosen: String?) -> String {
         let value = chosen?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !value.isEmpty else { return qwenVoice }
         if isQwenTokenPlan, !value.lowercased().hasPrefix("longan") { return qwenVoice }
