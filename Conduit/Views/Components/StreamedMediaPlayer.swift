@@ -38,7 +38,7 @@ final class StreamedMediaController: UINavigationController {
     private var turning = false
     private var statusWatch: NSKeyValueObservation?
     private var failureWatch: NSKeyValueObservation?
-    private var interruption: NSObjectProtocol?
+    private nonisolated(unsafe) var interruption: NSObjectProtocol?
     private var sharing: Task<Void, Never>?
 
     init(asset: AVURLAsset, title: String, download: (@MainActor () async throws -> DashboardDownloadedFile)?) {
@@ -61,13 +61,23 @@ final class StreamedMediaController: UINavigationController {
             playerController.navigationItem.rightBarButtonItem = share
         }
         viewControllers = [playerController]
-        modalPresentationStyle = .fullScreen
+        // Over, not in place of, the screens under it, as Quick Look is
+        // (MediaPreviewPresenter.show): a `.fullScreen` one takes the app's
+        // views out of the window, and their re-layout on closing once got
+        // the app killed under Artifacts.
+        modalPresentationStyle = .overFullScreen
+        modalPresentationCapturesStatusBarAppearance = true
         navigationBar.barStyle = .black
         overrideUserInterfaceStyle = .dark
     }
 
     @available(*, unavailable)
     required init?(coder aDecoder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    deinit {
+        // one UIKit never showed never disappears either
+        if let interruption { NotificationCenter.default.removeObserver(interruption) }
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -101,10 +111,7 @@ final class StreamedMediaController: UINavigationController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        if turns, !turning {
-            turning = true
-            InterfaceOrientationGate.allowTurning()
-        }
+        beginTurning()
         if player.timeControlStatus == .paused, player.currentTime() == .zero {
             RichAudioPlayer.preparePlayback()
             player.play()
@@ -118,14 +125,26 @@ final class StreamedMediaController: UINavigationController {
         sharing?.cancel()
         player.pause()
         RichAudioPlayer.endPlayback()
-        if turning {
-            turning = false
-            InterfaceOrientationGate.endLandscape()
-        }
+        endTurning()
         if let interruption { NotificationCenter.default.removeObserver(interruption) }
         interruption = nil
         statusWatch = nil
         failureWatch = nil
+    }
+
+    /// A video turns with the phone while it's up (one hold, however often
+    /// it appears); a sound stays in portrait.
+    func beginTurning() {
+        guard turns, !turning else { return }
+        turning = true
+        InterfaceOrientationGate.allowTurning()
+    }
+
+    /// Gives back the hold `beginTurning` took, once.
+    func endTurning() {
+        guard turning else { return }
+        turning = false
+        InterfaceOrientationGate.endLandscape()
     }
 
     /// Downloads the whole file, then offers it to the share sheet, which

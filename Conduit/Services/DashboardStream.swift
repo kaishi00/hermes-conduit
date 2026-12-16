@@ -177,7 +177,10 @@ final class DashboardStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unc
         }
         let key = ObjectIdentifier(loadingRequest)
         let held = Held(loadingRequest)
-        let task = Task { [sign, session, weak self] in
+        // registered before its body can finish and forget it
+        lock.lock()
+        defer { lock.unlock() }
+        running[key] = Task { [sign, session, weak self] in
             do {
                 let (bytes, http) = try await Self.ranged(range, sign: sign, session: session)
                 defer { bytes.task.cancel() }
@@ -207,7 +210,6 @@ final class DashboardStreamLoader: NSObject, AVAssetResourceLoaderDelegate, @unc
             }
             self?.forget(key)
         }
-        lock.withLock { running[key] = task }
         return true
     }
 

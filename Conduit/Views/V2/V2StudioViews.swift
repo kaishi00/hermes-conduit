@@ -219,9 +219,24 @@ final class StudioFilmModel: ObservableObject {
         guard let film else { return nil }
         let preview = film.previews.contains(file)
         guard preview || Self.onHostPlays(film, file) else { return nil }
-        let asset = try? await client.stream(id, file: file, preview: preview)
-        guard !Task.isCancelled else { return nil }
-        return asset
+        // With no preview listed, the engine's file is all there is: its
+        // failure marks the file as a failed preview would (Try again).
+        if !preview {
+            failedPreviews.remove(file)
+            missingPreviews.remove(file)
+        }
+        do {
+            let asset = try await client.stream(id, file: file, preview: preview)
+            guard !Task.isCancelled else { return nil }
+            if asset == nil, !preview { missingPreviews.insert(file) }
+            return asset
+        } catch StudioFilmsClient.Failure.gone {
+            if !Task.isCancelled, !preview { missingPreviews.insert(file) }
+            return nil
+        } catch {
+            if !Task.isCancelled, !preview { failedPreviews.insert(file) }
+            return nil
+        }
     }
 
     /// Whether `file` can play on the phone now: the host keeps its preview,
@@ -255,8 +270,11 @@ final class StudioFilmModel: ObservableObject {
         // A preview the film stopped listing is neither missing nor failed,
         // and a download still running for it answers for nothing now.
         guard film?.previews.contains(file) == true else {
-            failedPreviews.remove(file)
-            missingPreviews.remove(file)
+            // a host file's marks are its stream's, not a preview's
+            if !(film.map { Self.onHostPlays($0, file) } ?? false) {
+                failedPreviews.remove(file)
+                missingPreviews.remove(file)
+            }
             if let running = downloads[file] {
                 downloads[file] = nil
                 running.cancel()
