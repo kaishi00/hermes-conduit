@@ -4677,6 +4677,155 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["gateway-rid-1"])
     }
 
+    /// The plugin releases its parked copy as soon as Hermes' card wins, so
+    /// the copy can read "answered elsewhere" before Hermes' card settles:
+    /// it goes then too, and one question shows one card (issue 4683). A
+    /// copy this device answered keeps its answer.
+    func testAPushCopyReleasedAsAnsweredElsewhereGoesWhenHermesCardIsAnswered() async {
+        let harness = makeHarness()
+        let appState = harness.appState
+        appState.activeSessionId = "stored-a"
+        let question = ClarifyQuestion(id: "q0", question: "Which color?",
+                                       choices: [ClarifyChoice(label: "Red", value: "Red")])
+        var released = ClarifyActivity(requestId: "conduit-push-abc123", questions: [question])
+        released.questions[0].status = .expired
+        released.isExpired = true
+        released.error = "This question was already answered elsewhere."
+        var answeredHere = ClarifyActivity(requestId: "conduit-push-def456", questions: [question])
+        answeredHere.questions[0].status = .answered
+        answeredHere.questions[0].answer = "Red"
+        appState.messages = [
+            ChatMessage(id: "user-0", role: .user, content: "Paint it", timestamp: "0"),
+            ChatMessage(id: "clarify-gateway-rid-1", role: .clarify, content: "Which color?", timestamp: "1",
+                        clarify: ClarifyActivity(requestId: "gateway-rid-1", questions: [question])),
+            ChatMessage(id: "clarify-conduit-push-abc123", role: .clarify, content: "Which color?",
+                        timestamp: "2", clarify: released)
+        ]
+        var hermesCard = ClarifyActivity(requestId: "gateway-rid-1", questions: [question])
+        hermesCard.questions[0].status = .answered
+        hermesCard.questions[0].answer = "Red"
+
+        appState.keepQuestionCopiesOut(answeredOn: hermesCard)
+        XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["gateway-rid-1"])
+
+        XCTAssertTrue(AppState.pushCopyGivesWayToHermesCard(released))
+        XCTAssertFalse(AppState.pushCopyGivesWayToHermesCard(answeredHere), "an answer given here stays")
+    }
+
+    func testAPushCopyGoesWhenHermesCardIsWithdrawnAsAnsweredElsewhere() async {
+        // Answered on another device: the plugin releases its copy and
+        // Hermes withdraws its card with clarify.expire "resolved".
+        let harness = makeHarness()
+        let appState = harness.appState
+        appState.activeSessionId = "stored-a"
+        let question = ClarifyQuestion(id: "q0", question: "Which color?",
+                                       choices: [ClarifyChoice(label: "Red", value: "Red")])
+        var released = ClarifyActivity(requestId: "conduit-push-abc123", questions: [question])
+        released.questions[0].status = .expired
+        released.isExpired = true
+        released.error = "This question was already answered elsewhere."
+        appState.messages = [
+            ChatMessage(id: "user-0", role: .user, content: "Paint it", timestamp: "0"),
+            ChatMessage(id: "clarify-conduit-push-abc123", role: .clarify, content: "Which color?",
+                        timestamp: "1", clarify: released),
+            ChatMessage(id: "clarify-gateway-rid-1", role: .clarify, content: "Which color?", timestamp: "2",
+                        clarify: ClarifyActivity(requestId: "gateway-rid-1", questions: [question]))
+        ]
+
+        appState.expireClarifyRequest(requestId: "gateway-rid-1", reason: "resolved")
+        XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["gateway-rid-1"])
+        XCTAssertEqual(appState.messages.last?.clarify?.isExpired, true)
+
+        // A timeout leaves the copy to its Needs you row, which the plugin forgets.
+        appState.messages = [
+            ChatMessage(id: "user-0", role: .user, content: "Paint it", timestamp: "0"),
+            ChatMessage(id: "clarify-conduit-push-abc123", role: .clarify, content: "Which color?",
+                        timestamp: "1", clarify: released),
+            ChatMessage(id: "clarify-gateway-rid-2", role: .clarify, content: "Which color?", timestamp: "2",
+                        clarify: ClarifyActivity(requestId: "gateway-rid-2", questions: [question]))
+        ]
+        appState.expireClarifyRequest(requestId: "gateway-rid-2", reason: "timeout")
+        XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["conduit-push-abc123", "gateway-rid-2"])
+    }
+
+    func testASettledPushCopyFromAnEarlierAskOfTheSameWordsStays() async {
+        // The same words asked again in a later turn are a question of their
+        // own: Hermes' new card takes only the copies of this ask.
+        let harness = makeHarness()
+        let appState = harness.appState
+        appState.activeSessionId = "stored-a"
+        let question = ClarifyQuestion(id: "q0", question: "Which environment?",
+                                       choices: [ClarifyChoice(label: "Staging", value: "Staging")])
+        var earlier = ClarifyActivity(requestId: "conduit-push-old111", questions: [question])
+        earlier.questions[0].status = .expired
+        earlier.isExpired = true
+        earlier.error = "This question ran out of time."
+        var thisAsk = ClarifyActivity(requestId: "conduit-push-new222", questions: [question])
+        thisAsk.questions[0].status = .expired
+        thisAsk.isExpired = true
+        thisAsk.error = "This question was already answered elsewhere."
+        appState.messages = [
+            ChatMessage(id: "clarify-conduit-push-old111", role: .clarify, content: "Which environment?",
+                        timestamp: "1", clarify: earlier),
+            ChatMessage(id: "user-2", role: .user, content: "Try again", timestamp: "2"),
+            ChatMessage(id: "clarify-conduit-push-new222", role: .clarify, content: "Which environment?",
+                        timestamp: "3", clarify: thisAsk)
+        ]
+
+        appState.removePushCardsSuperseded(by: ClarifyActivity(requestId: "gateway-rid-2", questions: [question]))
+        XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["conduit-push-old111"],
+                       "the earlier ask keeps its card; this ask's settled copy gives way")
+
+        // Nor does an earlier turn's Hermes card take a later turn's copy.
+        appState.messages = [
+            ChatMessage(id: "user-1", role: .user, content: "Deploy", timestamp: "1"),
+            ChatMessage(id: "clarify-gateway-rid-1", role: .clarify, content: "Which environment?", timestamp: "2",
+                        clarify: ClarifyActivity(requestId: "gateway-rid-1", questions: [question])),
+            ChatMessage(id: "user-3", role: .user, content: "Again", timestamp: "3"),
+            ChatMessage(id: "clarify-conduit-push-new222", role: .clarify, content: "Which environment?",
+                        timestamp: "4", clarify: thisAsk)
+        ]
+        appState.removePushCardsSuperseded(by: ClarifyActivity(requestId: "gateway-rid-1", questions: [question]))
+        XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["gateway-rid-1", "conduit-push-new222"])
+
+        // A scheduled turn leaves no message from the user, so nothing tells
+        // an earlier ask's settled copy from this one's: it stays.
+        appState.messages = [
+            ChatMessage(id: "clarify-gateway-rid-0", role: .clarify, content: "Which environment?", timestamp: "1",
+                        clarify: ClarifyActivity(requestId: "gateway-rid-0", questions: [question])),
+            ChatMessage(id: "clarify-conduit-push-old111", role: .clarify, content: "Which environment?",
+                        timestamp: "2", clarify: earlier)
+        ]
+        appState.removePushCardsSuperseded(by: ClarifyActivity(requestId: "gateway-rid-2", questions: [question]))
+        XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["gateway-rid-0", "conduit-push-old111"])
+    }
+
+    func testASettledPushCopyWithAnAnswerStillOnItsWayStays() async {
+        // A sibling's release marked it expired while this device's answer
+        // was in flight: the copy waits for that answer to settle it.
+        let harness = makeHarness()
+        let appState = harness.appState
+        appState.activeSessionId = "stored-a"
+        let question = ClarifyQuestion(id: "q0", question: "Which color?",
+                                       choices: [ClarifyChoice(label: "Red", value: "Red")])
+        var released = ClarifyActivity(requestId: "conduit-push-abc123", questions: [question])
+        released.questions[0].status = .expired
+        released.isExpired = true
+        appState.messages = [
+            ChatMessage(id: "user-0", role: .user, content: "Paint it", timestamp: "0"),
+            ChatMessage(id: "clarify-conduit-push-abc123", role: .clarify, content: "Which color?",
+                        timestamp: "1", clarify: released)
+        ]
+        appState.liveClarifySubmissions["conduit-push-abc123"] = 1
+
+        appState.removePushCardsSuperseded(by: ClarifyActivity(requestId: "gateway-rid-1", questions: [question]))
+        XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["conduit-push-abc123"])
+
+        appState.liveClarifySubmissions.removeValue(forKey: "conduit-push-abc123")
+        appState.removePushCardsSuperseded(by: ClarifyActivity(requestId: "gateway-rid-1", questions: [question]))
+        XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), [], "once its answer settles, it gives way")
+    }
+
     func testAResumeDropsACachedPushCopyOfHermesCard() async {
         // The reported case: the notification's copy is cached, and a resume
         // brings it back beside Hermes' own card for the same question.
