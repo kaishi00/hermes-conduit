@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import WidgetKit
 
 extension AppState {
@@ -11,6 +12,14 @@ extension AppState {
         if (try? LivePagesWidgetSnapshot.replace(snapshot)) == true {
             WidgetCenter.shared.reloadTimelines(ofKind: ConduitWidgetKind.livePages)
         }
+    }
+
+    // A timeline read during lock can fail even though the snapshot did
+    // not change. Reload from disk on recovery, without needing the host.
+    func reloadReadableLivePagesWidget() {
+        guard !showLogin, let workspace = livePagesWorkspace,
+              LivePagesWidgetSnapshot.read()?.workspace == workspace else { return }
+        WidgetCenter.shared.reloadTimelines(ofKind: ConduitWidgetKind.livePages)
     }
 
     func removeLivePagesWidget(dashboardID: UUID) {
@@ -95,6 +104,12 @@ struct LivePagesWidgetHost: ViewModifier {
         content
             .task(id: reading) {
                 if reading.active { await appState.refreshLivePagesWidget() }
+            }
+            .onChange(of: phase, initial: true) { _, newPhase in
+                if newPhase == .active { appState.reloadReadableLivePagesWidget() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+                appState.reloadReadableLivePagesWidget()
             }
             .sheetAboveAll(item: Binding(
                 get: { reading.connected && reading.known ? appState.livePagesWidgetLink : nil },

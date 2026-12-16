@@ -168,3 +168,61 @@ extension LivePagesWidgetTests {
         _ = await deletion.value
     }
 }
+
+extension LivePagesWidgetTests {
+    func testDeniedWidgetReadRetriesAndRecoversWithoutChangingTheFile() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let page = make()
+        let saved = LivePagesWidgetSnapshot(workspace: workspace, pages: [page])
+        XCTAssertTrue(try LivePagesWidgetSnapshot.replace(saved, at: url))
+        let now = Date(timeIntervalSince1970: 42)
+        let denied = LivePagesWidgetSnapshot.readResult(from: url) { _ in throw CocoaError(.fileReadNoPermission) }
+        XCTAssertNil(denied.snapshot)
+        XCTAssertEqual(denied.retryDate(from: now), now.addingTimeInterval(900))
+        let posix = LivePagesWidgetSnapshot.readResult(from: url) { _ in throw POSIXError(.EACCES) }
+        XCTAssertNotNil(posix.retryDate(from: now))
+        let recovered = LivePagesWidgetSnapshot.readResult(from: url)
+        XCTAssertEqual(recovered.snapshot?.selection(pin: page.id, limit: 1), [page])
+        XCTAssertNil(recovered.retryDate(from: now))
+        XCTAssertFalse(try LivePagesWidgetSnapshot.replace(saved, at: url))
+    }
+
+    func testMissingInvalidAndEmptyWidgetSnapshotsDoNotRetry() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let now = Date()
+        XCTAssertNil(LivePagesWidgetSnapshot.readResult(from: url).retryDate(from: now))
+        try Data("bad JSON".utf8).write(to: url)
+        XCTAssertNil(LivePagesWidgetSnapshot.readResult(from: url).retryDate(from: now))
+        let empty = LivePagesWidgetSnapshot(workspace: workspace, pages: [])
+        XCTAssertTrue(try LivePagesWidgetSnapshot.replace(empty, at: url))
+        let read = LivePagesWidgetSnapshot.readResult(from: url)
+        XCTAssertEqual(read.snapshot, empty)
+        XCTAssertNil(read.retryDate(from: now))
+    }
+
+    func testListHeaderAlwaysBrowsesIndependentOfPageCount() {
+        let first = make()
+        let second = make("second")
+        for family in ["medium", "large"] {
+            let list = LivePagesWidgetPresentation(small: false, list: true, pin: nil)
+            XCTAssertTrue(list.showsList, family)
+            for pages in [[], [first], [first, second]] {
+                XCTAssertEqual(list.destination(for: pages), .list, family)
+            }
+            XCTAssertNotEqual(list.destination(for: [first]), LivePagesWidgetLink(page: first))
+        }
+    }
+
+    func testFeaturedWidgetsAndPinsOpenThePageInsteadOfTheList() {
+        let page = make()
+        for featured in [LivePagesWidgetPresentation(small: true, list: true, pin: nil),
+                         LivePagesWidgetPresentation(small: false, list: false, pin: nil),
+                         LivePagesWidgetPresentation(small: false, list: true, pin: page.id)] {
+            XCTAssertFalse(featured.showsList)
+            XCTAssertEqual(featured.destination(for: [page]), LivePagesWidgetLink(page: page))
+            XCTAssertEqual(featured.destination(for: []), .list)
+        }
+    }
+}

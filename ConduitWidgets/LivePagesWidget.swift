@@ -97,23 +97,35 @@ private struct LivePagesEntry: TimelineEntry {
     let configuration: LivePagesConfiguration
     let language: String
     let pages: [LivePagesWidgetSnapshot.Page]
+    let presentation: LivePagesWidgetPresentation
 }
 
 private struct LivePagesProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> LivePagesEntry {
-        LivePagesEntry(configuration: LivePagesConfiguration(), language: "system", pages: [])
+        entry(for: LivePagesConfiguration(), in: context, read: .unavailable)
+    }
+
+    private func entry(for configuration: LivePagesConfiguration, in context: Context,
+                       read: LivePagesWidgetSnapshot.ReadResult) -> LivePagesEntry {
+        let language = WidgetSnapshotStore.production?.read()?.appLanguage ?? "system"
+        let pin = configuration.page?.id
+        let presentation = LivePagesWidgetPresentation(small: context.family == .systemSmall,
+                                                       list: configuration.list, pin: pin)
+        let count = presentation.showsList ? (context.family == .systemLarge ? 6 : 3) : 1
+        let pages = read.snapshot?.selection(pin: pin, limit: count) ?? []
+        return LivePagesEntry(configuration: configuration, language: language, pages: pages,
+                              presentation: presentation)
     }
 
     func snapshot(for configuration: LivePagesConfiguration, in context: Context) async -> LivePagesEntry {
-        let language = WidgetSnapshotStore.production?.read()?.appLanguage ?? "system"
-        let count = configuration.list && context.family != .systemSmall ? (context.family == .systemLarge ? 6 : 3) : 1
-        let pages = LivePagesWidgetSnapshot.read()?.selection(pin: configuration.page?.id, limit: count) ?? []
-        return LivePagesEntry(configuration: configuration, language: language, pages: pages)
+        entry(for: configuration, in: context, read: LivePagesWidgetSnapshot.readResult())
     }
 
     func timeline(for configuration: LivePagesConfiguration, in context: Context) async -> Timeline<LivePagesEntry> {
-        // Conduit reloads only this kind when it replaces the listing.
-        Timeline(entries: [await snapshot(for: configuration, in: context)], policy: .never)
+        let read = LivePagesWidgetSnapshot.readResult()
+        let entry = entry(for: configuration, in: context, read: read)
+        let policy = read.retryDate(from: entry.date).map(TimelineReloadPolicy.after) ?? .never
+        return Timeline(entries: [entry], policy: policy)
     }
 }
 
@@ -139,7 +151,7 @@ private struct LivePagesView: View {
                 Image(systemName: "arrow.up.right").font(.caption2).foregroundStyle(.secondary).accessibilityHidden(true)
             }
             if let page = entry.pages.first {
-                if entry.pages.count == 1 {
+                if !entry.presentation.showsList {
                     Spacer(minLength: 0)
                     row(page, featured: true)
                 } else {
@@ -159,7 +171,7 @@ private struct LivePagesView: View {
         }
         .padding(15)
         .privacySensitive()
-        .widgetURL(entry.pages.count == 1 ? entry.pages.first.map { LivePagesWidgetLink(page: $0).url } : LivePagesWidgetLink.list.url)
+        .widgetURL(entry.presentation.destination(for: entry.pages).url)
         .containerBackground(for: .widget) {
             LinearGradient(colors: [tint.opacity(0.15), tint.opacity(0.02)], startPoint: .topLeading, endPoint: .bottomTrailing)
         }

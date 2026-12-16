@@ -61,9 +61,44 @@ struct LivePagesWidgetSnapshot: Codable, Equatable {
             .appendingPathComponent("live-pages-v1.json")
     }
 
+    enum ReadResult: Equatable {
+        case available(LivePagesWidgetSnapshot)
+        case unavailable
+        case accessDenied
+
+        var snapshot: LivePagesWidgetSnapshot? {
+            if case let .available(snapshot) = self { return snapshot }
+            return nil
+        }
+
+        /// WidgetKit chooses when to honor this; do not retry for a real
+        /// empty listing, a missing file, or invalid data.
+        func retryDate(from date: Date) -> Date? {
+            self == .accessDenied ? date.addingTimeInterval(15 * 60) : nil
+        }
+    }
+
+    static func readResult(from url: URL? = production,
+                           load: (URL) throws -> Data = { try Data(contentsOf: $0) }) -> ReadResult {
+        guard let url else { return .unavailable }
+        let data: Data
+        do {
+            data = try load(url)
+        } catch {
+            let error = error as NSError
+            let posix = (error.userInfo[NSUnderlyingErrorKey] as? NSError) ?? error
+            if (error.domain == NSCocoaErrorDomain && error.code == CocoaError.fileReadNoPermission.rawValue)
+                || (posix.domain == NSPOSIXErrorDomain && [Int(EACCES), Int(EPERM)].contains(posix.code)) {
+                return .accessDenied
+            }
+            return .unavailable
+        }
+        guard let snapshot = try? JSONDecoder().decode(Self.self, from: data) else { return .unavailable }
+        return .available(snapshot)
+    }
+
     static func read(from url: URL? = production) -> Self? {
-        guard let url, let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(Self.self, from: data)
+        readResult(from: url).snapshot
     }
 
     /// Only the app writes. Atomic replacement lets WidgetKit read the
@@ -100,4 +135,19 @@ struct LivePagesWidgetLink: Identifiable, Equatable {
     }
 
     var url: URL { URL(string: Self.prefix + id)! }
+}
+
+/// A medium or large List widget keeps its browse destination even when
+/// the result shrinks to a single row; row taps still open individual pages.
+struct LivePagesWidgetPresentation {
+    let showsList: Bool
+
+    init(small: Bool, list: Bool, pin: String?) {
+        showsList = !small && list && pin == nil
+    }
+
+    func destination(for pages: [LivePagesWidgetSnapshot.Page]) -> LivePagesWidgetLink {
+        guard !showsList, let page = pages.first else { return .list }
+        return LivePagesWidgetLink(page: page)
+    }
 }
