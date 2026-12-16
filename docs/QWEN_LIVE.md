@@ -24,7 +24,10 @@ CONDUIT_QWEN_LIVE_VOICE=Tina
 One Token Plan key can serve Hermes' main model and Qwen Live. Put the plan's
 `sk-sp-` key in `DASHSCOPE_API_KEY` (the key Hermes' `alibaba` provider reads,
 with `DASHSCOPE_BASE_URL` set to the plan's `/compatible-mode/v1` address). No
-workspace or region is needed: calls go to
+workspace or region is needed, and `CONDUIT_QWEN_LIVE_MODEL` and
+`CONDUIT_QWEN_LIVE_VOICE` are best left unset (an omni model such as the one
+above is refused on a plan, and an omni voice such as Tina isn't one the plan
+speaks). Calls go to
 `wss://token-plan.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime` on
 `qwen-audio-3.0-realtime-plus` (`CONDUIT_QWEN_LIVE_MODEL` may name another
 `qwen-audio` realtime model). That model speaks the plan's own voices

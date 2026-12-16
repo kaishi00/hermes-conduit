@@ -62,7 +62,7 @@ The app works with any Hermes dashboard on its own. The free [Hermes Conduit Not
 - Start, check and cancel Hermes jobs by voice; results come back into the call
 - Ask a call what's new in your Inbox feeds, in the car too, or on the Watch with Gemini, Qwen or Grok: it lists the unread reports, critical first, and reads the one you pick, which then counts as read
 - Phone GPT-Live can read relevant Hermes memory automatically after a user turn when memory sharing is on. See [automatic memory and its limits](docs/VOICE_SETTINGS.md#automatic-hermes-memory-in-gpt-live).
-- Show a call what you're looking at: take a photo mid-call and it joins the call's chat for Hermes; Gemini Live and Qwen Live see it themselves, and the other modes pass your questions about it to Hermes
+- Show a call what you're looking at: take a photo mid-call and it joins the call's chat for Hermes; Gemini Live and Qwen Live see it themselves (except Qwen on a Bailian Token Plan, which hears it's on the chat), and the other modes pass your questions about it to Hermes
 - Calls stay with their chat, keep going with the screen locked, shrink to a bar while you read, and are saved as chats you can resume
 - Hermes calls you: a CallKit call when a job is done, Hermes needs you, or a check you scheduled is due, on the phone or the Watch, with a ringtone you pick for every bot or for each one, an Answer automatically option per bot for hands-free calls, and a Start on the speaker switch; you can call a bot too, by saying "Call Furina in Conduit" to Siri (locked as well) or from the Phone app's Recents
 - Classic voice and dictation with on-device, Apple, Hermes or your own speech-to-text, spoken Stop and End, wake phrases, and Read Aloud for any reply, or for every reply as it arrives

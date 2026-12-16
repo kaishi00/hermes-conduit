@@ -593,7 +593,7 @@ extension HermesVoiceGatewayTimeoutTests {
             .init(name: "start_job", description: "Work", parameters: ["type": "OBJECT", "properties": [
                 "request": ["type": "STRING"]]], behavior: .nonBlocking),
         ], resumptionHandle: nil)
-        let update = QwenLiveSocket.tokenPlanSessionUpdate(setup: setup["setup"] as! [String: Any], voice: "longanqian")
+        let update = QwenLiveSocket.tokenPlanSessionUpdate(setup: try XCTUnwrap(setup["setup"] as? [String: Any]), voice: "longanqian")
         XCTAssertEqual(update["type"] as? String, "session.update")
         let session = try XCTUnwrap(update["session"] as? [String: Any])
         XCTAssertEqual(session["voice"] as? String, "longanqian")
