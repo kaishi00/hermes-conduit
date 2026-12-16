@@ -409,15 +409,26 @@ final class SendTrace {
     static let shared = SendTrace()
 
     private(set) var timeline: ConnectionTimeline?
+    private var tap = 0
 
-    /// A Send tap (or Return): a new trace.
-    func begin(_ label: String) {
+    /// The tap a send's steps belong to, for the work it starts
+    /// (`$sending.withValue`): an earlier tap's send still on its way, its
+    /// chat left meanwhile, doesn't write into a later tap's trace.
+    @TaskLocal static var sending: Int?
+
+    /// A Send tap (or Return): a new trace. Returns the tap, for `sending`.
+    @discardableResult
+    func begin(_ label: String) -> Int {
+        tap += 1
         timeline = ConnectionTimeline(trigger: "last Send tap")
         note(label)
+        return tap
     }
 
-    /// A step of the send on its way. Nothing before the first tap.
+    /// A step of the send on its way. Nothing before the first tap, nor
+    /// from an earlier tap's send.
     func note(_ label: String, since startedAt: Date? = nil, error: Error? = nil) {
+        if let sending = Self.sending, sending != tap { return }
         timeline?.record(label, since: startedAt, error: error)
     }
 

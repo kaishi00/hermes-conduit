@@ -287,7 +287,10 @@ extension DashboardTicketBridgeTests {
         trace.note("Held: files wait until the chat is ready")
         XCTAssertEqual(trace.timeline?.events.map(\.label), ["Send tapped: text", "Held: files wait until the chat is ready"])
         XCTAssertTrue(trace.timeline?.report.hasPrefix("Conduit connection timeline: last Send tap") == true)
-        trace.begin("Send tapped: no text, 1 file")
+        let earlier = trace.begin("Send tapped: no text, 1 file")
         XCTAssertEqual(trace.timeline?.events.count, 1, "each tap starts its own trace")
+        trace.begin("Send tapped: text")
+        SendTrace.$sending.withValue(earlier) { trace.note("Sent") }
+        XCTAssertEqual(trace.timeline?.events.map(\.label), ["Send tapped: text"], "an earlier tap's send writes nothing here")
     }
 }
