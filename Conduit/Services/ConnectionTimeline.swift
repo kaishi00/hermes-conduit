@@ -397,3 +397,64 @@ final class ConnectionTimelineHistoryStore: @unchecked Sendable {
         queue.sync {}
     }
 }
+
+/// The last Send tap, step by step (issue 4716): a send that went nowhere
+/// leaves no request in the connection timeline (fast requests aren't
+/// listed, and one refused before it went has none), so Gateway Diagnostics
+/// shows where it stopped, under the connection timeline and copied with
+/// it. The same rules: English only, and never hosts, session ids, titles,
+/// the message's words or server error text.
+@MainActor
+final class SendTrace {
+    static let shared = SendTrace()
+
+    private(set) var timeline: ConnectionTimeline?
+    private var tap = 0
+    /// The tap a message waiting for its chat came from, by its id, so its
+    /// delivery later writes into that tap's trace and no other.
+    private var waiting: [UUID: Int] = [:]
+
+    /// The tap a send's steps belong to, for the work it starts
+    /// (`$sending.withValue`): an earlier tap's send still on its way, its
+    /// chat left meanwhile, doesn't write into a later tap's trace.
+    @TaskLocal static var sending: Int?
+
+    /// A Send tap (or Return): a new trace. Returns the tap, for `sending`.
+    @discardableResult
+    func begin(_ label: String) -> Int {
+        tap += 1
+        timeline = ConnectionTimeline(trigger: "last Send tap")
+        note(label)
+        return tap
+    }
+
+    /// The message `id` waits for its chat: from the send it came from
+    /// (one kept again for a reconnect keeps its tap), else the latest tap
+    /// (a later tap's words join it).
+    func noteWaiting(_ id: UUID) {
+        waiting = [id: Self.sending ?? tap]
+    }
+
+    /// The tap a waiting message came from, for its delivery's `sending`;
+    /// one saved before a relaunch belongs to no tap.
+    func tap(waiting id: UUID) -> Int {
+        waiting.removeValue(forKey: id) ?? -1
+    }
+
+    /// A step of the send on its way. Nothing before the first tap, nor
+    /// from an earlier tap's send.
+    func note(_ label: String, since startedAt: Date? = nil, error: Error? = nil) {
+        if let sending = Self.sending, sending != tap { return }
+        timeline?.record(label, since: startedAt, error: error)
+    }
+
+    /// The tap's first line: what it sent and the composer's state then.
+    static func tapLabel(hasText: Bool, attachments: Int, screenshot: Bool, waitsForChat: Bool, stagingDrop: Bool) -> String {
+        var parts: [String] = [hasText ? "text" : "no text"]
+        if attachments > 0 { parts.append(attachments == 1 ? "1 file" : "\(attachments) files") }
+        if screenshot { parts.append("a screenshot") }
+        if waitsForChat { parts.append("chat not ready") }
+        if stagingDrop { parts.append("a drop still staging") }
+        return "Send tapped: " + parts.joined(separator: ", ")
+    }
+}

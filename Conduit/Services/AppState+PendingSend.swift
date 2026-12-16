@@ -190,6 +190,7 @@ extension AppState {
             returnPendingComposerSendToDraft(other)
         }
         pendingComposerSend = pending
+        SendTrace.shared.noteWaiting(pending.id)
         // A message that waits says why: a reconnect kept quiet after
         // coming back to the app shows from now (#1624).
         endQuietReturn()
@@ -354,9 +355,15 @@ extension AppState {
         shownChat.deliveringPendingComposerSendIDs.insert(pending.id)
         let context = composerSubmissionContext()
         let key = durableComposerDraftKeyOnScreen
+        let tap = SendTrace.shared.tap(waiting: pending.id)
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let sent = await self.submitComposer(text: pending.outboundText, context: context)
+            let sent = await SendTrace.$sending.withValue(tap) {
+                SendTrace.shared.note("The waiting message goes now the chat is ready")
+                let sent = await self.submitComposer(text: pending.outboundText, context: context)
+                SendTrace.shared.note(sent ? "Left the composer" : "Not sent: it goes back to the draft")
+                return sent
+            }
             self.shownChat.deliveringPendingComposerSendIDs.remove(pending.id)
             if sent {
                 self.removePendingComposerSendFile(pending)

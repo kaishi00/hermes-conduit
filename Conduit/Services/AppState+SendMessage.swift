@@ -116,11 +116,20 @@ extension AppState {
             )
         }) { return done }
         let submissionContext = context ?? composerSubmissionContext()
-        guard isCurrentComposerSubmission(submissionContext) else { return false }
-        guard let client, let sessionId = activeSessionId else { return false }
+        guard isCurrentComposerSubmission(submissionContext) else {
+            SendTrace.shared.note("Held: another chat is on screen now")
+            return false
+        }
+        guard let client, let sessionId = activeSessionId else {
+            SendTrace.shared.note(client == nil ? "Held: no connection" : "Held: no chat open")
+            return false
+        }
         // A rewind counting this chat's turns (rewindLastTurns): a message
         // now would be the turn it takes back.
-        guard !isRewindingTurns else { return false }
+        guard !isRewindingTurns else {
+            SendTrace.shared.note("Held: the chat is rewinding turns")
+            return false
+        }
         // A scheduled-job Inbox run still executing is read-only on Hermes
         // (`cron_session_read_only`) until it finishes and can be continued.
         // The cached list can be behind a finish whose `sessions.changed` or
@@ -223,11 +232,16 @@ extension AppState {
         // Images this send staged, taken back if it fails (stageAttachments).
         var stagedImagePaths: [String] = []
         var fileReferences: [String] = []
+        let stagingStartedAt = Date()
         do {
             (fileReferences, stagedImagePaths) = try await stageAttachments(
                 attachments, client: client, sessionId: sessionId
             ) { isCurrentComposerSubmission(submissionContext) }
+            if !attachments.isEmpty {
+                SendTrace.shared.note(attachments.count == 1 ? "1 file sent up" : "\(attachments.count) files sent up", since: stagingStartedAt)
+            }
         } catch {
+            SendTrace.shared.note("Files", since: stagingStartedAt, error: error)
             guard isCurrentComposerSubmission(submissionContext) else { return false }
             if sendsIntoEmptyNewChat, HermesClient.isSessionNotFoundError(error) {
                 return await resendInPlaceOfLostEmptyChat(
@@ -271,6 +285,7 @@ extension AppState {
         // Taken before the send waits: a lifecycle edge that lands while
         // it's in flight is newer than anything the receipt says.
         let preSendRevision = shownChat.turnLifecycleEvidence.revision
+        let promptSentAt = Date()
         do {
             let outcome: PromptSubmissionOutcome
             if queued, let sendQueuedPrompt = chatResumeLifecycleOperations.sendQueuedPrompt {
@@ -294,6 +309,7 @@ extension AppState {
             lifecycleLog.notice(
                 "prompt.submit outcome=\(Self.promptOutcomeLogValue(outcome), privacy: .public) session=\(sessionId, privacy: .private(mask: .hash))"
             )
+            SendTrace.shared.note("Hermes took the message: \(Self.promptOutcomeLogValue(outcome))", since: promptSentAt)
             if chatTakeoverMatches(sessionId) {
                 dismissChatTakeover()
             }
@@ -434,6 +450,7 @@ extension AppState {
             }
             return true
         } catch {
+            SendTrace.shared.note("Message", since: promptSentAt, error: error)
             // No turn of it is coming: the same words sent from another
             // client there mustn't take its line.
             if surfaceReport != nil {

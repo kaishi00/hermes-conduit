@@ -1851,10 +1851,10 @@ struct ComposerBar: View {
                 composerActionFace
             }
             .buttonStyle(.plain)
-            // Through a short resync it keeps its look but takes no tap; nor
-            // while a dropped file stages, Stop aside (issue 3637).
+            // Through a short resync it keeps its look and takes the tap only
+            // to say it sends nothing yet (performComposerAction); nor while
+            // a dropped file stages, Stop aside (issue 3637).
             .disabled(lookAction == .unavailable || (isStagingDrop && !stopOnly))
-            .allowsHitTesting(action != .unavailable)
             .accessibilityShowsLargeContentViewer {
                 Label {
                     Text(actionTitle ?? accessibilityLabel)
@@ -1897,8 +1897,20 @@ struct ComposerBar: View {
 
     private func performComposerAction() {
         // Only Send's look is held through a short resync (VoiceOver can
-        // still reach it): it does nothing until the chat has been read back.
-        guard action != .unavailable else { return }
+        // still reach it): it sends nothing until the chat has been read
+        // back. The tap is traced, and with files, which wait for the chat
+        // itself, it warns as a drop still staging does, rather than
+        // nothing happening (issue 4716).
+        guard action != .unavailable else {
+            SendTrace.shared.begin(SendTrace.tapLabel(
+                hasText: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                attachments: attachments.count, screenshot: pendingScreenshot != nil,
+                waitsForChat: chat.composerWaitsForChat, stagingDrop: isStagingDrop
+            ))
+            SendTrace.shared.note("Held: Send isn't offered until the chat has been read back")
+            if !attachments.isEmpty || pendingScreenshot != nil { Haptics.warning() }
+            return
+        }
         if stopOnly {
             endInput(keepingFocus: isFocused || isShowingFullEditor, fromFullEditor: isShowingFullEditor)
             isShowingFullEditor = false
@@ -2128,17 +2140,28 @@ struct ComposerBar: View {
     /// `choice` is a long-press pick for this message only; nil keeps the
     /// action the button shows.
     private func submit(_ choice: ComposerSendChoice? = nil) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tap = SendTrace.shared.begin(SendTrace.tapLabel(
+            hasText: !trimmed.isEmpty, attachments: attachments.count, screenshot: pendingScreenshot != nil,
+            waitsForChat: chat.composerWaitsForChat, stagingDrop: isStagingDrop
+        ))
         // A dropped file still staging would be left out (issue 3637):
         // Send waits for it; typing doesn't.
         guard !isStagingDrop else {
+            SendTrace.shared.note("Held: a dropped file is still staging")
             Haptics.warning()
             return
         }
         // Another chat on its way over a hidden one: nothing goes to the
         // hidden chat (issue 4354); the words stay in the field.
-        guard !(writesToChatOnScreen && appState.chatScreenAwaitsAnotherChat) else { return }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty || !attachments.isEmpty || pendingScreenshot != nil || hasQuoteComment else { return }
+        guard !(writesToChatOnScreen && appState.chatScreenAwaitsAnotherChat) else {
+            SendTrace.shared.note("Held: another chat is on its way over this one")
+            return
+        }
+        guard !trimmed.isEmpty || !attachments.isEmpty || pendingScreenshot != nil || hasQuoteComment else {
+            SendTrace.shared.note("Held: nothing to send")
+            return
+        }
         if chat.composerWaitsForChat {
             queueUntilChatIsReady(trimmed)
             return
@@ -2194,16 +2217,20 @@ struct ComposerBar: View {
         }
 
         Task {
-            let didSubmit = await chat.submitComposer(
-                text: outboundText,
-                attachments: submittedAttachments,
-                context: submissionContext,
-                onBusy: nil,
-                busyMode: choice?.busyInputMode,
-                runsSlashCommands: true,
-                voiceTurn: false,
-                turnSurface: nil
-            )
+            let didSubmit = await SendTrace.$sending.withValue(tap) {
+                let didSubmit = await chat.submitComposer(
+                    text: outboundText,
+                    attachments: submittedAttachments,
+                    context: submissionContext,
+                    onBusy: nil,
+                    busyMode: choice?.busyInputMode,
+                    runsSlashCommands: true,
+                    voiceTurn: false,
+                    turnSurface: nil
+                )
+                SendTrace.shared.note(didSubmit ? "Left the composer" : "Not sent")
+                return didSubmit
+            }
             guard didSubmit else {
                 restoreSubmittedDraftIfNeeded(
                     text: submittedText,
@@ -2232,14 +2259,28 @@ struct ComposerBar: View {
     /// "Sends when connected" and goes once the chat is ready
     /// (AppState+PendingSend.swift). Text only.
     private func queueUntilChatIsReady(_ trimmed: String) {
-        guard action == .send, attachments.isEmpty, pendingScreenshot == nil else { return }
+        // Files wait for the chat itself: Send isn't offered for them until
+        // it's ready, so a tap that lands as Send goes away says so with a
+        // warning, as a drop still staging does, rather than nothing (issue
+        // 4716). The files stay in the composer.
+        guard attachments.isEmpty, pendingScreenshot == nil else {
+            SendTrace.shared.note("Held: files wait until the chat is ready")
+            Haptics.warning()
+            return
+        }
+        guard action == .send else {
+            SendTrace.shared.note("Held: the chat isn't ready and Send isn't offered")
+            return
+        }
         let submittedReply = ComposerReplyReference.appliesToDraft(trimmed, hasAttachments: false)
             ? replyReference : nil
         let submittedDraftKey = loadedDraftKey ?? activeDraftKey
         guard chat.sendWhenConnected(trimmed, replyReference: submittedReply) else {
+            SendTrace.shared.note("Held: the message couldn't wait for the chat")
             Haptics.error()
             return
         }
+        SendTrace.shared.note("Waits to send once the chat is ready")
         if !dictation.isTranscribing {
             dictation.onFinish = nil
             dictation.cancel()
