@@ -21,6 +21,7 @@ struct FloatingLiveCardOverlay: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dragOffset: CGSize = .zero
+    @State private var dragStartCenter: CGPoint?
     @State private var cardFrame: CGRect = .zero
 
     var body: some View {
@@ -58,12 +59,20 @@ struct FloatingLiveCardOverlay: View {
                         .gesture(
                             DragGesture(minimumDistance: 6, coordinateSpace: .named("floating-live-space"))
                                 .onChanged { value in
+                                    if dragStartCenter == nil {
+                                        dragStartCenter = CGPoint(x: cardFrame.midX, y: cardFrame.midY)
+                                    }
                                     dragOffset = value.translation
                                 }
                                 .onEnded { value in
+                                    let origin = dragStartCenter ?? CGPoint(
+                                        x: cardFrame.midX - dragOffset.width,
+                                        y: cardFrame.midY - dragOffset.height
+                                    )
+                                    dragStartCenter = nil
                                     let projected = CGPoint(
-                                        x: cardFrame.midX + value.predictedEndTranslation.width,
-                                        y: cardFrame.midY + value.predictedEndTranslation.height
+                                        x: origin.x + value.predictedEndTranslation.width,
+                                        y: origin.y + value.predictedEndTranslation.height
                                     )
                                     let snapped = FloatingCardCorner.nearest(to: projected, in: proxy.size)
                                     withAnimation(reduceMotion ? .none : .spring(response: 0.32, dampingFraction: 0.84)) {

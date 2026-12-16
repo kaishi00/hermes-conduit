@@ -704,6 +704,7 @@ extension AppState {
         }
         showVoiceSheet = false
         clearClassicVoiceCards()
+        floatingLiveCard.clearForDashboard(dashboardID)
         projects = []
         supportsProjects = false
         projectsLoading = false

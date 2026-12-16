@@ -191,10 +191,12 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
     private var pendingWhilePaused: RichCard?
     private var throttle = FloatingLiveCardThrottle()
     private var scheduledPiPRender: Task<Void, Never>?
+    private var pipImagePrefetchTask: Task<Void, Never>?
 
     /// System PiP machinery (only attached while a live card is active).
     let displayLayer = AVSampleBufferDisplayLayer()
     private var pipController: AVPictureInPictureController?
+    private var pipControllerID: ObjectIdentifier?
     private var pipPossibleObservation: NSKeyValueObservation?
     private var pipRenderSize = CGSize(width: 640, height: 420)
     private var audioLease: VoiceAudioLease?
@@ -365,6 +367,8 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
     func dismiss() {
         scheduledPiPRender?.cancel()
         scheduledPiPRender = nil
+        pipImagePrefetchTask?.cancel()
+        pipImagePrefetchTask = nil
         throttle.reset()
         pendingWhilePaused = nil
         isPaused = false
@@ -415,15 +419,19 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
                 playbackDelegate: self
             )
             let controller = AVPictureInPictureController(contentSource: contentSource)
+            let controllerID = ObjectIdentifier(controller)
             controller.delegate = self
             controller.requiresLinearPlayback = true
             controller.canStartPictureInPictureAutomaticallyFromInline = true
             pipPossibleObservation = controller.observe(\.isPictureInPicturePossible, options: [.initial, .new]) { [weak self] controller, _ in
+                let possible = controller.isPictureInPicturePossible
                 Task { @MainActor [weak self] in
-                    self?.isPiPPossible = controller.isPictureInPicturePossible
+                    guard let self, self.pipControllerID == controllerID else { return }
+                    self.isPiPPossible = possible
                 }
             }
             pipController = controller
+            pipControllerID = controllerID
         }
         isPiPPossible = pipController?.isPictureInPicturePossible ?? false
     }
@@ -433,6 +441,7 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         pipPossibleObservation = nil
         pipController?.delegate = nil
         pipController = nil
+        pipControllerID = nil
         isPiPActive = false
         isPiPPossible = false
         displayLayer.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
@@ -499,6 +508,33 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
             bufferRenderer.flush()
         }
         bufferRenderer.enqueue(sampleBuffer)
+        prefetchUncachedPiPImagesIfNeeded(for: state.card)
+    }
+
+    private func prefetchUncachedPiPImagesIfNeeded(for card: RichCard) {
+        let urls: [URL] = card.media.compactMap { item -> URL? in
+            let url = item.kind == .image ? item.url : item.artwork
+            guard let url, BoundedRemoteImage.cachedImage(url, maxPixelSize: BoundedRemoteImage.replyMaxPixelSize) == nil else {
+                return nil
+            }
+            return url
+        }
+        guard !urls.isEmpty else {
+            pipImagePrefetchTask?.cancel()
+            pipImagePrefetchTask = nil
+            return
+        }
+        pipImagePrefetchTask?.cancel()
+        pipImagePrefetchTask = Task { @MainActor [weak self] in
+            var loadedAny = false
+            for url in urls {
+                if Task.isCancelled { return }
+                let outcome = await BoundedRemoteImage.load(url, maxPixelSize: BoundedRemoteImage.replyMaxPixelSize)
+                if case .image = outcome { loadedAny = true }
+            }
+            guard let self, !Task.isCancelled, loadedAny, self.active?.card == card else { return }
+            self.renderAndEnqueueCurrentFrame()
+        }
     }
 }
 
@@ -506,22 +542,27 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
 
 extension FloatingLiveCardController: AVPictureInPictureControllerDelegate {
     nonisolated func pictureInPictureControllerWillStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        let controllerID = ObjectIdentifier(pictureInPictureController)
         Task { @MainActor [weak self] in
-            self?.isPiPActive = true
-            self?.renderAndEnqueueCurrentFrame()
+            guard let self, self.pipControllerID == controllerID, self.active != nil else { return }
+            self.isPiPActive = true
+            self.renderAndEnqueueCurrentFrame()
         }
     }
 
     nonisolated func pictureInPictureControllerDidStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        let controllerID = ObjectIdentifier(pictureInPictureController)
         Task { @MainActor [weak self] in
-            self?.isPiPActive = true
-            self?.pipController?.invalidatePlaybackState()
+            guard let self, self.pipControllerID == controllerID, self.active != nil else { return }
+            self.isPiPActive = true
+            self.pipController?.invalidatePlaybackState()
         }
     }
 
     nonisolated func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
+        let controllerID = ObjectIdentifier(pictureInPictureController)
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, self.pipControllerID == controllerID else { return }
             self.isPiPActive = false
             if self.isSceneActive || self.active == nil {
                 self.deactivatePiPAudioSessionIfOwned()
@@ -530,8 +571,9 @@ extension FloatingLiveCardController: AVPictureInPictureControllerDelegate {
     }
 
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        let controllerID = ObjectIdentifier(pictureInPictureController)
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, self.pipControllerID == controllerID else { return }
             self.isPiPActive = false
             if self.isSceneActive || self.active == nil {
                 self.deactivatePiPAudioSessionIfOwned()
@@ -543,8 +585,9 @@ extension FloatingLiveCardController: AVPictureInPictureControllerDelegate {
         _ pictureInPictureController: AVPictureInPictureController,
         restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void
     ) {
+        let controllerID = ObjectIdentifier(pictureInPictureController)
         Task { @MainActor [weak self] in
-            guard let self else {
+            guard let self, self.pipControllerID == controllerID else {
                 completionHandler(false)
                 return
             }

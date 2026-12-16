@@ -26,15 +26,28 @@ struct RichCardImage<Content: View>: View {
     @ViewBuilder let content: (AsyncImagePhase) -> Content
 
     @State private var phase: AsyncImagePhase = .empty
+    @State private var loadedURL: URL?
+
+    /// Synchronous cache hit so offscreen PiP snapshots and recycled rows show
+    /// already-decoded pictures without waiting for `.task`.
+    private var displayedPhase: AsyncImagePhase {
+        if loadedURL == url { return phase }
+        if let cached = BoundedRemoteImage.cachedImage(url, maxPixelSize: maxPixelSize) {
+            return .success(Image(uiImage: cached))
+        }
+        return .empty
+    }
 
     var body: some View {
-        content(phase)
+        content(displayedPhase)
             .task(id: url) {
                 if let cached = BoundedRemoteImage.cachedImage(url, maxPixelSize: maxPixelSize) {
                     phase = .success(Image(uiImage: cached))
+                    loadedURL = url
                     return
                 }
                 phase = .empty
+                loadedURL = nil
                 let outcome = await BoundedRemoteImage.load(url, maxPixelSize: maxPixelSize)
                 guard !Task.isCancelled else { return }
                 switch outcome {
@@ -43,6 +56,7 @@ struct RichCardImage<Content: View>: View {
                 case .tooLarge, .unavailable:
                     phase = .failure(URLError(.cannotDecodeContentData))
                 }
+                loadedURL = url
             }
     }
 }

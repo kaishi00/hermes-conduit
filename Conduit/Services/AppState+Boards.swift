@@ -257,31 +257,35 @@ extension AppState {
         )
     }
 
+    /// Switches back to the dashboard and workspace profile that own `state`
+    /// (aborting if either switch fails) and returns the best retained session
+    /// ID to open, preferring any ID already listed in `sessions`.
+    func resolveFloatingLiveCardJumpTarget(_ state: FloatingLiveCardState) async -> String? {
+        let candidates = state.sessionIDs + (state.primarySessionID.isEmpty ? [] : [state.primarySessionID])
+        guard !candidates.isEmpty else { return nil }
+        if let targetDashboard = state.dashboardID,
+           targetDashboard != dashboardIDOnScreen,
+           savedDashboardRegistry.dashboard(with: targetDashboard) != nil {
+            await switchDashboard(to: targetDashboard)
+            guard dashboardIDOnScreen == targetDashboard else { return nil }
+        }
+        if !state.workspaceProfile.isEmpty, state.workspaceProfile != activeProfile {
+            await switchProfile(to: state.workspaceProfile)
+            guard activeProfile == state.workspaceProfile else { return nil }
+        }
+        return candidates.first(where: { candidate in
+            sessions.contains(where: { $0.id == candidate || $0.storedSessionId == candidate })
+        })
+            ?? state.sessionIDs.first(where: { $0 != state.primarySessionID })
+            ?? state.primarySessionID
+    }
+
     /// Jumps back to the chat that owns `state` when the user taps the
     /// floating card or restores from system Picture in Picture, restoring
     /// its dashboard and workspace profile first when the user has switched away.
     func openFloatingLiveCardChat(_ state: FloatingLiveCardState) {
-        let candidates = state.sessionIDs + (state.primarySessionID.isEmpty ? [] : [state.primarySessionID])
-        guard !candidates.isEmpty else { return }
         Task { @MainActor [weak self] in
-            guard let self else { return }
-            if let targetDashboard = state.dashboardID,
-               targetDashboard != self.dashboardIDOnScreen,
-               self.savedDashboardRegistry.dashboard(with: targetDashboard) != nil {
-                await self.switchDashboard(to: targetDashboard)
-                guard self.dashboardIDOnScreen == targetDashboard else { return }
-            }
-            if !state.workspaceProfile.isEmpty, state.workspaceProfile != self.activeProfile {
-                await self.switchProfile(to: state.workspaceProfile)
-                guard self.activeProfile == state.workspaceProfile else { return }
-            }
-            // Prefer any retained ID already listed in `sessions` (e.g. a
-            // durable ID learned after floating), falling back to primarySessionID.
-            let targetID = candidates.first(where: { candidate in
-                self.sessions.contains(where: { $0.id == candidate || $0.storedSessionId == candidate })
-            })
-                ?? state.sessionIDs.first(where: { $0 != state.primarySessionID })
-                ?? state.primarySessionID
+            guard let self, let targetID = await self.resolveFloatingLiveCardJumpTarget(state) else { return }
             self.openLinkedSession(
                 targetID,
                 unavailable: AppLocalization.string("That chat is no longer available.")

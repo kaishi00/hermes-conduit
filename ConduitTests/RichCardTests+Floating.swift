@@ -147,6 +147,7 @@ extension AppStateVoiceCapabilityTests {
     @MainActor
     func testAppStateHandleStreamEventUpdatesFloatingCardForIdleAndBackgroundChats() throws {
         let appState = AppState()
+        addTeardownBlock { @MainActor in appState.floatingLiveCard.dismiss() }
         appState.activeSessionId = "chat-b"
         let initial = try XCTUnwrap(RichCard.cards(raw: [[
             "type": "status",
@@ -217,6 +218,7 @@ extension AppStateVoiceCapabilityTests {
         vps.combined = true
         let registry = SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps])
         let appState = AppState(dashboardRegistry: registry)
+        addTeardownBlock { @MainActor in appState.floatingLiveCard.dismiss() }
 
         let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "t")
         let client = HermesClient(connection: connection, profile: "default", keepaliveInterval: nil, monitorsPath: false)
@@ -255,5 +257,108 @@ extension AppStateVoiceCapabilityTests {
         appState.dropKeptDashboardRuntime(vps.id)
         XCTAssertNil(appState.floatingLiveCard.active)
         XCTAssertFalse(appState.isFloatingLiveCardActive)
+    }
+
+    @MainActor
+    func testOpenFloatingLiveCardChatPrefersListedSessionAndRespectsWorkspaceProfile() async throws {
+        let appState = AppState()
+        addTeardownBlock { @MainActor in appState.floatingLiveCard.dismiss() }
+        let card = try XCTUnwrap(RichCard.cards(raw: [[
+            "type": "status",
+            "title": "Bot Monitor",
+            "live": "bot-monitor",
+            "status": ["state": "Running", "phase": "active"],
+        ]]).first)
+
+        // Seed a durable row in `sessions`; floating state holds stale runtime ID first.
+        var row = SessionSummary(
+            id: "durable-a",
+            alternateIds: ["runtime-a"],
+            title: "Bot Monitor",
+            model: "Hermes",
+            updatedLabel: "now",
+            profile: "bot-store",
+            source: .chat,
+            isActive: false,
+            isArchived: false,
+            lineageRootId: nil
+        )
+        row.storedSessionId = "durable-a"
+        appState.sessions = [row]
+
+        // 1) Bot Chat split: store profile ("bot-store") differs from workspace profile
+        //    (matching activeProfile), and candidate selection prefers the listed durable ID.
+        appState.floatingLiveCard.float(
+            card,
+            dashboardID: appState.activeDashboardID,
+            profile: "bot-store",
+            workspaceProfile: appState.activeProfile,
+            sessionID: "runtime-a",
+            sessionIDs: ["runtime-a", "durable-a"]
+        )
+        let botState = try XCTUnwrap(appState.floatingLiveCard.active)
+        let resolvedBotTarget = await appState.resolveFloatingLiveCardJumpTarget(botState)
+        XCTAssertEqual(resolvedBotTarget, "durable-a")
+
+        // 2) If switching to workspaceProfile fails (offline / disconnected), jump-back aborts.
+        appState.floatingLiveCard.float(
+            card,
+            dashboardID: appState.activeDashboardID,
+            profile: "work",
+            workspaceProfile: "work",
+            sessionID: "runtime-a",
+            sessionIDs: ["runtime-a", "durable-a"]
+        )
+        let otherProfileState = try XCTUnwrap(appState.floatingLiveCard.active)
+        let abortedTarget = await appState.resolveFloatingLiveCardJumpTarget(otherProfileState)
+        XCTAssertNil(abortedTarget, "jump-back must abort when switchProfile does not land on workspaceProfile")
+    }
+
+    @MainActor
+    func testPerformSignInRequiredClearsActiveDashboardFloatingCard() throws {
+        let mac = SavedDashboard(
+            id: UUID(),
+            label: "Mac",
+            normalizedURL: "https://mac-\(UUID().uuidString.lowercased()).invalid"
+        )
+        let vps = SavedDashboard(
+            id: UUID(),
+            label: "VPS",
+            normalizedURL: "https://vps-\(UUID().uuidString.lowercased()).invalid"
+        )
+        let registry = SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps])
+        let appState = AppState(dashboardRegistry: registry)
+        addTeardownBlock { @MainActor in appState.floatingLiveCard.dismiss() }
+
+        let card = try XCTUnwrap(RichCard.cards(raw: [[
+            "type": "status",
+            "title": "Build",
+            "live": "build",
+            "status": ["state": "Running", "phase": "active"],
+        ]]).first)
+
+        // Active dashboard's floated card is cleared on forced sign-in.
+        appState.floatingLiveCard.float(
+            card,
+            dashboardID: mac.id,
+            profile: "default",
+            sessionID: "mac-chat-1",
+            sessionIDs: ["mac-chat-1"]
+        )
+        XCTAssertTrue(appState.isFloatingLiveCardActive)
+        appState.performSignInRequired(pendingFailure: .signInExpired, keepingNativeGrant: true)
+        XCTAssertNil(appState.floatingLiveCard.active)
+        XCTAssertFalse(appState.isFloatingLiveCardActive)
+
+        // Another dashboard's floated card survives active dashboard sign-in expiry.
+        appState.floatingLiveCard.float(
+            card,
+            dashboardID: vps.id,
+            profile: "default",
+            sessionID: "vps-chat-1",
+            sessionIDs: ["vps-chat-1"]
+        )
+        appState.performSignInRequired(pendingFailure: .signInExpired, keepingNativeGrant: true)
+        XCTAssertEqual(appState.floatingLiveCard.active?.dashboardID, vps.id)
     }
 }
