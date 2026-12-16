@@ -258,6 +258,7 @@ extension AppState {
             followedBy: (liveVoiceResumeContext?.summaryInstructionBlock ?? "")
                 + liveHermesCallInstructions(delegation: true)
                 + liveAskedQuestionsInstructions()
+                + livePresentedConfirmsInstructions(mode: .gptLive)
                 + liveVoiceThreadInstructions(delegation: true) + phoneVoiceSettingHint(for: .gptLive)
                 + hermesCallsInstructions(delegation: true)
                 // GA events (API-key calls AND Codex's GA endpoint on the

@@ -426,8 +426,11 @@ extension AppState {
         // Those already waiting are told as the call's session begins, as one
         // that shows during it is: otherwise its model never hears of them, and
         // a yes to its own question would answer one unseen (issue 4682).
-        // A reconnect prepares the call's tools again, so its session hears them too.
-        announcePresentedConfirms(presentedScreens.prompts, mode: mode)
+        // GPT-Live, which answers from the user's words, has them in its
+        // briefing instead, so they're told before its opening and before a
+        // yes, not at its first pause (livePresentedConfirmsInstructions). A
+        // reconnect prepares the call's tools again, so its session hears them too.
+        if mode != .gptLive { announcePresentedConfirms(presentedScreens.prompts, mode: mode) }
         return presentedScreens.$prompts
             .receive(on: DispatchQueue.main)
             .sink { [weak self] prompts in
@@ -440,6 +443,18 @@ extension AppState {
                     || self.isGrokLiveActive || self.isLocalLiveActive else { return }
                 self.announcePresentedConfirms(fresh, mode: mode)
             }
+    }
+
+    /// The call's own bot's confirmations waiting as its session begins, for
+    /// GPT-Live's briefing: its model hears of them before its opening, so
+    /// a yes isn't taken for a panel it never named (issue 4682). Empty when
+    /// this call doesn't take confirmations.
+    func livePresentedConfirmsInstructions(mode: LiveVoiceModeName) -> String {
+        let supervisor = voiceBackgroundJobSupervisor
+        guard supervisor.hostToolsMode == mode, supervisor.hostTools.contains(where: { $0.key == PresentVoiceTool.key })
+        else { return "" }
+        let waiting = presentedConfirmsForCall.filter { !$0.isExpired() }
+        return waiting.isEmpty ? "" : "\n\n" + waiting.map { PresentVoiceTool.note(for: $0, mode: mode) }.joined(separator: "\n")
     }
 
     /// Tells the call's model about the call's own bot's confirmations among
