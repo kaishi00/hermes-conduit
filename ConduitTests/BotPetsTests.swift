@@ -132,6 +132,15 @@ final class BotPetsTests: XCTestCase {
         XCTAssertNil(ChatRowState.petDashboard(inScope: true, chatDashboard: far), "a chat in scope reads on the dashboard on screen")
     }
 
+    func testAFarBotsLineIsReadOnItsOwnDashboardOnly() {
+        let screen = (connected: true, serves: true, bridge: Optional("screen"))
+        XCTAssertEqual(BotPets.saidSource(onScreen: true, screen: screen, far: nil), "screen")
+        XCTAssertEqual(BotPets.saidSource(onScreen: false, screen: screen, far: (true, true, "far")), "far")
+        XCTAssertNil(BotPets.saidSource(onScreen: false, screen: screen, far: nil), "a dropped far dashboard never reads the screen's")
+        XCTAssertNil(BotPets.saidSource(onScreen: false, screen: screen, far: (false, true, "far")), "nor one that's down")
+        XCTAssertNil(BotPets.saidSource(onScreen: false, screen: screen, far: (true, false, "far")), "nor an older plugin")
+    }
+
     func testASaidLineLastsAsAskedFromWhenItWasRead() throws {
         let seen = Date(timeIntervalSince1970: 1_000)
         let line = try XCTUnwrap(PetSaidLine(["said": ["id": "a", "text": " On it ", "tone": "wait", "at": 5_000, "until": 5_020]], seen: seen))

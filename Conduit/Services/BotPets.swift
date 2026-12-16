@@ -502,14 +502,26 @@ final class BotPets: ObservableObject {
     /// /pet-said; a failed read keeps what showed.
     var readSaid: @MainActor (_ profile: String, _ dashboard: UUID?) async -> PetSaidRead = { profile, dashboard in
         guard let state = AppStateRuntimeRegistry.shared.existing else { return .none }
-        let far = dashboard.flatMap { $0 == state.activeDashboardID ? nil : state.runtime(for: $0) }
-        let connected = far?.isConnected ?? (dashboard == nil || dashboard == state.activeDashboardID ? state.isConnected : false)
-        let plugin = far?.notifierPlugin ?? state.notifierPlugin
-        let bridge = dashboard == nil || dashboard == state.activeDashboardID ? state.dashboardTicketBridge : far?.dashboardTicketBridge
-        guard connected, plugin.reports(PetSaidLine.capability), let bridge else { return .none }
+        let onScreen = dashboard == nil || dashboard == state.activeDashboardID
+        let far = onScreen ? nil : dashboard.flatMap { state.runtime(for: $0) }
+        guard let bridge = BotPets.saidSource(
+            onScreen: onScreen,
+            screen: (state.isConnected, state.notifierPlugin.reports(PetSaidLine.capability), state.dashboardTicketBridge),
+            far: far.map { ($0.isConnected, $0.notifierPlugin.reports(PetSaidLine.capability), $0.dashboardTicketBridge) }
+        ) else { return .none }
         let path = DashboardPath.withProfile(PetSaidLine.path, profile: profile)
         guard let answer = try? await bridge.requestJSON(path: path, timeoutMilliseconds: 6_000) else { return .failed }
         return .read(answer)
+    }
+
+    /// Where a bot's line is read: the dashboard on screen's bridge, or a far
+    /// one's own (never the screen's in its place), only while that one is
+    /// connected and its plugin has /pet-said.
+    static func saidSource<Bridge>(onScreen: Bool, screen: (connected: Bool, serves: Bool, bridge: Bridge?),
+                                   far: (connected: Bool, serves: Bool, bridge: Bridge?)?) -> Bridge? {
+        let from = onScreen ? screen : far
+        guard let from, from.connected, from.serves else { return nil }
+        return from.bridge
     }
 
     /// What the bot is saying through its pet now, on the dashboard on

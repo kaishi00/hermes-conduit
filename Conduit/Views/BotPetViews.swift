@@ -77,7 +77,7 @@ struct BotPetMark: View {
                 PetSpriteView(sheet: sheet, pose: pose, height: height, moving: moving && pose != .idle)
             }
         }
-        .task(id: "\(pets.place(dashboard).dashboard)\u{1F}\(profile)\u{1F}\(shown)\u{1F}\(follows)") {
+        .task(id: "\(dashboard?.uuidString ?? "")\u{1F}\(pets.place(dashboard).dashboard)\u{1F}\(profile)\u{1F}\(shown)\u{1F}\(follows)") {
             guard shown, follows else { return }
             await pets.follow(profile, on: dashboard)
         }
