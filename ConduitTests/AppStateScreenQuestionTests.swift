@@ -250,6 +250,8 @@ final class AppStateScreenQuestionTests: XCTestCase {
         XCTAssertTrue(HermesClient.isNativeClipRefusal(RpcError(code: -32601, message: "unknown method")))
         XCTAssertTrue(HermesClient.isNativeClipRefusal(RpcError(code: 4016, message: "unsupported media: .mp3")))
         XCTAssertTrue(HermesClient.isNativeClipRefusal(RpcError(code: 4001, message: "invalid params", reason: "invalid_params")))
+        XCTAssertTrue(HermesClient.isNativeClipRefusal(RpcError(code: 4018, message: "clip too large")))
+        XCTAssertFalse(HermesClient.isNativeClipRefusal(RpcError(code: 4001, message: "session not found")))
         XCTAssertFalse(
             HermesClient.isNativeClipRefusal(RpcError(code: 4001, message: "resume required", reason: "permission_denied")),
             "Only the authority's contract check refuses a clip; a file wouldn't go either"
