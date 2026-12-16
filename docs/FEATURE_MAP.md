@@ -3549,7 +3549,7 @@ through `window.hermes.storage`, so a tracker or a checklist remembers what
 the user did. A reply shows one with `::page{id="…"}` (optionally `v="N"`).
 Called Pages in code and on the host, Live Pages on screen (see Rulings).
 
-**Siblings:** chats, project chats, Bot Chat and group rooms' bot messages
+**Siblings:** Live Pages’ Create presentation action (drafts an unsent Hermes message) and Present slides (in the full-screen viewer) · chats, project chats, Bot Chat and group rooms' bot messages
 (the `::page` card on every Markdown surface with a dashboard to read it; a
 surface without one shows the not-available card) · the `::preview` card
 and its full-screen sheet (Cards drawn in web pages: the same block, room,
@@ -3590,6 +3590,7 @@ calls go through its own connection. Not applicable: the row on a bot's
 overview (the desktop has no bot overview).
 
 **Code**
+- Presentations: `Conduit/Services/LivePresentation.swift` (HTML contract and navigation), `Conduit/Views/V2/V2PagesViews.swift` (draft and viewer), `ConduitTests/LivePresentationTests.swift` and `docs/LIVE_PRESENTATIONS.md`
 - Models, client and list model: `Conduit/Services/Pages.swift` (PageSummary, PageVersion, PageMeta, PagesClient with list, meta, html, delete, data, setData and removeData, its 404/413 as gone and tooLarge; PageSource and PageRow, a page with the store that keeps it; PagesListModel's reload over every store, delete put back on refusal, shown(query:), and titled(_:query:) for Chats' search)
 - The stores and their clients: `Conduit/Services/AppState+Pages.swift` (supportsPages, pageSources, offersPages, botPageSource for one bot's own store, pagesClient(for:), another combined dashboard's through its kept connection); a chat's own (its profile on its dashboard): `Conduit/Views/Components/GatewayMediaDataURLResolver.swift` (pagesClient)
 - The grammar: `Conduit/Views/Components/TranscriptDirectives.swift` (Segment.page, PageDirective, quoted or bare values); the block: `Conduit/Views/Components/MarkdownText.swift` (MarkdownBlock.livePage); spoken: `Conduit/Voice/SpokenMediaTagFilter.swift`
@@ -3615,6 +3616,7 @@ overview (the desktop has no bot overview).
 - Eric, 2026-12-08 (built in #4248, issue 4245): a bot's overview shows a Live Pages row over its artifacts once its profile keeps a page, with the count, opening that bot's pages in the sheet; no row while it has none or where its dashboard keeps no pages (a row already showing stays, at zero, when its last page is deleted in its list, so the list isn't closed under the user). Chats' search lists the pages whose title matches under In messages, each naming whose it is when it isn't the profile in use's (as the Live Pages list does), and a tap opens the page full screen. It matches the title alone, accents and case folded as the chats are; the description stays the Live Pages list's own search. The pages are read once a search starts, from every store the list reads, not at each key.
 
 **Open gaps**
+- Presentation mode is iPhone/iPad only; on desktop the same HTML remains a scrolling Live Page. Actual iPhone and iPad presentation UI remains to be verified.
 - A page published while a search is open isn't found until the search starts again (the pages are read once per search).
 - A read that fails is quiet in both new places: a bot's overview shows no Live Pages row, and Chats' search lists no pages from a store it couldn't read (it keeps that store's pages from an earlier read, and other stores' still list), with no error or retry; both read again once the connection is back, the overview's also when its Artifacts section is opened again and the search's with the next search. The search's pages show once every store has answered, so a slow store holds the others' back. A search drops the pages it found once no store keeps pages.
 - Not seen on a device: the overview's Live Pages row and its pushed list, and the search's Live Pages section.

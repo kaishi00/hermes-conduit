@@ -48,6 +48,17 @@ struct V2PagesPage: View {
         }
         .navigationTitle(Text(AppLocalization.string("Live Pages")))
         .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            if appState.supportsPages {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        appState.startNewChatFromLink(NewChatLink(text: LivePresentation.prompt, sends: false))
+                    } label: {
+                        Label("Create presentation", systemImage: "rectangle.stack.badge.plus")
+                    }
+                }
+            }
+        }
         .pageSearchable(text: $query, prompt: Text(AppLocalization.string("Search Live Pages", table: .chat)))
         .safeAreaInset(edge: .bottom, spacing: 0) {
             V2ListCallBar()
@@ -266,6 +277,7 @@ struct PageViewerSheet: View {
     @State private var reloads = 0
     @State private var storages = PageStorageCache()
     @State private var shareFailed = false
+    @State private var presentation: PresentationDeck?
     /// Counts loads, so only the newest one's answer is shown: another
     /// version picked, or Reload tapped again, while one is read.
     @State private var loads = 0
@@ -339,6 +351,12 @@ struct PageViewerSheet: View {
                             Label(AppLocalization.string("All Live Pages", table: .chat), systemImage: "square.stack")
                         }
                     }
+                    if let html, LivePresentation.recognizes(html) {
+                        Button { presentation = PresentationDeck(title: title, html: html) } label: {
+                            Label("Present slides", systemImage: "play.rectangle")
+                        }
+                        .accessibilityIdentifier("livePages.presentSlides")
+                    }
                     versionMenu
                     Button {
                         share()
@@ -363,6 +381,9 @@ struct PageViewerSheet: View {
                         .background(.bar)
                 }
             }
+        }
+        .fullScreenCover(item: $presentation) { deck in
+            PresentedLivePage(title: deck.title, html: deck.html)
         }
         .task { await load(reloading: html != nil) }
         .alert(Text("Couldn't open the share sheet. Try again."), isPresented: $shareFailed) {
@@ -446,6 +467,46 @@ struct PageViewerSheet: View {
               MediaPreviewPresenter.shared.presentShare(stagedFile: staged.file, in: staged.directory) else {
             shareFailed = true
             return
+        }
+    }
+}
+
+/// Freeze the selected version when Present is tapped, even if an in-flight
+/// Live Page refresh later changes the ordinary reader.
+private struct PresentationDeck: Identifiable {
+    let id = UUID()
+    let title: String
+    let html: String
+}
+
+/// Presentation can use the existing isolated HTML renderer, but does
+/// not expose the Live Page's host storage bridge or persist slide state.
+private struct PresentedLivePage: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    let title: String
+    let html: String
+
+    var body: some View {
+        NavigationStack {
+            HTMLPreviewWebView(
+                html: HTMLPreviewPage.framed(
+                    html, theme: HTMLPreviewTheme(light: colorScheme == .light),
+                    presentation: .fullScreen,
+                    headAddition: LivePresentation.prelude(
+                        previous: AppLocalization.string("Previous slide"),
+                        next: AppLocalization.string("Next slide"),
+                        countLabel: AppLocalization.string("Slide")
+                    )
+                ),
+                interactive: true,
+                onFailed: { dismiss() }
+            )
+            .navigationTitle(Text(verbatim: title))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+            }
         }
     }
 }

@@ -787,8 +787,8 @@ enum HTMLPreviewPage {
     /// `storage`: a Live Page opened by its id, handed `window.hermes`
     /// with its storage before its own scripts run (PageStorageBridge).
     static func framed(_ document: String, theme: HTMLPreviewTheme, presentation: Presentation,
-                       storage: Bool = false) -> String {
-        let prelude = themePrelude(theme, presentation: presentation) + (storage ? PageStorageBridge.script : "")
+                       storage: Bool = false, headAddition: String = "") -> String {
+        let prelude = themePrelude(theme, presentation: presentation) + (storage ? PageStorageBridge.script : "") + headAddition
         let withPrelude: String
         if let headEnd = openingTagEnd("head", in: document) ?? openingTagEnd("html", in: document) {
             withPrelude = String(document[..<headEnd]) + prelude + String(document[headEnd...])
