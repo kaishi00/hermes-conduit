@@ -494,15 +494,24 @@ extension FloatingLiveCardController: AVPictureInPictureControllerDelegate {
 
     nonisolated func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
         Task { @MainActor [weak self] in
-            self?.isPiPActive = false
-            self?.deactivatePiPAudioSessionIfOwned()
+            guard let self else { return }
+            self.isPiPActive = false
+            if self.active == nil {
+                self.deactivatePiPAudioSessionIfOwned()
+            }
         }
     }
 
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         Task { @MainActor [weak self] in
-            self?.isPiPActive = false
-            self?.deactivatePiPAudioSessionIfOwned()
+            guard let self else { return }
+            self.isPiPActive = false
+            // Keep the `.standalonePlayback` lease armed while a card stays
+            // floated so automatic background PiP handover still engages on
+            // the next backgrounding; `dismiss()` releases it via `teardownPiP()`.
+            if self.active == nil {
+                self.deactivatePiPAudioSessionIfOwned()
+            }
         }
     }
 

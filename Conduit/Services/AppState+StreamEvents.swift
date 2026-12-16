@@ -94,6 +94,10 @@ extension AppState {
         } else {
             resolvedTurnFailure = nil
         }
+        // Route matching conduit_show updates to a floated live card before
+        // background-chat consumption or reconciliation buffering so chats
+        // left mid-reply, idle chats, and far chats keep updating live (#4702).
+        observeFloatingLiveCardStreamEvent(event)
         // A chat left mid-reply follows the rest of it (stage 2).
         if applyBackgroundChatEvent(event, turnFailure: resolvedTurnFailure) { return }
         if bufferIfReconciling(event, turnGeneration: turnGeneration, turnFailure: resolvedTurnFailure) { return }
@@ -798,6 +802,38 @@ extension AppState {
         }
     }
 
+    /// Routes a `conduit_show` `.toolComplete` event to the active floating
+    /// live card regardless of whether its chat is currently on screen,
+    /// followed in the background, or idle.
+    func observeFloatingLiveCardStreamEvent(_ event: StreamEvent) {
+        guard isFloatingLiveCardActive,
+              case .toolComplete(sessionId: _, toolName: let name, toolOutput: let output, toolID: let toolCallId) = event,
+              name.lowercased() == RichCard.toolName else { return }
+        let streamSessionId = sessionID(for: event)
+        let syntheticTool = ToolActivity(id: toolCallId, name: name, input: nil, output: output, status: .complete)
+        let cards = RichCard.cards(for: syntheticTool)
+        guard cards.contains(where: { $0.live != nil }) else { return }
+        let scopeProfile = presentationProfile(for: streamSessionId)
+        var candidateIDs = presentationCacheSessionIDs(for: streamSessionId)
+        if !streamSessionId.isEmpty, !candidateIDs.contains(streamSessionId) {
+            candidateIDs.append(streamSessionId)
+        }
+        let dashboard = activeDashboardID
+        floatingLiveCard.updateIfMatching(
+            cards: cards,
+            dashboardID: dashboard,
+            profile: scopeProfile,
+            sessionIDs: candidateIDs,
+            sameChat: { [weak self] known, incoming in
+                guard let self else { return known == incoming }
+                return self.composerDraftKeysAreSameChat(
+                    ComposerDraftKey(dashboard: dashboard, profile: scopeProfile, sessionID: known),
+                    ComposerDraftKey(dashboard: dashboard, profile: scopeProfile, sessionID: incoming)
+                )
+            }
+        )
+    }
+
     func applyStreamEvent(
         _ event: StreamEvent,
         turnFailure: TurnFailure? = nil,
@@ -805,37 +841,6 @@ extension AppState {
         authoritativeApprovalsMode: String? = nil
     ) {
         let streamSessionId = sessionID(for: event)
-        // Route matching conduit_show updates to a floated live card even when
-        // its chat was left idle and is no longer the active session on screen.
-        if case .toolComplete(_, let toolCallId, let rawName, let output) = event,
-           let name = rawName,
-           name.lowercased() == RichCard.toolName,
-           isFloatingLiveCardActive,
-           !eventBelongsToActiveSession(streamSessionId) {
-            let syntheticTool = ToolActivity(id: toolCallId, name: name, input: nil, output: output, status: .complete)
-            let cards = RichCard.cards(for: syntheticTool)
-            if cards.contains(where: { $0.live != nil }) {
-                let scopeProfile = presentationProfile(for: streamSessionId)
-                var candidateIDs = presentationCacheSessionIDs(for: streamSessionId)
-                if !streamSessionId.isEmpty, !candidateIDs.contains(streamSessionId) {
-                    candidateIDs.append(streamSessionId)
-                }
-                let dashboard = activeDashboardID
-                floatingLiveCard.updateIfMatching(
-                    cards: cards,
-                    dashboardID: dashboard,
-                    profile: scopeProfile,
-                    sessionIDs: candidateIDs,
-                    sameChat: { [weak self] known, incoming in
-                        guard let self else { return known == incoming }
-                        return self.composerDraftKeysAreSameChat(
-                            ComposerDraftKey(dashboard: dashboard, profile: scopeProfile, sessionID: known),
-                            ComposerDraftKey(dashboard: dashboard, profile: scopeProfile, sessionID: incoming)
-                        )
-                    }
-                )
-            }
-        }
         guard eventBelongsToActiveSession(streamSessionId) else { return }
         defer { schedulePresentationCacheFlush(for: streamSessionId) }
         noteOpenChatStreamEvent()

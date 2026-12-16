@@ -516,7 +516,13 @@ extension AppState {
             event = .noticeClear(sessionId: sessionId, key: key, everyChat: false)
             isNoticeClear = true
         }
-        guard isNoticeClear || keptDashboardFollowsChats(id) else { return }
+        let routesFloatingCard: Bool
+        if isFloatingLiveCardActive, floatingLiveCardDashboardID == id, case .toolComplete = event {
+            routesFloatingCard = true
+        } else {
+            routesFloatingCard = false
+        }
+        guard isNoticeClear || keptDashboardFollowsChats(id) || routesFloatingCard else { return }
         let turnGeneration = client.deliveringEventGeneration
         let admissionID = client.deliveringEventAdmissionID
         act(onRuntime: kept.runtime) {

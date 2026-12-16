@@ -143,4 +143,50 @@ extension AppStateVoiceCapabilityTests {
         let afterDismiss = await Task.detached { controller.isPlaybackPausedThreadSafe }.value
         XCTAssertFalse(afterDismiss)
     }
+
+    @MainActor
+    func testAppStateHandleStreamEventUpdatesFloatingCardForIdleAndBackgroundChats() throws {
+        let appState = AppState()
+        appState.activeSessionId = "chat-b"
+        let initial = try XCTUnwrap(RichCard.cards(raw: [[
+            "type": "status",
+            "title": "Deploy",
+            "live": "deploy",
+            "status": ["state": "Step 1", "phase": "active"],
+        ]]).first)
+        appState.floatingLiveCard.float(
+            initial,
+            dashboardID: appState.activeDashboardID,
+            profile: appState.activeProfile,
+            sessionID: "chat-a",
+            sessionIDs: ["chat-a"]
+        )
+        XCTAssertTrue(appState.isFloatingLiveCardActive)
+
+        // 1) Idle non-active chat updates the floating card via handleStreamEvent.
+        let step2Output = #"{"ok":true,"cards":[{"type":"status","title":"Deploy","live":"deploy","status":{"state":"Step 2","phase":"active"}}]}"#
+        appState.handleStreamEvent(
+            .toolComplete(sessionId: "chat-a", toolName: "conduit_show", toolOutput: step2Output, toolID: "tc-1")
+        )
+        XCTAssertEqual(appState.floatingLiveCard.active?.card.status?.state, "Step 2")
+
+        // 2) A chat followed in backgroundChats (left mid-reply) also updates the floating card.
+        appState.backgroundChats = [
+            BackgroundChat(
+                sessionIDs: ["chat-a"],
+                durableSessionID: "chat-a",
+                title: "Deploy",
+                dashboardID: appState.activeDashboardID ?? UUID(),
+                profile: appState.activeProfile,
+                isBotChat: false,
+                rows: [],
+                streamingText: "Working"
+            )
+        ]
+        let step3Output = #"{"ok":true,"cards":[{"type":"status","title":"Deploy","live":"deploy","status":{"state":"Done","phase":"done"}}]}"#
+        appState.handleStreamEvent(
+            .toolComplete(sessionId: "chat-a", toolName: "conduit_show", toolOutput: step3Output, toolID: "tc-2")
+        )
+        XCTAssertEqual(appState.floatingLiveCard.active?.card.status?.state, "Done")
+    }
 }

@@ -320,14 +320,12 @@ private struct RichCardFloatButtonObserved: View {
         if let hostDashboard, let activeDash = active.dashboardID, hostDashboard != activeDash {
             return false
         }
-        if let cardActions, !cardActions.sessionIDs.isEmpty {
-            return controller.isFloating(
-                liveName: liveName,
-                dashboardID: hostDashboard ?? active.dashboardID,
-                sessionIDs: cardActions.sessionIDs
-            )
-        }
-        return true
+        guard let cardActions, !cardActions.sessionIDs.isEmpty else { return false }
+        return controller.isFloating(
+            liveName: liveName,
+            dashboardID: hostDashboard ?? active.dashboardID,
+            sessionIDs: cardActions.sessionIDs
+        )
     }
 
     var body: some View {
