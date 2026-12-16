@@ -41,6 +41,7 @@ final class StreamedMediaController: UINavigationController {
     private nonisolated(unsafe) var interruption: NSObjectProtocol?
     private var sharing: Task<Void, Never>?
     private var fellBack = false
+    private var recovering: Task<Void, Never>?
 
     init(asset: AVURLAsset, title: String, download: (@MainActor () async throws -> DashboardDownloadedFile)?) {
         player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
@@ -128,6 +129,7 @@ final class StreamedMediaController: UINavigationController {
         // Share's sheet over the player isn't the player going away.
         guard isBeingDismissed || presentingViewController == nil else { return }
         sharing?.cancel()
+        recovering?.cancel()
         player.pause()
         RichAudioPlayer.endPlayback()
         endTurning()
@@ -192,12 +194,17 @@ final class StreamedMediaController: UINavigationController {
     /// the file downloads whole and opens in Quick Look, as it did before
     /// streaming, once; with no download, the player shows its own failure.
     private func playbackFailed() {
-        guard let download, !fellBack, sharing == nil else { return }
+        guard let download, !fellBack else { return }
         fellBack = true
-        sharing = Task { @MainActor [weak self] in
-            defer { self?.sharing = nil }
+        // its own download, so a Share under way neither blocks it nor is cut short
+        recovering = Task { @MainActor [weak self] in
+            defer { self?.recovering = nil }
             do {
                 let file = try await download()
+                // a share sheet up over the player closes first
+                while !Task.isCancelled, self?.presentedViewController != nil {
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                }
                 guard let self, !Task.isCancelled, self.presentingViewController != nil else {
                     MediaPreviewPresenter.removeDirectory(file.directory)
                     return
