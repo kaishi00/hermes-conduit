@@ -400,7 +400,8 @@ enum SavedDashboardRegistryStore {
     /// The ids of the dashboards this build can't read, in the main record
     /// and set aside, so a sweep for removed dashboards doesn't take one of
     /// them for removed. Nil while one has no id to read: then which are
-    /// saved isn't known.
+    /// saved isn't known. A record that isn't JSON holds none a build could
+    /// read.
     static func unreadableDashboardIDs() -> Set<UUID>? {
         var records = setAsideRecords()
         switch read() {
@@ -410,8 +411,9 @@ enum SavedDashboardRegistryStore {
         }
         var ids = Set<UUID>()
         for record in records {
-            guard let object = (try? JSONSerialization.jsonObject(with: record)) as? [String: Any],
-                  let entries = object["dashboards"] as? [Any] else { return nil }
+            // Not JSON at all: no build reads a dashboard from it.
+            guard let object = (try? JSONSerialization.jsonObject(with: record)) as? [String: Any] else { continue }
+            guard let entries = object["dashboards"] as? [Any] else { return nil }
             for entry in entries {
                 guard let id = ((entry as? [String: Any])?["id"] as? String).flatMap(UUID.init(uuidString:)) else { return nil }
                 ids.insert(id)
@@ -620,8 +622,10 @@ enum SavedDashboardMigrator {
         // An empty registry beside an old password is an upgrade that ran on
         // a locked phone with only that password saved, which it couldn't
         // read: migrate again now that it can.
+        // Not when that registry is only what this build could read of it:
+        // the password may be a dashboard's it couldn't.
         if let read = stored.registry,
-           !(read.dashboards.isEmpty && KeychainHelper.loadCredentials() != nil) {
+           !(read.dashboards.isEmpty && !stored.isPartly && KeychainHelper.loadCredentials() != nil) {
             // What an earlier build set aside and this one can read is back.
             let existing = SavedDashboardRegistryStore.restoringSetAside(into: read)
             // The password record is adoptLeftoverCredentials' to retire:

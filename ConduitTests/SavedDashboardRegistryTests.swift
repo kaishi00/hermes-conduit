@@ -223,25 +223,36 @@ final class SavedDashboardRegistryTests: XCTestCase {
         let saved = #"{"schemaVersion":1,"dashboards":[{"id":"\#(pi.uuidString)","label":7,"normalizedURL":"https://pi.example.com"}]}"#
         KeychainHelper.saveDashboardRegistryData(Data(saved.utf8))
         XCTAssertEqual(SavedDashboardRegistryStore.unreadableDashboardIDs(), [pi])
-        // One with no id to read: which are saved isn't known.
+        // A record that isn't JSON holds none a build could read.
         SavedDashboardRegistryStore.setAside(Data("damaged".utf8))
+        XCTAssertEqual(SavedDashboardRegistryStore.unreadableDashboardIDs(), [pi])
+        // One with no id to read: which are saved isn't known.
+        SavedDashboardRegistryStore.setAside(Data(#"{"schemaVersion":1,"dashboards":[{"label":"VPS"}]}"#.utf8))
         XCTAssertNil(SavedDashboardRegistryStore.unreadableDashboardIDs())
     }
 
-    func testAMigrationThatCantBeSavedKeepsTheOldRecords() {
-        // Nothing in the main record is readable here, and it can't be set
-        // aside, so the migrated registry can't be saved over it.
+    func testAPasswordBesideARegistryThisBuildCantReadIsKept() {
+        // Nothing in the registry is readable here: the old password may be
+        // that dashboard's, so it isn't migrated to a new one.
         let saved = #"{"schemaVersion":1,"dashboards":[{"id":"not-a-uuid","label":"VPS","normalizedURL":"https://hermes.example.com"}]}"#
         KeychainHelper.saveDashboardRegistryData(Data(saved.utf8))
+        KeychainHelper.saveCredentials(legacyCredentials)
+
+        XCTAssertTrue(SavedDashboardMigrator.loadRegistry(defaults: defaults).dashboards.isEmpty)
+        XCTAssertEqual(KeychainHelper.loadDashboardRegistryData(), Data(saved.utf8))
+        XCTAssertEqual(KeychainHelper.loadCredentials(), legacyCredentials)
+    }
+
+    func testAMigrationThatCantBeSavedKeepsTheOldRecords() {
         KeychainHelper.saveConnection(HermesConnection(baseUrl: legacyURL, ticket: "legacy"))
         KeychainHelper.saveCredentials(legacyCredentials)
-        backend.failingAccounts = [KeychainHelper.setAsideDashboardRegistryAccount]
+        backend.failingAccounts = [KeychainHelper.dashboardRegistryAccount]
         defer { backend.failingAccounts = [] }
 
         let registry = SavedDashboardMigrator.loadRegistry(defaults: defaults)
         if let id = registry.activeDashboardID { track(id) }
 
-        XCTAssertEqual(KeychainHelper.loadDashboardRegistryData(), Data(saved.utf8))
+        XCTAssertNil(KeychainHelper.loadDashboardRegistryData())
         XCTAssertEqual(KeychainHelper.loadCredentials(), legacyCredentials, "Kept for the next launch to migrate again")
         XCTAssertEqual(KeychainHelper.loadConnection()?.ticket, "legacy")
     }

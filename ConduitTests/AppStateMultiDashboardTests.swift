@@ -989,6 +989,26 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: foo.id)?.normalizedURL, "http://127.0.0.1:9119")
     }
 
+    func testRespellingADashboardsOwnAddressMovesItThere() {
+        let mac = dashboard("Mac", "https://mac.lan")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac]))
+        appState.noteDashboardHermesName(mac.id, "Studio")
+        KeychainHelper.saveCredentials(
+            DashboardCredentials(baseURL: "https://mac.lan:443", username: "hermes", password: "s3cret", requiresFaceID: false),
+            dashboardID: mac.id
+        )
+
+        // Its own address, spelled another way, isn't another dashboard's.
+        appState.stageDashboardMove(mac.id, toNormalizedURL: "https://mac.lan:443")
+        appState.settlePendingDashboardMove(mac.id)
+
+        let moved = appState.savedDashboardRegistry.dashboard(with: mac.id)
+        XCTAssertEqual(moved?.normalizedURL, "https://mac.lan:443")
+        XCTAssertNil(moved?.pendingURL)
+        XCTAssertEqual(moved?.hermesName, "Studio", "the same Hermes")
+        XCTAssertEqual(KeychainHelper.loadCredentials(dashboardID: mac.id)?.password, "s3cret")
+    }
+
     func testAnotherSpellingOfASavedAddressIsThatDashboard() {
         let mac = dashboard("Mac", "https://mac.tailnet.ts.net")
         let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac]))

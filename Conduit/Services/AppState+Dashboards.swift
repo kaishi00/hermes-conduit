@@ -623,22 +623,25 @@ extension AppState {
     func settlePendingDashboardMove(_ id: UUID) -> SavedDashboard? {
         guard let dashboard = savedDashboardRegistry.dashboard(with: id) else { return nil }
         guard let newURL = dashboard.pendingURL else { return dashboard }
-        if savedDashboardRegistry.dashboard(atNormalizedURL: newURL) != nil {
+        // Another dashboard's address. Its own, spelled another way, is a
+        // move to that spelling.
+        if let owner = savedDashboardRegistry.dashboard(atNormalizedURL: newURL), owner.id != id {
             dropPendingDashboardMoves(toNormalizedURL: newURL)
             return savedDashboardRegistry.dashboard(with: id)
         }
         let oldURL = dashboard.normalizedURL
-        let sameOrigin = LoginCloudflareHandoff.sameOrigin(oldURL, newURL)
+        let sameListener = SavedDashboardAddress.isSameListener(newURL, oldURL)
+        let sameOrigin = sameListener || LoginCloudflareHandoff.sameOrigin(oldURL, newURL)
         // The same host on the other scheme is the same Hermes: what its
         // chats kept stays, and a move to https takes its saved password.
-        let sameHermes = SavedDashboardAddress.differsOnlyByScheme(newURL, oldURL)
+        let sameHermes = sameListener || SavedDashboardAddress.differsOnlyByScheme(newURL, oldURL)
         KeychainHelper.clearSavedSession(dashboardID: id)
         if !sameOrigin {
             KeychainHelper.clearNativeOAuthTokens(dashboardID: id)
         }
         if let credentials = KeychainHelper.loadCredentials(dashboardID: id),
            Self.normalizedDashboardURL(credentials.baseURL) != newURL {
-            if sameHermes, SavedDashboardAddress.isSecure(newURL), Self.normalizedDashboardURL(credentials.baseURL) == oldURL {
+            if sameHermes, sameListener || SavedDashboardAddress.isSecure(newURL), Self.normalizedDashboardURL(credentials.baseURL) == oldURL {
                 KeychainHelper.saveCredentials(
                     DashboardCredentials(baseURL: newURL, username: credentials.username,
                                          password: credentials.password, requiresFaceID: credentials.requiresFaceID),
