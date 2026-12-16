@@ -1290,6 +1290,10 @@ extension AppState {
         }
     }
 
+    /// One poll of the open room now, after a change of the user's
+    /// (Members in Group Settings).
+    func pollActiveRoomNow(epoch: Int) async { await pollActiveRoomOnce(epoch: epoch) }
+
     private func pollActiveRoomOnce(epoch: Int) async {
         // Backgrounded, or the room's tab hidden: skip the tick (no RPCs
         // while nobody sees the room); the loop resumes polling on the
