@@ -233,6 +233,7 @@ extension AppState {
     func editPendingComposerSend() {
         guard let pending = pendingComposerSendOnScreen else { return }
         cancelPendingComposerSendRecheck()
+        SendTrace.shared.forgetWaiting(pending.id)
         pendingComposerSend = nil
         composerNotice = nil
         composerRestoreRequests.append(restoreRequest(for: pending, key: durableComposerDraftKeyOnScreen, focuses: true))
@@ -361,7 +362,7 @@ extension AppState {
             let sent = await SendTrace.$sending.withValue(tap) {
                 SendTrace.shared.note("The waiting message goes now the chat is ready")
                 let sent = await self.submitComposer(text: pending.outboundText, context: context)
-                SendTrace.shared.note(sent ? "Left the composer" : "Not sent: it goes back to the draft")
+                SendTrace.shared.note(sent ? "Left the composer" : "Didn't leave the composer (Hermes may still have it, see above)")
                 return sent
             }
             self.shownChat.deliveringPendingComposerSendIDs.remove(pending.id)
@@ -429,6 +430,7 @@ extension AppState {
     /// so its words go into the composer on screen instead, unsent (see
     /// `goneChatDraftKey(for:)`).
     func returnPendingComposerSendToDraft(_ pending: PendingComposerSend, saysWhy: Bool = true) {
+        SendTrace.shared.forgetWaiting(pending.id)
         let onScreen = isOnScreen(pending)
         let chatIsGone = !onScreen && pendingComposerSendChatIsGone(pending)
         if pendingComposerSend?.id == pending.id {

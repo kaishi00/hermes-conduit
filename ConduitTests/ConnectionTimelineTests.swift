@@ -304,5 +304,21 @@ extension DashboardTicketBridgeTests {
         let again = UUID()
         SendTrace.$sending.withValue(waitingTap) { trace.noteWaiting(again) }
         XCTAssertEqual(trace.tap(waiting: again), waitingTap)
+        // A requeue joining a message a later tap already left waiting keeps that tap.
+        let joined = UUID()
+        let latest = trace.begin("Send tapped: text, chat not ready")
+        trace.noteWaiting(joined)
+        SendTrace.$sending.withValue(waitingTap) { trace.noteWaiting(joined) }
+        XCTAssertEqual(trace.tap(waiting: joined), latest)
+        // A message handed back to the draft leaves no owner behind.
+        trace.noteWaiting(joined)
+        trace.forgetWaiting(joined)
+        XCTAssertEqual(trace.tap(waiting: joined), -1)
+        // A send the composer didn't make (a voice turn, a link) writes nothing into the tap's trace.
+        trace.noteSend("Message failed")
+        XCTAssertEqual(trace.timeline?.events.count, 1)
+        SendTrace.$sending.withValue(latest) { trace.noteSend("Hermes took the message: accepted") }
+        XCTAssertEqual(trace.timeline?.events.last?.label, "Hermes took the message: accepted")
+        XCTAssertTrue(trace.timeline?.report.contains("last Send tap, ") == true, "the trace carries its tap's clock time")
     }
 }
