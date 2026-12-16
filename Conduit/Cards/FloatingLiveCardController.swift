@@ -192,6 +192,8 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
     private var throttle = FloatingLiveCardThrottle()
     private var scheduledPiPRender: Task<Void, Never>?
     private var pipImagePrefetchTask: Task<Void, Never>?
+    private var failedImagePrefetchAt: [URL: Date] = [:]
+    private static let failedImagePrefetchBackoff: TimeInterval = 60
 
     /// System PiP machinery (only attached while a live card is active).
     let displayLayer = AVSampleBufferDisplayLayer()
@@ -369,6 +371,7 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         scheduledPiPRender = nil
         pipImagePrefetchTask?.cancel()
         pipImagePrefetchTask = nil
+        failedImagePrefetchAt.removeAll()
         throttle.reset()
         pendingWhilePaused = nil
         isPaused = false
@@ -511,15 +514,36 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         prefetchUncachedPiPImagesIfNeeded(for: state.card)
     }
 
-    private func prefetchUncachedPiPImagesIfNeeded(for card: RichCard) {
-        let urls: [URL] = card.media.compactMap { item -> URL? in
-            let url = item.kind == .image ? item.url : item.artwork
-            guard let url, BoundedRemoteImage.cachedImage(url, maxPixelSize: BoundedRemoteImage.replyMaxPixelSize) == nil else {
-                return nil
+    /// Media image targets for PiP prefetching, using the exact `maxPixelSize`
+    /// each `RichCardImage` view reads (`512` for audio artwork, `2048` for tiles).
+    static func pipImagePrefetchTargets(for card: RichCard) -> [(url: URL, maxPixelSize: CGFloat)] {
+        card.media.compactMap { item -> (URL, CGFloat)? in
+            switch item.kind {
+            case .image:
+                return (item.url, BoundedRemoteImage.replyMaxPixelSize)
+            case .video:
+                guard let artwork = item.artwork else { return nil }
+                return (artwork, BoundedRemoteImage.replyMaxPixelSize)
+            case .audio:
+                guard let artwork = item.artwork else { return nil }
+                return (artwork, 512)
             }
-            return url
         }
-        guard !urls.isEmpty else {
+    }
+
+    private func prefetchUncachedPiPImagesIfNeeded(for card: RichCard) {
+        let now = Date()
+        let targets = Self.pipImagePrefetchTargets(for: card).filter { target in
+            if BoundedRemoteImage.cachedImage(target.url, maxPixelSize: target.maxPixelSize) != nil {
+                return false
+            }
+            if let failedAt = failedImagePrefetchAt[target.url],
+               now.timeIntervalSince(failedAt) < Self.failedImagePrefetchBackoff {
+                return false
+            }
+            return true
+        }
+        guard !targets.isEmpty else {
             pipImagePrefetchTask?.cancel()
             pipImagePrefetchTask = nil
             return
@@ -527,10 +551,17 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         pipImagePrefetchTask?.cancel()
         pipImagePrefetchTask = Task { @MainActor [weak self] in
             var loadedAny = false
-            for url in urls {
+            for target in targets {
                 if Task.isCancelled { return }
-                let outcome = await BoundedRemoteImage.load(url, maxPixelSize: BoundedRemoteImage.replyMaxPixelSize)
-                if case .image = outcome { loadedAny = true }
+                let outcome = await BoundedRemoteImage.load(target.url, maxPixelSize: target.maxPixelSize)
+                guard let self, !Task.isCancelled else { return }
+                switch outcome {
+                case .image:
+                    self.failedImagePrefetchAt.removeValue(forKey: target.url)
+                    loadedAny = true
+                case .tooLarge, .unavailable:
+                    self.failedImagePrefetchAt[target.url] = Date()
+                }
             }
             guard let self, !Task.isCancelled, loadedAny, self.active?.card == card else { return }
             self.renderAndEnqueueCurrentFrame()

@@ -361,4 +361,87 @@ extension AppStateVoiceCapabilityTests {
         appState.performSignInRequired(pendingFailure: .signInExpired, keepingNativeGrant: true)
         XCTAssertEqual(appState.floatingLiveCard.active?.dashboardID, vps.id)
     }
+
+    @MainActor
+    func testFloatingPiPCardHoldsKeptDashboardThroughBackgroundGraceAndReleasesOnStop() throws {
+        var mac = SavedDashboard(
+            id: UUID(),
+            label: "Mac",
+            normalizedURL: "https://mac-\(UUID().uuidString.lowercased()).invalid"
+        )
+        mac.combined = true
+        var vps = SavedDashboard(
+            id: UUID(),
+            label: "VPS",
+            normalizedURL: "https://vps-\(UUID().uuidString.lowercased()).invalid"
+        )
+        vps.combined = true
+        let registry = SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps])
+        let appState = AppState(dashboardRegistry: registry)
+        addTeardownBlock { @MainActor in appState.floatingLiveCard.dismiss() }
+
+        let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "t")
+        let client = HermesClient(connection: connection, profile: "default", keepaliveInterval: nil, monitorsPath: false)
+        let held = HeldDashboardRequests(baseURL: vps.normalizedURL, dashboardID: vps.id)
+        addTeardownBlock { @MainActor in held.releaseAll() }
+        let kept = KeptDashboardRuntime(client: client, bridge: held.bridge, connection: connection, keptAt: Date())
+        appState.keptDashboardRuntimes[vps.id] = kept
+
+        let card = try XCTUnwrap(RichCard.cards(raw: [[
+            "type": "status",
+            "title": "Remote Build",
+            "live": "remote-build",
+            "status": ["state": "Running", "phase": "active"],
+        ]]).first)
+        appState.floatingLiveCard.float(
+            card,
+            dashboardID: vps.id,
+            profile: "default",
+            sessionID: "vps-chat-1",
+            sessionIDs: ["vps-chat-1"]
+        )
+
+        // While floating only in-app (PiP not active), background grace does not hold vps.
+        XCTAssertFalse(appState.floatingPiPCardHolds(dashboard: vps.id))
+
+        // While system PiP is active for vps's card, background grace keeps vps's runtime alive.
+        appState.isFloatingLiveCardPiPActive = true
+        XCTAssertTrue(appState.floatingPiPCardHolds(dashboard: vps.id))
+        XCTAssertFalse(appState.floatingPiPCardHolds(dashboard: mac.id))
+        appState.dropUnheldKeptDashboardRuntimesForBackground()
+        XCTAssertNotNil(appState.keptDashboardRuntimes[vps.id],
+                        "active system PiP card must keep its kept dashboard runtime through background grace")
+        XCTAssertTrue(appState.isFloatingLiveCardActive)
+
+        // Once PiP stops, background grace releases the kept runtime normally.
+        appState.isFloatingLiveCardPiPActive = false
+        XCTAssertFalse(appState.floatingPiPCardHolds(dashboard: vps.id))
+        appState.dropUnheldKeptDashboardRuntimesForBackground()
+        XCTAssertNil(appState.keptDashboardRuntimes[vps.id])
+        XCTAssertFalse(appState.isFloatingLiveCardActive)
+    }
+
+    @MainActor
+    func testPiPImagePrefetchTargetsMatchAudioAndTileSizes() throws {
+        let card = try XCTUnwrap(RichCard.cards(raw: [[
+            "type": "media",
+            "title": "Media Mix",
+            "source": ["name": "Example"],
+            "live": "media-mix",
+            "media": [
+                ["kind": "image", "url": "https://example.com/photo.png"],
+                ["kind": "video", "url": "https://example.com/clip.mp4", "artwork": "https://example.com/poster.jpg"],
+                ["kind": "audio", "url": "https://example.com/track.mp3", "artwork": "https://example.com/cover.jpg"],
+            ],
+        ]]).first)
+
+        let targets = FloatingLiveCardController.pipImagePrefetchTargets(for: card)
+        XCTAssertEqual(targets.count, 3)
+        XCTAssertEqual(targets[0].url.absoluteString, "https://example.com/photo.png")
+        XCTAssertEqual(targets[0].maxPixelSize, BoundedRemoteImage.replyMaxPixelSize)
+        XCTAssertEqual(targets[1].url.absoluteString, "https://example.com/poster.jpg")
+        XCTAssertEqual(targets[1].maxPixelSize, BoundedRemoteImage.replyMaxPixelSize)
+        XCTAssertEqual(targets[2].url.absoluteString, "https://example.com/cover.jpg")
+        XCTAssertEqual(targets[2].maxPixelSize, 512)
+    }
 }

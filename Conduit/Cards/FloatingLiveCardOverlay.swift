@@ -65,10 +65,7 @@ struct FloatingLiveCardOverlay: View {
                                     dragOffset = value.translation
                                 }
                                 .onEnded { value in
-                                    let origin = dragStartCenter ?? CGPoint(
-                                        x: cardFrame.midX - dragOffset.width,
-                                        y: cardFrame.midY - dragOffset.height
-                                    )
+                                    let origin = dragStartCenter ?? CGPoint(x: cardFrame.midX, y: cardFrame.midY)
                                     dragStartCenter = nil
                                     let projected = CGPoint(
                                         x: origin.x + value.predictedEndTranslation.width,

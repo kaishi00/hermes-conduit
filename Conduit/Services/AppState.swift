@@ -5159,7 +5159,12 @@ final class AppState: ObservableObject {
             self?.floatingLiveCardDashboardID = state?.dashboardID
         }
         controller.onPiPActiveChanged = { [weak self] active in
-            self?.isFloatingLiveCardPiPActive = active
+            guard let self else { return }
+            let wasActive = self.isFloatingLiveCardPiPActive
+            self.isFloatingLiveCardPiPActive = active
+            if wasActive, !active, !self.isSceneActive, !self.keptDashboardRuntimes.isEmpty {
+                self.dropKeptDashboardRuntimesAfterGrace()
+            }
         }
         controller.onRestoreFromPiP = { [weak self] state in
             self?.openFloatingLiveCardChat(state)
