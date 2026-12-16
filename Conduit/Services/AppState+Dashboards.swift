@@ -649,6 +649,11 @@ extension AppState {
                                          password: credentials.password, requiresFaceID: credentials.requiresFaceID),
                     dashboardID: id
                 )
+                // A password that didn't move would still be sent to the old
+                // address, over http after a move to https: it goes instead.
+                if KeychainHelper.loadCredentials(dashboardID: id).map({ Self.normalizedDashboardURL($0.baseURL) }) != newURL {
+                    clearSavedPassword(dashboardID: id)
+                }
             } else {
                 clearSavedPassword(dashboardID: id)
             }
