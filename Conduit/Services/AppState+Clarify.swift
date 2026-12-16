@@ -931,6 +931,12 @@ extension AppState {
             if activity.questions.allSatisfy({ $0.status == .answered }) { return }
         }
         settleClarifyCard(at: index, activity, reason: reason)
+        // Answered elsewhere: as a send told so, the question's relay copy
+        // and its Needs you row are this card's (issue 4683). Not a timeout:
+        // the plugin forgets that wait, and its copy goes with the row.
+        guard reason == "resolved", let settled = messages[index].clarify else { return }
+        keepQuestionCopiesOut(answeredOn: settled)
+        cacheMessagePresentation()
     }
 
     /// A request Hermes reported `resolved` while this device's answer was
