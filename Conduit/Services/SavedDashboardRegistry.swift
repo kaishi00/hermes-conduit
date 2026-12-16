@@ -309,40 +309,69 @@ enum SavedDashboardRegistryStore {
     }
 
     /// The record with only these dashboards: what a later build gets back.
+    /// Keys sorted, so the same rest reads the same each launch.
     private static func rest(of data: Data, keeping indices: [Int]) -> Data? {
         guard var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let entries = object["dashboards"] as? [Any] else { return nil }
         object["dashboards"] = indices.filter { entries.indices.contains($0) }.map { entries[$0] }
         object["activeDashboardID"] = nil
-        return try? JSONSerialization.data(withJSONObject: object)
+        return try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
     }
 
-    /// Keeps what this build can't read, for a build that can. The first
-    /// set aside stays until then.
+    /// The most records kept aside at once. Past it, the ones already kept
+    /// stay: they're the oldest copies of what was lost.
+    static let setAsideLimit = 8
+
+    /// What earlier launches set aside, each a record (or part of one) a
+    /// build couldn't read.
+    static func setAsideRecords() -> [Data] {
+        guard let data = KeychainHelper.loadSetAsideDashboardRegistryData() else { return [] }
+        return (try? JSONDecoder().decode([Data].self, from: data)) ?? [data]
+    }
+
+    /// Keeps what this build can't read, for a build that can, beside
+    /// whatever an earlier launch set aside.
     static func setAside(_ data: Data) {
-        guard KeychainHelper.loadSetAsideDashboardRegistryData() == nil else { return }
-        KeychainHelper.saveSetAsideDashboardRegistryData(data)
+        var records = setAsideRecords()
+        guard !records.contains(data), records.count < setAsideLimit else { return }
+        records.append(data)
+        saveSetAside(records)
+    }
+
+    @discardableResult
+    private static func saveSetAside(_ records: [Data]) -> Bool {
+        guard !records.isEmpty else {
+            KeychainHelper.clearSetAsideDashboardRegistry()
+            return true
+        }
+        guard let data = try? JSONEncoder().encode(records) else { return false }
+        return KeychainHelper.saveSetAsideDashboardRegistryData(data)
     }
 
     /// The dashboards set aside by an earlier build that this one can read,
     /// back in the registry beside those saved since (one at the same
-    /// address is already back). What it still can't read stays aside.
+    /// address is already back). What it still can't read stays aside, and
+    /// so does everything while the registry with them back isn't saved.
     static func restoringSetAside(into registry: SavedDashboardRegistry) -> SavedDashboardRegistry {
-        guard let data = KeychainHelper.loadSetAsideDashboardRegistryData() else { return registry }
-        let stored = decode(data)
-        guard let kept = stored.registry else { return registry }
+        let records = setAsideRecords()
+        guard !records.isEmpty else { return registry }
         var merged = registry
-        for dashboard in kept.dashboards
-        where merged.dashboard(with: dashboard.id) == nil && merged.dashboard(atNormalizedURL: dashboard.normalizedURL) == nil {
-            merged.dashboards.append(dashboard)
+        var stillAside: [Data] = []
+        for record in records {
+            let stored = decode(record)
+            for dashboard in stored.registry?.dashboards ?? []
+            where merged.dashboard(with: dashboard.id) == nil && merged.dashboard(atNormalizedURL: dashboard.normalizedURL) == nil {
+                merged.dashboards.append(dashboard)
+            }
+            switch stored {
+            case .partly(_, let rest): stillAside.append(rest)
+            case .unreadable(let unread): stillAside.append(unread)
+            case .registry, .absent: break
+            }
         }
         // The registry first: a restore cut short is retried.
-        if merged != registry { save(merged) }
-        if case .partly(_, let rest) = stored {
-            KeychainHelper.saveSetAsideDashboardRegistryData(rest)
-        } else {
-            KeychainHelper.clearSetAsideDashboardRegistry()
-        }
+        if merged != registry, !save(merged) { return merged }
+        if stillAside != records { saveSetAside(stillAside) }
         return merged
     }
 
@@ -378,9 +407,11 @@ enum SavedDashboardRegistryStore {
         }
     }
 
-    static func save(_ registry: SavedDashboardRegistry) {
-        guard let data = try? JSONEncoder().encode(registry) else { return }
-        KeychainHelper.saveDashboardRegistryData(data)
+    /// Whether the registry was written.
+    @discardableResult
+    static func save(_ registry: SavedDashboardRegistry) -> Bool {
+        guard let data = try? JSONEncoder().encode(registry) else { return false }
+        return KeychainHelper.saveDashboardRegistryData(data)
     }
 }
 

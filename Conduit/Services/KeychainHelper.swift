@@ -283,7 +283,8 @@ enum KeychainHelper {
 
     static let dashboardRegistryAccount = "hermes-conduit.dashboard-registry.v1"
 
-    static func saveDashboardRegistryData(_ data: Data) {
+    @discardableResult
+    static func saveDashboardRegistryData(_ data: Data) -> Bool {
         save(data, account: dashboardRegistryAccount)
     }
 
@@ -303,7 +304,8 @@ enum KeychainHelper {
     /// or damaged), kept for a build that can (issue 4706).
     static let setAsideDashboardRegistryAccount = "hermes-conduit.dashboard-registry.v1.set-aside"
 
-    static func saveSetAsideDashboardRegistryData(_ data: Data) {
+    @discardableResult
+    static func saveSetAsideDashboardRegistryData(_ data: Data) -> Bool {
         save(data, account: setAsideDashboardRegistryAccount)
     }
 

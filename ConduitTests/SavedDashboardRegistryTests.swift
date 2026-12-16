@@ -106,10 +106,10 @@ final class SavedDashboardRegistryTests: XCTestCase {
 
             XCTAssertTrue(registry.dashboards.isEmpty)
             XCTAssertEqual(KeychainHelper.loadDashboardRegistryData(), record, "Never saved over")
-            XCTAssertEqual(KeychainHelper.loadSetAsideDashboardRegistryData(), record)
+            XCTAssertEqual(SavedDashboardRegistryStore.setAsideRecords(), [record])
             // A dashboard added meanwhile is saved beside the copy set aside.
             SavedDashboardRegistryStore.save(SavedDashboardRegistry(dashboards: [SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://hermes.example.com")]))
-            XCTAssertEqual(KeychainHelper.loadSetAsideDashboardRegistryData(), record)
+            XCTAssertEqual(SavedDashboardRegistryStore.setAsideRecords(), [record])
         }
     }
 
@@ -124,7 +124,9 @@ final class SavedDashboardRegistryTests: XCTestCase {
         XCTAssertEqual(registry.dashboards.map(\.id), [mac])
         XCTAssertEqual(registry.activeDashboardID, mac)
         XCTAssertEqual(KeychainHelper.loadDashboardRegistryData(), Data(saved.utf8), "Loading saves nothing over it")
-        let setAside = try XCTUnwrap(KeychainHelper.loadSetAsideDashboardRegistryData())
+        let records = SavedDashboardRegistryStore.setAsideRecords()
+        XCTAssertEqual(records.count, 1)
+        let setAside = try XCTUnwrap(records.first)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: setAside) as? [String: Any])
         let entries = try XCTUnwrap(object["dashboards"] as? [[String: Any]])
         XCTAssertEqual(entries.map { $0["label"] as? String }, ["VPS"])
@@ -139,7 +141,10 @@ final class SavedDashboardRegistryTests: XCTestCase {
         let setAside = SavedDashboardRegistry(activeDashboardID: kept.id, dashboards: [
             kept, SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://Hermes.example.com"),
         ])
-        KeychainHelper.saveSetAsideDashboardRegistryData(try JSONEncoder().encode(setAside))
+        // And a damaged record from another launch, which stays aside.
+        let damaged = Data("not a registry".utf8)
+        SavedDashboardRegistryStore.setAside(try JSONEncoder().encode(setAside))
+        SavedDashboardRegistryStore.setAside(damaged)
         SavedDashboardRegistryStore.save(SavedDashboardRegistry(activeDashboardID: readded.id, dashboards: [readded]))
 
         let registry = SavedDashboardMigrator.loadRegistry(defaults: defaults)
@@ -147,7 +152,24 @@ final class SavedDashboardRegistryTests: XCTestCase {
         XCTAssertEqual(registry.dashboards.map(\.id), [readded.id, kept.id])
         XCTAssertEqual(registry.activeDashboardID, readded.id)
         XCTAssertEqual(SavedDashboardRegistryStore.load(), registry)
-        XCTAssertNil(KeychainHelper.loadSetAsideDashboardRegistryData())
+        XCTAssertEqual(SavedDashboardRegistryStore.setAsideRecords(), [damaged])
+    }
+
+    func testARestoreThatCantBeSavedKeepsWhatWasSetAside() throws {
+        let kept = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://mac.tailnet.ts.net")
+        let record = try JSONEncoder().encode(SavedDashboardRegistry(dashboards: [kept]))
+        SavedDashboardRegistryStore.setAside(record)
+        // A later launch's unreadable record is kept beside the first.
+        SavedDashboardRegistryStore.setAside(Data("damaged".utf8))
+        SavedDashboardRegistryStore.setAside(record)
+        XCTAssertEqual(SavedDashboardRegistryStore.setAsideRecords(), [record, Data("damaged".utf8)])
+
+        backend.failingAccounts = [KeychainHelper.dashboardRegistryAccount]
+        let restored = SavedDashboardRegistryStore.restoringSetAside(into: SavedDashboardRegistry())
+        backend.failingAccounts = []
+
+        XCTAssertEqual(restored.dashboards.map(\.id), [kept.id], "Back for this launch")
+        XCTAssertEqual(SavedDashboardRegistryStore.setAsideRecords(), [record, Data("damaged".utf8)], "and still aside for the next")
     }
 
     func testDashboardLookupByIDAndURL() {
