@@ -241,6 +241,12 @@ final class SavedDashboardRegistryTests: XCTestCase {
         XCTAssertTrue(SavedDashboardMigrator.loadRegistry(defaults: defaults).dashboards.isEmpty)
         XCTAssertEqual(KeychainHelper.loadDashboardRegistryData(), Data(saved.utf8))
         XCTAssertEqual(KeychainHelper.loadCredentials(), legacyCredentials)
+
+        // Nor once an empty registry is saved over it, while it's aside.
+        SavedDashboardRegistryStore.save(SavedDashboardRegistry())
+        XCTAssertTrue(SavedDashboardMigrator.loadRegistry(defaults: defaults).dashboards.isEmpty)
+        XCTAssertEqual(KeychainHelper.loadCredentials(), legacyCredentials)
+        XCTAssertEqual(SavedDashboardRegistryStore.setAsideRecords().count, 1)
     }
 
     func testAMigrationThatCantBeSavedKeepsTheOldRecords() {

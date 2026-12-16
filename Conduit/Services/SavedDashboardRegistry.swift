@@ -622,10 +622,11 @@ enum SavedDashboardMigrator {
         // An empty registry beside an old password is an upgrade that ran on
         // a locked phone with only that password saved, which it couldn't
         // read: migrate again now that it can.
-        // Not when that registry is only what this build could read of it:
-        // the password may be a dashboard's it couldn't.
+        // Not when that registry is only what this build could read of it,
+        // or dashboards are set aside: the password may be one's it couldn't.
         if let read = stored.registry,
-           !(read.dashboards.isEmpty && !stored.isPartly && KeychainHelper.loadCredentials() != nil) {
+           !(read.dashboards.isEmpty && !stored.isPartly && SavedDashboardRegistryStore.setAsideRecords().isEmpty
+             && KeychainHelper.loadCredentials() != nil) {
             // What an earlier build set aside and this one can read is back.
             let existing = SavedDashboardRegistryStore.restoringSetAside(into: read)
             // The password record is adoptLeftoverCredentials' to retire:
