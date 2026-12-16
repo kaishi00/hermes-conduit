@@ -179,6 +179,9 @@ struct V2ShellContext: Equatable {
         /// The window has a Duo's side status strip (`V2StatusStrip`): a
         /// page pushed over a tab's root lays its toolbar out in it.
         var hasStatusStrip = false
+        /// That strip is on the trailing side, where a page's trailing
+        /// toolbar buttons stand (the Duo's is).
+        var statusStripIsTrailing = false
         /// Split, with a chat open beside this tab's list.
         var hasChatBeside = false
         /// The tab's list column shows chat rows: its list or a project's
@@ -240,10 +243,11 @@ struct V2ShellContext: Equatable {
     var foldHalves: WindowFold.Halves? { values.foldHalves }
     var hasStatusStrip: Bool { values.hasStatusStrip }
 
-    /// A page standing as its tab's root keeps the strip's tabs beside it
-    /// (`V2StatusStrip.pageToolbarFolds`): its toolbar folds to two buttons.
+    /// A page standing as its tab's root keeps the strip's tabs beside it,
+    /// on a trailing strip (`V2StatusStrip.pageToolbarFolds`): its toolbar
+    /// folds to two buttons.
     var foldsPageToolbar: Bool {
-        V2StatusStrip.pageToolbarFolds(hasStatusStrip: hasStatusStrip, isSplit: isSplit, isRootCovered: isRootCovered)
+        V2StatusStrip.pageToolbarFolds(trailingStrip: values.statusStripIsTrailing, isSplit: isSplit, isRootCovered: isRootCovered)
     }
 
     var isSplit: Bool {
@@ -1132,7 +1136,7 @@ struct V2Shell: View {
                     guard chatPanelWantsFoldHalf != wants else { return }
                     withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { chatPanelWantsFoldHalf = wants }
                 }
-                .environment(\.v2Shell, V2ShellContext(pickProfile: { pickProfile($0) }, pickProfileLeavingAll: { pickProfile($0, leavesAll: true) }, dropQueuedProfilePick: { queuedProfilePick = V2QueuedProfilePick() }, showScheduledRuns: showScheduledRuns, values: .init(contentFaded: contentFaded, contentShift: contentShift, isSplit: split, canSplit: canSplit, listBesideByFold: fold != nil, foldHalves: list.isSetAside ? fold : nil, hasStatusStrip: strip != nil, isPickingProfile: isPickingProfile)))
+                .environment(\.v2Shell, V2ShellContext(pickProfile: { pickProfile($0) }, pickProfileLeavingAll: { pickProfile($0, leavesAll: true) }, dropQueuedProfilePick: { queuedProfilePick = V2QueuedProfilePick() }, showScheduledRuns: showScheduledRuns, values: .init(contentFaded: contentFaded, contentShift: contentShift, isSplit: split, canSplit: canSplit, listBesideByFold: fold != nil, foldHalves: list.isSetAside ? fold : nil, hasStatusStrip: strip != nil, statusStripIsTrailing: strip?.edge == .trailing, isPickingProfile: isPickingProfile)))
         }
     }
 
@@ -2782,12 +2786,13 @@ struct V2StatusStrip: Equatable {
     static let pageToolbarLimit = 2
 
     /// A page's toolbar buttons share the strip with the tabs: the window
-    /// has a strip, on one column, and nothing is pushed over the tab's
-    /// root (pushed over it, the page hides the tabs and keeps all its
-    /// buttons). Beside the list, on the inner screen, the column's bar
-    /// isn't the strip.
-    static func pageToolbarFolds(hasStatusStrip: Bool, isSplit: Bool, isRootCovered: Bool) -> Bool {
-        hasStatusStrip && !isSplit && !isRootCovered
+    /// has a strip on the trailing side, where its trailing buttons stand
+    /// (a leading strip leaves them their own corner), on one column, and
+    /// nothing is pushed over the tab's root (pushed over it, the page
+    /// hides the tabs and keeps all its buttons). Beside the list, on the
+    /// inner screen, the column's bar isn't the strip.
+    static func pageToolbarFolds(trailingStrip: Bool, isSplit: Bool, isRootCovered: Bool) -> Bool {
+        trailingStrip && !isSplit && !isRootCovered
     }
 }
 
