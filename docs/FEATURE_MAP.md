@@ -12790,15 +12790,15 @@ Bots Home (its room tiles read the room's members as the host lists them)
 - Tests: `ConduitTests/GroupChatModelsTests.swift` (testAMembersChangeSaysWhoJoinedAndWhoLeft), `ConduitTests/GroupChatSessionSafetyTests.swift` (testMembersAreAddedAndTakenOutWithTheKeptRowsAsTheHostGaveThem)
 
 **Rulings**
-- Add and remove are Eric's pick (2026-12-16, issue 4704): Add Bot lists this Hermes' bots not in the room that the host can seat (`seatable_profiles`) with an @handle free beside the members'; Remove asks first and keeps 2 members at least; a room has 6 at most. Each change goes as it's picked, apart from Save, one at a time, with its own retry key and the room's revision, so a change made elsewhere meanwhile is refused rather than undone (#PRNUM).
-- A kept member goes back to the host with exactly the fields its roster holds (`member_id`, `profile`, `handle`, `display_name`, `target`); a member this app can't send back that way refuses the change rather than drop it (#PRNUM).
-- The transcript says who joined and who left, in Hermes Desktop's words, and what a member said before it left keeps its name (#PRNUM).
+- Add and remove are Eric's pick (2026-12-16, issue 4704): Add Bot lists this Hermes' bots not in the room that the host can seat (`seatable_profiles`) with an @handle free beside the members'; Remove asks first and keeps 2 members at least; a room has 6 at most. Each change goes as it's picked, apart from Save, one at a time, with its own retry key and the room's revision, so a change made elsewhere meanwhile is refused rather than undone (#4727).
+- A kept member goes back to the host with exactly the fields its roster holds (`member_id`, `profile`, `handle`, `display_name`, `target`); a member this app can't send back that way refuses the change rather than drop it (#4727).
+- The transcript says who joined and who left, in Hermes Desktop's words, and what a member said before it left keeps its name (#4727).
 
 **Open gaps**
 - Linked Rooms: another person's agent in a room you host is taken out over Links (`hermes conduit-push rooms remove`), and no agent of a linked person is added after the room starts; Members here shows it without Remove.
 - A busy room refuses the change (Hermes edits idle rooms only); the app says so and doesn't wait to try again.
 
-**Checked:** 2026-12-16, #PRNUM (the entry: Members in Group Settings, joined and left lines, for issue 4704)
+**Checked:** 2026-12-16, #4727 (the entry: Members in Group Settings, joined and left lines, for issue 4704)
 
 ## Member statuses in group rooms
 
