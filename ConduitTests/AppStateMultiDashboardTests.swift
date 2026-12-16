@@ -989,6 +989,49 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: foo.id)?.normalizedURL, "http://127.0.0.1:9119")
     }
 
+    func testRespellingADashboardsOwnAddressMovesItThere() {
+        let mac = dashboard("Mac", "https://mac.lan")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac]))
+        appState.noteDashboardHermesName(mac.id, "Studio")
+        KeychainHelper.saveCredentials(
+            DashboardCredentials(baseURL: "https://mac.lan:443", username: "hermes", password: "s3cret", requiresFaceID: false),
+            dashboardID: mac.id
+        )
+
+        // Its own address, spelled another way, isn't another dashboard's.
+        appState.stageDashboardMove(mac.id, toNormalizedURL: "https://mac.lan:443")
+        appState.settlePendingDashboardMove(mac.id)
+
+        let moved = appState.savedDashboardRegistry.dashboard(with: mac.id)
+        XCTAssertEqual(moved?.normalizedURL, "https://mac.lan:443")
+        XCTAssertNil(moved?.pendingURL)
+        XCTAssertEqual(moved?.hermesName, "Studio", "the same Hermes")
+        XCTAssertEqual(KeychainHelper.loadCredentials(dashboardID: mac.id)?.password, "s3cret")
+    }
+
+    func testAnotherSpellingOfASavedAddressIsThatDashboard() {
+        let mac = dashboard("Mac", "https://mac.tailnet.ts.net")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac]))
+
+        // The host as the iPhone capitalizes it while it's typed, and the
+        // scheme's own port written out: one Hermes, one row (issue 4708).
+        for spelling in ["https://Mac.tailnet.ts.net", "https://mac.tailnet.ts.net:443", "https://MAC.tailnet.ts.net:443/"] {
+            XCTAssertEqual(appState.resolveDashboardID(forURL: spelling, registerIfMissing: true), mac.id, spelling)
+        }
+        XCTAssertEqual(appState.adoptDashboard(forNormalizedURL: "https://Mac.tailnet.ts.net"), mac.id)
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboards.map(\.id), [mac.id])
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: mac.id)?.normalizedURL, "https://mac.tailnet.ts.net")
+
+        // Another port or path on the host may be another Hermes.
+        let otherPort = appState.resolveDashboardID(forURL: "https://mac.tailnet.ts.net:8443", registerIfMissing: true)
+        let otherPath = appState.resolveDashboardID(forURL: "https://mac.tailnet.ts.net/hermes", registerIfMissing: true)
+        XCTAssertNotNil(otherPort)
+        XCTAssertNotNil(otherPath)
+        XCTAssertNotEqual(otherPort, mac.id)
+        XCTAssertNotEqual(otherPath, mac.id)
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboards.count, 3)
+    }
+
     func testAReconnectToTheOldSchemeNeverMovesTheDashboardBack() async {
         let foo = dashboard("Foo", "http://127.0.0.1:9119")
         let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: foo.id, dashboards: [foo]))
@@ -1344,6 +1387,47 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertEqual(appState.activeDashboardID, mac.id)
         XCTAssertNotNil(appState.savedDashboardRegistry.dashboard(with: desktop.id))
         XCTAssertEqual(appState.savedDashboardRegistry.dashboards.count, 2)
+    }
+
+    func testRemovingOneOfAGroupOfTwoTakesTheOtherOutOfIt() {
+        var mac = dashboard("Mac", "https://mac.tailnet.ts.net")
+        var vps = dashboard("VPS", "https://hermes.example.com")
+        let desktop = dashboard("Desktop", "https://192.168.1.5:8080")
+        mac.combined = true
+        vps.combined = true
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps, desktop]))
+
+        appState.removeDashboard(vps.id)
+
+        // The one left is in no group, and its switch says so (issue 4707).
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: mac.id)?.isCombined, false)
+        XCTAssertEqual(SavedDashboardRegistryStore.load()?.dashboard(with: mac.id)?.isCombined, false)
+        // Combining another later makes no group with it behind the person's back.
+        appState.setDashboardCombined(desktop.id, true)
+        XCTAssertTrue(appState.savedDashboardRegistry.combinedGroupIDs.isEmpty)
+    }
+
+    func testRemovingOneOfALargerGroupOrALoneSwitchKeepsTheRest() {
+        var mac = dashboard("Mac", "https://mac.tailnet.ts.net")
+        var vps = dashboard("VPS", "https://hermes.example.com")
+        var desktop = dashboard("Desktop", "https://192.168.1.5:8080")
+        mac.combined = true
+        vps.combined = true
+        desktop.combined = true
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps, desktop]))
+
+        // Three less one is still a group.
+        appState.removeDashboard(vps.id)
+        XCTAssertEqual(appState.savedDashboardRegistry.combinedGroupIDs, [mac.id, desktop.id])
+
+        // A switch turned on alone, the first step of a group, stays on when
+        // a dashboard outside it goes.
+        var lone = dashboard("Lone", "https://lone.example.com")
+        lone.combined = true
+        let other = dashboard("Other", "https://other.example.com")
+        let second = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: lone.id, dashboards: [lone, other]))
+        second.removeDashboard(other.id)
+        XCTAssertEqual(second.savedDashboardRegistry.dashboard(with: lone.id)?.isCombined, true)
     }
 
     // MARK: - Selection persistence

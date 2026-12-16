@@ -623,22 +623,25 @@ extension AppState {
     func settlePendingDashboardMove(_ id: UUID) -> SavedDashboard? {
         guard let dashboard = savedDashboardRegistry.dashboard(with: id) else { return nil }
         guard let newURL = dashboard.pendingURL else { return dashboard }
-        if savedDashboardRegistry.dashboard(atNormalizedURL: newURL) != nil {
+        // Another dashboard's address. Its own, spelled another way, is a
+        // move to that spelling.
+        if let owner = savedDashboardRegistry.dashboard(atNormalizedURL: newURL), owner.id != id {
             dropPendingDashboardMoves(toNormalizedURL: newURL)
             return savedDashboardRegistry.dashboard(with: id)
         }
         let oldURL = dashboard.normalizedURL
-        let sameOrigin = LoginCloudflareHandoff.sameOrigin(oldURL, newURL)
+        let sameListener = SavedDashboardAddress.isSameListener(newURL, oldURL)
+        let sameOrigin = sameListener || LoginCloudflareHandoff.sameOrigin(oldURL, newURL)
         // The same host on the other scheme is the same Hermes: what its
         // chats kept stays, and a move to https takes its saved password.
-        let sameHermes = SavedDashboardAddress.differsOnlyByScheme(newURL, oldURL)
+        let sameHermes = sameListener || SavedDashboardAddress.differsOnlyByScheme(newURL, oldURL)
         KeychainHelper.clearSavedSession(dashboardID: id)
         if !sameOrigin {
             KeychainHelper.clearNativeOAuthTokens(dashboardID: id)
         }
         if let credentials = KeychainHelper.loadCredentials(dashboardID: id),
            Self.normalizedDashboardURL(credentials.baseURL) != newURL {
-            if sameHermes, SavedDashboardAddress.isSecure(newURL), Self.normalizedDashboardURL(credentials.baseURL) == oldURL {
+            if sameHermes, sameListener || SavedDashboardAddress.isSecure(newURL), Self.normalizedDashboardURL(credentials.baseURL) == oldURL {
                 KeychainHelper.saveCredentials(
                     DashboardCredentials(baseURL: newURL, username: credentials.username,
                                          password: credentials.password, requiresFaceID: credentials.requiresFaceID),
@@ -1213,8 +1216,18 @@ extension AppState {
         // doesn't.
         KeychainHelper.clearCloudflareAccess(dashboardID: id)
         var registry = savedDashboardRegistry
+        let groupBefore = registry.combinedGroupIDs
         registry.dashboards.removeAll { $0.id == id }
         if registry.activeDashboardID == id { registry.activeDashboardID = nil }
+        // A group of two that loses one is no group: the one left is out of
+        // it, its Combine switch off, rather than rejoining whatever the
+        // person combines next (issue 4707). A switch turned on alone, as
+        // the first step of making a group, stays on.
+        if groupBefore.contains(id), registry.combinedGroupIDs.isEmpty {
+            for index in registry.dashboards.indices where groupBefore.contains(registry.dashboards[index].id) {
+                registry.dashboards[index].combined = nil
+            }
+        }
         // Extra proxy headers are server configuration, not session auth:
         // sign-out keeps them, forgetting the server drops them — unless
         // another saved dashboard is still reached through the same origin.
@@ -1260,7 +1273,10 @@ extension AppState {
     /// dashboards were read for sure (before the first unlock they may not
     /// be, and an empty list then isn't a removal).
     func endSharingWithRemovedDashboards(saved: Set<UUID>? = nil) {
-        let saved = saved ?? Set(savedDashboardRegistry.dashboards.map(\.id))
+        // A dashboard this build can't read isn't removed: it's kept with
+        // the saved ones, and while one has no id to read, nothing ends.
+        guard let unreadable = SavedDashboardRegistryStore.unreadableDashboardIDs() else { return }
+        let saved = (saved ?? Set(savedDashboardRegistry.dashboards.map(\.id))).union(unreadable)
         LocationSharingController.shared.endSharing(unlessBoundTo: saved)
         dropRelayPairingsOfRemovedDashboards(saved: saved)
         // Each turn-off checks that sharing still goes there when it runs:

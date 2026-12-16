@@ -32,6 +32,9 @@ final class InMemoryKeychainBackend: KeychainHelper.Backend {
     /// and writing them fails as it does on a device.
     var phoneLocked = false
 
+    /// Accounts whose writes fail, as a full or broken Keychain's would.
+    var failingAccounts: Set<String> = []
+
     private func availableNow(accessibility: String?) -> Bool {
         guard phoneLocked else { return true }
         let whenUnlocked = [
@@ -56,6 +59,7 @@ final class InMemoryKeychainBackend: KeychainHelper.Backend {
             return errSecItemNotFound
         }
         guard readableNow(key) else { return errSecInteractionNotAllowed }
+        guard !failingAccounts.contains(key.account) else { return errSecIO }
         storage[key] = data
         return errSecSuccess
     }
@@ -64,6 +68,7 @@ final class InMemoryKeychainBackend: KeychainHelper.Backend {
         guard let key = key(for: query) else { return errSecParam }
         let accessibility = query[kSecAttrAccessible as String] as? String
         guard availableNow(accessibility: accessibility) else { return errSecInteractionNotAllowed }
+        guard !failingAccounts.contains(key.account) else { return errSecIO }
         storage[key] = query[kSecValueData as String] as? Data
         accessibilityClasses[key] = accessibility
         return errSecSuccess

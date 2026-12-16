@@ -564,10 +564,12 @@ extension AppState {
               // On another profile, its socket is handed to a client on this
               // one (`keptClient(_:of:on:)`), as a profile switch keeps it.
               (kept.client.profile ?? "default") == profile || kept.client.canHandOffSocket,
-              // Still the dashboard's address (an edit since lets it go).
+              // Still the dashboard's address (an edit since lets it go),
+              // however its host's case or default port was spelled.
               let dashboard = savedDashboardRegistry.dashboard(with: id),
               kept.connection.baseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                == dashboard.normalizedURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")) else {
+                == dashboard.normalizedURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                || SavedDashboardAddress.isSameListener(kept.connection.baseUrl, dashboard.normalizedURL) else {
             release(kept)
             return nil
         }

@@ -1680,6 +1680,9 @@ extension AppState {
                         return
                     } catch {
                         guard refreshTransportContinuation() else { return }
+                        // Another dashboard's now: this one's re-auth says
+                        // nothing about it.
+                        guard switchGenerationIsCurrent(renewalSwitchGeneration) else { return }
                         // A re-auth the network cut off (a slow link just
                         // after a resume) says nothing about the sign-in:
                         // retry quietly, as a failed ticket does (#1624).
@@ -1698,6 +1701,8 @@ extension AppState {
                     }
                 }
                 guard refreshTransportContinuation() else { return }
+                // Nor does its sign-in, once another dashboard is on screen.
+                guard switchGenerationIsCurrent(renewalSwitchGeneration) else { return }
                 // The dashboard's session is gone (sign-in required): the
                 // typed classification routes Repair toward browser sign-in.
                 // This connection worked before, so without a re-auth error
@@ -1713,6 +1718,10 @@ extension AppState {
                 )
             } else {
                 guard refreshTransportContinuation() else { return }
+                // A failure of the dashboard switched away from (or
+                // disconnected) says nothing about the one on screen now:
+                // it would start the combined group's fail-over there.
+                guard switchGenerationIsCurrent(renewalSwitchGeneration) else { return }
                 retryQuietlyAfterFailedRenewal(error)
             }
             return
