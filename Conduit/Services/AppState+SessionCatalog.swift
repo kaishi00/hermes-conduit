@@ -18,26 +18,39 @@ extension AppState {
     // MARK: - Reading the session catalog
 
     /// Reads the older pages, or the cron rows, a chat sync left out, after it. Quiet on
-    /// failure: the drawer keeps the newest page, and the next list load
-    /// tries the full read again.
+    /// failure: the drawer keeps the newest page, and the read goes again
+    /// once, a little later. Right after a launch the dashboard page is
+    /// busy with the launch's other reads, and a page of this one that got
+    /// no answer in its 12 s left the whole list waiting for the next list
+    /// load, which came 45 s on (Gridania, 2026-12-16).
     func loadDeferredCatalogPages(after client: HermesClient, profile: String, dashboardID: UUID?) {
         let afterSwitch = profileSwitchFollowUpStart()
         Task { @MainActor [weak self] in
             await afterSwitch?()
-            // A sync abandoned for another profile or dashboard leaves the
-            // read to that workspace's own sync.
-            guard let self, self.client === client,
-                  self.activeProfile == profile,
-                  self.activeDashboardID == dashboardID else { return }
-            await self.loadSessions(
-                forceRefresh: false,
-                requiredViewportTransitionGeneration: nil,
-                reportsFailure: false,
-                yieldsToNewerReads: true,
-                joinsReadInFlight: true
-            )
+            for attempt in 0..<2 {
+                if attempt > 0 {
+                    do { try await Task.sleep(for: Self.deferredCatalogRetryDelay) } catch { return }
+                }
+                // A sync abandoned for another profile or dashboard leaves the
+                // read to that workspace's own sync.
+                guard let self, self.client === client,
+                      self.activeProfile == profile,
+                      self.activeDashboardID == dashboardID else { return }
+                if attempt > 0 { self.noteConnectionStep("Chat list read again after its failed read") }
+                let listed = await self.loadSessions(
+                    forceRefresh: false,
+                    requiredViewportTransitionGeneration: nil,
+                    reportsFailure: false,
+                    yieldsToNewerReads: true,
+                    joinsReadInFlight: true
+                )
+                if listed { return }
+            }
         }
     }
+
+    /// How long the older pages' read waits before it goes again.
+    static let deferredCatalogRetryDelay: Duration = .seconds(2)
 
     /// The dashboard endpoint is authoritative. `session.list` is only a
     /// legacy fallback because it is backed by the gateway's current runtime
