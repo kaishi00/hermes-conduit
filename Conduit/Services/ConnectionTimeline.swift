@@ -19,13 +19,20 @@ import Foundation
 enum ProcessLaunch {
     static let startedAt: Date? = {
         var info = kinfo_proc()
-        var size = MemoryLayout<kinfo_proc>.stride
+        var size = MemoryLayout<kinfo_proc>.size
         var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
         guard sysctl(&mib, u_int(mib.count), &info, &size, nil, 0) == 0 else { return nil }
         let start = info.kp_proc.p_un.__p_starttime
         guard start.tv_sec > 0 else { return nil }
         return Date(timeIntervalSince1970: TimeInterval(start.tv_sec) + TimeInterval(start.tv_usec) / 1_000_000)
     }()
+
+    /// Whether this process's start can time a launch: not under tests,
+    /// and not when iOS prewarmed it ("ActivePrewarm"), since a prewarmed
+    /// process sits idle before anyone opens it.
+    static func countsForTimeline(_ environment: [String: String]) -> Bool {
+        environment["XCTestConfigurationFilePath"] == nil && environment["ActivePrewarm"] != "1"
+    }
 
     /// A first screen that comes up later than this after the process (a
     /// launch in the background opened later, a prewarmed process) leaves

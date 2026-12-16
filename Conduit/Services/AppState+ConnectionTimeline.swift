@@ -42,6 +42,15 @@ extension AppState {
         return ProcessLaunch.timelineStart(processStartedAt: launchStartForTimeline, now: now)
     }
 
+    /// How UIKit launched this process. One begun in the background (a
+    /// push, the Watch, a place or Health data) keeps its sign-in's own
+    /// start, also when it is opened within the launch's 20 s.
+    func noteLaunchState(_ state: UIApplication.State) {
+        if state == .background {
+            launchStartForTimeline = nil
+        }
+    }
+
     /// A sign-in's timeline. A cold launch's waits for the app's first
     /// screen (noteLaunchScreenUp), which decides whether it was a launch
     /// someone waited through.

@@ -47,6 +47,15 @@ extension ConnectionFailureTests {
         XCTAssertLessThanOrEqual(started ?? .distantFuture, Date())
     }
 
+    /// A prewarmed process sat idle before anyone opened it, and a test
+    /// isn't a launch: neither times the launch's timeline.
+    func testAPrewarmedProcessDoesNotTimeTheLaunch() {
+        XCTAssertTrue(ProcessLaunch.countsForTimeline([:]))
+        XCTAssertFalse(ProcessLaunch.countsForTimeline(["ActivePrewarm": "1"]))
+        XCTAssertFalse(ProcessLaunch.countsForTimeline(["XCTestConfigurationFilePath": "/tmp/x"]))
+        XCTAssertTrue(ProcessLaunch.countsForTimeline(["ActivePrewarm": "0"]))
+    }
+
     /// Counted from the process start, every step moves later by the time
     /// before the sign-in, which its first step marks.
     func testATimelineCountedFromTheLaunchMovesItsSteps() {
