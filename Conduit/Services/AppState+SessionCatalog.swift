@@ -27,6 +27,9 @@ extension AppState {
         let afterSwitch = profileSwitchFollowUpStart()
         Task { @MainActor [weak self] in
             await afterSwitch?()
+            // The last read started when this one gave up: one started since
+            // (a pull, a showing, a sync) owns the list, so this doesn't go again.
+            var lastReadAtFailure: UInt64?
             for attempt in 0..<2 {
                 if attempt > 0 {
                     do { try await Task.sleep(for: Self.deferredCatalogRetryDelay) } catch { return }
@@ -36,7 +39,10 @@ extension AppState {
                 guard let self, self.client === client,
                       self.activeProfile == profile,
                       self.activeDashboardID == dashboardID else { return }
-                if attempt > 0 { self.noteConnectionStep("Chat list read again after its failed read") }
+                if let lastReadAtFailure {
+                    guard self.sessionListReadTicket == lastReadAtFailure else { return }
+                    self.noteConnectionStep("Chat list read again after its failed read")
+                }
                 let listed = await self.loadSessions(
                     forceRefresh: false,
                     requiredViewportTransitionGeneration: nil,
@@ -45,6 +51,7 @@ extension AppState {
                     joinsReadInFlight: true
                 )
                 if listed { return }
+                lastReadAtFailure = self.sessionListReadTicket
             }
         }
     }
