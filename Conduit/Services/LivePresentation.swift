@@ -31,7 +31,7 @@ enum LivePresentation {
         """
         <style>
         html.conduit-presenting{--conduit-slide-control-size:\(controlFontSize)px}
-        html.conduit-presenting body{padding-bottom:calc(var(--conduit-slide-control-size) * 3.75 + env(safe-area-inset-bottom))!important}
+        html.conduit-presenting body{padding-bottom:calc(var(--conduit-slide-control-size) * 3.75 + .5rem + env(safe-area-inset-bottom))!important}
         html.conduit-presenting [data-conduit-slide][hidden]{display:none!important}
         #conduit-slide-controls{position:fixed;z-index:2147483646;right:0;bottom:0;left:0;
           background:#171923;color:#fff;display:flex;align-items:center;justify-content:center;
