@@ -28,6 +28,9 @@ struct HermesInboxReader: View {
         /// The stores Inbox feeds are read from: a plugin that starts
         /// keeping feeds, or All turned on, reads them at once.
         let feeds: [FeedSource]
+        /// The profiles the runs are read from: All turned on, or a
+        /// profile added to or left out of it, reads them at once.
+        let scope: String
     }
 
     var body: some View {
@@ -39,7 +42,8 @@ struct HermesInboxReader: View {
                 profile: appState.activeProfile,
                 connected: appState.isConnected,
                 active: scenePhase == .active,
-                feeds: appState.feedSources
+                feeds: appState.feedSources,
+                scope: appState.hermesInboxScopeKey
             )) {
                 guard scenePhase == .active, appState.isConnected else { return }
                 // An older gateway answered `-32601`: foregrounding is not a
@@ -235,7 +239,7 @@ struct V2InboxPage: View {
                 refreshBanner
                 List {
                     ForEach(items) { item in
-                        V2InboxRow(item: item) {
+                        V2InboxRow(item: item, profileLabel: appState.hermesInboxProfileLabel(item)) {
                             Haptics.selection()
                             appState.openHermesInboxItem(item)
                         }
@@ -331,6 +335,7 @@ struct V2InboxPage: View {
 
 private struct V2InboxRow: View {
     let item: HermesInboxItem
+    var profileLabel: String? = nil
     let onTap: () -> Void
 
     var body: some View {
@@ -348,6 +353,13 @@ private struct V2InboxRow: View {
                             .scaledFont(.subheadline.weight(item.unread ? .semibold : .medium))
                             .foregroundStyle(item.unread ? .primary : .secondary)
                             .lineLimit(1)
+
+                        if let profileLabel {
+                            Text(profileLabel)
+                                .scaledFont(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
 
                         if item.running {
                             Text(AppLocalization.string("Running"))

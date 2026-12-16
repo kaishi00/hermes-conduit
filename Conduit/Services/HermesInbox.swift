@@ -22,6 +22,9 @@ struct HermesInboxItem: Identifiable, Equatable, Sendable {
     /// True while the run session is still executing (`ended_at == nil` and not continued).
     /// Hermes refuses writes (`cron_session_read_only`) until the run finishes.
     let running: Bool
+    /// The profile whose store listed it, when All profiles reads several
+    /// (issue 4615); nil for the one in use when only it is read.
+    var profile: String? = nil
 
     var id: String { sessionID }
 
@@ -93,6 +96,29 @@ struct HermesInboxListResponse: Equatable, Sendable {
     }
 }
 
+extension HermesInboxListResponse {
+    /// Several profiles' lists as one (All profiles, issue 4615): newest
+    /// first, each run tagged with the profile that listed it, the unread
+    /// counts added.
+    static func merging(_ lists: [(profile: String, response: HermesInboxListResponse)]) -> HermesInboxListResponse {
+        var items: [HermesInboxItem] = []
+        for (profile, response) in lists {
+            items += response.items.map { item in
+                var tagged = item
+                tagged.profile = profile
+                return tagged
+            }
+        }
+        // Same-second runs keep one order whichever profile answered first.
+        items.sort {
+            if $0.deliveredAt != $1.deliveredAt { return $0.deliveredAt > $1.deliveredAt }
+            if ($0.profile ?? "") != ($1.profile ?? "") { return ($0.profile ?? "") < ($1.profile ?? "") }
+            return $0.sessionID < $1.sessionID
+        }
+        return HermesInboxListResponse(items: items, unreadCount: lists.reduce(0) { $0 + $1.response.unreadCount })
+    }
+}
+
 /// Identifies one optimistic read/unread write, so answers for overlapping
 /// toggles on the same session can't settle each other.
 struct HermesInboxWriteToken: Equatable, Sendable {
@@ -146,8 +172,19 @@ struct HermesInboxState: Equatable {
     private var nextWriteTokenID: Int = 0
 
     static func scopeKey(dashboardID: UUID?, profile: String) -> String {
-        let normalizedProfile = profile.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "\(dashboardID?.uuidString ?? "")\u{0000}\(normalizedProfile.isEmpty ? "default" : normalizedProfile)"
+        scopeKey(dashboardID: dashboardID, profiles: [profile])
+    }
+
+    /// The scope of the profiles read together (All profiles, issue 4615):
+    /// the same set in any order is one scope, so a switch between two of
+    /// them keeps the rows.
+    static func scopeKey(dashboardID: UUID?, profiles: [String]) -> String {
+        let names = Set(profiles.map { profile -> String in
+            let trimmed = profile.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "default" : trimmed.lowercased()
+        })
+        let listed = names.isEmpty ? "default" : names.sorted().joined(separator: "\u{0001}")
+        return "\(dashboardID?.uuidString ?? "")\u{0000}\(listed)"
     }
 
     /// Switches to a new `(dashboard, profile)` scope, dropping cached items

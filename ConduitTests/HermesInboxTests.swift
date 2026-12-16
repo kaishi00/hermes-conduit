@@ -387,4 +387,58 @@ final class HermesInboxTests: XCTestCase {
             V2ReopenedConversation.Launch(tab: .chats, path: [], roomID: "room-1")
         )
     }
+
+    // MARK: - All profiles (issue 4615)
+
+    func testAllProfilesReadsOneScopeWhateverTheOrder() {
+        let id = UUID()
+        XCTAssertEqual(HermesInboxState.scopeKey(dashboardID: id, profiles: ["default", "rei"]),
+                       HermesInboxState.scopeKey(dashboardID: id, profiles: ["Rei", "default"]),
+                       "A switch between two profiles All lists keeps the rows")
+        XCTAssertNotEqual(HermesInboxState.scopeKey(dashboardID: id, profiles: ["default", "rei"]),
+                          HermesInboxState.scopeKey(dashboardID: id, profiles: ["default"]))
+        XCTAssertEqual(HermesInboxState.scopeKey(dashboardID: id, profile: "  "),
+                       HermesInboxState.scopeKey(dashboardID: id, profile: "default"))
+    }
+
+    func testSeveralProfilesListsMergeNewestFirstWithTheirProfiles() {
+        let brief = HermesInboxItem(sessionID: "s1", jobID: "j1", jobName: "Brief",
+                                    deliveredAt: Date(timeIntervalSince1970: 100), preview: "", unread: true, running: false)
+        let build = HermesInboxItem(sessionID: "s2", jobID: "j2", jobName: "Build",
+                                    deliveredAt: Date(timeIntervalSince1970: 300), preview: "", unread: false, running: false)
+        let mail = HermesInboxItem(sessionID: "s3", jobID: "j3", jobName: "Mail",
+                                   deliveredAt: Date(timeIntervalSince1970: 200), preview: "", unread: true, running: false)
+        let merged = HermesInboxListResponse.merging([
+            (profile: "default", response: HermesInboxListResponse(items: [brief], unreadCount: 1)),
+            (profile: "rei", response: HermesInboxListResponse(items: [build, mail], unreadCount: 4)),
+        ])
+        XCTAssertEqual(merged.items.map(\.sessionID), ["s2", "s3", "s1"])
+        XCTAssertEqual(merged.items.map(\.profile), ["rei", "rei", "default"])
+        XCTAssertEqual(merged.unreadCount, 5)
+    }
+
+    func testSameSecondRunsKeepOneOrderWhicheverProfileAnsweredFirst() {
+        let at = Date(timeIntervalSince1970: 100)
+        let a = HermesInboxItem(sessionID: "a", jobID: "j1", jobName: "A", deliveredAt: at, preview: "", unread: false, running: false)
+        let b = HermesInboxItem(sessionID: "b", jobID: "j2", jobName: "B", deliveredAt: at, preview: "", unread: false, running: false)
+        let one = HermesInboxListResponse.merging([
+            (profile: "rei", response: HermesInboxListResponse(items: [b], unreadCount: 0)),
+            (profile: "default", response: HermesInboxListResponse(items: [a], unreadCount: 0)),
+        ])
+        let other = HermesInboxListResponse.merging([
+            (profile: "default", response: HermesInboxListResponse(items: [a], unreadCount: 0)),
+            (profile: "rei", response: HermesInboxListResponse(items: [b], unreadCount: 0)),
+        ])
+        XCTAssertEqual(one.items.map(\.sessionID), ["a", "b"])
+        XCTAssertEqual(other.items.map(\.sessionID), ["a", "b"])
+    }
+
+    @MainActor
+    func testAnotherProfilesRunIsReadInItsOwnProfile() {
+        XCTAssertNil(AppState.hermesInboxRPCProfile(nil, client: "rei"))
+        XCTAssertNil(AppState.hermesInboxRPCProfile("Rei", client: "rei"))
+        XCTAssertNil(AppState.hermesInboxRPCProfile("default", client: nil))
+        XCTAssertEqual(AppState.hermesInboxRPCProfile("rei", client: nil), "rei")
+        XCTAssertEqual(AppState.hermesInboxRPCProfile("default", client: "rei"), "default")
+    }
 }
