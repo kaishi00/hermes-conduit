@@ -837,11 +837,21 @@ extension AppState {
         //
         // A settled copy goes only when it belongs to this ask of the
         // question: it sits in Hermes' card's turn, between the user's
-        // messages either side of it. One from another turn that asked the
-        // same words is a question of its own and keeps its record.
+        // messages (or Hermes' other cards) either side of it. One from
+        // another turn that asked the same words is a question of its own
+        // and keeps its record. With no message from the user before the
+        // card (scheduled or call turns), nothing tells this ask from an
+        // earlier one, so settled copies stay.
         let liveIndex = messages.firstIndex { $0.clarify?.requestId == activity.requestId } ?? messages.endIndex
-        let turnStart = messages[..<liveIndex].lastIndex { $0.role == .user } ?? -1
-        let turnEnd = messages[liveIndex...].firstIndex { $0.role == .user } ?? messages.endIndex
+        let userAsked = messages[..<liveIndex].contains { $0.role == .user }
+        func boundary(_ message: ChatMessage) -> Bool {
+            if message.role == .user { return true }
+            guard let clarify = message.clarify else { return false }
+            return clarify.requestId != activity.requestId
+                && !clarify.requestId.hasPrefix(PendingDecisionPayload.relayRequestPrefix)
+        }
+        let turnStart = messages[..<liveIndex].lastIndex(where: boundary) ?? -1
+        let turnEnd = messages[liveIndex...].firstIndex(where: boundary) ?? messages.endIndex
         var supersededRequestIds: [String] = []
         var supersededIndices = IndexSet()
         for (offset, message) in messages.enumerated() {
@@ -852,7 +862,7 @@ extension AppState {
                 continue
             }
             let settled = clarify.presentationStatus == .answered || clarify.presentationStatus == .expired
-            if settled && (offset < turnStart || offset >= turnEnd) { continue }
+            if settled && (!userAsked || offset < turnStart || offset >= turnEnd) { continue }
             // An answer from here still on its way settles the copy by its
             // request id, even once a sibling's release marked it expired.
             if liveClarifySubmissions[clarify.requestId] != nil { continue }

@@ -4695,6 +4695,7 @@ final class AppStateChatResumeTests: XCTestCase {
         answeredHere.questions[0].status = .answered
         answeredHere.questions[0].answer = "Red"
         appState.messages = [
+            ChatMessage(id: "user-0", role: .user, content: "Paint it", timestamp: "0"),
             ChatMessage(id: "clarify-gateway-rid-1", role: .clarify, content: "Which color?", timestamp: "1",
                         clarify: ClarifyActivity(requestId: "gateway-rid-1", questions: [question])),
             ChatMessage(id: "clarify-conduit-push-abc123", role: .clarify, content: "Which color?",
@@ -4750,6 +4751,17 @@ final class AppStateChatResumeTests: XCTestCase {
         ]
         appState.removePushCardsSuperseded(by: ClarifyActivity(requestId: "gateway-rid-1", questions: [question]))
         XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["gateway-rid-1", "conduit-push-new222"])
+
+        // A scheduled turn leaves no message from the user, so nothing tells
+        // an earlier ask's settled copy from this one's: it stays.
+        appState.messages = [
+            ChatMessage(id: "clarify-gateway-rid-0", role: .clarify, content: "Which environment?", timestamp: "1",
+                        clarify: ClarifyActivity(requestId: "gateway-rid-0", questions: [question])),
+            ChatMessage(id: "clarify-conduit-push-old111", role: .clarify, content: "Which environment?",
+                        timestamp: "2", clarify: earlier)
+        ]
+        appState.removePushCardsSuperseded(by: ClarifyActivity(requestId: "gateway-rid-2", questions: [question]))
+        XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["gateway-rid-0", "conduit-push-old111"])
     }
 
     func testASettledPushCopyWithAnAnswerStillOnItsWayStays() async {
@@ -4764,6 +4776,7 @@ final class AppStateChatResumeTests: XCTestCase {
         released.questions[0].status = .expired
         released.isExpired = true
         appState.messages = [
+            ChatMessage(id: "user-0", role: .user, content: "Paint it", timestamp: "0"),
             ChatMessage(id: "clarify-conduit-push-abc123", role: .clarify, content: "Which color?",
                         timestamp: "1", clarify: released)
         ]
@@ -4774,7 +4787,7 @@ final class AppStateChatResumeTests: XCTestCase {
 
         appState.liveClarifySubmissions.removeValue(forKey: "conduit-push-abc123")
         appState.removePushCardsSuperseded(by: ClarifyActivity(requestId: "gateway-rid-1", questions: [question]))
-        XCTAssertTrue(appState.messages.isEmpty, "once its answer settles, it gives way")
+        XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), [], "once its answer settles, it gives way")
     }
 
     func testAResumeDropsACachedPushCopyOfHermesCard() async {
