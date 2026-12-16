@@ -316,13 +316,12 @@ struct LiveVoiceScreenCardSheet: View {
                             .environment(\.gatewayMediaFiles, callMediaResolver)
                     }
                     if !markdown.isEmpty {
-                        // Hermes' own images (MEDIA: paths) load through the gateway.
-                        let profile = appState.activeProfile
+                        // Hermes' own images (MEDIA: paths) load through the call dashboard's gateway.
                         let _ = imageGallery.update { [markdown] in
                             ChatImageGallery.markdownItems(markdown, resolver: callMediaResolver, recognizesGatewayMedia: true)
                         }
                         MarkdownText(source: markdown, gatewayMediaDataURL: { path in
-                            await appState.gatewayMediaDataURL(for: path, profile: profile)
+                            await callMediaResolver.dataURL(for: path)
                         })
                         .environment(\.gatewayMediaFiles, callMediaResolver)
                         .environment(\.imageGallery, imageGallery)

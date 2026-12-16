@@ -121,13 +121,12 @@ extension AppState {
     }
 
     /// A stable media resolver for a specific dashboard (such as a live call
-    /// or Pulse screen showing another combined dashboard) and profile.
-    func gatewayMediaResolver(forDashboard dashboardID: UUID?, profile: String? = nil) -> GatewayMediaDataURLResolver {
-        let resolvedProfile = profile ?? activeProfile
+    /// or Pulse screen showing another combined dashboard).
+    func gatewayMediaResolver(forDashboard dashboardID: UUID?) -> GatewayMediaDataURLResolver {
         if let dashboardID, dashboardID != activeDashboardID {
-            return keptGatewayMediaResolver(dashboardID: dashboardID, profile: resolvedProfile)
+            return keptGatewayMediaResolver(dashboardID: dashboardID, profile: activeProfile)
         }
-        return gatewayMediaResolver(for: resolvedProfile)
+        return gatewayMediaResolver
     }
 
     /// The dashboard the app acts on: the one in scope while another

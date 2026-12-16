@@ -9,6 +9,7 @@
 //
 
 import MapKit
+import SwiftUI
 import UserNotifications
 import XCTest
 @testable import Conduit
@@ -499,6 +500,11 @@ extension AppStateVoiceCapabilityTests {
         let keyNone = try XCTUnwrap(resolver.imageCacheKey(forCardMediaPath: "/opt/data/screenshots/s.png", mtime: nil))
         XCTAssertNotEqual(keyA, keyB, "an updated mtime must invalidate the path cache key")
         XCTAssertNotEqual(keyA, keyNone)
+
+        // Default tile decode uses the disk key directly; full-screen (4096px) splits memory key over the same disk cache.
+        XCTAssertEqual(RichCardImage<EmptyView>.memoryCacheKey(diskKey: keyA, maxPixelSize: 2048), keyA)
+        let viewerKey = RichCardImage<EmptyView>.memoryCacheKey(diskKey: keyA, maxPixelSize: 4096)
+        XCTAssertNotEqual(viewerKey, keyA, "full-screen viewer must not short-circuit on the 2048px tile memory entry")
 
         let liveKey = try XCTUnwrap(resolver.liveCardFrameKey(for: "desktop-agent#0", chat: "chat-a"))
         let otherChatLiveKey = try XCTUnwrap(resolver.liveCardFrameKey(for: "desktop-agent#0", chat: "chat-b"))

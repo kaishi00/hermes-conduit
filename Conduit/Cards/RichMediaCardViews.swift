@@ -57,13 +57,17 @@ struct RichCardImage<Content: View>: View {
         return gatewayMediaFiles?.imageCacheKey(forCardMediaPath: path, mtime: mtime)
     }
 
-    /// Memory cache key includes `maxPixelSize` when larger than the default
+    /// Memory cache key includes `maxPixelSize` when it differs from the default
     /// tile decode (2048px) so full-screen viewers (4096px) re-decode sharply
     /// from the shared disk cache instead of stopping at the tile's decode.
-    private var gatewayMemoryCacheKey: String? {
-        guard let diskKey = gatewayDiskCacheKey else { return nil }
+    static func memoryCacheKey(diskKey: String, maxPixelSize: CGFloat) -> String {
         let pixels = Int(maxPixelSize)
         return pixels == 2048 ? diskKey : "\(diskKey)@\(pixels)"
+    }
+
+    private var gatewayMemoryCacheKey: String? {
+        guard let diskKey = gatewayDiskCacheKey else { return nil }
+        return Self.memoryCacheKey(diskKey: diskKey, maxPixelSize: maxPixelSize)
     }
 
     private var liveFrameKey: String? {
