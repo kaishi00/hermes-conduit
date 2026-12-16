@@ -40,11 +40,14 @@ final class StreamedMediaController: UINavigationController {
     private var failureWatch: NSKeyValueObservation?
     private nonisolated(unsafe) var interruption: NSObjectProtocol?
     private var sharing: Task<Void, Never>?
+    private var fellBack = false
+    private var recovering: Task<Void, Never>?
 
     init(asset: AVURLAsset, title: String, download: (@MainActor () async throws -> DashboardDownloadedFile)?) {
         player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
         self.download = download
-        turns = GatewayMediaKind(path: title) != .audio
+        // the file's own name (the asset's), not a title that may have lost its extension
+        turns = GatewayMediaKind(path: asset.url.lastPathComponent) != .audio
         super.init(nibName: nil, bundle: nil)
         playerController.player = player
         playerController.title = title
@@ -93,9 +96,12 @@ final class StreamedMediaController: UINavigationController {
                 }
             }
         }
-        failureWatch = player.currentItem?.observe(\.status, options: [.new]) { item, _ in
+        failureWatch = player.currentItem?.observe(\.status, options: [.new]) { [weak self] item, _ in
             guard item.status == .failed else { return }
-            Task { @MainActor in RichAudioPlayer.endPlayback() }
+            Task { @MainActor in
+                RichAudioPlayer.endPlayback()
+                self?.playbackFailed()
+            }
         }
         // A call or Siri taking the audio pauses it and lets the lease go.
         interruption = NotificationCenter.default.addObserver(
@@ -123,6 +129,7 @@ final class StreamedMediaController: UINavigationController {
         // Share's sheet over the player isn't the player going away.
         guard isBeingDismissed || presentingViewController == nil else { return }
         sharing?.cancel()
+        recovering?.cancel()
         player.pause()
         RichAudioPlayer.endPlayback()
         endTurning()
@@ -167,10 +174,10 @@ final class StreamedMediaController: UINavigationController {
             do {
                 file = try await download()
             } catch DashboardTicketBridgeError.oversizedResponse {
-                self?.shareFailed(AppLocalization.string("Too large to open on this phone"))
+                self?.said(AppLocalization.string("Too large to open on this phone"))
                 return
             } catch {
-                if !Task.isCancelled { self?.shareFailed(AppLocalization.string("Couldn't open the share sheet. Try again.")) }
+                if !Task.isCancelled { self?.said(AppLocalization.string("Couldn’t reach your Hermes. Try again.")) }
                 return
             }
             guard !Task.isCancelled, self?.presentingViewController != nil else {
@@ -178,12 +185,43 @@ final class StreamedMediaController: UINavigationController {
                 return
             }
             if !MediaPreviewPresenter.shared.presentShare(stagedFile: file.file, in: file.directory) {
-                self?.shareFailed(AppLocalization.string("Couldn't open the share sheet. Try again."))
+                self?.said(AppLocalization.string("Couldn't open the share sheet. Try again."))
             }
         }
     }
 
-    private func shareFailed(_ message: String) {
+    /// The stream stopped (the probe answered, a later stretch didn't):
+    /// the file downloads whole and opens in Quick Look, as it did before
+    /// streaming, once; with no download, the player shows its own failure.
+    private func playbackFailed() {
+        guard let download, !fellBack else { return }
+        fellBack = true
+        // its own download, so a Share under way neither blocks it nor is cut short
+        recovering = Task { @MainActor [weak self] in
+            defer { self?.recovering = nil }
+            do {
+                let file = try await download()
+                // a share sheet up over the player closes first
+                while !Task.isCancelled, self?.presentedViewController != nil {
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                }
+                guard let self, !Task.isCancelled, self.presentingViewController != nil else {
+                    MediaPreviewPresenter.removeDirectory(file.directory)
+                    return
+                }
+                self.dismiss(animated: true) {
+                    // it removes the copy itself when it can't show it
+                    _ = MediaPreviewPresenter.shared.present(downloaded: file)
+                }
+            } catch DashboardTicketBridgeError.oversizedResponse {
+                self?.said(AppLocalization.string("Too large to open on this phone"))
+            } catch {
+                if !Task.isCancelled { self?.said(AppLocalization.string("Couldn’t reach your Hermes. Try again.")) }
+            }
+        }
+    }
+
+    private func said(_ message: String) {
         guard presentingViewController != nil, presentedViewController == nil else { return }
         let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: AppLocalization.string("OK"), style: .default))

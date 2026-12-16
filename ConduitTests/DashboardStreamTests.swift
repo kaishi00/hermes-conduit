@@ -63,16 +63,16 @@ final class DashboardStreamTests: XCTestCase {
     /// hold back once; a sound keeps the app in portrait (issue 4641).
     @MainActor
     func testAStreamedVideoHoldsTheTurningOnceAndASoundNever() {
-        let asset = AVURLAsset(url: URL(fileURLWithPath: "/dev/null"))
         let before = InterfaceOrientationGate.landscapeHolders
-        let video = StreamedMediaController(asset: asset, title: "clip.mp4", download: nil)
+        // by the file's own name: a title may have lost its extension
+        let video = StreamedMediaController(asset: AVURLAsset(url: URL(fileURLWithPath: "/tmp/x/clip.mp4")), title: "Clip", download: nil)
         video.beginTurning()
         video.beginTurning()
         XCTAssertEqual(InterfaceOrientationGate.landscapeHolders, before + 1, "One hold, however often it appears")
         video.endTurning()
         video.endTurning()
         XCTAssertEqual(InterfaceOrientationGate.landscapeHolders, before)
-        let sound = StreamedMediaController(asset: asset, title: "song.mp3", download: nil)
+        let sound = StreamedMediaController(asset: AVURLAsset(url: URL(fileURLWithPath: "/tmp/x/song.mp3")), title: "Recording", download: nil)
         sound.beginTurning()
         XCTAssertEqual(InterfaceOrientationGate.landscapeHolders, before, "A sound stays in portrait")
         sound.endTurning()
