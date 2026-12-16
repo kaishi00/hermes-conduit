@@ -226,7 +226,12 @@ final class SavedDashboardRegistryTests: XCTestCase {
         // A record that isn't JSON holds none a build could read.
         SavedDashboardRegistryStore.setAside(Data("damaged".utf8))
         XCTAssertEqual(SavedDashboardRegistryStore.unreadableDashboardIDs(), [pi])
-        // One with no id to read: which are saved isn't known.
+        // JSON of another shape may be a later build's: which are saved
+        // isn't known.
+        SavedDashboardRegistryStore.setAside(Data("[1, 2]".utf8))
+        XCTAssertNil(SavedDashboardRegistryStore.unreadableDashboardIDs())
+        // Nor with one that has no id to read.
+        KeychainHelper.clearSetAsideDashboardRegistry()
         SavedDashboardRegistryStore.setAside(Data(#"{"schemaVersion":1,"dashboards":[{"label":"VPS"}]}"#.utf8))
         XCTAssertNil(SavedDashboardRegistryStore.unreadableDashboardIDs())
     }

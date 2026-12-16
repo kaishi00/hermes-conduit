@@ -372,6 +372,7 @@ enum SavedDashboardRegistryStore {
             switch stored {
             case .partly(_, let rest): leaves[record] = .some(rest)
             case .unreadable: leaves[record] = .some(record)
+            // (decode never gives .absent: that's only no record at all.)
             case .registry, .absent: leaves[record] = .some(nil)
             }
         }
@@ -411,9 +412,10 @@ enum SavedDashboardRegistryStore {
         }
         var ids = Set<UUID>()
         for record in records {
-            // Not JSON at all: no build reads a dashboard from it.
-            guard let object = (try? JSONSerialization.jsonObject(with: record)) as? [String: Any] else { continue }
-            guard let entries = object["dashboards"] as? [Any] else { return nil }
+            // Not JSON at all: no build reads a dashboard from it. JSON of
+            // another shape may be a later build's.
+            guard let parsed = try? JSONSerialization.jsonObject(with: record) else { continue }
+            guard let entries = (parsed as? [String: Any])?["dashboards"] as? [Any] else { return nil }
             for entry in entries {
                 guard let id = ((entry as? [String: Any])?["id"] as? String).flatMap(UUID.init(uuidString:)) else { return nil }
                 ids.insert(id)
