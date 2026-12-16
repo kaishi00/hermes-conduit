@@ -852,6 +852,9 @@ extension AppState {
             }
             let settled = clarify.presentationStatus == .answered || clarify.presentationStatus == .expired
             if settled && offset < turnStart { continue }
+            // An answer from here still on its way settles the copy by its
+            // request id, even once a sibling's release marked it expired.
+            if liveClarifySubmissions[clarify.requestId] != nil { continue }
             supersededRequestIds.append(clarify.requestId)
             supersededIndices.insert(offset)
         }
@@ -930,6 +933,8 @@ extension AppState {
         // As a send told it was answered elsewhere: the question's copy on
         // the Needs you list is this card's (notifier#965).
         if let settled = messages[index].clarify { keepQuestionCopiesOut(answeredOn: settled) }
+        // The copies it took out leave the saved chat too, as an answer's do.
+        cacheMessagePresentation()
     }
 
     private func settleClarifyCard(at index: Int, _ activity: ClarifyActivity, reason: String?) {
