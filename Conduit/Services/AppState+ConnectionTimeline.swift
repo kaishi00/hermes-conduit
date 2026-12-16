@@ -48,6 +48,7 @@ extension AppState {
     func noteLaunchState(_ state: UIApplication.State) {
         if state == .background {
             launchStartForTimeline = nil
+            launchTimelineAwaitsScreen = false
         }
     }
 

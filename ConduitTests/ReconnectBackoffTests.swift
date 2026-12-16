@@ -240,6 +240,14 @@ extension CarPlayTransportRecoveryTests {
         XCTAssertEqual(appState.connectionTimeline?.startedAt, signInStart)
         XCTAssertEqual(appState.connectionTimeline?.trigger, "cold launch, password sign-in")
         XCTAssertEqual(appState.connectionTimeline?.events.count, 0)
+
+        // AppState's start signs in before the app delegate sees the state.
+        let early = makeBackoffAppState(BackoffRecorder())
+        early.launchStartForTimeline = processStart
+        early.beginSignInTimeline("cold launch, password sign-in", coldLaunch: true)
+        XCTAssertTrue(early.launchTimelineAwaitsScreen)
+        early.noteLaunchState(.background)
+        XCTAssertFalse(early.launchTimelineAwaitsScreen)
     }
 
     /// A slow request lands in the timeline by its method name while the
