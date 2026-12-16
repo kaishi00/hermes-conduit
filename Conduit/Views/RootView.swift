@@ -218,6 +218,9 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             updatePrivacyShield(for: newPhase)
+            if appState.isFloatingLiveCardActive {
+                appState.floatingLiveCard.noteSceneActive(newPhase == .active)
+            }
             // Only the primary window drives the process-wide lifecycle: a
             // transient duplicate window's .background must never suspend a
             // conversation the primary window still presents. A chat

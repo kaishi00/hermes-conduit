@@ -666,6 +666,9 @@ extension AppState {
         // when the screen's socket closes.
         settleKeptChatTurnsAfterDisconnect(of: id)
         closeKeptChats(of: id)
+        if isFloatingLiveCardActive, floatingLiveCardDashboardID == id {
+            floatingLiveCard.clearForDashboard(id)
+        }
         keptDashboardChatsChangeReads.removeValue(forKey: id)?.cancel()
         // Nothing more of its own in Needs you (stage 4a), nor its profiles.
         keptDashboardProfiles.removeValue(forKey: id)

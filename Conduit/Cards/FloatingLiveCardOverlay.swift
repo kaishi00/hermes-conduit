@@ -321,10 +321,20 @@ private struct RichCardFloatButtonObserved: View {
             return false
         }
         guard let cardActions, !cardActions.sessionIDs.isEmpty else { return false }
+        let parts = RichCardActionContext.parts(cardActions.chat)
         return controller.isFloating(
             liveName: liveName,
             dashboardID: hostDashboard ?? active.dashboardID,
-            sessionIDs: cardActions.sessionIDs
+            sessionIDs: cardActions.sessionIDs,
+            sameChat: parts.map { chatParts in
+                { known, incoming in
+                    guard let lhs = RichCardActionContext.chat(dashboard: chatParts.dashboard, profile: chatParts.profile, sessionID: known),
+                          let rhs = RichCardActionContext.chat(dashboard: chatParts.dashboard, profile: chatParts.profile, sessionID: incoming) else {
+                        return known == incoming
+                    }
+                    return cardActions.sameChat(lhs, rhs)
+                }
+            }
         )
     }
 

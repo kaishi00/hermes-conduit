@@ -234,24 +234,35 @@ extension AppState {
         let primaryID = activeSessionId ?? sessionIDs.first ?? ""
         guard !primaryID.isEmpty else { return }
         let profile = activeChatStoreProfile
+        let workspace = activeProfile
+        let dashboard = activeDashboardID
         let title = sessions.first(where: { sessionIDs.contains($0.id) })?.title
         floatingLiveCard.toggleFloat(
             card,
-            dashboardID: activeDashboardID,
+            dashboardID: dashboard,
             profile: profile,
+            workspaceProfile: workspace,
             sessionID: primaryID,
             sessionIDs: sessionIDs,
             chatTitle: title,
             gatewayResolver: gatewayMediaResolver(for: profile),
-            checklistContext: richChecklistContext
+            checklistContext: richChecklistContext,
+            sameChat: { [weak self] known, incoming in
+                guard let self else { return known == incoming }
+                return self.composerDraftKeysAreSameChat(
+                    ComposerDraftKey(dashboard: dashboard, profile: profile, sessionID: known),
+                    ComposerDraftKey(dashboard: dashboard, profile: profile, sessionID: incoming)
+                )
+            }
         )
     }
 
     /// Jumps back to the chat that owns `state` when the user taps the
     /// floating card or restores from system Picture in Picture, restoring
-    /// its dashboard and profile first when the user has switched away.
+    /// its dashboard and workspace profile first when the user has switched away.
     func openFloatingLiveCardChat(_ state: FloatingLiveCardState) {
-        guard !state.primarySessionID.isEmpty else { return }
+        let candidates = state.sessionIDs + (state.primarySessionID.isEmpty ? [] : [state.primarySessionID])
+        guard !candidates.isEmpty else { return }
         Task { @MainActor [weak self] in
             guard let self else { return }
             if let targetDashboard = state.dashboardID,
@@ -260,11 +271,19 @@ extension AppState {
                 await self.switchDashboard(to: targetDashboard)
                 guard self.dashboardIDOnScreen == targetDashboard else { return }
             }
-            if !state.profile.isEmpty, state.profile != self.activeProfile {
-                await self.switchProfile(to: state.profile)
+            if !state.workspaceProfile.isEmpty, state.workspaceProfile != self.activeProfile {
+                await self.switchProfile(to: state.workspaceProfile)
+                guard self.activeProfile == state.workspaceProfile else { return }
             }
+            // Prefer any retained ID already listed in `sessions` (e.g. a
+            // durable ID learned after floating), falling back to primarySessionID.
+            let targetID = candidates.first(where: { candidate in
+                self.sessions.contains(where: { $0.id == candidate || $0.storedSessionId == candidate })
+            })
+                ?? state.sessionIDs.first(where: { $0 != state.primarySessionID })
+                ?? state.primarySessionID
             self.openLinkedSession(
-                state.primarySessionID,
+                targetID,
                 unavailable: AppLocalization.string("That chat is no longer available.")
             )
         }

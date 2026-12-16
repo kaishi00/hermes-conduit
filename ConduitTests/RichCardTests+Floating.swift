@@ -188,5 +188,72 @@ extension AppStateVoiceCapabilityTests {
             .toolComplete(sessionId: "chat-a", toolName: "conduit_show", toolOutput: step3Output, toolID: "tc-2")
         )
         XCTAssertEqual(appState.floatingLiveCard.active?.card.status?.state, "Done")
+
+        // 3) An unrelated chat sharing the same live name must NOT overwrite the floated card,
+        // even while the floated chat is open on screen with a canonical durable ID.
+        appState.activeSessionId = "chat-a"
+        let foreignOutput = #"{"ok":true,"cards":[{"type":"status","title":"Deploy","live":"deploy","status":{"state":"Hijacked","phase":"problem"}}]}"#
+        appState.handleStreamEvent(
+            .toolComplete(sessionId: "chat-foreign", toolName: "conduit_show", toolOutput: foreignOutput, toolID: "tc-3")
+        )
+        XCTAssertEqual(appState.floatingLiveCard.active?.card.status?.state, "Done",
+                       "foreign session sharing a live name must never overwrite another chat's floated card")
+        XCTAssertFalse(appState.floatingLiveCard.active?.sessionIDs.contains("chat-foreign") == true)
+    }
+
+    @MainActor
+    func testKeptDashboardFloatingLiveCardReceivesUpdatesAndClearsOnDrop() throws {
+        var mac = SavedDashboard(
+            id: UUID(),
+            label: "Mac",
+            normalizedURL: "https://mac-\(UUID().uuidString.lowercased()).invalid"
+        )
+        mac.combined = true
+        var vps = SavedDashboard(
+            id: UUID(),
+            label: "VPS",
+            normalizedURL: "https://vps-\(UUID().uuidString.lowercased()).invalid"
+        )
+        vps.combined = true
+        let registry = SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps])
+        let appState = AppState(dashboardRegistry: registry)
+
+        let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "t")
+        let client = HermesClient(connection: connection, profile: "default", keepaliveInterval: nil, monitorsPath: false)
+        let held = HeldDashboardRequests(baseURL: vps.normalizedURL, dashboardID: vps.id)
+        addTeardownBlock { @MainActor in held.releaseAll() }
+        let kept = KeptDashboardRuntime(client: client, bridge: held.bridge, connection: connection, keptAt: Date())
+        appState.keptDashboardRuntimes[vps.id] = kept
+
+        let initial = try XCTUnwrap(RichCard.cards(raw: [[
+            "type": "status",
+            "title": "Remote Build",
+            "live": "remote-build",
+            "status": ["state": "Queued", "phase": "waiting"],
+        ]]).first)
+        appState.floatingLiveCard.float(
+            initial,
+            dashboardID: vps.id,
+            profile: "default",
+            workspaceProfile: "default",
+            sessionID: "vps-chat-1",
+            sessionIDs: ["vps-chat-1"]
+        )
+        XCTAssertEqual(appState.floatingLiveCardDashboardID, vps.id)
+
+        // Even with no far chat open and no followed background chats on vps,
+        // handleKeptDashboardEvent admits .toolComplete because vps owns the floated card.
+        let runningOutput = #"{"ok":true,"cards":[{"type":"status","title":"Remote Build","live":"remote-build","status":{"state":"Compiling","phase":"active"}}]}"#
+        appState.handleKeptDashboardEvent(
+            .toolComplete(sessionId: "vps-chat-1", toolName: "conduit_show", toolOutput: runningOutput, toolID: "tc-vps"),
+            from: vps.id,
+            client: client
+        )
+        XCTAssertEqual(appState.floatingLiveCard.active?.card.status?.state, "Compiling")
+
+        // Dropping the kept dashboard runtime clears its floated card.
+        appState.dropKeptDashboardRuntime(vps.id)
+        XCTAssertNil(appState.floatingLiveCard.active)
+        XCTAssertFalse(appState.isFloatingLiveCardActive)
     }
 }

@@ -777,46 +777,28 @@ extension AppState {
             profile: scopeProfile,
             sessionIDs: scopeSessionIDs
         )
-        if let completedTool, completedTool.name.lowercased() == RichCard.toolName, floatingLiveCard.active != nil {
-            let cards = RichCard.cards(for: completedTool)
-            if cards.contains(where: { $0.live != nil }) {
-                var candidateIDs = scopeSessionIDs
-                if !streamSessionId.isEmpty, !candidateIDs.contains(streamSessionId) {
-                    candidateIDs.append(streamSessionId)
-                }
-                let dashboard = activeDashboardID
-                floatingLiveCard.updateIfMatching(
-                    cards: cards,
-                    dashboardID: dashboard,
-                    profile: scopeProfile,
-                    sessionIDs: candidateIDs,
-                    sameChat: { [weak self] known, incoming in
-                        guard let self else { return known == incoming }
-                        return self.composerDraftKeysAreSameChat(
-                            ComposerDraftKey(dashboard: dashboard, profile: scopeProfile, sessionID: known),
-                            ComposerDraftKey(dashboard: dashboard, profile: scopeProfile, sessionID: incoming)
-                        )
-                    }
-                )
-            }
-        }
     }
 
     /// Routes a `conduit_show` `.toolComplete` event to the active floating
     /// live card regardless of whether its chat is currently on screen,
-    /// followed in the background, or idle.
+    /// followed in the background, or idle. Resolves candidate IDs strictly
+    /// from the event's own `sessionId` (never from the currently open chat's
+    /// scroll identity) so another chat's same-named live card cannot overwrite
+    /// the floated card.
     func observeFloatingLiveCardStreamEvent(_ event: StreamEvent) {
         guard isFloatingLiveCardActive,
               case .toolComplete(sessionId: _, toolName: let name, toolOutput: let output, toolID: let toolCallId) = event,
               name.lowercased() == RichCard.toolName else { return }
         let streamSessionId = sessionID(for: event)
+        guard !streamSessionId.isEmpty else { return }
         let syntheticTool = ToolActivity(id: toolCallId, name: name, input: nil, output: output, status: .complete)
         let cards = RichCard.cards(for: syntheticTool)
         guard cards.contains(where: { $0.live != nil }) else { return }
-        let scopeProfile = presentationProfile(for: streamSessionId)
-        var candidateIDs = presentationCacheSessionIDs(for: streamSessionId)
-        if !streamSessionId.isEmpty, !candidateIDs.contains(streamSessionId) {
-            candidateIDs.append(streamSessionId)
+        let scopeProfile = botChatStoreProfile(forSessionID: streamSessionId) ?? activeProfile
+        var candidateIDs = [streamSessionId]
+        if let durable = conversationIdentityIndex.durableID(forRuntime: streamSessionId, profile: scopeProfile),
+           !durable.isEmpty, !candidateIDs.contains(durable) {
+            candidateIDs.append(durable)
         }
         let dashboard = activeDashboardID
         floatingLiveCard.updateIfMatching(

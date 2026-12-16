@@ -51,7 +51,11 @@ struct FloatingLiveCardState: Equatable {
     let liveName: String
     var card: RichCard
     let dashboardID: UUID?
+    /// Store profile used to match incoming `conduit_show` updates (for a Bot
+    /// Chat this is the bot's own profile, while `workspaceProfile` holds the
+    /// workspace profile to restore on jump-back).
     let profile: String
+    let workspaceProfile: String
     /// All known IDs for the originating chat (runtime + durable), so live
     /// updates still match if a runtime ID rotates to its durable ID.
     var sessionIDs: [String]
@@ -194,6 +198,7 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
     private var pipPossibleObservation: NSKeyValueObservation?
     private var pipRenderSize = CGSize(width: 640, height: 420)
     private var audioLease: VoiceAudioLease?
+    private var isSceneActive = true
 
     override init() {
         super.init()
@@ -208,6 +213,7 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         _ card: RichCard,
         dashboardID: UUID?,
         profile: String,
+        workspaceProfile: String? = nil,
         sessionID: String,
         sessionIDs: [String] = [],
         chatTitle: String? = nil,
@@ -224,6 +230,7 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
             card: card,
             dashboardID: dashboardID,
             profile: profile,
+            workspaceProfile: workspaceProfile ?? profile,
             sessionIDs: ids,
             primarySessionID: sessionID,
             chatTitle: chatTitle
@@ -231,7 +238,10 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         isPaused = false
         pendingWhilePaused = nil
         preparePiPIfSupported()
-        if Self.isSystemPiPSupported {
+        // Do not acquire an audio lease while merely floating in the foreground
+        // (avoids ducking music or stealing Now Playing). The lease is acquired
+        // on explicit `startPiP()` or when the scene leaves active for handover.
+        if !isSceneActive, Self.isSystemPiPSupported {
             activatePiPAudioSessionIfNeeded()
         }
         schedulePiPFrame(from: previous, to: card, urgent: true)
@@ -242,26 +252,43 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         _ card: RichCard,
         dashboardID: UUID?,
         profile: String,
+        workspaceProfile: String? = nil,
         sessionID: String,
         sessionIDs: [String] = [],
         chatTitle: String? = nil,
         gatewayResolver: GatewayMediaDataURLResolver? = nil,
-        checklistContext: RichChecklistContext? = nil
+        checklistContext: RichChecklistContext? = nil,
+        sameChat: ((String, String) -> Bool)? = nil
     ) {
         guard let liveName = card.live, !liveName.isEmpty else { return }
-        if isFloating(liveName: liveName, dashboardID: dashboardID, sessionIDs: [sessionID] + sessionIDs) {
+        if isFloating(liveName: liveName, dashboardID: dashboardID, sessionIDs: [sessionID] + sessionIDs, sameChat: sameChat) {
             dismiss()
         } else {
             float(
                 card,
                 dashboardID: dashboardID,
                 profile: profile,
+                workspaceProfile: workspaceProfile,
                 sessionID: sessionID,
                 sessionIDs: sessionIDs,
                 chatTitle: chatTitle,
                 gatewayResolver: gatewayResolver,
                 checklistContext: checklistContext
             )
+        }
+    }
+
+    /// Arms the PiP audio lease only when Conduit is leaving the foreground
+    /// with a floated card so automatic PiP handover works without ducking
+    /// other apps' audio while floating inside Conduit.
+    func noteSceneActive(_ sceneActive: Bool) {
+        isSceneActive = sceneActive
+        if sceneActive {
+            if !isPiPActive {
+                deactivatePiPAudioSessionIfOwned()
+            }
+        } else if active != nil, Self.isSystemPiPSupported {
+            activatePiPAudioSessionIfNeeded()
         }
     }
 
@@ -496,7 +523,7 @@ extension FloatingLiveCardController: AVPictureInPictureControllerDelegate {
         Task { @MainActor [weak self] in
             guard let self else { return }
             self.isPiPActive = false
-            if self.active == nil {
+            if self.isSceneActive || self.active == nil {
                 self.deactivatePiPAudioSessionIfOwned()
             }
         }
@@ -506,10 +533,7 @@ extension FloatingLiveCardController: AVPictureInPictureControllerDelegate {
         Task { @MainActor [weak self] in
             guard let self else { return }
             self.isPiPActive = false
-            // Keep the `.standalonePlayback` lease armed while a card stays
-            // floated so automatic background PiP handover still engages on
-            // the next backgrounding; `dismiss()` releases it via `teardownPiP()`.
-            if self.active == nil {
+            if self.isSceneActive || self.active == nil {
                 self.deactivatePiPAudioSessionIfOwned()
             }
         }
