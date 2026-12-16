@@ -1005,6 +1005,65 @@ struct SubagentTail: Equatable {
     var available: Bool
     var text: String
     var truncated: Bool
+    /// The stored transcript's rows as the sheet draws them, what the agent
+    /// said and each tool call as a row of its own (issue 4544); empty for
+    /// the live tail, which is text alone.
+    var entries: [Entry] = []
+
+    /// One row of an agent's stored transcript.
+    enum Entry: Equatable, Identifiable {
+        case said(id: String, text: String)
+        /// A tool call: Hermes' name for it, and the display-safe preview
+        /// Hermes keeps with the row (`context`) and its arguments, when it
+        /// has them. `id` is the call's own (`tool_call_id`), or the row's.
+        case tool(id: String, name: String, preview: String?, arguments: String?)
+
+        var id: String {
+            switch self {
+            case .said(let id, _), .tool(let id, _, _, _): return id
+            }
+        }
+    }
+
+    /// The rows as entries, by the same rules as `text`.
+    static func entries(fromTranscriptRows rows: [[String: AnyCodable]], startsAtGoal: Bool) -> [Entry] {
+        var entries: [Entry] = []
+        var skippedGoal = !startsAtGoal
+        for (index, row) in rows.enumerated() {
+            guard row["row_kind"]?.stringValue ?? "message" == "message" else { continue }
+            let text = (row["text"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            // Hermes' durable row id (`row_id`, or a numeric `id`) keeps a row's id across polls.
+            let rowID = MessageNormalizer.durableRowId(in: row).map { "row-\($0)" } ?? "index-\(index)"
+            switch row["role"]?.stringValue {
+            case "user":
+                if !skippedGoal { skippedGoal = true; continue }
+                if !text.isEmpty { entries.append(.said(id: rowID, text: text)) }
+            case "assistant":
+                if !text.isEmpty { entries.append(.said(id: rowID, text: text)) }
+            case "tool":
+                let name = (row["name"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !name.isEmpty else { continue }
+                let callID = (row["tool_call_id"]?.stringValue).flatMap { $0.isEmpty ? nil : "call-\($0)" }
+                let preview = (row["context"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                entries.append(.tool(id: callID ?? rowID, name: name,
+                                     preview: preview.isEmpty ? nil : String(preview.prefix(2_000)),
+                                     arguments: arguments(row["args"])))
+            default:
+                continue
+            }
+        }
+        return entries
+    }
+
+    /// A tool row's arguments as JSON, only small enough to name what the
+    /// call was about (ChatStepLabel's subject), never shown raw.
+    private static func arguments(_ value: AnyCodable?) -> String? {
+        guard let object = value?.anyValue as? [String: Any], !object.isEmpty,
+              JSONSerialization.isValidJSONObject(object),
+              let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
+              data.count <= 4_096 else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
 
     /// A delegate agent's stored transcript rows (oldest first) as the
     /// live tail reads: what it said, and each tool it ran on a `›` line.
@@ -5002,7 +5061,8 @@ final class HermesClient: ObservableObject {
         // Latest order: a null cursor means these rows reach the first one.
         let older = object["next_cursor"]?.stringValue != nil
         let text = SubagentTail.text(fromTranscriptRows: rows, startsAtGoal: !older)
-        return SubagentTail(available: (object["available"]?.boolValue ?? false) && !text.isEmpty, text: text, truncated: older)
+        return SubagentTail(available: (object["available"]?.boolValue ?? false) && !text.isEmpty, text: text, truncated: older,
+                            entries: SubagentTail.entries(fromTranscriptRows: rows, startsAtGoal: !older))
     }
 
     /// Whether Hermes is holding new delegate agents (`delegation.status`).
@@ -5856,9 +5916,13 @@ final class HermesClient: ObservableObject {
 
     /// Profile-scoped scheduled-job Inbox (`gateway/session_inbox.py`: `inbox.list`).
     /// Older servers without Inbox answer JSON-RPC `-32601` (`isMissingRPCMethod`).
-    func inboxList(limit: Int = HermesInboxListResponse.defaultLimit) async throws -> HermesInboxListResponse {
+    /// `profile`: another profile's store on this gateway (All profiles,
+    /// issue 4615); nil reads the client's own.
+    func inboxList(limit: Int = HermesInboxListResponse.defaultLimit, profile: String? = nil) async throws -> HermesInboxListResponse {
         let bounded = max(1, min(HermesInboxListResponse.defaultLimit, limit))
-        let result = try await rpc("inbox.list", params: ["limit": bounded])
+        var params: [String: Any] = ["limit": bounded]
+        if let profile { params["profile"] = profile }
+        let result = try await rpc("inbox.list", params: params)
         return HermesInboxListResponse.decode(from: result)
     }
 
@@ -5866,11 +5930,10 @@ final class HermesClient: ObservableObject {
     /// via Hermes' `inbox.read` RPC, updating the backend `last_read_at` watermark.
     /// Returns the resulting `unread` flag reported by the server.
     @discardableResult
-    func inboxMarkRead(sessionID: String, read: Bool = true) async throws -> Bool {
-        let result = try await rpc("inbox.read", params: [
-            "session_id": sessionID,
-            "read": read
-        ])
+    func inboxMarkRead(sessionID: String, read: Bool = true, profile: String? = nil) async throws -> Bool {
+        var params: [String: Any] = ["session_id": sessionID, "read": read]
+        if let profile { params["profile"] = profile }
+        let result = try await rpc("inbox.read", params: params)
         return result.objectValue?["unread"]?.boolValue ?? !read
     }
 

@@ -8,6 +8,7 @@
 //
 
 import CoreMedia
+import CryptoKit
 import UIKit
 import XCTest
 @testable import Conduit
@@ -430,18 +431,121 @@ extension AppStateVoiceCapabilityTests {
             "live": "media-mix",
             "media": [
                 ["kind": "image", "url": "https://example.com/photo.png"],
+                ["kind": "image", "url": "MEDIA:/home/u/.hermes/screenshots/frame.png", "mtime": 42],
                 ["kind": "video", "url": "https://example.com/clip.mp4", "artwork": "https://example.com/poster.jpg"],
                 ["kind": "audio", "url": "https://example.com/track.mp3", "artwork": "https://example.com/cover.jpg"],
             ],
         ]]).first)
 
         let targets = FloatingLiveCardController.pipImagePrefetchTargets(for: card)
-        XCTAssertEqual(targets.count, 3)
-        XCTAssertEqual(targets[0].url.absoluteString, "https://example.com/photo.png")
+        XCTAssertEqual(targets.count, 4)
+        XCTAssertEqual(targets[0].source, .remote(try XCTUnwrap(URL(string: "https://example.com/photo.png"))))
         XCTAssertEqual(targets[0].maxPixelSize, BoundedRemoteImage.replyMaxPixelSize)
-        XCTAssertEqual(targets[1].url.absoluteString, "https://example.com/poster.jpg")
+        XCTAssertEqual(targets[1].source, .gateway(path: "/home/u/.hermes/screenshots/frame.png", mtime: 42))
         XCTAssertEqual(targets[1].maxPixelSize, BoundedRemoteImage.replyMaxPixelSize)
-        XCTAssertEqual(targets[2].url.absoluteString, "https://example.com/cover.jpg")
-        XCTAssertEqual(targets[2].maxPixelSize, 512)
+        XCTAssertEqual(targets[2].source, .remote(try XCTUnwrap(URL(string: "https://example.com/poster.jpg"))))
+        XCTAssertEqual(targets[2].maxPixelSize, BoundedRemoteImage.replyMaxPixelSize)
+        XCTAssertEqual(targets[3].source, .remote(try XCTUnwrap(URL(string: "https://example.com/cover.jpg"))))
+        XCTAssertEqual(targets[3].maxPixelSize, 512)
+    }
+
+    @MainActor
+    func testBiometricProtectedDashboardBlocksSystemPiPAndTearsDownOnBackground() throws {
+        let locked = SavedDashboard(
+            id: UUID(),
+            label: "Private",
+            normalizedURL: "https://private-\(UUID().uuidString.lowercased()).invalid"
+        )
+        let registry = SavedDashboardRegistry(activeDashboardID: locked.id, dashboards: [locked])
+        let appState = AppState(dashboardRegistry: registry)
+        appState.faceIDUnlockedDashboards[locked.id] = SHA256.hash(data: Data("unlocked".utf8))
+        addTeardownBlock { @MainActor in appState.floatingLiveCard.dismiss() }
+
+        let card = try XCTUnwrap(RichCard.cards(raw: [[
+            "type": "status",
+            "title": "Secret Job",
+            "live": "secret-job",
+            "status": ["state": "Running", "phase": "active"],
+        ]]).first)
+
+        appState.floatingLiveCard.float(
+            card,
+            dashboardID: locked.id,
+            profile: "default",
+            sessionID: "chat-secret",
+            sessionIDs: ["chat-secret"]
+        )
+        XCTAssertTrue(appState.floatingCardDashboardRequiresBiometricLock)
+        XCTAssertFalse(appState.floatingLiveCard.canUseSystemPiP)
+        XCTAssertFalse(appState.floatingLiveCard.isPiPPossible)
+
+        // Explicit startPiP and scene deactivation must not activate PiP for a protected dashboard.
+        appState.floatingLiveCard.startPiP()
+        appState.floatingLiveCard.noteSceneActive(false)
+        XCTAssertFalse(appState.floatingLiveCard.isPiPActive)
+        XCTAssertFalse(appState.floatingLiveCard.isPiPPossible)
+    }
+
+    @MainActor
+    func testReboundRuntimeAliasCannotHijackFloatingCardOrShowAsFloating() throws {
+        let appState = AppState()
+        addTeardownBlock { @MainActor in appState.floatingLiveCard.dismiss() }
+        let profile = appState.activeProfile
+
+        // Chat A initially owns runtime "rt-1" with durable ID "dur-a".
+        _ = appState.conversationIdentityIndex.recordAuthoritative(
+            runtimeID: "rt-1", durableID: "dur-a", profile: profile, source: .resume
+        )
+        let initial = try XCTUnwrap(RichCard.cards(raw: [[
+            "type": "status",
+            "title": "Deploy A",
+            "live": "deploy",
+            "status": ["state": "Building A", "phase": "active"],
+        ]]).first)
+        appState.floatingLiveCard.float(
+            initial,
+            dashboardID: appState.activeDashboardID,
+            profile: profile,
+            sessionID: "rt-1",
+            sessionIDs: ["rt-1"],
+            durableSessionID: "dur-a"
+        )
+        XCTAssertEqual(appState.floatingLiveCard.active?.durableSessionID, "dur-a")
+        XCTAssertTrue(appState.floatingLiveCard.isFloating(
+            liveName: "deploy",
+            dashboardID: appState.activeDashboardID,
+            sessionIDs: ["rt-1"]
+        ))
+
+        // Hermes authoritatively rebinds runtime "rt-1" to a different chat ("dur-b").
+        _ = appState.conversationIdentityIndex.recordAuthoritative(
+            runtimeID: "rt-1", durableID: "dur-b", profile: profile, source: .resume
+        )
+
+        // Chat B's card on "rt-1" must NOT report as floating, and its conduit_show must NOT overwrite Chat A's card.
+        XCTAssertFalse(appState.floatingLiveCard.isFloating(
+            liveName: "deploy",
+            dashboardID: appState.activeDashboardID,
+            sessionIDs: ["rt-1", "dur-b"]
+        ))
+        let hijackedOutput = #"{"ok":true,"cards":[{"type":"status","title":"Deploy B","live":"deploy","status":{"state":"Hijacked","phase":"problem"}}]}"#
+        appState.handleStreamEvent(
+            .toolComplete(sessionId: "rt-1", toolName: "conduit_show", toolOutput: hijackedOutput, toolID: "tc-rebound")
+        )
+        XCTAssertEqual(appState.floatingLiveCard.active?.card.status?.state, "Building A",
+                       "rebound runtime alias must never hijack the original chat's floated card")
+        XCTAssertFalse(appState.floatingLiveCard.active?.sessionIDs.contains("dur-b") == true)
+
+        // Chat A's own new runtime "rt-2" bound to "dur-a" still updates the card and prunes stale "rt-1".
+        _ = appState.conversationIdentityIndex.recordAuthoritative(
+            runtimeID: "rt-2", durableID: "dur-a", profile: profile, source: .resume
+        )
+        let realUpdate = #"{"ok":true,"cards":[{"type":"status","title":"Deploy A","live":"deploy","status":{"state":"Shipped A","phase":"done"}}]}"#
+        appState.handleStreamEvent(
+            .toolComplete(sessionId: "rt-2", toolName: "conduit_show", toolOutput: realUpdate, toolID: "tc-real")
+        )
+        XCTAssertEqual(appState.floatingLiveCard.active?.card.status?.state, "Shipped A")
+        XCTAssertFalse(appState.floatingLiveCard.active?.sessionIDs.contains("rt-1") == true,
+                       "stale rebound runtime ID should be pruned on the next real update")
     }
 }

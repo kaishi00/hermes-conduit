@@ -489,7 +489,7 @@ final class MediaPreviewPresenter {
         return presented
     }
 
-    private static func topViewController() -> UIViewController? {
+    static func topViewController() -> UIViewController? {
         let scenes = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .filter { $0.session.role == .windowApplication }

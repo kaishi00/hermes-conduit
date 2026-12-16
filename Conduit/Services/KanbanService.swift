@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 
 @MainActor
@@ -24,6 +25,10 @@ protocol DashboardFileDownloading: AnyObject {
         maxBytes: Int,
         session: URLSession
     ) async throws -> DashboardDownloadedFile
+
+    /// The file as an asset that plays while it arrives (range requests);
+    /// nil when the route sends it only whole.
+    func streamedAsset(path: String, filename: String, session: URLSession) async throws -> AVURLAsset?
 }
 
 extension DashboardTicketBridge: DashboardFileDownloading {}
@@ -175,6 +180,17 @@ final class KanbanService {
             maxBytes: DashboardFileDownloadLimits.maxBytes,
             session: DashboardBackgroundSession.shared
         )
+    }
+
+    /// A video or sound attachment playing as it arrives; nil for any
+    /// other file, or a Hermes that sends attachments only whole.
+    func streamAttachment(_ attachment: KanbanAttachment, board: String?) async throws -> AVURLAsset? {
+        let kind = GatewayMediaKind(path: attachment.filename)
+        guard kind == .video || kind == .audio, DashboardStreamLoader.playsOnPhone(attachment.filename),
+              let downloader = requester as? any DashboardFileDownloading else { return nil }
+        let path = try withBoard(Self.namespace + "/attachments/" + (try pathComponent(attachment.id)), slug: board)
+        return try await downloader.streamedAsset(path: path, filename: attachment.filename,
+                                                  session: DashboardBackgroundSession.shared)
     }
 
     func fetchProfiles() async throws -> [KanbanProfile] {

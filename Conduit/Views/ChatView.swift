@@ -3019,6 +3019,13 @@ struct UserDocumentAttachmentChip: View {
         openTask = Task {
             var presented = false
             var hitSizeLimit = false
+            // A video or a sound plays as it arrives, never downloaded whole first.
+            if await gatewayResolver.openStreamed(attachment.uri, title: AttachmentTypePolicy.displayName(for: attachment)) {
+                guard !Task.isCancelled else { return }
+                loading = false
+                return
+            }
+            guard !Task.isCancelled else { return }
             switch await gatewayResolver.file(for: attachment.uri) {
             case .downloaded(let download):
                 if !Task.isCancelled {

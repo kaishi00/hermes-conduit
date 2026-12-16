@@ -230,7 +230,8 @@ struct GroupChatView: View {
         // The closure is kept by the gallery, so it holds the events, roster and
         // app state, never the view.
         let galleryEvents = replay.events.filter(GroupRoomTurns.isVisible)
-        let roster = members
+        // Former members' pictures too, as their rows draw them (issue 4704).
+        let roster = members + GroupRoomTurns.formerMembers(in: replay.events, besides: members)
         let galleryAppState = appState
         let roomPictures = appState.roomFilePicturesResolver
         imageGallery.update {
@@ -344,8 +345,9 @@ struct GroupChatView: View {
     }
 
     /// Where a member's `MEDIA:` files are read: its own profile on the
-    /// connected Hermes, where Hermes saved them. Another gateway's bot, or
-    /// a member the room no longer lists, gets none, so its tags stay text.
+    /// connected Hermes, where Hermes saved them. Another gateway's bot gets
+    /// none, so its tags stay text; a member taken out is read through the
+    /// transcript's roster, which keeps former members (issue 4704).
     private func mediaResolver(for member: GroupMember?) -> GatewayMediaDataURLResolver? {
         GroupRoomTurns.localProfile(of: member).map { appState.roomGatewayMediaResolver(for: $0) }
     }
@@ -1177,7 +1179,9 @@ struct GroupMemberBubble: View {
 
     /// The member's tag, when the room can be addressed to it.
     private var handle: String? {
-        guard roomEventID != nil,
+        // A member taken out keeps its name, not a mention or a Reply to it;
+        // quoting what it said still works (it quotes the message).
+        guard roomEventID != nil, member?.isFormer != true,
               let handle = member?.handle?.trimmingCharacters(in: .whitespacesAndNewlines),
               !handle.isEmpty else { return nil }
         return handle

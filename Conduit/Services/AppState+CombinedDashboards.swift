@@ -211,8 +211,7 @@ extension AppState {
               savedDashboardRegistry.dashboards[index].isCombined != combined else { return }
         var registry = savedDashboardRegistry
         registry.dashboards[index].combined = combined ? true : nil
-        savedDashboardRegistry = registry
-        SavedDashboardRegistryStore.save(registry)
+        commitDashboardRegistry(registry)
         letGoKeptRuntimesOutsideTheGroup()
         // Turned on: the group signs in now, not first on the next connect
         // or a switch to it (Eric, 2026-11-16).
@@ -234,7 +233,7 @@ extension AppState {
             // rest still ask. One behind Face ID asks though a saved
             // session could sign it in: the person is there, and the
             // password signs in where a stale session wouldn't.
-            guard KeychainHelper.loadCredentials(dashboardID: dashboard.id)?.requiresFaceID == true else { continue }
+            guard savedSignInCredentials(dashboardID: dashboard.id)?.requiresFaceID == true else { continue }
             // Cancelled, or no Face ID to be had: the rest wait for a tap.
             guard await unlockCombinedDashboardWithFaceID(dashboard.id) else { break }
         }
@@ -924,7 +923,7 @@ extension AppState {
     /// nobody there: one not behind Face ID, or one this launch's unlock
     /// covers.
     private func combinedDashboardPasswordSignsInQuietly(_ id: UUID) -> Bool {
-        guard let credentials = KeychainHelper.loadCredentials(dashboardID: id) else { return false }
+        guard let credentials = savedSignInCredentials(dashboardID: id) else { return false }
         return !credentials.requiresFaceID || faceIDUnlockHolds(for: id, credentials)
     }
 
@@ -969,14 +968,14 @@ extension AppState {
             // A password behind a Face ID unlock this launch hasn't had
             // stays unread: its saved session signs in below, and with
             // none it waits for a tap.
-            if !hasGrant, KeychainHelper.loadCredentials(dashboardID: id) != nil,
+            if !hasGrant, savedSignInCredentials(dashboardID: id) != nil,
                !combinedDashboardPasswordSignsInQuietly(id),
                KeychainHelper.loadConnection(dashboardID: id) == nil {
                 bridge.invalidate()
                 return .failed(.signInNeeded)
             }
             if !hasGrant, combinedDashboardPasswordSignsInQuietly(id),
-               let credentials = KeychainHelper.loadCredentials(dashboardID: id) {
+               let credentials = savedSignInCredentials(dashboardID: id) {
                 let signedIn = try await NativeAuthClient(baseURL: credentials.baseURL, cloudflareAccess: access)
                     .connect(username: credentials.username, password: credentials.password)
                 guard stillWanted() else {

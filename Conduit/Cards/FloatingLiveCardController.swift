@@ -59,6 +59,9 @@ struct FloatingLiveCardState: Equatable {
     /// All known IDs for the originating chat (runtime + durable), so live
     /// updates still match if a runtime ID rotates to its durable ID.
     var sessionIDs: [String]
+    /// Authoritative durable chat ID when known, used to reject rebound
+    /// runtime aliases that Hermes later assigns to a different chat.
+    var durableSessionID: String?
     let primarySessionID: String
     let chatTitle: String?
 }
@@ -186,13 +189,21 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
     /// Notifies `AppState` when system PiP starts or stops so background
     /// transport recovery stays allowed while PiP is visible.
     var onPiPActiveChanged: ((Bool) -> Void)?
+    /// Returns whether the currently floated card belongs to a biometric-locked
+    /// dashboard (which must never hand over to system PiP over other apps).
+    var isBiometricLockRequired: () -> Bool = { false }
+    /// Resolves a runtime session ID to its authoritative durable chat ID on
+    /// `(dashboardID, profile)` so rebound runtime aliases cannot hijack a
+    /// floated card or mark another chat's card as floating.
+    var canonicalDurableID: ((_ sessionID: String, _ dashboardID: UUID?, _ profile: String) -> String?)?
 
     /// Held update while `isPaused == true`, flushed on resume.
     private var pendingWhilePaused: RichCard?
     private var throttle = FloatingLiveCardThrottle()
     private var scheduledPiPRender: Task<Void, Never>?
-    private var pipImagePrefetchTask: Task<Void, Never>?
-    private var failedImagePrefetchAt: [URL: Date] = [:]
+    private var pipImagePrefetchTasks: [String: Task<Void, Never>] = [:]
+    private var inFlightImagePrefetches: Set<String> = []
+    private var failedImagePrefetchAt: [String: Date] = [:]
     private static let failedImagePrefetchBackoff: TimeInterval = 60
 
     /// System PiP machinery (only attached while a live card is active).
@@ -220,12 +231,23 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         workspaceProfile: String? = nil,
         sessionID: String,
         sessionIDs: [String] = [],
+        durableSessionID: String? = nil,
         chatTitle: String? = nil,
         gatewayResolver: GatewayMediaDataURLResolver? = nil,
         checklistContext: RichChecklistContext? = nil
     ) {
         guard let liveName = card.live, !liveName.isEmpty else { return }
-        let ids = Array(Set(([sessionID] + sessionIDs).filter { !$0.isEmpty }))
+        let rawIDs = ([sessionID] + sessionIDs).filter { !$0.isEmpty }
+        let resolvedDurable: String? = {
+            if let durableSessionID, !durableSessionID.isEmpty { return durableSessionID }
+            for id in rawIDs {
+                if let durable = canonicalDurableID?(id, dashboardID, profile), !durable.isEmpty {
+                    return durable
+                }
+            }
+            return nil
+        }()
+        let ids = Array(Set(rawIDs + (resolvedDurable.map { [$0] } ?? [])))
         let previous = active?.card
         self.gatewayResolver = gatewayResolver
         self.checklistContext = checklistContext
@@ -236,19 +258,24 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
             profile: profile,
             workspaceProfile: workspaceProfile ?? profile,
             sessionIDs: ids,
+            durableSessionID: resolvedDurable,
             primarySessionID: sessionID,
             chatTitle: chatTitle
         )
         isPaused = false
         pendingWhilePaused = nil
-        preparePiPIfSupported()
-        // Do not acquire an audio lease while merely floating in the foreground
-        // (avoids ducking music or stealing Now Playing). The lease is acquired
-        // on explicit `startPiP()` or when the scene leaves active for handover.
-        if !isSceneActive, Self.isSystemPiPSupported {
-            activatePiPAudioSessionIfNeeded()
+        if canUseSystemPiP {
+            preparePiPIfSupported()
+            // Do not acquire an audio lease while merely floating in the foreground
+            // (avoids ducking music or stealing Now Playing). The lease is acquired
+            // on explicit `startPiP()` or when the scene leaves active for handover.
+            if !isSceneActive {
+                activatePiPAudioSessionIfNeeded()
+            }
+            schedulePiPFrame(from: previous, to: card, urgent: true)
+        } else {
+            teardownPiP()
         }
-        schedulePiPFrame(from: previous, to: card, urgent: true)
     }
 
     /// Floats `card`, or closes it if the exact same live card is already floating.
@@ -259,13 +286,15 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         workspaceProfile: String? = nil,
         sessionID: String,
         sessionIDs: [String] = [],
+        durableSessionID: String? = nil,
         chatTitle: String? = nil,
         gatewayResolver: GatewayMediaDataURLResolver? = nil,
         checklistContext: RichChecklistContext? = nil,
         sameChat: ((String, String) -> Bool)? = nil
     ) {
         guard let liveName = card.live, !liveName.isEmpty else { return }
-        if isFloating(liveName: liveName, dashboardID: dashboardID, sessionIDs: [sessionID] + sessionIDs, sameChat: sameChat) {
+        let incoming = [sessionID] + sessionIDs + (durableSessionID.map { [$0] } ?? [])
+        if isFloating(liveName: liveName, dashboardID: dashboardID, sessionIDs: incoming, sameChat: sameChat) {
             dismiss()
         } else {
             float(
@@ -275,6 +304,7 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
                 workspaceProfile: workspaceProfile,
                 sessionID: sessionID,
                 sessionIDs: sessionIDs,
+                durableSessionID: durableSessionID,
                 chatTitle: chatTitle,
                 gatewayResolver: gatewayResolver,
                 checklistContext: checklistContext
@@ -283,17 +313,75 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
     }
 
     /// Arms the PiP audio lease only when Conduit is leaving the foreground
-    /// with a floated card so automatic PiP handover works without ducking
-    /// other apps' audio while floating inside Conduit.
+    /// with an unprotected floated card so automatic PiP handover works without
+    /// ducking other apps' audio while floating inside Conduit or leaking a
+    /// biometric-locked dashboard's card over other apps.
     func noteSceneActive(_ sceneActive: Bool) {
         isSceneActive = sceneActive
         if sceneActive {
             if !isPiPActive {
                 deactivatePiPAudioSessionIfOwned()
             }
-        } else if active != nil, Self.isSystemPiPSupported {
-            activatePiPAudioSessionIfNeeded()
+            if active != nil {
+                if canUseSystemPiP {
+                    preparePiPIfSupported()
+                } else {
+                    teardownPiP()
+                }
+            }
+        } else if active != nil {
+            if canUseSystemPiP {
+                preparePiPIfSupported()
+                activatePiPAudioSessionIfNeeded()
+            } else {
+                teardownPiP()
+            }
         }
+    }
+
+    private struct ChatMatchResult {
+        let matched: Bool
+        let validKnownIDs: [String]
+        let learnedDurableID: String?
+        let incomingOwners: Set<String>
+    }
+
+    private func matchChat(
+        active: FloatingLiveCardState,
+        incomingIDs: Set<String>,
+        sameChat: ((String, String) -> Bool)?
+    ) -> ChatMatchResult {
+        let activeDurable = active.durableSessionID
+        let validKnownIDs: [String] = active.sessionIDs.filter { known in
+            guard let activeDurable,
+                  let owner = canonicalDurableID?(known, active.dashboardID, active.profile),
+                  !owner.isEmpty else {
+                return true
+            }
+            return owner == activeDurable
+        }
+        let validKnownSet = Set(validKnownIDs + (activeDurable.map { [$0] } ?? []))
+        let incomingOwners = Set(incomingIDs.compactMap { id -> String? in
+            guard let owner = canonicalDurableID?(id, active.dashboardID, active.profile), !owner.isEmpty else {
+                return nil
+            }
+            return owner
+        })
+        if let activeDurable, !incomingOwners.isEmpty, !incomingOwners.contains(activeDurable) {
+            return ChatMatchResult(matched: false, validKnownIDs: Array(validKnownSet), learnedDurableID: activeDurable, incomingOwners: incomingOwners)
+        }
+        let expandedIncoming = incomingIDs.union(incomingOwners)
+        let matchesDirectly = !expandedIncoming.isDisjoint(with: validKnownSet)
+        let matchesByAlias = !matchesDirectly && (sameChat.map { check in
+            validKnownSet.contains { known in incomingIDs.contains { check(known, $0) } }
+        } ?? false)
+        let learnedDurable = activeDurable ?? (incomingOwners.count == 1 ? incomingOwners.first : nil)
+        return ChatMatchResult(
+            matched: matchesDirectly || matchesByAlias,
+            validKnownIDs: Array(validKnownSet),
+            learnedDurableID: learnedDurable,
+            incomingOwners: incomingOwners
+        )
     }
 
     func isFloating(
@@ -305,9 +393,7 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         guard let active, active.liveName == liveName, active.dashboardID == dashboardID else { return false }
         let incoming = Set(sessionIDs.filter { !$0.isEmpty })
         if incoming.isEmpty || active.sessionIDs.isEmpty { return true }
-        if !incoming.isDisjoint(with: active.sessionIDs) { return true }
-        guard let sameChat else { return false }
-        return active.sessionIDs.contains { known in incoming.contains { sameChat(known, $0) } }
+        return matchChat(active: active, incomingIDs: incoming, sameChat: sameChat).matched
     }
 
     /// Updates the floating card in place if `cards` contains a newer version
@@ -322,17 +408,15 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         guard var current = active else { return }
         guard current.dashboardID == dashboardID, current.profile == profile else { return }
         let incomingIDs = Set(sessionIDs.filter { !$0.isEmpty })
-        let knownIDs = Set(current.sessionIDs)
         guard !incomingIDs.isEmpty else { return }
-        let matchesDirectly = !incomingIDs.isDisjoint(with: knownIDs)
-        let matchesByAlias = !matchesDirectly && (sameChat.map { check in
-            knownIDs.contains { known in incomingIDs.contains { check(known, $0) } }
-        } ?? false)
-        guard matchesDirectly || matchesByAlias else { return }
+        let match = matchChat(active: current, incomingIDs: incomingIDs, sameChat: sameChat)
+        guard match.matched else { return }
         guard let updated = cards.last(where: { $0.live == current.liveName }) else { return }
 
-        // Merge any newly learned runtime/durable IDs for this chat.
-        current.sessionIDs = Array(knownIDs.union(incomingIDs))
+        // Keep only still-owned IDs (pruning rebound runtime aliases) plus the
+        // newly observed IDs and authoritative durable owner for this chat.
+        current.durableSessionID = match.learnedDurableID
+        current.sessionIDs = Array(Set(match.validKnownIDs).union(incomingIDs).union(match.incomingOwners))
         if isPaused {
             pendingWhilePaused = updated
             active = current
@@ -369,8 +453,8 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
     func dismiss() {
         scheduledPiPRender?.cancel()
         scheduledPiPRender = nil
-        pipImagePrefetchTask?.cancel()
-        pipImagePrefetchTask = nil
+        for task in pipImagePrefetchTasks.values { task.cancel() }
+        pipImagePrefetchTasks.removeAll()
         failedImagePrefetchAt.removeAll()
         throttle.reset()
         pendingWhilePaused = nil
@@ -398,8 +482,17 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         AVPictureInPictureController.isPictureInPictureSupported()
     }
 
+    /// System PiP is never permitted for a biometric-locked dashboard's card,
+    /// because the app-window privacy shield cannot cover an external PiP window.
+    var canUseSystemPiP: Bool {
+        Self.isSystemPiPSupported && !isBiometricLockRequired()
+    }
+
     func startPiP() {
-        guard active != nil, Self.isSystemPiPSupported else { return }
+        guard active != nil, canUseSystemPiP else {
+            if isBiometricLockRequired() { teardownPiP() }
+            return
+        }
         preparePiPIfSupported()
         activatePiPAudioSessionIfNeeded()
         renderAndEnqueueCurrentFrame()
@@ -412,8 +505,8 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
     }
 
     private func preparePiPIfSupported() {
-        guard Self.isSystemPiPSupported else {
-            isPiPPossible = false
+        guard canUseSystemPiP else {
+            teardownPiP()
             return
         }
         if pipController == nil {
@@ -465,7 +558,7 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
     }
 
     private func schedulePiPFrame(from previous: RichCard?, to next: RichCard, urgent: Bool) {
-        guard Self.isSystemPiPSupported else { return }
+        guard canUseSystemPiP else { return }
         let now = Date()
         switch throttle.offer(at: now, urgent: urgent) {
         case .now:
@@ -492,7 +585,7 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
     /// Renders the active floating live card into a pixel buffer and enqueues
     /// it onto `displayLayer` for system Picture in Picture.
     func renderAndEnqueueCurrentFrame() {
-        guard let state = active else { return }
+        guard let state = active, canUseSystemPiP else { return }
         let targetWidth = max(320, min(pipRenderSize.width, 960))
         let targetHeight = max(200, min(pipRenderSize.height, 720))
         let canvas = FloatingLiveCardPiPCanvas(
@@ -514,58 +607,143 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         prefetchUncachedPiPImagesIfNeeded(for: state.card)
     }
 
-    /// Media image targets for PiP prefetching, using the exact `maxPixelSize`
-    /// each `RichCardImage` view reads (`512` for audio artwork, `2048` for tiles).
-    static func pipImagePrefetchTargets(for card: RichCard) -> [(url: URL, maxPixelSize: CGFloat)] {
-        card.media.compactMap { item -> (URL, CGFloat)? in
+    struct PiPImagePrefetchTarget: Equatable {
+        let source: RichCardImageSource
+        let maxPixelSize: CGFloat
+
+        var dedupeKey: String {
+            switch source {
+            case .remote(let url):
+                return "remote|\(Int(maxPixelSize))|\(url.absoluteString)"
+            case .gateway(let path, let mtime):
+                return "gateway|\(Int(maxPixelSize))|\(path)|\(mtime.map(String.init) ?? "")"
+            }
+        }
+    }
+
+    /// Image targets for PiP prefetching (both remote https and gateway-local
+    /// `MEDIA:` images across `media` cards and `composed` `image` elements),
+    /// matching the exact `maxPixelSize` each `RichCardImage` view reads
+    /// (`512` for audio artwork, `2048` for tiles and composed images).
+    static func pipImagePrefetchTargets(for card: RichCard) -> [PiPImagePrefetchTarget] {
+        var targets: [PiPImagePrefetchTarget] = card.media.compactMap { item in
             switch item.kind {
             case .image:
-                return (item.url, BoundedRemoteImage.replyMaxPixelSize)
+                guard let source = item.imageSource else { return nil }
+                return PiPImagePrefetchTarget(source: source, maxPixelSize: BoundedRemoteImage.replyMaxPixelSize)
             case .video:
                 guard let artwork = item.artwork else { return nil }
-                return (artwork, BoundedRemoteImage.replyMaxPixelSize)
+                return PiPImagePrefetchTarget(source: .remote(artwork), maxPixelSize: BoundedRemoteImage.replyMaxPixelSize)
             case .audio:
                 guard let artwork = item.artwork else { return nil }
-                return (artwork, 512)
+                return PiPImagePrefetchTarget(source: .remote(artwork), maxPixelSize: 512)
             }
+        }
+        for section in card.sections {
+            for element in section.elements where element.kind == .image {
+                if let source = element.imageSource {
+                    targets.append(PiPImagePrefetchTarget(source: source, maxPixelSize: BoundedRemoteImage.replyMaxPixelSize))
+                }
+            }
+        }
+        return targets
+    }
+
+    private func isPiPImageCached(_ target: PiPImagePrefetchTarget) -> Bool {
+        switch target.source {
+        case .remote(let url):
+            return BoundedRemoteImage.cachedImage(url, maxPixelSize: target.maxPixelSize) != nil
+        case .gateway(let path, let mtime):
+            guard let diskKey = gatewayResolver?.imageCacheKey(forCardMediaPath: path, mtime: mtime) else {
+                return true
+            }
+            let memoryKey = RichCardImage<EmptyView>.memoryCacheKey(diskKey: diskKey, maxPixelSize: target.maxPixelSize)
+            return TranscriptPictureMemory.image(for: memoryKey) != nil
         }
     }
 
     private func prefetchUncachedPiPImagesIfNeeded(for card: RichCard) {
         let now = Date()
         let targets = Self.pipImagePrefetchTargets(for: card).filter { target in
-            if BoundedRemoteImage.cachedImage(target.url, maxPixelSize: target.maxPixelSize) != nil {
-                return false
-            }
-            if let failedAt = failedImagePrefetchAt[target.url],
+            if isPiPImageCached(target) { return false }
+            let key = target.dedupeKey
+            if inFlightImagePrefetches.contains(key) { return false }
+            if let failedAt = failedImagePrefetchAt[key],
                now.timeIntervalSince(failedAt) < Self.failedImagePrefetchBackoff {
                 return false
             }
             return true
         }
-        guard !targets.isEmpty else {
-            pipImagePrefetchTask?.cancel()
-            pipImagePrefetchTask = nil
-            return
-        }
-        pipImagePrefetchTask?.cancel()
-        pipImagePrefetchTask = Task { @MainActor [weak self] in
-            var loadedAny = false
-            for target in targets {
-                if Task.isCancelled { return }
-                let outcome = await BoundedRemoteImage.load(target.url, maxPixelSize: target.maxPixelSize)
+        guard !targets.isEmpty else { return }
+
+        for target in targets {
+            let key = target.dedupeKey
+            inFlightImagePrefetches.insert(key)
+            let resolver = gatewayResolver
+            pipImagePrefetchTasks[key] = Task { @MainActor [weak self] in
+                defer {
+                    self?.inFlightImagePrefetches.remove(key)
+                    self?.pipImagePrefetchTasks.removeValue(forKey: key)
+                }
+                let loaded: Bool
+                switch target.source {
+                case .remote(let url):
+                    let outcome = await BoundedRemoteImage.load(url, maxPixelSize: target.maxPixelSize)
+                    if case .image = outcome { loaded = true } else { loaded = false }
+                case .gateway(let path, let mtime):
+                    loaded = await Self.prefetchGatewayImage(
+                        path: path,
+                        mtime: mtime,
+                        maxPixelSize: target.maxPixelSize,
+                        resolver: resolver
+                    )
+                }
                 guard let self, !Task.isCancelled else { return }
-                switch outcome {
-                case .image:
-                    self.failedImagePrefetchAt.removeValue(forKey: target.url)
-                    loadedAny = true
-                case .tooLarge, .unavailable:
-                    self.failedImagePrefetchAt[target.url] = Date()
+                if loaded {
+                    self.failedImagePrefetchAt.removeValue(forKey: key)
+                    if self.active?.card == card {
+                        self.renderAndEnqueueCurrentFrame()
+                    }
+                } else {
+                    self.failedImagePrefetchAt[key] = Date()
                 }
             }
-            guard let self, !Task.isCancelled, loadedAny, self.active?.card == card else { return }
-            self.renderAndEnqueueCurrentFrame()
         }
+    }
+
+    private static func prefetchGatewayImage(
+        path: String,
+        mtime: Int64?,
+        maxPixelSize: CGFloat,
+        resolver: GatewayMediaDataURLResolver?
+    ) async -> Bool {
+        guard let resolver,
+              let diskKey = resolver.imageCacheKey(forCardMediaPath: path, mtime: mtime) else { return false }
+        let memoryKey = RichCardImage<EmptyView>.memoryCacheKey(diskKey: diskKey, maxPixelSize: maxPixelSize)
+        if TranscriptPictureMemory.image(for: memoryKey) != nil { return true }
+        let generation = TranscriptImageCache.generation
+        guard case .dataURL(let dataURL) = await resolver.cardImageRead(for: path),
+              !Task.isCancelled else { return false }
+        let decoded = await Task.detached(priority: .userInitiated) { () -> BoundedRemoteImage.Outcome in
+            guard let data = DataURLLimits.decodeBase64DataURL(dataURL, prefix: "data:image/") else {
+                return .unavailable
+            }
+            let outcome = BoundedRemoteImage.decode(data, maxPixelSize: maxPixelSize)
+            if case .image = outcome {
+                TranscriptImageCache.store(
+                    data,
+                    fileExtension: TranscriptImageCache.fileExtension(forDataURL: dataURL),
+                    for: diskKey,
+                    generation: generation
+                )
+            }
+            return outcome
+        }.value
+        guard !Task.isCancelled, case .image(let image) = decoded else { return false }
+        if generation == TranscriptImageCache.generation {
+            TranscriptPictureMemory.remember(image, for: memoryKey)
+        }
+        return true
     }
 }
 

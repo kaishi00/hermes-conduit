@@ -9,6 +9,7 @@
 //
 
 import MapKit
+import SwiftUI
 import UserNotifications
 import XCTest
 @testable import Conduit
@@ -436,5 +437,88 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(drawn[1].first?.places.first?.name, "Tartine", "the sibling stays")
         XCTAssertEqual(drawn[3].first?.live, "order")
         XCTAssertEqual(call.turns.map(\.cards.count), [0, 2, 1, 1], "the saved record is unchanged")
+    }
+
+    func testRichMediaAndComposedCardsParseGatewayLocalImagesAndMtime() throws {
+        let raw: [[String: Any]] = [
+            [
+                "type": "media",
+                "title": "Desktop agent",
+                "live": "desktop-agent",
+                "source": ["name": "Desktop"],
+                "media": "/opt/data/cache/images/frame_1.png",
+            ],
+            [
+                "type": "media",
+                "title": "Stamped",
+                "source": ["name": "Browser"],
+                "media": [[
+                    "kind": "image",
+                    "url": "MEDIA:/opt/data/screenshots/step.webp",
+                    "caption": "Checkout",
+                    "mtime": 1_734_357_890_123,
+                ] as [String: Any]],
+            ],
+            [
+                "type": "composed",
+                "title": "Run progress",
+                "live": "run-progress",
+                "sections": [[
+                    "items": [
+                        ["kind": "text", "text": "Clicking Submit", "role": "heading"],
+                        ["kind": "image", "url": "/opt/data/screenshots/run.png", "label": "Current screen", "mtime": 42] as [String: Any],
+                    ] as [[String: Any]],
+                ]],
+            ],
+        ]
+        let cards = RichCard.cards(raw: raw)
+        XCTAssertEqual(cards.count, 3)
+
+        let shorthand = try XCTUnwrap(cards[0].media.first)
+        XCTAssertEqual(shorthand.kind, .image)
+        XCTAssertNil(shorthand.url)
+        XCTAssertEqual(shorthand.gatewayPath, "/opt/data/cache/images/frame_1.png")
+        XCTAssertEqual(shorthand.imageSource, .gateway(path: "/opt/data/cache/images/frame_1.png", mtime: nil))
+        XCTAssertEqual(shorthand.displayFilename, "frame_1.png")
+
+        let stamped = try XCTUnwrap(cards[1].media.first)
+        XCTAssertEqual(stamped.imageSource, .gateway(path: "/opt/data/screenshots/step.webp", mtime: 1_734_357_890_123))
+        XCTAssertEqual(stamped.mediaID, "MEDIA:/opt/data/screenshots/step.webp#1734357890123")
+
+        let composedImage = try XCTUnwrap(cards[2].sections.first?.elements.last)
+        XCTAssertEqual(composedImage.kind, .image)
+        XCTAssertNil(composedImage.url)
+        XCTAssertEqual(composedImage.imageSource, .gateway(path: "/opt/data/screenshots/run.png", mtime: 42))
+    }
+
+    @MainActor
+    func testGatewayLocalCardMediaCacheKeyTracksMtimeAndLiveFramesClearOnForget() throws {
+        let appState = AppState()
+        let resolver = GatewayMediaDataURLResolver(appState: appState, profile: "default")
+        let keyA = try XCTUnwrap(resolver.imageCacheKey(forCardMediaPath: "/opt/data/screenshots/s.png", mtime: 1000))
+        let keyB = try XCTUnwrap(resolver.imageCacheKey(forCardMediaPath: "/opt/data/screenshots/s.png", mtime: 2000))
+        let keyNone = try XCTUnwrap(resolver.imageCacheKey(forCardMediaPath: "/opt/data/screenshots/s.png", mtime: nil))
+        XCTAssertNotEqual(keyA, keyB, "an updated mtime must invalidate the path cache key")
+        XCTAssertNotEqual(keyA, keyNone)
+
+        // Default tile decode uses the disk key directly; full-screen (4096px) splits memory key over the same disk cache.
+        XCTAssertEqual(RichCardImage<EmptyView>.memoryCacheKey(diskKey: keyA, maxPixelSize: 2048), keyA)
+        let viewerKey = RichCardImage<EmptyView>.memoryCacheKey(diskKey: keyA, maxPixelSize: 4096)
+        XCTAssertNotEqual(viewerKey, keyA, "full-screen viewer must not short-circuit on the 2048px tile memory entry")
+
+        let liveKey = try XCTUnwrap(resolver.liveCardFrameKey(for: "desktop-agent#0", chat: "chat-a"))
+        let otherChatLiveKey = try XCTUnwrap(resolver.liveCardFrameKey(for: "desktop-agent#0", chat: "chat-b"))
+        XCTAssertNotEqual(liveKey, otherChatLiveKey, "two chats sharing a live card name must not share cached frames")
+        XCTAssertNil(resolver.liveCardFrameKey(for: "desktop-agent#0", chat: nil), "surfaces without chat identity skip prior-frame reuse")
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4))
+        let frame = renderer.image { ctx in
+            UIColor.systemBlue.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+        }
+        TranscriptPictureMemory.rememberLiveCardFrame(frame, for: liveKey)
+        XCTAssertNotNil(TranscriptPictureMemory.liveCardFrame(for: liveKey))
+        TranscriptPictureMemory.forgetAll()
+        XCTAssertNil(TranscriptPictureMemory.liveCardFrame(for: liveKey), "sign-out forgets live card frames too")
+        XCTAssertTrue(PresentedScreensSync.features.contains("local-card-media"))
     }
 }

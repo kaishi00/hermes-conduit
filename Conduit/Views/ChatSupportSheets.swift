@@ -606,6 +606,93 @@ struct BackgroundProcessCard: View {
 
 /// The end of one delegate agent's live transcript, read again every two
 /// seconds while the agent runs (#820).
+/// One tool call in an agent's Live output (issue 4544): the chat's icon and
+/// words for the tool, what it was about beside them, and, when Hermes kept
+/// a preview, a chevron that opens it under the row with the tool's own name.
+private struct SubagentToolRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let name: String
+    let preview: String?
+    let arguments: String?
+    let opened: Bool
+    let toggle: () -> Void
+
+    private var style: ChatStepStyle { ChatStepStyle(toolName: name) }
+    private var label: ChatStepLabel { ChatStepLabel(toolName: name, input: arguments) }
+    /// What the collapsed row says it was about: the preview's first line,
+    /// else the subject the arguments name.
+    private var about: String? {
+        if let preview, let first = preview.split(whereSeparator: \.isNewline).first {
+            return String(first)
+        }
+        return label.subjectLine ?? ChatStepSubject.argument(from: arguments)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                if preview != nil { toggle() }
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    ChatStepIcon(symbol: style.symbol, tint: style.tint, size: 22)
+                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+                    if dynamicTypeSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: 2) { title; aboutText }
+                    } else {
+                        title
+                        aboutText
+                    }
+                    Spacer(minLength: 4)
+                    if preview != nil {
+                        Image(systemName: "chevron.right")
+                            .scaledFont(.caption2.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .rotationEffect(.degrees(opened ? 90 : 0))
+                            .accessibilityHidden(true)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(preview == nil)
+            .accessibilityElement(children: .combine)
+            .accessibilityValue(preview == nil ? "" : (opened ? AppLocalization.string("Expanded") : AppLocalization.string("Collapsed")))
+            if opened, let preview {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: name)
+                        .scaledFont(.caption2.monospaced())
+                        .foregroundStyle(.tertiary)
+                    Text(verbatim: preview)
+                        .scaledFont(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.leading, 30)
+                .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var title: some View {
+        Text(label.doneTitle)
+            .scaledFont(.footnote.weight(.medium))
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+            .layoutPriority(1)
+    }
+
+    @ViewBuilder private var aboutText: some View {
+        if let about {
+            Text(verbatim: about)
+                .scaledFont(.footnote)
+                .foregroundStyle(.secondary)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                .truncationMode(.tail)
+        }
+    }
+}
+
 private struct DelegateAgentTailSheet: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @Environment(\.dismiss) private var dismiss
@@ -619,8 +706,17 @@ private struct DelegateAgentTailSheet: View {
     @State private var lines: [DelegateAgentActivity.StreamLine] = []
     @State private var loaded = false
     @State private var failed = false
-    /// New output scrolls into view until the reader drags; Latest resumes.
+    /// New output scrolls into view until the reader drags or opens a
+    /// tool row; Latest resumes.
     @State private var following = true
+    /// The tool rows opened, by their call's id (issue 4544).
+    @State private var openedTools: Set<String> = []
+
+    @ViewBuilder private func truncatedCaption(_ tail: SubagentTail) -> some View {
+        if tail.truncated {
+            Text("Showing the latest output only.").scaledFont(.caption).foregroundStyle(.secondary)
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -629,10 +725,31 @@ private struct DelegateAgentTailSheet: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 10) {
-                            if let tail, tail.available, !tail.text.isEmpty {
-                                if tail.truncated {
-                                    Text("Showing the latest output only.").scaledFont(.caption).foregroundStyle(.secondary)
+                            // The stored transcript's rows as rows, a tool Hermes kept no result for
+                            // included; the live tail is text alone (issue 4544).
+                            if let tail, tail.available, !tail.text.isEmpty, !tail.entries.isEmpty {
+                                truncatedCaption(tail)
+                                ForEach(tail.entries) { entry in
+                                    switch entry {
+                                    case .said(_, let text):
+                                        Text(verbatim: text)
+                                            .scaledFont(.caption.monospaced())
+                                            .textSelection(.enabled)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    case .tool(let id, let name, let preview, let arguments):
+                                        SubagentToolRow(name: name, preview: preview, arguments: arguments,
+                                                        opened: openedTools.contains(id)) {
+                                            // Reading: new output no longer pulls the sheet down.
+                                            following = false
+                                            withAnimation(.snappy) {
+                                                if openedTools.contains(id) { openedTools.remove(id) } else { openedTools.insert(id) }
+                                            }
+                                        }
+                                    }
                                 }
+                            } else if let tail, tail.available, !tail.text.isEmpty {
+                                truncatedCaption(tail)
                                 Text(verbatim: tail.text)
                                     .scaledFont(.caption.monospaced())
                                     .textSelection(.enabled)
@@ -701,7 +818,11 @@ private struct DelegateAgentTailSheet: View {
             while !Task.isCancelled {
                 let next = await load()
                 failed = next == nil
-                if let next { tail = next }
+                if let next {
+                    tail = next
+                    // A row that left the window lets go of its id.
+                    openedTools.formIntersection(next.entries.map(\.id))
+                }
                 lines = activity()
                 loaded = true
                 guard isRunning() else { break }

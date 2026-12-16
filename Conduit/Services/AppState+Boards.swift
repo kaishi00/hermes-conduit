@@ -236,7 +236,14 @@ extension AppState {
         let profile = activeChatStoreProfile
         let workspace = activeProfile
         let dashboard = activeDashboardID
-        let title = sessions.first(where: { sessionIDs.contains($0.id) })?.title
+        let matchingRow = sessions.first(where: {
+            sessionIDs.contains($0.id) || ($0.storedSessionId.map { sessionIDs.contains($0) } ?? false)
+        })
+        let durableID = conversationIdentityIndex.durableID(forRuntime: primaryID, profile: profile)
+            ?? sessionIDs.compactMap { conversationIdentityIndex.durableID(forRuntime: $0, profile: profile) }.first
+            ?? matchingRow?.storedSessionId
+            ?? matchingRow?.id
+        let title = matchingRow?.title
         floatingLiveCard.toggleFloat(
             card,
             dashboardID: dashboard,
@@ -244,6 +251,7 @@ extension AppState {
             workspaceProfile: workspace,
             sessionID: primaryID,
             sessionIDs: sessionIDs,
+            durableSessionID: durableID,
             chatTitle: title,
             gatewayResolver: gatewayMediaResolver(for: profile),
             checklistContext: richChecklistContext,

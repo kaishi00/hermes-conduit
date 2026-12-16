@@ -4859,6 +4859,199 @@
           }
         }
       ]
+    },
+    {
+      "name": "Media accepts gateway-local images (MEDIA:, bare paths, and shorthand) and drops non-image or invalid paths",
+      "input": [
+        {
+          "type": "media",
+          "title": "Desktop progress",
+          "live": "desktop-agent",
+          "source": {
+            "name": "Browser"
+          },
+          "media": [
+            {
+              "kind": "image",
+              "url": "MEDIA:/opt/data/cache/images/img_1.png",
+              "caption": "Step 1",
+              "mtime": 1734357890123
+            },
+            {
+              "kind": "image",
+              "url": "/opt/data/screenshots/frame 2.jpg"
+            },
+            {
+              "kind": "image",
+              "url": "media: ~/images/frame3.WEBP"
+            },
+            {
+              "kind": "image",
+              "media": "/opt/data/cache/images/shorthand_item.png"
+            },
+            {
+              "kind": "image",
+              "url": "C:\\Users\\demo\\.hermes\\screenshots\\shot (1).png"
+            },
+            {
+              "kind": "image",
+              "url": "https://a.test/remote.png",
+              "mtime": 999
+            },
+            {
+              "kind": "video",
+              "url": "MEDIA:/opt/data/cache/images/clip.png"
+            },
+            {
+              "kind": "image",
+              "url": "MEDIA:/opt/data/../outside/shot.png"
+            },
+            {
+              "kind": "image",
+              "url": "MEDIA:/opt/data/cache/images/vector.svg"
+            },
+            {
+              "kind": "image",
+              "url": "MEDIA:relative/shot.png"
+            },
+            {
+              "kind": "image",
+              "url": "file:///opt/data/cache/images/shot.png"
+            }
+          ]
+        },
+        {
+          "type": "media",
+          "title": "Shorthand",
+          "source": {
+            "name": "Desktop"
+          },
+          "media": "/opt/data/screenshots/latest.png"
+        }
+      ],
+      "output": [
+        {
+          "type": "media",
+          "title": "Desktop progress",
+          "live": "desktop-agent",
+          "source": {
+            "name": "Browser"
+          },
+          "media": [
+            {
+              "kind": "image",
+              "url": "MEDIA:/opt/data/cache/images/img_1.png",
+              "caption": "Step 1",
+              "mtime": 1734357890123
+            },
+            {
+              "kind": "image",
+              "url": "MEDIA:/opt/data/screenshots/frame 2.jpg"
+            },
+            {
+              "kind": "image",
+              "url": "MEDIA:~/images/frame3.WEBP"
+            },
+            {
+              "kind": "image",
+              "url": "MEDIA:/opt/data/cache/images/shorthand_item.png"
+            },
+            {
+              "kind": "image",
+              "url": "MEDIA:C:/Users/demo/.hermes/screenshots/shot (1).png"
+            },
+            {
+              "kind": "image",
+              "url": "https://a.test/remote.png"
+            }
+          ]
+        },
+        {
+          "type": "media",
+          "title": "Shorthand",
+          "source": {
+            "name": "Desktop"
+          },
+          "media": [
+            {
+              "kind": "image",
+              "url": "MEDIA:/opt/data/screenshots/latest.png"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Composed image element accepts gateway-local images and drops invalid local paths",
+      "input": [
+        {
+          "type": "composed",
+          "title": "Browser run",
+          "live": "browser-run",
+          "sections": [
+            {
+              "items": [
+                {
+                  "kind": "text",
+                  "text": "Filling checkout form",
+                  "role": "heading"
+                },
+                {
+                  "kind": "image",
+                  "url": "/opt/data/screenshots/checkout.png",
+                  "label": "Current screen",
+                  "mtime": 1734357899000
+                },
+                {
+                  "kind": "image",
+                  "url": "https://a.test/banner.png",
+                  "label": "Remote",
+                  "mtime": 42
+                },
+                {
+                  "kind": "image",
+                  "url": "/opt/data/screenshots/note.txt",
+                  "label": "Not an image"
+                },
+                {
+                  "kind": "image",
+                  "url": "MEDIA:/opt/data/../secret.png",
+                  "label": "Traversal"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "output": [
+        {
+          "type": "composed",
+          "title": "Browser run",
+          "live": "browser-run",
+          "sections": [
+            {
+              "items": [
+                {
+                  "kind": "text",
+                  "text": "Filling checkout form",
+                  "role": "heading"
+                },
+                {
+                  "kind": "image",
+                  "url": "MEDIA:/opt/data/screenshots/checkout.png",
+                  "label": "Current screen",
+                  "mtime": 1734357899000
+                },
+                {
+                  "kind": "image",
+                  "url": "https://a.test/banner.png",
+                  "label": "Remote"
+                }
+              ]
+            }
+          ]
+        }
+      ]
     }
   ]
 }

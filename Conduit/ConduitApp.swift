@@ -39,6 +39,11 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         // Set up before launch returns: a call the Apple Watch starts can
         // launch Conduit in the background, and its message waits on this.
         MainActor.assumeIsolated {
+            // A launch in the background (a push, the Watch, a place or
+            // Health data) keeps its sign-in's own start in Last
+            // connection, also when it is opened within the launch's 20 s:
+            // nobody waited for it then.
+            AppStateRuntimeRegistry.shared.appState.noteLaunchState(application.applicationState)
             // Low Power Mode and Low Data Mode stretch every poll.
             DeviceConditionsMonitor.shared.start()
             WatchVoiceLink.shared.activate()
@@ -496,6 +501,8 @@ struct ConduitApp: App {
             // unless its screen names another bot (desktop#1265).
             .environment(\.conduitBackgroundOwner, ConduitBackgroundOwner(dashboard: appState.activeDashboardID, profile: appState.activeProfile))
             .background(WindowAccentTint(choice: accentChoice))
+            // A cold launch's timeline notes when its first screen is up.
+            .onAppear { appState.noteLaunchScreenUp() }
             // Notes touches app-wide so the backdrop can rest when idle.
             .background(InteractionIdleTouchProbe())
             // On a Mac, a mouse wheel over a list with swipe actions

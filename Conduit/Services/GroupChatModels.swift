@@ -91,6 +91,16 @@ struct GroupMember: Equatable, Codable {
     var isYours = false
     /// How it's out of a room over Links: left, or taken out.
     var out: RoomMemberOut? = nil
+    /// Taken out of the room it's read in (`room.members_changed`): it
+    /// keeps its name and picture on what it said before, but isn't one the
+    /// room can be addressed to (issue 4704).
+    var isFormer = false
+
+    /// What a kept room list saves: everything but `isFormer`, which the
+    /// room's replay works out again, so a list saved before it decodes.
+    private enum CodingKeys: String, CodingKey {
+        case memberID, profile, handle, displayName, target, extra, previousNames, owner, isYours, out
+    }
 
     /// A member on another installation (target kind `peer`): its turns run
     /// on someone else's Hermes, over the room's link.
@@ -1390,6 +1400,7 @@ enum GroupRoomTurns {
             renamed.previousNames = member.previousNames
             renamed.owner = member.owner
             renamed.isYours = member.isYours
+            renamed.isFormer = member.isFormer
             renamed.out = member.out
             for name in [old] + bot.previousNames where !name.isEmpty && !renamed.previousNames.contains(name) {
                 renamed.previousNames.append(name)
@@ -1502,7 +1513,9 @@ enum GroupRoomTurns {
         for event in events {
             guard let change = membersChange(event) else { continue }
             for member in change.left where seen.insert(member.identityKey.lowercased()).inserted {
-                former.append(member)
+                var gone = member
+                gone.isFormer = true
+                former.append(gone)
             }
         }
         return former

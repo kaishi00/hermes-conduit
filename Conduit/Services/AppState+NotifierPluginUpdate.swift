@@ -204,7 +204,7 @@ extension AppState {
                 guard !Task.isCancelled, activeDashboardID == dashboardID else { return outcome }
                 await refreshNotifierPluginStatus()
             }
-            if notifierPlugin.restartPending { return .needsDashboardRestart(detail: nil) }
+            if notifierPlugin.restartPending { return .needsDashboardRestart(detail: NotifierPluginUpdateState.detail(nil, stashedEdits: outcome.stashedEdits)) }
             updated = true
         case .failed, .runningOnHost:
             // The new version runs and nothing is left to update (a plugin
@@ -216,10 +216,10 @@ extension AppState {
         guard updated else { return outcome }
         guard await waitForGatewayAfterNotifierPluginUpdate(dashboardID: dashboardID) else {
             if Task.isCancelled || activeDashboardID != dashboardID { return outcome }
-            return .failed(detail: AppLocalization.string("The plugin is updated, but the gateway didn't come back. Run hermes gateway status on the host.", table: .notifications))
+            return .failed(detail: NotifierPluginUpdateState.detail(AppLocalization.string("The plugin is updated, but the gateway didn't come back. Run hermes gateway status on the host.", table: .notifications), stashedEdits: outcome.stashedEdits))
         }
-        if case .updated(let version?) = outcome { return .updated(version: version) }
-        return .updated(version: notifierPlugin.runningVersion)
+        if case .updated(let version?, _) = outcome { return .updated(version: version, stashedEdits: outcome.stashedEdits) }
+        return .updated(version: notifierPlugin.runningVersion, stashedEdits: outcome.stashedEdits)
     }
 
     /// Whether the gateway serves again (Hermes' `/api/status`), polling
@@ -252,7 +252,7 @@ extension AppState {
     /// address or Hermes refused it.
     func renewDashboardSignIn(dashboardID: UUID) async -> Bool {
         guard let bridge = dashboardTicketBridge,
-              let credentials = KeychainHelper.loadCredentials(dashboardID: dashboardID),
+              let credentials = savedSignInCredentials(dashboardID: dashboardID),
               Self.sameDashboardAddress(credentials.baseURL, bridge.baseURL) else { return false }
         let access = KeychainHelper.loadCloudflareAccess(dashboardID: dashboardID, for: credentials.baseURL)
         guard let authenticated = try? await NativeAuthClient(baseURL: credentials.baseURL, cloudflareAccess: access)
@@ -293,14 +293,14 @@ extension AppState {
                 guard let self, await self.gatewayServesNow(dashboardID: dashboardID),
                       self.activeNotifierPluginUpdate == outcome, self.notifierPlugin.settles(outcome),
                       !self.notifierPlugin.updateAvailable else { return }
-                self.notifierPluginUpdate.settle(as: .updated(version: self.notifierPlugin.runningVersion))
+                self.notifierPluginUpdate.settle(as: .updated(version: self.notifierPlugin.runningVersion, stashedEdits: outcome.stashedEdits))
             }
             return
         }
         if notifierPlugin.updateAvailable {
             dismissNotifierPluginUpdateOutcome()
         } else {
-            notifierPluginUpdate.settle(as: .updated(version: notifierPlugin.runningVersion))
+            notifierPluginUpdate.settle(as: .updated(version: notifierPlugin.runningVersion, stashedEdits: outcome.stashedEdits))
         }
     }
 

@@ -22,6 +22,7 @@
 //  AppState outlives every view that holds the resolver.
 //
 
+import AVFoundation
 import SwiftUI
 
 /// A gateway file read: its data URL, or why there's none.
@@ -232,6 +233,24 @@ final class GatewayMediaDataURLResolver {
         return nil
     }
 
+    /// Reads a gateway-local card image (`MEDIA:<path>` on a `media` or
+    /// `composed` card) through `/api/media` with `/api/fs/read-data-url`
+    /// fallback, scoped to this resolver's dashboard and profile.
+    func cardImageRead(for path: String) async -> GatewayMediaRead {
+        guard let appState = currentAppState else { return .failed }
+        if let runtime = farRuntime(appState), runtime !== appState.shownRuntime {
+            return await onItsRuntime(appState) { await cardImageRead(for: path) }
+        }
+        let result: GatewayMediaRead
+        switch source {
+        case .hermes:
+            result = await appState.gatewayCardMediaRead(for: path, profile: profile, through: bridge(in: appState))
+        case .roomFiles:
+            result = await appState.roomFileRead(for: path)
+        }
+        return stillCurrent(appState) ? result : .failed
+    }
+
     /// As `dataURL(for:)`, saying why there's none (issue 2015).
     func read(for path: String) async -> GatewayMediaRead {
         guard let appState = currentAppState else { return .failed }
@@ -261,6 +280,38 @@ final class GatewayMediaDataURLResolver {
             return .unavailable
         }
         return result
+    }
+
+    /// A video or sound on the gateway, playing as it arrives (range
+    /// requests) rather than downloaded whole; nil for anything else, a
+    /// room's file, or a Hermes that sends files only whole.
+    func stream(for path: String) async -> AVURLAsset? {
+        let kind = GatewayMediaKind(path: path)
+        guard source == .hermes, kind == .video || kind == .audio, DashboardStreamLoader.playsOnPhone(path),
+              let appState = currentAppState else { return nil }
+        if let runtime = farRuntime(appState), runtime !== appState.shownRuntime {
+            return await onItsRuntime(appState) { await stream(for: path) }
+        }
+        let asset = await appState.gatewayMediaStream(for: path, profile: profile, through: bridge(in: appState))
+        return stillCurrent(appState) ? asset : nil
+    }
+
+    /// Opens a gateway video or sound in the player as it arrives, Share
+    /// downloading it then; false when it doesn't stream (the caller
+    /// downloads it as before). `stillWanted` is asked once the stream
+    /// answers, before the player opens: a screen left meanwhile says no,
+    /// and nothing opens over the next one.
+    func openStreamed(_ path: String, title: String? = nil, stillWanted: () -> Bool = { true }) async -> Bool {
+        guard let asset = await stream(for: path), !Task.isCancelled else { return false }
+        guard stillWanted() else { return true }
+        let name = title ?? (path as NSString).lastPathComponent
+        return MediaPreviewPresenter.shared.presentStream(asset, title: name) { [self] in
+            switch await self.file(for: path) {
+            case .downloaded(let download): return download
+            case .tooLarge: throw DashboardTicketBridgeError.oversizedResponse(limit: DashboardFileDownloadLimits.maxBytes)
+            case .unavailable: throw DashboardTicketBridgeError.notReady
+            }
+        }
     }
 
     /// A picture stored inside a persisted message, for when its file is
@@ -294,6 +345,24 @@ final class GatewayMediaDataURLResolver {
     func imageCacheKey(forMediaPath path: String) -> String? {
         guard currentAppState != nil, !path.isEmpty else { return nil }
         return TranscriptImageCache.key(dashboard: dashboardID?.uuidString ?? "", profile: profile, path: path)
+    }
+
+    /// Where a card's gateway-local image is cached on the phone, keyed by
+    /// dashboard, profile, path and host modification time (ms) so in-place
+    /// file rewrites on live cards always load fresh frames (hermes-conduit#4701).
+    func imageCacheKey(forCardMediaPath path: String, mtime: Int64?) -> String? {
+        guard currentAppState != nil, !path.isEmpty else { return nil }
+        let versioned = mtime.map { "\(path)#\($0)" } ?? path
+        return TranscriptImageCache.key(dashboard: dashboardID?.uuidString ?? "", profile: profile, path: versioned)
+    }
+
+    /// Scoped memory key for the last rendered frame of a `live` card, so
+    /// re-showing the card swaps its image in place without flashing blank.
+    /// Requires a non-empty `chat` scope so surfaces without a conversation
+    /// identity (saved calls, Pulse) never cross-flash another chat's frame.
+    func liveCardFrameKey(for liveName: String, chat: String? = nil) -> String? {
+        guard currentAppState != nil, !liveName.isEmpty, let chat, !chat.isEmpty else { return nil }
+        return "livecard|\(dashboardID?.uuidString ?? "")|\(profile)|\(chat)|\(liveName)"
     }
 }
 

@@ -120,6 +120,16 @@ extension AppState {
         return resolver
     }
 
+    /// A stable media resolver for a specific dashboard (such as a live call
+    /// or Pulse screen showing another combined dashboard) and profile.
+    func gatewayMediaResolver(forDashboard dashboardID: UUID?, profile: String? = nil) -> GatewayMediaDataURLResolver {
+        let resolvedProfile = (profile?.isEmpty == false ? profile : nil) ?? activeProfile
+        if let dashboardID, dashboardID != activeDashboardID {
+            return keptGatewayMediaResolver(dashboardID: dashboardID, profile: resolvedProfile)
+        }
+        return gatewayMediaResolver(for: resolvedProfile)
+    }
+
     /// The dashboard the app acts on: the one in scope while another
     /// dashboard's work runs on its own runtime (`act(onRuntime:)`), so a
     /// fence or key read there is that dashboard's; else the one on screen.
@@ -287,7 +297,9 @@ extension AppState {
 
     /// `trigger` names what started the restore in the connection
     /// timeline and the call trace.
-    func loadSavedConnection(trigger: String = "cold launch") {
+    static let coldLaunchTrigger = "cold launch"
+
+    func loadSavedConnection(trigger: String = AppState.coldLaunchTrigger) {
         #if DEBUG
         if let stub = Self.uiTestFailedConnectionStub() {
             let failureKind = Self.uiTestFailureKind()
@@ -328,8 +340,10 @@ extension AppState {
         // retried on screen, then the user picked another dashboard) owns
         // the flow.
         let switchGeneration = dashboardSwitchGeneration
+        // A cold launch's timeline may count from the process start.
+        let coldLaunch = trigger == Self.coldLaunchTrigger
         if KeychainHelper.loadNativeOAuthTokens(dashboardID: activeID) != nil {
-            beginConnectionTimeline("\(trigger), browser sign-in (OAuth)")
+            beginSignInTimeline("\(trigger), browser sign-in (OAuth)", coldLaunch: coldLaunch)
             presentOfflineChatIfAvailable(dashboardID: activeID)
             showLogin = false
             isConnecting = true
@@ -341,11 +355,12 @@ extension AppState {
                     switchGeneration: switchGeneration
                 )
             }
-        } else if let credentials = KeychainHelper.loadCredentials(dashboardID: activeID) {
-            beginConnectionTimeline(
+        } else if let credentials = savedSignInCredentials(dashboardID: activeID) {
+            beginSignInTimeline(
                 credentials.requiresFaceID
                     ? "\(trigger), password sign-in with Face ID"
-                    : "\(trigger), password sign-in"
+                    : "\(trigger), password sign-in",
+                coldLaunch: coldLaunch
             )
             // A Face ID-protected dashboard reveals its saved copy only after
             // this launch's Face ID succeeds (restoreSavedCredentials).
@@ -366,7 +381,7 @@ extension AppState {
                 )
             }
         } else if let saved = KeychainHelper.loadConnection(dashboardID: activeID) {
-            beginConnectionTimeline("\(trigger), browser sign-in (saved ticket)")
+            beginSignInTimeline("\(trigger), browser sign-in (saved ticket)", coldLaunch: coldLaunch)
             presentOfflineChatIfAvailable(dashboardID: activeID)
             // Keep the authenticated app shell in place while WebKit restores
             // its cookie process. A cold WebKit launch is not evidence that the
@@ -1635,7 +1650,7 @@ extension AppState {
             guard refreshTransportContinuation() else { return }
             if let bridgeError = error as? DashboardTicketBridgeError, case .signInRequired = bridgeError {
                 var silentRenewalReauthError: Error?
-                let scopedCredentials = activeDashboardID.flatMap { KeychainHelper.loadCredentials(dashboardID: $0) }
+                let scopedCredentials = activeDashboardID.flatMap { savedSignInCredentials(dashboardID: $0) }
                 if let credentials = scopedCredentials,
                    credentials.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")) == savedConnection.baseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/")) {
                     do {

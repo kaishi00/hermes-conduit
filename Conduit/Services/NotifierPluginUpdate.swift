@@ -18,8 +18,10 @@ import Foundation
 enum NotifierPluginUpdateState: Equatable {
     case idle
     case updating(NotifierPluginUpdateStep)
-    /// Done: the dashboard runs `version` now.
-    case updated(version: String?)
+    /// Done: the dashboard runs `version` now. `stashedEdits`: Hermes' pull
+    /// kept the plugin's own conflicting edits in a git stash on the host
+    /// (the job's `local_edits_stashed`, notifier issue 1628).
+    case updated(version: String?, stashedEdits: Bool = false)
     /// The new plugin is on the host, but this dashboard can't restart
     /// itself (the plugin that was running predates the restart route, or
     /// Hermes refused it). `detail` is Hermes' own words when it gave any.
@@ -47,6 +49,25 @@ enum NotifierPluginUpdateState: Equatable {
     var isScanHeld: Bool {
         if case .scanHeld = self { return true }
         return false
+    }
+
+    /// Whether Hermes' pull stashed the plugin's own edits: the flag on a
+    /// finished update, the note on a failure's or restart's detail. A later
+    /// outcome for the same update (a report that shows it running, a gateway
+    /// that didn't come back) carries it on (notifier issue 1628).
+    var stashedEdits: Bool {
+        switch self {
+        case .updated(_, let stashed): return stashed
+        case .failed(let detail), .needsDashboardRestart(let detail, _):
+            return detail?.contains(NotifierPluginUpdater.stashedEditsNote) ?? false
+        default: return false
+        }
+    }
+
+    /// `detail` with the stash note after it when `stashedEdits`.
+    static func detail(_ detail: String?, stashedEdits: Bool) -> String? {
+        guard stashedEdits, !(detail?.contains(NotifierPluginUpdater.stashedEditsNote) ?? false) else { return detail }
+        return [detail, NotifierPluginUpdater.stashedEditsNote].compactMap { $0 }.joined(separator: " ")
     }
 
     /// A failure, or a held scan: nothing the update pulled can be running.
@@ -268,7 +289,8 @@ struct NotifierPluginUpdater {
         let outcome = outcomeAfterStall(job: job, plugin: plugin, runStarted: runStarted, followedJobID: followedJobID)
         guard case .updated = outcome else { return outcome }
         guard await gatewayBack() else {
-            return .failed(detail: AppLocalization.string("The plugin is updated, but the gateway didn't come back. Run hermes gateway status on the host.", table: .notifications))
+            // A pull that stashed edits still says so when the gateway is what failed (DeepSeek on #4735).
+            return .failed(detail: NotifierPluginUpdateState.detail(AppLocalization.string("The plugin is updated, but the gateway didn't come back. Run hermes gateway status on the host.", table: .notifications), stashedEdits: outcome.stashedEdits))
         }
         return outcome
     }
@@ -727,9 +749,12 @@ struct NotifierPluginUpdater {
 
     /// How an ended job went; nil while it runs.
     static func hostOutcome(_ job: [String: Any]) -> NotifierPluginUpdateState? {
-        let detail = (job["detail"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let stashed = job["local_edits_stashed"] as? Bool == true
+        var detail = (job["detail"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        // The pull went through either way: the edits aren't lost, but no longer in use (notifier issue 1628).
+        if stashed { detail = [detail, stashedEditsNote].compactMap { $0 }.joined(separator: " ") }
         switch job["step"] as? String ?? "" {
-        case "done": return .updated(version: job["loaded_version"] as? String ?? job["version"] as? String)
+        case "done": return .updated(version: job["loaded_version"] as? String ?? job["version"] as? String, stashedEdits: stashed)
         case "failed" where job["code"] as? String == "restart_needed":
             return .needsDashboardRestart(detail: detail, gatewayRestarted: job["restarts_skipped"] as? Bool != true)
         case "failed":
@@ -738,6 +763,11 @@ struct NotifierPluginUpdater {
             return .failed(detail: detail)
         default: return nil
         }
+    }
+
+    /// The plugin's own words for a pull that stashed its local edits (its STASHED_EDITS_NOTE).
+    nonisolated static var stashedEditsNote: String {
+        AppLocalization.string("Your own edits to the plugin conflicted with the update, so Hermes kept them in a git stash on the host.", table: .notifications)
     }
 
     /// Hermes answers some refusals with 200 and `ok: false` (a catalog
