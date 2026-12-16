@@ -1365,6 +1365,9 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         let stale = await appState.changeActiveRoomMembers(removing: writer, eventID: "members-5", roomID: "room-1")
         XCTAssertEqual(stale, AppLocalization.string(
             "The room's members changed somewhere else just now. Try again.", table: .rooms))
+        box.refusal = RpcError(code: 4129, message: "stale", reason: "room_membership_conflict")
+        let conflict = await appState.changeActiveRoomMembers(removing: writer, eventID: "members-6", roomID: "room-1")
+        XCTAssertEqual(conflict, stale)
 
         // A busy room says so in the words its reason means.
         box.refusal = RpcError(code: 4129, message: "busy", reason: "room_membership_busy")

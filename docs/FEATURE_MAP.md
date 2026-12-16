@@ -12784,7 +12784,7 @@ group chats line · Linked Rooms: another person's agent leaves over Links
 CarPlay (no group rooms there), the voice modes (they don't post in rooms),
 Bots Home (its room tiles read the room's members as the host lists them)
 
-**Desktop app:** has it (kaishi00/hermes-conduit-desktop#1972: Members in Group Settings and the joined/left lines, `desktop/src/renderer/src/components/RoomSettings.tsx`, `desktop/src/renderer/src/state/groups.ts`)
+**Desktop app:** has it (kaishi00/hermes-conduit-desktop#1972: Members in Group Settings and the joined/left lines, `desktop/src/renderer/src/components/RoomSettings.tsx`, `desktop/src/renderer/src/state/groups.ts`); gap: #4733's changed-elsewhere refusal wording, a desktop follow-up after #1972
 
 **Code**
 - Wire: `Conduit/Services/HermesClient.swift` (groupsMembersUpdate), `Conduit/Services/GroupChatModels.swift` (GroupCapabilities.seatableProfiles, GroupMember.rosterRow, GroupRoomTurns.membersChange and formerMembers)
@@ -12796,7 +12796,7 @@ Bots Home (its room tiles read the room's members as the host lists them)
 - Add and remove are Eric's pick (2026-12-16, issue 4704): Add Bot lists this Hermes' bots not in the room that the host can seat (`seatable_profiles`) with an @handle free beside the members'; Remove asks first and keeps 2 members at least; a room has 6 at most. Each change goes as it's picked, apart from Save, one at a time, with its own retry key and the room's revision, so a change made elsewhere meanwhile is refused rather than undone (#4727).
 - A kept member goes back to the host with exactly the fields its roster holds (`member_id`, `profile`, `handle`, `display_name`, `target`); a member this app can't send back that way refuses the change rather than drop it (#4727).
 - The transcript says who joined and who left, in Hermes Desktop's words, and what a member said before it left keeps its name (#4727).
-- The room on screen follows the host's: a change takes the room the host answers with, a poll takes a newer revision from elsewhere, and a change refused because the room changed meanwhile says so and reads it again, so a retry starts from the room as it stands (#4727, #4733). A former member keeps its name and pictures, in the room's gallery too, but has no mention or Reply to it, since the room can't be addressed to it (#4733).
+- The room on screen follows the host's: a change takes the room the host answers with, a poll takes a newer revision from elsewhere, and a change refused because the room changed meanwhile says so and reads it again, so a retry starts from the room as it stands once that read lands; a read that fails keeps the revision on hand, and the next poll catches up (#4727, #4733). A former member keeps its name and pictures, in the room's gallery too, but has no mention or Reply to it, since the room can't be addressed to it (#4733).
 
 **Open gaps**
 - Linked Rooms: another person's agent in a room you host is taken out over Links (`hermes conduit-push rooms remove`), and no agent of a linked person is added after the room starts; Members here shows it without Remove.
