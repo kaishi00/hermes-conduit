@@ -117,17 +117,17 @@ extension AppState {
         }) { return done }
         let submissionContext = context ?? composerSubmissionContext()
         guard isCurrentComposerSubmission(submissionContext) else {
-            SendTrace.shared.note("Held: another chat is on screen now")
+            SendTrace.shared.noteSend("Held: another chat is on screen now")
             return false
         }
         guard let client, let sessionId = activeSessionId else {
-            SendTrace.shared.note(client == nil ? "Held: no connection" : "Held: no chat open")
+            SendTrace.shared.noteSend(client == nil ? "Held: no connection" : "Held: no chat open")
             return false
         }
         // A rewind counting this chat's turns (rewindLastTurns): a message
         // now would be the turn it takes back.
         guard !isRewindingTurns else {
-            SendTrace.shared.note("Held: the chat is rewinding turns")
+            SendTrace.shared.noteSend("Held: the chat is rewinding turns")
             return false
         }
         // A scheduled-job Inbox run still executing is read-only on Hermes
@@ -238,10 +238,10 @@ extension AppState {
                 attachments, client: client, sessionId: sessionId
             ) { isCurrentComposerSubmission(submissionContext) }
             if !attachments.isEmpty {
-                SendTrace.shared.note(attachments.count == 1 ? "1 file sent up" : "\(attachments.count) files sent up", since: stagingStartedAt)
+                SendTrace.shared.noteSend(attachments.count == 1 ? "1 file sent up" : "\(attachments.count) files sent up", since: stagingStartedAt)
             }
         } catch {
-            SendTrace.shared.note("Files", since: stagingStartedAt, error: error)
+            SendTrace.shared.noteSend("Files", since: stagingStartedAt, error: error)
             guard isCurrentComposerSubmission(submissionContext) else { return false }
             if sendsIntoEmptyNewChat, HermesClient.isSessionNotFoundError(error) {
                 return await resendInPlaceOfLostEmptyChat(
@@ -309,7 +309,7 @@ extension AppState {
             lifecycleLog.notice(
                 "prompt.submit outcome=\(Self.promptOutcomeLogValue(outcome), privacy: .public) session=\(sessionId, privacy: .private(mask: .hash))"
             )
-            SendTrace.shared.note("Hermes took the message: \(Self.promptOutcomeLogValue(outcome))", since: promptSentAt)
+            SendTrace.shared.noteSend("Hermes took the message: \(Self.promptOutcomeLogValue(outcome))", since: promptSentAt)
             if chatTakeoverMatches(sessionId) {
                 dismissChatTakeover()
             }
@@ -450,7 +450,7 @@ extension AppState {
             }
             return true
         } catch {
-            SendTrace.shared.note("Message", since: promptSentAt, error: error)
+            SendTrace.shared.noteSend("Message", since: promptSentAt, error: error)
             // No turn of it is coming: the same words sent from another
             // client there mustn't take its line.
             if surfaceReport != nil {

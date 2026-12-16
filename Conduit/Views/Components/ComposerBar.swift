@@ -1907,7 +1907,7 @@ struct ComposerBar: View {
                 attachments: attachments.count, screenshot: pendingScreenshot != nil,
                 waitsForChat: chat.composerWaitsForChat, stagingDrop: isStagingDrop
             ))
-            SendTrace.shared.note("Held: Send isn't offered until the chat has been read back")
+            SendTrace.shared.note("Held: the chat is being read back, and its button only keeps its look")
             if !attachments.isEmpty || pendingScreenshot != nil { Haptics.warning() }
             return
         }
@@ -2228,7 +2228,7 @@ struct ComposerBar: View {
                     voiceTurn: false,
                     turnSurface: nil
                 )
-                SendTrace.shared.note(didSubmit ? "Left the composer" : "Not sent")
+                SendTrace.shared.note(didSubmit ? "Left the composer" : "Didn't leave the composer (Hermes may still have it, see above)")
                 return didSubmit
             }
             guard didSubmit else {
