@@ -403,6 +403,9 @@ extension ComposerDraftStoreTests {
         XCTAssertNil(SessionRewindSnapshot.text(of: .string(
             "[The user attached an audio file at: /root/.hermes/media/song.mp3]\nWhat is this song?"
         )))
+        XCTAssertNil(SessionRewindSnapshot.text(of: .string(
+            "Look\n[Video frames from /root/.hermes/media/clip_walk.mov | 32 frames]"
+        )), "a frame group alone is Hermes' too")
         XCTAssertEqual(
             SessionRewindSnapshot.text(of: .string("redo this\n\n<memory-context>\nrecalled\n</memory-context>")),
             "redo this"
@@ -417,6 +420,15 @@ extension ComposerDraftStoreTests {
                 "notice": .string("↶ Undid 2 turns (4 message(s)). Edit and resubmit, or send a new message.")
             ])),
             SessionRewindReceipt(rewoundCount: 4, text: "two")
+        )
+        XCTAssertEqual(
+            SessionRewindReceipt(undoPrefill: .object([
+                "type": .string("prefill"),
+                "message": .string("[Audio attached at: /root/.hermes/media/song.mp3 | 0:42]\nWhat is this song?"),
+                "notice": .string("↶ Undid 1 turn (2 message(s)).")
+            ])),
+            SessionRewindReceipt(rewoundCount: 2, text: nil),
+            "a clip turn's prefill is Hermes' lines, never put back as the person's words"
         )
         XCTAssertEqual(
             SessionRewindReceipt(undoPrefill: .object(["type": .string("exec"), "output": .string("done")])),
