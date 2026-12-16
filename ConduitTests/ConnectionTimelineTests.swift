@@ -34,6 +34,32 @@ extension ConnectionFailureTests {
         )
     }
 
+    /// A cold launch counts from the process start only when its sign-in
+    /// began soon after it: a launch that waited for a dashboard pick, or
+    /// a prewarmed process, counts from its own start.
+    func testALaunchCountsFromTheProcessStartOnlyWhenItWasRecent() {
+        let now = Date(timeIntervalSinceReferenceDate: 10_000)
+        XCTAssertEqual(ProcessLaunch.timelineStart(processStartedAt: now.addingTimeInterval(-2), now: now), now.addingTimeInterval(-2))
+        XCTAssertNil(ProcessLaunch.timelineStart(processStartedAt: now.addingTimeInterval(-ProcessLaunch.longestCounted - 1), now: now))
+        XCTAssertNil(ProcessLaunch.timelineStart(processStartedAt: now.addingTimeInterval(1), now: now))
+        XCTAssertNil(ProcessLaunch.timelineStart(processStartedAt: nil, now: now))
+        let started = try? XCTUnwrap(ProcessLaunch.startedAt, "The kernel names this process's start")
+        XCTAssertLessThanOrEqual(started ?? .distantFuture, Date())
+    }
+
+    /// Counted from the process start, every step moves later by the time
+    /// before the sign-in, which its first step marks.
+    func testATimelineCountedFromTheLaunchMovesItsSteps() {
+        let signIn = Date(timeIntervalSinceReferenceDate: 1_000)
+        var timeline = ConnectionTimeline(trigger: "cold launch, password sign-in", startedAt: signIn)
+        timeline.record("Ticket", at: signIn.addingTimeInterval(0.3))
+        timeline.countFromLaunch(signIn.addingTimeInterval(-0.4))
+        XCTAssertEqual(timeline.trigger, "cold launch, password sign-in, timed from the app's start")
+        XCTAssertEqual(timeline.events.map(\.label), [ConnectionTimeline.signInStartsLabel, "Ticket"])
+        XCTAssertEqual(timeline.events.map(\.offset)[0], 0.4, accuracy: 0.001)
+        XCTAssertEqual(timeline.events.map(\.offset)[1], 0.7, accuracy: 0.001)
+    }
+
     func testTimelineFailureNamesTheKindNeverTheServerText() {
         let start = Date(timeIntervalSinceReferenceDate: 1_000)
         var timeline = ConnectionTimeline(trigger: "reconnect", startedAt: start)

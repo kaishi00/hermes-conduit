@@ -2255,6 +2255,13 @@ final class AppState: ObservableObject {
     lazy var connectionHistory: ConnectionTimelineHistory = connectionHistoryStore?.load() ?? ConnectionTimelineHistory()
     var connectionHistoryStore: ConnectionTimelineHistoryStore? =
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil ? .shared : nil
+    /// When this process started, for the cold launch's timeline: it counts
+    /// from there, so its chat ready time is the launch's whole wait. Taken
+    /// once (takeLaunchStartForTimeline); tests start none. Test seam.
+    var launchStartForTimeline: Date? =
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil ? ProcessLaunch.startedAt : nil
+    /// The launch's timeline waits for its first screen ("Screen up").
+    var launchTimelineAwaitsScreen = false
     /// The chat socket's drops since launch, under the timeline in
     /// Diagnostics & logs. Not @Published, like the timeline.
     var connectionDrops = ConnectionDropHistory()
