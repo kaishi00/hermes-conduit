@@ -128,7 +128,8 @@ extension AppState {
     /// above it already shows the version running.
     private func settleOtherDashboardPluginOutcome(_ id: UUID, updated: Bool, status: NotifierPluginStatus) {
         if updated, id != dashboardIDOnScreen {
-            otherDashboardPlugins[id]?.update.settle(as: .updated(version: status.runningVersion))
+            let stashed = otherDashboardPlugins[id]?.update.state.stashedEdits ?? false
+            otherDashboardPlugins[id]?.update.settle(as: .updated(version: status.runningVersion, stashedEdits: stashed))
         } else {
             otherDashboardPlugins[id]?.update.dismiss()
         }
@@ -374,7 +375,7 @@ extension AppState {
                 await readOtherDashboardPlugin(id)
                 status = otherDashboardPluginStatus(id)
             }
-            if status.restartPending { return .needsDashboardRestart(detail: nil) }
+            if status.restartPending { return .needsDashboardRestart(detail: NotifierPluginUpdateState.detail(nil, stashedEdits: outcome.stashedEdits)) }
             updated = true
         case .failed, .runningOnHost:
             updated = status.settles(outcome) && !status.updateAvailable
@@ -384,11 +385,10 @@ extension AppState {
         guard updated else { return outcome }
         guard await otherDashboardGatewayComesBack(id) else {
             if Task.isCancelled { return outcome }
-            return .failed(detail: AppLocalization.string("The plugin is updated, but the gateway didn't come back. Run hermes gateway status on the host.", table: .notifications))
+            return .failed(detail: NotifierPluginUpdateState.detail(AppLocalization.string("The plugin is updated, but the gateway didn't come back. Run hermes gateway status on the host.", table: .notifications), stashedEdits: outcome.stashedEdits))
         }
-        if case .updated(let version?, let stashed) = outcome { return .updated(version: version, stashedEdits: stashed) }
-        if case .updated(_, let stashed) = outcome { return .updated(version: status.runningVersion, stashedEdits: stashed) }
-        return .updated(version: status.runningVersion)
+        if case .updated(let version?, _) = outcome { return .updated(version: version, stashedEdits: outcome.stashedEdits) }
+        return .updated(version: status.runningVersion, stashedEdits: outcome.stashedEdits)
     }
 
     /// Whether another dashboard's gateway serves again (Hermes'

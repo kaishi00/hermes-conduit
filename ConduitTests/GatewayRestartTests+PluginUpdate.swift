@@ -2106,6 +2106,13 @@ extension GatewayRestartTests {
                        .failed(detail: "no " + note))
         XCTAssertEqual(NotifierPluginUpdater.hostOutcome(["step": "failed", "code": "restart_needed", "local_edits_stashed": true]),
                        .needsDashboardRestart(detail: note))
+        // A later outcome for the same update keeps saying so (Greptile on #4735).
+        XCTAssertTrue(NotifierPluginUpdateState.failed(detail: "no " + note).stashedEdits)
+        XCTAssertTrue(NotifierPluginUpdateState.needsDashboardRestart(detail: note).stashedEdits)
+        XCTAssertFalse(NotifierPluginUpdateState.failed(detail: "no").stashedEdits)
+        XCTAssertEqual(NotifierPluginUpdateState.detail("Gone.", stashedEdits: true), "Gone. " + note)
+        XCTAssertEqual(NotifierPluginUpdateState.detail("Gone. " + note, stashedEdits: true), "Gone. " + note)
+        XCTAssertEqual(NotifierPluginUpdateState.detail("Gone.", stashedEdits: false), "Gone.")
     }
 
     // MARK: - What a restart waits on (GatewayWork.swift)

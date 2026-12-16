@@ -51,6 +51,25 @@ enum NotifierPluginUpdateState: Equatable {
         return false
     }
 
+    /// Whether Hermes' pull stashed the plugin's own edits: the flag on a
+    /// finished update, the note on a failure's or restart's detail. A later
+    /// outcome for the same update (a report that shows it running, a gateway
+    /// that didn't come back) carries it on (notifier issue 1628).
+    var stashedEdits: Bool {
+        switch self {
+        case .updated(_, let stashed): return stashed
+        case .failed(let detail), .needsDashboardRestart(let detail, _):
+            return detail?.contains(NotifierPluginUpdater.stashedEditsNote) ?? false
+        default: return false
+        }
+    }
+
+    /// `detail` with the stash note after it when `stashedEdits`.
+    static func detail(_ detail: String?, stashedEdits: Bool) -> String? {
+        guard stashedEdits, !(detail?.contains(NotifierPluginUpdater.stashedEditsNote) ?? false) else { return detail }
+        return [detail, NotifierPluginUpdater.stashedEditsNote].compactMap { $0 }.joined(separator: " ")
+    }
+
     /// A failure, or a held scan: nothing the update pulled can be running.
     var endedWithoutUpdating: Bool {
         switch self {
