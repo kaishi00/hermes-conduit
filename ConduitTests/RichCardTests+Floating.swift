@@ -13,7 +13,7 @@ import XCTest
 @testable import Conduit
 
 extension AppStateVoiceCapabilityTests {
-    func testFloatingLiveCardThrottleCoalescesRoutineUpdatesAndFlushesUrgentTransitions() {
+    func testFloatingLiveCardThrottleCoalescesRoutineUpdatesAndFlushesUrgentTransitions() throws {
         var throttle = FloatingLiveCardThrottle(interval: 1.0)
         let t0 = Date(timeIntervalSince1970: 1_000)
 
@@ -30,11 +30,17 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(throttle.offer(at: t0.addingTimeInterval(1.1), urgent: true), .now)
         XCTAssertFalse(throttle.holdsPending)
 
+        // Monotonic wake marks pending frame rendered even if wall clock moved backward.
+        XCTAssertEqual(throttle.offer(at: t0.addingTimeInterval(1.2)), .at(t0.addingTimeInterval(2.1)))
+        XCTAssertTrue(throttle.holdsPending)
+        throttle.markRendered(at: t0.addingTimeInterval(0.5))
+        XCTAssertFalse(throttle.holdsPending)
+
         // Status moving to done or problem is urgent.
-        let running = RichCard.cards(raw: [["type": "status", "live": "build", "status": ["state": "Building", "phase": "active"]]]).first!
-        let stillRunning = RichCard.cards(raw: [["type": "status", "live": "build", "status": ["state": "Testing", "phase": "active"]]]).first!
-        let done = RichCard.cards(raw: [["type": "status", "live": "build", "status": ["state": "Deployed", "phase": "done"]]]).first!
-        let failed = RichCard.cards(raw: [["type": "status", "live": "build", "status": ["state": "Failed", "phase": "problem"]]]).first!
+        let running = try XCTUnwrap(RichCard.cards(raw: [["type": "status", "live": "build", "status": ["state": "Building", "phase": "active"]]]).first)
+        let stillRunning = try XCTUnwrap(RichCard.cards(raw: [["type": "status", "live": "build", "status": ["state": "Testing", "phase": "active"]]]).first)
+        let done = try XCTUnwrap(RichCard.cards(raw: [["type": "status", "live": "build", "status": ["state": "Deployed", "phase": "done"]]]).first)
+        let failed = try XCTUnwrap(RichCard.cards(raw: [["type": "status", "live": "build", "status": ["state": "Failed", "phase": "problem"]]]).first)
         XCTAssertFalse(FloatingLiveCardThrottle.isUrgent(from: running, to: stillRunning))
         XCTAssertTrue(FloatingLiveCardThrottle.isUrgent(from: running, to: done))
         XCTAssertTrue(FloatingLiveCardThrottle.isUrgent(from: running, to: failed))
@@ -74,9 +80,18 @@ extension AppStateVoiceCapabilityTests {
         controller.updateIfMatching(cards: [otherLive], dashboardID: dashboardA, profile: "default", sessionIDs: ["rt-1"])
         XCTAssertEqual(controller.active?.card.status?.state, "Step 1")
 
-        // Matching chat (with newly learned durable id) updates in place.
-        controller.updateIfMatching(cards: [step2], dashboardID: dashboardA, profile: "default", sessionIDs: ["rt-1", "durable-1"])
+        // Matching chat after disjoint runtime -> durable rotation via alias matcher learns durable id.
+        controller.updateIfMatching(
+            cards: [step2],
+            dashboardID: dashboardA,
+            profile: "default",
+            sessionIDs: ["durable-1"],
+            sameChat: { known, incoming in known == "rt-1" && incoming == "durable-1" }
+        )
         XCTAssertEqual(controller.active?.card.status?.state, "Step 2")
+        XCTAssertTrue(controller.active?.sessionIDs.contains("durable-1") == true)
+        XCTAssertFalse(controller.isFloating(liveName: "deploy", dashboardID: dashboardA, sessionIDs: ["other-chat"]))
+        XCTAssertTrue(controller.isFloating(liveName: "deploy", dashboardID: dashboardA, sessionIDs: ["durable-1"]))
 
         // Pause holds incoming updates until resumed, even by durable id alone.
         controller.setPaused(true)
@@ -110,5 +125,22 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertGreaterThan(dims.height, 0)
         let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[CFString: Any]]
         XCTAssertEqual(attachments?.first?[kCMSampleAttachmentKey_DisplayImmediately] as? Bool, true)
+    }
+
+    @MainActor
+    func testFloatingLiveCardPausedStateReadsSafelyOffMainThread() async throws {
+        let controller = FloatingLiveCardController()
+        let card = try XCTUnwrap(RichCard.cards(raw: [["type": "status", "title": "Deploy", "live": "deploy", "status": ["state": "Step 1"]]]).first)
+        controller.float(card, dashboardID: UUID(), profile: "default", sessionID: "rt-1")
+        let initialPaused = await Task.detached { controller.isPlaybackPausedThreadSafe }.value
+        XCTAssertFalse(initialPaused)
+
+        controller.setPaused(true)
+        let afterPause = await Task.detached { controller.isPlaybackPausedThreadSafe }.value
+        XCTAssertTrue(afterPause)
+
+        controller.dismiss()
+        let afterDismiss = await Task.detached { controller.isPlaybackPausedThreadSafe }.value
+        XCTAssertFalse(afterDismiss)
     }
 }

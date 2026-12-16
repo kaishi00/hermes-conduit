@@ -776,11 +776,23 @@ extension AppState {
         if let completedTool, completedTool.name.lowercased() == RichCard.toolName, floatingLiveCard.active != nil {
             let cards = RichCard.cards(for: completedTool)
             if cards.contains(where: { $0.live != nil }) {
+                var candidateIDs = scopeSessionIDs
+                if !streamSessionId.isEmpty, !candidateIDs.contains(streamSessionId) {
+                    candidateIDs.append(streamSessionId)
+                }
+                let dashboard = activeDashboardID
                 floatingLiveCard.updateIfMatching(
                     cards: cards,
-                    dashboardID: activeDashboardID,
+                    dashboardID: dashboard,
                     profile: scopeProfile,
-                    sessionIDs: scopeSessionIDs
+                    sessionIDs: candidateIDs,
+                    sameChat: { [weak self] known, incoming in
+                        guard let self else { return known == incoming }
+                        return self.composerDraftKeysAreSameChat(
+                            ComposerDraftKey(dashboard: dashboard, profile: scopeProfile, sessionID: known),
+                            ComposerDraftKey(dashboard: dashboard, profile: scopeProfile, sessionID: incoming)
+                        )
+                    }
                 )
             }
         }
@@ -793,6 +805,37 @@ extension AppState {
         authoritativeApprovalsMode: String? = nil
     ) {
         let streamSessionId = sessionID(for: event)
+        // Route matching conduit_show updates to a floated live card even when
+        // its chat was left idle and is no longer the active session on screen.
+        if case .toolComplete(_, let toolCallId, let rawName, let output) = event,
+           let name = rawName,
+           name.lowercased() == RichCard.toolName,
+           isFloatingLiveCardActive,
+           !eventBelongsToActiveSession(streamSessionId) {
+            let syntheticTool = ToolActivity(id: toolCallId, name: name, input: nil, output: output, status: .complete)
+            let cards = RichCard.cards(for: syntheticTool)
+            if cards.contains(where: { $0.live != nil }) {
+                let scopeProfile = presentationProfile(for: streamSessionId)
+                var candidateIDs = presentationCacheSessionIDs(for: streamSessionId)
+                if !streamSessionId.isEmpty, !candidateIDs.contains(streamSessionId) {
+                    candidateIDs.append(streamSessionId)
+                }
+                let dashboard = activeDashboardID
+                floatingLiveCard.updateIfMatching(
+                    cards: cards,
+                    dashboardID: dashboard,
+                    profile: scopeProfile,
+                    sessionIDs: candidateIDs,
+                    sameChat: { [weak self] known, incoming in
+                        guard let self else { return known == incoming }
+                        return self.composerDraftKeysAreSameChat(
+                            ComposerDraftKey(dashboard: dashboard, profile: scopeProfile, sessionID: known),
+                            ComposerDraftKey(dashboard: dashboard, profile: scopeProfile, sessionID: incoming)
+                        )
+                    }
+                )
+            }
+        }
         guard eventBelongsToActiveSession(streamSessionId) else { return }
         defer { schedulePresentationCacheFlush(for: streamSessionId) }
         noteOpenChatStreamEvent()

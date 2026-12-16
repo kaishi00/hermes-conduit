@@ -37,6 +37,7 @@ struct RootView: View {
             showLogin: appState.showLogin,
             showingContent: showingContent,
             requiresBiometricLock: appState.activeDashboardRequiresBiometricLock
+                || appState.floatingCardDashboardRequiresBiometricLock
         )
         if showPrivacyShield != shouldShield {
             showPrivacyShield = shouldShield

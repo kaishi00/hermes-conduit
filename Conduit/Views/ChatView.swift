@@ -3180,7 +3180,7 @@ struct ChatBoardView: View {
             } else if current.isEmpty {
                 RichLiveUpdatedLine(title: board.cards.first?.title)
             } else {
-                let canFloat = appState.offlineChatPresentation == nil
+                let canFloat = appState.offlineChatPresentation == nil && !rowState.isOffline
                 RichCardsView(
                     cards: current,
                     tabs: board.tabs && current.count > 1,

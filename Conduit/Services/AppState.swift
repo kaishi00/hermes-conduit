@@ -5143,13 +5143,26 @@ final class AppState: ObservableObject {
         sync.onCards = { [weak self] cards in self?.showPresentedCards(cards) }
         return sync
     }()
+    /// Lightweight mirror flags for the lazy `floatingLiveCard` controller so
+    /// transport recovery, sign-out and privacy-shield checks never initialize
+    /// `AVSampleBufferDisplayLayer` unless a card was actually floated.
+    var isFloatingLiveCardActive = false
+    var isFloatingLiveCardPiPActive = false
+    var floatingLiveCardDashboardID: UUID?
+
     /// Floating live card popped out of a chat into an in-app overlay and
     /// system Picture in Picture (FloatingLiveCardController.swift, issue 4702).
     lazy var floatingLiveCard: FloatingLiveCardController = {
         let controller = FloatingLiveCardController()
-        controller.onRestoreFromPiP = { [weak self, weak controller] in
-            guard let self, let state = controller?.active else { return }
-            self.openFloatingLiveCardChat(state)
+        controller.onActiveChanged = { [weak self] state in
+            self?.isFloatingLiveCardActive = state != nil
+            self?.floatingLiveCardDashboardID = state?.dashboardID
+        }
+        controller.onPiPActiveChanged = { [weak self] active in
+            self?.isFloatingLiveCardPiPActive = active
+        }
+        controller.onRestoreFromPiP = { [weak self] state in
+            self?.openFloatingLiveCardChat(state)
         }
         return controller
     }()

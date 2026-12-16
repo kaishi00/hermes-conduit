@@ -296,7 +296,19 @@ extension AppState {
     /// Whether the active dashboard is protected with Face ID / biometric lock,
     /// so Conduit shields chat content in iOS app-switcher snapshots.
     var activeDashboardRequiresBiometricLock: Bool {
-        guard let dashboardID = activeDashboardID else { return false }
+        dashboardRequiresBiometricLock(activeDashboardID)
+    }
+
+    /// Whether the visible floating live card belongs to a biometric-protected
+    /// dashboard, so app-switcher snapshots shield it even after switching to
+    /// an unprotected dashboard.
+    var floatingCardDashboardRequiresBiometricLock: Bool {
+        guard isFloatingLiveCardActive else { return false }
+        return dashboardRequiresBiometricLock(floatingLiveCardDashboardID)
+    }
+
+    private func dashboardRequiresBiometricLock(_ dashboardID: UUID?) -> Bool {
+        guard let dashboardID else { return false }
         if faceIDUnlockedDashboards[dashboardID] != nil { return true }
         return KeychainHelper.loadCredentials(dashboardID: dashboardID)?.requiresFaceID == true
     }

@@ -221,8 +221,14 @@ extension AppState {
     // MARK: - Floating live cards (#4702)
 
     /// Pops a `live` card out of the open chat into the floating overlay (or
-    /// closes it if the same live card is already floating).
+    /// closes it if the same live card is already floating). Runs on the open
+    /// chat's own runtime so far combined-dashboard chats keep their own
+    /// dashboard, profile, session IDs, media resolver and checklist context.
     func toggleFloatLiveCard(_ card: RichCard) {
+        guard chatOnScreenIsInScope else {
+            onChatRuntimeNow { toggleFloatLiveCard(card) }
+            return
+        }
         guard offlineChatPresentation == nil, card.live != nil else { return }
         let sessionIDs = activeChatArtifactSessionIDs
         let primaryID = activeSessionId ?? sessionIDs.first ?? ""
@@ -236,17 +242,31 @@ extension AppState {
             sessionID: primaryID,
             sessionIDs: sessionIDs,
             chatTitle: title,
-            gatewayResolver: gatewayMediaResolver
+            gatewayResolver: gatewayMediaResolver(for: profile),
+            checklistContext: richChecklistContext
         )
     }
 
     /// Jumps back to the chat that owns `state` when the user taps the
-    /// floating card or restores from system Picture in Picture.
+    /// floating card or restores from system Picture in Picture, restoring
+    /// its dashboard and profile first when the user has switched away.
     func openFloatingLiveCardChat(_ state: FloatingLiveCardState) {
         guard !state.primarySessionID.isEmpty else { return }
-        openLinkedSession(
-            state.primarySessionID,
-            unavailable: AppLocalization.string("That chat is no longer available.")
-        )
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if let targetDashboard = state.dashboardID,
+               targetDashboard != self.dashboardIDOnScreen,
+               self.savedDashboardRegistry.dashboard(with: targetDashboard) != nil {
+                await self.switchDashboard(to: targetDashboard)
+                guard self.dashboardIDOnScreen == targetDashboard else { return }
+            }
+            if !state.profile.isEmpty, state.profile != self.activeProfile {
+                await self.switchProfile(to: state.profile)
+            }
+            self.openLinkedSession(
+                state.primarySessionID,
+                unavailable: AppLocalization.string("That chat is no longer available.")
+            )
+        }
     }
 }

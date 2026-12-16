@@ -60,6 +60,13 @@ struct FloatingLiveCardThrottle {
         return true
     }
 
+    /// Marks a held update rendered after a monotonic sleep elapsed, so a
+    /// backward wall-clock adjustment cannot strand the latest frame.
+    mutating func markRendered(at now: Date) {
+        lastRenderedAt = now
+        hasPending = false
+    }
+
     var holdsPending: Bool { hasPending }
 
     mutating func reset() {

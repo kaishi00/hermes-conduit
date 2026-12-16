@@ -20,7 +20,7 @@ struct FloatingLiveCardOverlay: View {
     let onOpenChat: (FloatingLiveCardState) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState private var dragOffset: CGSize = .zero
+    @State private var dragOffset: CGSize = .zero
     @State private var cardFrame: CGRect = .zero
 
     var body: some View {
@@ -57,8 +57,8 @@ struct FloatingLiveCardOverlay: View {
                         .offset(dragOffset)
                         .gesture(
                             DragGesture(minimumDistance: 6, coordinateSpace: .named("floating-live-space"))
-                                .updating($dragOffset) { value, offset, _ in
-                                    offset = value.translation
+                                .onChanged { value in
+                                    dragOffset = value.translation
                                 }
                                 .onEnded { value in
                                     let projected = CGPoint(
@@ -67,6 +67,7 @@ struct FloatingLiveCardOverlay: View {
                                     )
                                     let snapped = FloatingCardCorner.nearest(to: projected, in: proxy.size)
                                     withAnimation(reduceMotion ? .none : .spring(response: 0.32, dampingFraction: 0.84)) {
+                                        dragOffset = .zero
                                         controller.corner = snapped
                                     }
                                 }
@@ -89,6 +90,8 @@ struct FloatingLiveCardOverlay: View {
             Divider()
             let cardBody = RichCardView(card: state.card)
                 .environment(\.gatewayMediaFiles, controller.gatewayResolver)
+                .environment(\.richChecklistContext, controller.checklistContext)
+                .environment(\.richChecklistInChat, true)
                 .padding(10)
 
             MaxHeightBox(maxHeight: maxBodyHeight) {
@@ -255,6 +258,7 @@ struct FloatingLiveCardPiPCanvas: View {
     let state: FloatingLiveCardState
     let isPaused: Bool
     let gatewayResolver: GatewayMediaDataURLResolver?
+    let checklistContext: RichChecklistContext?
     let size: CGSize
 
     var body: some View {
@@ -268,13 +272,15 @@ struct FloatingLiveCardPiPCanvas: View {
                     .lineLimit(1)
                 Spacer()
                 if isPaused {
-                    Text("Pause")
+                    Text("Paused")
                         .scaledFont(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                 }
             }
             RichCardView(card: state.card)
                 .environment(\.gatewayMediaFiles, gatewayResolver)
+                .environment(\.richChecklistContext, checklistContext)
+                .environment(\.richChecklistInChat, true)
             Spacer(minLength: 0)
         }
         .padding(14)
@@ -296,11 +302,45 @@ struct RichCardFloatButton: View {
         if let controller {
             RichCardFloatButtonObserved(liveName: liveName, controller: controller, action: action)
         } else {
-            floatButton(isFloating: false)
+            RichCardFloatButtonLabel(liveName: liveName, isFloating: false, action: action)
         }
     }
+}
 
-    fileprivate func floatButton(isFloating: Bool) -> some View {
+private struct RichCardFloatButtonObserved: View {
+    let liveName: String
+    @ObservedObject var controller: FloatingLiveCardController
+    let action: () -> Void
+
+    @Environment(\.richCardActions) private var cardActions
+    @Environment(\.richCardHostDashboard) private var hostDashboard
+
+    private var isFloating: Bool {
+        guard let active = controller.active, active.liveName == liveName else { return false }
+        if let hostDashboard, let activeDash = active.dashboardID, hostDashboard != activeDash {
+            return false
+        }
+        if let cardActions, !cardActions.sessionIDs.isEmpty {
+            return controller.isFloating(
+                liveName: liveName,
+                dashboardID: hostDashboard ?? active.dashboardID,
+                sessionIDs: cardActions.sessionIDs
+            )
+        }
+        return true
+    }
+
+    var body: some View {
+        RichCardFloatButtonLabel(liveName: liveName, isFloating: isFloating, action: action)
+    }
+}
+
+private struct RichCardFloatButtonLabel: View {
+    let liveName: String
+    let isFloating: Bool
+    let action: () -> Void
+
+    var body: some View {
         Button(action: action) {
             Image(systemName: isFloating ? "pip.fill" : "pip.enter")
                 .scaledFont(.caption.weight(.semibold))
@@ -315,20 +355,5 @@ struct RichCardFloatButton: View {
         .buttonStyle(.plain)
         .accessibilityLabel(isFloating ? Text("Stop floating") : Text("Float card"))
         .accessibilityIdentifier("rich-card-float-\(liveName)")
-    }
-}
-
-private struct RichCardFloatButtonObserved: View {
-    let liveName: String
-    @ObservedObject var controller: FloatingLiveCardController
-    let action: () -> Void
-
-    private var isFloating: Bool {
-        controller.active?.liveName == liveName
-    }
-
-    var body: some View {
-        RichCardFloatButton(liveName: liveName, controller: nil, action: action)
-            .floatButton(isFloating: isFloating)
     }
 }

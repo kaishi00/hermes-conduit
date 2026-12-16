@@ -12,6 +12,7 @@ import AVKit
 import Combine
 import CoreMedia
 import CoreVideo
+import os
 import SwiftUI
 import UIKit
 
@@ -143,19 +144,44 @@ enum FloatingLiveCardPixelBuffer {
 /// backed by an `AVSampleBufferDisplayLayer`).
 @MainActor
 final class FloatingLiveCardController: NSObject, ObservableObject {
-    @Published private(set) var active: FloatingLiveCardState?
+    @Published private(set) var active: FloatingLiveCardState? {
+        didSet { onActiveChanged?(active) }
+    }
     @Published var corner: FloatingCardCorner = .bottomTrailing
     @Published var expanded: Bool = false
-    @Published private(set) var isPaused: Bool = false
-    @Published private(set) var isPiPActive: Bool = false
+    @Published private(set) var isPaused: Bool = false {
+        didSet {
+            let value = isPaused
+            pausedLock.withLock { $0 = value }
+        }
+    }
+    @Published private(set) var isPiPActive: Bool = false {
+        didSet {
+            if oldValue != isPiPActive { onPiPActiveChanged?(isPiPActive) }
+        }
+    }
     @Published private(set) var isPiPPossible: Bool = false
+
+    /// Thread-safe mirror of `isPaused` read synchronously from AVKit's
+    /// `AVPictureInPictureSampleBufferPlaybackDelegate`, which may invoke
+    /// `pictureInPictureControllerIsPlaybackPaused` off the main thread.
+    private let pausedLock = OSAllocatedUnfairLock(initialState: false)
 
     /// Resolver kept alongside the active card so gateway-local images and
     /// profile-scoped views keep rendering when the user navigates away.
     private(set) var gatewayResolver: GatewayMediaDataURLResolver?
+    /// Checklist context captured from the source chat so ticks on a floated
+    /// checklist card stay bound to the chat's store.
+    private(set) var checklistContext: RichChecklistContext?
 
     /// Invoked when the user taps Restore UI in system PiP.
-    var onRestoreFromPiP: (() -> Void)?
+    var onRestoreFromPiP: ((FloatingLiveCardState) -> Void)?
+    /// Notifies `AppState` when the active floating card changes without
+    /// requiring callers to eagerly initialize this controller.
+    var onActiveChanged: ((FloatingLiveCardState?) -> Void)?
+    /// Notifies `AppState` when system PiP starts or stops so background
+    /// transport recovery stays allowed while PiP is visible.
+    var onPiPActiveChanged: ((Bool) -> Void)?
 
     /// Held update while `isPaused == true`, flushed on resume.
     private var pendingWhilePaused: RichCard?
@@ -167,7 +193,7 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
     private var pipController: AVPictureInPictureController?
     private var pipPossibleObservation: NSKeyValueObservation?
     private var pipRenderSize = CGSize(width: 640, height: 420)
-    private var ownsAudioSession = false
+    private var audioLease: VoiceAudioLease?
 
     override init() {
         super.init()
@@ -185,11 +211,14 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         sessionID: String,
         sessionIDs: [String] = [],
         chatTitle: String? = nil,
-        gatewayResolver: GatewayMediaDataURLResolver? = nil
+        gatewayResolver: GatewayMediaDataURLResolver? = nil,
+        checklistContext: RichChecklistContext? = nil
     ) {
         guard let liveName = card.live, !liveName.isEmpty else { return }
         let ids = Array(Set(([sessionID] + sessionIDs).filter { !$0.isEmpty }))
         let previous = active?.card
+        self.gatewayResolver = gatewayResolver
+        self.checklistContext = checklistContext
         active = FloatingLiveCardState(
             liveName: liveName,
             card: card,
@@ -199,10 +228,12 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
             primarySessionID: sessionID,
             chatTitle: chatTitle
         )
-        self.gatewayResolver = gatewayResolver
         isPaused = false
         pendingWhilePaused = nil
         preparePiPIfSupported()
+        if Self.isSystemPiPSupported {
+            activatePiPAudioSessionIfNeeded()
+        }
         schedulePiPFrame(from: previous, to: card, urgent: true)
     }
 
@@ -214,7 +245,8 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         sessionID: String,
         sessionIDs: [String] = [],
         chatTitle: String? = nil,
-        gatewayResolver: GatewayMediaDataURLResolver? = nil
+        gatewayResolver: GatewayMediaDataURLResolver? = nil,
+        checklistContext: RichChecklistContext? = nil
     ) {
         guard let liveName = card.live, !liveName.isEmpty else { return }
         if isFloating(liveName: liveName, dashboardID: dashboardID, sessionIDs: [sessionID] + sessionIDs) {
@@ -227,16 +259,24 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
                 sessionID: sessionID,
                 sessionIDs: sessionIDs,
                 chatTitle: chatTitle,
-                gatewayResolver: gatewayResolver
+                gatewayResolver: gatewayResolver,
+                checklistContext: checklistContext
             )
         }
     }
 
-    func isFloating(liveName: String, dashboardID: UUID?, sessionIDs: [String]) -> Bool {
+    func isFloating(
+        liveName: String,
+        dashboardID: UUID?,
+        sessionIDs: [String],
+        sameChat: ((String, String) -> Bool)? = nil
+    ) -> Bool {
         guard let active, active.liveName == liveName, active.dashboardID == dashboardID else { return false }
         let incoming = Set(sessionIDs.filter { !$0.isEmpty })
         if incoming.isEmpty || active.sessionIDs.isEmpty { return true }
-        return !incoming.isDisjoint(with: active.sessionIDs)
+        if !incoming.isDisjoint(with: active.sessionIDs) { return true }
+        guard let sameChat else { return false }
+        return active.sessionIDs.contains { known in incoming.contains { sameChat(known, $0) } }
     }
 
     /// Updates the floating card in place if `cards` contains a newer version
@@ -245,13 +285,19 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         cards: [RichCard],
         dashboardID: UUID?,
         profile: String,
-        sessionIDs: [String]
+        sessionIDs: [String],
+        sameChat: ((String, String) -> Bool)? = nil
     ) {
         guard var current = active else { return }
         guard current.dashboardID == dashboardID, current.profile == profile else { return }
         let incomingIDs = Set(sessionIDs.filter { !$0.isEmpty })
         let knownIDs = Set(current.sessionIDs)
-        guard !incomingIDs.isEmpty, !incomingIDs.isDisjoint(with: knownIDs) else { return }
+        guard !incomingIDs.isEmpty else { return }
+        let matchesDirectly = !incomingIDs.isDisjoint(with: knownIDs)
+        let matchesByAlias = !matchesDirectly && (sameChat.map { check in
+            knownIDs.contains { known in incomingIDs.contains { check(known, $0) } }
+        } ?? false)
+        guard matchesDirectly || matchesByAlias else { return }
         guard let updated = cards.last(where: { $0.live == current.liveName }) else { return }
 
         // Merge any newly learned runtime/durable IDs for this chat.
@@ -301,6 +347,7 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         teardownPiP()
         active = nil
         gatewayResolver = nil
+        checklistContext = nil
     }
 
     /// Clears the floating card on sign-out or when its dashboard disconnects.
@@ -365,24 +412,17 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         deactivatePiPAudioSessionIfOwned()
     }
 
-    /// iOS requires an active `.playback` audio session for PiP to detach over
-    /// other apps. Only configures when no voice call owns the session.
+    /// Acquires a `.standalonePlayback` lease through `VoiceAudioSessionCoordinator`
+    /// so iOS permits system PiP without ever stepping on Read Aloud or voice calls.
     private func activatePiPAudioSessionIfNeeded() {
-        let session = AVAudioSession.sharedInstance()
-        guard session.category != .playAndRecord else { return }
-        do {
-            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
-            try session.setActive(true)
-            ownsAudioSession = true
-        } catch {
-            ownsAudioSession = false
-        }
+        guard audioLease == nil else { return }
+        audioLease = try? VoiceAudioSessionCoordinator.shared.acquire(.standalonePlayback)
     }
 
     private func deactivatePiPAudioSessionIfOwned() {
-        guard ownsAudioSession else { return }
-        ownsAudioSession = false
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        guard let lease = audioLease else { return }
+        audioLease = nil
+        VoiceAudioSessionCoordinator.shared.release(lease)
     }
 
     private func schedulePiPFrame(from previous: RichCard?, to next: RichCard, urgent: Bool) {
@@ -400,7 +440,10 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
                 try? await Task.sleep(for: .seconds(delay))
                 guard let self, !Task.isCancelled else { return }
                 self.scheduledPiPRender = nil
-                if self.throttle.consumeDue(at: Date()) {
+                // Monotonic sleep already elapsed `delay`; mark rendered so a
+                // backward wall-clock jump cannot strand the latest frame.
+                if self.throttle.holdsPending {
+                    self.throttle.markRendered(at: Date())
                     self.renderAndEnqueueCurrentFrame()
                 }
             }
@@ -417,6 +460,7 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
             state: state,
             isPaused: isPaused,
             gatewayResolver: gatewayResolver,
+            checklistContext: checklistContext,
             size: CGSize(width: targetWidth, height: targetHeight)
         )
         let renderer = ImageRenderer(content: canvas)
@@ -467,9 +511,17 @@ extension FloatingLiveCardController: AVPictureInPictureControllerDelegate {
         restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void
     ) {
         Task { @MainActor [weak self] in
-            self?.isPiPActive = false
-            self?.onRestoreFromPiP?()
-            completionHandler(true)
+            guard let self else {
+                completionHandler(false)
+                return
+            }
+            self.isPiPActive = false
+            if let state = self.active {
+                self.onRestoreFromPiP?(state)
+                completionHandler(true)
+            } else {
+                completionHandler(false)
+            }
         }
     }
 }
@@ -488,7 +540,12 @@ extension FloatingLiveCardController: AVPictureInPictureSampleBufferPlaybackDele
     }
 
     nonisolated func pictureInPictureControllerIsPlaybackPaused(_ pictureInPictureController: AVPictureInPictureController) -> Bool {
-        MainActor.assumeIsolated { isPaused }
+        pausedLock.withLock { $0 }
+    }
+
+    /// Nonisolated read of paused state for thread-safety testing and AVKit callbacks.
+    nonisolated var isPlaybackPausedThreadSafe: Bool {
+        pausedLock.withLock { $0 }
     }
 
     nonisolated func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, didTransitionToRenderSize newRenderSize: CMVideoDimensions) {
