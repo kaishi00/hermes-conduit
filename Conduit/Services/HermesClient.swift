@@ -5967,6 +5967,23 @@ final class HermesClient: ObservableObject {
         return GroupRoomContext(object: saved)
     }
 
+    /// Edit an idle room's roster (`groups.members.update`, Hermes 1.0):
+    /// `members` is the whole roster after the change, the kept members'
+    /// rows as the host gave them. IDEMPOTENT by `eventID`, and refused when
+    /// the room changed since `expectedRevision` or is mid-turn. The room
+    /// log gets a `room.members_changed` event; a member added catches up
+    /// from the room's purpose, notes and recent messages on its first turn.
+    func groupsMembersUpdate(roomID: String, eventID: String, expectedRevision: Int, members: [[String: Any]])
+        async throws -> GroupRoom {
+        let result = try await rpc(
+            "groups.members.update",
+            params: ["room_id": roomID, "event_id": eventID, "expected_revision": expectedRevision, "members": members],
+            scoped: false
+        )
+        guard let room = GroupDecoders.room(result.objectValue?["room"]) else { throw HermesError.invalidResponse }
+        return room
+    }
+
     /// Give a discussion paused at its cap one more budget of rounds and
     /// messages (`groups.continue`, Hermes 0.23).
     func groupsContinue(roomID: String, discussionEventID: String) async throws {

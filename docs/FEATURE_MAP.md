@@ -12765,6 +12765,41 @@ sent in the thread it answers
 
 **Checked:** 2026-11-26, #3346 (Desktop checked in desktop#615 (issue 3324): the docked far room's router row reads on that dashboard's own connection and keeps no other host's answer; the far router row's reads and saves tested in `ConduitTests/CrossProfilePresentationCacheTests.swift`); 2026-11-26, #3327 (#3326's review: Desktop's room router marked unchecked instead of not needed); 2026-11-26, #3326 (records #3323, issue 3252: the router model row starts over when the open room moves to another dashboard, keyed by `activeRoomSurface?.dashboardID`, so a room id two dashboards share shows its own router; Watch and CarPlay have no room router, not needed; Desktop unchecked: its room router (RoomSettings.tsx) for a room open in place on a kept host is left for a desktop check (#3324)); 2026-11-24, #3251 (another combined dashboard's room, open in place, shows the router's model row, read from that dashboard's default profile and saved there, its caption naming that dashboard's main bot; Desktop not needed: its docked far room reads its own host, desktop#319); 2026-11-20, #2916 (the caption names the main bot as Conduit shows it, a rename from another client included; from DeepSeek on #2915); 2026-11-20, #2915 (the router's model under Pick who answers automatically, opening the default profile's Group router page; notifier#950, desktop#193; issue 2909); 2026-11-12, #2291 (the code it lists moved out of AppState.swift, issue 828); 2026-11-09, #2068 with notifier #644 (the lead's routing turn sends no push, notifier `notifier/__init__.py` _lead_routing; see Notifications); 2026-11-06, #1895 (memberSummary's idle line and the settled caption moved to Member statuses in group rooms; nothing here changed), #1861 (the gaps #1845 left closed: who answers from the host's live turns, what the kept events can't tell, a discarded routing turn, Continue's count, newer modes, replies in their thread, Linked Rooms posts in threads of their own; #1845 added the entry).
 
+## Members of a group chat
+
+Adding a bot to a room you host and taking one out (issue 4704): Group
+Settings' Members, through Hermes' `groups.members.update` (Hermes 1.0). The
+host changes an idle room only, writes the change into the room's log
+(`room.members_changed`), and a bot added reads the room's purpose, notes and
+recent messages (Hermes' last 24 lines of the thread) on its first turn.
+
+**Siblings:** the room screen's Group Settings in V1's drawer shell and in V2
+(iPhone, iPad, Mac) · the room's transcript captions ("Sloane joined.",
+"Linus left.") and the names on a former member's messages · README.md's
+group chats line · Linked Rooms: another person's agent leaves over Links
+(the plugin's `rooms remove`), not here (gap below) · not needed: Watch and
+CarPlay (no group rooms there), the voice modes (they don't post in rooms),
+Bots Home (its room tiles read the room's members as the host lists them)
+
+**Desktop app:** has it (kaishi00/hermes-conduit-desktop#1972: Members in Group Settings and the joined/left lines, `desktop/src/renderer/src/components/RoomSettings.tsx`, `desktop/src/renderer/src/state/groups.ts`)
+
+**Code**
+- Wire: `Conduit/Services/HermesClient.swift` (groupsMembersUpdate), `Conduit/Services/GroupChatModels.swift` (GroupCapabilities.seatableProfiles, GroupMember.rosterRow, GroupRoomTurns.membersChange and formerMembers)
+- App: `Conduit/Services/AppState+RoomMembers.swift` (activeRoomEditsMembers, activeRoomBotsToAdd, activeRoomCanRemove, changeActiveRoomMembers, roomMembersRefusal), `Conduit/Services/RoomDrafts.swift` (BotMentions.roomHandle)
+- Screens: `Conduit/Views/GroupChatView.swift` (GroupRoomSettingsSheet's membersSection, GroupSystemEventCaption's room.members_changed), `Conduit/Views/TranscriptModel.swift` (GroupRoomTranscript.rows names former members)
+- Tests: `ConduitTests/GroupChatModelsTests.swift` (testAMembersChangeSaysWhoJoinedAndWhoLeft), `ConduitTests/GroupChatSessionSafetyTests.swift` (testMembersAreAddedAndTakenOutWithTheKeptRowsAsTheHostGaveThem)
+
+**Rulings**
+- Add and remove are Eric's pick (2026-12-16, issue 4704): Add Bot lists this Hermes' bots not in the room that the host can seat (`seatable_profiles`) with an @handle free beside the members'; Remove asks first and keeps 2 members at least; a room has 6 at most. Each change goes as it's picked, apart from Save, one at a time, with its own retry key and the room's revision, so a change made elsewhere meanwhile is refused rather than undone (#4727).
+- A kept member goes back to the host with exactly the fields its roster holds (`member_id`, `profile`, `handle`, `display_name`, `target`); a member this app can't send back that way refuses the change rather than drop it (#4727).
+- The transcript says who joined and who left, in Hermes Desktop's words, and what a member said before it left keeps its name (#4727).
+
+**Open gaps**
+- Linked Rooms: another person's agent in a room you host is taken out over Links (`hermes conduit-push rooms remove`), and no agent of a linked person is added after the room starts; Members here shows it without Remove.
+- A busy room refuses the change (Hermes edits idle rooms only); the app says so and doesn't wait to try again.
+
+**Checked:** 2026-12-16, #4727 (the entry: Members in Group Settings, joined and left lines, for issue 4704)
+
 ## Member statuses in group rooms
 
 How each bot in a hosted room did with the latest message: a pill per
