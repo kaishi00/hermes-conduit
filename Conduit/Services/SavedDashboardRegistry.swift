@@ -635,6 +635,8 @@ enum SavedDashboardMigrator {
             // still unreadable, it waits for a load that can read it. While
             // dashboards are set aside, or still in the main record when
             // setting them aside failed, it may be one of theirs.
+            // Read after the restore above: once every record is back, an
+            // unmatched password belongs to nothing.
             adoptLeftoverCredentials(into: existing, keepingUnmatched: stored.isPartly || !SavedDashboardRegistryStore.setAsideRecords().isEmpty)
             if !LegacyDashboardReader.read(defaults: defaults).isEmpty {
                 LegacyDashboardReader.retireLegacy(keepingCredentials: true)
