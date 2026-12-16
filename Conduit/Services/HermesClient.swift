@@ -1023,11 +1023,6 @@ struct SubagentTail: Equatable {
             case .said(let id, _), .tool(let id, _, _, _): return id
             }
         }
-
-        var isNameOnlyTool: Bool {
-            if case .tool(_, _, let preview, _) = self { return preview == nil }
-            return false
-        }
     }
 
     /// The rows as entries, by the same rules as `text`.
@@ -1037,7 +1032,8 @@ struct SubagentTail: Equatable {
         for (index, row) in rows.enumerated() {
             guard row["row_kind"]?.stringValue ?? "message" == "message" else { continue }
             let text = (row["text"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let rowID = row["row_id"]?.intValue.map { "row-\($0)" } ?? "index-\(index)"
+            // Hermes' durable row id (`row_id`, or a numeric `id`) keeps a row's id across polls.
+            let rowID = MessageNormalizer.durableRowId(in: row).map { "row-\($0)" } ?? "index-\(index)"
             switch row["role"]?.stringValue {
             case "user":
                 if !skippedGoal { skippedGoal = true; continue }

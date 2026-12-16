@@ -625,7 +625,7 @@ private struct SubagentToolRow: View {
         if let preview, let first = preview.split(whereSeparator: \.isNewline).first {
             return String(first)
         }
-        return label.subjectLine
+        return label.subjectLine ?? ChatStepSubject.argument(from: arguments)
     }
 
     var body: some View {
@@ -687,7 +687,7 @@ private struct SubagentToolRow: View {
             Text(verbatim: about)
                 .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                 .truncationMode(.tail)
         }
     }
@@ -712,13 +712,10 @@ private struct DelegateAgentTailSheet: View {
     /// The tool rows opened, by their call's id (issue 4544).
     @State private var openedTools: Set<String> = []
 
-    /// The stored transcript's rows, drawn as rows, unless every one is a
-    /// tool Hermes kept no preview for while the card has its own lines:
-    /// those say more, and stand in (issue 4544).
-    private func shownEntries(_ tail: SubagentTail) -> [SubagentTail.Entry]? {
-        guard !tail.entries.isEmpty else { return nil }
-        if tail.entries.allSatisfy(\.isNameOnlyTool), !lines.isEmpty { return nil }
-        return tail.entries
+    @ViewBuilder private func truncatedCaption(_ tail: SubagentTail) -> some View {
+        if tail.truncated {
+            Text("Showing the latest output only.").scaledFont(.caption).foregroundStyle(.secondary)
+        }
     }
 
     var body: some View {
@@ -728,11 +725,11 @@ private struct DelegateAgentTailSheet: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 10) {
-                            if let tail, tail.available, !tail.text.isEmpty, let entries = shownEntries(tail) {
-                                if tail.truncated {
-                                    Text("Showing the latest output only.").scaledFont(.caption).foregroundStyle(.secondary)
-                                }
-                                ForEach(entries) { entry in
+                            // The stored transcript's rows as rows, a tool Hermes kept no result for
+                            // included; the live tail is text alone (issue 4544).
+                            if let tail, tail.available, !tail.text.isEmpty, !tail.entries.isEmpty {
+                                truncatedCaption(tail)
+                                ForEach(tail.entries) { entry in
                                     switch entry {
                                     case .said(_, let text):
                                         Text(verbatim: text)
@@ -751,10 +748,8 @@ private struct DelegateAgentTailSheet: View {
                                         }
                                     }
                                 }
-                            } else if let tail, tail.available, !tail.text.isEmpty, tail.entries.isEmpty || lines.isEmpty {
-                                if tail.truncated {
-                                    Text("Showing the latest output only.").scaledFont(.caption).foregroundStyle(.secondary)
-                                }
+                            } else if let tail, tail.available, !tail.text.isEmpty {
+                                truncatedCaption(tail)
                                 Text(verbatim: tail.text)
                                     .scaledFont(.caption.monospaced())
                                     .textSelection(.enabled)
@@ -823,7 +818,11 @@ private struct DelegateAgentTailSheet: View {
             while !Task.isCancelled {
                 let next = await load()
                 failed = next == nil
-                if let next { tail = next }
+                if let next {
+                    tail = next
+                    // A row that left the window lets go of its id.
+                    openedTools.formIntersection(next.entries.map(\.id))
+                }
                 lines = activity()
                 loaded = true
                 guard isRunning() else { break }

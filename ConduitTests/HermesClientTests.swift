@@ -4034,6 +4034,8 @@ final class HermesClientTests: XCTestCase {
              "context": "Tests/ResumeTests.swift\nlines 1-40", "args": ["path": "Tests/ResumeTests.swift"]],
             ["row_kind": "message", "role": "tool", "name": "read_file", "tool_call_id": "c2", "context": "Sources/App.swift"],
             ["row_kind": "message", "role": "tool", "name": "terminal", "row_id": 9],
+            // A numeric `id` is Hermes' durable row id too, so the row keeps its id across polls.
+            ["row_kind": "message", "role": "tool", "name": "terminal", "id": 12, "args": ["command": "swift test"]],
         ]
         let rows = raw.map { $0.compactMapValues { AnyCodable(optionalJSONObject: $0) } }
         let entries = SubagentTail.entries(fromTranscriptRows: rows, startsAtGoal: true)
@@ -4041,9 +4043,10 @@ final class HermesClientTests: XCTestCase {
             .tool(id: "call-c1", name: "read_file", preview: "Tests/ResumeTests.swift\nlines 1-40", arguments: #"{"path":"Tests\/ResumeTests.swift"}"#),
             .tool(id: "call-c2", name: "read_file", preview: "Sources/App.swift", arguments: nil),
             .tool(id: "row-9", name: "terminal", preview: nil, arguments: nil),
+            .tool(id: "row-12", name: "terminal", preview: nil, arguments: #"{"command":"swift test"}"#),
         ])
-        XCTAssertTrue(entries[2].isNameOnlyTool)
-        XCTAssertFalse(entries[0].isNameOnlyTool)
+        // A row with no result names what it was about from its arguments (#4739's reviews).
+        XCTAssertEqual(ChatStepSubject.argument(from: #"{"command":"swift test"}"#), "swift test")
     }
 
     func testStoredTranscriptTextKeepsAUserRowWhenThePageStartsLater() {
