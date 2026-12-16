@@ -12781,7 +12781,7 @@ group chats line · Linked Rooms: another person's agent leaves over Links
 CarPlay (no group rooms there), the voice modes (they don't post in rooms),
 Bots Home (its room tiles read the room's members as the host lists them)
 
-**Desktop app:** gap (Members in Group Settings and the joined/left lines; desktop PR to follow)
+**Desktop app:** has it (kaishi00/hermes-conduit-desktop#1972: Members in Group Settings and the joined/left lines, `desktop/src/renderer/src/components/RoomSettings.tsx`, `desktop/src/renderer/src/state/groups.ts`)
 
 **Code**
 - Wire: `Conduit/Services/HermesClient.swift` (groupsMembersUpdate), `Conduit/Services/GroupChatModels.swift` (GroupCapabilities.seatableProfiles, GroupMember.rosterRow, GroupRoomTurns.membersChange and formerMembers)
