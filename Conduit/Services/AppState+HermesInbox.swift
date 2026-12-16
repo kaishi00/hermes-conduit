@@ -186,12 +186,26 @@ extension AppState {
         try await withThrowingTaskGroup(of: (String, HermesInboxListResponse).self) { group in
             for profile in profiles.dropFirst() {
                 group.addTask { @MainActor in
-                    (profile, try await client.inboxList(limit: HermesInboxListResponse.defaultLimit, profile: profile))
+                    do {
+                        return (profile, try await client.inboxList(limit: HermesInboxListResponse.defaultLimit, profile: profile))
+                    } catch {
+                        // Only the profile in use answering -32601 hides the Inbox (DeepSeek on #4738).
+                        throw HermesInboxOtherProfileFailure(underlying: error)
+                    }
                 }
             }
             for try await answer in group { lists.append((profile: answer.0, response: answer.1)) }
         }
         return HermesInboxListResponse.merging(lists)
+    }
+
+    /// Another profile's list that couldn't be read: the refresh fails, the
+    /// Inbox stays (never `-32601`'s unsupported, which is the profile in use's).
+    struct HermesInboxOtherProfileFailure: Error, CustomStringConvertible {
+        let underlying: Error
+        /// For the log only, and never the underlying error's words, so the
+        /// missing-method check can't read its `-32601` through them.
+        var description: String { "inbox.list failed for another profile" }
     }
 
     /// What a read/unread action did, so a caller reports a failure only when
@@ -239,20 +253,28 @@ extension AppState {
     /// pushes it when the list stops covering it (`showSidebar`), and an
     /// open alone leaves the Inbox page standing over it (issue 4361).
     /// Another profile's run (All profiles, issue 4615) opens as All's row
-    /// of it does, with a switch to its profile; the read goes out first,
-    /// on the connection that listed it.
+    /// of it does, with a switch to its profile; an unread one's read is
+    /// answered first, on the connection that listed it, since the switch's
+    /// socket hand-off would fail it in flight and roll the row back
+    /// (DeepSeek on #4738).
     func openHermesInboxItem(_ item: HermesInboxItem) {
         let otherProfile = item.profile.flatMap { Self.profilesMatch($0, activeProfile) ? nil : $0 }
+        dismissSidebarDrawer(opening: true)
+        if let otherProfile {
+            guard item.unread else {
+                openOtherProfileChat(item.sessionID, inProfile: otherProfile)
+                return
+            }
+            Task { @MainActor [weak self] in
+                await self?.markHermesInboxItemRead(item.sessionID, read: true)
+                self?.openOtherProfileChat(item.sessionID, inProfile: otherProfile)
+            }
+            return
+        }
         if item.unread {
-            // Made first, so it takes the connection before a switch's runs.
             Task { @MainActor [weak self] in
                 await self?.markHermesInboxItemRead(item.sessionID, read: true)
             }
-        }
-        dismissSidebarDrawer(opening: true)
-        if let otherProfile {
-            openOtherProfileChat(item.sessionID, inProfile: otherProfile)
-            return
         }
         requestOpenSession(item.sessionID)
     }
