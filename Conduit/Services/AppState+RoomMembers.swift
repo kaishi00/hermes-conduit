@@ -91,6 +91,9 @@ extension AppState {
             }
         } catch {
             guard groupRoomEpoch == epoch else { return nil }
+            // A refusal may be a room changed elsewhere meanwhile: read it
+            // again, so a retry starts from its new members and revision.
+            await pollActiveRoomNow(epoch: epoch)
             return Self.roomMembersRefusal(error)
         }
         guard groupRoomEpoch == epoch else { return nil }

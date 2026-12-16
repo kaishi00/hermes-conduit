@@ -2850,7 +2850,7 @@ struct GroupRoomSettingsSheet: View {
                     Label(AppLocalization.string("Add Bot", table: .rooms), systemImage: "person.badge.plus")
                         .frame(minHeight: 44)
                 }
-                .disabled(changingMembers)
+                .disabled(changingMembers || isSaving)
             }
             if changingMembers {
                 ProgressView()
@@ -2909,7 +2909,7 @@ struct GroupRoomSettingsSheet: View {
                         .frame(minWidth: 44, minHeight: 44)
                 }
                 .buttonStyle(.plain)
-                .disabled(changingMembers)
+                .disabled(changingMembers || isSaving)
                 .accessibilityLabel(AppLocalization.string("Remove \(name)"))
             }
         }
@@ -2918,7 +2918,7 @@ struct GroupRoomSettingsSheet: View {
     }
 
     private func changeMembers(adding bot: BotProfile? = nil, removing member: GroupMember? = nil) {
-        guard !changingMembers, let roomID = appState.activeRoomSurface?.room.roomID else { return }
+        guard !changingMembers, !isSaving, let roomID = appState.activeRoomSurface?.room.roomID else { return }
         let key = "\(roomID)|+\(bot?.name ?? "")|-\(member?.identityKey ?? "")"
         let eventID = memberChange?.key == key ? memberChange!.eventID : "members-\(UUID().uuidString.lowercased())"
         memberChange = (key, eventID)

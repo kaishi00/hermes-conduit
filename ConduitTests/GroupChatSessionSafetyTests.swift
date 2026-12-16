@@ -1351,7 +1351,7 @@ final class GroupChatSessionSafetyTests: XCTestCase {
 
         // A busy room says so in the words its reason means.
         box.refusal = RpcError(code: 4129, message: "busy", reason: "room_membership_busy")
-        let busy = await appState.changeActiveRoomMembers(adding: sloane, eventID: "members-4", roomID: "room-1")
+        let busy = await appState.changeActiveRoomMembers(removing: joined, eventID: "members-4", roomID: "room-1")
         XCTAssertEqual(busy, AppLocalization.string(
             "The room is busy. Members can change once nobody in it is answering.", table: .rooms))
         appState.closeGroupRoom()
