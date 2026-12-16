@@ -1230,8 +1230,12 @@ extension AppState {
         }
         // The save can set aside the main record's unreadable part, which
         // may hold a row at this address: that goes too.
+        // One refused waits for the next foreground's retry, and Saved
+        // Dashboards keeps saying the list isn't saved until it lands.
         let forgottenAgain = SavedDashboardRegistryStore.forgetSetAside(id, normalizedURL: removed.normalizedURL)
-        if forgottenAgain == nil { savedDashboardsUnsaved = true }
+        if forgottenAgain == nil {
+            pendingSetAsideForgets.append((id, removed.normalizedURL))
+        }
         // A row aside at its address under another id had records of its own.
         for other in forgottenAside.union(forgottenAgain ?? []) where other != id && savedDashboardRegistry.dashboard(with: other) == nil {
             KeychainHelper.clearConnection(dashboardID: other)
@@ -1316,14 +1320,32 @@ extension AppState {
     func commitDashboardRegistry(_ registry: SavedDashboardRegistry) -> Bool {
         savedDashboardRegistry = registry
         let saved = SavedDashboardRegistryStore.save(registry)
-        savedDashboardsUnsaved = !saved
+        savedDashboardsUnsaved = !saved || !pendingSetAsideForgets.isEmpty
         return saved
     }
 
-    /// Writes a list the store refused earlier, once more.
+    /// Writes a list the store refused earlier, once more, and takes a
+    /// removed dashboard out of what's set aside where that was refused, so
+    /// a restore can't bring it back and the sweep for removed dashboards
+    /// ends its sharing (issue 4710).
     func retryUnsavedDashboardRegistry() {
         guard savedDashboardsUnsaved else { return }
+        var forgotten = Set<UUID>()
+        pendingSetAsideForgets.removeAll { pending in
+            guard let ids = SavedDashboardRegistryStore.forgetSetAside(pending.id, normalizedURL: pending.normalizedURL) else {
+                return false
+            }
+            forgotten.formUnion(ids)
+            return true
+        }
         commitDashboardRegistry(savedDashboardRegistry)
+        // A row aside at its address under another id had records of its own.
+        for other in forgotten where savedDashboardRegistry.dashboard(with: other) == nil {
+            KeychainHelper.clearConnection(dashboardID: other)
+            KeychainHelper.clearCredentials(dashboardID: other)
+            KeychainHelper.clearCloudflareAccess(dashboardID: other)
+        }
+        if pendingSetAsideForgets.isEmpty, !forgotten.isEmpty { endSharingWithRemovedDashboards() }
     }
 
     /// Location, health and phone sharing each go only to the dashboard they
@@ -1347,7 +1369,10 @@ extension AppState {
             if let removed { endSharing(boundTo: removed) }
             return
         }
-        let saved = (saved ?? Set(savedDashboardRegistry.dashboards.map(\.id))).union(unreadable)
+        var saved = (saved ?? Set(savedDashboardRegistry.dashboards.map(\.id))).union(unreadable)
+        // The one just removed is removed, even while a copy of it waits to
+        // be taken out of what's set aside.
+        if let removed { saved.remove(removed) }
         LocationSharingController.shared.endSharing(unlessBoundTo: saved)
         dropRelayPairingsOfRemovedDashboards(saved: saved)
         endHealthAndPhoneSharing(unlessBoundTo: saved)

@@ -472,6 +472,9 @@ enum KeychainHelper {
                 continue
             }
             delete(account: from)
+            // A delete refused leaves the copy under the old id: the move
+            // isn't done, so the record stays aside and it's tried again.
+            if load(account: from) != nil { moved = false }
         }
         return moved
     }
