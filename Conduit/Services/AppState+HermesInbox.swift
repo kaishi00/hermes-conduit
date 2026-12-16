@@ -224,7 +224,6 @@ extension AppState {
     /// The chat's screen comes forward as a list row's does: the shell
     /// pushes it when the list stops covering it (`showSidebar`), and an
     /// open alone leaves the Inbox page standing over it (issue 4361).
-    func openHermesInboxItem(_ item: HermesInboxItem) {
     /// Another profile's run (All profiles, issue 4615) opens as All's row
     /// of it does, with a switch to its profile; the read goes out first,
     /// on the connection that listed it.
