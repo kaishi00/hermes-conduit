@@ -49,7 +49,8 @@ extension AppState {
         let dashboard = target.dashboard
         let callThread = target.callThread
         // The model's small copy is made off the main thread with the photo.
-        let wantsFrame = livePhotoController != nil
+        // A call that takes no photos (a Token Plan's Qwen) gets none.
+        let wantsFrame = livePhotoController?.takesPhotos == true
         let (outcome, frame) = await Task.detached(priority: .userInitiated) {
             (ComposerBar.stageCapturedPhoto(image, limitMegabytes: limit),
              wantsFrame ? LiveVoicePhotoFrame.jpeg(from: image) : nil)

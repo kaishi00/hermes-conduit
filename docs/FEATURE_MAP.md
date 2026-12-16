@@ -976,7 +976,7 @@ read: the quiet notes and the call's instructions · README.md's voice
 features. Not the Apple Watch or CarPlay:
 neither has a camera surface.
 
-**Desktop app:** has it (desktop#90): every call's picture button offers a picture from the computer or Ask Hermes About Screen's screenshot, which waits on the call's chat for its next request with a chip that takes it off; Gemini and Qwen Live are sent it, GPT-Live, Grok and Local Live hear the phone's notes (`desktop/src/renderer/src/state/callPicture.ts`, `desktop/src/renderer/src/components/CallPictureControls.tsx`). No camera capture; a waiting picture is dropped when the call ends.
+**Desktop app:** has it (desktop#90): every call's picture button offers a picture from the computer or Ask Hermes About Screen's screenshot, which waits on the call's chat for its next request with a chip that takes it off; Gemini and Qwen Live are sent it (Qwen on a Bailian Token Plan hears it's on the chat, unseen, desktop#1959), GPT-Live, Grok and Local Live hear the phone's notes (`desktop/src/renderer/src/state/callPicture.ts`, `desktop/src/renderer/src/components/CallPictureControls.tsx`). No camera capture; a waiting picture is dropped when the call ends.
 
 **Code**
 - The button: `Conduit/Views/VoicePhotoButton.swift` (VoicePhotoButton, LiveVoiceCallPhotoButton), `Conduit/Views/LiveVoiceCallSheet.swift` (showsCamera, showsPhoto), `Conduit/Views/GeminiLiveViews.swift`, `Conduit/Views/GPTLiveViews.swift`, `Conduit/Views/VoiceConversationSheet.swift` (Classic, both layouts)
