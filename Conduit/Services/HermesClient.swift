@@ -7800,7 +7800,8 @@ enum MessageNormalizer {
         messageId: String
     ) -> (content: String, attachments: [Attachment]) {
         guard text.contains(" attached at: ") || text.contains("[Video frames from ")
-                || text.contains("[The user attached a") || text.contains("[The user sent a") else {
+                || text.contains("[The user attached a") || text.contains("[The user sent a")
+                || text.contains("[audio omitted: ") else {
             return (text, [])
         }
         var paths: [String] = []

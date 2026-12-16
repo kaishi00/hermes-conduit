@@ -406,6 +406,9 @@ extension ComposerDraftStoreTests {
         XCTAssertNil(SessionRewindSnapshot.text(of: .string(
             "Look\n[Video frames from /root/.hermes/media/clip_walk.mov | 32 frames]"
         )), "a frame group alone is Hermes' too")
+        XCTAssertNil(SessionRewindSnapshot.text(of: .string(
+            "Listen\n[audio omitted: not kept in saved history]"
+        )), "so is the soundtrack's marker alone")
         XCTAssertEqual(
             SessionRewindSnapshot.text(of: .string("redo this\n\n<memory-context>\nrecalled\n</memory-context>")),
             "redo this"
