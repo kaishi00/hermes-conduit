@@ -209,6 +209,39 @@ enum HermesRingSettleResult: Equatable {
 }
 
 enum HermesRingSettler {
+    // A stop push can arrive late or not at all. Only poll the ring that
+    // is actually on screen; never transfer the session to another ring.
+    static func recovery(_ data: Data, for id: String, on device: HermesRingDevice) -> HermesRingSettled? {
+        guard var payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        // Match the relay's existing two-device stop representation.
+        if payload["by"] as? String == "computer" {
+            payload["by"] = device == .phone ? "watch" : "phone"
+            payload.removeValue(forKey: "start")
+        }
+        guard let stop = HermesRingSettled.from(["conduit": ["ring": payload]]),
+              stop.id == id, stop.by != device else { return nil }
+        return stop
+    }
+
+    @MainActor static func follow(_ ring: HermesRing, on device: HermesRingDevice,
+                                  active: @escaping @MainActor () -> Bool,
+                                  receive: @escaping @MainActor (HermesRingSettled) -> Void) {
+        Task { @MainActor in
+            var request = URLRequest(url: ring.url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
+            request.setValue("Bearer \(ring.token)", forHTTPHeaderField: "Authorization")
+            for _ in 0..<30 {
+                do { try await Task.sleep(nanoseconds: 1_500_000_000) } catch { return }
+                guard active() else { return }
+                guard let (data, response) = try? await URLSession.shared.data(for: request),
+                      let http = response as? HTTPURLResponse else { continue }
+                if [401, 403, 404, 405, 429].contains(http.statusCode) { return }
+                guard http.statusCode == 200, let stop = recovery(data, for: ring.id, on: device) else { continue }
+                if active() { receive(stop) }
+                return
+            }
+        }
+    }
+
     /// `start`: the Watch's sealed start, with its answer (HermesRingHandoff).
     static func request(_ ring: HermesRing, by device: HermesRingDevice, outcome: HermesRingOutcome, start: String? = nil) -> URLRequest {
         var request = URLRequest(url: ring.url, timeoutInterval: 10)
