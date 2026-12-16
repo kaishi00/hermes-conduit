@@ -3,7 +3,8 @@
 //  Conduit
 //
 //  Coalesced `inbox.list` / `inbox.read` orchestration for Hermes' scheduled-job
-//  Inbox (`gateway/session_inbox.py`), scoped to the active dashboard and profile.
+//  Inbox (`gateway/session_inbox.py`), scoped to the active dashboard and the
+//  profile in use, with All's other profiles while All profiles is on.
 //
 
 import Foundation
@@ -12,9 +13,25 @@ import os
 private let hermesInboxLogger = Logger(subsystem: "com.milim.relay", category: "HermesInbox")
 
 extension AppState {
-    /// Current `(dashboard, profile)` scope key for the Hermes Inbox.
+    /// Current `(dashboard, profiles)` scope key for the Hermes Inbox.
     var hermesInboxScopeKey: String {
-        HermesInboxState.scopeKey(dashboardID: activeDashboardID, profile: activeProfile)
+        HermesInboxState.scopeKey(dashboardID: activeDashboardID, profiles: hermesInboxProfiles)
+    }
+
+    /// The profiles whose scheduled-job runs the Inbox lists: the one in use,
+    /// and All's others while All profiles is on, as the Chats list and the
+    /// Inbox's feeds read them (issue 4615).
+    var hermesInboxProfiles: [String] {
+        guard isAllProfilesChatsOn else { return [activeProfile] }
+        return [activeProfile] + allProfilesIncluded.filter { !Self.profilesMatch($0, activeProfile) }
+    }
+
+    /// The `profile` an Inbox RPC on `client` names for a run listed from
+    /// `profile`: none for the client's own (its scope), that one for another's.
+    nonisolated static func hermesInboxRPCProfile(_ profile: String?, client: String?) -> String? {
+        guard let profile else { return nil }
+        let own = client?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return profilesMatch(profile, own.isEmpty ? "default" : own) ? nil : profile
     }
 
     /// Drops the previous dashboard's Inbox cache and cancels pending refreshes.
@@ -25,7 +42,7 @@ extension AppState {
         shownRuntime.hermesInboxInFlightTask = nil
         shownRuntime.hermesInboxInFlightToken = nil
         shownRuntime.hermesInboxRerunRequested = false
-        let nextScope = HermesInboxState.scopeKey(dashboardID: targetDashboardID, profile: activeProfile)
+        let nextScope = HermesInboxState.scopeKey(dashboardID: targetDashboardID, profiles: hermesInboxProfiles)
         shownRuntime.hermesInbox.enterScope(nextScope, resetAvailability: true)
     }
 
@@ -120,7 +137,7 @@ extension AppState {
             // older than the read state it would repaint: drop it and read
             // again (the refresh loop coalesces one follow-up).
             let fetchedAtEpoch = runtime.hermesInbox.readStateEpoch
-            let response = try await client.inboxList(limit: HermesInboxListResponse.defaultLimit)
+            let response = try await listHermesInbox(client: client, profiles: hermesInboxProfiles)
             guard !Task.isCancelled, shownRuntime === runtime, hermesInboxScopeKey == scope else { return }
             if !runtime.hermesInbox.applyList(response, inScope: scope, fetchedAtEpoch: fetchedAtEpoch),
                runtime.hermesInbox.scope == scope {
@@ -140,6 +157,29 @@ extension AppState {
         }
     }
 
+    /// One profile's list as before; several profiles' lists merged, newest
+    /// first, each run tagged with its profile and the unread counts added.
+    /// The profile in use answering `-32601` is the whole answer; another
+    /// that can't be read fails the read, so cached rows stay and the page
+    /// says the refresh failed.
+    private func listHermesInbox(client: HermesClient, profiles: [String]) async throws -> HermesInboxListResponse {
+        guard profiles.count > 1 else {
+            return try await client.inboxList(limit: HermesInboxListResponse.defaultLimit)
+        }
+        let own = try await client.inboxList(limit: HermesInboxListResponse.defaultLimit)
+        let ownProfile = activeProfile
+        var lists: [(profile: String, response: HermesInboxListResponse)] = [(ownProfile, own)]
+        try await withThrowingTaskGroup(of: (String, HermesInboxListResponse).self) { group in
+            for profile in profiles.dropFirst() {
+                group.addTask { @MainActor in
+                    (profile, try await client.inboxList(limit: HermesInboxListResponse.defaultLimit, profile: profile))
+                }
+            }
+            for try await answer in group { lists.append((profile: answer.0, response: answer.1)) }
+        }
+        return HermesInboxListResponse.merging(lists)
+    }
+
     /// What a read/unread action did, so a caller reports a failure only when
     /// something actually failed: an already-desired or vanished row is not.
     enum HermesInboxReadOutcome: Equatable {
@@ -154,6 +194,7 @@ extension AppState {
     func markHermesInboxItemRead(_ sessionID: String, read: Bool = true) async -> HermesInboxReadOutcome {
         let runtime = shownRuntime
         let scope = hermesInboxScopeKey
+        let listedFrom = runtime.hermesInbox.items.first { $0.sessionID == sessionID }?.profile
         guard let token = runtime.hermesInbox.beginOptimisticRead(sessionID: sessionID, read: read, inScope: scope) else {
             // Already in the desired state, or no longer in the list: nothing
             // to send and nothing failed.
@@ -164,7 +205,8 @@ extension AppState {
             return .failed
         }
         do {
-            let serverUnread = try await client.inboxMarkRead(sessionID: sessionID, read: read)
+            let profile = Self.hermesInboxRPCProfile(listedFrom, client: client.profile)
+            let serverUnread = try await client.inboxMarkRead(sessionID: sessionID, read: read, profile: profile)
             // A switch mid-flight left the old state behind: the answer can't
             // confirm anything for the scope now showing, and nothing failed.
             guard shownRuntime === runtime, hermesInboxScopeKey == scope else { return .unchanged }
@@ -183,12 +225,22 @@ extension AppState {
     /// pushes it when the list stops covering it (`showSidebar`), and an
     /// open alone leaves the Inbox page standing over it (issue 4361).
     func openHermesInboxItem(_ item: HermesInboxItem) {
-        dismissSidebarDrawer(opening: true)
-        requestOpenSession(item.sessionID)
+    /// Another profile's run (All profiles, issue 4615) opens as All's row
+    /// of it does, with a switch to its profile; the read goes out first,
+    /// on the connection that listed it.
+    func openHermesInboxItem(_ item: HermesInboxItem) {
+        let otherProfile = item.profile.flatMap { Self.profilesMatch($0, activeProfile) ? nil : $0 }
         if item.unread {
+            // Made first, so it takes the connection before a switch's runs.
             Task { @MainActor [weak self] in
                 await self?.markHermesInboxItemRead(item.sessionID, read: true)
             }
         }
+        dismissSidebarDrawer(opening: true)
+        if let otherProfile {
+            openOtherProfileChat(item.sessionID, inProfile: otherProfile)
+            return
+        }
+        requestOpenSession(item.sessionID)
     }
 }

@@ -235,7 +235,7 @@ struct V2InboxPage: View {
                 refreshBanner
                 List {
                     ForEach(items) { item in
-                        V2InboxRow(item: item) {
+                        V2InboxRow(item: item, profileLabel: profileLabel(item)) {
                             Haptics.selection()
                             appState.openHermesInboxItem(item)
                         }
@@ -319,6 +319,13 @@ struct V2InboxPage: View {
         }
     }
 
+    /// Another profile's run, with All profiles on, names its profile, as
+    /// All's rows in Chats do (issue 4615).
+    private func profileLabel(_ item: HermesInboxItem) -> String? {
+        guard let profile = item.profile, !AppState.profilesMatch(profile, appState.activeProfile) else { return nil }
+        return appState.profileDisplayName(profile)
+    }
+
     /// The whole Inbox reads its feeds again too; Scheduled jobs' own
     /// page only its runs.
     private func refresh() async {
@@ -331,6 +338,7 @@ struct V2InboxPage: View {
 
 private struct V2InboxRow: View {
     let item: HermesInboxItem
+    var profileLabel: String? = nil
     let onTap: () -> Void
 
     var body: some View {
@@ -348,6 +356,13 @@ private struct V2InboxRow: View {
                             .scaledFont(.subheadline.weight(item.unread ? .semibold : .medium))
                             .foregroundStyle(item.unread ? .primary : .secondary)
                             .lineLimit(1)
+
+                        if let profileLabel {
+                            Text(profileLabel)
+                                .scaledFont(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
 
                         if item.running {
                             Text(AppLocalization.string("Running"))

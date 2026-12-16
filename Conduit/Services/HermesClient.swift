@@ -5856,9 +5856,13 @@ final class HermesClient: ObservableObject {
 
     /// Profile-scoped scheduled-job Inbox (`gateway/session_inbox.py`: `inbox.list`).
     /// Older servers without Inbox answer JSON-RPC `-32601` (`isMissingRPCMethod`).
-    func inboxList(limit: Int = HermesInboxListResponse.defaultLimit) async throws -> HermesInboxListResponse {
+    /// `profile`: another profile's store on this gateway (All profiles,
+    /// issue 4615); nil reads the client's own.
+    func inboxList(limit: Int = HermesInboxListResponse.defaultLimit, profile: String? = nil) async throws -> HermesInboxListResponse {
         let bounded = max(1, min(HermesInboxListResponse.defaultLimit, limit))
-        let result = try await rpc("inbox.list", params: ["limit": bounded])
+        var params: [String: Any] = ["limit": bounded]
+        if let profile { params["profile"] = profile }
+        let result = try await rpc("inbox.list", params: params)
         return HermesInboxListResponse.decode(from: result)
     }
 
@@ -5866,11 +5870,10 @@ final class HermesClient: ObservableObject {
     /// via Hermes' `inbox.read` RPC, updating the backend `last_read_at` watermark.
     /// Returns the resulting `unread` flag reported by the server.
     @discardableResult
-    func inboxMarkRead(sessionID: String, read: Bool = true) async throws -> Bool {
-        let result = try await rpc("inbox.read", params: [
-            "session_id": sessionID,
-            "read": read
-        ])
+    func inboxMarkRead(sessionID: String, read: Bool = true, profile: String? = nil) async throws -> Bool {
+        var params: [String: Any] = ["session_id": sessionID, "read": read]
+        if let profile { params["profile"] = profile }
+        let result = try await rpc("inbox.read", params: params)
         return result.objectValue?["unread"]?.boolValue ?? !read
     }
 
