@@ -339,6 +339,11 @@ final class AppState: ObservableObject {
             }
         }
     }
+    /// The saved dashboards on screen weren't written: the store refused the
+    /// write while it couldn't set aside a record this build can't read
+    /// (issue 4710). Saved Dashboards says so, and the next change or the
+    /// next foreground writes them again.
+    @Published var savedDashboardsUnsaved = false
     /// The saved multi-dashboard registry (#148). `activeDashboardID` is the
     /// dashboard the user last chose — set at switch intent, kept on failed
     /// switches, so a selected target never silently falls back to another

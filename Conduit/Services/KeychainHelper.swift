@@ -448,6 +448,28 @@ enum KeychainHelper {
         )
     }
 
+    /// Moves one dashboard's scoped records (ticket, cookie mirror, native
+    /// grant, password, Cloudflare token) to another: each goes only where
+    /// the other has none of its own, and leaves once the other has one
+    /// (issue 4710, a set-aside row skipped for one at its address).
+    static func moveScopedRecords(from source: UUID, to target: UUID) {
+        guard source != target else { return }
+        let bases: [(String, CFString)] = [
+            (key, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly),
+            (dashboardCookieKey, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly),
+            (nativeOAuthTokensKey, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly),
+            (credentialsKey, credentialsAccessibility),
+            (cloudflareAccessKey, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly),
+        ]
+        for (base, accessibility) in bases {
+            let from = scopedAccount(base, dashboardID: source)
+            guard let data = load(account: from) else { continue }
+            let to = scopedAccount(base, dashboardID: target)
+            if load(account: to) == nil, !save(data, account: to, accessibility: accessibility) { continue }
+            delete(account: from)
+        }
+    }
+
     /// Whether the record was written.
     @discardableResult
     private static func save(

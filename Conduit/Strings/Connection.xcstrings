@@ -4457,6 +4457,88 @@
         }
       }
     },
+    "Conduit couldn't save this list on this iPhone just now. It tries again with your next change and when you come back to Conduit." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit konnte diese Liste gerade nicht auf diesem iPhone speichern. Beim nächsten Ändern und wenn du zu Conduit zurückkehrst, versucht es Conduit erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit no pudo guardar esta lista en este iPhone ahora mismo. Lo intentará de nuevo con tu próximo cambio y cuando vuelvas a Conduit."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit n’a pas pu enregistrer cette liste sur cet iPhone pour le moment. Il réessaiera à votre prochaine modification et quand vous reviendrez dans Conduit."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit tidak dapat menyimpan daftar ini di iPhone ini barusan. Conduit akan mencoba lagi saat Anda membuat perubahan berikutnya dan saat Anda kembali ke Conduit."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit non è riuscito a salvare questo elenco su questo iPhone. Riproverà alla prossima modifica e quando tornerai in Conduit."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit はいまこの iPhone にこのリストを保存できませんでした。次に変更したときと、Conduit に戻ったときにもう一度試します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit이 방금 이 iPhone에 이 목록을 저장하지 못했습니다. 다음에 변경하거나 Conduit으로 돌아올 때 다시 시도합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit nie mógł teraz zapisać tej listy na tym iPhonie. Spróbuje ponownie przy następnej zmianie i gdy wrócisz do Conduit."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Conduit não conseguiu salvar esta lista neste iPhone agora. Ele tenta de novo na sua próxima alteração e quando você voltar ao Conduit."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit не удалось сохранить этот список на этом iPhone. Он попробует снова при следующем изменении и когда вы вернётесь в Conduit."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit bu listeyi şu anda bu iPhone'a kaydedemedi. Bir sonraki değişikliğinizde ve Conduit'e döndüğünüzde yeniden dener."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 刚才无法在这台 iPhone 上保存此列表。它会在你下次更改以及你回到 Conduit 时再试一次。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 剛才無法在這部 iPhone 上儲存此列表。它會在你下次變更以及你回到 Conduit 時再試一次。"
+          }
+        }
+      }
+    },
     "Conduit is allowed on your local network: tap Allow when asked, or turn it on in Settings > Privacy & Security > Local Network." : {
       "localizations" : {
         "de" : {

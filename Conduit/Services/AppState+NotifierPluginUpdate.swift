@@ -252,7 +252,7 @@ extension AppState {
     /// address or Hermes refused it.
     func renewDashboardSignIn(dashboardID: UUID) async -> Bool {
         guard let bridge = dashboardTicketBridge,
-              let credentials = KeychainHelper.loadCredentials(dashboardID: dashboardID),
+              let credentials = savedSignInCredentials(dashboardID: dashboardID),
               Self.sameDashboardAddress(credentials.baseURL, bridge.baseURL) else { return false }
         let access = KeychainHelper.loadCloudflareAccess(dashboardID: dashboardID, for: credentials.baseURL)
         guard let authenticated = try? await NativeAuthClient(baseURL: credentials.baseURL, cloudflareAccess: access)
