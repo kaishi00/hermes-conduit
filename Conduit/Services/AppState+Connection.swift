@@ -330,10 +330,10 @@ extension AppState {
         // retried on screen, then the user picked another dashboard) owns
         // the flow.
         let switchGeneration = dashboardSwitchGeneration
-        // A cold launch's timeline counts from the process start.
-        let launchStart = trigger == Self.coldLaunchTrigger ? takeLaunchStartForTimeline() : nil
+        // A cold launch's timeline may count from the process start.
+        let coldLaunch = trigger == Self.coldLaunchTrigger
         if KeychainHelper.loadNativeOAuthTokens(dashboardID: activeID) != nil {
-            beginSignInTimeline("\(trigger), browser sign-in (OAuth)", launchStart: launchStart)
+            beginSignInTimeline("\(trigger), browser sign-in (OAuth)", coldLaunch: coldLaunch)
             presentOfflineChatIfAvailable(dashboardID: activeID)
             showLogin = false
             isConnecting = true
@@ -350,7 +350,7 @@ extension AppState {
                 credentials.requiresFaceID
                     ? "\(trigger), password sign-in with Face ID"
                     : "\(trigger), password sign-in",
-                launchStart: launchStart
+                coldLaunch: coldLaunch
             )
             // A Face ID-protected dashboard reveals its saved copy only after
             // this launch's Face ID succeeds (restoreSavedCredentials).
@@ -371,7 +371,7 @@ extension AppState {
                 )
             }
         } else if let saved = KeychainHelper.loadConnection(dashboardID: activeID) {
-            beginSignInTimeline("\(trigger), browser sign-in (saved ticket)", launchStart: launchStart)
+            beginSignInTimeline("\(trigger), browser sign-in (saved ticket)", coldLaunch: coldLaunch)
             presentOfflineChatIfAvailable(dashboardID: activeID)
             // Keep the authenticated app shell in place while WebKit restores
             // its cookie process. A cold WebKit launch is not evidence that the

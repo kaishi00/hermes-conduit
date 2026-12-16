@@ -27,9 +27,9 @@ enum ProcessLaunch {
         return Date(timeIntervalSince1970: TimeInterval(start.tv_sec) + TimeInterval(start.tv_usec) / 1_000_000)
     }()
 
-    /// A sign-in that starts later than this after the process (a launch
-    /// that waited for a dashboard to be picked, a prewarmed process) is
-    /// timed from its own start: the wait wasn't the launch's.
+    /// A first screen that comes up later than this after the process (a
+    /// launch in the background opened later, a prewarmed process) leaves
+    /// the timeline timed from its sign-in: the wait wasn't the launch's.
     static let longestCounted: TimeInterval = 20
 
     /// The start a cold launch's timeline counts from, or nil when the
@@ -53,8 +53,8 @@ struct ConnectionTimeline: Equatable, Codable {
     static let recordingWindow: TimeInterval = 120
     static let maximumEvents = 60
 
-    let trigger: String
-    let startedAt: Date
+    private(set) var trigger: String
+    private(set) var startedAt: Date
     private(set) var events: [Event] = []
     /// Steps that arrived inside the window after the event cap was hit.
     private(set) var droppedEvents = 0
@@ -67,6 +67,20 @@ struct ConnectionTimeline: Equatable, Codable {
         self.trigger = trigger
         self.startedAt = startedAt
     }
+
+    /// A cold launch's timeline, counted from the process start instead of
+    /// its sign-in: every step moves later by the time before the sign-in
+    /// began, which "Sign-in starts" marks.
+    mutating func countFromLaunch(_ processStartedAt: Date) {
+        let before = startedAt.timeIntervalSince(processStartedAt)
+        guard before >= 0 else { return }
+        events = [Event(offset: before, label: Self.signInStartsLabel)]
+            + events.map { Event(offset: $0.offset + before, label: $0.label) }
+        startedAt = processStartedAt
+        trigger += ", timed from the app's start"
+    }
+
+    static let signInStartsLabel = "Sign-in starts"
 
     func isRecording(at date: Date = Date()) -> Bool {
         date.timeIntervalSince(startedAt) <= Self.recordingWindow

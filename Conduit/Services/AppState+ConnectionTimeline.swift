@@ -19,10 +19,10 @@ extension AppState {
 
     /// Starts a fresh timeline. Used where a launch, a return to the app or
     /// a reconnect begins; every step after it lands in this one.
-    func beginConnectionTimeline(_ trigger: String, startedAt: Date = Date()) {
+    func beginConnectionTimeline(_ trigger: String) {
         keepConnectionTimelineInHistory()
         launchTimelineAwaitsScreen = false
-        connectionTimeline = ConnectionTimeline(trigger: trigger, startedAt: startedAt)
+        connectionTimeline = ConnectionTimeline(trigger: trigger)
         // A call from Hermes races these (#449).
         HermesCallTrace.shared.note("Connection: \(trigger)")
     }
@@ -35,31 +35,33 @@ extension AppState {
     }
 
     /// The process start a cold launch's timeline counts from, once per
-    /// launch: nil after the first take, under tests, or when the sign-in
-    /// starts too long after the process did.
+    /// launch: nil after the first take, under tests, or when the first
+    /// screen came up too long after the process started.
     func takeLaunchStartForTimeline(now: Date = Date()) -> Date? {
         defer { launchStartForTimeline = nil }
         return ProcessLaunch.timelineStart(processStartedAt: launchStartForTimeline, now: now)
     }
 
-    /// A sign-in's timeline. A cold launch's counts from the process start
-    /// (`launchStart`), so its offsets and chat ready time are the whole
-    /// launch's, and notes where its sign-in began and when its first
-    /// screen came up (noteLaunchScreenUp).
-    func beginSignInTimeline(_ trigger: String, launchStart: Date?) {
-        guard let launchStart else {
-            beginConnectionTimeline(trigger)
-            return
-        }
-        beginConnectionTimeline("\(trigger), timed from the app's start", startedAt: launchStart)
-        noteConnectionStep("Sign-in starts")
-        launchTimelineAwaitsScreen = true
+    /// A sign-in's timeline. A cold launch's waits for the app's first
+    /// screen (noteLaunchScreenUp), which decides whether it was a launch
+    /// someone waited through.
+    func beginSignInTimeline(_ trigger: String, coldLaunch: Bool) {
+        beginConnectionTimeline(trigger)
+        launchTimelineAwaitsScreen = coldLaunch && launchStartForTimeline != nil
     }
 
-    /// The app's first screen is up: a cold launch's timeline notes when.
-    func noteLaunchScreenUp() {
+    /// The app's first screen is up. A cold launch whose screen came up
+    /// soon after the process started is one someone waited through: its
+    /// timeline then counts from the process start, so its chat ready time
+    /// is the whole launch, and it notes when the screen came up. A launch
+    /// in the background, which draws no screen, or one opened later stays
+    /// timed from its sign-in.
+    func noteLaunchScreenUp(now: Date = Date()) {
         guard launchTimelineAwaitsScreen else { return }
         launchTimelineAwaitsScreen = false
+        guard let launchStart = takeLaunchStartForTimeline(now: now),
+              connectionTimeline?.isRecording(at: now) == true else { return }
+        connectionTimeline?.countFromLaunch(launchStart)
         noteConnectionStep("Screen up")
     }
 

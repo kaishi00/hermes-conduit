@@ -178,26 +178,44 @@ extension CarPlayTransportRecoveryTests {
         XCTAssertNotNil(appState.connectionHistory.report(excluding: appState.connectionTimeline))
     }
 
-    /// A cold launch's timeline counts from the process start, once: where
-    /// its sign-in began and its first screen came up are steps, and a later
-    /// sign-in's timeline starts from its own start.
+    /// A cold launch whose first screen came up soon after the process
+    /// started counts from the process start, once: where its sign-in began
+    /// and when its screen came up are steps. A later sign-in's timeline
+    /// starts from its own start.
     func testAColdLaunchTimelineCountsFromTheAppsStart() {
         let appState = makeBackoffAppState(BackoffRecorder())
         let processStart = Date().addingTimeInterval(-1.5)
         appState.launchStartForTimeline = processStart
-        appState.beginSignInTimeline("cold launch, password sign-in", launchStart: appState.takeLaunchStartForTimeline())
+        appState.beginSignInTimeline("cold launch, password sign-in", coldLaunch: true)
+        appState.noteConnectionStep("Ticket")
         appState.noteLaunchScreenUp()
         appState.noteLaunchScreenUp()
         let timeline = appState.connectionTimeline
         XCTAssertEqual(timeline?.startedAt, processStart)
         XCTAssertEqual(timeline?.trigger, "cold launch, password sign-in, timed from the app's start")
-        XCTAssertEqual(timeline?.events.map(\.label), ["Sign-in starts", "Screen up"], "The screen is noted once")
+        XCTAssertEqual(timeline?.events.map(\.label), ["Sign-in starts", "Ticket", "Screen up"], "The screen is noted once")
         XCTAssertEqual(timeline?.events.first?.offset ?? 0, 1.5, accuracy: 0.5)
-        XCTAssertNil(appState.takeLaunchStartForTimeline(), "Only the launch's first sign-in counts from the app's start")
+        XCTAssertGreaterThanOrEqual(timeline?.events[1].offset ?? 0, timeline?.events.first?.offset ?? 1)
+        XCTAssertNil(appState.launchStartForTimeline, "Only the launch's first sign-in counts from the app's start")
 
-        appState.beginSignInTimeline("retry on screen, password sign-in", launchStart: nil)
+        appState.beginSignInTimeline("retry on screen, password sign-in", coldLaunch: true)
         appState.noteLaunchScreenUp()
         XCTAssertEqual(appState.connectionTimeline?.trigger, "retry on screen, password sign-in")
+        XCTAssertEqual(appState.connectionTimeline?.events.count, 0)
+    }
+
+    /// A launch in the background draws no screen soon after the process
+    /// starts: its sign-in keeps its own start, also once Conduit is opened
+    /// later.
+    func testABackgroundLaunchTimelineKeepsItsOwnStart() {
+        let appState = makeBackoffAppState(BackoffRecorder())
+        let processStart = Date().addingTimeInterval(-0.5)
+        appState.launchStartForTimeline = processStart
+        appState.beginSignInTimeline("cold launch, password sign-in", coldLaunch: true)
+        let signInStart = appState.connectionTimeline?.startedAt
+        appState.noteLaunchScreenUp(now: processStart.addingTimeInterval(ProcessLaunch.longestCounted + 30))
+        XCTAssertEqual(appState.connectionTimeline?.startedAt, signInStart)
+        XCTAssertEqual(appState.connectionTimeline?.trigger, "cold launch, password sign-in")
         XCTAssertEqual(appState.connectionTimeline?.events.count, 0)
     }
 

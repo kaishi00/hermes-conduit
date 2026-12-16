@@ -47,6 +47,19 @@ extension ConnectionFailureTests {
         XCTAssertLessThanOrEqual(started ?? .distantFuture, Date())
     }
 
+    /// Counted from the process start, every step moves later by the time
+    /// before the sign-in, which its first step marks.
+    func testATimelineCountedFromTheLaunchMovesItsSteps() {
+        let signIn = Date(timeIntervalSinceReferenceDate: 1_000)
+        var timeline = ConnectionTimeline(trigger: "cold launch, password sign-in", startedAt: signIn)
+        timeline.record("Ticket", at: signIn.addingTimeInterval(0.3))
+        timeline.countFromLaunch(signIn.addingTimeInterval(-0.4))
+        XCTAssertEqual(timeline.trigger, "cold launch, password sign-in, timed from the app's start")
+        XCTAssertEqual(timeline.events.map(\.label), [ConnectionTimeline.signInStartsLabel, "Ticket"])
+        XCTAssertEqual(timeline.events.map(\.offset)[0], 0.4, accuracy: 0.001)
+        XCTAssertEqual(timeline.events.map(\.offset)[1], 0.7, accuracy: 0.001)
+    }
+
     func testTimelineFailureNamesTheKindNeverTheServerText() {
         let start = Date(timeIntervalSinceReferenceDate: 1_000)
         var timeline = ConnectionTimeline(trigger: "reconnect", startedAt: start)
