@@ -3291,6 +3291,9 @@ private struct GatewayMediaFileCard: View {
 
     private func fetchAndPresentAsFile() async -> OpenOutcome {
         if let gatewayMediaFiles {
+            // A video or a sound plays as it arrives, never downloaded whole first.
+            if await gatewayMediaFiles.openStreamed(path) { return Task.isCancelled ? .failed : .presented }
+            guard !Task.isCancelled else { return .failed }
             switch await gatewayMediaFiles.file(for: path) {
             case .downloaded(let download):
                 guard !Task.isCancelled else {

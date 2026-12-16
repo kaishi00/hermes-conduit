@@ -1361,6 +1361,15 @@ struct KanbanTaskDetailView: View {
                 attachmentDownloadToken = nil
             }
         }
+        // A video or a sound plays as it arrives, never downloaded whole first; Share downloads it then.
+        if let asset = await store.streamAttachment(attachment) {
+            guard stillCurrent() else { return }
+            let shown = MediaPreviewPresenter.shared.presentStream(asset, title: attachment.filename) { [store] in
+                try await store.downloadAttachment(attachment)
+            }
+            if shown { return }
+        }
+        guard stillCurrent() else { return }
         do {
             let file = try await store.downloadAttachment(attachment)
             guard stillCurrent() else {

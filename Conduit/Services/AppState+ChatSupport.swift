@@ -7,6 +7,7 @@
 //  session title, and test hooks. Moved out of AppState.swift (issue 828).
 //
 
+import AVFoundation
 import SwiftUI
 import Combine
 import CryptoKit
@@ -186,6 +187,21 @@ extension AppState {
         } catch {
             return .unavailable
         }
+    }
+
+    /// A gateway video or sound as an asset that plays while it arrives,
+    /// from `/api/fs/download` with range requests, signed as its download
+    /// is; nil when this Hermes sends the file only whole, or it can't be
+    /// read (the caller downloads it as before, which says why).
+    func gatewayMediaStream(
+        for path: String,
+        profile: String,
+        through bridge: DashboardTicketBridge? = nil
+    ) async -> AVURLAsset? {
+        guard let dashboardTicketBridge = bridge ?? dashboardTicketBridge,
+              let encodedPath = DashboardPath.encodedQueryComponent(path) else { return nil }
+        let endpoint = DashboardPath.withProfile("/api/fs/download?path=\(encodedPath)", profile: profile)
+        return try? await dashboardTicketBridge.streamedAsset(path: endpoint, filename: (path as NSString).lastPathComponent)
     }
 
     func loadGatewayDiagnostics() async {
