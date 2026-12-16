@@ -805,6 +805,9 @@ struct SessionRewindSnapshot: Equatable {
         switch content {
         case .string(let text)?:
             let typed = MessageNormalizer.removingTurnContext(text, stored: true)
+            // A clip went with it (Hermes' `[Audio attached at: …]` lines):
+            // more than text, as a picture is.
+            guard MessageNormalizer.liftClipHints(typed, messageId: "").attachments.isEmpty else { return nil }
             return MessageNormalizer.trailingInlineImageMarkers(typed).count > 0 ? nil : typed
         case .array(let parts)? where !parts.isEmpty:
             var words: [String] = []
@@ -5756,7 +5759,8 @@ final class HermesClient: ObservableObject {
     static func isNativeClipRefusal(_ error: Error) -> Bool {
         if isMissingRPCMethod(error) { return true }
         guard let rpcError = error as? RpcError else { return false }
-        return rpcError.code == 4016 || rpcError.code == 4018 || rpcError.code == 4001
+        return rpcError.code == 4016 || rpcError.code == 4018
+            || (rpcError.code == 4001 && rpcError.reason == "invalid_params")
     }
 
     /// Images staged on the authority for each chat's next prompt, as

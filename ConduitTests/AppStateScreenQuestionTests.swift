@@ -249,7 +249,11 @@ final class AppStateScreenQuestionTests: XCTestCase {
     func testOnlyAMissingMethodOrAClipRefusalFallsBackToAFile() {
         XCTAssertTrue(HermesClient.isNativeClipRefusal(RpcError(code: -32601, message: "unknown method")))
         XCTAssertTrue(HermesClient.isNativeClipRefusal(RpcError(code: 4016, message: "unsupported media: .mp3")))
-        XCTAssertTrue(HermesClient.isNativeClipRefusal(RpcError(code: 4001, message: "invalid_params")))
+        XCTAssertTrue(HermesClient.isNativeClipRefusal(RpcError(code: 4001, message: "invalid params", reason: "invalid_params")))
+        XCTAssertFalse(
+            HermesClient.isNativeClipRefusal(RpcError(code: 4001, message: "resume required", reason: "permission_denied")),
+            "Only the authority's contract check refuses a clip; a file wouldn't go either"
+        )
         XCTAssertFalse(HermesClient.isNativeClipRefusal(RpcError(code: 5027, message: "write failed")))
         XCTAssertTrue(HermesClient.isNativeClip(filename: "Memo.M4A"))
         XCTAssertTrue(HermesClient.isNativeClip(filename: "video.mov"))
