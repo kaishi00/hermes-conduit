@@ -180,10 +180,15 @@ struct RichCardSchema {
     /// A table's cells and column names as text, so a number, a blank or a
     /// null keeps its place in the row (the plugin's _prepared): a string
     /// stays as it is (an empty one is a dash), a number becomes its digits,
-    /// anything else is a dash.
+    /// anything else is a dash. A media card's shorthand string or item
+    /// `media` path is expanded into an image item.
     static func prepared(_ raw: Any) -> Any {
-        guard var object = raw as? [String: Any], (object["type"] as? String).map({ cleanText($0).lowercased() }) == "table",
-              var table = object["table"] as? [String: Any] else { return raw }
+        guard var object = raw as? [String: Any],
+              let kind = (object["type"] as? String).map({ cleanText($0).lowercased() }) else { return raw }
+        if kind == "media" {
+            return preparedMedia(object)
+        }
+        guard kind == "table", var table = object["table"] as? [String: Any] else { return raw }
         if let columns = table["columns"] as? [Any] {
             table["columns"] = columns.map(cell)
         }
@@ -192,6 +197,36 @@ struct RichCardSchema {
         }
         object["table"] = table
         return object
+    }
+
+    /// Expands shorthand local-image forms on a media card (the plugin's
+    /// `_prepared_media`).
+    private static func preparedMedia(_ raw: [String: Any]) -> [String: Any] {
+        if let mediaString = raw["media"] as? String {
+            var copy = raw
+            copy["media"] = [["kind": "image", "url": mediaString]]
+            return copy
+        }
+        guard let list = raw["media"] as? [Any] else { return raw }
+        var expanded: [Any] = []
+        var changed = false
+        for item in list {
+            if let mediaString = item as? String {
+                expanded.append(["kind": "image", "url": mediaString])
+                changed = true
+            } else if var dict = item as? [String: Any], dict["url"] == nil, let mediaString = dict["media"] as? String {
+                dict["url"] = mediaString
+                if dict["kind"] == nil { dict["kind"] = "image" }
+                expanded.append(dict)
+                changed = true
+            } else {
+                expanded.append(item)
+            }
+        }
+        guard changed else { return raw }
+        var copy = raw
+        copy["media"] = expanded
+        return copy
     }
 
     static func cell(_ value: Any) -> Any {
@@ -255,6 +290,15 @@ struct RichCardSchema {
             if schema["format"] as? String == "uri" {
                 guard isURI(text), limit.map({ text.unicodeScalars.count <= $0 }) ?? true else { return .invalid }
                 return .valid(text)
+            }
+            if schema["format"] as? String == "media-uri" {
+                if isURI(text), limit.map({ text.unicodeScalars.count <= $0 }) ?? true {
+                    return .valid(text)
+                }
+                if let local = normalizeLocalMedia(text, limit: limit) {
+                    return .valid(local)
+                }
+                return .invalid
             }
             var cut = text
             if let limit, text.unicodeScalars.count > limit {
@@ -383,6 +427,44 @@ struct RichCardSchema {
         return matches(phonePattern, text) && (3...20).contains(digits)
     }
 
+    /// Allowed extensions for gateway-local card images (matching the plugin's
+    /// `MEDIA_IMAGE_EXTENSIONS` and safe for UIImage decode; SVG excluded).
+    static let mediaImageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico"]
+    private static let localMediaBanned = CharacterSet(charactersIn: "\"'`\\<>()[]{}")
+
+    /// A gateway-local image reference (`MEDIA:/path/shot.png` or an
+    /// absolute/`~/` path with an allowed image extension) normalized to
+    /// `MEDIA:<path>`, or nil when it isn't one (the plugin's
+    /// `normalize_local_media`).
+    static func normalizeLocalMedia(_ text: String, limit: Int? = nil) -> String? {
+        let rawPath: String
+        if text.prefix(6).lowercased() == "media:" {
+            rawPath = String(text.dropFirst(6).drop { $0 == " " || $0 == "\t" })
+        } else {
+            rawPath = text
+        }
+        guard rawPath.hasPrefix("/") || rawPath.hasPrefix("~/") else { return nil }
+        guard !rawPath.unicodeScalars.contains(where: { localMediaBanned.contains($0) }) else { return nil }
+        let segments = rawPath.split(separator: "/", omittingEmptySubsequences: false)
+        guard !segments.contains("..") else { return nil }
+        guard let basename = segments.last, let dot = basename.lastIndex(of: "."), dot > basename.startIndex else { return nil }
+        let ext = basename[basename.index(after: dot)...].lowercased()
+        guard mediaImageExtensions.contains(ext) else { return nil }
+        let normalized = "MEDIA:\(rawPath)"
+        if let limit, normalized.unicodeScalars.count > limit { return nil }
+        return normalized
+    }
+
+    static func isLocalMedia(_ value: Any?) -> Bool {
+        guard let text = value as? String, text.hasPrefix("MEDIA:") else { return false }
+        return normalizeLocalMedia(text) == text
+    }
+
+    static func localMediaPath(_ value: String) -> String? {
+        guard isLocalMedia(value) else { return nil }
+        return String(value.dropFirst(6))
+    }
+
     private static func isHTTPS(_ value: Any?) -> Bool {
         (value as? String).map { $0.prefix(8).lowercased() == "https://" } ?? false
     }
@@ -438,8 +520,10 @@ struct RichCardSchema {
             }
         case "media":
             guard card["source"] != nil else { return nil }
-            // The phone loads media over https only.
-            let media = (card["media"] as? [[String: Any]] ?? []).filter { isHTTPS($0["url"]) }
+            // The phone loads media over https, or gateway-local images through the gateway.
+            let media = (card["media"] as? [[String: Any]] ?? []).filter { item in
+                isHTTPS(item["url"]) || ((item["kind"] as? String) == "image" && isLocalMedia(item["url"]))
+            }
             guard !media.isEmpty else { return nil }
             card["media"] = media.map { item in
                 var item = item
@@ -447,6 +531,7 @@ struct RichCardSchema {
                     item["artwork"] = nil
                 }
                 if item["kind"] as? String == "image" { item["duration"] = nil }
+                if !isLocalMedia(item["url"]) { item["mtime"] = nil }
                 return item
             }
         case "contact":
@@ -503,7 +588,7 @@ struct RichCardSchema {
     /// _ELEMENT_FIELDS and _ELEMENT_NEEDS).
     private static let elementFields: [String: Set<String>] = [
         "text": ["text", "role", "tone"], "metric": ["value", "label", "change", "tone"],
-        "badge": ["text", "tone"], "icon": ["symbol", "tone"], "image": ["url", "label"],
+        "badge": ["text", "tone"], "icon": ["symbol", "tone"], "image": ["url", "label", "mtime"],
         "progress": ["progress", "label", "tone"], "divider": [],
         "field": ["id", "input", "label", "value", "lines", "options", "min", "max", "placeholder"],
         "button": ["label", "action", "id", "target", "symbol", "style", "confirm"],
@@ -622,7 +707,12 @@ struct RichCardSchema {
         for key in elementNeeds[kind] ?? [] where element[key] == nil { return nil }
         switch kind {
         case "image":
-            return isHTTPS(element["url"]) ? element : nil
+            if isHTTPS(element["url"]) {
+                var clean = element
+                clean["mtime"] = nil
+                return clean
+            }
+            return isLocalMedia(element["url"]) ? element : nil
         case "field":
             return fieldRules(element, controls: &controls)
         case "button":

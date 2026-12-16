@@ -19,31 +19,175 @@ import ContactsUI
 import MessageUI
 import SwiftUI
 
-/// Card pictures share the bounded download and decode used by Markdown.
+/// Card pictures share the bounded download and decode used by Markdown, and
+/// load gateway-local `MEDIA:<path>` images through `/api/media` (with
+/// `/api/fs/read-data-url` fallback), cached by path and host mtime
+/// (hermes-conduit#4701).
 struct RichCardImage<Content: View>: View {
-    let url: URL
+    let source: RichCardImageSource
     var maxPixelSize: CGFloat = 2048
+    /// Optional `live` card slot (e.g. `"agent-screen#0"`): keeps the prior
+    /// frame visible while a live update fetches the next screenshot.
+    var liveSlot: String? = nil
     @ViewBuilder let content: (AsyncImagePhase) -> Content
 
+    @Environment(\.gatewayMediaFiles) private var gatewayMediaFiles
     @State private var phase: AsyncImagePhase = .empty
+    @State private var loadedIdentity: String?
+
+    init(url: URL, maxPixelSize: CGFloat = 2048, liveSlot: String? = nil,
+         @ViewBuilder content: @escaping (AsyncImagePhase) -> Content) {
+        self.source = .remote(url)
+        self.maxPixelSize = maxPixelSize
+        self.liveSlot = liveSlot
+        self.content = content
+    }
+
+    init(source: RichCardImageSource, maxPixelSize: CGFloat = 2048, liveSlot: String? = nil,
+         @ViewBuilder content: @escaping (AsyncImagePhase) -> Content) {
+        self.source = source
+        self.maxPixelSize = maxPixelSize
+        self.liveSlot = liveSlot
+        self.content = content
+    }
+
+    private var gatewayCacheKey: String? {
+        guard case .gateway(let path, let mtime) = source else { return nil }
+        return gatewayMediaFiles?.imageCacheKey(forCardMediaPath: path, mtime: mtime)
+    }
+
+    private var liveFrameKey: String? {
+        guard let liveSlot else { return nil }
+        return gatewayMediaFiles?.liveCardFrameKey(for: liveSlot)
+    }
+
+    private var loadIdentity: String {
+        switch source {
+        case .remote(let url):
+            return "remote|\(url.absoluteString)|\(Int(maxPixelSize))"
+        case .gateway(let path, let mtime):
+            return "gateway|\(path)|\(mtime.map(String.init) ?? "")|\(gatewayCacheKey ?? "")|\(Int(maxPixelSize))"
+        }
+    }
+
+    /// Synchronous first-frame lookup: cached image if already in memory, else
+    /// the live card's previous frame while the next frame loads.
+    private var displayedPhase: AsyncImagePhase {
+        if loadedIdentity == loadIdentity { return phase }
+        switch source {
+        case .remote(let url):
+            if let cached = BoundedRemoteImage.cachedImage(url, maxPixelSize: maxPixelSize) {
+                return .success(Image(uiImage: cached))
+            }
+        case .gateway:
+            if let key = gatewayCacheKey, let cached = TranscriptPictureMemory.image(for: key) {
+                return .success(Image(uiImage: cached))
+            }
+            if let liveKey = liveFrameKey, let previous = TranscriptPictureMemory.liveCardFrame(for: liveKey) {
+                return .success(Image(uiImage: previous))
+            }
+        }
+        return .empty
+    }
 
     var body: some View {
-        content(phase)
-            .task(id: url) {
-                if let cached = BoundedRemoteImage.cachedImage(url, maxPixelSize: maxPixelSize) {
-                    phase = .success(Image(uiImage: cached))
-                    return
-                }
-                phase = .empty
-                let outcome = await BoundedRemoteImage.load(url, maxPixelSize: maxPixelSize)
-                guard !Task.isCancelled else { return }
-                switch outcome {
-                case .image(let image):
-                    phase = .success(Image(uiImage: image))
-                case .tooLarge, .unavailable:
-                    phase = .failure(URLError(.cannotDecodeContentData))
-                }
+        content(displayedPhase)
+            .task(id: loadIdentity) {
+                await load()
             }
+    }
+
+    private func load() async {
+        let identity = loadIdentity
+        switch source {
+        case .remote(let url):
+            if let cached = BoundedRemoteImage.cachedImage(url, maxPixelSize: maxPixelSize) {
+                phase = .success(Image(uiImage: cached))
+                loadedIdentity = identity
+                return
+            }
+            phase = .empty
+            let outcome = await BoundedRemoteImage.load(url, maxPixelSize: maxPixelSize)
+            guard !Task.isCancelled else { return }
+            switch outcome {
+            case .image(let image):
+                phase = .success(Image(uiImage: image))
+            case .tooLarge, .unavailable:
+                phase = .failure(URLError(.cannotDecodeContentData))
+            }
+            loadedIdentity = identity
+
+        case .gateway(let path, _):
+            let cacheKey = gatewayCacheKey
+            let liveKey = liveFrameKey
+            if let cacheKey, let cached = TranscriptPictureMemory.image(for: cacheKey) {
+                if let liveKey { TranscriptPictureMemory.rememberLiveCardFrame(cached, for: liveKey) }
+                phase = .success(Image(uiImage: cached))
+                loadedIdentity = identity
+                return
+            }
+            let maxPixels = maxPixelSize
+            let keptGeneration = TranscriptImageCache.generation
+            if let cacheKey,
+               let kept = await Self.keptGatewayImage(cacheKey, maxPixelSize: maxPixels) {
+                guard !Task.isCancelled else { return }
+                if keptGeneration == TranscriptImageCache.generation {
+                    TranscriptPictureMemory.remember(kept, for: cacheKey)
+                    if let liveKey { TranscriptPictureMemory.rememberLiveCardFrame(kept, for: liveKey) }
+                }
+                phase = .success(Image(uiImage: kept))
+                loadedIdentity = identity
+                return
+            }
+            guard !Task.isCancelled else { return }
+            let generation = TranscriptImageCache.generation
+            guard let gatewayMediaFiles,
+                  case .dataURL(let dataURL) = await gatewayMediaFiles.cardImageRead(for: path),
+                  !Task.isCancelled else {
+                guard !Task.isCancelled else { return }
+                phase = .failure(URLError(.cannotLoadFromNetwork))
+                loadedIdentity = identity
+                return
+            }
+            let decoded = await Task.detached(priority: .userInitiated) { () -> BoundedRemoteImage.Outcome in
+                guard let data = DataURLLimits.decodeBase64DataURL(dataURL, prefix: "data:image/") else {
+                    return .unavailable
+                }
+                let outcome = BoundedRemoteImage.decode(data, maxPixelSize: maxPixels)
+                if let cacheKey, case .image = outcome {
+                    TranscriptImageCache.store(
+                        data,
+                        fileExtension: TranscriptImageCache.fileExtension(forDataURL: dataURL),
+                        for: cacheKey,
+                        generation: generation
+                    )
+                }
+                return outcome
+            }.value
+            guard !Task.isCancelled else { return }
+            switch decoded {
+            case .image(let image):
+                if generation == TranscriptImageCache.generation {
+                    if let cacheKey { TranscriptPictureMemory.remember(image, for: cacheKey) }
+                    if let liveKey { TranscriptPictureMemory.rememberLiveCardFrame(image, for: liveKey) }
+                }
+                phase = .success(Image(uiImage: image))
+            case .tooLarge, .unavailable:
+                phase = .failure(URLError(.cannotDecodeContentData))
+            }
+            loadedIdentity = identity
+        }
+    }
+
+    private static func keptGatewayImage(_ cacheKey: String, maxPixelSize: CGFloat) async -> UIImage? {
+        await Task.detached(priority: .userInitiated) { () -> UIImage? in
+            guard let file = TranscriptImageCache.cachedFile(for: cacheKey, touch: true),
+                  let data = try? Data(contentsOf: file),
+                  case .image(let image) = BoundedRemoteImage.decode(data, maxPixelSize: maxPixelSize) else {
+                return nil
+            }
+            return image
+        }.value
     }
 }
 
@@ -61,12 +205,12 @@ struct RichMediaCard: View {
         RichInfoCardFrame(title: card.title, source: card.source) {
             VStack(alignment: .leading, spacing: 12) {
                 if visual.count == 1, let item = visual.first {
-                    RichMediaTile(item: item, wide: true) { opened = item }
+                    RichMediaTile(item: item, wide: true, liveSlot: card.live.map { "\($0)#0" }) { opened = item }
                 } else if !visual.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
-                            ForEach(Array(visual.enumerated()), id: \.offset) { _, item in
-                                RichMediaTile(item: item, wide: false) { opened = item }
+                            ForEach(Array(visual.enumerated()), id: \.offset) { index, item in
+                                RichMediaTile(item: item, wide: false, liveSlot: card.live.map { "\($0)#\(index)" }) { opened = item }
                             }
                         }
                     }
@@ -83,29 +227,34 @@ struct RichMediaCard: View {
 }
 
 extension RichMedia: Identifiable {
-    var id: URL { url }
+    var id: String { mediaID }
 }
 
 /// A photo or a video's still; a tap opens it.
 private struct RichMediaTile: View {
     let item: RichMedia
     let wide: Bool
+    var liveSlot: String? = nil
     let open: () -> Void
 
     @ScaledMetric(relativeTo: .body) private var height: CGFloat = 190
     @ScaledMetric(relativeTo: .body) private var tileWidth: CGFloat = 220
 
-    private var picture: URL? { item.kind == .image ? item.url : item.artwork }
+    private var fitsUncropped: Bool { wide && item.kind == .image && item.gatewayPath != nil }
 
     var body: some View {
         Button(action: open) {
             VStack(alignment: .leading, spacing: 6) {
                 ZStack {
                     Rectangle().fill(Color.secondary.opacity(0.12))
-                    if let picture {
-                        RichCardImage(url: picture) { phase in
+                    if let picture = item.imageSource {
+                        RichCardImage(source: picture, liveSlot: liveSlot) { phase in
                             if case .success(let image) = phase {
-                                image.resizable().scaledToFill()
+                                if fitsUncropped {
+                                    image.resizable().scaledToFit()
+                                } else {
+                                    image.resizable().scaledToFill()
+                                }
                             } else {
                                 Color.clear
                             }
@@ -119,7 +268,8 @@ private struct RichMediaTile: View {
                             .accessibilityHidden(true)
                     }
                 }
-                .frame(height: height)
+                .frame(height: fitsUncropped ? nil : height)
+                .frame(minHeight: fitsUncropped ? 120 : nil, maxHeight: fitsUncropped ? 240 : nil)
                 .frame(maxWidth: wide ? .infinity : tileWidth)
                 .frame(width: wide ? nil : tileWidth)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -174,7 +324,7 @@ private struct RichMediaText: View {
     }
 
     static func spoken(_ item: RichMedia) -> String {
-        [item.title ?? item.url.lastPathComponent, item.by, item.caption].compactMap { $0 }.joined(separator: ", ")
+        [item.title ?? item.displayFilename, item.by, item.caption].compactMap { $0 }.joined(separator: ", ")
     }
 }
 
@@ -213,8 +363,8 @@ private struct RichMediaViewer: View {
                         .aspectRatio(16 / 9, contentMode: .fit)
                         .accessibilityLabel(Text(verbatim: RichMediaText.spoken(item)))
                         .accessibilityAddTraits(.startsMediaSession)
-                } else {
-                    RichCardImage(url: item.url, maxPixelSize: 4096) { phase in
+                } else if let source = item.imageSource {
+                    RichCardImage(source: source, maxPixelSize: 4096) { phase in
                         if case .success(let image) = phase {
                             image.resizable().scaledToFit()
                         } else {
@@ -254,10 +404,10 @@ private struct RichMediaViewer: View {
         // A video turns with the phone; a photo keeps the app's portrait.
         .turnsWithPhone(item.kind == .video)
         .onAppear {
-            guard item.kind == .video, player == nil else { return }
+            guard item.kind == .video, let videoURL = item.url, player == nil else { return }
             RichAudioPlayer.shared.stop(endingSession: false)
             RichAudioPlayer.preparePlayback()
-            let player = AVPlayer(url: item.url)
+            let player = AVPlayer(url: videoURL)
             self.player = player
             // The lease follows the video: playing (again, after a pause or
             // an interruption) takes it, and a pause, the end of the video
@@ -406,7 +556,7 @@ private struct RichAudioRow: View {
     @ObservedObject private var player = RichAudioPlayer.shared
     @ScaledMetric(relativeTo: .body) private var artworkSize: CGFloat = 48
 
-    private var isPlaying: Bool { player.playing == item.url }
+    private var isPlaying: Bool { item.url != nil && player.playing == item.url }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -445,7 +595,7 @@ private struct RichAudioRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button {
-                player.toggle(item.url)
+                if let audioURL = item.url { player.toggle(audioURL) }
             } label: {
                 Image(systemName: isPlaying ? "pause.circle.fill" : "play.circle.fill")
                     .scaledFont(.title)

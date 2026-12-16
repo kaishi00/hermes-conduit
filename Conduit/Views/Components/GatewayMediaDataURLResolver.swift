@@ -232,6 +232,24 @@ final class GatewayMediaDataURLResolver {
         return nil
     }
 
+    /// Reads a gateway-local card image (`MEDIA:<path>` on a `media` or
+    /// `composed` card) through `/api/media` with `/api/fs/read-data-url`
+    /// fallback, scoped to this resolver's dashboard and profile.
+    func cardImageRead(for path: String) async -> GatewayMediaRead {
+        guard let appState = currentAppState else { return .failed }
+        if let runtime = farRuntime(appState), runtime !== appState.shownRuntime {
+            return await onItsRuntime(appState) { await cardImageRead(for: path) }
+        }
+        let result: GatewayMediaRead
+        switch source {
+        case .hermes:
+            result = await appState.gatewayCardMediaRead(for: path, profile: profile, through: bridge(in: appState))
+        case .roomFiles:
+            result = await appState.roomFileRead(for: path)
+        }
+        return stillCurrent(appState) ? result : .failed
+    }
+
     /// As `dataURL(for:)`, saying why there's none (issue 2015).
     func read(for path: String) async -> GatewayMediaRead {
         guard let appState = currentAppState else { return .failed }
@@ -294,6 +312,22 @@ final class GatewayMediaDataURLResolver {
     func imageCacheKey(forMediaPath path: String) -> String? {
         guard currentAppState != nil, !path.isEmpty else { return nil }
         return TranscriptImageCache.key(dashboard: dashboardID?.uuidString ?? "", profile: profile, path: path)
+    }
+
+    /// Where a card's gateway-local image is cached on the phone, keyed by
+    /// dashboard, profile, path and host modification time (ms) so in-place
+    /// file rewrites on live cards always load fresh frames (hermes-conduit#4701).
+    func imageCacheKey(forCardMediaPath path: String, mtime: Int64?) -> String? {
+        guard currentAppState != nil, !path.isEmpty else { return nil }
+        let versioned = mtime.map { "\(path)#\($0)" } ?? path
+        return TranscriptImageCache.key(dashboard: dashboardID?.uuidString ?? "", profile: profile, path: versioned)
+    }
+
+    /// Scoped memory key for the last rendered frame of a `live` card, so
+    /// re-showing the card swaps its image in place without flashing blank.
+    func liveCardFrameKey(for liveName: String) -> String? {
+        guard currentAppState != nil, !liveName.isEmpty else { return nil }
+        return "livecard|\(dashboardID?.uuidString ?? "")|\(profile)|\(liveName)"
     }
 }
 
