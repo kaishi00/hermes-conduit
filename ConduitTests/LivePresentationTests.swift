@@ -36,7 +36,13 @@ final class LivePresentationTests: XCTestCase {
         config.websiteDataStore = .nonPersistent()
         let view = WKWebView(frame: .zero, configuration: config)
         let prelude = LivePresentation.prelude(previous: "Previous", next: "Next", countLabel: "Slide")
-        view.loadHTMLString(deck.replacingOccurrences(of: "<head>", with: "<head>" + prelude), baseURL: nil)
+        // The document full screen builds (PresentedLivePage), so the theme
+        // prelude, CSP and bridge scripts are in it too.
+        let page = HTMLPreviewPage.framed(
+            deck, theme: HTMLPreviewTheme(light: true),
+            presentation: .fullScreen, headAddition: prelude
+        )
+        view.loadHTMLString(page, baseURL: nil)
 
         var ready = false
         for _ in 0..<100 {
