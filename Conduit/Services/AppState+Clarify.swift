@@ -836,11 +836,12 @@ extension AppState {
         // question set, never just its first question.
         //
         // A settled copy goes only when it belongs to this ask of the
-        // question: it sits after the last message the user sent before
-        // Hermes' card. One from an earlier turn that asked the same words
-        // is a question of its own and keeps its record.
+        // question: it sits in Hermes' card's turn, between the user's
+        // messages either side of it. One from another turn that asked the
+        // same words is a question of its own and keeps its record.
         let liveIndex = messages.firstIndex { $0.clarify?.requestId == activity.requestId } ?? messages.endIndex
         let turnStart = messages[..<liveIndex].lastIndex { $0.role == .user } ?? -1
+        let turnEnd = messages[liveIndex...].firstIndex { $0.role == .user } ?? messages.endIndex
         var supersededRequestIds: [String] = []
         var supersededIndices = IndexSet()
         for (offset, message) in messages.enumerated() {
@@ -851,7 +852,7 @@ extension AppState {
                 continue
             }
             let settled = clarify.presentationStatus == .answered || clarify.presentationStatus == .expired
-            if settled && offset < turnStart { continue }
+            if settled && (offset < turnStart || offset >= turnEnd) { continue }
             // An answer from here still on its way settles the copy by its
             // request id, even once a sibling's release marked it expired.
             if liveClarifySubmissions[clarify.requestId] != nil { continue }

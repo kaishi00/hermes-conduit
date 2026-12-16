@@ -4738,6 +4738,18 @@ final class AppStateChatResumeTests: XCTestCase {
         appState.removePushCardsSuperseded(by: ClarifyActivity(requestId: "gateway-rid-2", questions: [question]))
         XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["conduit-push-old111"],
                        "the earlier ask keeps its card; this ask's settled copy gives way")
+
+        // Nor does an earlier turn's Hermes card take a later turn's copy.
+        appState.messages = [
+            ChatMessage(id: "user-1", role: .user, content: "Deploy", timestamp: "1"),
+            ChatMessage(id: "clarify-gateway-rid-1", role: .clarify, content: "Which environment?", timestamp: "2",
+                        clarify: ClarifyActivity(requestId: "gateway-rid-1", questions: [question])),
+            ChatMessage(id: "user-3", role: .user, content: "Again", timestamp: "3"),
+            ChatMessage(id: "clarify-conduit-push-new222", role: .clarify, content: "Which environment?",
+                        timestamp: "4", clarify: thisAsk)
+        ]
+        appState.removePushCardsSuperseded(by: ClarifyActivity(requestId: "gateway-rid-1", questions: [question]))
+        XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["gateway-rid-1", "conduit-push-new222"])
     }
 
     func testASettledPushCopyWithAnAnswerStillOnItsWayStays() async {
