@@ -1011,6 +1011,22 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertEqual(KeychainHelper.loadCredentials(dashboardID: mac.id)?.baseURL, "https://mac.lan:443")
     }
 
+    func testAThirdSpellingsPasswordMovesToHTTPS() {
+        let lan = dashboard("Lab", "http://192.168.1.10")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: lan.id, dashboards: [lan]))
+        KeychainHelper.saveCredentials(
+            DashboardCredentials(baseURL: "http://192.168.1.10:80", username: "hermes", password: "s3cret", requiresFaceID: false),
+            dashboardID: lan.id
+        )
+
+        appState.stageDashboardMove(lan.id, toNormalizedURL: "https://192.168.1.10")
+        appState.settlePendingDashboardMove(lan.id)
+
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: lan.id)?.normalizedURL, "https://192.168.1.10")
+        XCTAssertEqual(KeychainHelper.loadCredentials(dashboardID: lan.id)?.password, "s3cret")
+        XCTAssertEqual(KeychainHelper.loadCredentials(dashboardID: lan.id)?.baseURL, "https://192.168.1.10")
+    }
+
     func testAPasswordThatCantMoveToHTTPSIsntLeftOnHTTP() {
         let lan = dashboard("Lab", "http://192.168.1.10")
         let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: lan.id, dashboards: [lan]))
