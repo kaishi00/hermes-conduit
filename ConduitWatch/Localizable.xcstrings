@@ -11445,90 +11445,90 @@
         }
       }
     },
-    "The permanent API key stays on your Hermes server." : {
+    "The API key stays on your Hermes server, except a Bailian Token Plan key, which your iPhone or Watch may get for a call." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The permanent API key stays on your Hermes server."
+            "value" : "The API key stays on your Hermes server, except a Bailian Token Plan key, which your iPhone or Watch may get for a call."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der permanente API-Schlüssel bleibt auf deinem Hermes-Server."
+            "value" : "Der API-Schlüssel bleibt auf deinem Hermes-Server, außer einem Schlüssel eines Bailian Token Plans: Den kann dein iPhone oder deine Watch für einen Anruf erhalten."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La clave API permanente permanece en tu servidor Hermes."
+            "value" : "La clave API permanece en tu servidor Hermes, salvo la clave de un Bailian Token Plan, que tu iPhone o Watch puede recibir para una llamada."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La clé API permanente reste sur votre serveur Hermes."
+            "value" : "La clé API reste sur votre serveur Hermes, sauf la clé d’un Bailian Token Plan, que votre iPhone ou Watch peut recevoir pour un appel."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kunci API permanen tetap di server Hermes Anda."
+            "value" : "Kunci API tetap di server Hermes Anda, kecuali kunci Bailian Token Plan, yang dapat diterima iPhone atau Watch Anda untuk sebuah panggilan."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La chiave API permanente resta sul tuo server Hermes."
+            "value" : "La chiave API resta sul tuo server Hermes, tranne la chiave di un Bailian Token Plan, che il tuo iPhone o Watch può ricevere per una chiamata."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "永続的な API キーは Hermes サーバーに保存されます。"
+            "value" : "API キーは Hermes サーバーに保存されます。ただし Bailian Token Plan のキーは、通話のために iPhone または Watch に渡されることがあります。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "영구 API 키는 Hermes 서버에 보관됩니다."
+            "value" : "API 키는 Hermes 서버에 보관됩니다. 단, Bailian Token Plan 키는 통화를 위해 iPhone 또는 Watch에 전달될 수 있습니다."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Stały klucz API pozostaje na Twoim serwerze Hermes."
+            "value" : "Klucz API pozostaje na Twoim serwerze Hermes, z wyjątkiem klucza Bailian Token Plan, który iPhone lub Watch może otrzymać na czas rozmowy."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A chave de API permanente fica no seu servidor Hermes."
+            "value" : "A chave de API fica no seu servidor Hermes, exceto a chave de um Bailian Token Plan, que seu iPhone ou Watch pode receber para uma chamada."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Постоянный API-ключ остаётся на вашем сервере Hermes."
+            "value" : "API-ключ остаётся на вашем сервере Hermes, кроме ключа Bailian Token Plan: его iPhone или Watch может получить на время звонка."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kalıcı API anahtarı Hermes sunucunuzda kalır."
+            "value" : "API anahtarı Hermes sunucunuzda kalır; yalnızca Bailian Token Plan anahtarı bir arama için iPhone veya Watch’unuza verilebilir."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "长期 API 密钥保留在你的 Hermes 服务器上。"
+            "value" : "API 密钥保留在你的 Hermes 服务器上；百炼 Token Plan 的密钥除外，通话时 iPhone 或 Apple Watch 可能会拿到它。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "長期 API 金鑰保留在你的 Hermes 伺服器上。"
+            "value" : "API 金鑰保留在你的 Hermes 伺服器上；百煉 Token Plan 的金鑰除外，通話時 iPhone 或 Apple Watch 可能會拿到它。"
           }
         }
       }
@@ -12195,90 +12195,90 @@
         }
       }
     },
-    "Qwen Live talks with you while Hermes runs jobs. The permanent API key stays on your server. Your iPhone or Watch connects directly to the provider using a short-lived credential." : {
+    "Qwen Live talks with you while Hermes runs jobs. Your iPhone or Watch connects directly to the provider with a short-lived credential, and the API key stays on your server; a Bailian Token Plan key is the one exception." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Qwen Live talks with you while Hermes runs jobs. The permanent API key stays on your server. Your iPhone or Watch connects directly to the provider using a short-lived credential."
+            "value" : "Qwen Live talks with you while Hermes runs jobs. Your iPhone or Watch connects directly to the provider with a short-lived credential, and the API key stays on your server; a Bailian Token Plan key is the one exception."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Qwen Live spricht mit dir, während Hermes Aufgaben ausführt. Der permanente API-Schlüssel bleibt auf deinem Server. Dein iPhone oder deine Watch verbindet sich mit kurzlebigen Zugangsdaten direkt mit dem Anbieter."
+            "value" : "Qwen Live spricht mit dir, während Hermes Aufgaben ausführt. Dein iPhone oder deine Watch verbindet sich mit kurzlebigen Zugangsdaten direkt mit dem Anbieter, und der API-Schlüssel bleibt auf deinem Server; einzige Ausnahme ist der Schlüssel eines Bailian Token Plans."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Qwen Live habla contigo mientras Hermes ejecuta tareas. La clave API permanente permanece en tu servidor. Tu iPhone o Watch se conecta directamente al proveedor con una credencial de corta duración."
+            "value" : "Qwen Live habla contigo mientras Hermes ejecuta tareas. Tu iPhone o Watch se conecta directamente al proveedor con una credencial de corta duración, y la clave API permanece en tu servidor; la única excepción es la clave de un Bailian Token Plan."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Qwen Live vous parle pendant que Hermes exécute les tâches. La clé API permanente reste sur votre serveur. Votre iPhone ou Watch se connecte directement au fournisseur avec un identifiant de courte durée."
+            "value" : "Qwen Live vous parle pendant que Hermes exécute les tâches. Votre iPhone ou Watch se connecte directement au fournisseur avec un identifiant de courte durée, et la clé API reste sur votre serveur ; seule exception, la clé d’un Bailian Token Plan."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Qwen Live berbicara dengan Anda sementara Hermes menjalankan tugas. Kunci API permanen tetap di server Anda. iPhone atau Watch Anda terhubung langsung ke penyedia dengan kredensial berumur pendek."
+            "value" : "Qwen Live berbicara dengan Anda sementara Hermes menjalankan tugas. iPhone atau Watch Anda terhubung langsung ke penyedia dengan kredensial berumur pendek, dan kunci API tetap di server Anda; satu-satunya pengecualian adalah kunci Bailian Token Plan."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Qwen Live parla con te mentre Hermes esegue le attività. La chiave API permanente resta sul tuo server. Il tuo iPhone o Watch si connette direttamente al fornitore con una credenziale temporanea."
+            "value" : "Qwen Live parla con te mentre Hermes esegue le attività. Il tuo iPhone o Watch si connette direttamente al fornitore con una credenziale temporanea e la chiave API resta sul tuo server; l’unica eccezione è la chiave di un Bailian Token Plan."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Qwen Live が会話を担当し、Hermes がジョブを実行します。永続的な API キーはサーバーに保存されます。iPhone または Watch は短期間のみ有効な認証情報でプロバイダーに直接接続します。"
+            "value" : "Qwen Live が会話を担当し、Hermes がジョブを実行します。iPhone または Watch は短期間のみ有効な認証情報でプロバイダーに直接接続し、API キーはサーバーに保存されます。唯一の例外は Bailian Token Plan のキーです。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Qwen Live가 대화를 담당하고 Hermes가 작업을 실행합니다. 영구 API 키는 서버에 보관됩니다. iPhone 또는 Watch는 단기 인증 정보로 제공업체에 직접 연결합니다."
+            "value" : "Qwen Live가 대화를 담당하고 Hermes가 작업을 실행합니다. iPhone 또는 Watch는 단기 인증 정보로 제공업체에 직접 연결하며, API 키는 서버에 보관됩니다. 유일한 예외는 Bailian Token Plan 키입니다."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Qwen Live rozmawia z Tobą, a Hermes wykonuje zadania. Stały klucz API pozostaje na Twoim serwerze. iPhone lub Watch łączy się bezpośrednio z dostawcą przy użyciu krótkotrwałych danych uwierzytelniających."
+            "value" : "Qwen Live rozmawia z Tobą, a Hermes wykonuje zadania. iPhone lub Watch łączy się bezpośrednio z dostawcą przy użyciu krótkotrwałych danych uwierzytelniających, a klucz API pozostaje na Twoim serwerze; jedynym wyjątkiem jest klucz Bailian Token Plan."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Qwen Live conversa com você enquanto o Hermes executa tarefas. A chave de API permanente fica no seu servidor. Seu iPhone ou Watch se conecta diretamente ao provedor com uma credencial de curta duração."
+            "value" : "O Qwen Live conversa com você enquanto o Hermes executa tarefas. Seu iPhone ou Watch se conecta diretamente ao provedor com uma credencial de curta duração, e a chave de API fica no seu servidor; a única exceção é a chave de um Bailian Token Plan."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Qwen Live общается с вами, а Hermes выполняет задачи. Постоянный API-ключ остаётся на вашем сервере. iPhone или Watch подключается напрямую к провайдеру с краткосрочными учётными данными."
+            "value" : "Qwen Live общается с вами, а Hermes выполняет задачи. iPhone или Watch подключается напрямую к провайдеру с краткосрочными учётными данными, а API-ключ остаётся на вашем сервере; единственное исключение — ключ Bailian Token Plan."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Qwen Live sizinle konuşurken Hermes işleri yürütür. Kalıcı API anahtarı sunucunuzda kalır. iPhone veya Watch’unuz kısa ömürlü bir kimlik bilgisiyle sağlayıcıya doğrudan bağlanır."
+            "value" : "Qwen Live sizinle konuşurken Hermes işleri yürütür. iPhone veya Watch’unuz kısa ömürlü bir kimlik bilgisiyle sağlayıcıya doğrudan bağlanır ve API anahtarı sunucunuzda kalır; tek istisna Bailian Token Plan anahtarıdır."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Qwen Live 负责对话，Hermes 执行任务。长期 API 密钥保留在你的服务器上。iPhone 或 Apple Watch 使用短期凭证直接连接服务商。"
+            "value" : "Qwen Live 负责对话，Hermes 执行任务。iPhone 或 Apple Watch 使用短期凭证直接连接服务商，API 密钥保留在你的服务器上；唯一的例外是百炼 Token Plan 的密钥。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Qwen Live 負責對話，Hermes 執行工作。長期 API 金鑰保留在你的伺服器上。iPhone 或 Apple Watch 使用短期憑證直接連線至服務供應商。"
+            "value" : "Qwen Live 負責對話，Hermes 執行工作。iPhone 或 Apple Watch 使用短期憑證直接連線至服務供應商，API 金鑰保留在你的伺服器上；唯一的例外是百煉 Token Plan 的金鑰。"
           }
         }
       }

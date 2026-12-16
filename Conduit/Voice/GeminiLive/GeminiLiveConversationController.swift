@@ -1725,8 +1725,10 @@ final class GeminiLiveConversationController: ObservableObject {
 
     /// Whether a photo can go to the model now: a connection is up and the
     /// call isn't ending.
+    /// A Token Plan call takes no photo: one added stays on the chat, and the
+    /// model hears it's there, unseen.
     var canShowPhoto: Bool {
-        isActive && endRequestedAt == nil && session?.isReady == true
+        isActive && endRequestedAt == nil && session?.isReady == true && takesPhotos
     }
 
     /// A photo the user showed the call (the call screen's Camera), sent at
