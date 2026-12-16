@@ -140,8 +140,23 @@ extension AppState {
         )
     }
 
-    /// A route answering `{"dataUrl": …}` as Hermes' read-data-url does: the
-    /// gateway's own, or the plugin's for room pictures.
+    /// Reads a gateway-local card image through `GET /api/media?path=…` with
+    /// the session token (hermes-conduit#4701), falling back to
+    /// `/api/fs/read-data-url` for non-default profiles or gateways that only
+    /// serve the profile's media through `/api/fs/read-data-url`.
+    func gatewayCardMediaRead(for path: String, profile: String, through bridge: DashboardTicketBridge? = nil) async -> GatewayMediaRead {
+        guard (bridge ?? dashboardTicketBridge) != nil else { return .failed }
+        guard let encodedPath = DashboardPath.encodedQueryComponent(path) else { return .gone }
+        let mediaResult = await dataURLRead(endpoint: "/api/media?path=\(encodedPath)", through: bridge)
+        if case .dataURL = mediaResult { return mediaResult }
+        if case .gone = mediaResult {
+            return await gatewayMediaRead(for: path, profile: profile, through: bridge)
+        }
+        return mediaResult
+    }
+
+    /// A route answering `{"dataUrl": …}` or `{"data_url": …}` (as Hermes'
+    /// `/api/fs/read-data-url` and `/api/media` do), or the plugin's room pictures.
     func dataURLRead(endpoint: String, through bridge: DashboardTicketBridge? = nil) async -> GatewayMediaRead {
         guard let dashboardTicketBridge = bridge ?? dashboardTicketBridge else { return .failed }
         do {
@@ -152,7 +167,7 @@ extension AppState {
             // Any media type: inline images check for `data:image/`
             // themselves, while video, audio and document previews (#195)
             // take whatever the gateway returns.
-            guard let dataURL = result["dataUrl"] as? String,
+            guard let dataURL = (result["dataUrl"] as? String) ?? (result["data_url"] as? String),
                   DataURLLimits.isBoundedBase64DataURL(dataURL) else { return .gone }
             return .dataURL(dataURL)
         } catch DashboardTicketBridgeError.http(let status, _) {

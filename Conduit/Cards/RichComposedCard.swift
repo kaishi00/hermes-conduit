@@ -150,6 +150,7 @@ struct RichElement: Equatable, Hashable {
     let change: String?
     let symbol: String?
     let url: URL?
+    let imageSource: RichCardImageSource?
     let progress: Double?
     let field: RichField?
     let button: RichButton?
@@ -164,7 +165,13 @@ struct RichElement: Equatable, Hashable {
         label = json["label"] as? String
         change = json["change"] as? String
         symbol = json["symbol"] as? String
-        url = RichJSON.webURL(json["url"]).flatMap { $0.scheme?.lowercased() == "https" ? $0 : nil }
+        let source = kind == .image ? RichCardImageSource(urlValue: json["url"], mtimeValue: json["mtime"]) : nil
+        imageSource = source
+        if case .remote(let remoteURL) = source {
+            url = remoteURL
+        } else {
+            url = RichJSON.webURL(json["url"]).flatMap { $0.scheme?.lowercased() == "https" ? $0 : nil }
+        }
         progress = (json["progress"] as? NSNumber)?.doubleValue
         field = kind == .field ? RichField(json: json) : nil
         button = kind == .button ? RichButton(json: json) : nil
@@ -172,7 +179,7 @@ struct RichElement: Equatable, Hashable {
         case .text, .badge: guard text != nil else { return nil }
         case .metric: guard value != nil else { return nil }
         case .icon: guard symbol != nil else { return nil }
-        case .image: guard url != nil else { return nil }
+        case .image: guard imageSource != nil else { return nil }
         case .progress: guard progress != nil else { return nil }
         case .divider: break
         case .field: guard field != nil else { return nil }

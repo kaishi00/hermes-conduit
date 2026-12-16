@@ -22,8 +22,8 @@ struct RichComposedCard: View {
     var body: some View {
         RichInfoCardFrame(title: card.title, source: card.source) {
             VStack(alignment: .leading, spacing: 12) {
-                ForEach(Array(shownSections.enumerated()), id: \.offset) { _, section in
-                    RichComposedSection(card: card, section: section, values: $values)
+                ForEach(shownSections, id: \.offset) { sectionIndex, section in
+                    RichComposedSection(card: card, section: section, sectionIndex: sectionIndex, values: $values)
                 }
                 if card.sections.contains(where: \.more) {
                     Button {
@@ -77,8 +77,8 @@ struct RichComposedCard: View {
     /// The open chat's test for one chat under two ids (AppState).
     private var sameChat: @MainActor (String, String) -> Bool { context?.sameChat ?? { $0 == $1 } }
 
-    private var shownSections: [RichSection] {
-        open ? card.sections : card.sections.filter { !$0.more }
+    private var shownSections: [(offset: Int, element: RichSection)] {
+        open ? Array(card.sections.enumerated()) : card.sections.enumerated().filter { !$0.element.more }
     }
 
     private func restart() {
@@ -103,6 +103,7 @@ struct RichComposedCard: View {
 private struct RichComposedSection: View {
     let card: RichCard
     let section: RichSection
+    let sectionIndex: Int
     @Binding var values: [String: String]
 
     var body: some View {
@@ -132,8 +133,13 @@ private struct RichComposedSection: View {
 
     @ViewBuilder
     private func elements(_ elements: [RichElement], inRow: Bool = false) -> some View {
-        ForEach(Array(elements.enumerated()), id: \.offset) { _, element in
-            RichElementView(element: element, inRow: inRow, values: $values)
+        ForEach(Array(elements.enumerated()), id: \.offset) { index, element in
+            RichElementView(
+                element: element,
+                inRow: inRow,
+                liveSlot: card.live.map { "\($0)#s\(sectionIndex)e\(index)" },
+                values: $values
+            )
         }
     }
 }
@@ -142,6 +148,8 @@ private struct RichElementView: View {
     let element: RichElement
     /// Side by side in a row: takes its own width rather than the card's.
     var inRow = false
+    /// Live card slot for smooth in-place frame swaps on composed images.
+    var liveSlot: String? = nil
     @Binding var values: [String: String]
 
     var body: some View {
@@ -180,11 +188,13 @@ private struct RichElementView: View {
                 .foregroundStyle(element.tone == .neutral ? Color.secondary : tint)
                 .accessibilityHidden(true)
         case .image:
-            if let url = element.url {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFit()
-                } placeholder: {
-                    Color.secondary.opacity(0.1).frame(height: 120)
+            if let source = element.imageSource {
+                RichCardImage(source: source, liveSlot: liveSlot) { phase in
+                    if case .success(let image) = phase {
+                        image.resizable().scaledToFit()
+                    } else {
+                        Color.secondary.opacity(0.1).frame(height: 120)
+                    }
                 }
                 .frame(width: inRow ? 120 : nil)
                 .frame(maxHeight: 220)

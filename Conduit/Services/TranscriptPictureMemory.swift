@@ -43,6 +43,16 @@ enum TranscriptPictureMemory {
         return cache
     }()
 
+    /// Last rendered frame per `live` card (hermes-conduit#4701), so a live
+    /// card updated with a new local screenshot holds its prior frame until
+    /// the next frame decodes instead of flashing a blank placeholder.
+    private static let liveCardFrames: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 24
+        cache.totalCostLimit = 24 * 1024 * 1024
+        return cache
+    }()
+
     /// Shown sizes by key: a kept picture's cache key, or a photo's path.
     private static var sizes: [String: CGSize] = [:]
     /// Heights of the cards drawn in web pages, by card key ("preview|…"
@@ -72,6 +82,14 @@ enum TranscriptPictureMemory {
     static func remember(_ image: UIImage, for key: String, savingTo file: URL? = defaultSizesFile) {
         images.setObject(image, forKey: key as NSString, cost: bitmapCost(of: image))
         rememberSize(image.size, for: key, savingTo: file)
+    }
+
+    static func liveCardFrame(for key: String) -> UIImage? {
+        liveCardFrames.object(forKey: key as NSString)
+    }
+
+    static func rememberLiveCardFrame(_ image: UIImage, for key: String) {
+        liveCardFrames.setObject(image, forKey: key as NSString, cost: bitmapCost(of: image))
     }
 
     static func size(for key: String) -> CGSize? {
@@ -136,6 +154,7 @@ enum TranscriptPictureMemory {
         pendingSave = nil
         images.removeAllObjects()
         previews.removeAllObjects()
+        liveCardFrames.removeAllObjects()
         sizes.removeAll()
         heights.removeAll()
         // The next read finds the file gone, so nothing comes back. A read
