@@ -2530,15 +2530,17 @@ Thinking caption, the Settings status line naming the model ("Available
 ## Qwen direct voice
 
 A live call on Alibaba Cloud's Qwen realtime model, from the phone or the
-Watch, with temporary credentials the notifier mints.
+Watch, with temporary credentials the notifier mints. On a Bailian (百炼)
+Token Plan, the same call runs on the plan's `qwen-audio` realtime model.
 
 **Siblings:** phone direct voice · Watch direct voice · CarPlay · incoming
 Hermes calls · tools and jobs · consent · saved transcripts · notifier tokens
 
-**Desktop app:** has it: Qwen Live calls (`desktop/src/renderer/src/state/qwenLive.ts`, desktop#35), with the quiet call's keepalive and the idle close's reconnect (`QwenAdapter.keepAlive`, `QwenIdleClose`, `desktop/src/shared/liveReconnect.ts` isIdleClose, desktop#1583).
+**Desktop app:** has it: Qwen Live calls (`desktop/src/renderer/src/state/qwenLive.ts`, desktop#35), with the quiet call's keepalive and the idle close's reconnect (`QwenAdapter.keepAlive`, `QwenIdleClose`, `desktop/src/shared/liveReconnect.ts` isIdleClose, desktop#1583), and the Bailian Token Plan's calls (`tokenPlanSessionUpdate`, `callVoice`, `desktop/src/shared/ipc.ts` mintedSocket's plan key, desktop#1959).
 
 **Code**
 - Adapter: `Shared/GeminiLive/QwenLiveSocket.swift`, `Shared/GeminiLive/GeminiLiveSession.swift`
+- Token Plan: `QwenLiveSocket.tokenPlanSessionUpdate`, `keepaliveUpdate`, `request(token:)`'s plan key; `GeminiLiveToken.isQwenTokenPlan`, `chosenQwenVoice(_:)`; the call screen's Camera (`GeminiLiveConversationController.takesPhotos`); notifier `_qwen_token_plan_settings`, `mint_qwen_live_token`'s plan-key answer; tests in `ConduitTests/QwenLiveVoiceTests.swift` (testTokenPlan…) and `notifier/tests/test_qwen_live.py`
 - Credentials: `Shared/GeminiLive/GeminiLiveToken.swift`, `Conduit/Voice/GeminiLive/GeminiLiveTokenClient.swift`
 - Watch wire: `Shared/WatchVoice/WatchDirectWire.swift`, `Shared/WatchVoice/WatchVoiceWire.swift`
 - Provider setup: `docs/QWEN_LIVE.md`; notifier: `notifier/dashboard/api/gemini_qwen_live.py`
@@ -2591,15 +2593,37 @@ Hermes calls · tools and jobs · consent · saved transcripts · notifier token
   that still comes reconnects as a dropped connection does (a fresh token, a
   new session with the call's context), is no refusal, and never says to
   check the model, workspace or quota (2026-12-10, #4330, issue 4307).
+- A Bailian (百炼) Token Plan is no separate provider or setting: a plan key
+  (`sk-sp-`) in `DASHSCOPE_API_KEY`, the key Hermes' `alibaba` models read,
+  makes Qwen Live call the plan's host
+  (`token-plan.cn-beijing.maas.aliyuncs.com`) on `qwen-audio-3.0-realtime-plus`
+  with no workspace. There the call uses qwen-audio's flat session settings
+  and server VAD, a `longan` voice (the host's, longanqian by default; a voice
+  picked on the device for the omni model gives way to it), takes no photo
+  (the call screen shows no Camera; desktop tells the model a picture is on
+  the chat, unseen), and its keepalive leaves out the voice and turn
+  detection, which qwen-audio takes only at setup. Context past 50 turns or
+  300 s of audio is dropped by Alibaba itself, so no reconnect is added for
+  it (2026-12-16, #4715).
+- Credentials on a Token Plan (Eric, 2026-12-16): the host asks the plan's
+  host for a temporary key first; when the plan refuses one (a 4xx other than
+  429), the device gets the plan key for the call, marked valid for 2
+  minutes, so each reconnect asks again. The device sends a plan key only to
+  the plan's host. This narrows the earlier "never the permanent key" ruling
+  for plan keys alone; a pay-as-you-go key is never handed out (#4715).
 
 **Open gaps**
 - Real credentials, entitlement, voice availability and Watch background
   behavior need device testing; mocked tests cannot establish them.
+- The Token Plan path is built from Alibaba's docs and tested on mock sockets
+  only: whether the plan mints temporary keys, whether its qwen-audio takes
+  function tools and the repeated `session.update`, and whether it has an
+  idle timeout wait on a tester with a plan.
 - A screen question on a Qwen profile falls back to Classic voice:
   `Conduit/Services/AppState+ScreenQuestion.swift` (ScreenQuestionVoiceRouting.liveEngines)
   lists GPT-Live, Gemini and Grok only, until Qwen is device-tested there.
 
-**Checked:** 2026-12-10, #4330 with desktop#1583 (issue 4307: a quiet call's keepalive and the idle close's reconnect in `QwenLiveSocket` (keepAliveIfQuiet, QwenLiveIdleClose) and `GeminiLiveServerClose.isIdleTimeout`; the Watch, CarPlay and calls from Hermes run the same shared session, done; docs/QWEN_LIVE.md says it; consent, transcripts and the notifier's tokens needed nothing); 2026-11-12, #2302 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2301 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2300 (map paths for code moved out of AppState.swift, issue 828); 2026-11-12, #2296 (the code it lists moved out of AppState.swift, issue 828); 2026-11-11, #2243 (a photo from the call screen's Camera goes to Qwen's image buffer); 2026-10-28, #1462 (the notifier code it lists moved from dashboard/plugin_api.py to dashboard/api/, one module per feature, notifier #449); 2026-10-28, #1424 (QwenLiveSocket traces turn detection and speech start and end); 2026-10-26, #1247 (the Watch broker's token answers keep Conduit running through BackgroundTaskHold); 2026-10-25, voice.qwen.* and save_calls naming Qwen, the Watch's qwen_live_token, a token minted after consent was withdrawn, provider precedence and the screen-question gap, at #1182, carried in #1235; 2026-10-24, #1182: independent provider routes and regression tests.
+**Checked:** 2026-12-16, #4715 with notifier #1636 and desktop#1959 (a Bailian Token Plan's key makes Qwen Live call the plan's qwen-audio host: its settings, longan voices, no photos, a keepalive without the voice, a temporary key else the plan key for that host (Eric's ruling); the Watch, CarPlay and calls from Hermes run the same shared session, done; consent and saved calls keep Qwen's identity, not needed; captions, the setup sheet, docs/QWEN_LIVE.md and the notifier README say so); 2026-12-10, #4330 with desktop#1583 (issue 4307: a quiet call's keepalive and the idle close's reconnect in `QwenLiveSocket` (keepAliveIfQuiet, QwenLiveIdleClose) and `GeminiLiveServerClose.isIdleTimeout`; the Watch, CarPlay and calls from Hermes run the same shared session, done; docs/QWEN_LIVE.md says it; consent, transcripts and the notifier's tokens needed nothing); 2026-11-12, #2302 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2301 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2300 (map paths for code moved out of AppState.swift, issue 828); 2026-11-12, #2296 (the code it lists moved out of AppState.swift, issue 828); 2026-11-11, #2243 (a photo from the call screen's Camera goes to Qwen's image buffer); 2026-10-28, #1462 (the notifier code it lists moved from dashboard/plugin_api.py to dashboard/api/, one module per feature, notifier #449); 2026-10-28, #1424 (QwenLiveSocket traces turn detection and speech start and end); 2026-10-26, #1247 (the Watch broker's token answers keep Conduit running through BackgroundTaskHold); 2026-10-25, voice.qwen.* and save_calls naming Qwen, the Watch's qwen_live_token, a token minted after consent was withdrawn, provider precedence and the screen-question gap, at #1182, carried in #1235; 2026-10-24, #1182: independent provider routes and regression tests.
 
 ## Texting someone for the user
 
