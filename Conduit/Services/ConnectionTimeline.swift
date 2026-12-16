@@ -410,6 +410,9 @@ final class SendTrace {
 
     private(set) var timeline: ConnectionTimeline?
     private var tap = 0
+    /// The tap a message waiting for its chat came from, by its id, so its
+    /// delivery later writes into that tap's trace and no other.
+    private var waiting: [UUID: Int] = [:]
 
     /// The tap a send's steps belong to, for the work it starts
     /// (`$sending.withValue`): an earlier tap's send still on its way, its
@@ -423,6 +426,18 @@ final class SendTrace {
         timeline = ConnectionTimeline(trigger: "last Send tap")
         note(label)
         return tap
+    }
+
+    /// The message `id` waits for its chat, from the latest tap (a later
+    /// tap's words join it).
+    func noteWaiting(_ id: UUID) {
+        waiting = [id: tap]
+    }
+
+    /// The tap a waiting message came from, for its delivery's `sending`;
+    /// one saved before a relaunch belongs to no tap.
+    func tap(waiting id: UUID) -> Int {
+        waiting.removeValue(forKey: id) ?? -1
     }
 
     /// A step of the send on its way. Nothing before the first tap, nor

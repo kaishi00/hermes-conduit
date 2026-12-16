@@ -290,7 +290,15 @@ extension DashboardTicketBridgeTests {
         let earlier = trace.begin("Send tapped: no text, 1 file")
         XCTAssertEqual(trace.timeline?.events.count, 1, "each tap starts its own trace")
         trace.begin("Send tapped: text")
-        SendTrace.$sending.withValue(earlier) { trace.note("Sent") }
+        SendTrace.$sending.withValue(earlier) { trace.note("Left the composer") }
         XCTAssertEqual(trace.timeline?.events.map(\.label), ["Send tapped: text"], "an earlier tap's send writes nothing here")
+        // A message waiting for its chat keeps its tap until it goes.
+        let waitingID = UUID()
+        trace.noteWaiting(waitingID)
+        let waitingTap = trace.tap(waiting: waitingID)
+        trace.begin("Send tapped: text, chat not ready")
+        SendTrace.$sending.withValue(waitingTap) { trace.note("Left the composer") }
+        XCTAssertEqual(trace.timeline?.events.count, 1, "a waiting message's delivery writes only into its own tap's trace")
+        XCTAssertEqual(trace.tap(waiting: UUID()), -1, "a message saved before a relaunch belongs to no tap")
     }
 }

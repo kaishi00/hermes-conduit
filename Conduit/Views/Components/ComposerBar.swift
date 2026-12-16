@@ -2228,7 +2228,7 @@ struct ComposerBar: View {
                     voiceTurn: false,
                     turnSurface: nil
                 )
-                SendTrace.shared.note(didSubmit ? "Sent" : "Not sent: the draft comes back")
+                SendTrace.shared.note(didSubmit ? "Left the composer" : "Not sent")
                 return didSubmit
             }
             guard didSubmit else {
