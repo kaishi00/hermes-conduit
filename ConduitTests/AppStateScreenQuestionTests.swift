@@ -194,6 +194,25 @@ final class AppStateScreenQuestionTests: XCTestCase {
         XCTAssertEqual(recorder.prompts.map { $0.text }, ["What do you hear and see?"])
     }
 
+    func testVoiceMessageFromTheOpenChatStaysAFile() async throws {
+        // The open chat's voice message goes through submitComposer, as a
+        // typed send does: its recording still goes as a file.
+        let recorder = ScreenQuestionCallRecorder()
+        let harness = makeRoutingHarness(recorder: recorder)
+        openChat("composer-origin", in: harness)
+        let voice = try stagedFile(named: "voice-message-2026-12-15-1200.m4a", mimeType: "audio/mp4")
+
+        let sent = await harness.appState.submitComposer(text: "Call me back", attachments: [voice])
+
+        XCTAssertTrue(sent)
+        XCTAssertTrue(recorder.mediaUploads.isEmpty, "Hermes keeps a voice note on speech to text")
+        XCTAssertEqual(recorder.fileUploads.map(\.name), ["voice-message-2026-12-15-1200.m4a"])
+        XCTAssertEqual(
+            recorder.prompts.map { $0.text },
+            ["@file:/root/.hermes/attachments/voice-message-2026-12-15-1200.m4a\n\nCall me back"]
+        )
+    }
+
     func testClipGoesAsAFileOnAHermesWithoutClips() async throws {
         let recorder = ScreenQuestionCallRecorder()
         let harness = makeRoutingHarness(

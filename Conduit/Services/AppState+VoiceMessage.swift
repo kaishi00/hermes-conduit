@@ -251,7 +251,7 @@ extension AppState {
         do {
             // The check just above covers before its audio goes up;
             // `isCurrent` covers after (an upload under way isn't stopped).
-            fileReferences = try await stageAttachments([file], client: client, sessionId: target, nativeClips: false, isCurrent: stillWhereItWasRecorded).fileReferences
+            fileReferences = try await stageAttachments([file], client: client, sessionId: target, isCurrent: stillWhereItWasRecorded).fileReferences
         } catch {
             lifecycleLog.notice("voice message for a left chat: attachment failed \(String(describing: type(of: error)), privacy: .public)")
             return notSent()

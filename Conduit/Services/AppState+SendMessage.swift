@@ -1197,12 +1197,12 @@ extension AppState {
     /// CancellationError once `isCurrent` says the send was superseded.
     /// An audio file or video goes as a clip (`attachMedia`), held for the
     /// prompt as a picture is, so a model that hears or watches it (GPT-6.3
-    /// Astra, Hermes 1.0.4) gets the clip itself; `nativeClips: false` (a
-    /// voice message, whose words the prompt already carries, as Hermes
-    /// keeps a voice note on speech to text) sends it as a file.
+    /// Astra, Hermes 1.0.4) gets the clip itself. A recorded voice message
+    /// (`VoiceMessage.isVoiceMessageFile`), whose words the prompt already
+    /// carries, goes as a file from every path, as Hermes keeps a voice note
+    /// on speech to text.
     func stageAttachments(
         _ attachments: [Attachment], client: HermesClient, sessionId: String,
-        nativeClips: Bool = true,
         isCurrent: () -> Bool
     ) async throws -> (fileReferences: [String], stagedImagePaths: [String]) {
         var stagedImagePaths: [String] = []
@@ -1263,7 +1263,8 @@ extension AppState {
                     guard isCurrent() else { throw CancellationError() }
                     guard !dataUrl.isEmpty else { throw AttachmentError.unreadableFile(attachment.name) }
                     var stagedClip = false
-                    if nativeClips, HermesClient.isNativeClip(filename: attachment.name),
+                    if !VoiceMessage.isVoiceMessageFile(attachment.name),
+                       HermesClient.isNativeClip(filename: attachment.name),
                        let comma = dataUrl.firstIndex(of: ",") {
                         do {
                             let base64 = String(dataUrl[dataUrl.index(after: comma)...])
