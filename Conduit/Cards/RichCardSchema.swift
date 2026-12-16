@@ -430,20 +430,32 @@ struct RichCardSchema {
     /// Allowed extensions for gateway-local card images (matching the plugin's
     /// `MEDIA_IMAGE_EXTENSIONS` and safe for UIImage decode; SVG excluded).
     static let mediaImageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico"]
-    private static let localMediaBanned = CharacterSet(charactersIn: "\"'`\\<>()[]{}")
+    private static let localMediaBanned = CharacterSet(charactersIn: "\"'`\\<>{}")
 
-    /// A gateway-local image reference (`MEDIA:/path/shot.png` or an
-    /// absolute/`~/` path with an allowed image extension) normalized to
-    /// `MEDIA:<path>`, or nil when it isn't one (the plugin's
-    /// `normalize_local_media`).
+    private static func isWindowsDrivePath(_ path: String) -> Bool {
+        let scalars = Array(path.unicodeScalars.prefix(3))
+        guard scalars.count == 3 else { return false }
+        let drive = scalars[0].value
+        let isLetter = (65...90).contains(drive) || (97...122).contains(drive)
+        return isLetter && scalars[1] == ":" && (scalars[2] == "/" || scalars[2] == "\\")
+    }
+
+    /// A gateway-local image reference (`MEDIA:/path/shot.png`, POSIX
+    /// absolute/`~/` path, or Windows drive-letter path with an allowed image
+    /// extension) normalized to `MEDIA:<posix-path>`, or nil when it isn't one
+    /// (the plugin's `normalize_local_media`).
     static func normalizeLocalMedia(_ text: String, limit: Int? = nil) -> String? {
-        let rawPath: String
+        var rawPath: String
         if text.prefix(6).lowercased() == "media:" {
             rawPath = String(text.dropFirst(6).drop { $0 == " " || $0 == "\t" })
         } else {
             rawPath = text
         }
-        guard rawPath.hasPrefix("/") || rawPath.hasPrefix("~/") else { return nil }
+        if isWindowsDrivePath(rawPath) {
+            rawPath = rawPath.replacingOccurrences(of: "\\", with: "/")
+        } else if !(rawPath.hasPrefix("/") || rawPath.hasPrefix("~/")) {
+            return nil
+        }
         guard !rawPath.unicodeScalars.contains(where: { localMediaBanned.contains($0) }) else { return nil }
         let segments = rawPath.split(separator: "/", omittingEmptySubsequences: false)
         guard !segments.contains("..") else { return nil }

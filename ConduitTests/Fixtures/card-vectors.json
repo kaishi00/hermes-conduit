@@ -4891,6 +4891,10 @@
             },
             {
               "kind": "image",
+              "url": "C:\\Users\\demo\\.hermes\\screenshots\\shot (1).png"
+            },
+            {
+              "kind": "image",
               "url": "https://a.test/remote.png",
               "mtime": 999
             },
@@ -4951,6 +4955,10 @@
             {
               "kind": "image",
               "url": "MEDIA:/opt/data/cache/images/shorthand_item.png"
+            },
+            {
+              "kind": "image",
+              "url": "MEDIA:C:/Users/demo/.hermes/screenshots/shot (1).png"
             },
             {
               "kind": "image",
