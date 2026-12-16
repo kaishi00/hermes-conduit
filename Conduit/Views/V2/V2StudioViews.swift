@@ -208,6 +208,34 @@ final class StudioFilmModel: ObservableObject {
         await reload(client)
     }
 
+    /// The film's video or sound `file`, playing as it arrives rather than
+    /// downloaded whole first: the host's preview when it lists one, else,
+    /// for a film on the host, the file itself from Studio's engine there,
+    /// so a clip plays before its preview is made. Nil when there's nothing
+    /// to stream (no preview, a host that sends files only whole, or a
+    /// failure): the caller then downloads the preview as before, which
+    /// says why there's none.
+    func stream(_ file: String, _ client: StudioFilmsClient) async -> AVURLAsset? {
+        guard let film else { return nil }
+        let preview = film.previews.contains(file)
+        guard preview || Self.onHostPlays(film, file) else { return nil }
+        let asset = try? await client.stream(id, file: file, preview: preview)
+        guard !Task.isCancelled else { return nil }
+        return asset
+    }
+
+    /// Whether `file` can play on the phone now: the host keeps its preview,
+    /// or the film lives on the host, where Studio's engine serves the file.
+    func playable(_ file: String) -> Bool {
+        guard let film else { return false }
+        return film.previews.contains(file) || Self.onHostPlays(film, file)
+    }
+
+    /// A film on the host whose engine serves `file` in a form the phone plays.
+    private static func onHostPlays(_ film: StudioFilm, _ file: String) -> Bool {
+        film.onHost && StudioFilmsClient.isHostFile(file) && StudioFilmsClient.playsOnPhone(file)
+    }
+
     /// The preview of `file`, downloaded once while Studio is open (a second
     /// caller waits for the same download); nil when the host has none or it failed.
     /// The download stops once every caller waiting on it has gone.
@@ -764,7 +792,7 @@ private struct StudioWatch: View {
     /// preview yet (it may come after Watch opens) and Try again.
     private var loadKey: String {
         guard let cut else { return "" }
-        return "\(cut.file)|\(film.previews.contains(cut.file))|\(attempt)"
+        return "\(cut.file)|\(model.playable(cut.file))|\(attempt)"
     }
 
     var body: some View {
@@ -808,7 +836,7 @@ private struct StudioWatch: View {
                         .tint(.white)
                 }
                 .padding()
-            } else if let cut, film.previews.contains(cut.file), !model.missingPreviews.contains(cut.file) {
+            } else if let cut, model.playable(cut.file), !model.missingPreviews.contains(cut.file) {
                 ProgressView().tint(.white)
             } else {
                 VStack(spacing: 10) {
@@ -901,6 +929,13 @@ private struct StudioWatch: View {
         shownFile = nil
         guard let cut else { return }
         let key = loadKey
+        // played as it arrives; a host that sends files only whole gets the download
+        if let asset = await model.stream(cut.file, client) {
+            guard key == loadKey, !Task.isCancelled else { return }
+            player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+            shownFile = cut.file
+            return
+        }
         guard let url = await model.preview(cut.file, client), key == loadKey, !Task.isCancelled else { return }
         player = AVPlayer(url: url)
         shownFile = cut.file
@@ -1705,7 +1740,7 @@ private struct StudioShelfPreview: View {
     @State private var attempt = 0
 
     private var available: Bool {
-        model.film?.previews.contains(item.file) == true
+        model.playable(item.file)
     }
 
     var body: some View {
@@ -1764,6 +1799,17 @@ private struct StudioShelfPreview: View {
             url = nil
             image = nil
             tried = false
+            // A video or a sound plays as it arrives, never downloaded whole first; a host
+            // that sends files only whole, or a picture, gets the download as before.
+            if item.kind == "video" || item.kind == "audio", let asset = await model.stream(item.file, client) {
+                guard !Task.isCancelled else { return }
+                let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+                self.player = player
+                player.play()
+                tried = true
+                return
+            }
+            guard !Task.isCancelled else { return }
             url = await model.preview(item.file, client)
             guard !Task.isCancelled else { return }
             if let url, item.kind == "image" {

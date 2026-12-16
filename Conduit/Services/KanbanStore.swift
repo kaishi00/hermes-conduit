@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Observation
 import SwiftUI
@@ -431,6 +432,13 @@ final class KanbanStore {
             board: loadedBoardSlug ?? effectiveBoardSlug,
             into: MediaPreviewPresenter.shared.stagingDirectory
         )
+    }
+
+    /// A video or sound attachment playing as it arrives; nil when it
+    /// doesn't stream (the caller downloads it).
+    func streamAttachment(_ attachment: KanbanAttachment) async -> AVURLAsset? {
+        guard let service else { return nil }
+        return try? await service.streamAttachment(attachment, board: loadedBoardSlug ?? effectiveBoardSlug)
     }
 
     /// Provider/model roster for the per-task override picker. Read-only

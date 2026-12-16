@@ -1,0 +1,150 @@
+//
+//  StreamedMediaPlayer.swift
+//  Conduit
+//
+//  A dashboard video or sound opened from a chat, Artifacts, Files or a
+//  task plays as it arrives (DashboardStream.swift) in the system player,
+//  instead of downloading whole into Quick Look first (Eric, 2026-12-16).
+//  Share downloads the file then, as Quick Look's Share had it on disk.
+//
+
+import AVKit
+import UIKit
+
+extension MediaPreviewPresenter {
+    /// Plays `asset` full screen, from the start. `download` fetches the
+    /// whole file for Share; nil leaves Share out. False when there's no
+    /// screen to present from.
+    @discardableResult
+    func presentStream(_ asset: AVURLAsset, title: String,
+                       download: (@MainActor () async -> DashboardDownloadedFile?)?) -> Bool {
+        guard !Task.isCancelled, let presenter = Self.topViewController() else { return false }
+        // A clip playing inline in a row would talk over this one.
+        ChatAudioClipPlayer.shared.stop()
+        RichAudioPlayer.shared.stop(endingSession: false)
+        let controller = StreamedMediaController(asset: asset, title: title, download: download)
+        presenter.present(controller, animated: true)
+        return true
+    }
+}
+
+/// The system player in a bar of its own (Done, Share), holding the audio
+/// while it plays and the iPhone's turning while a video is up (issue 4641).
+final class StreamedMediaController: UINavigationController {
+    private let player: AVPlayer
+    private let playerController = AVPlayerViewController()
+    private let download: (@MainActor () async -> DashboardDownloadedFile?)?
+    private let turns: Bool
+    private var turning = false
+    private var statusWatch: NSKeyValueObservation?
+    private var failureWatch: NSKeyValueObservation?
+    private var interruption: NSObjectProtocol?
+    private var sharing: Task<Void, Never>?
+
+    init(asset: AVURLAsset, title: String, download: (@MainActor () async -> DashboardDownloadedFile?)?) {
+        player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+        self.download = download
+        turns = GatewayMediaKind(path: title) != .audio
+        super.init(nibName: nil, bundle: nil)
+        playerController.player = player
+        playerController.title = title
+        playerController.navigationItem.leftBarButtonItem = UIBarButtonItem(
+            systemItem: .done,
+            primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) }
+        )
+        if download != nil {
+            let share = UIBarButtonItem(
+                image: UIImage(systemName: "square.and.arrow.up"),
+                primaryAction: UIAction { [weak self] _ in self?.share() }
+            )
+            share.accessibilityLabel = AppLocalization.string("Share")
+            playerController.navigationItem.rightBarButtonItem = share
+        }
+        viewControllers = [playerController]
+        modalPresentationStyle = .fullScreen
+        navigationBar.barStyle = .black
+        overrideUserInterfaceStyle = .dark
+    }
+
+    @available(*, unavailable)
+    required init?(coder aDecoder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        // The lease follows playback: playing takes it, a pause, the end or a
+        // failed load hands the audio back while the player stays up.
+        statusWatch = player.observe(\.timeControlStatus, options: [.new]) { player, _ in
+            let status = player.timeControlStatus
+            Task { @MainActor in
+                switch status {
+                case .playing: RichAudioPlayer.preparePlayback()
+                case .paused: RichAudioPlayer.endPlayback()
+                default: break
+                }
+            }
+        }
+        failureWatch = player.currentItem?.observe(\.status, options: [.new]) { item, _ in
+            guard item.status == .failed else { return }
+            Task { @MainActor in RichAudioPlayer.endPlayback() }
+        }
+        // A call or Siri taking the audio pauses it and lets the lease go.
+        interruption = NotificationCenter.default.addObserver(
+            forName: .audioSessionInterruption, object: nil, queue: .main
+        ) { [weak self] note in
+            guard AudioSessionInterruption(note) == .began else { return }
+            MainActor.assumeIsolated {
+                self?.player.pause()
+                RichAudioPlayer.endPlayback()
+            }
+        }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if turns, !turning {
+            turning = true
+            InterfaceOrientationGate.allowTurning()
+        }
+        if player.timeControlStatus == .paused, player.currentTime() == .zero {
+            RichAudioPlayer.preparePlayback()
+            player.play()
+        }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        // Share's sheet over the player isn't the player going away.
+        guard isBeingDismissed || presentingViewController == nil else { return }
+        sharing?.cancel()
+        player.pause()
+        RichAudioPlayer.endPlayback()
+        if turning {
+            turning = false
+            InterfaceOrientationGate.endLandscape()
+        }
+        if let interruption { NotificationCenter.default.removeObserver(interruption) }
+        interruption = nil
+        statusWatch = nil
+        failureWatch = nil
+    }
+
+    /// Downloads the whole file, then offers it to the share sheet, which
+    /// removes the copy when it closes.
+    private func share() {
+        guard sharing == nil, let download else { return }
+        let button = playerController.navigationItem.rightBarButtonItem
+        button?.isEnabled = false
+        sharing = Task { @MainActor [weak self] in
+            defer {
+                button?.isEnabled = true
+                self?.sharing = nil
+            }
+            guard let file = await download() else { return }
+            guard !Task.isCancelled, self?.presentingViewController != nil else {
+                MediaPreviewPresenter.removeDirectory(file.directory)
+                return
+            }
+            _ = MediaPreviewPresenter.shared.presentShare(stagedFile: file.file, in: file.directory)
+        }
+    }
+}

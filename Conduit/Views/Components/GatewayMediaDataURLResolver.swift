@@ -22,6 +22,7 @@
 //  AppState outlives every view that holds the resolver.
 //
 
+import AVFoundation
 import SwiftUI
 
 /// A gateway file read: its data URL, or why there's none.
@@ -261,6 +262,32 @@ final class GatewayMediaDataURLResolver {
             return .unavailable
         }
         return result
+    }
+
+    /// A video or sound on the gateway, playing as it arrives (range
+    /// requests) rather than downloaded whole; nil for anything else, a
+    /// room's file, or a Hermes that sends files only whole.
+    func stream(for path: String) async -> AVURLAsset? {
+        let kind = GatewayMediaKind(path: path)
+        guard source == .hermes, kind == .video || kind == .audio, DashboardStreamLoader.playsOnPhone(path),
+              let appState = currentAppState else { return nil }
+        if let runtime = farRuntime(appState), runtime !== appState.shownRuntime {
+            return await onItsRuntime(appState) { await stream(for: path) }
+        }
+        let asset = await appState.gatewayMediaStream(for: path, profile: profile, through: bridge(in: appState))
+        return stillCurrent(appState) ? asset : nil
+    }
+
+    /// Opens a gateway video or sound in the player as it arrives, Share
+    /// downloading it then; false when it doesn't stream (the caller
+    /// downloads it as before).
+    func openStreamed(_ path: String, title: String? = nil) async -> Bool {
+        guard let asset = await stream(for: path), !Task.isCancelled else { return false }
+        let name = title ?? (path as NSString).lastPathComponent
+        return MediaPreviewPresenter.shared.presentStream(asset, title: name) { [self] in
+            guard case .downloaded(let download) = await self.file(for: path) else { return nil }
+            return download
+        }
     }
 
     /// A picture stored inside a persisted message, for when its file is
