@@ -976,6 +976,9 @@ final class GroupChatModelsTests: XCTestCase {
         // Linus keeps his name on what he said before he left.
         let now = [ada, sloane].compactMap { GroupDecoders.member(any($0)) }
         XCTAssertEqual(GroupRoomTurns.formerMembers(in: [changed], besides: now).map(\.displayName), ["Linus"])
+        // He isn't one the room can be addressed to any more: no mention, no Reply to him.
+        XCTAssertEqual(GroupRoomTurns.formerMembers(in: [changed], besides: now).map(\.isFormer), [true])
+        XCTAssertFalse(now.contains { $0.isFormer })
         // An older host's event without both lists says only that they changed.
         let bare = GroupEvent(roomID: "room", seq: 5, eventID: "members:2", kind: "room.members_changed",
                               actor: changed.actor, authorityEpoch: nil, payload: [:], createdAt: 0)

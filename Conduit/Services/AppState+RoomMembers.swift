@@ -124,6 +124,10 @@ extension AppState {
             return AppLocalization.string(
                 "Hermes' group chat worker isn't running. Restart the Hermes gateway and try again.", table: .rooms
             )
+        case let reason? where reason.contains("revision"):
+            return AppLocalization.string(
+                "The room's members changed somewhere else just now. Try again.", table: .rooms
+            )
         default:
             return AppLocalization.string("Could not change the members: \(UserFacingError.message(for: error))", table: .rooms)
         }

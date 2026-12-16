@@ -1281,6 +1281,7 @@ final class GroupChatSessionSafetyTests: XCTestCase {
             var updates: [(String, String, Int, [[String: Any]])] = []
             var refusal: Error?
             var answer: GroupRoom?
+            var stateRoom: GroupRoom?
         }
         let box = Box()
         let peer = GroupMember(memberID: "theirs", profile: "sage", handle: "sage", displayName: "Sage",
@@ -1294,7 +1295,7 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         let operations = GroupChatLifecycleOperations(
             capabilities: { _ in self.membersCapabilities(seatable: ["researcher", "writer", "sloane"]) },
             list: { _ in ([room], nil) },
-            state: { _, _ in (room, GroupDriverStatus(running: true, working: false, blocked: false, counts: [:], pendingActions: [])) },
+            state: { _, _ in (box.stateRoom ?? room, GroupDriverStatus(running: true, working: false, blocked: false, counts: [:], pendingActions: [])) },
             log: { _, _, sinceSeq, _ in
                 GroupLogPage(events: [], cursor: sinceSeq, latestSeq: 0, hasMore: false,
                              authorityGatewayID: "gw-a", authorityEpoch: 1)
@@ -1348,6 +1349,22 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         let refusedPeer = await appState.changeActiveRoomMembers(removing: peer, eventID: "members-3", roomID: "room-1")
         XCTAssertNotNil(refusedPeer)
         XCTAssertEqual(box.updates.count, count)
+
+        // A roster changed elsewhere comes in on a poll with its newer revision;
+        // the state's older one (7) never took the adopted room back above.
+        box.stateRoom = GroupRoom(roomID: room.roomID, name: room.name, members: room.members,
+                                  authorityGatewayID: room.authorityGatewayID, authorityEpoch: 1, revision: 9,
+                                  createdAt: 0, updatedAt: 0, disbandedAt: nil, latestSeq: 0)
+        await appState.pollActiveRoom()
+        XCTAssertEqual(appState.activeRoomSurface?.room.revision, 9)
+        XCTAssertEqual(appState.groupRooms.first { $0.roomID == "room-1" }?.revision, 9)
+        box.stateRoom = nil
+
+        // A change refused for a revision another device moved says so plainly.
+        box.refusal = RpcError(code: 4129, message: "stale", reason: "revision_conflict")
+        let stale = await appState.changeActiveRoomMembers(removing: writer, eventID: "members-5", roomID: "room-1")
+        XCTAssertEqual(stale, AppLocalization.string(
+            "The room's members changed somewhere else just now. Try again.", table: .rooms))
 
         // A busy room says so in the words its reason means.
         box.refusal = RpcError(code: 4129, message: "busy", reason: "room_membership_busy")
