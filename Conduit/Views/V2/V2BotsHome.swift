@@ -2612,8 +2612,18 @@ struct BotPortraitMotion: ViewModifier {
     private var isNeedsYou: Bool { if case .needsYou = status { return true } else { return false } }
     private var isWaiting: Bool { if case .waitingOn = status { return true } else { return false } }
 
+    /// The working comet's turn. It runs as one repeating rotation, which
+    /// SwiftUI animates without building the portrait again each frame: a
+    /// grid of working bots drawn from a 30 fps clock kept the main thread
+    /// about 40% busy while nothing else moved (Gridania, 2026-12-16).
+    @State private var cometTurned = false
+
+    private var spins: Bool { animates && isWorking && !highlighted && !isNeedsYou }
+
     func body(content: Content) -> some View {
-        let moving = animates && (isWorking || isNeedsYou || isWaiting || finishedAt != nil)
+        // The comet turns by itself; only the breath, the creeping dashes
+        // and the ripple still read the clock.
+        let moving = animates && (isNeedsYou || isWaiting || finishedAt != nil)
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !moving)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             // 0 to 1 and back, once a breath.
@@ -2624,6 +2634,14 @@ struct BotPortraitMotion: ViewModifier {
                 .shadow(color: glowColor.opacity(glowOpacity(breath)), radius: isNeedsYou ? 14 + 6 * breath : 14)
                 .scaleEffect(1 + 0.04 * breath)
                 .overlay { ripple(now: context.date) }
+        }
+        .task(id: spins) {
+            // Back to the start at once, then round and round while it works.
+            var still = Transaction()
+            still.disablesAnimations = true
+            withTransaction(still) { cometTurned = false }
+            guard spins else { return }
+            withAnimation(.linear(duration: Self.lap).repeatForever(autoreverses: false)) { cometTurned = true }
         }
     }
 
@@ -2647,16 +2665,12 @@ struct BotPortraitMotion: ViewModifier {
         } else if isWorking && animates {
             ZStack {
                 BotFaceShape().strokeBorder(color.opacity(0.35), lineWidth: 2)
-                BotFaceShape()
-                    .strokeBorder(
-                        AngularGradient(
-                            gradient: Gradient(stops: cometStops),
-                            center: .center,
-                            startAngle: .degrees(0) + lap,
-                            endAngle: .degrees(360) + lap
-                        ),
-                        lineWidth: 3
-                    )
+                // The gradient turns under the ring's stroke; scaled past the
+                // frame so its corners stay covered as it turns.
+                AngularGradient(gradient: Gradient(stops: cometStops), center: .center)
+                    .scaleEffect(1.5)
+                    .rotationEffect(.degrees(cometTurned ? 360 : 0))
+                    .mask(BotFaceShape().strokeBorder(Color.white, lineWidth: 3))
                     .shadow(color: color.opacity(0.8), radius: 4)
             }
         } else if isWorking {

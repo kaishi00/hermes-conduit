@@ -155,12 +155,59 @@ enum CombinedBotsHomeOrder {
     }
 }
 
+/// What the combined Bots Home grid and its one-Hermes evidence were last
+/// built from, and what they came to. Each view of Bots Home, Chats' strip
+/// and the category lists asks for them several times a redraw, and a
+/// hidden tab redraws too, while building them walks every chat's id. The
+/// inputs are compared, not tracked: an array or dictionary nobody wrote
+/// to compares in O(1) by its storage, so an unchanged read costs a few
+/// comparisons, and any change, wherever it came from, builds them again.
+struct CombinedBotsMemo {
+    struct EvidenceInputs: Equatable {
+        let activeDashboardID: UUID?
+        let registry: SavedDashboardRegistry
+        let sessions: [SessionSummary]
+        let cronSessions: [SessionSummary]
+        let catalog: AllProfilesCatalog
+        let waits: [NeedsYouItem]
+        let otherWaits: [UUID: [NeedsYouItem]]
+        let chats: [UUID: CombinedDashboardChats]
+    }
+
+    struct ItemsInputs: Equatable {
+        let own: [BotProfile]
+        let activeDashboardID: UUID?
+        let registry: SavedDashboardRegistry
+        let otherBots: [UUID: CombinedDashboardBots]
+        let order: [String]
+        let evidence: [UUID?: Set<String>]
+    }
+
+    var evidence: (inputs: EvidenceInputs, value: [UUID?: Set<String>])?
+    var items: (inputs: ItemsInputs, value: [CombinedBotsHomeItem])?
+}
+
 extension AppState {
     /// Bots Home's grid while other combined dashboards' bots join it:
     /// every dashboard's bots in the group's one order, this dashboard's
     /// shown ones (`own`, in its own order) among them. Until it's arranged,
     /// each dashboard's in Saved Dashboards order, this one's included.
     func combinedBotsHomeItems(own: [BotProfile]) -> [CombinedBotsHomeItem] {
+        let inputs = CombinedBotsMemo.ItemsInputs(
+            own: own,
+            activeDashboardID: activeDashboardID,
+            registry: savedDashboardRegistry,
+            otherBots: combinedDashboardBots,
+            order: combinedBotsHomeOrder,
+            evidence: combinedHermesEvidence
+        )
+        if let memo = combinedBotsMemo.items, memo.inputs == inputs { return memo.value }
+        let items = buildCombinedBotsHomeItems(own: own)
+        combinedBotsMemo.items = (inputs, items)
+        return items
+    }
+
+    private func buildCombinedBotsHomeItems(own: [BotProfile]) -> [CombinedBotsHomeItem] {
         let (shown, twins) = combinedBotsHomeGroup(own: own)
         // Only this dashboard's bots: its own order, as before the group.
         let othersShown = shown.containsOther
@@ -216,6 +263,23 @@ extension AppState {
         // dashboard's scope, the one on screen would have none, and could
         // never be found to be that dashboard's twin (issue 3210).
         guard actingOnRuntimeOnScreen else { return act(onRuntime: runtimeOnScreen) { combinedHermesEvidence } }
+        let inputs = CombinedBotsMemo.EvidenceInputs(
+            activeDashboardID: activeDashboardID,
+            registry: savedDashboardRegistry,
+            sessions: sessions,
+            cronSessions: cronSessions,
+            catalog: allProfilesCatalog,
+            waits: needsYou.items,
+            otherWaits: needsYou.otherDashboards,
+            chats: combinedDashboardChats
+        )
+        if let memo = combinedBotsMemo.evidence, memo.inputs == inputs { return memo.value }
+        let evidence = buildCombinedHermesEvidence()
+        combinedBotsMemo.evidence = (inputs, evidence)
+        return evidence
+    }
+
+    private func buildCombinedHermesEvidence() -> [UUID?: Set<String>] {
         // On a dashboard outside the group, the group's own are still kept
         // and answered in place: they have their evidence, it has none.
         let onScreenIsCombined = isInCombinedGroup(activeDashboardID)
