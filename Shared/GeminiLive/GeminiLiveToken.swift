@@ -99,8 +99,10 @@ struct GeminiLiveToken: Equatable {
     func chosenQwenVoice(_ chosen: String?) -> String {
         let value = chosen?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !value.isEmpty else { return qwenVoice }
-        if isQwenTokenPlan, !value.lowercased().hasPrefix("longan") { return qwenVoice }
-        return value
+        guard isQwenTokenPlan else { return value }
+        // The plan's voice ids are lowercase; "Longanqian" names the same one.
+        let lowered = value.lowercased()
+        return lowered.hasPrefix("longan") ? lowered : qwenVoice
     }
 
     /// The URL to open: the plugin's WebSocket URL with the single-use token

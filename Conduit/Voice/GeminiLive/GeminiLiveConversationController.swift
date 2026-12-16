@@ -631,6 +631,8 @@ final class GeminiLiveConversationController: ObservableObject {
         isSpeakerMuted = false
         output.setMuted(false)
         phase = .connecting
+        // The new call's host says again whether it takes photos.
+        takesPhotos = true
         transcript = []
         finishedTurn = nil
         hasSentOpening = false

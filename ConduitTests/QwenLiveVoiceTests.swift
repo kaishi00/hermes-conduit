@@ -578,6 +578,7 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(token.chosenQwenVoice(nil), "longanlufeng")
         XCTAssertEqual(token.chosenQwenVoice("Cherry"), "longanlufeng")
         XCTAssertEqual(token.chosenQwenVoice(" longanxiaoxin "), "longanxiaoxin")
+        XCTAssertEqual(token.chosenQwenVoice("Longanqian"), "longanqian")
         let omni = GeminiLiveToken(token: "st-test", expiresAt: nil, newSessionExpiresAt: nil,
             model: "qwen3.8-omni-flash-realtime",
             webSocketURL: URL(string: "wss://workspace.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime")!, provider: .qwen)
