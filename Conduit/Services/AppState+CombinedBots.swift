@@ -159,9 +159,10 @@ enum CombinedBotsHomeOrder {
 /// built from, and what they came to. Each view of Bots Home, Chats' strip
 /// and the category lists asks for them several times a redraw, and a
 /// hidden tab redraws too, while building them walks every chat's id. The
-/// inputs are compared, not tracked: an array or dictionary nobody wrote
-/// to compares in O(1) by its storage, so an unchanged read costs a few
-/// comparisons, and any change, wherever it came from, builds them again.
+/// inputs are compared, not tracked: an array nobody wrote to compares at
+/// once by its storage, any other one row by row without hashing, and any
+/// change, wherever it came from, builds them again. A dashboard with no
+/// other dashboard's bots on its grid skips the memo and the evidence.
 struct CombinedBotsMemo {
     struct EvidenceInputs: Equatable {
         let activeDashboardID: UUID?
@@ -193,6 +194,10 @@ extension AppState {
     /// shown ones (`own`, in its own order) among them. Until it's arranged,
     /// each dashboard's in Saved Dashboards order, this one's included.
     func combinedBotsHomeItems(own: [BotProfile]) -> [CombinedBotsHomeItem] {
+        // No other dashboard's bots: this one's own, with no evidence to read.
+        guard !otherCombinedDashboardsBots.isEmpty else {
+            return own.map { CombinedBotsHomeItem(dashboardID: activeDashboardID, kind: .own($0)) }
+        }
         let inputs = CombinedBotsMemo.ItemsInputs(
             own: own,
             activeDashboardID: activeDashboardID,
