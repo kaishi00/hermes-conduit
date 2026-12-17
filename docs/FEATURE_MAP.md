@@ -3820,8 +3820,8 @@ chat's own window (done) · the chat header's Browser button, in the main
 window, a chat's own window and a docked chat, and Settings › Browser & this
 computer › Browser button opens (done, desktop#1193) · a chat docked from another dashboard (done: its
 Browser tab and its bot's opens show the bot's browser beside it in the main
-window, the page laid where the docked frame's panel sits, desktop#1088; a Studio film chat (done: the Studio window says where the film chat's frame sits, and its panel draws the bot's page there, desktop#2002);
-before it they opened the browser's own window) · the browser's own window
+window, the page laid where the docked frame's panel sits, desktop#1088;
+before it they opened the browser's own window) · a Studio film chat (done: the Studio window says where the film chat's frame sits, and its panel draws the bot's page there, desktop#2002) · the browser's own window
 (done) · the composer's Viewing chip and the page menu's Ask (done) · Mark
 mode: the Mark button in the browser's bar (a pin that says Mark) and the
 page menu's Mark This, which starts with what was right-clicked (done,
