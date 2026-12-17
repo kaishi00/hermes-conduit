@@ -378,7 +378,10 @@ final class DashboardSessionIsolationTests: XCTestCase {
             }
             sawMarker = sawMarker || cookies.contains { $0.value == "before-bridge" }
             guard ContinuousClock.now < deadline else { break }
-            try await Task.sleep(for: .milliseconds(100))
+            // About ten reads, not thirty: each read is a chance for the
+            // hosted simulator's store to stop answering (Nightly 2026-12-15
+            // and 12-16), and a third of a second is still far from idle.
+            try await Task.sleep(for: .milliseconds(300))
         }
         XCTAssertTrue(sawMarker, "the reads saw the store's own cookie, so an empty answer proves nothing")
         withExtendedLifetime(bridge) {}
