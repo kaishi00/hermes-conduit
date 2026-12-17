@@ -415,8 +415,8 @@ struct V2VoiceButtonContent: View, Equatable {
             let navigation = appState.chatNavigationGeneration
             let chat = appState.durableComposerDraftKeyOnScreen
             // A second tap in the same chat changes nothing; one held in a
-            // chat left meanwhile gives way.
-            guard heldTap?.isFor(navigation: navigation, chat: chat, sameChat: { appState.composerDraftKeysAreSameChat($0, $1) }) != true else { return }
+            // chat left meanwhile, or past its limit, gives way.
+            guard heldTap?.fires(navigation: navigation, chat: chat, sameChat: { appState.composerDraftKeysAreSameChat($0, $1) }) != true else { return }
             Haptics.selection()
             heldTap = ResyncHeldTap(navigation: navigation, chat: chat)
         }
