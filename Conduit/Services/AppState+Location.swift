@@ -89,6 +89,19 @@ extension AppState {
                 )
             }
         }
+        // Another combined dashboard kept connected beside the one on
+        // screen: through its own connection, no switch and no host pass.
+        if activeDashboardID != binding.dashboardID, let bridge = contextUploadBridge(for: binding.dashboardID) {
+            return { [weak self] path, method, body in
+                guard let self, bridge === self.contextUploadBridge(for: binding.dashboardID) else {
+                    throw DashboardTicketBridgeError.notReady
+                }
+                return try await bridge.requestJSON(
+                    path: DashboardPath.withProfile(path, profile: binding.profile),
+                    method: method, body: body, timeoutMilliseconds: 15_000
+                )
+            }
+        }
         guard let pass = LocationKeychain.loadHostPass(), pass.dashboardID == binding.dashboardID else { return nil }
         return { path, method, body in
             // Forgotten since (the dashboard was removed): nothing goes there.

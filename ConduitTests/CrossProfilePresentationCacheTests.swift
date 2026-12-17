@@ -3974,6 +3974,22 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(appState.readingTasksRuntime { appState.cronJobs.map(\.id) }, ["here"])
         XCTAssertFalse(appState.focusTasksOnFarProfile("atlas", in: mac.id), "not kept: the tap switches")
         XCTAssertFalse(appState.focusTasksOnFarProfile("default", in: vps.id), "the one on screen is a profile pick")
+    /// What the phone shares goes to the dashboard it was turned on for
+    /// through that one's kept connection while another combined one is on
+    /// screen, and through none once it's let go (the pass then pauses).
+    func testSharedPhoneDataGoesThroughAKeptDashboardsConnection() async throws {
+        let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations)
+        await appState.switchDashboard(to: vps.id)
+        XCTAssertTrue(appState.contextUploadBridge(for: vps.id) === appState.dashboardTicketBridge, "the one on screen's")
+        let kept = try XCTUnwrap(appState.keptDashboardRuntimes[mac.id], "Mac is kept")
+        if kept.client.isConnected {
+            XCTAssertTrue(appState.contextUploadBridge(for: mac.id) === kept.bridge, "its kept connection, no switch")
+        } else {
+            XCTAssertNil(appState.contextUploadBridge(for: mac.id), "a kept client not connected takes nothing")
+        }
+        appState.letGoCombinedDashboard(mac.id)
+        XCTAssertNil(appState.contextUploadBridge(for: mac.id), "let go: nothing to send through")
     }
 
     /// A strip chip whose profile its Hermes deleted since the last read
