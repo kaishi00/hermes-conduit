@@ -6,9 +6,9 @@ import XCTest
 /// one, start read when first seen, and count in the app icon's number.
 /// An extension, so no new class to plan.
 extension NotificationCopyTests {
-    private func unreadBot(lastActive: Double?) -> BotProfile {
+    private func unreadBot(lastActive: Double?, hidden: Bool = false) -> BotProfile {
         BotProfile(name: "atlas", botTitle: nil, displayName: "Atlas", profileDescription: "", model: nil,
-                   provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
+                   provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: hidden,
                    appearanceColor: nil,
                    canonicalSession: BotCanonicalSession(id: "bot-canon", resolvedID: "bot-tip",
                                                          lastActive: lastActive, preview: nil),
@@ -114,6 +114,17 @@ extension NotificationCopyTests {
         // Both times are the host's, so no clock slack hides this one.
         appState.botRoster = [unreadBot(lastActive: 1_002)]
         XCTAssertTrue(appState.isBotChatUnread(appState.botRoster[0]))
+    }
+
+    @MainActor
+    func testAHiddenBotIsntSeeded() {
+        let (appState, _) = unreadAppState("BotsHomeUnreadHidden")
+        appState.chatReadStateNow = { Date(timeIntervalSince1970: 1_000) }
+        appState.botRoster = [unreadBot(lastActive: 1_000, hidden: true)]
+        appState.seedBotsHomeReadBaselines(bots: appState.botRoster)
+        // Its mark would tell the badge its delivered notifications were read.
+        XCTAssertNil(appState.chatReadState.botChatSeenTime(for: ["bot-canon", "bot-tip"]))
+        XCTAssertFalse(appState.isBotChatUnread(appState.botRoster[0]), "And it wears no dot")
     }
 
     @MainActor
