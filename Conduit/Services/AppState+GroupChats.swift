@@ -1341,9 +1341,8 @@ extension AppState {
                 // Gap detected (the replay's own flag, or a poll event that
                 // jumped past unseen events): resync from the room's
                 // authoritative cursor instead of rendering a hole. The
-                // resync refreshes driver status itself. The page's own
-                // events still say who changed, so people are re-read too.
-                rereadActiveRoomPeopleForPosts(fresh)
+                // resync refreshes driver status itself, and reads the
+                // people for a roster change in the tail it takes.
                 await resyncActiveRoom(epoch: epoch)
                 return
             }
@@ -1575,10 +1574,15 @@ extension AppState {
             activeRoomReplay = fresh
             activeRoomLogRead = state.roomID
             settlePendingRoomSend(from: fresh.events)
-            // Its first linked person came in what was missed (a poll's gap
-            // or a send that skipped events): read who's who once the tail
-            // is in, as the state poll does.
-            if bringsFirstLinked { Task { await self.readActiveRoomPeople(epoch: epoch) } }
+            // What was missed (a poll's gap or a send that skipped events)
+            // may hold a roster change: the people are read for it once the
+            // tail is in, through the one-at-a-time reread. Its first
+            // linked person reads them even with no roster change shown.
+            if fresh.events.contains(where: { $0.kind == "room.members_changed" }) {
+                rereadActiveRoomPeopleForPosts(fresh.events)
+            } else if bringsFirstLinked {
+                Task { await self.readActiveRoomPeople(epoch: epoch) }
+            }
         } catch {
             // The room is taken already: its people are read even when the
             // tail isn't, since the next resync sees it linked.
