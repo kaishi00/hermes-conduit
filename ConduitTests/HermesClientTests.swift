@@ -2362,6 +2362,30 @@ final class HermesClientTests: XCTestCase {
         XCTAssertNotNil(cursors.cursor(dashboard: "d", session: "other-0"))
     }
 
+    /// The chat used last is the one kept past the capacity.
+    func testReplayCursorsDropTheChatUsedLongestAgo() {
+        let cursors = ReplayCursors()
+        cursors.note(ReplayCursor(epoch: "e", sequence: 1), dashboard: "d", session: "daily")
+        for index in 0..<(ReplayCursors.capacity - 1) {
+            cursors.note(ReplayCursor(epoch: "e", sequence: 1), dashboard: "d", session: "other-\(index)")
+        }
+        cursors.advance(to: 2, dashboard: "d", session: "daily")
+        cursors.note(ReplayCursor(epoch: "e", sequence: 1), dashboard: "d", session: "newest")
+        XCTAssertEqual(cursors.cursor(dashboard: "d", session: "daily")?.sequence, 2, "used since: kept")
+        XCTAssertNil(cursors.cursor(dashboard: "d", session: "other-0"), "used longest ago: dropped")
+    }
+
+    /// A resume names its stored id under any of its names.
+    func testASnapshotsIdsIncludeEveryNameOfItsStoredId() {
+        let ids = HermesClient.snapshotSessionIDs([
+            "session_id": AnyCodable.from("runtime"),
+            "storedSessionId": AnyCodable.from("stored"),
+            "session_key": AnyCodable.from("key"),
+            "stored_session_id": AnyCodable.from("")
+        ], asked: "asked")
+        XCTAssertEqual(ids, ["asked", "runtime", "stored", "key"])
+    }
+
     /// A chat's ids share one cursor: an event under the runtime id moves
     /// the one a return resumes by.
     func testAChatsIdsShareOneReplayCursor() {

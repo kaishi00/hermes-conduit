@@ -3034,8 +3034,7 @@ final class HermesClient: ObservableObject {
     /// carries both fences, and a resume the prompts still open.
     private func noteAuthorityFences(fromSnapshot object: [String: AnyCodable], sessionId: String) {
         guard speaksSessionAuthority else { return }
-        let ids = Set([sessionId, object["session_id"]?.stringValue, object["stored_session_id"]?.stringValue]
-            .compactMap { $0 }.filter { !$0.isEmpty })
+        let ids = Self.snapshotSessionIDs(object, asked: sessionId)
         let running = object["running"]?.boolValue
         let snapshotTurn = Self.exactIntValue(object["execution_generation"])
         for id in ids {
@@ -3669,14 +3668,15 @@ final class HermesClient: ObservableObject {
         let request = JsonRpcRequest(id: incrementRequestId(), method: "session.events.since", params: params)
         guard let body = try? JSONEncoder().encode(request) else { return }
         logger.notice("Sending the reconnect replay ahead of a resume")
-        socket.send(.string(String(decoding: body, as: UTF8.self))) { _ in }
+        socket.send(.string(String(decoding: body, as: UTF8.self))) { [logger] error in
+            if let error { logger.notice("The reconnect replay wasn't sent: \(error.localizedDescription, privacy: .public)") }
+        }
     }
 
     /// The resume's replay cursor (`replay_epoch`, `last_sequence`), under
     /// every id it answered for, and the chat counted as held by this socket.
     private func noteReplayCursor(fromSnapshot object: [String: AnyCodable], sessionId: String) {
-        let ids = Set([sessionId, object["session_id"]?.stringValue, object["stored_session_id"]?.stringValue]
-            .compactMap { $0 }.filter { !$0.isEmpty })
+        let ids = Self.snapshotSessionIDs(object, asked: sessionId)
         resumedOnThisSocket.formUnion(ids)
         guard speaksSessionAuthority, let epoch = object["replay_epoch"]?.stringValue, !epoch.isEmpty,
               let sequence = Self.exactIntValue(object["last_sequence"]), sequence >= 0 else { return }
@@ -3690,6 +3690,14 @@ final class HermesClient: ObservableObject {
         guard speaksSessionAuthority, let event, let sessionId = event["session_id"]?.stringValue,
               !sessionId.isEmpty, let sequence = Self.exactIntValue(event["seq"]) else { return }
         ReplayCursors.shared.advance(to: sequence, dashboard: connection.baseUrl, session: sessionId)
+    }
+
+    /// The ids a snapshot answered for: the one asked, its runtime id and
+    /// its stored id, under any of the names a resume gives it.
+    static func snapshotSessionIDs(_ object: [String: AnyCodable], asked sessionId: String) -> Set<String> {
+        Set([sessionId, object["session_id"]?.stringValue, object["stored_session_id"]?.stringValue,
+             object["storedSessionId"]?.stringValue, object["session_key"]?.stringValue]
+            .compactMap { $0 }.filter { !$0.isEmpty })
     }
 
     /// The `session.resume` response, with its open requests taken in.
@@ -8702,6 +8710,7 @@ final class ReplayCursors {
         } else {
             cursors[group] = cursor
         }
+        touch(group)
         while order.count > Self.capacity { drop(order.removeFirst()) }
     }
 
@@ -8711,6 +8720,15 @@ final class ReplayCursors {
               sequence > cursor.sequence else { return }
         cursor.sequence = sequence
         cursors[group] = cursor
+        touch(group)
+    }
+
+    /// The chat used last goes last, so the one past the capacity is the
+    /// one used longest ago.
+    private func touch(_ group: Int) {
+        guard order.last != group, let index = order.firstIndex(of: group) else { return }
+        order.remove(at: index)
+        order.append(group)
     }
 
     private func leave(_ key: String, group: Int) {
