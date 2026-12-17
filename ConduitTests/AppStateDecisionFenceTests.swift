@@ -2006,6 +2006,11 @@ final class AppStateDecisionFenceTests: XCTestCase {
         appState.appLanguageDidChange()
         XCTAssertEqual(appState.slashCommands.map(\.name), AppState.builtInSlashCommands.map(\.name))
         XCTAssertNil(appState.slashCatalogOwner)
+        XCTAssertTrue(appState.slashCatalogPayloads.isEmpty)
+        XCTAssertTrue(appState.slashCommandsByOwner.isEmpty)
+        appState.showSlashCatalog(of: "specialist")
+        XCTAssertEqual(appState.slashCommands.map(\.name), AppState.builtInSlashCommands.map(\.name),
+                       "a reset forgets every profile's last list")
     }
 
     // MARK: - Live Legacy Submission & Error State Precedence Tests

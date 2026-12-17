@@ -267,8 +267,8 @@ extension AppState {
             slashCommandsByOwner[scope.owner] = Self.normalizedSlashCatalog(result)
             showSlashCatalog(of: scope.owner)
         } catch {
-            // Non-fatal: the same profile's last list stays, and a chat of
-            // another profile keeps the built-in commands.
+            // Non-fatal: the chat's profile's last list stays, else the
+            // built-in commands; never another profile's.
         }
     }
 
