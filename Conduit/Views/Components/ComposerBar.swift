@@ -887,11 +887,12 @@ struct ComposerBar: View {
         }
     }
 
-    /// The chat on screen's Predictive strip, or a kept chat's own (stage 4c);
-    /// it grows in and folds away on its own short ease (PredictiveRow).
+    /// The chat on screen's Predictive strip, or a kept chat's own (stage 4c,
+    /// asked by KeptChatPredictiveWatcher outside this composer); it grows in
+    /// and folds away on its own short ease (PredictiveRow).
     @ViewBuilder private var predictiveStrip: some View {
         if let kept = chat as? KeptComposerChat {
-            KeptChatPredictiveRow(chat: kept.chat, appState: appState)
+            PredictiveRow(store: kept.chat.state.predictive, appState: appState, keptChat: kept.chat)
                 .padding(.top, 2)
         } else if writesToChatOnScreen {
             PredictiveRow(store: appState.predictive, appState: appState)
