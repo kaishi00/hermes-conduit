@@ -1368,7 +1368,12 @@ extension AppState {
                 // Desktop) comes in with a newer revision: Members shows it
                 // and the next change sends it (issue 4704).
                 if let shown = activeRoomSurface?.room, shown.roomID == room.roomID, room.revision > shown.revision {
+                    let wasLinked = hasLinkedPeople(shown)
                     adoptChangedRoom(room)
+                    // Its first linked person came with this change: the
+                    // log's roster change was let go as unlinked, so read
+                    // who's who now.
+                    if !wasLinked, hasLinkedPeople(room) { await refreshActiveRoomPeople() }
                 }
                 sweepRoomApprovalAnswers()
             }

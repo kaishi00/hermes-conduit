@@ -143,7 +143,8 @@ extension AppState {
     /// change and the next one sends the new revision. With `runtime` and
     /// `dashboardID` (an answer that came back across an await), the list
     /// is that dashboard's and the screen takes it only while it still
-    /// shows that dashboard's hosted room, not a linked copy of it.
+    /// shows that dashboard's hosted room (in place too, while another
+    /// dashboard is selected), not a linked copy of it.
     func adoptChangedRoom(_ changed: GroupRoom, onRuntime runtime: DashboardRuntime? = nil, dashboardID: UUID? = nil) {
         act(onRuntime: runtime ?? shownRuntime) {
             if let index = groupRooms.firstIndex(where: { $0.roomID == changed.roomID }),
@@ -151,7 +152,6 @@ extension AppState {
                 groupRooms[index] = changed
             }
         }
-        if let runtime, runtime !== shownRuntime { return }
         guard let surface = activeRoomSurface, surface.room.roomID == changed.roomID,
               surface.room.revision <= changed.revision else { return }
         if let dashboardID, surface.dashboardID != dashboardID || surface.copy != nil { return }
