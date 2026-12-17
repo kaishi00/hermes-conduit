@@ -443,7 +443,7 @@ extension AppState {
             // the outer row when a nested `session` doesn't say.
             source: stringValue(object["source"]) ?? stringValue(rawObject["source"]),
             // How its push outcome names it (notifier issue 1490).
-            executionID: stringValue(object["cron_execution_id"] ?? rawObject["cron_execution_id"]).flatMap { $0.isEmpty ? nil : $0 }
+            executionID: stringValue(object["cron_execution_id"]) ?? stringValue(rawObject["cron_execution_id"])
         )
     }
 
