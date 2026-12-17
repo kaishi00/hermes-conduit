@@ -65,7 +65,13 @@ struct PredictiveRow: View {
         } else {
             replies = (forDraft ? pauseOn : repliesOn) ? store.currentReplies : []
         }
-        return next.isEmpty && replies.isEmpty ? nil : Shown(next: next, replies: replies)
+        // One chip per wording: the strip keys its chips by their words.
+        return next.isEmpty && replies.isEmpty ? nil : Shown(next: unique(next), replies: unique(replies))
+    }
+
+    private static func unique(_ guesses: [Predictive.Guess]) -> [Predictive.Guess] {
+        var seen = Set<String>()
+        return guesses.filter { seen.insert($0.text).inserted }
     }
 
     private func strip(_ shown: Shown) -> some View {

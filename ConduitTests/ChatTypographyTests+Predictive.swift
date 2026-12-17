@@ -1007,5 +1007,11 @@ extension ChatTypographyTests {
         XCTAssertEqual(shown?.next.map(\.text), [" the share"])
         XCTAssertEqual(shown?.replies.map(\.text), ["Can you delete old snapshots?"])
         XCTAssertNil(PredictiveRow.shown(store, repliesOn: true, pauseOn: false))
+
+        // A repeated guess shows once: the strip keys its chips by their words.
+        store.draftChanged("")
+        store.setScreen(.init(sessionID: "s1", messageID: "a2"))
+        store.showReplies([.init(text: "Okay", p: 0.6), .init(text: "Okay", p: 0.4)], for: .init(sessionID: "s1", messageID: "a2"))
+        XCTAssertEqual(PredictiveRow.shown(store, repliesOn: true, pauseOn: false)?.replies.map(\.text), ["Okay"])
     }
 }
