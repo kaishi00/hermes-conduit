@@ -200,7 +200,21 @@ extension AppState {
                     maxResponseBytes: DataURLLimits.maxJSONResponseBytes
                 )
                 guard profile == activeProfile, shownBot.cronRunsLoad == load else { return }
-                answerCronRuns(cronRunValues(from: result).compactMap(decodeCronRun).filter(inProfile))
+                let runs = cronRunValues(from: result).compactMap(decodeCronRun).filter(inProfile)
+                answerCronRuns(runs)
+                // What each run's notification came to, from the notifier
+                // plugin, laid over the runs once it answers; without it, or
+                // when the read fails, the runs show as before.
+                guard notifierPlugin.reports(CronPushOutcome.capability), !runs.isEmpty,
+                      let outcomes = try? await dashboard.requestJSON(
+                        path: CronPushOutcome.path(jobID: job.id, profile: profile),
+                        method: "GET",
+                        body: nil,
+                        timeoutMilliseconds: 12_000,
+                        maxResponseBytes: DataURLLimits.maxJSONResponseBytes
+                      ),
+                      profile == activeProfile, shownBot.cronRunsLoad == load else { return }
+                cronRuns = CronPushOutcome.merged(runs, with: CronPushOutcome.rows(from: outcomes))
             } else if let gateway, let runs = try await gateway() {
                 guard profile == activeProfile, shownBot.cronRunsLoad == load else { return }
                 answerCronRuns(runs.filter { $0.isRun(ofJob: job.id) && inProfile($0) })
@@ -427,7 +441,9 @@ extension AppState {
             jobID: ["job_id", "cron_job_id"].lazy.compactMap { object[$0] as? String }.first { !$0.isEmpty },
             // An agent run or a script's output-only fire (issue 3455), from
             // the outer row when a nested `session` doesn't say.
-            source: stringValue(object["source"]) ?? stringValue(rawObject["source"])
+            source: stringValue(object["source"]) ?? stringValue(rawObject["source"]),
+            // How its push outcome names it (notifier issue 1490).
+            executionID: stringValue(object["cron_execution_id"] ?? rawObject["cron_execution_id"]).flatMap { $0.isEmpty ? nil : $0 }
         )
     }
 
