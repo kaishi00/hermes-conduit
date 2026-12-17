@@ -113,7 +113,7 @@ final class StudioFilmModel: ObservableObject {
             // the page's poll reads the film every 15 s: an unchanged one changes nothing on screen
             if film != self.film { self.film = film }
             if failure != nil { failure = nil }
-            if sentUnread { sentUnread = false }
+            if sentUnread { sentUnread = false; sentUnreadWasWithdraw = false }
         } catch {
             guard read == reads else { return }
             failure = StudioWords.failure(error)

@@ -3034,7 +3034,7 @@ struct CronJobDetailSheet: View {
                             ForEach(appState.cronRunsJobID == job.id ? appState.cronRuns : []) { run in
                                 if run.opensChat {
                                     Button { appState.dismissSidebarDrawer(opening: true); dismiss(); appState.requestOpenSession(run.id) } label: {
-                                        HStack { VStack(alignment: .leading) { Text(run.displayName).lineLimit(1); Text(run.model ?? "Hermes").scaledFont(.caption).foregroundStyle(.secondary) }; Spacer(); Text(run.timeLabel()).scaledFont(.caption2).foregroundStyle(.conduitTertiary) }
+                                        HStack { VStack(alignment: .leading) { Text(run.displayName).lineLimit(1); Text(run.model ?? "Hermes").scaledFont(.caption).foregroundStyle(.secondary); CronRunPushOutcomeLine(run: run) }; Spacer(); Text(run.timeLabel()).scaledFont(.caption2).foregroundStyle(.conduitTertiary) }
                                     }
                                     .buttonStyle(.plain)
                                 } else {
@@ -3123,6 +3123,7 @@ struct CronRunOutputRow: View {
                     if !expanded {
                         outputText.lineLimit(2)
                     }
+                    CronRunPushOutcomeLine(run: run)
                 }
                 .contentShape(Rectangle())
             }
@@ -3131,7 +3132,7 @@ struct CronRunOutputRow: View {
             // Named by its title and time: the output is read as its own
             // text once open, not as the toggle's name. With none, the value
             // says so, since the label hides the row's own line.
-            .accessibilityLabel([name, run.timeLabel()].filter { !$0.isEmpty }.joined(separator: ", "))
+            .accessibilityLabel([name, run.timeLabel(), run.pushOutcome?.label ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
             .accessibilityHint(output == nil ? "" : expanded ? AppLocalization.string("Shows less") : AppLocalization.string("Shows this run's output. It has no chat.", table: .chat))
             .accessibilityValue(output == nil ? AppLocalization.string("No output recorded.", table: .chat) : expanded ? AppLocalization.string("Expanded") : AppLocalization.string("Collapsed"))
             if expanded {
@@ -3145,6 +3146,23 @@ struct CronRunOutputRow: View {
             .scaledFont(.caption)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A Run history row's line for what its notification came to (notifier
+/// issue 1490): delivered, held back and why, failed and why, or uncertain.
+/// Nothing when the host's plugin has no record of the run.
+struct CronRunPushOutcomeLine: View {
+    let run: CronRun
+
+    var body: some View {
+        if let outcome = run.pushOutcome {
+            Label(outcome.label, systemImage: outcome.symbol)
+                .labelStyle(.titleAndIcon)
+                .lineLimit(2)
+                .scaledFont(.caption2)
+                .foregroundStyle(outcome.kind == .failed ? AnyShapeStyle(Color.orange) : AnyShapeStyle(HierarchicalShapeStyle.secondary))
+        }
     }
 }
 

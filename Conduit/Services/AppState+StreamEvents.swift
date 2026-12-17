@@ -979,9 +979,10 @@ extension AppState {
             // delivery. Known limit: two genuine reviews with identical
             // text and nothing between them collapse into one row. The event
             // carries no server sequence to dedupe on,
-            // and Conduit does not replay session events on reconnect
-            // (`session.events.since` is used for rooms only), so a
-            // non-adjacent replay is not a path this has to absorb.
+            // and the reconnect replay's answer (`session.events.since`
+            // ahead of a resume) is dropped whole, so its events never
+            // arrive as live frames: a non-adjacent replay is not a path
+            // this has to absorb.
             if let last = messages.last, last.review == activity { return }
             // A mid-turn row must not land below the live reasoning card's
             // eventual commit — settle first so chronology matches the

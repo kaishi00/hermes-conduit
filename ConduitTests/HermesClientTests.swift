@@ -5,6 +5,13 @@ import UIKit
 @MainActor
 final class HermesClientTests: XCTestCase {
 
+    override func setUp() {
+        super.setUp()
+        // A resume on the session authority keeps its chat's replay cursor
+        // for the next socket; each test starts with none.
+        ReplayCursors.shared.removeAll()
+    }
+
     // MARK: - rpc() guard
 
     func testRPCGuardRejectsBeforeHandshake() async throws {
@@ -2250,6 +2257,154 @@ final class HermesClientTests: XCTestCase {
         if let error { reply["error"] = error } else { reply["result"] = result }
         try await deliverFrame(reply, to: socket, file: file, line: line)
         return frame["params"] as? [String: Any] ?? [:]
+    }
+
+    // MARK: - The reconnect replay ahead of a resume
+
+    private func sentFrame(_ socket: FakeSocket, at index: Int) throws -> [String: Any] {
+        try XCTUnwrap(JSONSerialization.jsonObject(with: Data(socket.sentTexts[index].utf8)) as? [String: Any])
+    }
+
+    /// A chat resumed on one socket, its events seen to seq 14, is resumed
+    /// on the next socket after a `session.events.since` from that cursor,
+    /// sent just ahead of the resume and never waited for; the same socket
+    /// resumes it again without one.
+    func testANewSocketSaysWhereTheChatsEventsStoodBeforeItResumesIt() async throws {
+        ReplayCursors.shared.removeAll()
+        defer { ReplayCursors.shared.removeAll() }
+        let (first, firstSocket) = try await authorityClient()
+        var before = firstSocket.sentTexts.count
+        let opened = Task { try await first.openSession("local-1") }
+        try await answerRequest(on: firstSocket, after: before, method: "session.resume", result: [
+            "session_id": "local-1", "replay_epoch": "epoch-a", "last_sequence": 10, "messages": [Any]()
+        ])
+        _ = try await awaitResult(of: opened, "the first resume")
+        try await deliverFrame([
+            "jsonrpc": "2.0", "method": "event",
+            "params": ["type": "status.update", "session_id": "local-1", "seq": 14, "payload": [String: Any]()]
+        ], to: firstSocket)
+        XCTAssertEqual(ReplayCursors.shared.cursor(dashboard: "https://test.example", session: "local-1"),
+                       ReplayCursor(epoch: "epoch-a", sequence: 14))
+
+        // The same socket already holds the chat: a plain resume.
+        before = firstSocket.sentTexts.count
+        let again = Task { try await first.openSession("local-1") }
+        try await answerRequest(on: firstSocket, after: before, method: "session.resume",
+                                result: ["session_id": "local-1", "messages": [Any]()])
+        _ = try await awaitResult(of: again, "the second resume on one socket")
+        first.disconnect()
+
+        let (second, socket) = try await authorityClient()
+        before = socket.sentTexts.count
+        let reopened = Task { try await second.openSession("local-1", profile: "analyst") }
+        await waitForSends(before + 2, on: socket)
+        let replay = try sentFrame(socket, at: before)
+        XCTAssertEqual(replay["method"] as? String, "session.events.since")
+        let params = try XCTUnwrap(replay["params"] as? [String: Any])
+        XCTAssertEqual(params["session_id"] as? String, "local-1")
+        XCTAssertEqual(params["profile"] as? String, "analyst", "the resume's own profile, as the resume names")
+        XCTAssertEqual(params["last_seen"] as? Int, 14)
+        XCTAssertEqual(params["replay_epoch"] as? String, "epoch-a")
+        let resume = try sentFrame(socket, at: before + 1)
+        XCTAssertEqual(resume["method"] as? String, "session.resume", "the resume goes without waiting for the replay")
+        XCTAssertEqual((resume["params"] as? [String: Any])?["profile"] as? String, "analyst")
+        // The replay's answer is no request's: dropped, the resume's lands.
+        try await deliverFrame(["jsonrpc": "2.0", "id": try XCTUnwrap(replay["id"] as? Int),
+                                "result": ["events": [Any](), "snapshot_required": false]], to: socket)
+        try await deliverFrame(["jsonrpc": "2.0", "id": try XCTUnwrap(resume["id"] as? Int), "result": [
+            "session_id": "local-1", "replay_epoch": "epoch-a", "last_sequence": 20, "messages": [Any]()
+        ]], to: socket)
+        _ = try await awaitResult(of: reopened, "the resume on the new socket")
+        XCTAssertEqual(ReplayCursors.shared.cursor(dashboard: "https://test.example", session: "local-1"),
+                       ReplayCursor(epoch: "epoch-a", sequence: 20))
+        second.disconnect()
+    }
+
+    /// Without the session authority, or with no cursor kept, a resume is
+    /// the only frame.
+    func testAResumeWithNoCursorOrNoAuthoritySendsNoReplay() async throws {
+        ReplayCursors.shared.removeAll()
+        defer { ReplayCursors.shared.removeAll() }
+        let (authority, authoritySocket) = try await authorityClient()
+        var before = authoritySocket.sentTexts.count
+        let fresh = Task { try await authority.openSession("local-2") }
+        try await answerRequest(on: authoritySocket, after: before, method: "session.resume",
+                                result: ["session_id": "local-2", "messages": [Any]()])
+        _ = try await awaitResult(of: fresh, "a resume with no cursor")
+        authority.disconnect()
+
+        ReplayCursors.shared.note(ReplayCursor(epoch: "epoch-b", sequence: 3), dashboard: "https://test.example",
+                                  session: "local-3")
+        let (dashboard, dashboardSocket) = try await connectedClientForServerRequests()
+        try await advertise(dashboardSocket, result: [:])
+        XCTAssertFalse(dashboard.speaksSessionAuthority)
+        before = dashboardSocket.sentTexts.count
+        let plain = Task { try await dashboard.openSession("local-3") }
+        try await answerRequest(on: dashboardSocket, after: before, method: "session.resume",
+                                result: ["session_id": "local-3", "messages": [Any]()])
+        _ = try await awaitResult(of: plain, "a resume on hermes dashboard")
+        dashboard.disconnect()
+    }
+
+    func testReplayCursorsMoveForwardAndDropTheOldest() {
+        let cursors = ReplayCursors()
+        cursors.note(ReplayCursor(epoch: "e", sequence: 5), dashboard: "d", session: "s")
+        cursors.advance(to: 3, dashboard: "d", session: "s")
+        XCTAssertEqual(cursors.cursor(dashboard: "d", session: "s")?.sequence, 5, "never back")
+        cursors.advance(to: 9, dashboard: "d", session: "s")
+        XCTAssertEqual(cursors.cursor(dashboard: "d", session: "s")?.sequence, 9)
+        cursors.advance(to: 4, dashboard: "d", session: "unseen")
+        XCTAssertNil(cursors.cursor(dashboard: "d", session: "unseen"), "an event alone names no epoch")
+        for index in 0..<ReplayCursors.capacity {
+            cursors.note(ReplayCursor(epoch: "e", sequence: 1), dashboard: "d", session: "other-\(index)")
+        }
+        XCTAssertNil(cursors.cursor(dashboard: "d", session: "s"), "the oldest goes past the capacity")
+        XCTAssertNotNil(cursors.cursor(dashboard: "d", session: "other-0"))
+    }
+
+    /// The chat used last is the one kept past the capacity.
+    func testReplayCursorsDropTheChatUsedLongestAgo() {
+        let cursors = ReplayCursors()
+        cursors.note(ReplayCursor(epoch: "e", sequence: 1), dashboard: "d", session: "daily")
+        for index in 0..<(ReplayCursors.capacity - 1) {
+            cursors.note(ReplayCursor(epoch: "e", sequence: 1), dashboard: "d", session: "other-\(index)")
+        }
+        cursors.advance(to: 2, dashboard: "d", session: "daily")
+        cursors.note(ReplayCursor(epoch: "e", sequence: 1), dashboard: "d", session: "newest")
+        XCTAssertEqual(cursors.cursor(dashboard: "d", session: "daily")?.sequence, 2, "used since: kept")
+        XCTAssertNil(cursors.cursor(dashboard: "d", session: "other-0"), "used longest ago: dropped")
+    }
+
+    /// A resume names its stored id under any of its names.
+    func testASnapshotsIdsIncludeEveryNameOfItsStoredId() {
+        let ids = HermesClient.snapshotSessionIDs([
+            "session_id": AnyCodable.from("runtime"),
+            "storedSessionId": AnyCodable.from("stored"),
+            "session_key": AnyCodable.from("key"),
+            "stored_session_id": AnyCodable.from("")
+        ], asked: "asked")
+        XCTAssertEqual(ids, ["asked", "runtime", "stored", "key"])
+    }
+
+    /// A chat's ids share one cursor: an event under the runtime id moves
+    /// the one a return resumes by.
+    func testAChatsIdsShareOneReplayCursor() {
+        let cursors = ReplayCursors()
+        cursors.note(ReplayCursor(epoch: "e", sequence: 5), dashboard: "d", sessions: ["asked", "runtime", "stored"])
+        cursors.advance(to: 12, dashboard: "d", session: "runtime")
+        XCTAssertEqual(cursors.cursor(dashboard: "d", session: "stored"), ReplayCursor(epoch: "e", sequence: 12))
+        XCTAssertEqual(cursors.cursor(dashboard: "d", session: "asked")?.sequence, 12)
+        cursors.note(ReplayCursor(epoch: "f", sequence: 2), dashboard: "d", sessions: ["stored"])
+        XCTAssertEqual(cursors.cursor(dashboard: "d", session: "runtime"), ReplayCursor(epoch: "f", sequence: 2))
+        cursors.note(ReplayCursor(epoch: "g", sequence: 1), dashboard: "d", sessions: ["runtime", "other"])
+        cursors.advance(to: 7, dashboard: "d", session: "other")
+        XCTAssertEqual(cursors.cursor(dashboard: "d", session: "stored")?.sequence, 7, "still one chat")
+        XCTAssertNil(cursors.cursor(dashboard: "elsewhere", session: "stored"))
+        cursors.note(ReplayCursor(epoch: "g", sequence: 4), dashboard: "d", sessions: ["runtime"])
+        XCTAssertEqual(cursors.cursor(dashboard: "d", session: "runtime")?.sequence, 7,
+                       "an older snapshot of the same epoch keeps the newer event's place")
+        cursors.note(ReplayCursor(epoch: "h", sequence: 1), dashboard: "d", sessions: ["runtime"])
+        XCTAssertEqual(cursors.cursor(dashboard: "d", session: "runtime"), ReplayCursor(epoch: "h", sequence: 1))
     }
 
     func testOnlyTheAuthorityReadyMarksTheSocketAsTheAuthority() async throws {

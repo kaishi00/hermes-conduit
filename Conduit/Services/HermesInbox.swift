@@ -265,7 +265,7 @@ struct HermesInboxState: Equatable {
                     pendingBaselines.removeValue(forKey: item.sessionID)
                     pendingWriteTokens.removeValue(forKey: item.sessionID)
                 } else {
-                    adjustedUnread = desiredUnread ? Self.stepped(adjustedUnread, up: true) : adjustedUnread - 1
+                    adjustedUnread = Self.stepped(adjustedUnread, up: desiredUnread)
                     item.unread = desiredUnread
                 }
             }

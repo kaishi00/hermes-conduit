@@ -566,10 +566,18 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertNil(model.actionFailure)
         XCTAssertTrue(model.sentUnread)
         XCTAssertTrue(model.sentUnreadWasWithdraw, "a withdraw is said as taken back, not as sent")
+        XCTAssertEqual(model.sentUnreadNote, AppLocalization.string("Taken back. It leaves here once your Hermes answers again."))
+        // a read that works clears the withdraw with the note
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
+        await model.reload(stub.client())
+        XCTAssertFalse(model.sentUnread)
+        XCTAssertFalse(model.sentUnreadWasWithdraw)
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .failure(DashboardTicketBridgeError.notReady)
         // the next act that goes in is said as sent again
         _ = await model.send(["op": "submit"], stub.client())
         XCTAssertTrue(model.sentUnread)
         XCTAssertFalse(model.sentUnreadWasWithdraw)
+        XCTAssertEqual(model.sentUnreadNote, AppLocalization.string("Sent to the film. It shows here once your Hermes answers again."))
     }
 
     func testAFileGoesUpUnderItsNameForTheAskItFills() async throws {

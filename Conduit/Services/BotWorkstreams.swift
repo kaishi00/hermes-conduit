@@ -61,7 +61,14 @@ struct BotWorkItem: Identifiable, Equatable {
     /// The tool step it's on while it works ("terminal: command: make").
     let step: String
     /// The other bot of an ask: the one it waits on, or the one asking.
+    /// A bot on the user's other Hermes is named with it ("Nahida on Linux").
     let otherBot: String
+    /// The user's other Hermes the ask's other bot is on, over a Link they
+    /// marked as their own (notifier issue 1617); empty for a bot here.
+    let farHermes: String
+    /// An ask to the other Hermes has reached that bot's Bot Chat; false
+    /// until its receipt comes. Always true for a bot here.
+    let isDelivered: Bool
     let checklist: [Step]
     let updatedAt: Date
     /// Resolved: by the user, or by the bot (`work_close`).
@@ -133,6 +140,8 @@ struct BotWorkItem: Identifiable, Equatable {
         error = row["error"] as? String ?? ""
         step = row["step"] as? String ?? ""
         otherBot = row["bot"] as? String ?? ""
+        farHermes = kind == .workstream ? "" : (row["far"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        isDelivered = kind != .askOut || row["delivered"] as? Bool ?? true
         let rows = row["checklist"] as? [[String: Any]] ?? []
         checklist = rows.enumerated().compactMap { index, line in
             guard let text = line["step"] as? String, !text.isEmpty else { return nil }
@@ -236,7 +245,9 @@ struct BotWorkItem: Identifiable, Equatable {
         switch kind {
         case .askOut:
             switch status {
-            case "waiting": return AppLocalization.string("Waiting on \(otherBot)", table: .bots)
+            case "waiting":
+                return isDelivered ? AppLocalization.string("Waiting on \(otherBot)", table: .bots)
+                    : AppLocalization.string("Not delivered to \(otherBot) yet", table: .bots)
             case "done": return AppLocalization.string("\(otherBot) answered", table: .bots)
             default: return Self.statusWord(status)
             }
