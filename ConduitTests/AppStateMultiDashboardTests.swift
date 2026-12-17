@@ -5119,6 +5119,30 @@ extension AppStateMultiDashboardTests {
         XCTAssertEqual((appState.planLimits[owner]?.quotas ?? []).map(\.slug), ["openai"], "the kept quota stays up while asked")
         read.cancel()
     }
+
+    /// A chat opened in place from another combined dashboard shows its own
+    /// dashboard's kept quota while the ring's read waits (#4820 review).
+    func testAFarChatsKeptDotShowsWhileTheRingsReadWaits() async throws {
+        let (appState, _, vps) = heldSwitchFixture()
+        appState.offlineChatCacheForTesting.recordAnswer(
+            ["providers": [["slug": "anthropic", "name": "Anthropic", "usage": ["windows": [["label": "5h", "used_percent": 90]]]]]],
+            route: AppState.KeptRoute.providerQuotas, dashboardID: vps.id, profile: "work"
+        )
+        appState.farChat = FarChatOwner(dashboardID: vps.id, profile: "work")
+        appState.isConnected = true
+        appState.turnState = .reconnecting
+        let far = PlanLimitsOwner(dashboardID: vps.id, profile: "work")
+
+        let read = Task { await appState.refreshPlanLimits(maxAge: AppState.planLimitsRingMaxAge, afterChatOnScreen: true) }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual((appState.planLimits[far]?.quotas ?? []).map(\.slug), ["anthropic"], "the far chat's kept quota shows while it waits")
+        XCTAssertEqual(appState.planLimits[far]?.askedAt, .distantPast, "not counted as asked")
+        XCTAssertNil(appState.planLimits[PlanLimitsOwner(dashboardID: appState.activeDashboardID, profile: appState.activeProfile)], "the dashboard on screen's kept quota isn't put up for it")
+
+        appState.turnState = .idle
+        read.cancel()
+        appState.farChat = nil
+    }
 }
 
 // MARK: - The Bots list opens on its last answer (#1533)

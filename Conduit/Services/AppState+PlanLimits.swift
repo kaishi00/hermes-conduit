@@ -96,10 +96,13 @@ extension AppState {
     func refreshPlanLimits(maxAge: TimeInterval, afterChatOnScreen: Bool = false) async {
         if afterChatOnScreen {
             // The kept dot shows while it waits (a fresh launch has none in
-            // memory yet), never counted as asked, so the read still goes.
-            if case .inScope = chatRuntimeRoute, planLimits[planLimitsOwnerInScope] == nil,
-               let kept = keptProviderQuotas() {
-                planLimits[planLimitsOwnerInScope] = PlanLimitsRead(quotas: kept, askedAt: .distantPast)
+            // memory yet), for a chat opened in place from another combined
+            // dashboard too: its own dashboard's kept answer, never counted
+            // as asked, so the read still goes.
+            let owner = planLimitsOwnerOnScreen
+            if planLimits[owner] == nil, let dashboardID = owner.dashboardID,
+               let kept = offlineChatCache.keptAnswer(KeptRoute.providerQuotas, dashboardID: dashboardID, profile: owner.profile) {
+                planLimits[owner] = PlanLimitsRead(quotas: ProviderQuota.list(from: kept), askedAt: .distantPast)
             }
             await waitForChatOnScreenToSettle()
             guard !Task.isCancelled else { return }
