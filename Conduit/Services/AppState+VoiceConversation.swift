@@ -1109,8 +1109,16 @@ extension AppState {
     /// screen: by the stored identity the list gave it before and after,
     /// when both are listed (a new runtime id is the same chat), else by
     /// its draft keys.
-    nonisolated static func isSameChatStillOnScreen(ownerBefore: String?, ownerNow: String?, sameKeys: Bool) -> Bool {
-        if let ownerBefore, let ownerNow { return ownerBefore == ownerNow }
+    /// Owners are compared only within one dashboard and profile: another
+    /// profile's list can carry the same stored id for another chat, and
+    /// the draft keys keep their own rules there (a Bot Chat's included).
+    nonisolated static func isSameChatStillOnScreen(
+        before: ComposerDraftKey, ownerBefore: String?,
+        now: ComposerDraftKey, ownerNow: String?,
+        sameKeys: Bool
+    ) -> Bool {
+        if before.dashboard == now.dashboard, before.profile == now.profile,
+           let ownerBefore, let ownerNow { return ownerBefore == ownerNow }
         return sameKeys
     }
 
@@ -1214,8 +1222,8 @@ extension AppState {
         // made in. The same chat under a new id is still that chat.
         if staysInOpenChat, (chatNavigationGeneration != navigation
             || !Self.isSameChatStillOnScreen(
-                ownerBefore: chatOwnerOnScreen,
-                ownerNow: composerDraftOwner(for: durableComposerDraftKeyOnScreen),
+                before: chatOnScreen, ownerBefore: chatOwnerOnScreen,
+                now: durableComposerDraftKeyOnScreen, ownerNow: composerDraftOwner(for: durableComposerDraftKeyOnScreen),
                 sameKeys: composerDraftKeysAreSameChat(chatOnScreen, durableComposerDraftKeyOnScreen)
             )) { return .deferred }
         // The card answered elsewhere (or another chat opened) during the

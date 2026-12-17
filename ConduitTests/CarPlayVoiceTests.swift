@@ -3679,11 +3679,38 @@ final class CarPlayVoicePrepareOutcomeTests: XCTestCase {
 
     /// #4800: a listing that renames the chat's runtime id during the
     /// refresh is still the same chat, told by its stored identity.
-    func testAVoiceStartKnowsItsChatByItsStoredIdentity() {
-        XCTAssertTrue(AppState.isSameChatStillOnScreen(ownerBefore: "stored-1", ownerNow: "stored-1", sameKeys: false))
-        XCTAssertFalse(AppState.isSameChatStillOnScreen(ownerBefore: "stored-1", ownerNow: "stored-2", sameKeys: true))
-        XCTAssertTrue(AppState.isSameChatStillOnScreen(ownerBefore: nil, ownerNow: "stored-1", sameKeys: true))
-        XCTAssertFalse(AppState.isSameChatStillOnScreen(ownerBefore: "stored-1", ownerNow: nil, sameKeys: false))
+    func testAVoiceStartKnowsItsChatByItsStoredIdentity() async {
+        let key = { (profile: String, id: String) in ComposerDraftKey(dashboard: nil, profile: profile, sessionID: id) }
+        let a = key("default", "run-1"), b = key("default", "run-2")
+        XCTAssertTrue(AppState.isSameChatStillOnScreen(before: a, ownerBefore: "stored-1", now: b, ownerNow: "stored-1", sameKeys: false))
+        XCTAssertFalse(AppState.isSameChatStillOnScreen(before: a, ownerBefore: "stored-1", now: b, ownerNow: "stored-2", sameKeys: true))
+        XCTAssertTrue(AppState.isSameChatStillOnScreen(before: a, ownerBefore: nil, now: b, ownerNow: "stored-1", sameKeys: true))
+        XCTAssertFalse(AppState.isSameChatStillOnScreen(before: a, ownerBefore: "stored-1", now: b, ownerNow: nil, sameKeys: false))
+        // Another profile listing the same stored id is another chat: its
+        // keys decide.
+        let other = key("work", "run-1")
+        XCTAssertFalse(AppState.isSameChatStillOnScreen(before: a, ownerBefore: "stored-1", now: other, ownerNow: "stored-1", sameKeys: false))
+
+        // The whole start: a listing renames the chat's runtime id during
+        // the refresh and drops the old one; the call still starts.
+        func row(_ id: String) -> SessionSummary {
+            var row = SessionSummary(id: id, alternateIds: [], title: "Plans", model: "Hermes", updatedLabel: "now",
+                                     profile: "default", source: .chat, isActive: false, isArchived: false, lineageRootId: nil)
+            row.storedSessionId = "stored-1"
+            return row
+        }
+        let harness = makeHarness(activeSessionID: "run-1")
+        harness.appState.sessions = [row("run-1")]
+        defer { harness.appState.voiceStartRefreshEndedForTesting = nil }
+        harness.appState.voiceStartRefreshEndedForTesting = {
+            harness.appState.sessions = [row("run-2")]
+            harness.appState.activeSessionId = "run-2"
+        }
+        let outcome = await harness.appState.prepareVoiceConversation(
+            profile: nil, startsFreshConversation: false, staysInOpenChat: true
+        )
+        XCTAssertEqual(outcome, .handled)
+        XCTAssertTrue(harness.controller.hasLiveVoiceSession)
     }
 
     /// #4799: voice from the chat's own call button is for the chat it was
