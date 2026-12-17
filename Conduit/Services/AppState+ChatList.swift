@@ -167,7 +167,7 @@ extension AppState {
                 releaseChatListHold()
                 return
             }
-            Task { @MainActor [weak self] in await self?.routeLinkedSession(session.id, toProfile: owner) }
+            Task { @MainActor [weak self] in await self?.routeLinkedSession(session.id, toProfile: owner, listedRow: session) }
             return
         }
         guard isShowingSavedChatList, let dashboardID = activeDashboardID else {

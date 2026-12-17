@@ -195,6 +195,33 @@ extension HermesVoiceGatewayTimeoutTests {
         )
     }
 
+    /// A tap on another profile's chat in All carries the row it tapped
+    /// and its stored id, so the open takes the row once the switch is
+    /// done instead of reading that profile's list first.
+    func testATapInAllCarriesItsRowToTheRoute() async throws {
+        let appState = try makeLinkAppState()
+        defer { clearRoutedLink() }
+        let row = SessionSummary(
+            id: "work-runtime",
+            storedSessionId: "work-chat",
+            alternateIds: [],
+            title: "Work chat",
+            model: "Hermes",
+            updatedLabel: "now",
+            profile: "work",
+            source: .chat,
+            isActive: false,
+            isArchived: false,
+            lineageRootId: nil
+        )
+        await appState.routeLinkedSession(row.id, toProfile: "work", listedRow: row)
+        let routed = try XCTUnwrap(PushNotificationService.shared.pendingTarget)
+        XCTAssertEqual(routed.sessionId, "work-runtime")
+        XCTAssertEqual(routed.durableSessionID, "work-chat")
+        XCTAssertEqual(routed.listedRow, row)
+        XCTAssertTrue(routed.isChatLink)
+    }
+
     func testLinkToAnotherProfileNeverEndsACall() async throws {
         let appState = try makeLinkAppState()
         defer { clearRoutedLink() }
