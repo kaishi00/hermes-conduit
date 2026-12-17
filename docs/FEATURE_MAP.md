@@ -4935,7 +4935,8 @@ state/connectorEvents.ts, Transcript.tsx's ConnectorEventCard; desktop#2011).
 
 **Rulings**
 - Eric, 2026-12-17 (plan doc "Connector events into a Bot Chat", "Go with recommendations"): stage 1 is the chat platforms Hermes' gateway serves, through the plugin alone (Hermes 1.0.6's `post_gateway_admission`, no Nous change). A new rule is a notice; Bot Chat only is a per-rule choice, off by default; content is the headline and the first 500 characters, or the message too (up to 4,000). An event is always outside content: its words are fenced as data, a turn says it isn't the user's and isn't approval to act, and a card draws them as plain text.
-- A wake into a muted Bot Chat, or one whose bot isn't running, comes as a notice instead; a held event writes one note when its rule first passes the hour's limit (notifier#1660).
+- A wake into a muted Bot Chat (a mute on a chat it was compacted from included), one whose bot isn't running, or one Hermes refuses comes as a notice instead; a held event writes one note when its rule first passes the hour's limit; Bot Chat only skips the message's own turn only when the event will reach the Bot Chat, so a message never reaches neither chat (notifier#1660).
+- A notice is a note, never a turn of the user's; a wake's trigger is a Bot Chat turn Hermes ran, so /undo and /retry count it as Hermes does (`SessionRewindSnapshot.userTurn` reads metadata only), while the transcript draws it as the event's card (#4774).
 
 **Open gaps**
 - Stage 2: webhooks and MCP events (Linear, GitHub) as sources; stage 3: Inbox feeds as a source (Eric, 2026-12-17).

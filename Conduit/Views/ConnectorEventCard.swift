@@ -22,6 +22,9 @@ struct ConnectorEventCard: View {
 
     private var oneLine: Bool { event.woke && !expanded }
 
+    /// Whether folding hides anything: the words, or a turn's headline.
+    private var expandable: Bool { !event.words.isEmpty || (event.woke && !event.headline.isEmpty) }
+
     private var footer: some View {
         HStack(spacing: 6) {
             Text(verbatim: event.byline.isEmpty ? event.source : event.byline)
@@ -57,7 +60,7 @@ struct ConnectorEventCard: View {
                             .layoutPriority(-1)
                     }
                     Spacer(minLength: 4)
-                    if !event.words.isEmpty {
+                    if expandable {
                         Text(expanded ? AppLocalization.string("Show less") : AppLocalization.string("Show all"))
                             .scaledFont(.caption)
                             .foregroundStyle(.secondary)
@@ -99,11 +102,11 @@ struct ConnectorEventCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(event.words.isEmpty && !event.woke)
+        .disabled(!expandable)
         .frame(maxWidth: 560, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityValue(expanded ? AppLocalization.string("Expanded") : AppLocalization.string("Collapsed"))
-        .accessibilityHint(expanded ? AppLocalization.string("Shows less") : AppLocalization.string("Shows more"))
+        .accessibilityValue(expandable ? (expanded ? AppLocalization.string("Expanded") : AppLocalization.string("Collapsed")) : "")
+        .accessibilityHint(expandable ? (expanded ? AppLocalization.string("Shows less") : AppLocalization.string("Shows more")) : "")
         .accessibilityIdentifier("connector.event")
     }
 }
