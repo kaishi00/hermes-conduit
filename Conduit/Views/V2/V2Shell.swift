@@ -591,10 +591,19 @@ final class V2ShownUpdates: ObservableObject {
             }
     }
 
-    /// Saves one of the list's settings and redraws it at once.
+    /// The saved settings the pages held (`V2HeldPage`) and followed live
+    /// (`V2LiveUpdates`) read through their updates: the Artifacts list's,
+    /// which the tab's page and a chat's panel both draw, so a toggle in
+    /// one redraws the other.
+    static let pageDefaultsKeys = [ArtifactsClient.showMissingKey]
+
+    /// Saves one of the list's settings and redraws it at once, shown, or
+    /// once it shows: a key it doesn't watch too, so a host that left a
+    /// key out still draws its own write.
     func set(_ value: Any?, forKey key: String) {
         defaults.set(value, forKey: key)
-        defaultsChanged(atOnce: true)
+        defaultsValues = Self.values(of: defaultsKeys, in: defaults)
+        if isShown { draw() } else { missedUpdate = true }
     }
 
     private func passOn() {
@@ -653,12 +662,12 @@ final class V2ShownUpdates: ObservableObject {
         objectWillChange.send()
     }
 
-    /// At once for the list's own write: a tap beside a chat doesn't wait.
-    private func defaultsChanged(atOnce: Bool = false) {
+    /// A write from elsewhere to a key the list watches.
+    private func defaultsChanged() {
         let values = Self.values(of: defaultsKeys, in: defaults)
         guard values != defaultsValues else { return }
         defaultsValues = values
-        if atOnce, isShown { draw() } else { passOn() }
+        passOn()
     }
 
     /// Property-list values, compared by `isEqual:`.
@@ -730,7 +739,7 @@ struct V2HeldPage<Page: View>: View {
     /// A pushed route starts held until it appears: one restored under a
     /// chat never draws until that chat pops.
     static func makeUpdates(_ appState: AppState, root: Bool) -> V2ShownUpdates {
-        let updates = V2ShownUpdates(appState)
+        let updates = V2ShownUpdates(appState, defaultsKeys: V2ShownUpdates.pageDefaultsKeys)
         if !root { updates.isShown = false }
         return updates
     }
@@ -768,7 +777,7 @@ struct V2LiveUpdates<Content: View>: View {
 
     /// Shown, drawing each publish at once: nothing coalesces or waits.
     static func makeUpdates(_ appState: AppState) -> V2ShownUpdates {
-        V2ShownUpdates(appState)
+        V2ShownUpdates(appState, defaultsKeys: V2ShownUpdates.pageDefaultsKeys)
     }
 }
 
@@ -1734,7 +1743,7 @@ struct V2Shell: View {
         case .settings:
             // Settings puts the clearance inside its own stack, on its home
             // and on every page it pushes (`v2TabBarClearance()`).
-            V2SettingsTab(link: $settingsLink)
+            V2SettingsTabGate(appState: appState, linkValue: settingsLink, link: $settingsLink).equatable()
                 .environment(\.v2TabBarClearance, barClearance)
         }
     }
@@ -1847,7 +1856,7 @@ struct V2Shell: View {
                 .accessibilityHidden(showsSettings)
                 if hostsSettings, showsSettings || visitedTabs.contains(.settings) {
                     // No bar under this column: the bar sits under the list.
-                    V2SettingsTab(link: $settingsLink)
+                    V2SettingsTabGate(appState: appState, linkValue: settingsLink, link: $settingsLink).equatable()
                         .environment(\.v2TabBarClearance, 0)
                         .transformEnvironment(\.v2Shell) {
                             $0.isTabActive = showsSettings

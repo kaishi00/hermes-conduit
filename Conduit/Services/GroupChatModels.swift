@@ -1353,11 +1353,23 @@ enum GroupRoomTurns {
         let id = event.actor.id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !id.isEmpty else { return nil }
         let byID = members.filter { $0.memberID?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == id }
-        if !byID.isEmpty { return byID.count == 1 ? byID[0] : nil }
+        if !byID.isEmpty { return only(byID) }
         let byProfile = members.filter {
             $0.profile?.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(id) == .orderedSame
         }
-        return byProfile.count == 1 ? byProfile[0] : nil
+        return only(byProfile)
+    }
+
+    /// The one member a match names; a member in the room now goes before
+    /// one taken out who shares its profile (#4733's review), so a profile
+    /// that left and came back still names its speaker. Only when every match
+    /// is this gateway's own: a former peer's message must never read its
+    /// files through a local member's profile (#4762's review).
+    private static func only(_ matches: [GroupMember]) -> GroupMember? {
+        if matches.count == 1 { return matches[0] }
+        guard matches.allSatisfy({ localProfile(of: $0) != nil }) else { return nil }
+        let current = matches.filter { !$0.isFormer }
+        return current.count == 1 ? current[0] : nil
     }
 
     /// The profile on the connected Hermes a member's files live under: a

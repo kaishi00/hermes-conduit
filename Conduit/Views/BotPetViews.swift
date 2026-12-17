@@ -67,11 +67,21 @@ struct BotPetMark: View {
     /// On beside a bot's face: the mark steps aside while the pet is the
     /// face itself (BotPets.picturesKey).
     var besideFace = false
-    @ObservedObject private var pets = BotPets.shared
-    @AppStorage(BotPets.shownKey) private var shown = true
-    @AppStorage(BotPets.picturesKey) private var pictures = false
+    /// Inside a tab that holds its updates back (Bots Home), the Pets
+    /// settings are read through them, which list the keys
+    /// (`BotRosterHost.defaultsKeys`); elsewhere (a chat's working line)
+    /// through `@AppStorage`, which redraws on every write to the defaults.
+    @Environment(\.v2ShownUpdates) private var held
 
     var body: some View {
+        if let held {
+            BotPetMarkHeld(mark: self, updates: held)
+        } else {
+            BotPetMarkLive(mark: self)
+        }
+    }
+
+    fileprivate func drawn(shown: Bool, pictures: Bool, pets: BotPets) -> some View {
         Group {
             if shown, !(besideFace && pictures), let sheet = pets.pet(for: profile, on: dashboard) {
                 PetSpriteView(sheet: sheet, pose: pose, height: height, moving: moving && pose != .idle)
@@ -81,6 +91,33 @@ struct BotPetMark: View {
             guard shown, follows else { return }
             await pets.follow(profile, on: dashboard)
         }
+    }
+}
+
+/// BotPetMark following a tab's held updates.
+private struct BotPetMarkHeld: View {
+    let mark: BotPetMark
+    @ObservedObject var updates: V2ShownUpdates
+    @ObservedObject private var pets = BotPets.shared
+
+    var body: some View {
+        mark.drawn(
+            shown: updates.defaults.object(forKey: BotPets.shownKey) as? Bool ?? true,
+            pictures: updates.defaults.bool(forKey: BotPets.picturesKey),
+            pets: pets
+        )
+    }
+}
+
+/// BotPetMark outside a held tab.
+private struct BotPetMarkLive: View {
+    let mark: BotPetMark
+    @ObservedObject private var pets = BotPets.shared
+    @AppStorage(BotPets.shownKey) private var shown = true
+    @AppStorage(BotPets.picturesKey) private var pictures = false
+
+    var body: some View {
+        mark.drawn(shown: shown, pictures: pictures, pets: pets)
     }
 }
 
@@ -96,11 +133,19 @@ struct BotPetPicture<Face: View>: View {
     let moving: Bool
     let background: Color
     @ViewBuilder let face: () -> Face
-    @ObservedObject private var pets = BotPets.shared
-    @AppStorage(BotPets.shownKey) private var shown = true
-    @AppStorage(BotPets.picturesKey) private var pictures = false
+    /// Inside a tab that holds its updates back (Bots Home's portraits),
+    /// the Pets settings are read through them, as `BotPetMark` does.
+    @Environment(\.v2ShownUpdates) private var held
 
     var body: some View {
+        if let held {
+            BotPetPictureHeld(picture: self, updates: held)
+        } else {
+            BotPetPictureLive(picture: self)
+        }
+    }
+
+    fileprivate func drawn(shown: Bool, pictures: Bool, pets: BotPets) -> some View {
         Group {
             if shown, pictures, let sheet = pets.pet(for: profile, on: dashboard) {
                 ZStack {
@@ -115,6 +160,33 @@ struct BotPetPicture<Face: View>: View {
             guard shown, pictures else { return }
             await pets.follow(profile, on: dashboard)
         }
+    }
+}
+
+/// BotPetPicture following a tab's held updates.
+private struct BotPetPictureHeld<Face: View>: View {
+    let picture: BotPetPicture<Face>
+    @ObservedObject var updates: V2ShownUpdates
+    @ObservedObject private var pets = BotPets.shared
+
+    var body: some View {
+        picture.drawn(
+            shown: updates.defaults.object(forKey: BotPets.shownKey) as? Bool ?? true,
+            pictures: updates.defaults.bool(forKey: BotPets.picturesKey),
+            pets: pets
+        )
+    }
+}
+
+/// BotPetPicture outside a held tab.
+private struct BotPetPictureLive<Face: View>: View {
+    let picture: BotPetPicture<Face>
+    @ObservedObject private var pets = BotPets.shared
+    @AppStorage(BotPets.shownKey) private var shown = true
+    @AppStorage(BotPets.picturesKey) private var pictures = false
+
+    var body: some View {
+        picture.drawn(shown: shown, pictures: pictures, pets: pets)
     }
 }
 

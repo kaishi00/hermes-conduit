@@ -409,6 +409,14 @@ extension ComposerDraftStoreTests {
         XCTAssertNil(SessionRewindSnapshot.text(of: .string(
             "Listen\n[audio omitted: not kept in saved history]"
         )), "so is the soundtrack's marker alone")
+        // A parts row's text parts get the same check (#4698's review).
+        XCTAssertNil(SessionRewindSnapshot.text(of: .array([
+            .object(["type": .string("text"), "text": .string("Listen")]),
+            .object(["type": .string("text"), "text": .string("[audio omitted: not kept in saved history]")]),
+        ])))
+        XCTAssertTrue(MessageNormalizer.holdsClipLines("Look\n[Video frames from /root/.hermes/media/clip.mov | 32 frames]"),
+                      "a row like this one offers no Edit and resend")
+        XCTAssertFalse(MessageNormalizer.holdsClipLines("Look at this"))
         XCTAssertEqual(
             SessionRewindSnapshot.text(of: .string("redo this\n\n<memory-context>\nrecalled\n</memory-context>")),
             "redo this"

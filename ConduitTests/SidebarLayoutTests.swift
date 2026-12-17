@@ -853,6 +853,39 @@ final class SidebarLayoutTests: XCTestCase {
         XCTAssertEqual(sent, 2)
         updates.isShown = true
         XCTAssertEqual(sent, 3)
+
+        // Its own write of a key it doesn't watch still draws it: a host
+        // that left the key out isn't left showing the old value.
+        updates.set(true, forKey: "list.other")
+        XCTAssertEqual(sent, 4)
+        updates.isShown = false
+        updates.set(false, forKey: "list.other")
+        XCTAssertEqual(sent, 4)
+        updates.isShown = true
+        XCTAssertEqual(sent, 5, "drawn once it shows")
+    }
+
+    /// Each tab reads its saved settings through its held updates, so each
+    /// lists the keys its views read, the top bar's Profiles setting
+    /// included: a key left out would keep a hidden tab's view stale until
+    /// the next publish (Gridania, 2026-12-16).
+    @MainActor
+    func testEachTabListsTheSavedSettingsItsViewsRead() {
+        let profiles = V2SessionsBarPreferences.Profiles.key
+        for (tab, keys) in [("Chats", V2ChatsView.defaultsKeys), ("Tasks", V2TasksView.defaultsKeys),
+                            ("Settings", V2SettingsTab.defaultsKeys)] {
+            XCTAssertTrue(keys.contains(profiles), "\(tab)'s top bar reads the Profiles setting")
+        }
+        XCTAssertTrue(V2ChatsView.defaultsKeys.contains(OtherAppOffer.pairedComputerKey))
+        XCTAssertTrue(Set(V2TasksView.defaultsKeys).isSuperset(of: [
+            V2TasksView.segmentKey, V2ScheduledList.pinnedKey, KanbanView.groupRunningByProfileKey,
+        ]))
+        XCTAssertTrue(SidebarKanbanView.defaultsKeys.contains(KanbanView.groupRunningByProfileKey), "the drawer's board")
+        XCTAssertTrue(V2ShownUpdates.pageDefaultsKeys.contains(ArtifactsClient.showMissingKey),
+                      "the Artifacts tab's page and a chat's panel both draw the list")
+        XCTAssertTrue(Set(BotRosterHost.defaultsKeys).isSuperset(of: [
+            BotsHomeLayoutChoice.storageKey, BotCategories.foldedKey, BotPets.shownKey, BotPets.picturesKey,
+        ]))
     }
 
     /// The Chats and drawer menus' Needs you entry watches the store: on a

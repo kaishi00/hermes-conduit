@@ -239,7 +239,7 @@ struct HermesInboxState: Equatable {
             guard let index = copy.items.firstIndex(where: { $0.sessionID == sessionID }),
                   copy.items[index].unread != baseline else { continue }
             copy.items[index].unread = baseline
-            copy.unreadCount = max(0, copy.unreadCount + (baseline ? 1 : -1))
+            copy.unreadCount = Self.stepped(copy.unreadCount, up: baseline)
         }
         copy.pendingWrites = [:]
         copy.pendingBaselines = [:]
@@ -265,7 +265,7 @@ struct HermesInboxState: Equatable {
                     pendingBaselines.removeValue(forKey: item.sessionID)
                     pendingWriteTokens.removeValue(forKey: item.sessionID)
                 } else {
-                    adjustedUnread += desiredUnread ? 1 : -1
+                    adjustedUnread = desiredUnread ? Self.stepped(adjustedUnread, up: true) : adjustedUnread - 1
                     item.unread = desiredUnread
                 }
             }
@@ -330,7 +330,7 @@ struct HermesInboxState: Equatable {
         nextWriteTokenID &+= 1
         let token = HermesInboxWriteToken(id: nextWriteTokenID)
         items[index].unread = desiredUnread
-        unreadCount = max(0, unreadCount + (desiredUnread ? 1 : -1))
+        unreadCount = Self.stepped(unreadCount, up: desiredUnread)
         pendingWrites[sessionID] = desiredUnread
         pendingWriteTokens[sessionID] = token
         return token
@@ -373,9 +373,16 @@ struct HermesInboxState: Equatable {
         // Count only the change the row actually shows: the chain may have
         // left it on the value being restored already.
         if items[index].unread != baseline {
-            unreadCount = max(0, unreadCount + (baseline ? 1 : -1))
+            unreadCount = Self.stepped(unreadCount, up: baseline)
             items[index].unread = baseline
         }
+    }
+
+    /// A count one up or one down: never below zero, and a count already at
+    /// `Int.max` (a sum across profiles that overflowed) stays there.
+    static func stepped(_ count: Int, up: Bool) -> Int {
+        if up { return count == .max ? .max : count + 1 }
+        return max(0, count - 1)
     }
 
     /// Puts one row on `unread` as the server reported it, counting only a
@@ -384,7 +391,7 @@ struct HermesInboxState: Equatable {
         guard let index = items.firstIndex(where: { $0.sessionID == sessionID }),
               items[index].unread != unread else { return }
         items[index].unread = unread
-        unreadCount = max(0, unreadCount + (unread ? 1 : -1))
+        unreadCount = Self.stepped(unreadCount, up: unread)
     }
 
     /// True if `sessionID` is a known Inbox item that is still running on the server.

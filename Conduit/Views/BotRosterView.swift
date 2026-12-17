@@ -85,9 +85,17 @@ struct BotRosterView: View {
     /// Manage Categories sheet, reached from a bot's or room's Category › menu (issue 3939).
     @State private var showingCategoryManager = false
     /// Folded category headings, by key, one per line (this device only).
-    @AppStorage(BotCategories.foldedKey) private var foldedCategories = ""
+    /// Read through `updates`, as the layout below, which lists both keys
+    /// (`BotRosterHost.defaultsKeys`): an `@AppStorage` view redraws on
+    /// every write to the defaults, whatever its key.
+    private var foldedCategories: String {
+        get { updates.defaults.string(forKey: BotCategories.foldedKey) ?? "" }
+        nonmutating set { updates.set(newValue, forKey: BotCategories.foldedKey) }
+    }
     /// Bots Home's grid or list (issue 3845), set by the title bar's switch.
-    @AppStorage(BotsHomeLayoutChoice.storageKey) private var layoutRaw = BotsHomeLayoutChoice.grid.rawValue
+    private var layoutRaw: String {
+        updates.defaults.string(forKey: BotsHomeLayoutChoice.storageKey) ?? BotsHomeLayoutChoice.grid.rawValue
+    }
     /// Bots Home's one tip on its gestures (BotsHomeGesturesTip).
     private let gesturesTip = BotsHomeGesturesTip()
     @Environment(\.v2Shell) private var shell
@@ -3313,8 +3321,15 @@ private struct NewRoomFarBot: Identifiable {
 struct BotRosterHost: View {
     @StateObject private var updates: V2ShownUpdates
 
+    /// The saved settings Bots Home reads through its updates.
+    /// The pets' marks on its portraits read theirs through it too
+    /// (`BotPetMark`).
+    static let defaultsKeys = [
+        BotsHomeLayoutChoice.storageKey, BotCategories.foldedKey, BotPets.shownKey, BotPets.picturesKey,
+    ]
+
     init(appState: AppState) {
-        _updates = StateObject(wrappedValue: V2ShownUpdates(appState))
+        _updates = StateObject(wrappedValue: V2ShownUpdates(appState, defaultsKeys: Self.defaultsKeys))
     }
 
     var body: some View {
