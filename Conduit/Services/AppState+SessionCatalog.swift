@@ -44,7 +44,7 @@ extension AppState {
                     guard self.sessionListReadTicket == ownRead else { return }
                     self.noteConnectionStep("Chat list read again after its failed read")
                 }
-                let readBefore = self.sessionListReadTicket
+                let readBefore = attempt == 0 ? self.sessionListReadTicket : nil
                 let listed = await self.loadSessions(
                     forceRefresh: false,
                     requiredViewportTransitionGeneration: nil,
@@ -52,7 +52,7 @@ extension AppState {
                     yieldsToNewerReads: true,
                     joinsReadInFlight: true
                 )
-                if listed || attempt > 0 { return }
+                guard !listed, let readBefore else { return }
                 ownRead = readBefore &+ 1
             }
         }

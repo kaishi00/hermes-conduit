@@ -4360,6 +4360,16 @@ extension CrossProfilePresentationCacheTests {
             return BotRosterSnapshot(bots: [bot("raiden"), bot("nahida", hidden: true)], supportsBotProtocol: true)
         }
 
+        // No other dashboard's bots read yet: the grid is this dashboard's
+        // own, in the roster's order, whatever the group's saved order says.
+        appState.botRoster = [bot("furina"), bot("zhongli")]
+        appState.combinedBotsHomeOrder = [CombinedBotsHomeOrder.key(vps.id, "zhongli"), CombinedBotsHomeOrder.key(vps.id, "furina")]
+        XCTAssertTrue(appState.otherCombinedDashboardsBots.isEmpty)
+        let alone = appState.combinedBotsHomeItems(own: appState.shownBotRoster)
+        XCTAssertEqual(alone.map(\.bot.name), ["furina", "zhongli"])
+        XCTAssertEqual(alone.map(\.dashboardID), [vps.id, vps.id])
+        appState.combinedBotsHomeOrder = []
+
         await appState.readOtherCombinedDashboardsBots()
         let section = try XCTUnwrap(appState.otherCombinedDashboardsBots.first)
         XCTAssertEqual(appState.otherCombinedDashboardsBots.count, 1, "only the other dashboard")
