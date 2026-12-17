@@ -849,7 +849,8 @@ struct OwnPeersSection: View {
             guard key == self.key, started == generation else { return }
             loaded = (key, peers)
         } catch {
-            guard !(error is CancellationError), !Task.isCancelled, key == self.key else { return }
+            // A read older than a saved mark or a newer read leaves what they show alone.
+            guard !(error is CancellationError), !Task.isCancelled, key == self.key, started == generation else { return }
             peopleLogger.notice("Own peers not read: \(LogRedaction.message(error), privacy: .public)")
             loadError = AppLocalization.string("Could not read your other Hermes: \(RoomLinksClient.message(for: error))", table: .rooms)
         }
