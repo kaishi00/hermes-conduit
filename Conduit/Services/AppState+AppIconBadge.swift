@@ -118,13 +118,14 @@ extension AppState {
     }
 
     /// The rows whose read state says a notification's chat was read: the
-    /// dashboard on screen's, and All's other profiles' when All is on (as
+    /// dashboard on screen's, its scheduled runs' (the Chats list lists
+    /// them too, issue 4703), and All's other profiles' when All is on (as
     /// `profilesWithUnread`). Only for leaving a notification out; what
     /// the number counts as unread is the list's Unread (`chatListUnreadRows`).
     private var appIconBadgeRows: [SessionSummary] {
         let others = isAllProfilesChatsOn && allProfilesCatalog.dashboardID == activeDashboardID
             ? allProfilesCatalog.sessions : []
-        return sessions + others
+        return sessions + cronSessions + others
     }
 
     private static func ids(_ session: SessionSummary) -> [String] {

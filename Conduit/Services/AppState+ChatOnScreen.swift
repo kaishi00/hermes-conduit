@@ -92,9 +92,11 @@ extension AppState {
         }
         #endif
         let sessionIDs = sessionID.map { chatOwnSessionIDs(for: $0).union(botChatBadgeSessionIDs(for: $0) ?? []) } ?? []
-        let activeDashboardID = activeDashboardID
+        // Another combined dashboard's chat read here in place clears its
+        // own dashboard's notifications, not the screen's (issue 4703).
+        let activeDashboardID = shownChatNotificationsDashboardID
         let savedDashboardIDs = savedDashboardRegistry.dashboards.map(\.id)
-        let gatewayIDs = activeDashboardRelayGatewayIDs
+        let gatewayIDs = activeDashboardID.map { relayGatewayIDs(of: $0) } ?? []
         let center = UNUserNotificationCenter.current()
         Task { @MainActor in
             let delivered = await center.deliveredNotifications()
@@ -119,6 +121,12 @@ extension AppState {
                 self.scheduleAppIconBadgeRefresh()
             }
         }
+    }
+
+    /// The dashboard whose notifications the chat on screen reads: a far
+    /// chat's own (no-switch stage 2), else the one acting now.
+    var shownChatNotificationsDashboardID: UUID? {
+        farChatDashboardID ?? activeDashboardID
     }
 
     /// Brings the host's hold in line with what is on screen. Called on each

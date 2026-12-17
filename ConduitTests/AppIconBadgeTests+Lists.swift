@@ -294,4 +294,68 @@ extension NotificationCopyTests {
             "A newer far notification after the far seen time still counts"
         )
     }
+
+    /// A scheduled run's chat, which the Chats list lists beside the rest,
+    /// read here leaves its notification out of the number; unread, it
+    /// stays (issue 4703).
+    @MainActor
+    func testBadgeLeavesOutAReadScheduledRunsNotification() {
+        let defaults = makeScratchDefaults("BadgeReadCronRun")
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        let dashboardID = UUID()
+        appState.savedDashboardRegistry = SavedDashboardRegistry(
+            activeDashboardID: dashboardID,
+            dashboards: [SavedDashboard(id: dashboardID, label: "Home", normalizedURL: "https://home.example")]
+        )
+        let profile = appState.activeProfile
+        appState.sessions = []
+        appState.cronSessions = [badgeRow("cron-run", profile: profile, title: "Morning digest", source: .cron, unread: false)]
+        let chat = AppIconBadge.Chat(ids: ["cron-run"], waits: false)
+        let target = ConduitNotificationTarget(
+            profile: profile,
+            sessionId: "cron-run",
+            dashboardID: dashboardID,
+            type: "response.ready"
+        )
+        XCTAssertTrue(appState.appIconBadgeKnowsDone(chat, target: target),
+                      "A read scheduled run's notification leaves the number")
+
+        appState.cronSessions = [badgeRow("cron-run", profile: profile, title: "Morning digest", source: .cron)]
+        XCTAssertFalse(appState.appIconBadgeKnowsDone(chat, target: target),
+                       "An unread scheduled run's notification still counts")
+    }
+
+    /// Another combined dashboard's chat read here in place clears its own
+    /// dashboard's notifications, not the screen's (issue 4703).
+    @MainActor
+    func testAFarChatOnScreenClearsItsOwnDashboardsNotifications() {
+        let defaults = makeScratchDefaults("BadgeFarChatClears")
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        let activeID = UUID()
+        let farID = UUID()
+        appState.savedDashboardRegistry = SavedDashboardRegistry(
+            activeDashboardID: activeID,
+            dashboards: [
+                SavedDashboard(id: activeID, label: "Home", normalizedURL: "https://home.example"),
+                SavedDashboard(id: farID, label: "Work", normalizedURL: "https://work.example"),
+            ]
+        )
+        XCTAssertEqual(appState.shownChatNotificationsDashboardID, activeID)
+
+        appState.farChat = FarChatOwner(dashboardID: farID, profile: "default")
+        addTeardownBlock { @MainActor in appState.farChat = nil }
+        XCTAssertEqual(appState.shownChatNotificationsDashboardID, farID)
+
+        let delivered: [(identifier: String, target: ConduitNotificationTarget?)] = [
+            ("far", ConduitNotificationTarget(profile: "default", sessionId: "far-chat", dashboardID: farID, type: "response.ready")),
+        ]
+        XCTAssertEqual(
+            ReadChatNotifications.identifiers(
+                of: delivered, sessionIDs: ["far-chat"],
+                activeDashboardID: appState.shownChatNotificationsDashboardID,
+                savedDashboardIDs: [activeID, farID], activeDashboardGatewayIDs: []
+            ),
+            ["far"]
+        )
+    }
 }
