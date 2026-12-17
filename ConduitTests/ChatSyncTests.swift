@@ -636,15 +636,15 @@ final class ChatSyncTests: XCTestCase {
         let box = Box()
         let appState = makeAppState(box)
         let profile = appState.activeProfile
-        appState.deferredCatalogRetryDelay = .milliseconds(150)
+        appState.deferredCatalogRetryDelay = .milliseconds(10)
         box.fails = true
+        // The newer read starts while the first one is still out, so no
+        // timer decides which comes first.
+        box.onLoad = { [weak appState] in _ = appState?.takeSessionListReadTicket() }
         let client = try XCTUnwrap(appState.client)
         appState.loadDeferredCatalogPages(after: client, profile: profile, dashboardID: appState.activeDashboardID)
         for _ in 0..<100 where box.loads == 0 { try await Task.sleep(for: .milliseconds(5)) }
-        try await Task.sleep(for: .milliseconds(30))
-        XCTAssertEqual(box.loads, 1)
-        _ = appState.takeSessionListReadTicket()
-        try await Task.sleep(for: .milliseconds(400))
+        try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(box.loads, 1, "the newer read's, not a second try")
     }
 
