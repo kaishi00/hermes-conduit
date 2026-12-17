@@ -74,6 +74,8 @@ struct RichCard: Identifiable, Equatable, Hashable {
     let needs: [String]
     let steps: [RichStep]
     let media: [RichMedia]
+    /// Host-maintained recent local frames for a `live` media or composed card.
+    let frames: [RichCardFrame]
     let people: [RichPerson]
     let status: RichStatus?
     /// The board kinds (RichBoardCard.swift).
@@ -121,6 +123,7 @@ struct RichCard: Identifiable, Equatable, Hashable {
         needs = json["needs"] as? [String] ?? []
         steps = (json["steps"] as? [[String: Any]] ?? []).compactMap(RichStep.init(json:))
         media = (json["media"] as? [[String: Any]] ?? []).compactMap(RichMedia.init(json:))
+        frames = (json["frames"] as? [[String: Any]] ?? []).compactMap(RichCardFrame.init(json:))
         people = (json["people"] as? [[String: Any]] ?? []).compactMap(RichPerson.init(json:))
         status = RichStatus(json: json["status"])
         table = RichTable(json: json["table"])

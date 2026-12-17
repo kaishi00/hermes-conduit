@@ -10,7 +10,7 @@
     "A chart keeps only the series with one value per label; a pie keeps only its first series, and no value of a pie may be negative. A chart with no series left is dropped.",
     "A weather card needs a source and at least one of now, hours or days (an empty list counts as none); a day whose low is above its high is dropped.",
     "A comparison keeps only its first recommended option.",
-    "A media card needs a source and keeps only items whose url is https, or (for image items only) a gateway-local image path (MEDIA:/… or an absolute/~/ path with an allowed image extension, normalized to MEDIA:<path>; a string media field or an item's media field is shorthand for an image item) (dropped when none is left); artwork is kept only when it is https, mtime is kept only on a local image, and an image keeps no duration or artwork.",
+    "A media card needs a source and keeps only items whose url is https, or (for image items only) a gateway-local image path (MEDIA:/… or an absolute, ~/ or ~\\, or Windows drive path with an allowed image extension, normalized to MEDIA:<path>; a string media field or an item's media field is shorthand for an image item) (dropped when none is left); artwork is kept only when it is https, mtime is kept only on a local image, and an image keeps no duration or artwork.",
     "A contact's phone is kept only when it holds 3 to 20 digits and nothing but digits, spaces and + - ( ) . characters; an email only when it is one address like name@example.com, with no spaces, quotes, brackets, commas, semicolons, colons or any of ? # % & =.",
     "A person's message is kept only when their phone or email is.",
     "A table keeps only the rows with one cell per column, and is dropped when none is left.",
@@ -21,7 +21,8 @@
     "A diff's id is kept only when it is cd- and 16 hex digits.",
     "Only the first card in a set keeps a given live name.",
     "An element keeps only its own kind's fields: text and role for text; value, label and change for metric; text for badge; symbol for icon; url, label and mtime for image; progress and label for progress; nothing for divider; id, input, label, value, lines, options, min, max and placeholder for field; the button fields (label, action, id, target, symbol, style and confirm) for button; and tone on text, metric, badge, icon and progress. An element without its kind's own (text for text and badge, value for metric, symbol for icon, url for image, progress for progress, id and input for field, label and action for button) is dropped, and a section with none left is dropped.",
-    "An image element is kept only when its url is https or a gateway-local image path (MEDIA:/… or an absolute/~/ path with an allowed image extension, normalized to MEDIA:<path>); mtime is kept only on a local image.",
+    "An image element is kept only when its url is https or a gateway-local image path (MEDIA:/… or an absolute, ~/ or ~\\, or Windows drive path with an allowed image extension, normalized to MEDIA:<path>); mtime is kept only on a local image.",
+    "frames is kept only on a live media or composed card, and keeps only items whose url is a gateway-local image path (MEDIA:<path>); dropped when none is left.",
     "A field is dropped when its id, label or placeholder names a secret: read after NFKC normalization (so full-width letters read as their ASCII forms) in lower case with everything but letters (of any script) and digits as spaces, its words joined together hold password, passcode, secret, token, apikey, onetime, privatekey, recoverykey, licensekey, seedphrase, verificationcode, securitycode, authcode, backupcode, passphrase, totp, masterkey, credential, 2fa, twofactor, logincode, accesscode, unlockcode, securitykey, resetcode, recoverycode, activationcode, authkey, verificationkey or backupkey, or the same in another language (passwort, kennwort, contraseña, motdepasse, senha, пароль, hasło, şifre, katasandi, パスワード, 暗証番号, 認証コード, 密码, 密碼, 验证码, 驗證碼, 비밀번호, 인증번호, 인증코드, bestätigungscode, verifizierungscode, zugangscode, códigodeverificación, codigodeverificacion, códigodeverificação, codedevérification, codedeverification, codicediverifica, kodeverifikasi, doğrulamakodu, kodweryfikacyjny, кодподтверждения, clavedeacceso or contrasena), or one of its words is pin, otp, cvv, cvc, mfa, pincode or mfacode (a word also splitting where ASCII letters and digits meet another script's letters, so PIN码 reads as pin), when the card already has a field with that id, or when the card already has six fields. lines and placeholder go with text, options with choice, min and max with number. A choice field keeps only the first option with a given text, compared without regard to case, is dropped with fewer than two, and keeps a value only when it is one of them (compared without regard to case, written as the option); a toggle's value is kept only when it is on or off, a date's only when it is YYYY-MM-DD or YYYY-MM-DDTHH:MM naming a real day (year 1 or later, the month's days, leap years) and time (hours to 23, minutes to 59), a number's only when it reads as a number within min and max; min is dropped when it is above max.",
     "A button (an element or an action) needs id for tap and target for open, copy and send, and is dropped without it; a tap button keeps no target and the others keep no id. An open target is kept only when it starts with https://, maps:, tel:, sms:, mailto:, calshow: or x-apple-reminderkit: (compared without regard to case) and holds no spaces, quotes, backticks, backslashes or angle brackets; a send target only when it is a plain message, as a follow-up must be, and a tap button only when its label is one (the tap sends it). A tap button is dropped when the card already has one with that id. A card's first primary button stays primary; the others become plain.",
     "A composed card is dropped when no section is left.",
@@ -633,6 +634,21 @@
             }
           },
           "required": ["items"]
+        }
+      },
+      "frames": {
+        "type": "array",
+        "maxItems": 12,
+        "description": "Host-filled frame history for a live media or composed card with local images: the last N frames shown under this live name so Conduit can scrub through past frames.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "url": {"type": "string", "format": "media-uri", "maxLength": 500, "description": "A gateway-local image frame (MEDIA:<path>)."},
+            "mtime": {"type": "integer", "minimum": 0, "description": "Host modification time in milliseconds."},
+            "label": {"type": "string", "maxLength": 120, "description": "Short label or caption for this frame."},
+            "at": {"type": "integer", "minimum": 0, "description": "Unix epoch seconds when this frame was shown."}
+          },
+          "required": ["url"]
         }
       },
       "actions": {

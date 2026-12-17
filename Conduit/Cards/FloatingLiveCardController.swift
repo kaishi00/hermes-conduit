@@ -196,13 +196,17 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
     /// `(dashboardID, profile)` so rebound runtime aliases cannot hijack a
     /// floated card or mark another chat's card as floating.
     var canonicalDurableID: ((_ sessionID: String, _ dashboardID: UUID?, _ profile: String) -> String?)?
+    /// Looks up the catalog row's durable ID owning `sessionID` on
+    /// `(dashboardID, profile)` so even a card floated before its durable ID
+    /// was known rejects runtime aliases owned by a different catalog chat.
+    var catalogDurableOwner: ((_ sessionID: String, _ dashboardID: UUID?, _ profile: String) -> String?)?
 
     /// Held update while `isPaused == true`, flushed on resume.
     private var pendingWhilePaused: RichCard?
     private var throttle = FloatingLiveCardThrottle()
     private var scheduledPiPRender: Task<Void, Never>?
     private var pipImagePrefetchTasks: [String: Task<Void, Never>] = [:]
-    private var inFlightImagePrefetches: Set<String> = []
+    private var inFlightImagePrefetchTokens: [String: UUID] = [:]
     private var failedImagePrefetchAt: [String: Date] = [:]
     private static let failedImagePrefetchBackoff: TimeInterval = 60
 
@@ -294,7 +298,7 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
     ) {
         guard let liveName = card.live, !liveName.isEmpty else { return }
         let incoming = [sessionID] + sessionIDs + (durableSessionID.map { [$0] } ?? [])
-        if isFloating(liveName: liveName, dashboardID: dashboardID, sessionIDs: incoming, sameChat: sameChat) {
+        if isFloating(liveName: liveName, dashboardID: dashboardID, profile: profile, sessionIDs: incoming, sameChat: sameChat) {
             dismiss()
         } else {
             float(
@@ -352,6 +356,7 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         sameChat: ((String, String) -> Bool)?
     ) -> ChatMatchResult {
         let activeDurable = active.durableSessionID
+            ?? active.sessionIDs.compactMap { catalogDurableOwner?($0, active.dashboardID, active.profile) }.first
         let validKnownIDs: [String] = active.sessionIDs.filter { known in
             guard let activeDurable,
                   let owner = canonicalDurableID?(known, active.dashboardID, active.profile),
@@ -370,6 +375,25 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         if let activeDurable, !incomingOwners.isEmpty, !incomingOwners.contains(activeDurable) {
             return ChatMatchResult(matched: false, validKnownIDs: Array(validKnownSet), learnedDurableID: activeDurable, incomingOwners: incomingOwners)
         }
+        // Even if the floated chat had no durable ID at float time (e.g. brand-new
+        // chat mid-first-turn), reject an incoming runtime alias whose resolved
+        // durable owner belongs to an existing catalog row that does not include
+        // any of the floated chat's retained IDs.
+        if activeDurable == nil, !incomingOwners.isEmpty, let catalogDurableOwner {
+            let conflictingOwner = incomingOwners.contains { owner in
+                if let rowOwner = catalogDurableOwner(owner, active.dashboardID, active.profile),
+                   !active.sessionIDs.contains(rowOwner) {
+                    let knownMatch = active.sessionIDs.contains { known in
+                        catalogDurableOwner(known, active.dashboardID, active.profile) == rowOwner
+                    }
+                    if !knownMatch { return true }
+                }
+                return false
+            }
+            if conflictingOwner {
+                return ChatMatchResult(matched: false, validKnownIDs: Array(validKnownSet), learnedDurableID: nil, incomingOwners: incomingOwners)
+            }
+        }
         let expandedIncoming = incomingIDs.union(incomingOwners)
         let matchesDirectly = !expandedIncoming.isDisjoint(with: validKnownSet)
         let matchesByAlias = !matchesDirectly && (sameChat.map { check in
@@ -387,10 +411,12 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
     func isFloating(
         liveName: String,
         dashboardID: UUID?,
+        profile: String? = nil,
         sessionIDs: [String],
         sameChat: ((String, String) -> Bool)? = nil
     ) -> Bool {
         guard let active, active.liveName == liveName, active.dashboardID == dashboardID else { return false }
+        if let profile, !profile.isEmpty, active.profile != profile { return false }
         let incoming = Set(sessionIDs.filter { !$0.isEmpty })
         if incoming.isEmpty || active.sessionIDs.isEmpty { return true }
         return matchChat(active: active, incomingIDs: incoming, sameChat: sameChat).matched
@@ -455,6 +481,7 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         scheduledPiPRender = nil
         for task in pipImagePrefetchTasks.values { task.cancel() }
         pipImagePrefetchTasks.removeAll()
+        inFlightImagePrefetchTokens.removeAll()
         failedImagePrefetchAt.removeAll()
         throttle.reset()
         pendingWhilePaused = nil
@@ -494,9 +521,14 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
             return
         }
         preparePiPIfSupported()
-        activatePiPAudioSessionIfNeeded()
         renderAndEnqueueCurrentFrame()
-        guard let pipController, pipController.isPictureInPicturePossible else { return }
+        guard let pipController, pipController.isPictureInPicturePossible else {
+            if isSceneActive && !isPiPActive {
+                deactivatePiPAudioSessionIfOwned()
+            }
+            return
+        }
+        activatePiPAudioSessionIfNeeded()
         pipController.startPictureInPicture()
     }
 
@@ -667,7 +699,7 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         let targets = Self.pipImagePrefetchTargets(for: card).filter { target in
             if isPiPImageCached(target) { return false }
             let key = target.dedupeKey
-            if inFlightImagePrefetches.contains(key) { return false }
+            if inFlightImagePrefetchTokens[key] != nil { return false }
             if let failedAt = failedImagePrefetchAt[key],
                now.timeIntervalSince(failedAt) < Self.failedImagePrefetchBackoff {
                 return false
@@ -678,12 +710,15 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
 
         for target in targets {
             let key = target.dedupeKey
-            inFlightImagePrefetches.insert(key)
+            let token = UUID()
+            inFlightImagePrefetchTokens[key] = token
             let resolver = gatewayResolver
             pipImagePrefetchTasks[key] = Task { @MainActor [weak self] in
                 defer {
-                    self?.inFlightImagePrefetches.remove(key)
-                    self?.pipImagePrefetchTasks.removeValue(forKey: key)
+                    if self?.inFlightImagePrefetchTokens[key] == token {
+                        self?.inFlightImagePrefetchTokens.removeValue(forKey: key)
+                        self?.pipImagePrefetchTasks.removeValue(forKey: key)
+                    }
                 }
                 let loaded: Bool
                 switch target.source {
@@ -815,8 +850,10 @@ extension FloatingLiveCardController: AVPictureInPictureControllerDelegate {
 
 extension FloatingLiveCardController: AVPictureInPictureSampleBufferPlaybackDelegate {
     nonisolated func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, setPlaying playing: Bool) {
+        let controllerID = ObjectIdentifier(pictureInPictureController)
         Task { @MainActor [weak self] in
-            self?.setPaused(!playing)
+            guard let self, self.pipControllerID == controllerID, self.active != nil else { return }
+            self.setPaused(!playing)
         }
     }
 
@@ -834,8 +871,10 @@ extension FloatingLiveCardController: AVPictureInPictureSampleBufferPlaybackDele
     }
 
     nonisolated func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, didTransitionToRenderSize newRenderSize: CMVideoDimensions) {
+        let controllerID = ObjectIdentifier(pictureInPictureController)
         Task { @MainActor [weak self] in
-            guard let self, newRenderSize.width > 0, newRenderSize.height > 0 else { return }
+            guard let self, self.pipControllerID == controllerID, self.active != nil,
+                  newRenderSize.width > 0, newRenderSize.height > 0 else { return }
             self.pipRenderSize = CGSize(width: CGFloat(newRenderSize.width), height: CGFloat(newRenderSize.height))
             self.renderAndEnqueueCurrentFrame()
         }

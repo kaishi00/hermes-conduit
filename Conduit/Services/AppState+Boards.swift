@@ -137,7 +137,11 @@ extension AppState {
         if activeDashboardID == dashboardID, let bridge = dashboardTicketBridge { return bridge }
         // A far chat open in place (another combined dashboard's): its own
         // dashboard's kept connection, while the chat is still on screen.
-        if let dashboardID, dashboardID == farChatDashboardID, let runtime = runtime(for: dashboardID),
+        // Likewise for a floated live checklist card belonging to a kept
+        // combined dashboard after switching the main screen elsewhere.
+        if let dashboardID,
+           (dashboardID == farChatDashboardID || (isFloatingLiveCardActive && floatingLiveCardDashboardID == dashboardID)),
+           let runtime = runtime(for: dashboardID),
            let bridge = act(onRuntime: runtime, { dashboardTicketBridge }) {
             return bridge
         }
@@ -267,10 +271,20 @@ extension AppState {
 
     /// Switches back to the dashboard and workspace profile that own `state`
     /// (aborting if either switch fails) and returns the best retained session
-    /// ID to open, preferring any ID already listed in `sessions`.
+    /// ID to open, preferring `state.durableSessionID` and rejecting any
+    /// retained runtime alias that has since been rebound to a different chat.
     func resolveFloatingLiveCardJumpTarget(_ state: FloatingLiveCardState) async -> String? {
-        let candidates = state.sessionIDs + (state.primarySessionID.isEmpty ? [] : [state.primarySessionID])
-        guard !candidates.isEmpty else { return nil }
+        var orderedCandidates: [String] = []
+        if let durable = state.durableSessionID, !durable.isEmpty {
+            orderedCandidates.append(durable)
+        }
+        if !state.primarySessionID.isEmpty, !orderedCandidates.contains(state.primarySessionID) {
+            orderedCandidates.append(state.primarySessionID)
+        }
+        for id in state.sessionIDs.sorted() where !id.isEmpty && !orderedCandidates.contains(id) {
+            orderedCandidates.append(id)
+        }
+        guard !orderedCandidates.isEmpty else { return nil }
         if let targetDashboard = state.dashboardID,
            targetDashboard != dashboardIDOnScreen,
            savedDashboardRegistry.dashboard(with: targetDashboard) != nil {
@@ -278,14 +292,31 @@ extension AppState {
             guard dashboardIDOnScreen == targetDashboard else { return nil }
         }
         if !state.workspaceProfile.isEmpty, state.workspaceProfile != activeProfile {
-            await switchProfile(to: state.workspaceProfile)
-            guard activeProfile == state.workspaceProfile else { return nil }
+            let switched = await switchProfile(to: state.workspaceProfile, reusing: nil)
+            guard switched, activeProfile == state.workspaceProfile else { return nil }
         }
-        return candidates.first(where: { candidate in
+        // Reject any runtime alias that Hermes has since rebound to a different durable chat.
+        let validCandidates = orderedCandidates.filter { candidate in
+            guard let activeDurable = state.durableSessionID, !activeDurable.isEmpty,
+                  let owner = conversationIdentityIndex.durableID(forRuntime: candidate, profile: state.profile),
+                  !owner.isEmpty else {
+                return true
+            }
+            return owner == activeDurable
+        }
+        if let durable = state.durableSessionID, !durable.isEmpty,
+           sessions.contains(where: { $0.id == durable || $0.storedSessionId == durable }) {
+            return durable
+        }
+        if let listed = validCandidates.first(where: { candidate in
             sessions.contains(where: { $0.id == candidate || $0.storedSessionId == candidate })
-        })
-            ?? state.sessionIDs.first(where: { $0 != state.primarySessionID })
-            ?? state.primarySessionID
+        }) {
+            return listed
+        }
+        if let durable = state.durableSessionID, !durable.isEmpty {
+            return durable
+        }
+        return validCandidates.first ?? state.primarySessionID
     }
 
     /// Jumps back to the chat that owns `state` when the user taps the

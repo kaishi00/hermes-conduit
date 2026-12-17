@@ -794,13 +794,34 @@ extension AppState {
         let syntheticTool = ToolActivity(id: toolCallId, name: name, input: nil, output: output, status: .complete)
         let cards = RichCard.cards(for: syntheticTool)
         guard cards.contains(where: { $0.live != nil }) else { return }
-        let scopeProfile = botChatStoreProfile(forSessionID: streamSessionId) ?? activeProfile
+        let dashboard = activeDashboardID
+        let scopeProfile: String = {
+            if let botProfile = botChatStoreProfile(forSessionID: streamSessionId) {
+                return botProfile
+            }
+            // If the user switched workspace profiles while an ordinary chat's
+            // live card is floated, keep routing events for that chat under
+            // the floated card's own store profile instead of freezing on
+            // `activeProfile`.
+            if let floated = floatingLiveCard.active,
+               floated.dashboardID == dashboard,
+               floated.profile != activeProfile {
+                if let durable = conversationIdentityIndex.durableID(forRuntime: streamSessionId, profile: floated.profile),
+                   !durable.isEmpty,
+                   (floated.durableSessionID == durable || floated.sessionIDs.contains(durable)) {
+                    return floated.profile
+                }
+                if floated.sessionIDs.contains(streamSessionId) || floated.durableSessionID == streamSessionId {
+                    return floated.profile
+                }
+            }
+            return activeProfile
+        }()
         var candidateIDs = [streamSessionId]
         if let durable = conversationIdentityIndex.durableID(forRuntime: streamSessionId, profile: scopeProfile),
            !durable.isEmpty, !candidateIDs.contains(durable) {
             candidateIDs.append(durable)
         }
-        let dashboard = activeDashboardID
         floatingLiveCard.updateIfMatching(
             cards: cards,
             dashboardID: dashboard,
