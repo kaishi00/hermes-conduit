@@ -150,7 +150,7 @@ struct RichCardSchema {
         return text
     }
 
-    func normalizeCards(_ value: Any?) -> [[String: Any]] {
+    func normalizeCards(_ value: Any?, allowFrames: Bool = true) -> [[String: Any]] {
         guard let list = value as? [Any] else { return [] }
         var cards: [[String: Any]] = []
         var live: Set<String> = []
@@ -159,6 +159,10 @@ struct RichCardSchema {
             guard var card = normalizeCard(raw) else { continue }
             if let name = card["live"] as? String, !live.insert(name).inserted {
                 card["live"] = nil
+                card["frames"] = nil
+            }
+            if !allowFrames {
+                card["frames"] = nil
             }
             cards.append(card)
         }
@@ -402,10 +406,10 @@ struct RichCardSchema {
     private static let typeFields: [String: [String]] = [
         "map": ["places", "route"], "place": ["places"], "places": ["places"], "stats": ["stats"],
         "chart": ["chart"], "weather": ["weather"], "comparison": ["options"], "steps": ["steps", "needs"],
-        "media": ["media"], "contact": ["people"], "status": ["status"], "table": ["table"],
+        "media": ["media", "frames"], "contact": ["people"], "status": ["status"], "table": ["table"],
         "timeline": ["timeline"], "checklist": ["checklist"], "list": ["list", "ranked"],
         "progress": ["progress"], "callout": ["callout"], "diff": ["diff"], "review": ["review"],
-        "composed": ["sections"],
+        "composed": ["sections", "frames"],
     ]
 
     /// The cards about places; every other type can name a source.
@@ -441,9 +445,10 @@ struct RichCardSchema {
     }
 
     /// A gateway-local image reference (`MEDIA:/path/shot.png`, POSIX
-    /// absolute/`~/` path, or Windows drive-letter path with an allowed image
-    /// extension) normalized to `MEDIA:<posix-path>`, or nil when it isn't one
-    /// (the plugin's `normalize_local_media`).
+    /// absolute/`~/` path, Windows `~\` home-relative path, or Windows
+    /// drive-letter path with an allowed image extension) normalized to
+    /// `MEDIA:<posix-path>`, or nil when it isn't one (the plugin's
+    /// `normalize_local_media`).
     static func normalizeLocalMedia(_ text: String, limit: Int? = nil) -> String? {
         var rawPath: String
         if text.prefix(6).lowercased() == "media:" {
@@ -451,7 +456,7 @@ struct RichCardSchema {
         } else {
             rawPath = text
         }
-        if isWindowsDrivePath(rawPath) {
+        if isWindowsDrivePath(rawPath) || rawPath.hasPrefix("~\\") {
             rawPath = rawPath.replacingOccurrences(of: "\\", with: "/")
         } else if !(rawPath.hasPrefix("/") || rawPath.hasPrefix("~/")) {
             return nil
@@ -503,6 +508,14 @@ struct RichCardSchema {
         if let given = card["actions"] as? [[String: Any]] {
             let actions = given.compactMap { buttonRules($0, controls: &controls) }
             card["actions"] = actions.isEmpty ? nil : actions
+        }
+        if let givenFrames = card["frames"] as? [[String: Any]] {
+            if card["live"] == nil {
+                card["frames"] = nil
+            } else {
+                let localFrames = givenFrames.filter { isLocalMedia($0["url"]) }
+                card["frames"] = localFrames.isEmpty ? nil : localFrames
+            }
         }
         switch type {
         case "map", "place", "places":
@@ -987,6 +1000,7 @@ struct RichCardSchema {
         var live = card
         var properties = live["properties"] as? [String: Any] ?? [:]
         for type in Self.notLiveTypes { properties[type] = nil }
+        properties["frames"] = nil
         if var kind = properties["type"] as? [String: Any], let kinds = kind["enum"] as? [String] {
             kind["enum"] = kinds.filter { !Self.notLiveTypes.contains($0) }
             properties["type"] = kind
