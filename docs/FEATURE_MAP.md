@@ -4958,7 +4958,7 @@ state/connectorEvents.ts, Transcript.tsx's ConnectorEventCard; desktop#2011).
 - A notice may land after the message's own turn has started (the hook fires after the busy lane); to check on a host.
 - Attachments come as their names only.
 
-**Checked:** 2026-12-17, #4774 (stage 1: Edit Bot > Events and the event card, with notifier#1660 and desktop#2011; 37 new strings in every language)
+**Checked:** 2026-12-17, #4781 (review leftovers: a read a save or delete overtook is dropped, Other again keeps the typed platform; notifier#1665 retries a refused queued wake's notice; after #4774)
 
 ## A scheduled job's model
 
