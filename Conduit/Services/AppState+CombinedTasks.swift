@@ -10,7 +10,7 @@
 //
 
 import Combine
-import Foundation
+import SwiftUI
 
 /// Another dashboard's profile a surface shows in place with a bot state of
 /// its own: its scheduled jobs, their runs and notification choices, kept
