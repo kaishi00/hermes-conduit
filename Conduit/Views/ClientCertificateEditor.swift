@@ -104,8 +104,11 @@ struct ClientCertificateSheet: View {
                 guard case .success(let url) = result else { return }
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                // Certificates are small: anything past 1 MB isn't one.
-                guard let data = try? Data(contentsOf: url), data.count <= 1_000_000 else {
+                // Certificates are small: anything past 1 MB isn't one, so a
+                // video picked by mistake is turned away before it is read.
+                let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+                guard size <= 1_000_000,
+                      let data = try? Data(contentsOf: url), data.count <= 1_000_000 else {
                     problem = ClientCertificateIssue.unreadable.message
                     return
                 }
@@ -118,7 +121,10 @@ struct ClientCertificateSheet: View {
                 titleVisibility: .visible
             ) {
                 Button(AppLocalization.string("Remove certificate", table: .connection), role: .destructive) {
-                    store.setCertificate(nil, forServerURL: serverURL)
+                    guard store.setCertificate(nil, forServerURL: serverURL) else {
+                        problem = AppLocalization.string("Conduit couldn’t keep this certificate in Keychain. Try again.", table: .connection)
+                        return
+                    }
                     summary = nil
                     onChange()
                 }
@@ -136,7 +142,10 @@ struct ClientCertificateSheet: View {
     private func read(_ data: Data, password: String) {
         switch ClientCertificateReader.read(pkcs12: data, password: password) {
         case .success(let certificate):
-            store.setCertificate(certificate, forServerURL: serverURL)
+            guard store.setCertificate(certificate, forServerURL: serverURL) else {
+                problem = AppLocalization.string("Conduit couldn’t keep this certificate in Keychain. Try again.", table: .connection)
+                return
+            }
             summary = certificate.summary
             pendingFile = nil
             self.password = ""

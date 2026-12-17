@@ -193,14 +193,14 @@ final class ClientCertificateStore: @unchecked Sendable {
 
     private let lock = NSLock()
     private let load: () -> [String: StoredClientCertificate]
-    private let persist: ([String: StoredClientCertificate]) -> Void
+    private let persist: ([String: StoredClientCertificate]) -> Bool
     private var cache: [String: StoredClientCertificate]?
     /// Identities opened from the stored files, so a challenge doesn't import the file each time.
     private var identities: [String: ClientCertificateReader.Identity] = [:]
 
     init(
         load: @escaping () -> [String: StoredClientCertificate],
-        persist: @escaping ([String: StoredClientCertificate]) -> Void
+        persist: @escaping ([String: StoredClientCertificate]) -> Bool
     ) {
         self.load = load
         self.persist = persist
@@ -221,16 +221,20 @@ final class ClientCertificateStore: @unchecked Sendable {
     }
 
     /// Keeps `certificate` for this server, or takes its certificate off for
-    /// nil. False when the address has no secure origin to bind to.
+    /// nil. False when the address has no secure origin to bind to, or the
+    /// Keychain refused the write; then nothing changes, so an import never
+    /// looks saved and is gone after a relaunch.
     @discardableResult
     func setCertificate(_ certificate: StoredClientCertificate?, forServerURL serverURL: String) -> Bool {
         guard let origin = CustomHeaderPolicy.origin(forServerURL: serverURL) else { return false }
-        withStored { all in
-            all[origin] = certificate
+        return withStored { all in
+            var next = all
+            next[origin] = certificate
+            guard persist(next) else { return false }
+            all = next
             identities[origin] = nil
-            persist(all)
+            return true
         }
-        return true
     }
 
     /// The credential for a client-certificate challenge from a server that

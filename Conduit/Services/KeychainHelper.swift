@@ -197,13 +197,15 @@ enum KeychainHelper {
     /// (ClientCertificates.swift): each PKCS #12 file with its password.
     /// Readable after first unlock like the extra headers, so background
     /// reconnects pass a proxy that asks for one too.
-    static func saveClientCertificates(_ certificates: [String: StoredClientCertificate]) {
+    /// Whether the certificates were written.
+    @discardableResult
+    static func saveClientCertificates(_ certificates: [String: StoredClientCertificate]) -> Bool {
         guard !certificates.isEmpty else {
             delete(account: clientCertificatesKey)
-            return
+            return true
         }
-        guard let data = try? JSONEncoder().encode(certificates) else { return }
-        save(data, account: clientCertificatesKey, accessibility: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+        guard let data = try? JSONEncoder().encode(certificates) else { return false }
+        return save(data, account: clientCertificatesKey, accessibility: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
     }
 
     static func loadClientCertificates() -> [String: StoredClientCertificate] {

@@ -24,8 +24,16 @@ final class ClientCertificatesTests: XCTestCase {
         return URLAuthenticationChallenge(protectionSpace: space, proposedCredential: nil, previousFailureCount: 0, failureResponse: nil, error: nil, sender: Sender())
     }
 
-    private func makeStore(persisted: (([String: StoredClientCertificate]) -> Void)? = nil) -> ClientCertificateStore {
-        ClientCertificateStore(load: { [:] }, persist: { persisted?($0) })
+    private func makeStore(saves: Bool = true, persisted: (([String: StoredClientCertificate]) -> Void)? = nil) -> ClientCertificateStore {
+        ClientCertificateStore(load: { [:] }, persist: { persisted?($0); return saves })
+    }
+
+    func testARefusedKeychainWriteKeepsNothing() {
+        guard case .success(let stored) = ClientCertificateReader.read(pkcs12: Self.pkcs12, password: "conduit") else { return XCTFail() }
+        let store = makeStore(saves: false)
+        XCTAssertFalse(store.setCertificate(stored, forServerURL: "https://hermes.example"))
+        XCTAssertNil(store.summary(forServerURL: "https://hermes.example"))
+        XCTAssertNil(store.credential(for: challenge(host: "hermes.example")))
     }
 
     func testAPKCS12FileOpensWithItsPasswordAndSaysWhoItNames() throws {
