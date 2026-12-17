@@ -1220,7 +1220,15 @@ extension AppState {
                 await refreshGroupRooms()
                 return
             }
-            activeRoomSurface = GroupRoomSurface(dashboardID: dashboardID, room: state)
+            // A members change answered while this read was on its way may
+            // have put a newer revision on screen already: keep it.
+            let shownNewer = activeRoomSurface.map {
+                $0.dashboardID == dashboardID && $0.copy == nil && $0.room.roomID == state.roomID
+                    && $0.room.revision > state.revision
+            } ?? false
+            if !shownNewer {
+                activeRoomSurface = GroupRoomSurface(dashboardID: dashboardID, room: state)
+            }
             activeRoomDriverStatus = driver
             if hasLinkedPeople(state) {
                 Task { await self.readActiveRoomPeople(epoch: epoch) }
