@@ -3095,6 +3095,25 @@ final class HermesClientTests: XCTestCase {
         XCTAssertNil(stopped)
         XCTAssertEqual(client.runningTurnGeneration(for: "run-1"), 9)
         XCTAssertEqual(client.runningTurnGeneration(for: "chat-stored"), 9, "the newer turn runs under the stored id too")
+
+        // A reread whose snapshot predates that start names the older turn;
+        // its refusal ends that one only, and the newer turn keeps running
+        // under both names.
+        count = socket.sentTexts.count
+        let steer = Task<Void, Error> { try await client.steer("chat-stored", text: "left") }
+        try await answerRequest(on: socket, after: count, method: "session.steer", error: [
+            "code": 4001, "message": "stale_generation", "data": ["reason": "stale_generation"]
+        ])
+        try await answerRequest(on: socket, after: count + 1, method: "session.resume", result: [
+            "session_id": "run-1", "stored_session_id": "chat-stored", "running": true, "execution_generation": 8
+        ])
+        let retried = try await answerRequest(on: socket, after: count + 2, method: "session.steer", error: [
+            "code": 4001, "message": "stale_generation", "data": ["reason": "stale_generation"]
+        ])
+        XCTAssertEqual(retried["execution_generation"] as? Int, 8, "the retry names Hermes' word")
+        _ = try? await steer.value
+        XCTAssertEqual(client.runningTurnGeneration(for: "run-1"), 9)
+        XCTAssertEqual(client.runningTurnGeneration(for: "chat-stored"), 9, "the newer turn still runs under every name")
         client.disconnect()
     }
 
@@ -4010,6 +4029,7 @@ final class HermesClientTests: XCTestCase {
         let again = try await answerRequest(on: socket, after: count + 2, method: "session.steer", result: ["status": "queued"])
         XCTAssertEqual(again["execution_generation"] as? Int, 3, "Hermes' word on the running turn")
         try await awaitResult(of: steer, "the steer")
+        XCTAssertEqual(client.runningTurnGeneration(for: "sess-1"), 9, "the turn whose start came after the read keeps its number")
         client.disconnect()
     }
 

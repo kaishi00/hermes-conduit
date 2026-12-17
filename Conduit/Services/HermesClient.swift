@@ -3164,10 +3164,12 @@ final class HermesClient: ObservableObject {
 
     /// A control of the running turn (steer, redirect, interrupt) on the
     /// authority, which names the turn by its generation.
-    private func authorityControl(_ method: String, sessionId: String, text: String? = nil) -> GatewayRequest {
+    private func authorityControl(
+        _ method: String, sessionId: String, text: String? = nil, generation: Int? = nil
+    ) -> GatewayRequest {
         var params: [String: Any] = [
             "session_id": sessionId,
-            "execution_generation": executionGenerations[sessionId] ?? 0
+            "execution_generation": generation ?? executionGenerations[sessionId] ?? 0
         ]
         if let text { params["text"] = text }
         return GatewayRequest(method: method, params: params)
@@ -4677,11 +4679,11 @@ final class HermesClient: ObservableObject {
                 // refusal stands, and the chat still reads as running.
                 throw error
             }
-            // Under every name of the chat, so a refusal below ends the
-            // turn under all of them, not under this name alone.
-            for id in authorityIDs(of: sessionId) { executionGenerations[id] = generation }
+            // The control names it; the chat's own numbers stay, so a turn
+            // whose start came while the read was out still reads as running
+            // under every name, and a refusal below ends only this one.
             do {
-                let request = authorityControl(method, sessionId: sessionId, text: text)
+                let request = authorityControl(method, sessionId: sessionId, text: text, generation: generation)
                 return (try await rpc(request.method, params: request.params), generation)
             } catch let error as RpcError where error.reason == "stale_generation" {
                 // No turn runs after all: a send there starts one, not held.
