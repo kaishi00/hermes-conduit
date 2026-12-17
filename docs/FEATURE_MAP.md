@@ -7615,7 +7615,7 @@ point to and the notifier README
 **Open gaps**
 - When the catalog is over Hermes' budget (4,000 tokens, or 5% of a small context) with many MCP tools, Hermes lists names only, or collapses the largest group to a count, so these lines go unseen and the model has to search. Not handled: nothing the plugin can set (#1709).
 
-**Checked:** 2026-12-17, #4811 with notifier #1689 (codepainter's #1678: tools that read what the user shares listed before it's shared, answers say where to turn it on; the app and the desktop draw no tool availability, so need no change); 2026-12-15, #4647 with notifier #1598 (malaiwah's #1503: Conduit-only tools offered once a Conduit uses the profile, Pulse's add tool while Pulse is on; the app and the desktop need no change, a Conduit exchanging with the host is what turns them on, and #1598's review let a profile no phone paired take the desktop's exchange, which it turned away before); 2026-11-03, #1709 (seeded: emory's Classic call on issue 177 said it couldn't call; notifier #525).
+**Checked:** 2026-12-17, #4816 with notifier #1689 (codepainter's #1678: tools that read what the user shares listed before it's shared, answers say where to turn it on; the app and the desktop draw no tool availability, so need no change); 2026-12-15, #4647 with notifier #1598 (malaiwah's #1503: Conduit-only tools offered once a Conduit uses the profile, Pulse's add tool while Pulse is on; the app and the desktop need no change, a Conduit exchanging with the host is what turns them on, and #1598's review let a profile no phone paired take the desktop's exchange, which it turned away before); 2026-11-03, #1709 (seeded: emory's Classic call on issue 177 said it couldn't call; notifier #525).
 
 ## Skill and tool switches
 
