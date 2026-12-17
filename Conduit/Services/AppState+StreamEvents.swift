@@ -794,13 +794,58 @@ extension AppState {
         let syntheticTool = ToolActivity(id: toolCallId, name: name, input: nil, output: output, status: .complete)
         let cards = RichCard.cards(for: syntheticTool)
         guard cards.contains(where: { $0.live != nil }) else { return }
-        let scopeProfile = botChatStoreProfile(forSessionID: streamSessionId) ?? activeProfile
+        let dashboard = activeDashboardID
+        let scopeProfile: String = {
+            if let botProfile = botChatStoreProfile(forSessionID: streamSessionId) {
+                return botProfile
+            }
+            // If the user switched workspace profiles while an ordinary chat's
+            // live card is floated, keep routing events for that chat under
+            // the floated card's own store profile instead of freezing on
+            // `activeProfile`, but only when the float has a durable session ID
+            // and the active profile does not claim `streamSessionId` for a
+            // different chat. Unbound floats (no durable ID yet) stay scoped to
+            // `activeProfile` so a rebound runtime alias cannot hijack the float
+            // across profiles.
+            if let floated = floatingLiveCard.active,
+               floated.dashboardID == dashboard,
+               !Self.profilesMatch(floated.profile, activeProfile),
+               let floatedDurable = floated.durableSessionID, !floatedDurable.isEmpty {
+                let activeOwner = conversationIdentityIndex.durableID(forRuntime: streamSessionId, profile: activeProfile)
+                let activeCatalogClaimsOtherChat = sessions.contains(where: { row in
+                    guard (row.profile.map { Self.profilesMatch($0, activeProfile) } ?? true),
+                          (row.id == streamSessionId || row.storedSessionId == streamSessionId || row.alternateIds.contains(streamSessionId)) else {
+                        return false
+                    }
+                    // A nil-profile runtime-only row (`id == streamSessionId`, `storedSessionId == nil`)
+                    // for a runtime ID already belonging to the bound float is not evidence of another chat.
+                    if row.profile == nil, row.storedSessionId == nil, row.id == streamSessionId,
+                       floated.sessionIDs.contains(streamSessionId) {
+                        return false
+                    }
+                    return (row.storedSessionId ?? row.id) != floatedDurable
+                })
+                let activeConflicts =
+                    (activeOwner != nil && activeOwner != floatedDurable)
+                    || activeCatalogClaimsOtherChat
+                if !activeConflicts {
+                    if let durable = conversationIdentityIndex.durableID(forRuntime: streamSessionId, profile: floated.profile),
+                       !durable.isEmpty,
+                       (floatedDurable == durable || floated.sessionIDs.contains(durable)) {
+                        return floated.profile
+                    }
+                    if floatedDurable == streamSessionId || floated.sessionIDs.contains(streamSessionId) {
+                        return floated.profile
+                    }
+                }
+            }
+            return activeProfile
+        }()
         var candidateIDs = [streamSessionId]
         if let durable = conversationIdentityIndex.durableID(forRuntime: streamSessionId, profile: scopeProfile),
            !durable.isEmpty, !candidateIDs.contains(durable) {
             candidateIDs.append(durable)
         }
-        let dashboard = activeDashboardID
         floatingLiveCard.updateIfMatching(
             cards: cards,
             dashboardID: dashboard,
