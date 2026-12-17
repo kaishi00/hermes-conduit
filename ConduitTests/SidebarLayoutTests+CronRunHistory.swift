@@ -369,6 +369,24 @@ extension SidebarLayoutTests {
                        "\(AppLocalization.string("Notification failed", table: .chat)) · \(AppLocalization.string("Relay refused", table: .chat))")
     }
 
+    func testANestedNullExecutionIDKeepsTheOuterOneAndTheNewestRowWins() async {
+        let state = cronRunHistoryState()
+        state.notifierPlugin = NotifierPluginStatus(state: .reported(
+            version: NotifierPluginStatus.recommendedVersion, capabilities: [CronPushOutcome.capability]))
+        let requester = CronRunsRequester()
+        requester.responsesByPath["/api/cron/jobs/aaaaaaaaaaaa/runs"] = ["runs": [
+            ["cron_execution_id": "7", "session": ["id": "local-1", "cron_execution_id": NSNull()]],
+        ]]
+        // The route lists newest first: the first row for a run is its outcome.
+        requester.responsesByPath[CronPushOutcome.path] = ["ok": true, "runs": [
+            ["execution_id": "7", "outcome": "delivered"],
+            ["execution_id": "7", "outcome": "failed", "reason": "unreachable"],
+        ]]
+        await state.loadCronRuns(for: CronJob(enabled: true, id: "aaaaaaaaaaaa"), dashboard: requester, gateway: nil)
+        XCTAssertEqual(state.cronRuns.map(\.executionID), ["7"])
+        XCTAssertEqual(state.cronRuns.map(\.pushOutcome), [CronPushOutcome(kind: .delivered, reason: nil)])
+    }
+
     func testWithoutThePluginsRecordTheRunsShowAsBefore() async {
         let state = cronRunHistoryState()
         let requester = CronRunsRequester()
