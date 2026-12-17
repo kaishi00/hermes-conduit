@@ -19,6 +19,8 @@ extension AppState {
     /// state, kept connected or as saved.
     func isBotChatUnread(_ bot: BotProfile, dashboardID: UUID? = nil) -> Bool {
         let far = dashboardID.flatMap { $0 == activeDashboardID ? nil : $0 }
+        // A hidden bot's face (under Hidden) wears none, as the number leaves it out.
+        guard !bot.isHiddenByMeta else { return false }
         guard let lastActive = Self.botChatActivity(bot) else { return false }
         let ids = botChatReadIDs(bot, dashboardID: far)
         guard !ids.isEmpty else { return false }
@@ -39,6 +41,17 @@ extension AppState {
         return latest > seen
     }
 
+    /// Whether another combined dashboard's hosted room has messages the
+    /// user hasn't had on screen, from that dashboard's own read state. Its
+    /// copies of rooms someone else hosts wear none, as here.
+    func isCombinedRoomUnread(_ tile: CombinedRoomTile) -> Bool {
+        guard case .hosted(let room) = tile.kind, let latest = room.latestSeq else { return false }
+        if tile.dashboardID == activeDashboardID { return isGroupRoomUnread(room) }
+        if roomShownOnScreen == room.roomID, activeRoomSurface?.dashboardID == tile.dashboardID { return false }
+        guard let seen = botsHomeReadState(dashboardID: tile.dashboardID).roomSeenSeq(room.roomID) else { return false }
+        return latest > seen
+    }
+
     /// The bots and rooms that wear a dot on Bots Home, for the app icon's
     /// number: each one's ids as its pushes name it (a Bot Chat's sessions,
     /// a room's `room:` id). A bot hidden from Bots Home's grid (Hidden)
@@ -53,6 +66,7 @@ extension AppState {
                 .filter { isBotChatUnread($0, dashboardID: dashboardID) }
                 .map { Array(botChatReadIDs($0, dashboardID: dashboardID)).sorted() }
         }
+        chats += otherCombinedDashboardsRoomTiles.filter { isCombinedRoomUnread($0) }.map { ["room:\($0.roomID)"] }
         return chats.filter { !$0.isEmpty }
     }
 
@@ -93,8 +107,13 @@ extension AppState {
     func noteShownRoomSeen() {
         guard let roomID = roomShownOnScreen, !shownChatIsCovered, activeRoomReplay.roomID == roomID else { return }
         let seq = max(activeRoomReplay.sinceSeq, activeRoomReplay.events.last?.seq ?? 0)
-        guard seq > 0, seq > chatReadState.roomSeenSeq(roomID) ?? Int.min else { return }
-        updateChatReadState { $0.markRoomSeen(roomID: roomID, seq: seq) }
+        guard seq > 0 else { return }
+        // Another combined dashboard's room is read in its own ledger.
+        let write = { [self] in
+            guard seq > chatReadState.roomSeenSeq(roomID) ?? Int.min else { return }
+            updateChatReadState { $0.markRoomSeen(roomID: roomID, seq: seq) }
+        }
+        if let runtime = roomRuntimeToEnter { act(onRuntime: runtime) { write() } } else { write() }
     }
 
     /// A chat changed on the host while Bots Home shows: the roster is read
@@ -125,7 +144,11 @@ extension AppState {
         guard isSceneActive, isConnected else { return }
         if let at = botsHomeUnreadReadAt, now.timeIntervalSince(at) < Self.botsHomeUnreadEvery - 1 { return }
         botsHomeUnreadReadAt = now
+        // The own roster too: a change while Bots Home was hidden, one that
+        // joined an older read, or a Hermes that sends no sessions.changed.
+        await refreshBotRoster()
         if groupRoomsListed, groupRooms.count > Self.talkingRoomsRead { await refreshGroupRooms() }
+        if !combinedDashboardRooms.isEmpty { await readOtherCombinedDashboardsRooms() }
         if !combinedDashboardBots.isEmpty || keptDashboardRuntimes.keys.contains(where: { isInCombinedGroup($0) && $0 != activeDashboardID }) {
             await readOtherCombinedDashboardsBots(maxAge: Self.botsHomeUnreadEvery)
         }

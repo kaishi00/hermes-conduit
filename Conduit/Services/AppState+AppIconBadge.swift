@@ -25,7 +25,8 @@ extension AppState {
         // Another combined dashboard's chats, read in place here (issue 3480),
         // and which of them is its Pulse's, which All leaves out.
         let far = $combinedDashboardChats.map { _ in () }.merge(with: $combinedDashboardPulse.map { _ in () },
-                                                                $combinedDashboardBots.map { _ in () })
+                                                                $combinedDashboardBots.map { _ in () },
+                                                                $combinedDashboardRooms.map { _ in () })
         // Bots Home's rooms, whose unread dots it counts (issue 4349).
         let rooms = $runtimeOnScreen.map { $0.$groupRooms.map { _ in () } }.switchToLatest()
         // Which chat is Pulse's, which the list leaves out: the feed's here

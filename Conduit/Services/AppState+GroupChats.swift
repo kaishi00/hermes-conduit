@@ -981,7 +981,11 @@ extension AppState {
         talkingRoomMisses = misses
         if talking != talkingRoomIDs { talkingRoomIDs = talking }
         if given == nil, !newer.isEmpty {
-            groupRooms = groupRooms.map { newer[$0.roomID] ?? $0 }
+            // Against the rooms as they stand now: a list read meanwhile may be newer still.
+            groupRooms = groupRooms.map { room in
+                guard let read = newer[room.roomID], (read.latestSeq ?? Int.min) > (room.latestSeq ?? Int.min) else { return room }
+                return read
+            }
         }
     }
 

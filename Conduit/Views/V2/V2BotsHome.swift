@@ -642,7 +642,11 @@ struct BotsTalkingRoomsReader: ViewModifier {
             guard shown else { return }
             // A chat changing meanwhile reads the bots' unread dots again (issue 4349).
             appState.botsHomeShowings += 1
-            defer { appState.botsHomeShowings -= 1 }
+            defer {
+                appState.botsHomeShowings -= 1
+                // Shown again, it catches up at once.
+                appState.botsHomeUnreadReadAt = nil
+            }
             await updates.settled()
             while !Task.isCancelled {
                 await appState.refreshTalkingRoomsIfDue(every: Self.every)
