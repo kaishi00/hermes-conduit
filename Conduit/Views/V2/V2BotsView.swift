@@ -39,12 +39,19 @@ struct V2BotsView: View {
     /// The magnifier asked for the cursor: given once the field is up.
     @State private var searchFocusPending = false
     /// The grid or the list (issue 3845), kept on this device.
-    @AppStorage(BotsHomeLayoutChoice.storageKey) private var layoutRaw = BotsHomeLayoutChoice.grid.rawValue
+    /// Read through `updates`, not `@AppStorage`: an `@AppStorage` view
+    /// redraws on every write to the defaults, whatever its key, so a chat
+    /// saving its scroll position redrew the hidden grid (Gridania,
+    /// 2026-12-16).
+    private var layoutRaw: String {
+        get { updates.defaults.string(forKey: BotsHomeLayoutChoice.storageKey) ?? BotsHomeLayoutChoice.grid.rawValue }
+        nonmutating set { updates.set(newValue, forKey: BotsHomeLayoutChoice.storageKey) }
+    }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(appState: AppState) {
         self.appState = appState
-        _updates = StateObject(wrappedValue: V2ShownUpdates(appState))
+        _updates = StateObject(wrappedValue: V2ShownUpdates(appState, defaultsKeys: BotRosterHost.defaultsKeys))
     }
 
     /// What shows Bots Home: its tab, and nothing pushed over it.

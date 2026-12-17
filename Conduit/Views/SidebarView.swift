@@ -216,12 +216,15 @@ private struct SidebarTabRow: View {
 
 /// The drawer's board takes each AppState change as it comes: it shows only
 /// while its tab is picked, so nothing holds the changes back.
-private struct SidebarKanbanView: View {
+struct SidebarKanbanView: View {
     @StateObject private var updates: V2ShownUpdates
 
     init(appState: AppState) {
-        _updates = StateObject(wrappedValue: V2ShownUpdates(appState))
+        _updates = StateObject(wrappedValue: V2ShownUpdates(appState, defaultsKeys: Self.defaultsKeys))
     }
+
+    /// The Board's saved setting, read through these updates.
+    static let defaultsKeys = [KanbanView.groupRunningByProfileKey]
 
     var body: some View {
         KanbanView()

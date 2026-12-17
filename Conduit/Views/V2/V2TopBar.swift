@@ -15,7 +15,13 @@ import UIKit
 import UniformTypeIdentifiers
 
 struct V2TopBar<Trailing: View, LowerLeading: View>: View {
-    @EnvironmentObject private var appState: AppState
+    /// AppState read through its tab's updates (`V2ShownUpdates`), which
+    /// hold its changes back while another tab or a chat covers the bar:
+    /// each tab keeps its bar loaded, and a hidden one redrew its profiles
+    /// on every publish of a turn (Gridania, 2026-12-16). Chats, Tasks and
+    /// Settings each give theirs.
+    @EnvironmentObject private var updates: V2ShownUpdates
+    private var appState: AppState { updates.appState }
     @State private var showProfileManager = false
     @State private var showAllProfilesChooser = false
     /// Settings > Appearance > Avatar shape's tip (AvatarShapeTip).
@@ -252,8 +258,14 @@ struct V2LegacyEdgeBar<Bar: View>: ViewModifier {
 /// row and two. Current only draws one chip instead, so there is no row to
 /// keep still: a long name truncates rather than reserving the width.
 struct V2ProfileStrip: View {
-    @AppStorage(V2SessionsBarPreferences.Profiles.key) private var profilesPreference = V2SessionsBarPreferences.Profiles.defaultValue
-    @EnvironmentObject private var appState: AppState
+    /// Its tab's updates, as the bar's (`V2TopBar`); the Profiles setting is
+    /// read through them too, since an `@AppStorage` view redraws on every
+    /// write to the defaults, whatever its key. Its tab lists the key.
+    @EnvironmentObject private var updates: V2ShownUpdates
+    private var appState: AppState { updates.appState }
+    private var profilesPreference: V2SessionsBarPreferences.Profiles {
+        V2SessionsBarControls.resolve(defaults: updates.defaults).profiles
+    }
     @Environment(\.v2Shell) private var shell
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -975,7 +987,9 @@ struct V2ProfileStrip: View {
 /// Settings (#288 in the notifier repo). Only with two or more saved; the
 /// Profiles sheet lists them too.
 private struct DashboardSwitchMenu: ViewModifier {
-    @EnvironmentObject private var appState: AppState
+    /// The strip's updates, as the strip.
+    @EnvironmentObject private var updates: V2ShownUpdates
+    private var appState: AppState { updates.appState }
     @Environment(\.layoutDirection) private var layoutDirection
     let enabled: Bool
     /// A profile chip's own items (issue 3524), above the saved dashboards.
