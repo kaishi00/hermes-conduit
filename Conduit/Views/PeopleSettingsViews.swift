@@ -837,7 +837,11 @@ struct OwnPeersSection: View {
 
     private func load(_ key: String) async {
         loadError = nil
-        if loaded?.key != key { actionError = nil }
+        if loaded?.key != key {
+            actionError = nil
+            // A save still out for the last dashboard doesn't hold this one's switches.
+            changingID = nil
+        }
         generation += 1
         let started = generation
         do {
@@ -874,6 +878,10 @@ struct OwnPeersSection: View {
                 actionError = AppLocalization.string("Could not change \(peer.name): \(RoomLinksClient.message(for: error))", table: .rooms)
                 // The mark may have been saved before the answer was lost: show what the plugin keeps now.
                 await load(key)
+                // The re-read shows the mark saved after all: the error no longer holds.
+                if let loaded, loaded.key == key, loaded.peers.first(where: { $0.id == peer.id })?.own == own {
+                    actionError = nil
+                }
             }
         }
     }
