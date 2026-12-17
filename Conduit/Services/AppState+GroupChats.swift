@@ -1230,7 +1230,7 @@ extension AppState {
                 activeRoomSurface = GroupRoomSurface(dashboardID: dashboardID, room: state)
             }
             activeRoomDriverStatus = driver
-            if hasLinkedPeople(state) {
+            if hasLinkedPeople(activeRoomSurface?.room ?? state) {
                 Task { await self.readActiveRoomPeople(epoch: epoch) }
             } else if activeRoomOwnHermes == nil {
                 // No linked people: only this Hermes' agents, so not a room
@@ -1558,7 +1558,11 @@ extension AppState {
                 return
             }
             let wasLinked = hasLinkedPeople(surface.room)
-            activeRoomSurface = GroupRoomSurface(dashboardID: surface.dashboardID, room: state)
+            // A members answer adopted while this read was out keeps its
+            // newer revision on screen, as the open does.
+            if !(surface.copy == nil && surface.room.revision > state.revision) {
+                activeRoomSurface = GroupRoomSurface(dashboardID: surface.dashboardID, room: state)
+            }
             activeRoomDriverStatus = driver
             // Its first linked person came in what was missed (a poll's gap
             // or a send that skipped events): read who's who, as the state
