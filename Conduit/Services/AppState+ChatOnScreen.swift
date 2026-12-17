@@ -135,8 +135,11 @@ extension AppState {
         // the far list may not show yet is known by its durable id too, read
         // from the far runtime's own identity index.
         let farRuntime = keptDashboardRuntimes[far]?.runtime
-        let durable = farChat.flatMap { owner in
-            farRuntime?.conversationIdentityIndex.durableID(forRuntime: sessionID, profile: owner.profile)
+        // A Bot Chat's resume records under its bot's profile, not the
+        // dashboard's.
+        let bot = farRuntime?.botChatSessionProfiles[sessionID]
+        let durable = (bot ?? farChat?.profile).flatMap { profile in
+            farRuntime?.conversationIdentityIndex.durableID(forRuntime: sessionID, profile: profile)
         }
         // The voice aliases are the phone's, not a dashboard's, so they stay
         // out: one learned on the screen's dashboard could name a far chat.
@@ -146,13 +149,18 @@ extension AppState {
         // A far Bot Chat goes by its kept copy's ids and its bot's canonical
         // session too, as the screen's Bot Chats do (botChatBadgeSessionIDs).
         let prefix = "\(far.uuidString)|"
-        for (key, copy) in farRuntime?.keptBotChatCopies ?? [:]
-        where key.hasPrefix(prefix) && !ids.isDisjoint(with: copy.sessionIDs) {
-            ids.formUnion(copy.sessionIDs)
+        // The bot is the one the far runtime noted for this id, else the one
+        // whose ids it shares.
+        let botKey = bot.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        for (key, copy) in farRuntime?.keptBotChatCopies ?? [:] where key.hasPrefix(prefix) {
+            let copyBot = String(key.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if copyBot == botKey || !ids.isDisjoint(with: copy.sessionIDs) { ids.formUnion(copy.sessionIDs) }
         }
-        for bot in farBotRoster(in: far) {
-            let canonical = [bot.canonicalSession?.id, bot.canonicalSession?.resolvedID].compactMap { $0 }
-            if !ids.isDisjoint(with: canonical) { ids.formUnion(canonical) }
+        for profile in farBotRoster(in: far) {
+            let canonical = [profile.canonicalSession?.id, profile.canonicalSession?.resolvedID].compactMap { $0 }
+            if bot.map({ Self.profilesMatch(profile.name, $0) }) == true || !ids.isDisjoint(with: canonical) {
+                ids.formUnion(canonical)
+            }
         }
         return ids
     }

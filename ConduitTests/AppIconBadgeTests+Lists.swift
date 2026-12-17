@@ -400,6 +400,11 @@ extension NotificationCopyTests {
         XCTAssertEqual(appState.shownChatNotificationSessionIDs(for: "resumed-1"), ["resumed-1", "far-stored", "runtime-1"])
         // A far Bot Chat's kept copy names its other ids.
         XCTAssertEqual(appState.shownChatNotificationSessionIDs(for: "far-bot-tip"), ["far-bot-tip", "far-bot-canon"])
+        // Resumed under a fresh id the copy doesn't name yet, the bot the far
+        // runtime noted for it brings its copy's ids.
+        kept.runtime.botChatSessionProfiles["far-bot-fresh"] = "atlas"
+        XCTAssertEqual(appState.shownChatNotificationSessionIDs(for: "far-bot-fresh"),
+                       ["far-bot-fresh", "far-bot-canon", "far-bot-tip"])
 
         // A room on screen reads its own dashboard's, though the far chat
         // stays set under it.
