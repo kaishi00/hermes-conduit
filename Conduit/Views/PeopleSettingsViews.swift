@@ -874,12 +874,21 @@ struct OwnPeersSection: View {
             defer { if changingSave == save { changingID = nil; changingSave = nil } }
             do {
                 let marked = try await client.setOwnPeer(peer.id, own: own)
+                // A save a dashboard switch let go of may land after a newer one: read what the plugin keeps.
+                guard changingSave == save else {
+                    if key == self.key { await load(key) }
+                    return
+                }
                 guard key == self.key, let loaded, loaded.key == key else { return }
                 generation += 1
                 self.loaded = (key, loaded.peers.map { $0.id == peer.id ? RoomOwnPeer(id: $0.id, handles: $0.handles, rooms: $0.rooms, own: marked) : $0 })
                 Haptics.selection()
             } catch {
                 guard !(error is CancellationError), key == self.key else { return }
+                guard changingSave == save else {
+                    await load(key)
+                    return
+                }
                 Haptics.error()
                 peopleLogger.notice("Own peer not changed: \(LogRedaction.message(error), privacy: .public)")
                 actionError = AppLocalization.string("Could not change \(peer.name): \(RoomLinksClient.message(for: error))", table: .rooms)
