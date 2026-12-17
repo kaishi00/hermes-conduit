@@ -1766,6 +1766,7 @@ final class HermesClient: ObservableObject {
         modelConfirmTokens = [:]
         authorityRunningSessions = []
         authorityLostTurnSessions = []
+        resumedOnThisSocket = []
 
         closedIntentionally = false
         socketHasOpened = false
@@ -8676,7 +8677,8 @@ final class ReplayCursors {
     }
 
     /// A resume's cursor replaces what was kept: it is the server's own
-    /// word, for every id it answered for.
+    /// word, for every id it answered for, unless an event of the same
+    /// epoch already moved it further.
     func note(_ cursor: ReplayCursor, dashboard: String, sessions: Set<String>) {
         let keys = Set(sessions.filter { !$0.isEmpty }.map { Self.key(dashboard, $0) })
         guard !keys.isEmpty else { return }
@@ -8693,7 +8695,13 @@ final class ReplayCursors {
             groupOf[key] = group
         }
         members[group, default: []].formUnion(keys)
-        cursors[group] = cursor
+        // Within one epoch an event read while the resume's answer waited
+        // to be taken in may already have moved it past the snapshot.
+        if let kept = cursors[group], kept.epoch == cursor.epoch, kept.sequence > cursor.sequence {
+            // Keeps the newer sequence.
+        } else {
+            cursors[group] = cursor
+        }
         while order.count > Self.capacity { drop(order.removeFirst()) }
     }
 

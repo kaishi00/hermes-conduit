@@ -2376,6 +2376,11 @@ final class HermesClientTests: XCTestCase {
         cursors.advance(to: 7, dashboard: "d", session: "other")
         XCTAssertEqual(cursors.cursor(dashboard: "d", session: "stored")?.sequence, 7, "still one chat")
         XCTAssertNil(cursors.cursor(dashboard: "elsewhere", session: "stored"))
+        cursors.note(ReplayCursor(epoch: "g", sequence: 4), dashboard: "d", sessions: ["runtime"])
+        XCTAssertEqual(cursors.cursor(dashboard: "d", session: "runtime")?.sequence, 7,
+                       "an older snapshot of the same epoch keeps the newer event's place")
+        cursors.note(ReplayCursor(epoch: "h", sequence: 1), dashboard: "d", sessions: ["runtime"])
+        XCTAssertEqual(cursors.cursor(dashboard: "d", session: "runtime"), ReplayCursor(epoch: "h", sequence: 1))
     }
 
     func testOnlyTheAuthorityReadyMarksTheSocketAsTheAuthority() async throws {
