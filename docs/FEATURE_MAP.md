@@ -7505,7 +7505,7 @@ that reaches the dashboard.
 - The widgets and the location push extension read the dashboard outside the app and have no certificate; the Watch goes through the relay.
 - Pair with your iPhone and the sign-in code don't carry the phone's certificate to the desktop.
 
-**Checked:** 2026-12-17, #PRNUM (added; desktop side hermes-conduit-desktop#2030, tested end to end against Hermes 0.22.5 behind Caddy's client_auth).
+**Checked:** 2026-12-17, #4824 (added; desktop side hermes-conduit-desktop#2030, tested end to end against Hermes 0.22.5 behind Caddy's client_auth).
 
 ## Dashboard sign-in redirects
 
