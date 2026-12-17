@@ -9,6 +9,29 @@
 
 import SwiftUI
 
+/// Settings, mounted behind `.equatable()` as the other tabs are: the
+/// shell re-runs its body on every publish and every write to the
+/// defaults, and an ungated tab re-ran with it while hidden.
+struct V2SettingsTabGate: View, Equatable {
+    @IdentityEquatable var appState: AppState
+    @Binding var link: ConduitAppLink.SettingsLink?
+
+    var body: some View {
+        V2SettingsTab(appState: appState, link: $link)
+    }
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs._appState == rhs._appState && lhs.link == rhs.link
+    }
+}
+
+/// The home page's top bar, behind `.equatable()`: SettingsView follows
+/// AppState itself, and the bar it draws re-ran with it, though the bar
+/// follows the tab's held updates.
+private struct V2SettingsTopBar: View, Equatable {
+    var body: some View { V2TopBar() }
+}
+
 struct V2SettingsTab: View {
     /// Followed through `updates`, which holds AppState's changes back
     /// while another tab is up, for this tab's own body and its top bar
@@ -100,7 +123,7 @@ struct V2SettingsTab: View {
                 return appState.isConnected
             },
             disconnect: { appState.disconnect() },
-            homeHeader: AnyView(V2TopBar())
+            homeHeader: AnyView(V2SettingsTopBar().equatable())
         )
         // Pushed pages keep the home page's profile glow.
         .environment(\.settingsGlowTint, appState.profileGlowTint(appState.activeProfile))

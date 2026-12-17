@@ -133,11 +133,19 @@ struct BotPetPicture<Face: View>: View {
     let moving: Bool
     let background: Color
     @ViewBuilder let face: () -> Face
-    @ObservedObject private var pets = BotPets.shared
-    @AppStorage(BotPets.shownKey) private var shown = true
-    @AppStorage(BotPets.picturesKey) private var pictures = false
+    /// Inside a tab that holds its updates back (Bots Home's portraits),
+    /// the Pets settings are read through them, as `BotPetMark` does.
+    @Environment(\.v2ShownUpdates) private var held
 
     var body: some View {
+        if let held {
+            BotPetPictureHeld(picture: self, updates: held)
+        } else {
+            BotPetPictureLive(picture: self)
+        }
+    }
+
+    fileprivate func drawn(shown: Bool, pictures: Bool, pets: BotPets) -> some View {
         Group {
             if shown, pictures, let sheet = pets.pet(for: profile, on: dashboard) {
                 ZStack {
@@ -152,6 +160,33 @@ struct BotPetPicture<Face: View>: View {
             guard shown, pictures else { return }
             await pets.follow(profile, on: dashboard)
         }
+    }
+}
+
+/// BotPetPicture following a tab's held updates.
+private struct BotPetPictureHeld<Face: View>: View {
+    let picture: BotPetPicture<Face>
+    @ObservedObject var updates: V2ShownUpdates
+    @ObservedObject private var pets = BotPets.shared
+
+    var body: some View {
+        picture.drawn(
+            shown: updates.defaults.object(forKey: BotPets.shownKey) as? Bool ?? true,
+            pictures: updates.defaults.bool(forKey: BotPets.picturesKey),
+            pets: pets
+        )
+    }
+}
+
+/// BotPetPicture outside a held tab.
+private struct BotPetPictureLive<Face: View>: View {
+    let picture: BotPetPicture<Face>
+    @ObservedObject private var pets = BotPets.shared
+    @AppStorage(BotPets.shownKey) private var shown = true
+    @AppStorage(BotPets.picturesKey) private var pictures = false
+
+    var body: some View {
+        picture.drawn(shown: shown, pictures: pictures, pets: pets)
     }
 }
 

@@ -208,7 +208,13 @@ private struct ArtifactsList: View {
     var inPanel = false
     let showInChat: (ArtifactItem) -> Void
 
-    @AppStorage(ArtifactsClient.showMissingKey) private var showMissing = false
+    /// Read through `updates`, not `@AppStorage`, which would redraw the
+    /// hidden or covered list on every write to the defaults; its own
+    /// toggle draws at once (`V2ShownUpdates.set`).
+    private var showMissing: Bool {
+        get { updates.defaults.bool(forKey: ArtifactsClient.showMissingKey) }
+        nonmutating set { updates.set(newValue, forKey: ArtifactsClient.showMissingKey) }
+    }
     @State private var filter: ArtifactFilter = .all
     /// With other combined dashboards' artifacts in All: the one dashboard
     /// shown (nil for the one on screen's own), or every one while unset.
@@ -380,7 +386,7 @@ private struct ArtifactsList: View {
 
     var body: some View {
         list
-        .modifier(ArtifactsListChrome(inPanel: inPanel, query: $query, showMissing: $showMissing,
+        .modifier(ArtifactsListChrome(inPanel: inPanel, query: $query, showMissing: Binding(get: { showMissing }, set: { showMissing = $0 }),
                                       offersMissing: hostServes))
         // Before the first frame, so nothing comes or goes when Hermes answers.
         .onAppear { showKept(currentKey) }
