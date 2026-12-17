@@ -1471,7 +1471,15 @@ struct ComposerBar: View {
     /// The app's error line and a takeover are the chat on screen's.
     /// Files come in (drop, image paste, a long paste as a file) while the
     /// composer takes a message: a pane's goes to its own chat too.
-    private var takesAttachments: Bool { chat.composerIsEnabled }
+    /// Files are staged on the phone, so they're taken while the chat is
+    /// read back too; Send waits for the chat as for any message then.
+    private var takesAttachments: Bool {
+        Self.takesAttachments(composerIsEnabled: chat.composerIsEnabled, composerWaitsForResync: chat.composerWaitsForResync)
+    }
+
+    static func takesAttachments(composerIsEnabled: Bool, composerWaitsForResync: Bool) -> Bool {
+        composerIsEnabled || composerWaitsForResync
+    }
 
     private var shownError: String? { writesToChatOnScreen ? appState.errorMessage : nil }
     private var shownTakeover: ChatTakeoverState? { writesToChatOnScreen ? appState.activeChatTakeover : nil }
@@ -1724,7 +1732,8 @@ struct ComposerBar: View {
                 ForEach(attachments) { attachment in
                     ComposerAttachmentChip(
                         attachment: attachment,
-                        canRemove: chat.composerIsEnabled,
+                        // A file staged while the chat is read back can go again.
+                        canRemove: takesAttachments,
                         pastedText: chat.composerIsEnabled ? pastedTextActions(for: attachment.id) : nil
                     ) {
                         attachments.removeAll { $0.id == attachment.id }
@@ -1797,10 +1806,9 @@ struct ComposerBar: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(Text("Attach"))
-        // Open while Hermes replies: the files go as Queue (#1146). Through
-        // a short resync it keeps its look but takes no tap.
-        .disabled(!attachLooksAvailable)
-        .allowsHitTesting(chat.composerIsEnabled)
+        // Open while Hermes replies: the files go as Queue (#1146), and
+        // while the chat is read back: they wait in the draft.
+        .disabled(!takesAttachments)
         .accessibilityShowsLargeContentViewer {
             Label("Attach", systemImage: "plus")
         }
@@ -2573,14 +2581,6 @@ struct ComposerBar: View {
         )
     }
 
-    private var attachLooksAvailable: Bool {
-        Self.attachLooksAvailable(
-            composerIsEnabled: chat.composerIsEnabled,
-            composerWaitsForResync: chat.composerWaitsForResync,
-            resyncOutlastedGrace: resyncOutlastedGrace
-        )
-    }
-
     /// The dictate button keeps its look through a resync shorter than
     /// `ResyncGrace.duration`, as the round voice button does.
     static func dictateLooksAvailable(
@@ -2592,18 +2592,6 @@ struct ComposerBar: View {
         ResyncGrace.looksAvailable(
             canAct: composerIsEnabled && !isVoiceInUse,
             canActOnceSynced: (composerIsEnabled || composerWaitsForResync) && !isVoiceInUse,
-            outlastedGrace: resyncOutlastedGrace
-        )
-    }
-
-    static func attachLooksAvailable(
-        composerIsEnabled: Bool,
-        composerWaitsForResync: Bool,
-        resyncOutlastedGrace: Bool
-    ) -> Bool {
-        ResyncGrace.looksAvailable(
-            canAct: composerIsEnabled,
-            canActOnceSynced: composerIsEnabled || composerWaitsForResync,
             outlastedGrace: resyncOutlastedGrace
         )
     }
@@ -3665,7 +3653,7 @@ struct ComposerBar: View {
     /// Attach menu is off then. A folder isn't attached; the notice names
     /// it and says to drop the files inside.
     private func handleDroppedFiles(_ dropped: [NSItemProvider]) {
-        guard chat.composerIsEnabled, !dropped.isEmpty else { return }
+        guard takesAttachments, !dropped.isEmpty else { return }
         composerErrorMessage = nil
         let origin = asyncAttachmentContext
         // Dragged from the Folder: their paths go in the draft (issue 1438).

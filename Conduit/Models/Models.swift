@@ -1683,9 +1683,14 @@ enum TurnState: Equatable {
 /// A control that only a resync turns off (every return to the app has
 /// one) keeps its look through a resync shorter than `duration`, then
 /// dims; a tap meanwhile does nothing. Without it the composer's controls
-/// blinked on each return.
+/// blinked on each return. The chat's call button holds a tap instead
+/// (`ResyncHeldTap`), so it keeps its look for `heldTapLimit`.
 enum ResyncGrace {
     static let duration: Duration = .milliseconds(500)
+    /// How long a control that holds a tap through a resync keeps its look
+    /// and the tap: past it the link is slow, and a call starting by itself
+    /// that much later would surprise.
+    static let heldTapLimit: Duration = .seconds(10)
 
     /// Off only until the chat has been read back.
     static func waits(canAct: Bool, canActOnceSynced: Bool) -> Bool {
@@ -1694,6 +1699,22 @@ enum ResyncGrace {
 
     static func looksAvailable(canAct: Bool, canActOnceSynced: Bool, outlastedGrace: Bool) -> Bool {
         canAct || (waits(canAct: canAct, canActOnceSynced: canActOnceSynced) && !outlastedGrace)
+    }
+}
+
+/// A tap on the chat's call button while the chat is read back (a return
+/// to the app, a reconnect): the call starts once the chat is ready, in the
+/// chat it was tapped in. A move to another chat meanwhile, or a resync
+/// past `ResyncGrace.heldTapLimit`, drops it.
+struct ResyncHeldTap: Equatable {
+    /// `AppState.chatNavigationGeneration` at the tap: the user's own moves.
+    let navigation: UInt64
+    /// The chat on screen at the tap, by its durable draft key.
+    let chat: ComposerDraftKey
+
+    /// Whether the tap still starts the call, now that the button can act.
+    func fires(navigation: UInt64, chat: ComposerDraftKey) -> Bool {
+        self.navigation == navigation && self.chat == chat
     }
 }
 

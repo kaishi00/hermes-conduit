@@ -216,8 +216,11 @@ struct V2VoiceButtonContent: View, Equatable {
     @Environment(\.v2MainButtonDiameter) private var mainButtonDiameter
     /// A start in flight: a second tap doesn't make a second chat or call.
     @State private var isStarting = false
-    /// A resync has kept the button off past `ResyncGrace.duration`: it dims.
+    /// A resync has kept the button off past `ResyncGrace.heldTapLimit`:
+    /// it dims.
     @State private var resyncOutlastedGrace = false
+    /// A tap while the chat is read back: the call starts once it's ready.
+    @State private var heldTap: ResyncHeldTap?
 
     nonisolated static func == (lhs: V2VoiceButtonContent, rhs: V2VoiceButtonContent) -> Bool {
         lhs.context.isSameVoiceButton(as: rhs.context) && lhs.style == rhs.style && lhs.isHidden == rhs.isHidden
@@ -239,9 +242,9 @@ struct V2VoiceButtonContent: View, Equatable {
         ResyncGrace.waits(canAct: canAct, canActOnceSynced: canAct(canStartCall: inputs.canStartCallOnceSynced))
     }
 
-    /// Looks ready, and takes the press: a resync shorter than the grace
-    /// (every return to the app has one) would make it blink. Its taps
-    /// check `canAct` and do nothing until the resync is done.
+    /// Looks ready, and takes the press: every return to the app reads the
+    /// chat back, and a tap meanwhile is held (`heldTap`) and starts the
+    /// call once it's done, up to `ResyncGrace.heldTapLimit`.
     private var looksAvailable: Bool { canAct || (waitsForResync && !resyncOutlastedGrace) }
 
     private var recentChats: [V2VoiceRecentChat] { inputs.recentChats }
@@ -337,9 +340,19 @@ struct V2VoiceButtonContent: View, Equatable {
         .task(id: waitsForResync) {
             resyncOutlastedGrace = false
             guard waitsForResync else { return }
-            try? await Task.sleep(for: ResyncGrace.duration)
+            try? await Task.sleep(for: ResyncGrace.heldTapLimit)
             guard !Task.isCancelled else { return }
             resyncOutlastedGrace = true
+            heldTap = nil
+        }
+        // The chat is read back: a tap held meanwhile starts the call, in
+        // the chat it was tapped in. Off for another reason now (a reply
+        // that holds classic voice back, voice in use), it's dropped.
+        .onChange(of: waitsForResync) { _, waits in
+            guard !waits, let held = heldTap else { return }
+            heldTap = nil
+            guard canAct, held.fires(navigation: appState.chatNavigationGeneration, chat: appState.durableComposerDraftKeyOnScreen) else { return }
+            callTap()
         }
         .accessibilityLabel(label)
         .accessibilityHint(hint ?? "")
@@ -365,7 +378,8 @@ struct V2VoiceButtonContent: View, Equatable {
     private var circleFace: some View {
         // Only a minimised call moves them: any other call's screen covers
         // the button, so it doesn't redraw unseen.
-        V2VoiceBars(isLive: returnsToCall && !isHidden)
+        // A held tap moves them too: the call is on its way.
+        V2VoiceBars(isLive: (returnsToCall || heldTap != nil) && !isHidden)
         .frame(width: mainButtonDiameter, height: mainButtonDiameter)
         .background(Color.conduitAccent, in: Circle())
         .opacity(looksAvailable ? 1 : 0.55)
@@ -375,8 +389,12 @@ struct V2VoiceButtonContent: View, Equatable {
     // MARK: - Actions
 
     private func tap() {
-        guard canAct else { return }
-        callTap()
+        if canAct {
+            callTap()
+        } else if waitsForResync, !resyncOutlastedGrace, heldTap == nil {
+            Haptics.selection()
+            heldTap = ResyncHeldTap(navigation: appState.chatNavigationGeneration, chat: appState.durableComposerDraftKeyOnScreen)
+        }
     }
 
     /// Voice where the button is: back to a minimised call, voice setup,

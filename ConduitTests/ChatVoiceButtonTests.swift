@@ -406,12 +406,27 @@ extension ComposerFullEditorTests {
         XCTAssertFalse(ComposerBar.dictateLooksAvailable(composerIsEnabled: false, composerWaitsForResync: true, isVoiceInUse: true, resyncOutlastedGrace: false))
         XCTAssertFalse(ComposerBar.dictateLooksAvailable(composerIsEnabled: true, composerWaitsForResync: false, isVoiceInUse: true, resyncOutlastedGrace: false))
         XCTAssertEqual(ComposerDictation.tap(isCapturing: false, isStarting: false, canDictate: false), .nothing)
-        // Attach follows the same rule.
-        XCTAssertTrue(ComposerBar.attachLooksAvailable(composerIsEnabled: false, composerWaitsForResync: true, resyncOutlastedGrace: false))
-        XCTAssertFalse(ComposerBar.attachLooksAvailable(composerIsEnabled: false, composerWaitsForResync: true, resyncOutlastedGrace: true))
-        XCTAssertFalse(ComposerBar.attachLooksAvailable(composerIsEnabled: false, composerWaitsForResync: false, resyncOutlastedGrace: false))
-        XCTAssertTrue(ComposerBar.attachLooksAvailable(composerIsEnabled: true, composerWaitsForResync: false, resyncOutlastedGrace: true))
         XCTAssertEqual(ResyncGrace.duration, .milliseconds(500))
+    }
+
+    func testAttachTakesFilesWhileTheChatIsReadBack() {
+        // Files are staged on the phone: Attach works through the whole
+        // read back of a return, and Send waits for the chat.
+        XCTAssertTrue(ComposerBar.takesAttachments(composerIsEnabled: false, composerWaitsForResync: true))
+        XCTAssertTrue(ComposerBar.takesAttachments(composerIsEnabled: true, composerWaitsForResync: false))
+        // Off for another reason (an offline copy, a chat being made): off.
+        XCTAssertFalse(ComposerBar.takesAttachments(composerIsEnabled: false, composerWaitsForResync: false))
+    }
+
+    func testACallTapWhileTheChatIsReadBackStartsOnlyInTheChatItWasTappedIn() {
+        let chat = ComposerDraftKey(dashboard: nil, profile: "default", sessionID: "stored-a")
+        let other = ComposerDraftKey(dashboard: nil, profile: "default", sessionID: "stored-b")
+        let held = ResyncHeldTap(navigation: 4, chat: chat)
+        XCTAssertTrue(held.fires(navigation: 4, chat: chat))
+        // The user moved to another chat, or back to the same one, meanwhile.
+        XCTAssertFalse(held.fires(navigation: 5, chat: chat))
+        XCTAssertFalse(held.fires(navigation: 4, chat: other))
+        XCTAssertEqual(ResyncGrace.heldTapLimit, .seconds(10))
     }
 
     func testSendAndThePlaceholderKeepTheirLookThroughAShortResyncInTheSameChat() {
