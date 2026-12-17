@@ -105,6 +105,23 @@ extension AppState {
         }
     }
 
+    /// Steer or Interrupt on one of `chat`'s queued messages while During a
+    /// response is Queue, as `sendQueuedPrompt(_:as:)` does for the open
+    /// chat. Words that don't go wait in the chat's box.
+    func sendKeptChatQueuedPrompt(_ chat: BackgroundChat, _ row: QueuedPrompt, as mode: BusyInputMode) async {
+        if mode == .steer, row.canSendNow {
+            await sendKeptChatQueuedPromptNow(chat, row)
+            return
+        }
+        let words = AuthorityQueueAlternates.words(row)
+        guard !words.isEmpty, let sessionID = chat.state.authorityQueue.sessionID else { return }
+        // Settled before the row leaves: the pane may go while it's out.
+        let putWordsBack = keptChatWordsHome(chat, target: sessionID)
+        guard await cancelKeptChatQueuedPrompts(chat, [row]) == 1 else { return }
+        if await sendInKeptChat(chat, text: words, busyMode: mode, returnsWordsIfItsPaneWent: false) { return }
+        putWordsBack(words)
+    }
+
     /// Lets go of a turn of `chat`'s a restart cut off: Hermes never runs
     /// it again, and the messages behind it go on.
     @discardableResult

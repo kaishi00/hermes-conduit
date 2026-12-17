@@ -176,6 +176,47 @@ extension AppState {
         }
     }
 
+    /// Steer or Interrupt on a queued message while During a response is
+    /// Queue: its words go now with that mode, for this message only. Steer
+    /// is Hermes' own steer of the queued row where it offers one; else,
+    /// and for Interrupt, the row leaves the queue and its words go as a
+    /// steer or interrupt send, without the files it named (Hermes let them
+    /// go with the row), as Resend's do. Words that don't go, or whose chat
+    /// isn't open any more once the row has left, go back in its draft.
+    func sendQueuedPrompt(_ row: QueuedPrompt, as mode: BusyInputMode) async {
+        if await onChatRuntime(unreachable: (), { await self.sendQueuedPrompt(row, as: mode) }) != nil { return }
+        if mode == .steer, row.canSendNow {
+            await sendQueuedPromptNow(row)
+            return
+        }
+        let words = AuthorityQueueAlternates.words(row)
+        guard !words.isEmpty else { return }
+        let sessionID = authorityQueue.sessionID
+        let draftKey = durableComposerDraftKeyOnScreen
+        let dashboardID = activeDashboardID
+        let title = displayedChatTitle
+        func putWordsBack() {
+            if let dashboardID {
+                returnFailedComposerSubmission(
+                    ComposerDraft(text: words, attachments: []),
+                    key: draftKey,
+                    dashboardID: dashboardID,
+                    title: title,
+                    stoppedQuietly: true
+                )
+            } else {
+                prefillComposer(words)
+            }
+        }
+        guard await cancelQueuedPrompt(row) else { return }
+        // Its words were Hermes' message once: never a slash command run here.
+        if authorityQueueIsOpenChat(sessionID),
+           await submitComposer(text: words, busyMode: mode, runsSlashCommands: false) {
+            return
+        }
+        putWordsBack()
+    }
+
     /// Lets go of a turn a gateway restart cut off: Hermes marks it
     /// interrupted, never runs it again, and the messages behind it go on.
     @discardableResult
