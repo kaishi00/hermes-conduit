@@ -88,6 +88,30 @@ final class PlanLimitsStateTests: XCTestCase {
         XCTAssertEqual(appState.planLimitsOnScreen.others.map(\.slug), ["openai-codex", "anthropic"], "the card never lists a provider with no line")
     }
 
+    /// The ring's read waits for the chat on screen to be read back: Hermes
+    /// answers a socket's requests one at a time, and `model.options` sent
+    /// as a return reconnected held the chat's resume a second (2026-12-17).
+    func testTheRingsReadWaitsUntilTheChatOnScreenIsReadBack() async throws {
+        let appState = makeAppState()
+        appState.isConnected = true
+        appState.turnState = .reconnecting
+        let owner = PlanLimitsOwner(dashboardID: appState.activeDashboardID, profile: appState.activeProfile)
+
+        let read = Task { await appState.refreshPlanLimits(maxAge: AppState.planLimitsRingMaxAge, afterChatOnScreen: true) }
+        try await Task.sleep(for: .milliseconds(450))
+        XCTAssertNil(appState.planLimits[owner], "nothing asked while the chat is being read back")
+
+        appState.turnState = .idle
+        await read.value
+        XCTAssertNotNil(appState.planLimits[owner], "asked once the chat was read back")
+
+        // The sheet, opened to look, asks at once.
+        appState.planLimits = [:]
+        appState.turnState = .reconnecting
+        await appState.refreshPlanLimits(maxAge: AppState.planLimitsSheetMaxAge)
+        XCTAssertNotNil(appState.planLimits[owner])
+    }
+
     func testTheSheetReadsSoonerThanTheRing() {
         XCTAssertLessThan(AppState.planLimitsSheetMaxAge, AppState.planLimitsRingMaxAge)
         XCTAssertEqual(AppState.planLimitsRingMaxAge, 300)
