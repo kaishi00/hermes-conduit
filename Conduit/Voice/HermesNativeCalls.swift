@@ -1507,8 +1507,13 @@ final class HermesNativeCalls: NSObject {
             failed("unreadableStart")
             return
         }
-        // The normal push and recovery can deliver the same sealed start.
-        guard !handedOff.contains(ringID) else { return }
+        // The stop push and the ring's recovery read can both bring the same
+        // sealed start, and a start the Watch already has (over the link, or
+        // handed it before) must not prepare its running call again.
+        guard !watchStartedRings.contains(ringID), !handedOff.contains(ringID) else {
+            log.note("watchAnswerHandoff", ["ok": true, "why": "alreadyStarted"])
+            return
+        }
         handedOff = Array((handedOff + [ringID]).suffix(32))
         let end = BackgroundTaskHold.begin("conduit.hermesCall.watchStart")
         let startedAt = Date()
@@ -1697,9 +1702,11 @@ final class HermesNativeCalls: NSObject {
         calls.values.contains { $0.keptFromWatch && $0.ring?.id == ringID }
     }
 
+    /// Rings whose sealed start this phone is handing the Watch, or handed
+    /// it: a second stop for the same ring starts nothing again.
+    private var handedOff: [String] = []
     /// Rings whose Watch call already started over the link: never kept
     /// here after that, or both would answer.
-    private var handedOff: [String] = []
     private var watchStartedRings: [String] = []
 
     func startedOnWatch(ringID: String) {
