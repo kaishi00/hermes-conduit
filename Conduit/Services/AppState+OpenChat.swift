@@ -1659,7 +1659,14 @@ extension AppState {
         // id needs (it can name another chat by now) isn't this one's.
         if let listed = routeListedRow(target),
            Self.catalogListsSession(target.sessionId, in: [listed]) {
-            if !Self.catalogListsSession(listed.id, in: sessions + cronSessions) {
+            // An on-hand row under the same runtime id that names another
+            // stored chat is older than All's (Hermes reused the id): All's
+            // row stands in for it, so the route resolves the tapped chat.
+            let sameChat = { (row: SessionSummary) in
+                row.id == listed.id && row.storedSessionId == listed.storedSessionId
+            }
+            if !sessions.contains(where: sameChat), !cronSessions.contains(where: sameChat) {
+                sessions.removeAll { $0.id == listed.id }
                 sessions.insert(listed, at: 0)
             }
             return .listedByTap

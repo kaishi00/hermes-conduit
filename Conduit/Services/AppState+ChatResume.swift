@@ -233,7 +233,6 @@ extension AppState {
     func markChatViewportReplacement(opensNotedChat: Bool = false) {
         guard var transition = chatViewportTransition else { return }
         transition.hasReplacement = true
-        chatViewportTransition = transition
         // The chat it opens (or its copy) replaces the one left from here.
         // A profile switch on the way to it (and the switch's sync of the
         // profile's last chat) replaces it with another chat: the note
@@ -241,7 +240,16 @@ extension AppState {
         if let opening = chatScreenOpening, opening.generation == transition.generation,
            opensNotedChat || !opening.heldThroughSwitch {
             chatScreenOpening = nil
+            // What the switch's chat laid out isn't what this open waits
+            // for: its own landing notes that, and an open that fails before
+            // it lets the transition finish at the route's end rather than
+            // wait for a layout that never comes.
+            if opening.heldThroughSwitch {
+                transition.expectedSessionKey = nil
+                transition.expectedTranscriptRevision = nil
+            }
         }
+        chatViewportTransition = transition
     }
 
     /// A profile switch that the navigation which began transition

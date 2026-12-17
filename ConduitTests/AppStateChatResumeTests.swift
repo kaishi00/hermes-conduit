@@ -8809,6 +8809,17 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(bareRead, .listedByTap)
         XCTAssertTrue(held.sent.isEmpty)
 
+        // An older row on hand under the same runtime id names another
+        // stored chat (Hermes reused the id): All's row stands in for it.
+        appState.sessions = [session("work-bare", storedID: "older-chat", profile: "work")]
+        let reusedRead = await appState.notificationOpenListRead(
+            tap(bare), transitionGeneration: appState.chatViewportTransitionGeneration
+        )
+        XCTAssertEqual(reusedRead, .listedByTap)
+        XCTAssertEqual(appState.sessions.map(\.id), ["work-bare"])
+        XCTAssertNil(appState.sessions.first?.storedSessionId, "the older chat's row gave way to the tapped one")
+        XCTAssertTrue(held.sent.isEmpty)
+
         // Another profile's row: the list is read, and the row isn't taken.
         appState.sessions = []
         let server = Task { @MainActor in

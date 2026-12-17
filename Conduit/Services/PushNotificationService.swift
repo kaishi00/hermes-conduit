@@ -69,8 +69,9 @@ struct ConduitNotificationTarget: Equatable, Identifiable {
     /// The row a tap in All's list opened, read from Hermes for its own
     /// profile: once the route has switched to that profile, the open
     /// takes the chat as listed rather than waiting for that profile's
-    /// list (the 115-row list took 2.6-2.8 s on Gridania). Nil for a push
-    /// and for a link.
+    /// list (the 115-row list took 2.6-2.8 s on Gridania). Its stored id
+    /// goes in `durableSessionID` with it. Nil for a push and for a link
+    /// from outside the list.
     var listedRow: SessionSummary?
     var id: String { "\(dashboardID?.uuidString ?? "none"):\(relayGatewayID ?? "nogw"):\(profile ?? "default"):\(sessionId):\(type ?? "")" }
 
