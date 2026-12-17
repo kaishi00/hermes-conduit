@@ -415,8 +415,8 @@ extension AppState {
             case .notInPlace:
                 guard stillWanted(),
                       // Still this narrowing (All or another face tapped
-                      // meanwhile ends it), or the switch it asked for has
-                      // landed, which ends the narrowing itself.
+                      // meanwhile ends it), or already on that dashboard,
+                      // switched to by hand while the chat was being made.
                       await self.switchForCombinedProfile(in: focus.dashboardID, profile: focus.profile, stillWanted: { [weak self] in
                           guard let self, self.chatNavigationGeneration == navigation else { return false }
                           return self.chatsFarProfile == focus || self.activeDashboardID == focus.dashboardID
@@ -611,6 +611,9 @@ extension AppState {
                 cronAt: chats.cronAt,
                 unreadProfiles: chats.unreadProfiles.filter(stillListed)
             )
+            // A Chats or Tasks narrowing to a profile that's gone ends here
+            // too, not only at the next read pass.
+            endFarFocusesNoLongerListed(on: dashboardID)
         }
         needsYou.forgetOther(dashboardID, profilesOtherThan: Set(listed))
         retainWidgetProfiles(Set(listed), dashboardID: dashboardID)
