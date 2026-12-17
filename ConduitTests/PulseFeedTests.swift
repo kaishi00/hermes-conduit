@@ -1666,7 +1666,9 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertEqual(prep.ask?.value, "Help me get ready.")
         XCTAssertEqual(PulseLookStyle(prep.body).place, .under)
         XCTAssertEqual(try look(#"{"shape": "prep", "facts": {"lines": []}}"#).body, .plain)
-        XCTAssertEqual(PulseCardKind.topic("prep"), AppLocalization.string("Getting ready", table: .pulse))
+        XCTAssertEqual(PulseCardKind.topic("prep"), AppLocalization.string("Getting ready"))
+        // The widget heads it the same way.
+        XCTAssertEqual(PulseWidgetFeed.headingKey(kind: "noticed", topic: "prep"), "Getting ready")
     }
 
     func testFeedSaysWhatPulseLostSightOf() throws {

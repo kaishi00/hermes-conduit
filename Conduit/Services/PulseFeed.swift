@@ -746,7 +746,7 @@ enum PulseCardKind {
         case "fact": return AppLocalization.string("Worth knowing")
         case "deadline": return AppLocalization.string("Deadline")
         case "next": return AppLocalization.string("Next step")
-        case "prep": return AppLocalization.string("Getting ready", table: .pulse)
+        case "prep": return AppLocalization.string("Getting ready")
         default: return AppLocalization.string("Noticed")
         }
     }
@@ -775,7 +775,7 @@ struct PulseLostAccess: Equatable, Identifiable {
     let device: String
     let since: Date
 
-    var id: String { source.rawValue }
+    var id: String { "\(source.rawValue):\(device)" }
 
     init?(json: Any) {
         guard let object = json as? [String: Any],

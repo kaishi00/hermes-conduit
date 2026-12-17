@@ -415,7 +415,7 @@ struct PulseLookBody: View {
                             Label {
                                 Text(verbatim: line.title).lineLimit(1)
                             } icon: {
-                                Image(systemName: line.symbol).accessibilityHidden(true)
+                                Image(systemName: line.symbol).accessibilityLabel(Text(verbatim: line.sourceName))
                             }
                             .scaledFont(.caption)
                             .foregroundStyle(.secondary)

@@ -46,6 +46,15 @@ struct PulsePrepLine: Equatable {
         case .calendar: return "calendar"
         }
     }
+
+    /// Where it came from, for VoiceOver, which can't see the symbol.
+    var sourceName: String {
+        switch source {
+        case .chat: return AppLocalization.string("Chat")
+        case .memory: return AppLocalization.string("Memory")
+        case .calendar: return AppLocalization.string("Calendar")
+        }
+    }
 }
 
 struct PulseLook: Equatable {

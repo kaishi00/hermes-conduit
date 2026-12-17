@@ -562,7 +562,7 @@ struct V2PulsePage: View {
                     .padding(.top, 8)
             }
             ForEach(page.lostAccess) { lost in
-                troubleBanner(lost.line, id: "pulse.lostAccess")
+                troubleBanner(lost.line, id: "pulse.lostAccess.\(lost.source.rawValue)")
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
             }
@@ -753,7 +753,7 @@ struct V2PulsePage: View {
     @ViewBuilder private func topRows(_ page: PulseFeedPage, _ layout: PulseLayout, new count: Int,
                                       filters: [PulseFilter], picked: String?) -> some View {
         if let trouble = page.trouble { troubleBanner(trouble).pulseRow() }
-        ForEach(page.lostAccess) { lost in troubleBanner(lost.line, id: "pulse.lostAccess").pulseRow() }
+        ForEach(page.lostAccess) { lost in troubleBanner(lost.line, id: "pulse.lostAccess.\(lost.source.rawValue)").pulseRow() }
         if page.quietNow != nil { quietBanner(page).pulseRow() }
         summary(layout, new: count).pulseRow()
         if !filters.isEmpty { filterRow(filters, picked: picked).pulseRow() }
