@@ -220,7 +220,8 @@ private struct SidebarKanbanView: View {
     @StateObject private var updates: V2ShownUpdates
 
     init(appState: AppState) {
-        _updates = StateObject(wrappedValue: V2ShownUpdates(appState))
+        // The Board's saved setting, read through these updates.
+        _updates = StateObject(wrappedValue: V2ShownUpdates(appState, defaultsKeys: [KanbanView.groupRunningByProfileKey]))
     }
 
     var body: some View {

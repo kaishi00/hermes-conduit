@@ -591,10 +591,13 @@ final class V2ShownUpdates: ObservableObject {
             }
     }
 
-    /// Saves one of the list's settings and redraws it at once.
+    /// Saves one of the list's settings and redraws it at once, shown, or
+    /// once it shows: a key it doesn't watch too, so a host that left a
+    /// key out still draws its own write.
     func set(_ value: Any?, forKey key: String) {
         defaults.set(value, forKey: key)
-        defaultsChanged(atOnce: true)
+        defaultsValues = Self.values(of: defaultsKeys, in: defaults)
+        if isShown { draw() } else { missedUpdate = true }
     }
 
     private func passOn() {
@@ -653,12 +656,12 @@ final class V2ShownUpdates: ObservableObject {
         objectWillChange.send()
     }
 
-    /// At once for the list's own write: a tap beside a chat doesn't wait.
-    private func defaultsChanged(atOnce: Bool = false) {
+    /// A write from elsewhere to a key the list watches.
+    private func defaultsChanged() {
         let values = Self.values(of: defaultsKeys, in: defaults)
         guard values != defaultsValues else { return }
         defaultsValues = values
-        if atOnce, isShown { draw() } else { passOn() }
+        passOn()
     }
 
     /// Property-list values, compared by `isEqual:`.

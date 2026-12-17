@@ -853,6 +853,16 @@ final class SidebarLayoutTests: XCTestCase {
         XCTAssertEqual(sent, 2)
         updates.isShown = true
         XCTAssertEqual(sent, 3)
+
+        // Its own write of a key it doesn't watch still draws it: a host
+        // that left the key out isn't left showing the old value.
+        updates.set(true, forKey: "list.other")
+        XCTAssertEqual(sent, 4)
+        updates.isShown = false
+        updates.set(false, forKey: "list.other")
+        XCTAssertEqual(sent, 4)
+        updates.isShown = true
+        XCTAssertEqual(sent, 5, "drawn once it shows")
     }
 
     /// Each tab reads its saved settings through its held updates, so each
