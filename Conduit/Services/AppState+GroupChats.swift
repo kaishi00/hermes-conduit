@@ -1344,14 +1344,7 @@ extension AppState {
                 // resync refreshes driver status itself. The page's own
                 // events still say who changed, so people are re-read too.
                 rereadActiveRoomPeopleForPosts(fresh)
-                let wasLinked = hasLinkedPeople(surface.room)
                 await resyncActiveRoom(epoch: epoch)
-                // The resync took a room whose first linked person came in
-                // the gap: read who's who, as the state poll does.
-                if !wasLinked, groupRoomEpoch == epoch, let shown = activeRoomSurface?.room,
-                   shown.roomID == surface.room.roomID, hasLinkedPeople(shown) {
-                    await refreshActiveRoomPeople()
-                }
                 return
             }
             if !fresh.isEmpty {
@@ -1564,8 +1557,13 @@ extension AppState {
                 await refreshGroupRooms()
                 return
             }
+            let wasLinked = hasLinkedPeople(surface.room)
             activeRoomSurface = GroupRoomSurface(dashboardID: surface.dashboardID, room: state)
             activeRoomDriverStatus = driver
+            // Its first linked person came in what was missed (a poll's gap
+            // or a send that skipped events): read who's who, as the state
+            // poll does.
+            if !wasLinked, hasLinkedPeople(state) { Task { await self.readActiveRoomPeople(epoch: epoch) } }
             var fresh = GroupRoomReplay(roomID: state.roomID)
             let window = min(GroupRoomReplay.tailWindow, groupCapabilities?.maxLogLimit ?? 500)
             let start = max(0, (state.latestSeq ?? 0) - window)
