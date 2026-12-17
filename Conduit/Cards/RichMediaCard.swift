@@ -41,6 +41,36 @@ enum RichCardImageSource: Equatable, Hashable {
     }
 }
 
+/// One historical screenshot frame in a live card's host-maintained ring
+/// (hermes-conduit#4701 optional follow-up, `live-card-frames`).
+struct RichCardFrame: Equatable, Hashable, Identifiable {
+    let source: RichCardImageSource
+    let label: String?
+    let at: TimeInterval?
+
+    var id: String {
+        let base: String
+        switch source {
+        case .remote(let url):
+            base = url.absoluteString
+        case .gateway(let path, let mtime):
+            base = mtime.map { "MEDIA:\(path)#\($0)" } ?? "MEDIA:\(path)"
+        }
+        if let at {
+            return "\(base)@\(Int64(at))"
+        }
+        return base
+    }
+
+    init?(json: [String: Any]) {
+        guard let source = RichCardImageSource(urlValue: json["url"], mtimeValue: json["mtime"]),
+              case .gateway = source else { return nil }
+        self.source = source
+        self.label = (json["label"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        self.at = (json["at"] as? NSNumber).map(\.doubleValue).flatMap { $0 >= 0 ? $0 : nil }
+    }
+}
+
 struct RichMedia: Equatable, Hashable {
     enum Kind: String {
         case image, video, audio
@@ -83,6 +113,44 @@ struct RichMedia: Equatable, Hashable {
     var displayFilename: String {
         if let gatewayPath { return (gatewayPath as NSString).lastPathComponent }
         return url?.lastPathComponent ?? ""
+    }
+
+    /// Returns a copy presenting `source` (used when scrubbing historical
+    /// frames on a live media card so full-screen preview opens that frame).
+    /// Replaces `caption` unconditionally so a historical frame without a
+    /// label never inherits the newest frame's caption.
+    func replacingImageSource(_ source: RichCardImageSource, caption: String?) -> RichMedia {
+        switch source {
+        case .remote(let remoteURL):
+            return RichMedia(
+                kind: kind, url: remoteURL, gatewayPath: nil, mtime: nil,
+                title: title, by: by, caption: caption,
+                duration: duration, artwork: artwork, page: page
+            )
+        case .gateway(let path, let frameMtime):
+            return RichMedia(
+                kind: kind, url: nil, gatewayPath: path, mtime: frameMtime,
+                title: title, by: by, caption: caption,
+                duration: duration, artwork: artwork, page: page
+            )
+        }
+    }
+
+    init(
+        kind: Kind, url: URL?, gatewayPath: String?, mtime: Int64?,
+        title: String?, by: String?, caption: String?,
+        duration: Int?, artwork: URL?, page: URL?
+    ) {
+        self.kind = kind
+        self.url = url
+        self.gatewayPath = gatewayPath
+        self.mtime = mtime
+        self.title = title
+        self.by = by
+        self.caption = caption
+        self.duration = duration
+        self.artwork = artwork
+        self.page = page
     }
 
     init?(json: [String: Any]) {

@@ -5052,6 +5052,152 @@
           ]
         }
       ]
+    },
+    {
+      "name": "Windows home-relative backslash paths normalize and traversal is rejected",
+      "input": [
+        {
+          "type": "media",
+          "title": "Windows home",
+          "source": {
+            "name": "Desktop"
+          },
+          "media": [
+            {
+              "kind": "image",
+              "url": "MEDIA:~\\screenshots\\shot.png"
+            },
+            {
+              "kind": "image",
+              "url": "~\\images\\frame (2).jpg"
+            },
+            {
+              "kind": "image",
+              "url": "MEDIA:~\\..\\outside\\shot.png"
+            }
+          ]
+        }
+      ],
+      "output": [
+        {
+          "type": "media",
+          "title": "Windows home",
+          "source": {
+            "name": "Desktop"
+          },
+          "media": [
+            {
+              "kind": "image",
+              "url": "MEDIA:~/screenshots/shot.png"
+            },
+            {
+              "kind": "image",
+              "url": "MEDIA:~/images/frame (2).jpg"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Live card frame history keeps local frames on live cards and drops non-local or non-live frames",
+      "input": [
+        {
+          "type": "media",
+          "title": "Agent screen",
+          "live": "agent-screen",
+          "source": {
+            "name": "Browser"
+          },
+          "media": [
+            {
+              "kind": "image",
+              "url": "MEDIA:/opt/data/cache/conduit-live-frames/abc/f_0002.png",
+              "mtime": 2000
+            }
+          ],
+          "frames": [
+            {
+              "url": "MEDIA:/opt/data/cache/conduit-live-frames/abc/f_0001.png",
+              "mtime": 1000,
+              "label": "Step 1",
+              "at": 1734365000
+            },
+            {
+              "url": "https://a.test/remote.png",
+              "label": "Not local"
+            },
+            {
+              "url": "/opt/data/cache/conduit-live-frames/abc/f_0002.png",
+              "mtime": 2000,
+              "label": "Step 2",
+              "at": 1734365010
+            }
+          ]
+        },
+        {
+          "type": "media",
+          "title": "Static card",
+          "source": {
+            "name": "Browser"
+          },
+          "media": [
+            {
+              "kind": "image",
+              "url": "MEDIA:/opt/data/screenshots/one.png"
+            }
+          ],
+          "frames": [
+            {
+              "url": "MEDIA:/opt/data/cache/conduit-live-frames/abc/f_0001.png",
+              "mtime": 1000
+            }
+          ]
+        }
+      ],
+      "output": [
+        {
+          "type": "media",
+          "title": "Agent screen",
+          "live": "agent-screen",
+          "source": {
+            "name": "Browser"
+          },
+          "media": [
+            {
+              "kind": "image",
+              "url": "MEDIA:/opt/data/cache/conduit-live-frames/abc/f_0002.png",
+              "mtime": 2000
+            }
+          ],
+          "frames": [
+            {
+              "url": "MEDIA:/opt/data/cache/conduit-live-frames/abc/f_0001.png",
+              "mtime": 1000,
+              "label": "Step 1",
+              "at": 1734365000
+            },
+            {
+              "url": "MEDIA:/opt/data/cache/conduit-live-frames/abc/f_0002.png",
+              "mtime": 2000,
+              "label": "Step 2",
+              "at": 1734365010
+            }
+          ]
+        },
+        {
+          "type": "media",
+          "title": "Static card",
+          "source": {
+            "name": "Browser"
+          },
+          "media": [
+            {
+              "kind": "image",
+              "url": "MEDIA:/opt/data/screenshots/one.png"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

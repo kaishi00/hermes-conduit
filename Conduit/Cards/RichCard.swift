@@ -74,6 +74,8 @@ struct RichCard: Identifiable, Equatable, Hashable {
     let needs: [String]
     let steps: [RichStep]
     let media: [RichMedia]
+    /// Host-maintained recent local frames for a `live` media or composed card.
+    let frames: [RichCardFrame]
     let people: [RichPerson]
     let status: RichStatus?
     /// The board kinds (RichBoardCard.swift).
@@ -121,6 +123,7 @@ struct RichCard: Identifiable, Equatable, Hashable {
         needs = json["needs"] as? [String] ?? []
         steps = (json["steps"] as? [[String: Any]] ?? []).compactMap(RichStep.init(json:))
         media = (json["media"] as? [[String: Any]] ?? []).compactMap(RichMedia.init(json:))
+        frames = (json["frames"] as? [[String: Any]] ?? []).compactMap(RichCardFrame.init(json:))
         people = (json["people"] as? [[String: Any]] ?? []).compactMap(RichPerson.init(json:))
         status = RichStatus(json: json["status"])
         table = RichTable(json: json["table"])
@@ -134,7 +137,12 @@ struct RichCard: Identifiable, Equatable, Hashable {
         review = RichReview(json: json["review"])
         sections = (json["sections"] as? [[String: Any]] ?? []).compactMap(RichSection.init(json:))
         actions = (json["actions"] as? [[String: Any]] ?? []).compactMap(RichButton.init(json:))
-        normalizedJSON = (try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys]))
+        // Exclude host-maintained `frames` history from `normalizedJSON` so new
+        // frames appended to a live composed card never reset user-typed fields,
+        // fold state, or `RichCardTapMemory` / `RichCardFieldMemory` keys.
+        var contentJSON = json
+        contentJSON.removeValue(forKey: "frames")
+        normalizedJSON = (try? JSONSerialization.data(withJSONObject: contentJSON, options: [.sortedKeys]))
             .flatMap { String(data: $0, encoding: .utf8) } ?? ""
         switch kind {
         case .map, .place, .places: guard !places.isEmpty else { return nil }
@@ -165,9 +173,9 @@ struct RichCard: Identifiable, Equatable, Hashable {
 
     /// Cards in raw JSON (a tool's arguments or answer), checked against
     /// the schema first.
-    static func cards(raw value: Any?, schema: RichCardSchema? = .bundled) -> [RichCard] {
+    static func cards(raw value: Any?, schema: RichCardSchema? = .bundled, allowFrames: Bool = true) -> [RichCard] {
         guard let schema else { return [] }
-        return cards(schema.normalizeCards(value))
+        return cards(schema.normalizeCards(value, allowFrames: allowFrames))
     }
 
     // MARK: From a chat's conduit_show
@@ -199,7 +207,9 @@ struct RichCard: Identifiable, Equatable, Hashable {
         guard tool.name.lowercased() == toolName, tool.status == .complete else { return [] }
         if let answerCards { return cards(raw: answerCards, schema: schema) }
         guard (answer?["ok"] as? Bool) == true || keptNoAnswer(tool) else { return [] }
-        return cards(raw: argumentCards(tool), schema: schema)
+        // Saved tool arguments come directly from the model with no plugin-normalized
+        // answer attesting frame provenance; strip host-only `frames`.
+        return cards(raw: argumentCards(tool), schema: schema, allowFrames: false)
     }
 
     /// Whether a finished row carries no answer. Hermes' resume projection
