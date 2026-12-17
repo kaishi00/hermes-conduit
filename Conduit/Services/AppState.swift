@@ -1946,7 +1946,16 @@ final class AppState: ObservableObject {
     @Published var settingsLinkRequest: ConduitAppLink.SettingsLink?
     /// A Kanban task to show (a Pulse card from its worker): the shell
     /// opens Tasks › Board, and the board opens the task and clears it.
-    @Published var kanbanTaskOpenRequest: KanbanTaskOpenRequest?
+    /// Tasks showing another dashboard's profile in place goes back to
+    /// the one the request names, so the board holding the task shows.
+    @Published var kanbanTaskOpenRequest: KanbanTaskOpenRequest? {
+        didSet {
+            if let request = kanbanTaskOpenRequest, let focus = tasksFarProfile,
+               focus.dashboardID != request.dashboardID {
+                clearTasksFarProfile()
+            }
+        }
+    }
     /// Bumped when something that opens a chat needs Settings out of the
     /// way (a widget's New Chat or Talk); MainView owns the sheet.
     @Published var settingsDismissRequest: UInt64 = 0

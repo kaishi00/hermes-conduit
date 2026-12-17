@@ -78,6 +78,7 @@ struct CronJobEditorSheet: View {
 
     var body: some View {
         appState.readingTasksRuntime(if: readsFarTasks) { editor }
+            .closesWhenTasksFarProfileEnds($openedOn)
     }
 
     private var editor: some View {
@@ -367,7 +368,7 @@ struct CronJobEditorSheet: View {
         guard !isSaving else { return }
         isSaving = true
         error = nil
-        appState.onTasksRuntime(if: readsFarTasks) {
+        let started = appState.onTasksRuntime(openedOn: openedOn) {
             defer { isSaving = false }
             do {
                 let profile = appState.activeProfile
@@ -417,6 +418,8 @@ struct CronJobEditorSheet: View {
                 self.error = UserFacingError.message(for: error)
             }
         }
+        // Its far profile left Tasks: the sheet is closing, nothing saved.
+        if !started { isSaving = false }
     }
 }
 
@@ -762,6 +765,8 @@ struct CronBlueprintGallerySheet: View {
     /// Opened from V2's Tasks: the job is the profile's Tasks shows, maybe
     /// another combined dashboard's in place (`AppState.tasksScope`).
     @Environment(\.readsFarTasks) private var readsFarTasks
+    /// The far profile it opened on, if any; it closes when that ends.
+    @State private var openedOn: ChatsFarProfileFocus?
     @State private var loading = true
     @State private var loadInFlight = false
     @State private var error: String?
@@ -773,6 +778,7 @@ struct CronBlueprintGallerySheet: View {
 
     var body: some View {
         appState.readingTasksRuntime(if: readsFarTasks) { gallery }
+            .closesWhenTasksFarProfileEnds($openedOn)
     }
 
     private var gallery: some View {
@@ -936,6 +942,8 @@ private struct CronBlueprintForm: View {
     /// Opened from V2's Tasks: the job is the profile's Tasks shows, maybe
     /// another combined dashboard's in place (`AppState.tasksScope`).
     @Environment(\.readsFarTasks) private var readsFarTasks
+    /// The far profile it opened on, if any: its Create goes there or nowhere.
+    @State private var openedOn: ChatsFarProfileFocus?
 
     /// A Bot Chat delivery offers "When it runs", as the editor does.
     private var offersBotChoice: Bool {
@@ -951,6 +959,7 @@ private struct CronBlueprintForm: View {
 
     var body: some View {
         appState.readingTasksRuntime(if: readsFarTasks) { form }
+            .closesWhenTasksFarProfileEnds($openedOn)
     }
 
     private var form: some View {
@@ -1074,7 +1083,7 @@ private struct CronBlueprintForm: View {
         guard !isSaving else { return }
         isSaving = true
         error = nil
-        appState.onTasksRuntime(if: readsFarTasks) {
+        let started = appState.onTasksRuntime(openedOn: openedOn) {
             defer { isSaving = false }
             do {
                 let profile = appState.activeProfile
@@ -1101,5 +1110,7 @@ private struct CronBlueprintForm: View {
                 self.error = UserFacingError.message(for: error)
             }
         }
+        // Its far profile left Tasks: the sheet is closing, nothing made.
+        if !started { isSaving = false }
     }
 }

@@ -3966,6 +3966,21 @@ extension CrossProfilePresentationCacheTests {
         // Off Tasks (the drawer's sheets), the one on screen's.
         XCTAssertEqual(appState.readingTasksRuntime(if: false) { appState.cronJobs.map(\.id) }, ["here"])
 
+        // A task opened for the one on screen (a Pulse card) shows its board.
+        appState.kanbanTaskOpenRequest = KanbanTaskOpenRequest(taskID: "t1", dashboardID: vps.id)
+        XCTAssertNil(appState.tasksFarProfile, "the request's dashboard's board shows")
+        appState.kanbanTaskOpenRequest = nil
+
+        // A sheet opened on the far profile saves there or nowhere.
+        XCTAssertTrue(appState.focusTasksOnFarProfile("atlas", in: mac.id))
+        let openedOn = appState.tasksFocus(ifReads: true)
+        XCTAssertEqual(openedOn, ChatsFarProfileFocus(dashboardID: mac.id, profile: "atlas"))
+        XCTAssertNil(appState.tasksFocus(ifReads: false), "a sheet from elsewhere is the one on screen's")
+        appState.clearTasksFarProfile()
+        XCTAssertFalse(appState.onTasksRuntime(openedOn: openedOn) { XCTFail("never runs on the one on screen") },
+                       "its far profile gone, nothing saved to the one on screen")
+        XCTAssertTrue(appState.onTasksRuntime(openedOn: nil) {})
+
         // The dashboard let go ends it.
         XCTAssertTrue(appState.focusTasksOnFarProfile("atlas", in: mac.id))
         appState.letGoCombinedDashboard(mac.id)
@@ -4020,11 +4035,12 @@ extension CrossProfilePresentationCacheTests {
         await appState.switchDashboard(to: vps.id)
         XCTAssertTrue(appState.contextUploadBridge(for: vps.id) === appState.dashboardTicketBridge, "the one on screen's")
         let kept = try XCTUnwrap(appState.keptDashboardRuntimes[mac.id], "Mac is kept")
-        if kept.client.isConnected {
-            XCTAssertTrue(appState.contextUploadBridge(for: mac.id) === kept.bridge, "its kept connection, no switch")
-        } else {
-            XCTAssertNil(appState.contextUploadBridge(for: mac.id), "a kept client not connected takes nothing")
-        }
+        let runtime = try XCTUnwrap(appState.runtime(for: mac.id))
+        runtime.isConnected = false
+        XCTAssertNil(appState.contextUploadBridge(for: mac.id), "a kept connection that's down takes nothing")
+        runtime.isConnected = true
+        XCTAssertTrue(appState.contextUploadBridge(for: mac.id) === kept.bridge, "its kept connection, no switch")
+        XCTAssertEqual(appState.activeDashboardID, vps.id, "no switch")
         appState.letGoCombinedDashboard(mac.id)
         XCTAssertNil(appState.contextUploadBridge(for: mac.id), "let go: nothing to send through")
     }

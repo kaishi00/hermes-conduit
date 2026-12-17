@@ -2934,6 +2934,9 @@ struct CronJobDetailSheet: View {
     let selectedJob: CronJob
     @State private var confirmingDelete = false
     @State private var editing = false
+    /// The far profile it opened on, if any: Pause, Run now and Delete go
+    /// there or nowhere, and the sheet closes when it ends.
+    @State private var openedOn: ChatsFarProfileFocus?
 
     init(job: CronJob) {
         selectedJob = job
@@ -2952,11 +2955,13 @@ struct CronJobDetailSheet: View {
 
     var body: some View {
         appState.readingTasksRuntime(if: readsFarTasks) { detail }
+            .closesWhenTasksFarProfileEnds($openedOn)
     }
 
-    /// Runs `body` on the dashboard and profile the job is on.
+    /// Runs `body` on the dashboard and profile the job is on, never on
+    /// the one on screen once a far one has left Tasks.
     private func onJobsDashboard(_ body: @escaping @MainActor () async -> Void) {
-        appState.onTasksRuntime(if: readsFarTasks, body)
+        appState.onTasksRuntime(openedOn: openedOn, body)
     }
 
     private var detail: some View {

@@ -120,6 +120,28 @@ extension AppState {
         }
     }
 
+    /// The far profile Tasks shows as a sheet opens from it
+    /// (`readsFarTasks`), or none for the one on screen's.
+    func tasksFocus(ifReads reads: Bool) -> ChatsFarProfileFocus? {
+        reads ? tasksFarProfileInEffect : nil
+    }
+
+    /// A change from a sheet opened on `focus` (`tasksFocus(ifReads:)`): on
+    /// that far profile while Tasks still shows it, on the one on screen's
+    /// for none. False, with nothing run, once that profile has left Tasks
+    /// (its dashboard let go or disconnected), so a draft never lands on
+    /// the dashboard on screen instead.
+    @discardableResult
+    func onTasksRuntime(openedOn focus: ChatsFarProfileFocus?, _ body: @escaping @MainActor () async -> Void) -> Bool {
+        guard let focus else {
+            onTasksRuntime(if: false, body)
+            return true
+        }
+        guard tasksFarProfileInEffect == focus else { return false }
+        onTasksRuntime(if: true, body)
+        return true
+    }
+
     /// Throwing, for a save.
     func actingOnTasksRuntimeThrowing<T>(_ body: () async throws -> T) async throws -> T {
         guard let scope = tasksScope, let runtime = scope.runtime else { return try await body() }
@@ -137,5 +159,35 @@ extension AppState {
             return
         }
         requestOpenSession(sessionID)
+    }
+}
+
+/// A Tasks sheet opened on a far profile (`readsFarTasks`) closes when
+/// Tasks stops showing it, so nothing it holds is saved to the dashboard
+/// on screen instead. `openedOn` keeps the profile it opened on for the
+/// sheet's own saves (`AppState.onTasksRuntime(openedOn:)`).
+struct ClosesWhenTasksFarProfileEnds: ViewModifier {
+    @Binding var openedOn: ChatsFarProfileFocus?
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.readsFarTasks) private var readsFarTasks
+    @Environment(\.dismiss) private var dismiss
+    @State private var captured = false
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                guard !captured else { return }
+                captured = true
+                openedOn = appState.tasksFocus(ifReads: readsFarTasks)
+            }
+            .onChange(of: appState.tasksFarProfileInEffect) { _, shown in
+                if let openedOn, shown != openedOn { dismiss() }
+            }
+    }
+}
+
+extension View {
+    func closesWhenTasksFarProfileEnds(_ openedOn: Binding<ChatsFarProfileFocus?>) -> some View {
+        modifier(ClosesWhenTasksFarProfileEnds(openedOn: openedOn))
     }
 }

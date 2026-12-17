@@ -16,7 +16,7 @@ extension AppState {
     /// when neither is up (the pass then waits, or pauses until it's back).
     func contextUploadBridge(for dashboardID: UUID) -> DashboardTicketBridge? {
         if dashboardID == dashboardIDOnScreen { return runtimeOnScreen.dashboardTicketBridge }
-        guard let kept = keptDashboardRuntimes[dashboardID], kept.client.isConnected else { return nil }
+        guard let kept = keptDashboardRuntimes[dashboardID], runtime(for: dashboardID)?.isConnected == true else { return nil }
         return kept.bridge
     }
 }
