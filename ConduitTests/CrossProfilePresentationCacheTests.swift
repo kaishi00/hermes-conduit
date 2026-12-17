@@ -3974,6 +3974,43 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(appState.readingTasksRuntime { appState.cronJobs.map(\.id) }, ["here"])
         XCTAssertFalse(appState.focusTasksOnFarProfile("atlas", in: mac.id), "not kept: the tap switches")
         XCTAssertFalse(appState.focusTasksOnFarProfile("default", in: vps.id), "the one on screen is a profile pick")
+    }
+
+    /// A read whose profile list no longer has the far profile Chats or
+    /// Tasks shows ends both for good, so the profile made again later
+    /// under the same name doesn't bring them back untapped.
+    func testAFarProfileItsHermesNoLongerListsEndsBothFocuses() async throws {
+        let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations)
+        await appState.switchDashboard(to: vps.id)
+        let kept = try XCTUnwrap(appState.runtime(for: mac.id), "Mac is kept")
+        kept.isConnected = true
+        XCTAssertTrue(appState.focusChatsOnFarProfile("atlas", in: mac.id))
+        XCTAssertTrue(appState.focusTasksOnFarProfile("atlas", in: mac.id))
+
+        // Still listed (any spelling): both stand.
+        appState.combinedDashboardChats[mac.id] = CombinedDashboardChats(
+            bridge: ObjectIdentifier(appState), profiles: ["default", "Atlas"], sessions: [], at: Date())
+        appState.endFarFocusesNoLongerListed(on: mac.id)
+        XCTAssertNotNil(appState.chatsFarProfile)
+        XCTAssertNotNil(appState.tasksFarProfile)
+
+        // Another dashboard's read leaves them alone.
+        appState.endFarFocusesNoLongerListed(on: vps.id)
+        XCTAssertNotNil(appState.chatsFarProfile)
+
+        // Gone from its Hermes: both end, and stay ended once it's back.
+        appState.combinedDashboardChats[mac.id] = CombinedDashboardChats(
+            bridge: ObjectIdentifier(appState), profiles: ["default"], sessions: [], at: Date())
+        appState.endFarFocusesNoLongerListed(on: mac.id)
+        XCTAssertNil(appState.chatsFarProfile)
+        XCTAssertNil(appState.tasksFarProfile)
+        appState.combinedDashboardChats[mac.id] = CombinedDashboardChats(
+            bridge: ObjectIdentifier(appState), profiles: ["default", "atlas"], sessions: [], at: Date())
+        XCTAssertNil(appState.chatsFarProfileInEffect)
+        XCTAssertNil(appState.tasksFarProfileInEffect)
+    }
+
     /// What the phone shares goes to the dashboard it was turned on for
     /// through that one's kept connection while another combined one is on
     /// screen, and through none once it's let go (the pass then pauses).

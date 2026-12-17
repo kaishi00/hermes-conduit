@@ -351,17 +351,20 @@ extension AppState {
         return focus
     }
 
-    /// The far profile is one its dashboard's last read still lists (or
-    /// none was read yet).
-    /// A far profile Chats was narrowed to that its Hermes no longer
-    /// lists: the narrowing ends for good, so the profile made again later
-    /// under the same name doesn't bring it back untapped.
+    /// A far profile Chats or Tasks shows that its Hermes no longer
+    /// lists: each ends for good, so the profile made again later under
+    /// the same name doesn't bring it back untapped.
     func endFarFocusesNoLongerListed(on dashboardID: UUID) {
         if let focus = chatsFarProfile, focus.dashboardID == dashboardID, !farProfileStillListed(focus) {
             clearChatsFarProfile()
         }
+        if let focus = tasksFarProfile, focus.dashboardID == dashboardID, !farProfileStillListed(focus) {
+            clearTasksFarProfile()
+        }
     }
 
+    /// The far profile is one its dashboard's last read still lists (or
+    /// none was read yet).
     func farProfileStillListed(_ focus: ChatsFarProfileFocus) -> Bool {
         guard let listed = combinedDashboardChats[focus.dashboardID]?.profiles, !listed.isEmpty else { return true }
         return listed.contains { profilesMatch($0, focus.profile) }
