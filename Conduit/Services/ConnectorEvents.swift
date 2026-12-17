@@ -24,7 +24,9 @@ struct ConnectorEventRule: Identifiable, Equatable {
     var routes: [String] = []
     var events: [String] = []
 
-    var isWebhook: Bool { source == ConnectorEventSource.webhook }
+    /// Read as Save stores the source (trimmed, lowercased), so a platform
+    /// typed under Other as "Webhook" shows the fields it will save.
+    var isWebhook: Bool { source.trimmingCharacters(in: .whitespaces).lowercased() == ConnectorEventSource.webhook }
 
     /// A new rule as the plugin makes one: a notice, the headline and the
     /// first 500 characters, the message's own chat still running (Eric,
@@ -165,6 +167,18 @@ struct ConnectorWebhookRoute: Identifiable, Equatable {
     let events: [String]
 
     var id: String { name }
+
+    /// The editor's rows: the host's routes, then the rule's routes the host
+    /// no longer lists (so they can be taken off), one row per name by the
+    /// comparison the toggles use, so no two rows share one toggle.
+    static func rows(listed: [ConnectorWebhookRoute], ruleRoutes: [String]) -> [ConnectorWebhookRoute] {
+        var kept: [ConnectorWebhookRoute] = []
+        for route in listed + ruleRoutes.map({ ConnectorWebhookRoute(name: $0) })
+        where !kept.contains(where: { $0.name.caseInsensitiveCompare(route.name) == .orderedSame }) {
+            kept.append(route)
+        }
+        return kept
+    }
 
     init(name: String, isMCP: Bool = false, server: String = "", event: String = "", description: String = "",
          events: [String] = []) {

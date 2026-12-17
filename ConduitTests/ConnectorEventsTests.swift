@@ -120,6 +120,21 @@ final class ConnectorEventsTests: XCTestCase {
         XCTAssertEqual(read.events, ["Issue"])
     }
 
+    func testATypedWebhookPlatformIsAWebhookRule() {
+        var rule = ConnectorEventRule.new(source: " Webhook ")
+        XCTAssertTrue(rule.isWebhook)
+        rule.source = "email"
+        XCTAssertFalse(rule.isWebhook)
+    }
+
+    func testRouteRowsAreOnePerNameByTheTogglesComparison() {
+        let listed = [ConnectorWebhookRoute(name: "Linear", description: "Issues"), ConnectorWebhookRoute(name: "linear")]
+        let rows = ConnectorWebhookRoute.rows(listed: listed, ruleRoutes: ["LINEAR", "gone", "Gone"])
+        // The host's row wins over a rule's spelling; a route the host no longer lists stays, once.
+        XCTAssertEqual(rows.map(\.name), ["Linear", "gone"])
+        XCTAssertEqual(rows.first?.description, "Issues")
+    }
+
     func testResponseReadsWebhookRoutes() throws {
         let rules = try XCTUnwrap(ConnectorEventRules(response: [
             "rules": [], "sources": ["email", "webhook"],
