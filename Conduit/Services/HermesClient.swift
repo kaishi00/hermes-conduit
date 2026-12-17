@@ -3669,7 +3669,7 @@ final class HermesClient: ObservableObject {
         guard let body = try? JSONEncoder().encode(request) else { return }
         logger.notice("Sending the reconnect replay ahead of a resume")
         socket.send(.string(String(decoding: body, as: UTF8.self))) { [logger] error in
-            if let error { logger.notice("The reconnect replay wasn't sent: \(error.localizedDescription, privacy: .public)") }
+            if let error { logger.notice("The reconnect replay wasn't sent: \(LogRedaction.message(error), privacy: .public)") }
         }
     }
 
