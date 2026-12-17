@@ -4627,6 +4627,9 @@ final class HermesClient: ObservableObject {
         if let stopped = control.generation, let newest = executionGenerations[sessionId], newest > stopped {
             return stopped
         }
+        // Nothing went through: the session read already ended the turn it
+        // found idle, and a newer one may have started under another name.
+        guard control.result != nil else { return nil }
         endRunningTurn(of: sessionId, through: control.generation)
         return control.generation
     }

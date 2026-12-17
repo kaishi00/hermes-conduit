@@ -3072,6 +3072,28 @@ final class HermesClientTests: XCTestCase {
         _ = try await awaitResult(of: stop, "the interrupt with nothing to stop")
         XCTAssertNil(client.runningTurnGeneration(for: "run-1"), "nothing runs under the runtime id either")
         XCTAssertNil(client.runningTurnGeneration(for: "chat-stored"))
+
+        // A newer turn starts while the read after a refused stop is out:
+        // the read's idle answer is about the older turn, and the newer one
+        // keeps running under both names.
+        try await resume(running: true, generation: 8)
+        count = socket.sentTexts.count
+        stop = Task<Int?, Error> { try await client.cancel("chat-stored") }
+        try await answerRequest(on: socket, after: count, method: "session.interrupt", error: [
+            "code": 4001, "message": "stale_generation", "data": ["reason": "stale_generation"]
+        ])
+        await waitForSends(count + 2, on: socket)
+        try await deliverFrame([
+            "jsonrpc": "2.0", "method": "event",
+            "params": ["type": "message.start", "session_id": "run-1", "execution_generation": 9]
+        ], to: socket)
+        try await answerRequest(on: socket, after: count + 1, method: "session.resume", result: [
+            "session_id": "run-1", "stored_session_id": "chat-stored", "running": false, "execution_generation": 8
+        ])
+        let stopped = try await awaitResult(of: stop, "the interrupt that found the older turn idle")
+        XCTAssertNil(stopped)
+        XCTAssertEqual(client.runningTurnGeneration(for: "run-1"), 9)
+        XCTAssertEqual(client.runningTurnGeneration(for: "chat-stored"), 9, "the newer turn runs under the stored id too")
         client.disconnect()
     }
 
