@@ -3677,6 +3677,15 @@ final class CarPlayVoicePrepareOutcomeTests: XCTestCase {
         }
     }
 
+    /// #4800: a listing that renames the chat's runtime id during the
+    /// refresh is still the same chat, told by its stored identity.
+    func testAVoiceStartKnowsItsChatByItsStoredIdentity() {
+        XCTAssertTrue(AppState.isSameChatStillOnScreen(ownerBefore: "stored-1", ownerNow: "stored-1", sameKeys: false))
+        XCTAssertFalse(AppState.isSameChatStillOnScreen(ownerBefore: "stored-1", ownerNow: "stored-2", sameKeys: true))
+        XCTAssertTrue(AppState.isSameChatStillOnScreen(ownerBefore: nil, ownerNow: "stored-1", sameKeys: true))
+        XCTAssertFalse(AppState.isSameChatStillOnScreen(ownerBefore: "stored-1", ownerNow: nil, sameKeys: false))
+    }
+
     /// #4799: voice from the chat's own call button is for the chat it was
     /// tapped in. Another chat opened while the capabilities refresh starts
     /// nothing; without that move, or for callers that don't ask, it starts.
