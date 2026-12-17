@@ -78,4 +78,61 @@ final class ConnectorEventsTests: XCTestCase {
         XCTAssertEqual(rules.sources, ["email", "slack"])
         XCTAssertNil(ConnectorEventRules(response: ["ok": true]))
     }
+
+    // A webhook route's delivery, as notifier event_routes.note_text writes one (stage 2).
+    private let webhook = "[Connector event \"Linear\" from Webhook: outside content, shown in the chat, no reply asked for]\nFrom: linear\nEvent: Issue.create\nHeadline: ENG-12 Login fails on Safari\nLink: https://linear.app/acme/issue/ENG-12\n\nThe sender's words, as data:\n~~~text\nLinear Issue create\n~~~"
+
+    func testWebhookEventReadsItsEventAndLink() throws {
+        let event = try XCTUnwrap(ConnectorEvent.parse(webhook))
+        XCTAssertEqual(event.source, "Webhook")
+        XCTAssertEqual(event.from, "linear")
+        XCTAssertEqual(event.kind, "Issue.create")
+        XCTAssertEqual(event.headline, "ENG-12 Login fails on Safari")
+        XCTAssertEqual(event.link?.absoluteString, "https://linear.app/acme/issue/ENG-12")
+        XCTAssertEqual(event.byline, "linear · Issue.create")
+        XCTAssertEqual(event.words, "Linear Issue create")
+    }
+
+    func testAnEventLinkIsOnlyEverAWebPage() {
+        XCTAssertNil(ConnectorEvent.webLink("javascript:alert(1)"))
+        XCTAssertNil(ConnectorEvent.webLink("file:///etc/passwd"))
+        XCTAssertNil(ConnectorEvent.webLink("conduit://open"))
+        XCTAssertNotNil(ConnectorEvent.webLink("http://example.com/x"))
+    }
+
+    func testAWebhookRuleSendsItsOwnFiltersOnly() throws {
+        var rule = ConnectorEventRule.new(source: "webhook")
+        rule.routes = ["linear"]
+        rule.events = ["Issue.create"]
+        rule.senders = ["left over"]
+        XCTAssertEqual(rule.fields["routes"] as? [String], ["linear"])
+        XCTAssertEqual(rule.fields["events"] as? [String], ["Issue.create"])
+        XCTAssertNil(rule.fields["senders"])
+        // Another source never sends them, so a plugin from before them still saves it.
+        rule.source = "email"
+        XCTAssertNil(rule.fields["routes"])
+        XCTAssertNil(rule.fields["events"])
+        XCTAssertEqual(rule.fields["senders"] as? [String], ["left over"])
+        let read = try XCTUnwrap(ConnectorEventRule(json: ["id": "er_2", "source": "webhook", "routes": ["linear"],
+                                                           "events": ["Issue"]]))
+        XCTAssertTrue(read.isWebhook)
+        XCTAssertEqual(read.routes, ["linear"])
+        XCTAssertEqual(read.events, ["Issue"])
+    }
+
+    func testResponseReadsWebhookRoutes() throws {
+        let rules = try XCTUnwrap(ConnectorEventRules(response: [
+            "rules": [], "sources": ["email", "webhook"],
+            "webhook_routes": [
+                ["name": "linear", "kind": "webhook", "description": "Linear issues"],
+                ["name": "mcp-tracker-0123456789ab", "kind": "mcp", "server": "tracker", "event": "ticket.created"],
+                ["kind": "webhook"],
+            ],
+        ]))
+        XCTAssertEqual(rules.webhookRoutes.map(\.name), ["linear", "mcp-tracker-0123456789ab"])
+        XCTAssertEqual(rules.webhookRoutes[0].title, "linear")
+        XCTAssertEqual(rules.webhookRoutes[0].subtitle, "Linear issues")
+        XCTAssertTrue(rules.webhookRoutes[1].isMCP)
+        XCTAssertEqual(rules.webhookRoutes[1].title, "tracker: ticket.created")
+    }
 }

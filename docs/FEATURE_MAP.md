@@ -4919,51 +4919,65 @@ sheet over the Pulse page from that Pulse's own dashboard, marked read then
 ## Connector events in a Bot Chat
 
 A bot's rules that bring a message it gets on email, Slack, Telegram,
-Discord or any other platform its gateway serves into its Bot Chat (notifier
-issue 1626, stage 1; plugin capability `event-routes`, notifier#1660). Each
-rule names the platform and, optionally, senders, chats and words; the first
+Discord or any other platform its gateway serves, or a delivery to one of
+its gateway's webhook routes (a signed Linear or GitHub webhook, an MCP
+event subscription), into its Bot Chat (notifier issue 1626, stages 1 and 2;
+plugin capability `event-routes`, notifier#1660, notifier#1673). Each
+rule names the platform and, optionally, senders, chats and words (a
+webhook rule: routes, event types and words); the first
 rule a message matches brings it once (deduplicated, at most 20 an hour per
 rule) as a notice (a note in the Bot Chat and a push, no turn) or a turn (the
 bot answers it, told it's outside content and not approval to act). The
 message's own chat answers it as usual unless the rule is Bot Chat only.
 
 **Siblings:** Edit Bot > Events (the rules, Add Rule, a rule's page: name,
-platform, senders, chats or channels, words, Shown As Notice or Turn, Content
+platform, senders, chats or channels, words; for Webhook or MCP Event, the
+routes this bot's profile serves to pick from, an MCP subscription named by
+its server and event, event types and words; Shown As Notice or Turn, Content
 the headline and start or the message too, Bot Chat Only, On, Delete Rule;
 Recent Events with each event's outcome: delivered, queued, held, blocked,
 already shown, not delivered; a Hermes without the gateway hook says so) · the
 event in the Bot Chat (a card naming the rule, sender, place and headline, the
 sender's words as plain text, never Markdown; a turn's card folds to one line
-above the reply, as a cron report the bot acts on does) · the notice's push
+above the reply, as a cron report the bot acts on does; a webhook event's card
+also names its event type and opens its link, http or https only, in the
+browser) · the notice's push
 (response.ready, opening the Bot Chat, titled by the platform and sender, none
 while the Bot Chat is muted) · the notifier (event_routes.py's
-`post_gateway_admission` hook, its notice and turn texts and its delivery
-through Hermes' Bot Chat door; event_routes_store.py; event_routes_tool.py's
-`conduit_event_routes` and its description; dashboard/api/event_routes.py's
-routes; README.md's section) · Settings search (not needed: Edit Bot is no
+`post_gateway_admission` hook and its `pre_gateway_dispatch` hook that keeps a
+webhook payload's event type, title and link, its notice and turn texts and
+its delivery through Hermes' Bot Chat door; event_routes_store.py;
+webhook_routes.py, the routes listed; event_routes_tool.py's
+`conduit_event_routes`, its `routes` action and its description;
+dashboard/api/event_routes.py's routes and `webhook_routes`; README.md's
+section) · Settings search (not needed: Edit Bot is no
 Settings page)
 
 **Desktop app:** has it: Edit Bot > Events with the same rules, rule editor
 and Recent Events, and the event card in the transcript (BotEvents.tsx,
-state/connectorEvents.ts, Transcript.tsx's ConnectorEventCard; desktop#2011).
+state/connectorEvents.ts, Transcript.tsx's ConnectorEventCard; desktop#2011);
+webhook rules with the route picker and event types, and the card's event
+type and link (desktop#2021).
 
 **Code**
-- Models, client and the event's parse: `Conduit/Services/ConnectorEvents.swift` (ConnectorEventRule, ConnectorEventLogEntry, ConnectorEventRules, ConnectorEventSource, ConnectorEventsClient, ConnectorEvent.parse); `Conduit/Services/AppState+ConnectorEvents.swift` (servesConnectorEvents, connectorEventsClient)
+- Models, client and the event's parse: `Conduit/Services/ConnectorEvents.swift` (ConnectorEventRule, ConnectorEventLogEntry, ConnectorEventRules, ConnectorWebhookRoute, ConnectorEventSource, ConnectorEventsClient, ConnectorEvent.parse and webLink); `Conduit/Services/AppState+ConnectorEvents.swift` (servesConnectorEvents, connectorEventsClient)
 - Views: `Conduit/Views/BotEventsView.swift` (BotEventsView, ConnectorEventRuleEditor); `Conduit/Views/BotEditorSheet.swift` (eventsSection); `Conduit/Views/ConnectorEventCard.swift`, drawn from `Conduit/Views/ChatView.swift`'s system rows; `Conduit/Services/HermesClient.swift` (MessageNormalizer.isUntypedNote: an event's row is a note, not the user's words)
-- The notifier: `notifier/event_routes.py`, `notifier/event_routes_store.py`, `notifier/event_routes_tool.py`, `notifier/dashboard/api/event_routes.py`
-- Tests: `ConduitTests/ConnectorEventsTests.swift`; the notifier's `notifier/tests/test_event_routes.py` and `notifier/upstream/test_event_routes.py` (Hermes' real admission hook)
+- The notifier: `notifier/event_routes.py`, `notifier/event_routes_store.py`, `notifier/webhook_routes.py`, `notifier/event_routes_tool.py`, `notifier/dashboard/api/event_routes.py`
+- Tests: `ConduitTests/ConnectorEventsTests.swift`; the notifier's `notifier/tests/test_event_routes.py`, `notifier/upstream/test_event_routes.py` (Hermes' real admission hook) and `notifier/upstream/test_event_routes_webhook.py` (a signed delivery to Hermes' real webhook listener)
 
 **Rulings**
 - Eric, 2026-12-17 (plan doc "Connector events into a Bot Chat", "Go with recommendations"): stage 1 is the chat platforms Hermes' gateway serves, through the plugin alone (Hermes 1.0.6's `post_gateway_admission`, no Nous change). A new rule is a notice; Bot Chat only is a per-rule choice, off by default; content is the headline and the first 500 characters, or the message too (up to 4,000). An event is always outside content: its words are fenced as data, a turn says it isn't the user's and isn't approval to act, and a card draws them as plain text.
 - A wake into a muted Bot Chat (a mute on a chat it was compacted from included), one whose bot isn't running, or one Hermes refuses comes as a notice instead; a held event writes one note when its rule first passes the hour's limit; Bot Chat only skips the message's own turn only when the event will reach the Bot Chat, so a message never reaches neither chat (notifier#1660).
 - A notice is a note, never a turn of the user's; a wake's trigger is a Bot Chat turn Hermes ran, so /undo and /retry count it as Hermes does (`SessionRewindSnapshot.userTurn` reads metadata only), while the transcript draws it as the event's card (#4774).
+- Stage 2 (coordinator's go on Eric's "work through everything", 2026-12-17, under the plan's defaults): a webhook route's deliveries are source `webhook`, MCP event subscriptions' included, and a rule filters them by route and event type (the type, or type.action), never by sender or chat. Hermes hands the admission hook only the rendered prompt, so the plugin reads the payload's event type, title and link from `pre_gateway_dispatch`, which it only reads and never uses to change or drop a delivery; GitHub's event type, which rides in a header no plugin sees, is named by the payload's shape. Only routes that start an agent run reach a rule (not `deliver_only` or `cron_job`), each for the profile it serves, so an MCP event subscription (Hermes binds it to `default`) reaches only the main bot's rules. Bot Chat only skips the route's own run. A link opens only as a web page.
 
 **Open gaps**
-- Stage 2: webhooks and MCP events (Linear, GitHub) as sources; stage 3: Inbox feeds as a source (Eric, 2026-12-17).
+- Stage 3: Inbox feeds as a source (Eric, 2026-12-17).
+- An MCP event subscription serves only the default profile (Hermes writes `"profile": "default"`), so another bot can't have its events; Hermes' call (the plugin never edits webhook config).
 - A notice may land after the message's own turn has started (the hook fires after the busy lane); to check on a host.
 - Attachments come as their names only.
 
-**Checked:** 2026-12-17, #4781 (review leftovers: a read a save or delete overtook is dropped, Other again keeps the typed platform; notifier#1665 retries a refused queued wake's notice; after #4774)
+**Checked:** 2026-12-17, #4788 (stage 2: webhook routes and MCP events, the route picker, event types, the card's link; with notifier#1673 and desktop#2021)
 
 ## A scheduled job's model
 
