@@ -339,7 +339,7 @@ extension AppState {
         let transcript: OfflineCachedTranscript
     }
 
-    private static func keptBotChatCopyKey(dashboardID: UUID, bot: String) -> String {
+    static func keptBotChatCopyKey(dashboardID: UUID, bot: String) -> String {
         "\(dashboardID.uuidString)|\(bot)"
     }
 
@@ -1247,6 +1247,9 @@ extension AppState {
            let key = chatReadLedgerKeyInScope {
             defaults.set(data, forKey: key)
         }
+        // Another dashboard's read state (a far room or Bot Chat read in
+        // place) isn't one the badge watches (issue 4349).
+        if ledgerChanged, shownRuntime !== runtimeOnScreen { scheduleAppIconBadgeRefresh() }
     }
 
     /// Where the ledger in scope is saved: its dashboard's own key. The

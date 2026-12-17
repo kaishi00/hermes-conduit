@@ -35,6 +35,11 @@ struct ChatReadLedger: Codable, Equatable {
     /// lets the app icon badge clear delivered Bot Chat notifications once
     /// opened or replied to (#4366).
     var botChatSeenTimes: [String: TimeInterval] = [:]
+    /// Hosted group room id → the newest event of its log the user had on
+    /// screen (`groups.log` seq), which a room's dot on Bots Home reads
+    /// against its listed `latest_seq` (issue 4349). A room seen for the
+    /// first time is seeded as read, as a chat row is.
+    var roomSeenSeqs: [String: Int] = [:]
 
     /// Upper bound on remembered watermarks per profile. Past it, entries for
     /// conversations missing from the current listing are dropped; they
@@ -50,6 +55,7 @@ extension ChatReadLedger {
         markedUnread = try container.decodeIfPresent([String: [String]].self, forKey: .markedUnread) ?? [:]
         seenTimes = try container.decodeIfPresent([String: [String: TimeInterval]].self, forKey: .seenTimes) ?? [:]
         botChatSeenTimes = try container.decodeIfPresent([String: TimeInterval].self, forKey: .botChatSeenTimes) ?? [:]
+        roomSeenSeqs = try container.decodeIfPresent([String: Int].self, forKey: .roomSeenSeqs) ?? [:]
     }
 }
 
@@ -446,6 +452,23 @@ struct ChatReadState: Equatable {
             .filter { !$0.isEmpty }
             .compactMap { ledger.botChatSeenTimes[$0] }
             .max()
+    }
+
+    /// Records that the user had hosted room `roomID`'s log on screen up to
+    /// event `seq` (issue 4349). Only ever moves forward.
+    mutating func markRoomSeen(roomID: String, seq: Int) {
+        let id = roomID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !id.isEmpty, seq > ledger.roomSeenSeqs[id] ?? Int.min else { return }
+        ledger.roomSeenSeqs[id] = seq
+        if ledger.roomSeenSeqs.count > ChatReadLedger.maxSeenCountsPerProfile {
+            let newest = ledger.roomSeenSeqs.sorted { $0.value > $1.value }.prefix(ChatReadLedger.maxSeenCountsPerProfile)
+            ledger.roomSeenSeqs = Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) })
+        }
+    }
+
+    /// The newest event of room `roomID`'s log the user had on screen.
+    func roomSeenSeq(_ roomID: String) -> Int? {
+        ledger.roomSeenSeqs[roomID.trimmingCharacters(in: .whitespacesAndNewlines)]
     }
 
     mutating func markUnread(_ session: SessionSummary, profile: String) {

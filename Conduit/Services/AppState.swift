@@ -4711,6 +4711,18 @@ final class AppState: ObservableObject {
             }
         }
     }
+    /// How many of Bots Home's sections show now (BotsTalkingRoomsReader):
+    /// while any does, a change to the chats reads the roster again for its
+    /// unread dots (issue 4349). Nothing redraws on it.
+    var botsHomeShowings = 0
+    var botsHomeShowing: Bool { botsHomeShowings > 0 }
+    /// That read, a change's burst coalesced into one.
+    var botsHomeRosterReread: Task<Void, Never>?
+    /// When Bots Home last read what its unread dots need beyond the
+    /// talking rooms' read (issue 4349).
+    var botsHomeUnreadReadAt: Date?
+    /// The dashboard that read was for.
+    var botsHomeUnreadReadFor: UUID?
     /// The open hosted room once Hermes has given its messages since it
     /// opened: until then it shows a kept or empty transcript, so its
     /// notifications haven't been read (issue 2064). Nothing redraws on it.
@@ -4722,6 +4734,8 @@ final class AppState: ObservableObject {
         didSet {
             roomReplayRevision &+= 1
             roomReplayChanged(from: oldValue)
+            // New messages in the room on screen are read (issue 4349).
+            noteShownRoomSeen()
         }
     }
     /// Counts every change to `activeRoomReplay`, so the header's kept

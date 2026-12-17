@@ -2610,6 +2610,10 @@ struct GroupRosterRow: View {
                 GroupRoomIcon(picture: appState.groupRoomPicture(roomID: room.roomID), members: room.members, size: size)
                     .environment(\.groupRoomLooks, appState.homeRoomLooks(roomID: room.roomID))
                     .modifier(RoomTileBadge(systemImage: RoomTileBadge.linked, shown: room.isLinked))
+                    // Messages since the user last looked (issue 4349).
+                    .overlay(alignment: .topTrailing) {
+                        if appState.isGroupRoomUnread(room) { BotsHomeUnreadDot(size: 12).offset(x: 1, y: -1) }
+                    }
             }
         }
         .buttonStyle(.plain)
@@ -2635,6 +2639,7 @@ struct GroupRosterRow: View {
     private var accessibilityValue: String {
         var parts = [subtitleText]
         if room.isLinked { parts.insert(AppLocalization.string("With linked people"), at: 0) }
+        if appState.isGroupRoomUnread(room) { parts.insert(AppLocalization.string("Unread"), at: 0) }
         if talking { parts.insert(BotRoomTalkingText.now, at: 0) }
         return parts.joined(separator: ", ")
     }
@@ -2875,6 +2880,7 @@ private struct BotsHomeItemRow<Menu: View>: View {
             subtitle: subtitle,
             lastActive: BotsHomeListTime.date(lastActive: bot.canonicalSession?.lastActive ?? bot.lastActive),
             isPinned: bot.isPinned,
+            isUnread: appState.isBotChatUnread(bot, dashboardID: farSection?.dashboardID),
             room: room,
             selection: selection,
             accessibilityExtra: farSection?.badge.name,

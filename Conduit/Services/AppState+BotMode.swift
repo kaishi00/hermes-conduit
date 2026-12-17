@@ -643,6 +643,8 @@ extension AppState {
             // Decoding gave each bot its starter face; a roster that didn't
             // come through the decoder gets them here.
             botRoster = BotProfile.displayOrder(StarterFaces.assign(snapshot.bots))
+            // A bot first seen here starts with its Bot Chat read (issue 4349).
+            seedBotsHomeReadBaselines(bots: botRoster)
             readUnreadBotsWork()
             // Published, and mostly the same each read (one comes with every
             // return to Bots): each equal write was a redraw of every view

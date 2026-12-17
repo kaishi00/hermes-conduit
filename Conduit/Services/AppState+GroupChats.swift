@@ -880,6 +880,8 @@ extension AppState {
                     self.groupRoomsListed = true
                 }
                 self.groupRooms = rooms.filter { !$0.isDisbanded }
+                // A room first listed here starts read (issue 4349).
+                self.seedBotsHomeReadBaselines(bots: [], rooms: self.groupRooms)
                 self.groupRoomsComplete = nextOffset == nil
                 // Only a complete list proves a room is gone: a partial page
                 // (next_offset set) must not drop another room's retry key.
@@ -955,10 +957,13 @@ extension AppState {
         // Only the rooms read this pass keep a count, so one that left
         // the read rooms starts over when it comes back.
         var misses: [String: Int] = [:]
+        // Each room's newest event, for its unread dot (issue 4349).
+        var newer: [String: GroupRoom] = [:]
         for room in rooms {
             do {
-                let (_, driver) = try await groupsState(client, roomID: room.roomID)
+                let (state, driver) = try await groupsState(client, roomID: room.roomID)
                 if driver?.working == true { talking.insert(room.roomID) }
+                if !state.isDisbanded, let latest = state.latestSeq, latest > room.latestSeq ?? Int.min { newer[room.roomID] = state }
             } catch is CancellationError {
                 // Cut short: the next ask reads again at once.
                 talkingRoomsReadAt = nil
@@ -975,6 +980,13 @@ extension AppState {
         }
         talkingRoomMisses = misses
         if talking != talkingRoomIDs { talkingRoomIDs = talking }
+        if given == nil, !newer.isEmpty {
+            // Against the rooms as they stand now: a list read meanwhile may be newer still.
+            groupRooms = groupRooms.map { room in
+                guard let read = newer[room.roomID], (read.latestSeq ?? Int.min) > (room.latestSeq ?? Int.min) else { return room }
+                return read
+            }
+        }
     }
 
     /// The talking rooms `profile` is a member of, talked in last first.

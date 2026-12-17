@@ -24,7 +24,11 @@ extension AppState {
         let waits = Publishers.CombineLatest(needsYou.$items, needsYou.$otherDashboards).map { _ in () }
         // Another combined dashboard's chats, read in place here (issue 3480),
         // and which of them is its Pulse's, which All leaves out.
-        let far = $combinedDashboardChats.map { _ in () }.merge(with: $combinedDashboardPulse.map { _ in () })
+        let far = $combinedDashboardChats.map { _ in () }.merge(with: $combinedDashboardPulse.map { _ in () },
+                                                                $combinedDashboardBots.map { _ in () },
+                                                                $combinedDashboardRooms.map { _ in () })
+        // Bots Home's rooms, whose unread dots it counts (issue 4349).
+        let rooms = $runtimeOnScreen.map { $0.$groupRooms.map { _ in () } }.switchToLatest()
         // Which chat is Pulse's, which the list leaves out: the feed's here
         // (a chat remembered across launches counts again from
         // `storePulseHomes`), and another dashboard's in `far`.
@@ -40,7 +44,7 @@ extension AppState {
             .removeDuplicates()
             .dropFirst()
             .map { _ in () }
-        return runtime.merge(with: waits, far, listed, leftOut)
+        return runtime.merge(with: waits, far, listed, leftOut, rooms)
             .sink { [weak self] _ in self?.scheduleAppIconBadgeRefresh() }
     }
 
@@ -134,10 +138,12 @@ extension AppState {
     }
 
     /// The chats this device knows wait on the user: what the Chats list's
-    /// Unread lists (not under Needs you only) and what Needs you lists,
-    /// and nothing else, so the number never counts a chat no list shows
-    /// (issue 4295): not a Bot Chat's, a workstream's or a hidden bot's
-    /// row, nor one Filter ▸ Projects or Sources leaves out.
+    /// Unread lists and what wears the unread dot on Bots Home (not under
+    /// Needs you only), and what Needs you lists, and nothing else, so the
+    /// number never counts a chat nothing shows (issue 4295): not a
+    /// workstream's or a hidden bot's row, nor one Filter ▸ Projects or
+    /// Sources leaves out. Bot Chats and rooms count once Bots Home shows
+    /// them unread (issue 4349).
     /// `defaults` is the list's store (V2ShownUpdates' `.standard`), so the
     /// list and the number read the same Filter ▸ choices.
     func appIconBadgeKnownChats(mode: AppIconBadge.Mode, defaults: UserDefaults = .standard) -> [AppIconBadge.Chat] {
@@ -146,6 +152,9 @@ extension AppState {
         }
         if mode == .chats {
             chats += chatListUnreadRows(in: defaults).map { AppIconBadge.Chat(ids: Self.ids($0), waits: false) }
+            // And what wears the unread dot on Bots Home: Bot Chats and
+            // hosted rooms (issue 4349).
+            chats += botsHomeUnreadChats().map { AppIconBadge.Chat(ids: $0, waits: false) }
         }
         return chats.filter { !$0.ids.isEmpty }
     }
