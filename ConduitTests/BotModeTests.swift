@@ -2528,11 +2528,17 @@ final class BotModeTests: XCTestCase {
         // The switch's sync of that chat replaces nothing of the route's.
         appState.markChatViewportReplacement()
         XCTAssertTrue(appState.chatScreenAwaitsAnotherChat)
-        // The route's own open of B lets go of it.
+        // The switch's chat laid out: the route's transition waits on.
+        appState.noteChatViewportTranscriptReplacement()
+        XCTAssertNotNil(appState.chatViewportTransition?.expectedTranscriptRevision)
+        // The route's own open of B lets go of it, and of what the switch's
+        // chat laid out, so an open that fails here can still finish.
         appState.markChatViewportReplacement(opensNotedChat: true)
         XCTAssertNil(appState.chatScreenOpening)
+        XCTAssertNil(appState.chatViewportTransition?.expectedTranscriptRevision)
+        appState.finishChatViewportTransitionIfNoTranscriptReplacement(generation: toB)
+        XCTAssertNil(appState.chatViewportTransition, "a failed open doesn't leave the viewport frozen")
         XCTAssertFalse(appState.chatScreenAwaitsAnotherChat)
-        appState.finishChatViewportTransition(generation: toB)
 
         // A route that ends without opening B shows what its switch put up.
         let toC = appState.beginExplicitChatViewportTransition()
