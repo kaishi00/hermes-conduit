@@ -815,8 +815,14 @@ struct OwnPeersSection: View {
     private func peerRow(_ peer: RoomOwnPeer) -> some View {
         Toggle(isOn: Binding(get: { peer.own }, set: { change(peer, to: $0) })) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: peer.name)
-                    .scaledFont(.subheadline.weight(.semibold))
+                HStack(spacing: 6) {
+                    Text(verbatim: peer.name)
+                        .scaledFont(.subheadline.weight(.semibold))
+                    if changingID == peer.id {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                }
                 if !peer.rooms.isEmpty {
                     Text(verbatim: AppLocalization.string("In \(peer.rooms.joined(separator: ", "))"))
                         .scaledFont(.caption)
@@ -825,11 +831,13 @@ struct OwnPeersSection: View {
             }
         }
         .disabled(changingID != nil)
-        .accessibilityHint(Text(AppLocalization.string("Marks this Hermes as yours", table: .rooms)))
+        // VoiceOver reads the switch's state; the hint says what turning it on does.
+        .accessibilityHint(peer.own ? Text(verbatim: "") : Text(AppLocalization.string("Marks this Hermes as yours", table: .rooms)))
     }
 
     private func load(_ key: String) async {
         loadError = nil
+        if loaded?.key != key { actionError = nil }
         generation += 1
         let started = generation
         do {
