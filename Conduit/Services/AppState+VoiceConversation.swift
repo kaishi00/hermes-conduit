@@ -1105,6 +1105,27 @@ extension AppState {
     /// conversation (capability unavailable, no session, no gateway, session
     /// creation failed, turn conflict): the message must be surfaced and NO
     /// Voice presentation attached.
+    /// Whether the chat a voice start was asked in is still the one on
+    /// screen: by its draft keys, or by the stored identity the list gave
+    /// it before and after when both are listed (a new runtime id is the
+    /// same chat).
+    /// Owners are compared only within one dashboard and profile: another
+    /// profile's list can carry the same stored id for another chat, and
+    /// the draft keys keep their own rules there (a Bot Chat's included).
+    nonisolated static func isSameChatStillOnScreen(
+        before: ComposerDraftKey, ownerBefore: String?,
+        now: ComposerDraftKey, ownerNow: String?,
+        sameKeys: Bool
+    ) -> Bool {
+        // Either says it's the same chat: the list's owner (a new runtime
+        // id, the old one dropped) or the draft keys (a row that gained its
+        // stored id meanwhile, whose owner moved from its runtime id).
+        if sameKeys { return true }
+        guard before.dashboard == now.dashboard, before.profile == now.profile,
+              let ownerBefore, let ownerNow else { return false }
+        return ownerBefore == ownerNow
+    }
+
     enum VoiceConversationPrepareOutcome: Equatable {
         case deferred
         case handled
@@ -1130,9 +1151,11 @@ extension AppState {
     /// rather than refusing it as a reply still running (issue 2791).
     ///
     /// `staysInOpenChat`: voice from the chat's own call button is for the
-    /// chat it was tapped in. When the user opens another chat while the
-    /// capabilities refresh, it starts nothing (`.deferred`) rather than
-    /// talking in the chat now on screen (#4799).
+    /// chat it was tapped in. When the user, or a notification's route,
+    /// opens another chat while the capabilities refresh, it starts nothing
+    /// (`.deferred`) rather than talking in the chat now on screen (#4799);
+    /// the same chat under a new runtime id still starts (#4800,
+    /// `isSameChatStillOnScreen`).
     func prepareVoiceConversation(
         profile: String?,
         startsFreshConversation: Bool,
@@ -1184,6 +1207,9 @@ extension AppState {
         let joinedChat = activeSessionId
         let navigation = chatNavigationGeneration
         let chatOnScreen = durableComposerDraftKeyOnScreen
+        // The chat's stored identity now: a listing during the refresh may
+        // name it under a new runtime id and drop the old one.
+        let chatOwnerOnScreen = composerDraftOwner(for: chatOnScreen)
         if turnState.isRunning, !joinsWaitingTurn {
             guard startsFreshConversation else {
                 errorMessage = AppLocalization.string("Stop the current response before starting voice in this conversation.")
@@ -1198,8 +1224,12 @@ extension AppState {
         // The user (or a notification's route, which moves no navigation)
         // opened another chat meanwhile: the tap was for the one it was
         // made in. The same chat under a new id is still that chat.
-        if staysInOpenChat, chatNavigationGeneration != navigation
-            || !composerDraftKeysAreSameChat(chatOnScreen, durableComposerDraftKeyOnScreen) { return .deferred }
+        if staysInOpenChat, (chatNavigationGeneration != navigation
+            || !Self.isSameChatStillOnScreen(
+                before: chatOnScreen, ownerBefore: chatOwnerOnScreen,
+                now: durableComposerDraftKeyOnScreen, ownerNow: composerDraftOwner(for: durableComposerDraftKeyOnScreen),
+                sameKeys: composerDraftKeysAreSameChat(chatOnScreen, durableComposerDraftKeyOnScreen)
+            )) { return .deferred }
         // The card answered elsewhere (or another chat opened) during the
         // refresh: the turn writes again, and a running reply refuses
         // Classic as above.
