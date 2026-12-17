@@ -8771,6 +8771,65 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertNil(appState.errorMessage, "the open's list read recovered: no failure shows")
     }
 
+    /// A tap on another profile's chat in All: once the route has switched
+    /// to that profile, the open takes the row All read from Hermes, and
+    /// the profile's list is read after it. Reading that list first held
+    /// the tap 1.3-2.8 s on Gridania (2026-12-17). A row of a profile other
+    /// than the one in use isn't taken: its open reads the list as before.
+    func testATapInAllOpensItsRowWithoutReadingItsProfilesListFirst() async throws {
+        let harness = makeHarness(configureDefaults: { $0.set("work", forKey: "conduit.activeProfile") })
+        let appState = harness.appState
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+        defer { held.shutdown() }
+        appState.client = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "t"), profile: "work")
+        appState.dashboardTicketBridge = held.bridge
+        XCTAssertEqual(appState.activeProfile, "work")
+        func tap(_ row: SessionSummary) -> ConduitNotificationTarget {
+            var link = ConduitNotificationTarget(
+                profile: row.profile, sessionId: row.id, durableSessionID: row.storedSessionId, type: nil, isChatLink: true
+            )
+            link.listedRow = row
+            return link
+        }
+
+        let tapped = session("work-runtime", storedID: "work-chat", profile: "work")
+        let read = await appState.notificationOpenListRead(
+            tap(tapped), transitionGeneration: appState.chatViewportTransitionGeneration
+        )
+        XCTAssertEqual(read, .listedByTap)
+        XCTAssertTrue(held.sent.isEmpty, "nothing is read before the open")
+        XCTAssertEqual(appState.sessions.map(\.id), ["work-runtime"], "the tapped row stands in until the list is read after")
+
+        // A row Hermes listed with no stored id is taken too.
+        appState.sessions = []
+        let bare = session("work-bare", profile: "work")
+        let bareRead = await appState.notificationOpenListRead(
+            tap(bare), transitionGeneration: appState.chatViewportTransitionGeneration
+        )
+        XCTAssertEqual(bareRead, .listedByTap)
+        XCTAssertTrue(held.sent.isEmpty)
+
+        // Another profile's row: the list is read, and the row isn't taken.
+        appState.sessions = []
+        let server = Task { @MainActor in
+            while !Task.isCancelled {
+                if !held.waitingQueries.isEmpty {
+                    try await held.answer(["sessions": [Any](), "total": 0])
+                } else {
+                    try await Task.sleep(for: .milliseconds(5))
+                }
+            }
+        }
+        defer { server.cancel() }
+        let elsewhere = session("research-runtime", storedID: "research-chat", profile: "research")
+        let readElsewhere = await appState.notificationOpenListRead(
+            tap(elsewhere), transitionGeneration: appState.chatViewportTransitionGeneration
+        )
+        XCTAssertNotEqual(readElsewhere, .listedByTap)
+        XCTAssertFalse(held.sent.isEmpty, "the profile's list is read")
+        XCTAssertFalse(appState.sessions.contains { $0.id == "research-runtime" })
+    }
+
     /// A dashboard read that fails after the dashboard listed this profile
     /// keeps the rows it listed. The gateway's own list, which holds its
     /// newest chats alone, stood in for it before, so on a host whose reads

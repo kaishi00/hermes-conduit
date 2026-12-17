@@ -2504,6 +2504,64 @@ final class BotModeTests: XCTestCase {
         XCTAssertFalse(shown.contains("a-question") || shown.contains("a-reply"), "none of A's rows in B")
     }
 
+    /// A route that switches profile to open its chat (a tap on another
+    /// profile's chat in All, a link, a push) keeps the chat view saying
+    /// it's opening through the switch, which puts the profile's last chat
+    /// up below: that chat showed for 2.6 s first on Gridania (Furina's Bot
+    /// Chat under a Raiden chat's tap, 2026-12-17). The note goes once the
+    /// route's own open replaces the chat, or when the route ends without
+    /// it, and Back still stands the open down meanwhile.
+    func testARoutesProfileSwitchKeepsTheChatItOpensComing() async {
+        let harness = makeBotHarness(lifecycleOperations: .live)
+        let appState = harness.appState
+        appState.activeSessionId = "chat-a"
+        appState.messages = [ChatMessage(id: "a-reply", role: .assistant, content: "A's reply", timestamp: "1")]
+
+        let toB = appState.beginExplicitChatViewportTransition()
+        appState.noteChatScreenOpening(.chat(["chat-b"]), generation: toB)
+        XCTAssertTrue(appState.chatScreenAwaitsAnotherChat)
+        // The switch: held, then its replacement puts the profile's last chat up.
+        appState.holdChatScreenOpeningThroughSwitch(generation: toB)
+        appState.markChatViewportReplacement()
+        appState.activeSessionId = "profiles-last-chat"
+        XCTAssertTrue(appState.chatScreenAwaitsAnotherChat, "the profile's last chat stays hidden")
+        // The switch's sync of that chat replaces nothing of the route's.
+        appState.markChatViewportReplacement()
+        XCTAssertTrue(appState.chatScreenAwaitsAnotherChat)
+        // The route's own open of B lets go of it.
+        appState.markChatViewportReplacement(opensNotedChat: true)
+        XCTAssertNil(appState.chatScreenOpening)
+        XCTAssertFalse(appState.chatScreenAwaitsAnotherChat)
+        appState.finishChatViewportTransition(generation: toB)
+
+        // A route that ends without opening B shows what its switch put up.
+        let toC = appState.beginExplicitChatViewportTransition()
+        appState.noteChatScreenOpening(.chat(["chat-c"]), generation: toC)
+        appState.holdChatScreenOpeningThroughSwitch(generation: toC)
+        appState.markChatViewportReplacement()
+        XCTAssertTrue(appState.chatScreenAwaitsAnotherChat)
+        appState.releaseChatScreenOpeningHeldThroughSwitch(generation: toC)
+        XCTAssertFalse(appState.chatScreenAwaitsAnotherChat)
+        XCTAssertNil(appState.chatViewportTransition, "the chat the switch put up isn't left frozen")
+
+        // The profile's last chat is the one the route opens: nothing hides.
+        let toLast = appState.beginExplicitChatViewportTransition()
+        appState.noteChatScreenOpening(.chat(["profiles-last-chat"]), generation: toLast)
+        appState.holdChatScreenOpeningThroughSwitch(generation: toLast)
+        appState.markChatViewportReplacement()
+        XCTAssertFalse(appState.chatScreenAwaitsAnotherChat)
+        appState.finishChatViewportTransition(generation: toLast)
+
+        // Back during the switch's wait stands the route's open down.
+        let toD = appState.beginExplicitChatViewportTransition()
+        appState.noteChatScreenOpening(.chat(["chat-d"]), generation: toD)
+        appState.holdChatScreenOpeningThroughSwitch(generation: toD)
+        appState.markChatViewportReplacement()
+        appState.standDownChatOpenOnItsWay()
+        XCTAssertFalse(appState.chatScreenAwaitsAnotherChat)
+        XCTAssertFalse(appState.chatViewportTransitionIsCurrent(generation: toD), "the route's open is superseded")
+    }
+
     /// Issue 4354: Back from the coming chat's screen before it replaced
     /// the chat it leaves stands its open down, so it can't land later and
     /// push the screen back over the list with A on it. A shows again,

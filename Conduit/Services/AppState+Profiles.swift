@@ -250,6 +250,15 @@ extension AppState {
             previousOfflineChatPresentation = offlineChatPresentation
             previousTranscriptDashboardID = activeDashboardID
 
+            // A navigation that lent the switch its transition (a link's,
+            // a push's, a tap on another profile's chat in All) opens its
+            // own chat next: until then the chat view keeps saying it's
+            // opening, rather than showing this profile's last chat, which
+            // the switch puts up below (issue 4354's cover, Gridania
+            // 2026-12-17: Furina's Bot Chat showed for 2.6 s).
+            if let viewportTransitionGeneration {
+                holdChatScreenOpeningThroughSwitch(generation: viewportTransitionGeneration)
+            }
             markChatViewportReplacement()
             adoptedTarget = true
             connection = freshConnection

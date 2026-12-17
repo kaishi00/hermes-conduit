@@ -1279,7 +1279,7 @@ extension AppState {
         guard chatViewportTransitionIsCurrent(generation: transitionGeneration) else {
             return (.superseded, false, false)
         }
-        markChatViewportReplacement()
+        markChatViewportReplacement(opensNotedChat: true)
         // Atomically switch session identity BEFORE clearing the transcript.
         // This prevents stale stream events from the old session falling
         // through `eventBelongsToActiveSession` and repopulating the
@@ -1609,6 +1609,19 @@ extension AppState {
         case fullList
         /// A read failed, or the open was overtaken meanwhile.
         case failed
+        /// The row a tap in All's list named lists the chat: nothing read
+        /// before the open, the whole list after it.
+        case listedByTap
+    }
+
+    /// The row a tap in All's list named (`ConduitNotificationTarget.listedRow`),
+    /// once the profile in use is that row's own: the chat's open takes it
+    /// as listed. Another dashboard's or another profile's row doesn't count.
+    func routeListedRow(_ target: ConduitNotificationTarget) -> SessionSummary? {
+        guard let row = target.listedRow, row.combinedDashboardID == nil,
+              target.dashboardID.map({ $0 == activeDashboardID }) ?? true,
+              sessionBelongsToProfile(row, profile: activeProfile) else { return nil }
+        return row
     }
 
     /// The chat list a notification's open reads first, when the list on
@@ -1635,6 +1648,22 @@ extension AppState {
             )
         }
         guard needsRead() else { return .onHand }
+        // A tap in All's list read the row from Hermes for this profile
+        // moments ago: the open takes it, as a far chat's open takes its
+        // tapped row (`seedFarChatList`), and the list is read after, as
+        // the newest page's open does. Waiting for the profile's whole list
+        // first held the tap 1.3-2.8 s on Gridania, the chat's own resume
+        // taking 0.4-0.7 s of it.
+        // The row is Hermes' own listing of the chat in its profile, so a
+        // row with no stored id counts too: the check a push's bare runtime
+        // id needs (it can name another chat by now) isn't this one's.
+        if let listed = routeListedRow(target),
+           Self.catalogListsSession(target.sessionId, in: [listed]) {
+            if !Self.catalogListsSession(listed.id, in: sessions + cronSessions) {
+                sessions.insert(listed, at: 0)
+            }
+            return .listedByTap
+        }
         // Unconfirmed until a listing says the newest page was the whole
         // list: a read that a later one beat lists nothing of its own.
         var olderPagesDeferred = true
@@ -2073,6 +2102,11 @@ extension AppState {
             // The older pages weren't read: they are after it, whatever the
             // open's outcome or route (a Bot Chat's returns before the
             // check below).
+            readsListAfterOpen = true
+        case .listedByTap:
+            traceStage = "session list (row tapped in All)"
+            // The tapped row stands in for the profile's list until it is
+            // read after the open, whatever the open's outcome.
             readsListAfterOpen = true
         case .fullList:
             traceStage = "session list"
@@ -2525,6 +2559,8 @@ extension AppState {
         // it lent the transition to marks a replacement but replaces no
         // transcript): the viewport is released, not left frozen.
         finishChatViewportTransitionIfNoTranscriptReplacement(generation: transitionGeneration)
+        // A route whose chat didn't open shows the chat its switch put up.
+        releaseChatScreenOpeningHeldThroughSwitch(generation: transitionGeneration)
         finishNotificationOpenAttempt(id: id)
     }
 

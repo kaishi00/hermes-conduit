@@ -175,6 +175,11 @@ extension AppState {
         /// The dashboard it opens on: one id or bot name can name chats on
         /// two combined Hermes.
         let dashboardID: UUID?
+        /// A profile switch the navigation lent its transition to replaced
+        /// the chat on screen with the profile's last one, which isn't the
+        /// chat it opens either: the note stays until that chat's own open
+        /// replaces it, or the navigation ends.
+        var heldThroughSwitch = false
     }
 
     struct AutomaticSyncOperation {
