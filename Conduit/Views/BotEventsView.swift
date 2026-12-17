@@ -13,7 +13,7 @@ struct BotEventsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var rules: ConnectorEventRules?
     @State private var loadFailed = false
-    /// Bumped by each save and delete, so a read they overtook is dropped.
+    /// Bumped by each read, save and delete, so a read they overtook is dropped.
     @State private var loadGeneration = 0
 
     var body: some View {
@@ -142,8 +142,10 @@ struct BotEventsView: View {
             loadFailed = rules == nil
             return
         }
-        // A read that a save or delete overtook answers from before it, so
-        // it's dropped rather than put the old rule back.
+        // Only the newest read or write answers: a read that a later read, a
+        // save or a delete overtook answers from before it, so it's dropped
+        // rather than put the old rule back.
+        loadGeneration += 1
         let generation = loadGeneration
         do {
             let answer = try await appState.connectorEventsClient(profile: profile).load()
