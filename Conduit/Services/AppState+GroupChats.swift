@@ -1344,7 +1344,14 @@ extension AppState {
                 // resync refreshes driver status itself. The page's own
                 // events still say who changed, so people are re-read too.
                 rereadActiveRoomPeopleForPosts(fresh)
+                let wasLinked = hasLinkedPeople(surface.room)
                 await resyncActiveRoom(epoch: epoch)
+                // The resync took a room whose first linked person came in
+                // the gap: read who's who, as the state poll does.
+                if !wasLinked, groupRoomEpoch == epoch, let shown = activeRoomSurface?.room,
+                   shown.roomID == surface.room.roomID, hasLinkedPeople(shown) {
+                    await refreshActiveRoomPeople()
+                }
                 return
             }
             if !fresh.isEmpty {
