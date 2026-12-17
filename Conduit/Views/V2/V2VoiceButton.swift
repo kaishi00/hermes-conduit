@@ -151,10 +151,14 @@ struct V2VoiceButtonInputs: Equatable {
     let conversationCallLabel: String
     /// The App Language its labels were made in.
     let language: AppLanguage
+    /// In a chat, the chat on screen by its durable draft key: a tap held
+    /// through its read back is dropped once another chat opens.
+    let chatOnScreen: ComposerDraftKey?
 
     @MainActor
     init(appState: AppState, context: V2VoiceContext) {
         language = AppLanguage.current
+        chatOnScreen = context == .conversation ? appState.durableComposerDraftKeyOnScreen : nil
         returnsToCall = appState.minimisedLiveVoice != nil
         needsSetup = !appState.showsComposerVoiceButton
         let voiceInUse = appState.isVoiceInUse
@@ -348,6 +352,10 @@ struct V2VoiceButtonContent: View, Equatable {
         // The chat is read back: a tap held meanwhile starts the call, in
         // the chat it was tapped in. Off for another reason now (a reply
         // that holds classic voice back, voice in use), it's dropped.
+        // Another chat opened meanwhile: the tap was for the chat left.
+        .onChange(of: inputs.chatOnScreen) { _, chat in
+            if let held = heldTap, held.chat != chat { heldTap = nil }
+        }
         .onChange(of: waitsForResync) { _, waits in
             guard !waits, let held = heldTap else { return }
             heldTap = nil
