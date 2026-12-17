@@ -1885,7 +1885,7 @@ final class HermesClient: ObservableObject {
         modelConfirmTokens.merge(predecessor.modelConfirmTokens) { mine, _ in mine }
         authorityRunningSessions.formUnion(predecessor.authorityRunningSessions)
         authorityLostTurnSessions.formUnion(predecessor.authorityLostTurnSessions)
-        authorityAliases.merge(predecessor.authorityAliases) { mine, theirs in mine.union(theirs) }
+        for group in Set(predecessor.authorityAliases.values) { noteAuthorityAliases(group) }
         // Server requests still open on the socket come here, so a later
         // request.cancel still withdraws their cards.
         openServerRequestIDs.formUnion(predecessor.openServerRequestIDs)
@@ -3775,6 +3775,10 @@ final class HermesClient: ObservableObject {
         }
         let object = result.objectValue ?? [:]
         noteAuthorityFences(fromSnapshot: object, sessionId: sessionId)
+        // A resume carried over a hand-off is answered after the socket
+        // went on: the client holding it now reads the chat's events.
+        let holder = socketHolder
+        if holder !== self { holder.noteAuthorityFences(fromSnapshot: object, sessionId: sessionId) }
         noteReplayCursor(fromSnapshot: object, sessionId: sessionId)
         // The profile the resume went to: the one named, else the one
         // `scopeParams` named for this chat. Only a named profile changes it.
@@ -4673,7 +4677,9 @@ final class HermesClient: ObservableObject {
                 // refusal stands, and the chat still reads as running.
                 throw error
             }
-            executionGenerations[sessionId] = generation
+            // Under every name of the chat, so a refusal below ends the
+            // turn under all of them, not under this name alone.
+            for id in authorityIDs(of: sessionId) { executionGenerations[id] = generation }
             do {
                 let request = authorityControl(method, sessionId: sessionId, text: text)
                 return (try await rpc(request.method, params: request.params), generation)
