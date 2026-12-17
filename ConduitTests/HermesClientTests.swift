@@ -2998,6 +2998,46 @@ final class HermesClientTests: XCTestCase {
         client.disconnect()
     }
 
+    /// A resume names the chat by its runtime and stored ids; its events
+    /// name the runtime id alone. A turn's end and a discarded cut-off
+    /// turn reach the stored id too, so a send by it never reads the chat
+    /// as still running or held (#4778's review).
+    func testEventsUnderTheRuntimeIdMoveTheFencesOfEveryNameTheResumeGave() async throws {
+        let (client, socket) = try await authorityClient()
+        let count = socket.sentTexts.count
+        let open = Task<SessionResumeResult, Error> { try await client.openSession("chat-stored") }
+        try await answerRequest(on: socket, after: count, method: "session.resume", result: [
+            "session_id": "run-1", "stored_session_id": "chat-stored", "running": true,
+            "execution_generation": 4, "revision": 1, "messages": [],
+            "pending": [
+                ["admission_id": "adm-1", "input_id": "sub-1", "text": "cut off", "status": "unknown", "sequence": 1,
+                 "execution_generation": 3, "controls": [], "steering": false]
+            ]
+        ])
+        _ = try await awaitResult(of: open, "the resume")
+        XCTAssertEqual(client.runningTurnGeneration(for: "chat-stored"), 4)
+        XCTAssertTrue(client.chatIsHeldByLostTurn("chat-stored"))
+
+        try await deliverFrame([
+            "jsonrpc": "2.0", "method": "event",
+            "params": ["type": "session.info", "session_id": "run-1", "payload": ["pending": [Any]()]]
+        ], to: socket)
+        XCTAssertFalse(client.chatIsHeldByLostTurn("chat-stored"), "the discard reaches the stored id")
+        try await deliverFrame([
+            "jsonrpc": "2.0", "method": "event",
+            "params": ["type": "message.start", "session_id": "run-1", "execution_generation": 5]
+        ], to: socket)
+        XCTAssertEqual(client.runningTurnGeneration(for: "chat-stored"), 5, "the next turn's number too")
+        try await deliverFrame([
+            "jsonrpc": "2.0", "method": "event",
+            "params": ["type": "message.complete", "session_id": "run-1", "execution_generation": 5,
+                       "payload": ["text": "done"]]
+        ], to: socket)
+        XCTAssertNil(client.runningTurnGeneration(for: "chat-stored"), "the turn's end reaches the stored id")
+        XCTAssertNil(client.runningTurnGeneration(for: "run-1"))
+        client.disconnect()
+    }
+
     func testAuthorityAnswersNameThePromptAndTheTurnThatAsked() async throws {
         let (client, socket) = try await authorityClient()
         try await deliverFrame([
