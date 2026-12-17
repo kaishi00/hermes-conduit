@@ -1487,6 +1487,11 @@ final class HermesClient: ObservableObject {
     /// profile and came back `not_found`. A socket handoff and a fresh
     /// client on the same dashboard (`inheritSessionProfiles`) keep it.
     private var sessionProfiles: [String: String] = [:]
+    /// The chats this socket has resumed (`session.resume` answered on
+    /// it). A resume of one of them is a read on a chat the socket
+    /// already holds, so it never sends the reconnect's replay first.
+    /// A socket handed on keeps them.
+    private var resumedOnThisSocket = Set<String>()
     /// An open approval or clarify prompt's id → its session and the turn
     /// that asked, which the authority's answers name.
     private var authorityPrompts: [String: (sessionId: String, generation: Int)] = [:]
@@ -1871,6 +1876,7 @@ final class HermesClient: ObservableObject {
         executionGenerations.merge(predecessor.executionGenerations) { mine, _ in mine }
         sessionRevisions.merge(predecessor.sessionRevisions) { mine, _ in mine }
         sessionProfiles.merge(predecessor.sessionProfiles) { mine, _ in mine }
+        resumedOnThisSocket.formUnion(predecessor.resumedOnThisSocket)
         authorityPrompts.merge(predecessor.authorityPrompts) { mine, _ in mine }
         authorityPromptSessions.merge(predecessor.authorityPromptSessions) { mine, _ in mine }
         // A confirm token belongs to the socket, which stays the same.
@@ -2356,6 +2362,7 @@ final class HermesClient: ObservableObject {
         if json.method == "event", let params = json.params {
             let eventObject = params.objectValue
             noteAuthorityFences(fromEvent: eventObject)
+            noteReplaySequence(fromEvent: eventObject)
             switch eventObject?["type"]?.stringValue {
             case "gateway.ready":
                 let ready = eventObject?["payload"]?.objectValue
@@ -3624,6 +3631,65 @@ final class HermesClient: ObservableObject {
         return resumeResult(from: object, sessionId: sessionId)
     }
 
+    /// Hermes' live reconnect (what Hermes Desktop's `client.hello` does):
+    /// a socket that says which of a chat's events it already has, with
+    /// `session.events.since`, before it resumes that chat is taken for the
+    /// same viewer coming back. Its resume then skips re-reading the chat's
+    /// settings from the profile and reuses the tool inventory for five
+    /// minutes, where a plain resume after 30 s away rebuilt both: on
+    /// Eric's host that was most of a 0.5 to 3.4 s resume (resume_trace,
+    /// 2026-12-16).
+    ///
+    /// It costs no round trip: the frame goes out just ahead of the
+    /// resume's, and Hermes answers a socket's session requests one at a
+    /// time in the order they came (`tui_gateway/ws.py`'s serial lane), so
+    /// the replay is in place when the resume reads it. Its answer is never
+    /// waited for and lands as an unmatched reply: the replayed events are
+    /// left alone, as a plain reconnect leaves them, since the chat's rows
+    /// are read again anyway, and Hermes sends whatever lands between the
+    /// two with the resume. A refusal (an older gateway, a gateway restart's
+    /// new epoch, a ring that dropped what came after the cursor) leaves the
+    /// resume a plain open, as before.
+    ///
+    /// Only on the session authority, for a chat this socket hasn't resumed
+    /// yet, with a cursor an earlier socket kept.
+    private func sendReconnectReplay(for sessionId: String) {
+        guard speaksSessionAuthority, !resumedOnThisSocket.contains(sessionId),
+              let cursor = ReplayCursors.shared.cursor(dashboard: connection.baseUrl, session: sessionId),
+              let socket, socket.closeCode == .invalid, isConnected else { return }
+        let params = scopeParams([
+            "session_id": sessionId,
+            "last_seen": cursor.sequence,
+            "replay_epoch": cursor.epoch
+        ])?.mapValues { AnyCodable.from($0) }
+        let request = JsonRpcRequest(id: incrementRequestId(), method: "session.events.since", params: params)
+        guard let body = try? JSONEncoder().encode(request) else { return }
+        logger.notice("Sending the reconnect replay ahead of a resume")
+        socket.send(.string(String(decoding: body, as: UTF8.self))) { _ in }
+    }
+
+    /// The resume's replay cursor (`replay_epoch`, `last_sequence`), under
+    /// every id it answered for, and the chat counted as held by this socket.
+    private func noteReplayCursor(fromSnapshot object: [String: AnyCodable], sessionId: String) {
+        let ids = Set([sessionId, object["session_id"]?.stringValue, object["stored_session_id"]?.stringValue]
+            .compactMap { $0 }.filter { !$0.isEmpty })
+        resumedOnThisSocket.formUnion(ids)
+        guard speaksSessionAuthority, let epoch = object["replay_epoch"]?.stringValue, !epoch.isEmpty,
+              let sequence = Self.exactIntValue(object["last_sequence"]), sequence >= 0 else { return }
+        for id in ids {
+            ReplayCursors.shared.note(ReplayCursor(epoch: epoch, sequence: sequence),
+                                      dashboard: connection.baseUrl, session: id)
+        }
+    }
+
+    /// An event's `seq` moves its chat's cursor on, within the epoch its
+    /// resume named (events don't carry one).
+    private func noteReplaySequence(fromEvent event: [String: AnyCodable]?) {
+        guard speaksSessionAuthority, let event, let sessionId = event["session_id"]?.stringValue,
+              !sessionId.isEmpty, let sequence = Self.exactIntValue(event["seq"]) else { return }
+        ReplayCursors.shared.advance(to: sequence, dashboard: connection.baseUrl, session: sessionId)
+    }
+
     /// The `session.resume` response, with its open requests taken in.
     private func resumeSessionObject(
         _ sessionId: String,
@@ -3645,6 +3711,7 @@ final class HermesClient: ObservableObject {
         if let profile, !profile.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             params["profile"] = profile
         }
+        sendReconnectReplay(for: sessionId)
         let result = try await shapedRPC(timeout: Self.resumeTimeout(omitMessages: omitMessages)) { authority in
             var shaped = params
             if !omitMessages && !authority {
@@ -3657,6 +3724,7 @@ final class HermesClient: ObservableObject {
         }
         let object = result.objectValue ?? [:]
         noteAuthorityFences(fromSnapshot: object, sessionId: sessionId)
+        noteReplayCursor(fromSnapshot: object, sessionId: sessionId)
         // The profile the resume went to: the one named, else the one
         // `scopeParams` named for this chat. Only a named profile changes it.
         let named = profile?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? profile : nil
@@ -8568,4 +8636,55 @@ extension Notification.Name {
     static let hermesDisplaySudo = Notification.Name("ConduitHermesDisplaySudo")
     /// The gateway withdrew a server request (`request_id`).
     static let hermesDisplaySudoCancelled = Notification.Name("ConduitHermesDisplaySudoCancelled")
+}
+
+/// Where a chat's events stood when Conduit last saw them on a dashboard:
+/// Hermes' event epoch (one per gateway process) and the newest `seq`.
+struct ReplayCursor: Equatable {
+    var epoch: String
+    var sequence: Int
+}
+
+/// The replay cursors of every dashboard's chats, for the next socket's
+/// reconnect replay (`HermesClient.sendReconnectReplay`). In memory: a
+/// relaunch opens its chats as new, and a gateway restart changes the
+/// epoch, which Hermes answers with a full open.
+@MainActor
+final class ReplayCursors {
+    static let shared = ReplayCursors()
+    /// Enough for every chat a person opens in a day; past it the oldest go.
+    static let capacity = 256
+
+    private var cursors: [String: ReplayCursor] = [:]
+    private var order: [String] = []
+
+    private static func key(_ dashboard: String, _ session: String) -> String { dashboard + "\n" + session }
+
+    func cursor(dashboard: String, session: String) -> ReplayCursor? {
+        cursors[Self.key(dashboard, session)]
+    }
+
+    /// A resume's cursor replaces what was kept: it is the server's own word.
+    func note(_ cursor: ReplayCursor, dashboard: String, session: String) {
+        let key = Self.key(dashboard, session)
+        if cursors.updateValue(cursor, forKey: key) == nil {
+            order.append(key)
+            if order.count > Self.capacity {
+                cursors.removeValue(forKey: order.removeFirst())
+            }
+        }
+    }
+
+    /// An event moves a kept cursor forward, never back.
+    func advance(to sequence: Int, dashboard: String, session: String) {
+        let key = Self.key(dashboard, session)
+        guard var cursor = cursors[key], sequence > cursor.sequence else { return }
+        cursor.sequence = sequence
+        cursors[key] = cursor
+    }
+
+    func removeAll() {
+        cursors.removeAll()
+        order.removeAll()
+    }
 }
