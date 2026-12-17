@@ -334,7 +334,7 @@ extension HermesVoiceGatewayTimeoutTests {
 
     /// Clears a link these tests routed, so it can't reach another test.
     private func clearRoutedLink() {
-        if let target = PushNotificationService.shared.pendingTarget, ["work-chat", "work-runtime"].contains(target.sessionId) {
+        if let target = PushNotificationService.shared.pendingTarget, target.isChatLink {
             PushNotificationService.shared.clearPendingTarget(target)
         }
     }
