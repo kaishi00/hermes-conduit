@@ -94,6 +94,23 @@ final class HermesInboxTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(state.items.first(where: { $0.sessionID == "s1" })).unread)
     }
 
+    func testAListUnderAPendingUnreadStepsASaturatedCountWithoutTrapping() throws {
+        let scope = HermesInboxState.scopeKey(dashboardID: UUID(), profile: "default")
+        var state = HermesInboxState()
+        state.enterScope(scope)
+        let item = HermesInboxItem(
+            sessionID: "s1", jobID: "j1", jobName: "Brief",
+            deliveredAt: Date(timeIntervalSince1970: 100),
+            preview: "Summary", unread: false, running: false
+        )
+        state.applyList(HermesInboxListResponse(items: [item], unreadCount: .max), inScope: scope)
+        _ = try XCTUnwrap(state.beginOptimisticRead(sessionID: "s1", read: false, inScope: scope))
+        // a list that still has s1 read steps the merged count through the shared helper
+        state.applyList(HermesInboxListResponse(items: [item], unreadCount: .max), inScope: scope)
+        XCTAssertEqual(state.unreadCount, .max)
+        XCTAssertTrue(try XCTUnwrap(state.items.first).unread)
+    }
+
     func testOverlappingTogglesRestoreTheServersUnreadState() throws {
         let scope = HermesInboxState.scopeKey(dashboardID: UUID(), profile: "default")
         var state = HermesInboxState()
