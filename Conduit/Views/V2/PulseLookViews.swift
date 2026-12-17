@@ -64,6 +64,8 @@ struct PulseLookStyle {
             return (Self.foundTint, "binoculars.fill", .lead)
         case .drawn:
             return (.conduitAccent, "", .under)
+        case .prep:
+            return (.cyan, "list.bullet.clipboard", .under)
         case .brief, .plain:
             return (.conduitAccent, "", .none)
         }
@@ -133,6 +135,8 @@ struct PulseLookBody: View {
                 found(asked, answer: answer, place: place)
             case let .drawn(card):
                 RichCardView(card: card)
+            case let .prep(lines):
+                prep(lines)
             case .brief, .plain:
                 EmptyView()
             }
@@ -391,6 +395,36 @@ struct PulseLookBody: View {
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// What to know before the entry, one line each, with where it came
+    /// from under it.
+    private func prep(_ lines: [PulsePrepLine]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: "circle.fill")
+                        .font(.system(size: 6))
+                        .foregroundStyle(tint)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: line.text)
+                            .scaledFont(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if !line.title.isEmpty {
+                            Label {
+                                Text(verbatim: line.title).lineLimit(1)
+                            } icon: {
+                                Image(systemName: line.symbol).accessibilityLabel(Text(verbatim: line.sourceName))
+                            }
+                            .scaledFont(.caption)
+                            .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 
     /// The steps as a list: done ones struck through, the one it's at in bold.

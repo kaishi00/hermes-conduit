@@ -216,6 +216,7 @@ enum PulseWidgetFeed {
         case "fact": return "Worth knowing"
         case "deadline": return "Deadline"
         case "next": return "Next step"
+        case "prep": return "Getting ready"
         default: return "Noticed"
         }
     }
