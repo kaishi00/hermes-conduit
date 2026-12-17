@@ -422,6 +422,18 @@ extension NotificationCopyTests {
         )]
         XCTAssertEqual(appState.shownChatNotificationSessionIDs(for: "far-bot-fresh"),
                        ["far-bot-fresh", "far-bot-canon", "far-bot-tip"])
+        // Its own roster entry's padded canonical ids join trimmed, and the
+        // bot's other noted ids join too, as on screen.
+        kept.runtime.botRoster.append(BotProfile(
+            name: "atlas", botTitle: nil, displayName: "Atlas", profileDescription: "", model: nil,
+            provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false, appearanceColor: nil,
+            canonicalSession: BotCanonicalSession(id: " atlas-canon ", resolvedID: nil,
+                                                  lastActive: nil, preview: nil),
+            lastActive: nil
+        ))
+        kept.runtime.botChatSessionProfiles["far-bot-older"] = "atlas"
+        XCTAssertEqual(appState.shownChatNotificationSessionIDs(for: "far-bot-fresh"),
+                       ["far-bot-fresh", "far-bot-canon", "far-bot-tip", "atlas-canon", "far-bot-older"])
         // A phone-wide voice alias never joins a far chat's ids.
         _ = appState.voiceSessionAliases.learn(runtimeID: "runtime-1", storedID: "other-far-chat")
         XCTAssertFalse(appState.shownChatNotificationSessionIDs(for: "runtime-1").contains("other-far-chat"))
