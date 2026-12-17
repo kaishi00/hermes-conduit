@@ -24,7 +24,9 @@ struct ConnectorEventRule: Identifiable, Equatable {
     var routes: [String] = []
     var events: [String] = []
 
-    var isWebhook: Bool { source == ConnectorEventSource.webhook }
+    /// Read as Save stores the source (trimmed, lowercased), so a platform
+    /// typed under Other as "Webhook" shows the fields it will save.
+    var isWebhook: Bool { source.trimmingCharacters(in: .whitespaces).lowercased() == ConnectorEventSource.webhook }
 
     /// A new rule as the plugin makes one: a notice, the headline and the
     /// first 500 characters, the message's own chat still running (Eric,

@@ -120,6 +120,13 @@ final class ConnectorEventsTests: XCTestCase {
         XCTAssertEqual(read.events, ["Issue"])
     }
 
+    func testATypedWebhookPlatformIsAWebhookRule() {
+        var rule = ConnectorEventRule.new(source: " Webhook ")
+        XCTAssertTrue(rule.isWebhook)
+        rule.source = "email"
+        XCTAssertFalse(rule.isWebhook)
+    }
+
     func testRouteRowsAreOnePerNameByTheTogglesComparison() {
         let listed = [ConnectorWebhookRoute(name: "Linear", description: "Issues"), ConnectorWebhookRoute(name: "linear")]
         let rows = ConnectorWebhookRoute.rows(listed: listed, ruleRoutes: ["LINEAR", "gone", "Gone"])
