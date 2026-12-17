@@ -1111,8 +1111,9 @@ struct ComposerBar: View {
                     handlePastedImageError(message, editorIdentity: currentEditorIdentity)
                 },
                 editorIdentity: editorIdentity,
-                // A locked composer takes no drop, as its Attach menu is
-                // off then (the chat around it doesn't either).
+                // A composer locked for anything but a read back takes no
+                // drop, as its Attach menu is off then (the chat around it
+                // doesn't either).
                 onDroppedFiles: takesAttachments ? { providers in
                     guard currentEditorIdentity == editorIdentity else { return }
                     handleDroppedFiles(providers)
@@ -3657,9 +3658,10 @@ struct ComposerBar: View {
     }
 
     /// Files dropped on the chat or its text field (#1408), staged one by
-    /// one like picked documents. A locked composer takes none, as its
-    /// Attach menu is off then. A folder isn't attached; the notice names
-    /// it and says to drop the files inside.
+    /// one like picked documents. A composer locked for anything but a
+    /// read back takes none, as its Attach menu is off then. A folder
+    /// isn't attached; the notice names it and says to drop the files
+    /// inside.
     private func handleDroppedFiles(_ dropped: [NSItemProvider]) {
         guard takesAttachments, !dropped.isEmpty else { return }
         composerErrorMessage = nil
