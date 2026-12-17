@@ -4924,10 +4924,8 @@ routes; README.md's section) · Settings search (not needed: Edit Bot is no
 Settings page)
 
 **Desktop app:** has it: Edit Bot > Events with the same rules, rule editor
-and Recent Events, and the event card in the transcript
-(`desktop/src/renderer/src/components/BotEvents.tsx`,
-`desktop/src/renderer/src/state/connectorEvents.ts`, ConnectorEventCard in
-`desktop/src/renderer/src/components/Transcript.tsx`, desktop#2011).
+and Recent Events, and the event card in the transcript (BotEvents.tsx,
+state/connectorEvents.ts, Transcript.tsx's ConnectorEventCard; desktop#2011).
 
 **Code**
 - Models, client and the event's parse: `Conduit/Services/ConnectorEvents.swift` (ConnectorEventRule, ConnectorEventLogEntry, ConnectorEventRules, ConnectorEventSource, ConnectorEventsClient, ConnectorEvent.parse); `Conduit/Services/AppState+ConnectorEvents.swift` (servesConnectorEvents, connectorEventsClient)
