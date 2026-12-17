@@ -1504,9 +1504,16 @@ struct CronRun: Codable, Identifiable {
     /// session; `cron_output` for a fire with no session, only its output
     /// document (a script job's every run). Nil when the row doesn't say.
     var source: String?
+    /// The scheduler's execution this run is (`cron_execution_id`), when the
+    /// row says: how its push outcome names it.
+    var executionID: String?
+    /// What the run's notification came to, from the notifier plugin's
+    /// record (notifier issue 1490); nil when it has none for the run.
+    var pushOutcome: CronPushOutcome?
 
     enum CodingKeys: String, CodingKey {
         case id, model, preview, profile, source
+        case executionID = "cron_execution_id"
         case lastActive = "last_active"
         case startedAt = "started_at"
         case title
@@ -1514,7 +1521,7 @@ struct CronRun: Codable, Identifiable {
         case cronJobID = "cron_job_id"
     }
 
-    init(id: String, lastActive: Int?, model: String?, preview: String?, profile: String?, startedAt: Int?, title: String?, jobID: String? = nil, source: String? = nil) {
+    init(id: String, lastActive: Int?, model: String?, preview: String?, profile: String?, startedAt: Int?, title: String?, jobID: String? = nil, source: String? = nil, executionID: String? = nil, pushOutcome: CronPushOutcome? = nil) {
         self.id = id
         self.lastActive = lastActive
         self.model = model
@@ -1524,6 +1531,8 @@ struct CronRun: Codable, Identifiable {
         self.title = title
         self.jobID = jobID
         self.source = source
+        self.executionID = executionID
+        self.pushOutcome = pushOutcome
     }
 
     init(from decoder: Decoder) throws {
@@ -1543,6 +1552,7 @@ struct CronRun: Codable, Identifiable {
             .compactMap { try? container.decodeIfPresent(String.self, forKey: $0) }
             .first { !$0.isEmpty }
         source = try? container.decodeIfPresent(String.self, forKey: .source)
+        executionID = (try? container.decodeIfPresent(String.self, forKey: .executionID)).flatMap { $0.isEmpty ? nil : $0 }
     }
 
     /// Whether the run has a chat to open (issue 3455): an agent run
@@ -1592,6 +1602,7 @@ struct CronRun: Codable, Identifiable {
         try container.encodeIfPresent(title, forKey: .title)
         try container.encodeIfPresent(jobID, forKey: .jobID)
         try container.encodeIfPresent(source, forKey: .source)
+        try container.encodeIfPresent(executionID, forKey: .executionID)
     }
 
     /// Whether this is a run of the job (#1707): the job the gateway names,
