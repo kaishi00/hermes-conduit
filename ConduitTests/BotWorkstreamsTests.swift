@@ -322,6 +322,29 @@ extension BotModeTests {
         XCTAssertEqual(try XCTUnwrap(BotWorkItem(row: ["ref": "A1", "kind": "ask_out", "room": "room-1"])).room, "")
     }
 
+    /// An ask to a bot on the user's other Hermes (notifier issue 1617) names
+    /// that Hermes, and reads "Not delivered" until its receipt comes; an ask
+    /// here, or one from there, is always delivered.
+    func testAnAskToTheOtherHermesSaysWhenItHasntArrived() throws {
+        let sending = try XCTUnwrap(BotWorkItem(row: ["ref": "A2", "kind": "ask_out", "status": "waiting",
+                                                       "bot": "Kazuha on Linux", "far": "Linux", "delivered": false]))
+        XCTAssertEqual(sending.farHermes, "Linux")
+        XCTAssertFalse(sending.isDelivered)
+        XCTAssertEqual(sending.statusText, AppLocalization.string("Not delivered to \("Kazuha on Linux") yet",
+                                                                  table: .bots))
+        let delivered = try XCTUnwrap(BotWorkItem(row: ["ref": "A2", "kind": "ask_out", "status": "waiting",
+                                                         "bot": "Kazuha on Linux", "far": "Linux", "delivered": true]))
+        XCTAssertEqual(delivered.statusText, AppLocalization.string("Waiting on \("Kazuha on Linux")", table: .bots))
+        XCTAssertTrue(try XCTUnwrap(BotWorkItem(row: ["ref": "A1", "kind": "ask_out", "status": "waiting",
+                                                       "bot": "Nahida"])).isDelivered)
+        let fromThere = try XCTUnwrap(BotWorkItem(row: ["ref": "A3", "kind": "ask_in", "status": "running",
+                                                         "bot": "Furina on Windows", "far": "Windows",
+                                                         "delivered": false]))
+        XCTAssertTrue(fromThere.isDelivered)
+        XCTAssertEqual(fromThere.farHermes, "Windows")
+        XCTAssertEqual(try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "far": "Linux"])).farHermes, "")
+    }
+
     /// A voice call's job is marked as the call's; anything else is the bot's own.
     func testACallsJobIsMarkedAsTheCalls() throws {
         let job = try XCTUnwrap(BotWorkItem(row: ["ref": "W5", "kind": "workstream", "status": "running",
