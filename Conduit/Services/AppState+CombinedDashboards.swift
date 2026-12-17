@@ -365,8 +365,8 @@ extension AppState {
         let allowed = Self.combinedLiveDashboardCap - 1 + (keptDashboardRuntimes[targetID] == nil ? 0 : 1)
         while keptDashboardRuntimes.count > allowed,
               let oldest = keptDashboardRuntimes
-                // Never the one a live call goes on through.
-                .filter({ $0.key != targetID && !liveCallHolds(dashboard: $0.key) })
+                // Never the one a live call or active system PiP card goes on through.
+                .filter({ $0.key != targetID && !liveCallHolds(dashboard: $0.key) && !floatingPiPCardHolds(dashboard: $0.key) })
                 .min(by: { $0.value.keptAt < $1.value.keptAt })?.key {
             dropKeptDashboardRuntime(oldest)
         }
@@ -515,7 +515,13 @@ extension AppState {
             event = .noticeClear(sessionId: sessionId, key: key, everyChat: false)
             isNoticeClear = true
         }
-        guard isNoticeClear || keptDashboardFollowsChats(id) else { return }
+        let routesFloatingCard: Bool
+        if isFloatingLiveCardActive, floatingLiveCardDashboardID == id, case .toolComplete = event {
+            routesFloatingCard = true
+        } else {
+            routesFloatingCard = false
+        }
+        guard isNoticeClear || keptDashboardFollowsChats(id) || routesFloatingCard else { return }
         let turnGeneration = client.deliveringEventGeneration
         let admissionID = client.deliveringEventAdmissionID
         act(onRuntime: kept.runtime) {
@@ -659,6 +665,9 @@ extension AppState {
         // when the screen's socket closes.
         settleKeptChatTurnsAfterDisconnect(of: id)
         closeKeptChats(of: id)
+        if isFloatingLiveCardActive, floatingLiveCardDashboardID == id {
+            floatingLiveCard.clearForDashboard(id)
+        }
         keptDashboardChatsChangeReads.removeValue(forKey: id)?.cancel()
         // Nothing more of its own in Needs you (stage 4a), nor its profiles.
         keptDashboardProfiles.removeValue(forKey: id)
@@ -712,6 +721,22 @@ extension AppState {
 
     // MARK: - Every combined dashboard live (stage 3b)
 
+    /// Whether this kept dashboard carries an active system PiP floating live
+    /// card, so background grace and cap eviction hold its socket open while
+    /// PiP is showing over other apps.
+    func floatingPiPCardHolds(dashboard id: UUID) -> Bool {
+        isFloatingLiveCardPiPActive && floatingLiveCardDashboardID == id && id != activeDashboardID
+    }
+
+    /// Drops kept dashboard runtimes whose sockets aren't held open by an
+    /// active live call or an active system PiP floating live card.
+    func dropUnheldKeptDashboardRuntimesForBackground() {
+        for id in Array(keptDashboardRuntimes.keys)
+        where !liveCallHolds(dashboard: id) && !floatingPiPCardHolds(dashboard: id) {
+            dropKeptDashboardRuntime(id, keepingLists: true)
+        }
+    }
+
     /// Conduit left the screen: the kept connections hold for the same
     /// grace the one on screen gets, so a quick trip to another app keeps
     /// them, then go (iOS suspends their sockets).
@@ -729,11 +754,8 @@ extension AppState {
             guard let self, !self.isSceneActive else { return }
             self.keptDashboardRuntimesGraceTask = nil
             // Their lists stand until the return reconnects them. One a live
-            // call goes on through stays: the call's audio keeps Conduit
-            // running, and the call needs it.
-            for id in Array(self.keptDashboardRuntimes.keys) where !self.liveCallHolds(dashboard: id) {
-                self.dropKeptDashboardRuntime(id, keepingLists: true)
-            }
+            // call or active system PiP card goes on through stays.
+            self.dropUnheldKeptDashboardRuntimesForBackground()
         }
     }
 

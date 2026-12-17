@@ -1154,6 +1154,11 @@ extension AppState {
         forgetRelayGatewayIDs(of: id)
         // Drafts shared for this dashboard belong to the signed-out user.
         discardSharedDrafts(forDashboard: id)
+        // Revoke any floating live card owned by this dashboard even if another
+        // dashboard is currently selected on screen.
+        if isFloatingLiveCardActive {
+            floatingLiveCard.clearForDashboard(id)
+        }
         Self.clearWatchAgentPictures()
         if id == activeDashboardID {
             // The signed-out user's waits leave the chips with them.
