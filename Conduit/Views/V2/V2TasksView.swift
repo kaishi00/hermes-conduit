@@ -33,7 +33,14 @@ struct V2TasksView: View {
     @Environment(\.v2Shell) private var shell
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
-    @AppStorage("conduit.v2.tasksSegment") private var segmentRaw = Segment.board.rawValue
+    /// Board or Scheduled, read through `updates`: an `@AppStorage` view
+    /// redraws on every write to the defaults, whatever its key, a chat's
+    /// scroll position included, so the hidden tab redrew with it.
+    private var segmentRaw: String {
+        get { updates.defaults.string(forKey: Self.segmentKey) ?? Segment.board.rawValue }
+        nonmutating set { updates.set(newValue, forKey: Self.segmentKey) }
+    }
+    static let segmentKey = "conduit.v2.tasksSegment"
     /// How far a page slides: the pages' own width.
     @State private var pageWidth: CGFloat = 0
     /// Where an iPhone Duo's fold crosses the page: half open as a book the
@@ -54,8 +61,16 @@ struct V2TasksView: View {
 
     init(appState: AppState) {
         self.appState = appState
-        _updates = StateObject(wrappedValue: V2ShownUpdates(appState))
+        // The top bar's Profiles setting too (`V2ProfileStrip`).
+        _updates = StateObject(wrappedValue: V2ShownUpdates(appState, defaultsKeys: Self.defaultsKeys))
     }
+
+    /// The saved settings the tab reads through its updates: its pages',
+    /// the Board's and the top bar's Profiles setting (`V2ProfileStrip`).
+    static let defaultsKeys = [
+        segmentKey, V2ScheduledList.pinnedKey, KanbanView.groupRunningByProfileKey,
+        V2SessionsBarPreferences.Profiles.key,
+    ]
 
     private var segment: Binding<Segment> {
         Binding(
@@ -102,7 +117,6 @@ struct V2TasksView: View {
                 if abs(width - pageWidth) > 0.5 { pageWidth = width }
             }
             .readsWindowFold($fold)
-            .environmentObject(updates)
         }
         .onChange(of: shell.isTabActive, initial: true) { _, shown in
             updates.isShown = shown
@@ -134,6 +148,8 @@ struct V2TasksView: View {
         .onChange(of: appState.kanbanTaskOpenRequest, initial: true) { _, request in
             if request != nil { segmentRaw = Segment.board.rawValue }
         }
+        // The pages and the top bar follow the held updates.
+        .environmentObject(updates)
     }
 
     /// Under Reduce Motion the pages only crossfade.
@@ -204,7 +220,13 @@ struct V2ScheduledList: View {
     private static let pageSlideWait: Duration = .seconds(1)
     /// Pinned jobs, per profile: "profile\tjobID" lines. Kept on the phone;
     /// Hermes has no pin for a job.
-    @AppStorage("conduit.v2.pinnedCronJobs") private var pinnedRaw = ""
+    /// Read through `updates`, which lists the key (`V2TasksView`), not
+    /// `@AppStorage`, which redraws on every write to the defaults.
+    private var pinnedRaw: String {
+        get { updates.defaults.string(forKey: Self.pinnedKey) ?? "" }
+        nonmutating set { updates.set(newValue, forKey: Self.pinnedKey) }
+    }
+    static let pinnedKey = "conduit.v2.pinnedCronJobs"
 
     private var jobs: [CronJob] {
         CronJobFilter.visibleJobs(appState.cronJobs, filter: .all, query: "")

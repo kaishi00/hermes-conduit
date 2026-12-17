@@ -40,12 +40,18 @@ extension AppState {
             scope: scope,
             sessionIDs: sessionIDs,
             read: { [weak self] in
-                guard let bridge = try self?.richChecklistBridge(for: dashboardID) else { throw DashboardTicketBridgeError.notReady }
+                guard let bridge = try self?.richChecklistBridge(
+                    for: dashboardID,
+                    floatingChecklist: (profile: profile, sessionIDs: sessionIDs)
+                ) else { throw DashboardTicketBridgeError.notReady }
                 return RichChecklistContext.ticks(try await bridge.requestJSON(
                     path: RichChecklistContext.readPath(profile: profile, sessionIDs: sessionIDs)))
             },
             save: { [weak self] body in
-                guard let bridge = try self?.richChecklistBridge(for: dashboardID) else { throw DashboardTicketBridgeError.notReady }
+                guard let bridge = try self?.richChecklistBridge(
+                    for: dashboardID,
+                    floatingChecklist: (profile: profile, sessionIDs: sessionIDs)
+                ) else { throw DashboardTicketBridgeError.notReady }
                 return RichChecklistContext.ticks(try await bridge.requestJSON(
                     path: RichChecklistContext.savePath(profile: profile), method: "POST", body: body))
             })
@@ -134,14 +140,29 @@ extension AppState {
     /// tick stays unsent here and goes when the chat is drawn on its own
     /// dashboard again (#1745). A request already on its way when the
     /// switch lands is refused by the old bridge (answeredAfterSwitch).
-    func richChecklistBridge(for dashboardID: UUID?) throws -> DashboardTicketBridge {
+    func richChecklistBridge(
+        for dashboardID: UUID?,
+        floatingChecklist: (profile: String, sessionIDs: [String])? = nil
+    ) throws -> DashboardTicketBridge {
         if activeDashboardID == dashboardID, let bridge = dashboardTicketBridge { return bridge }
         // A far chat open in place (another combined dashboard's): its own
         // dashboard's kept connection, while the chat is still on screen.
-        // Likewise for a floated live checklist card belonging to a kept
-        // combined dashboard after switching the main screen elsewhere.
+        // For the active floating live card's own checklist (not generic board
+        // taps or other chats on that dashboard), also serve its kept bridge.
+        let allowedForFloat: Bool = {
+            guard let floatingChecklist,
+                  isFloatingLiveCardActive,
+                  let active = floatingLiveCard.active,
+                  active.dashboardID == dashboardID,
+                  Self.profilesMatch(active.profile, floatingChecklist.profile) else { return false }
+            if let durable = active.durableSessionID, !durable.isEmpty,
+               floatingChecklist.sessionIDs.contains(durable) {
+                return true
+            }
+            return floatingChecklist.sessionIDs.contains { active.sessionIDs.contains($0) }
+        }()
         if let dashboardID,
-           (dashboardID == farChatDashboardID || (isFloatingLiveCardActive && floatingLiveCardDashboardID == dashboardID)),
+           (dashboardID == farChatDashboardID || allowedForFloat),
            let runtime = runtime(for: dashboardID),
            let bridge = act(onRuntime: runtime, { dashboardTicketBridge }) {
             return bridge

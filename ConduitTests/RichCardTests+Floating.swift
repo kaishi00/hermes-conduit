@@ -835,8 +835,27 @@ extension AppStateVoiceCapabilityTests {
             sessionID: "vps-chat-1",
             sessionIDs: ["vps-chat-1"]
         )
-        let bridge = try appState.richChecklistBridge(for: vps.id)
+        // Generic board taps (no floatingChecklist scope) and other chats on vps are still refused off-screen.
+        XCTAssertThrowsError(try appState.richChecklistBridge(for: vps.id))
+        XCTAssertThrowsError(try appState.richChecklistBridge(
+            for: vps.id,
+            floatingChecklist: (profile: "default", sessionIDs: ["other-vps-chat"])
+        ))
+        // The active floating checklist's own profile + session receives vps's kept bridge.
+        let bridge = try appState.richChecklistBridge(
+            for: vps.id,
+            floatingChecklist: (profile: "default", sessionIDs: ["vps-chat-1"])
+        )
         XCTAssertTrue(bridge === held.bridge)
+    }
+
+    @MainActor
+    func testAnswerlessConduitShowArgumentsStripModelSuppliedFrames() throws {
+        let input = #"{"cards":[{"type":"media","title":"Screen","source":{"name":"Host"},"live":"agent-screen","media":[{"kind":"image","url":"MEDIA:/tmp/b.png","mtime":200}],"frames":[{"url":"MEDIA:/tmp/a.png","mtime":100},{"url":"MEDIA:/tmp/b.png","mtime":200}]}]}"#
+        let tool = ToolActivity(id: "tc-no-answer", name: RichCard.toolName, input: input, output: nil, status: .complete)
+        let cards = RichCard.cards(for: tool)
+        XCTAssertEqual(cards.count, 1)
+        XCTAssertTrue(cards[0].frames.isEmpty, "answerless tool arguments must not promote model-supplied frames to host history")
     }
 
     @MainActor

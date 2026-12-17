@@ -365,7 +365,9 @@ struct V2ChatsView: View {
     /// The one-time Conduit for desktop card under the last chat (OtherAppOffer).
     @State private var offersDesktop = false
     /// A computer paired from Settings, beside Chats on iPad too, takes the card away at once.
-    @AppStorage(OtherAppOffer.pairedComputerKey) private var pairedComputer = false
+    /// Read through `updates`, not `@AppStorage`, which would redraw the
+    /// list on every write to the defaults while it is covered.
+    private var pairedComputer: Bool { updates.defaults.bool(forKey: OtherAppOffer.pairedComputerKey) }
     @State private var searchText = ""
     /// New chat in as a searching sheet, with more bots than its menu holds.
     @State private var showsNewChatInPicker = false
@@ -577,12 +579,16 @@ struct V2ChatsView: View {
 
     init(appState: AppState) {
         self.appState = appState
-        _updates = StateObject(wrappedValue: V2ShownUpdates(appState, defaultsKeys: [
-            Self.presentationKey, Self.filterKey, Self.expandedNestsKey, V2MainButtonPreference.key,
-            ProjectChatsInChats.key, HiddenChatProjects.key, HiddenChatSources.key,
-            V2SessionsBarPreferences.Profiles.key, V2SessionsBarPreferences.showsProjectsKey,
-        ]))
+        _updates = StateObject(wrappedValue: V2ShownUpdates(appState, defaultsKeys: Self.defaultsKeys))
     }
+
+    /// The saved settings the list and its top bar read through `updates`.
+    static let defaultsKeys = [
+        presentationKey, filterKey, expandedNestsKey, V2MainButtonPreference.key,
+        ProjectChatsInChats.key, HiddenChatProjects.key, HiddenChatSources.key,
+        V2SessionsBarPreferences.Profiles.key, V2SessionsBarPreferences.showsProjectsKey,
+        OtherAppOffer.pairedComputerKey,
+    ]
 
     /// Nothing pushed over the list, on the selected tab.
     private var isShown: Bool { visibility.isShown }

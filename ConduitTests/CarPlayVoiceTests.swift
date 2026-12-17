@@ -1807,6 +1807,9 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         harness.coordinator.handleConnect(harness.spy)
         await harness.coordinator.waitForPresentation()
         harness.coordinator.homeTabReselectDelay = .zero
+        // Even a zero sleep waits on a timer, which a loaded runner can hold
+        // past any number of yields (Nightly 2026-12-16): the wait ends at once.
+        harness.coordinator.homeTabReselectWait = { _ in }
         var selections: [CPTemplate] = []
         harness.coordinator.tabSelector = { _, list in selections.append(list) }
         let home = try XCTUnwrap(harness.coordinator.home)
@@ -3886,6 +3889,8 @@ extension CarPlayVoiceCoordinatorTests {
         harness.coordinator.handleConnect(harness.spy)
         await harness.coordinator.waitForPresentation()
         harness.coordinator.homeTabReselectDelay = .zero
+        // Waits end at once, so a selection would land within the yields below.
+        harness.coordinator.homeTabReselectWait = { _ in }
         var selections: [CPTemplate] = []
         harness.coordinator.tabSelector = { _, list in selections.append(list) }
         let home = try XCTUnwrap(harness.coordinator.home)

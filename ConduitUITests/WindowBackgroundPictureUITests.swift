@@ -82,10 +82,17 @@ final class WindowBackgroundPictureUITests: XCTestCase {
         return false
     }
 
+    /// The picker's Cancel or Close once it's on screen. Its frame decides,
+    /// not `isHittable`: asked while the picker slides in, `isHittable`
+    /// fails the test itself ("Activation point invalid", Nightly
+    /// 2026-12-16) instead of answering false.
     private func pickerDismissControl() -> XCUIElement? {
+        let screen = app.frame
         for label in ["Cancel", "Close"] {
             let button = app.buttons[label].firstMatch
-            if button.exists, button.isHittable { return button }
+            guard button.exists else { continue }
+            let frame = button.frame
+            if !frame.isEmpty, screen.contains(frame) { return button }
         }
         return nil
     }
@@ -95,6 +102,8 @@ final class WindowBackgroundPictureUITests: XCTestCase {
             XCTFail("No Cancel or Close on the photo picker. Tree:\n\(app.debugDescription)")
             return
         }
+        // Tapped once the picker has stopped moving, so the tap lands on it.
+        waitUntilSettled(control)
         control.tap()
         let deadline = Date().addingTimeInterval(5)
         while Date() < deadline, pickerDismissControl() != nil {

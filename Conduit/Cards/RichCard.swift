@@ -173,9 +173,9 @@ struct RichCard: Identifiable, Equatable, Hashable {
 
     /// Cards in raw JSON (a tool's arguments or answer), checked against
     /// the schema first.
-    static func cards(raw value: Any?, schema: RichCardSchema? = .bundled) -> [RichCard] {
+    static func cards(raw value: Any?, schema: RichCardSchema? = .bundled, allowFrames: Bool = true) -> [RichCard] {
         guard let schema else { return [] }
-        return cards(schema.normalizeCards(value))
+        return cards(schema.normalizeCards(value, allowFrames: allowFrames))
     }
 
     // MARK: From a chat's conduit_show
@@ -207,7 +207,9 @@ struct RichCard: Identifiable, Equatable, Hashable {
         guard tool.name.lowercased() == toolName, tool.status == .complete else { return [] }
         if let answerCards { return cards(raw: answerCards, schema: schema) }
         guard (answer?["ok"] as? Bool) == true || keptNoAnswer(tool) else { return [] }
-        return cards(raw: argumentCards(tool), schema: schema)
+        // Saved tool arguments come directly from the model with no plugin-normalized
+        // answer attesting frame provenance; strip host-only `frames`.
+        return cards(raw: argumentCards(tool), schema: schema, allowFrames: false)
     }
 
     /// Whether a finished row carries no answer. Hermes' resume projection

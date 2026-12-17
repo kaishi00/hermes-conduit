@@ -802,42 +802,32 @@ extension AppState {
             // If the user switched workspace profiles while an ordinary chat's
             // live card is floated, keep routing events for that chat under
             // the floated card's own store profile instead of freezing on
-            // `activeProfile`, but only with confirmed ownership evidence so
-            // an unbound float's raw runtime alias cannot be hijacked after
-            // switching profiles when the original profile's catalog is absent.
+            // `activeProfile`, but only when the float has a durable session ID
+            // and the active profile does not claim `streamSessionId` for a
+            // different chat. Unbound floats (no durable ID yet) stay scoped to
+            // `activeProfile` so a rebound runtime alias cannot hijack the float
+            // across profiles.
             if let floated = floatingLiveCard.active,
                floated.dashboardID == dashboard,
-               !Self.profilesMatch(floated.profile, activeProfile) {
+               !Self.profilesMatch(floated.profile, activeProfile),
+               let floatedDurable = floated.durableSessionID, !floatedDurable.isEmpty {
                 let activeOwner = conversationIdentityIndex.durableID(forRuntime: streamSessionId, profile: activeProfile)
                 let activeCatalogClaimsOtherChat = sessions.contains(where: { row in
                     (row.profile.map { Self.profilesMatch($0, activeProfile) } ?? true)
                         && (row.id == streamSessionId || row.storedSessionId == streamSessionId || row.alternateIds.contains(streamSessionId))
-                        && (floated.durableSessionID == nil || (row.storedSessionId ?? row.id) != floated.durableSessionID)
+                        && (row.storedSessionId ?? row.id) != floatedDurable
                 })
                 let activeConflicts =
-                    (activeOwner != nil && activeOwner != floated.durableSessionID)
+                    (activeOwner != nil && activeOwner != floatedDurable)
                     || activeCatalogClaimsOtherChat
                 if !activeConflicts {
                     if let durable = conversationIdentityIndex.durableID(forRuntime: streamSessionId, profile: floated.profile),
                        !durable.isEmpty,
-                       (floated.durableSessionID == durable || floated.sessionIDs.contains(durable)) {
+                       (floatedDurable == durable || floated.sessionIDs.contains(durable)) {
                         return floated.profile
                     }
-                    if let floatedDurable = floated.durableSessionID, !floatedDurable.isEmpty {
-                        if floatedDurable == streamSessionId || floated.sessionIDs.contains(streamSessionId) {
-                            return floated.profile
-                        }
-                    } else if floated.sessionIDs.contains(streamSessionId) {
-                        // Unbound float (no durable ID yet): require a catalog row explicitly
-                        // belonging to `floated.profile` so a stale identity-index entry alone
-                        // cannot re-route another profile's reused runtime ID.
-                        let confirmedInFloatedCatalog = sessions.contains(where: { row in
-                            row.profile.map { Self.profilesMatch($0, floated.profile) } == true
-                                && (row.id == streamSessionId || row.storedSessionId == streamSessionId || row.alternateIds.contains(streamSessionId))
-                        })
-                        if confirmedInFloatedCatalog {
-                            return floated.profile
-                        }
+                    if floatedDurable == streamSessionId || floated.sessionIDs.contains(streamSessionId) {
+                        return floated.profile
                     }
                 }
             }
