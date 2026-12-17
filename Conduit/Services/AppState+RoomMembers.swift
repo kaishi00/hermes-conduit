@@ -24,7 +24,7 @@ extension AppState {
         let seated = Self.seatedNames(room.members)
         let seatable = groupCapabilities?.seatableProfiles.map { Set($0.map { $0.lowercased() }) }
         let handles = room.members.compactMap(\.handle)
-        let current = Set(shownBotRoster.map { $0.name.lowercased() })
+        let current = Set(shownBotRoster.map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
         return shownBotRoster.filter { bot in
             !Self.isSeated(bot, in: seated, current: current)
                 && (seatable?.contains(bot.name.lowercased()) ?? true)
@@ -46,7 +46,9 @@ extension AppState {
 
     /// Whether `bot` is in the room already, under its name now or one it
     /// had: a bot renamed since it joined is still seated (issue 4793). A
-    /// name another bot has now (`current`) is that bot's, never an old one's.
+    /// name another bot has now (`current`) is that bot's, never an old one's,
+    /// so two bots that swapped names read by their names now: the one seated
+    /// under its old name is offered again (a rare case, left as is).
     static func isSeated(_ bot: BotProfile, in seated: Set<String>, current: Set<String>) -> Bool {
         let name = bot.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if seated.contains(name) { return true }

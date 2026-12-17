@@ -1333,7 +1333,9 @@ extension AppState {
                 // Gap detected (the replay's own flag, or a poll event that
                 // jumped past unseen events): resync from the room's
                 // authoritative cursor instead of rendering a hole. The
-                // resync refreshes driver status itself.
+                // resync refreshes driver status itself. The page's own
+                // events still say who changed, so people are re-read too.
+                rereadActiveRoomPeopleForPosts(fresh)
                 await resyncActiveRoom(epoch: epoch)
                 return
             }
