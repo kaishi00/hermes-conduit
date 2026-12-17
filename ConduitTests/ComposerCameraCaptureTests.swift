@@ -191,6 +191,8 @@ extension ComposerAttachmentPolicyTests {
         }
         input.markAsFinished()
         await writer.finishWriting()
-        XCTAssertEqual(writer.status, .completed, String(describing: writer.error))
+        guard writer.status == .completed else {
+            throw NoisyMovieFailure(description: "the writer didn't finish: \(String(describing: writer.error))")
+        }
     }
 }

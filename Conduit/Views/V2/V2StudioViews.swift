@@ -67,6 +67,8 @@ final class StudioFilmModel: ObservableObject {
     /// Something the person did went into the film's inbox, but the read after it didn't answer: the page says it
     /// went rather than that it failed, until a read works.
     @Published private(set) var sentUnread = false
+    /// What went in unread was a withdraw: its line says taken back, not sent (#4646's review).
+    @Published private(set) var sentUnreadWasWithdraw = false
     @Published private(set) var sending = false
     /// A file of the person's own is on its way (the busy flag above covers every act).
     @Published private(set) var uploading = false
@@ -131,6 +133,7 @@ final class StudioFilmModel: ObservableObject {
         Haptics.selection()
         // gone in, not yet read back: the newest read that works says no more of it, whichever read that is
         sentUnread = true
+        sentUnreadWasWithdraw = false
         await reload(client)
         return true
     }
@@ -178,6 +181,7 @@ final class StudioFilmModel: ObservableObject {
         Haptics.selection()
         // gone in, not yet read back: the newest read that works says no more of it, whichever read that is
         sentUnread = true
+        sentUnreadWasWithdraw = false
         await reload(client)
         return true
     }
@@ -197,8 +201,9 @@ final class StudioFilmModel: ObservableObject {
             if try await client.withdraw(id, entry: entry.id) {
                 actionFailure = nil
                 Haptics.selection()
-                // taken back, not yet read back: a failed read says sent, never that the withdraw failed
+                // taken back, not yet read back: a failed read says so, never that the withdraw failed
                 sentUnread = true
+                sentUnreadWasWithdraw = true
             } else {
                 actionFailure = AppLocalization.string("That had already gone to Studio, so it couldn’t be taken back.")
             }
@@ -771,7 +776,9 @@ struct V2StudioFilmPage: View {
                 }
                 // what the person did went in; only the read after it didn't answer, so it isn't said as a failure
                 if model.sentUnread {
-                    Text(verbatim: AppLocalization.string("Sent to the film. It shows here once your Hermes answers again."))
+                    Text(verbatim: model.sentUnreadWasWithdraw
+                         ? AppLocalization.string("Taken back. It leaves here once your Hermes answers again.")
+                         : AppLocalization.string("Sent to the film. It shows here once your Hermes answers again."))
                         .scaledFont(.caption)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)

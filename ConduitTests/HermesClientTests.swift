@@ -4049,6 +4049,35 @@ final class HermesClientTests: XCTestCase {
         XCTAssertEqual(ChatStepSubject.argument(from: #"{"command":"swift test"}"#), "swift test")
     }
 
+    /// #4739's review: an opened row stays open across polls by its id;
+    /// an `index-` id lets go once the rows up to it changed, so it never
+    /// passes to a neighbour, and an id that left the window lets go.
+    func testOpenedToolRowsKeepTheirIdsAndIndexIdsLetGoWhenRowsShift() {
+        let a = SubagentTail.Entry.tool(id: "call-a", name: "read_file", preview: "a", arguments: nil)
+        let b = SubagentTail.Entry.tool(id: "index-1", name: "terminal", preview: "b", arguments: nil)
+        let c = SubagentTail.Entry.said(id: "row-3", text: "done")
+        let opened: Set<String> = ["call-a", "index-1"]
+        // More output after it: the same rows up to it, so both stay open.
+        XCTAssertEqual(SubagentTail.keptOpen(opened, was: [a, b], now: [a, b, c]), opened)
+        // A row before it left the window: index-1 now names another row.
+        let shifted = SubagentTail.Entry.tool(id: "index-1", name: "web_search", preview: "x", arguments: nil)
+        XCTAssertEqual(SubagentTail.keptOpen(opened, was: [a, b], now: [shifted, c]), [])
+        XCTAssertEqual(SubagentTail.keptOpen(opened, was: [a, b], now: [a, shifted]), ["call-a"])
+        // The first poll keeps nothing it can't vouch for.
+        XCTAssertEqual(SubagentTail.keptOpen(opened, was: [], now: [a, b]), ["call-a"])
+    }
+
+    /// The collapsed tool row says what it was about: the preview's first
+    /// line, else what the arguments name (#4739's reviews).
+    func testAToolRowSaysWhatItWasAbout() {
+        let terminal = ChatStepLabel(toolName: "terminal", input: #"{"command":"swift test"}"#)
+        XCTAssertEqual(SubagentToolRow.about(preview: "Build complete\n12 tests", label: terminal,
+                                             arguments: #"{"command":"swift test"}"#), "Build complete")
+        XCTAssertEqual(SubagentToolRow.about(preview: nil, label: ChatStepLabel(toolName: "terminal"),
+                                             arguments: #"{"command":"swift test"}"#), "swift test")
+        XCTAssertNil(SubagentToolRow.about(preview: nil, label: ChatStepLabel(toolName: "terminal"), arguments: nil))
+    }
+
     func testStoredTranscriptTextKeepsAUserRowWhenThePageStartsLater() {
         let rows: [[String: AnyCodable]] = [
             ["role": .string("user"), "text": .string("Steer: check the tests too")],

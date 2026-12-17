@@ -781,6 +781,8 @@ final class SettledMessageIsolationTests: XCTestCase {
         var touchesPerChurn: [Int] = []
         for ambient in [ContentSizeCategory.extraExtraExtraLarge, .extraLarge, .accessibilityMedium] {
             if !touchesPerChurn.isEmpty {
+                // An unsettled result is fine here: the next churn is
+                // measured the same way, and a regression touches it too.
                 PerformanceFixtureWait.settleUntilCountersQuiet(quietFor: 1.2)
             }
             TranscriptPerf.reset()

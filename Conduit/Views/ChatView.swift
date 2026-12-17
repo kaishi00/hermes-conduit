@@ -2100,7 +2100,10 @@ struct UserMessageMoreMenu: View {
     init(message: ChatMessage) {
         self.message = message
         hasText = UserMessageCopyButton.copyText(for: message).contains(where: { !$0.isWhitespace })
+        // A clip line left without its path (a lone `[Video frames from …]`)
+        // is no typed word either: the rewind would bring back nothing (#4698's review).
         canEdit = hasText && (message.attachments ?? []).isEmpty && VoiceMessage.parse(message.content) == nil
+            && !MessageNormalizer.holdsClipLines(message.content)
     }
 
     var body: some View {

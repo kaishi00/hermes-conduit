@@ -805,8 +805,9 @@ struct SessionRewindSnapshot: Equatable {
         switch content {
         case .string(let text)?:
             let typed = MessageNormalizer.removingTurnContext(text, stored: true)
-            // A clip went with it (Hermes' `[Audio attached at: …]` lines):
-            // more than text, as a picture is.
+            // A clip went with it (any of Hermes' clip lines: a hint, a
+            // video's frame group, a soundtrack or text-mode note): more
+            // than text, as a picture is.
             guard !MessageNormalizer.holdsClipLines(typed) else { return nil }
             return MessageNormalizer.trailingInlineImageMarkers(typed).count > 0 ? nil : typed
         case .array(let parts)? where !parts.isEmpty:
@@ -817,7 +818,9 @@ struct SessionRewindSnapshot: Equatable {
                       let text = object["text"]?.stringValue else { return nil }
                 words.append(text)
             }
-            return words.joined(separator: "\n")
+            let joined = words.joined(separator: "\n")
+            // Clip lines in a text part are more than text too, as in a string (#4698's review).
+            return MessageNormalizer.holdsClipLines(joined) ? nil : joined
         default:
             return nil
         }
@@ -1023,6 +1026,21 @@ struct SubagentTail: Equatable {
             case .said(let id, _), .tool(let id, _, _, _): return id
             }
         }
+    }
+
+    /// The tool rows still open after a poll. An id that left the window
+    /// lets go; so does an `index-` id (a row Hermes kept without one)
+    /// once the rows up to it changed, since that index may now name a
+    /// neighbour (#4739's review).
+    static func keptOpen(_ opened: Set<String>, was old: [Entry], now new: [Entry]) -> Set<String> {
+        var kept = Set<String>()
+        for (position, entry) in new.enumerated() where opened.contains(entry.id) {
+            if entry.id.hasPrefix("index-") {
+                guard old.count > position, Array(old[...position]) == Array(new[...position]) else { continue }
+            }
+            kept.insert(entry.id)
+        }
+        return kept
     }
 
     /// The rows as entries, by the same rules as `text`.
