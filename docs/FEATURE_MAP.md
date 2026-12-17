@@ -4944,7 +4944,7 @@ and Recent Events, and the event card in the transcript
 - A notice may land after the message's own turn has started (the hook fires after the busy lane); to check on a host.
 - Attachments come as their names only.
 
-**Checked:** 2026-12-17, #APPPR (stage 1: Edit Bot > Events and the event card, with notifier#1660 and desktop#2011; 37 new strings in every language)
+**Checked:** 2026-12-17, #4774 (stage 1: Edit Bot > Events and the event card, with notifier#1660 and desktop#2011; 37 new strings in every language)
 
 ## A scheduled job's model
 
