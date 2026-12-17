@@ -4736,8 +4736,8 @@ needed: no run history there)
 **Code**
 - App: `Conduit/Services/AppState+ScheduledJobs.swift` (loadCronRuns, decodeCronRun, retireCronJobsForDashboardSwitch), `Conduit/Services/BotState.swift` (cronRunsJobID, cronRunsLoaded, read through AppState's forwarders), `Conduit/Models/Models.swift` (CronRun, isRun(ofJob:)), `Conduit/Services/HermesClient.swift` (cronRuns), `Conduit/Views/SidebarView.swift` (CronJobDetailSheet's Run history, CronRunOutputRow, CronJobRow), `Conduit/Views/V2/V2TasksView.swift` (the sheet from Tasks, V2ScheduledList's row)
 - App: `Conduit/Services/CronPushOutcomes.swift` (CronPushOutcome: the route, its rows, the merge, the line's words), `Conduit/Views/SidebarView.swift` (CronRunPushOutcomeLine)
-- Notifier: `cron_push_outcomes.py` (the record), `client.py` (each device's end), `cron_runs.py` (quiet_reason), `cron_bot_chat.py` (the Bot Chat note's push), `dashboard/api/notifications.py` (`GET /cron/push-outcomes`)
-- Test: `ConduitTests/SidebarLayoutTests+CronRunHistory.swift`; notifier `tests/test_cron_push_outcomes.py`
+- Notifier: `notifier/cron_push_outcomes.py` (the record), `notifier/client.py` (each device's end), `notifier/cron_runs.py` (quiet_reason), `notifier/cron_bot_chat.py` (the Bot Chat note's push), `notifier/dashboard/api/notifications.py` (`GET /cron/push-outcomes`)
+- Test: `ConduitTests/SidebarLayoutTests+CronRunHistory.swift`; `notifier/tests/test_cron_push_outcomes.py`
 
 **Rulings**
 - The dashboard's per-job route is the job's history, an empty answer too: it never falls back to `cron.runs`, which lists every job's runs (#1707).
