@@ -13077,7 +13077,9 @@ draft's `bring`, whose room.bring joins them on their Hermes with no join card)
 Hermes, OwnPeersSection, RoomLinksClient.ownPeers/setOwnPeer and
 AppState.canMarkOwnPeers; the notifier's room_own_peers, GET/PUT
 /rooms/own-peers and capability room-own-peers; a hosted room whose Hermes
-peers are all marked runs without the owner rules on this Hermes) · the room
+peers are all marked, and any Links in it marked own on both sides, runs
+without the owner rules on this Hermes; a Link's agents are never listed or
+marked there) · the room
 tools in rooms joined over Hermes' own peering (conduit_ask_owner,
 conduit_room_work and conduit_free_busy offered when a hosted room has a
 Hermes peer member or a room_ session, room_rules.peer_rooms)
