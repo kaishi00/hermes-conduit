@@ -660,6 +660,8 @@ extension AppState {
         // Its Pulse shown in place goes back to the one on screen's, so a
         // runtime kept anew later doesn't take the page over unannounced.
         if pulseShownDashboardID == id { pulseShownDashboardID = nil }
+        // So does Chats narrowed to one of its profiles.
+        if chatsFarProfile?.dashboardID == id { clearChatsFarProfile() }
         release(kept)
         // A reply followed through its socket ends here, as its chats' do
         // when the screen's socket closes.

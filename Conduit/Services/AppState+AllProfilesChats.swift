@@ -61,6 +61,8 @@ extension AppState {
     }
 
     func setAllProfilesChatsOn(_ on: Bool) {
+        // All picked anew, or left: a far profile it was narrowed to goes.
+        clearChatsFarProfile()
         updateAllProfilesChats { $0.isOn = on }
         if on { refreshAllProfilesCatalog() }
     }

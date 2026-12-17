@@ -949,6 +949,19 @@ struct V2ChatsView: View {
                 if !shell.hasChatVoiceBeside {
                     V2VoiceButton(context: .home, style: .capsule)
                 }
+            } else if let focus = appState.chatsFarProfileInEffect {
+                // Narrowed to another dashboard's profile: its new chat,
+                // made and opened there in place.
+                Button {
+                    Haptics.medium()
+                    appState.startNewChatInFarProfile(focus)
+                } label: {
+                    V2CapsuleIcon(systemImage: "square.and.pencil")
+                }
+                .buttonStyle(PressableButtonStyle())
+                .disabled(!appState.canTapNewChat)
+                .accessibilityLabel(AppLocalization.string("New Chat"))
+                .macTooltip(AppLocalization.string("New Chat"))
             } else if appState.isAllProfilesChatsOn && appState.allProfilesIncluded.count > 1 {
                 newChatInProfileMenu
             } else {
@@ -1496,7 +1509,8 @@ struct V2ChatsView: View {
     }
 
     private func filterRows(_ selection: V2FilterSelection, searching: Bool) -> [SessionSummary] {
-        renderMemo.filterRows(selection.rawValue, searching: searching) {
+        let farKey = appState.chatsFarProfileInEffect.map { "|far:" + $0.chipID } ?? ""
+        return renderMemo.filterRows(selection.rawValue + farKey, searching: searching) {
             uncachedFilterRows(selection, searching: searching)
         }
     }
@@ -1508,6 +1522,13 @@ struct V2ChatsView: View {
         return rows.filter { session in
             (session.combinedDashboardID ?? screen).map { dashboards.contains($0) } ?? false
         }
+    }
+
+    /// The rows of the far profile the strip narrowed All to; none keeps
+    /// every row.
+    static func rows(_ rows: [SessionSummary], onFarProfile focus: ChatsFarProfileFocus?) -> [SessionSummary] {
+        guard let focus else { return rows }
+        return rows.filter(focus.lists)
     }
 
     private func uncachedFilterRows(_ chosen: V2FilterSelection, searching: Bool, hiding: Bool = true) -> [SessionSummary] {
@@ -1534,6 +1555,9 @@ struct V2ChatsView: View {
             )
         }
         rows = Self.rows(rows, onDashboards: dashboards, screen: appState.activeDashboardID)
+        // Another dashboard's face picked on the strip: its profile's chats
+        // alone, in place (`chatsFarProfileInEffect`).
+        rows = Self.rows(rows, onFarProfile: appState.chatsFarProfileInEffect)
         // A search looks through every chat, a hidden project's or
         // source's too, and Needs approval lists every wait, as the amber
         // dot counts them. A source the filter chose lists its chats.
@@ -1687,7 +1711,8 @@ struct V2ChatsView: View {
             hits: contentSearch.hits,
             listed: displayed,
             known: known,
-            allowed: selection.isEmpty ? nil : filterRows(selection, searching: true),
+            // Narrowed to a far profile, only its chats, as the list above.
+            allowed: selection.isEmpty && appState.chatsFarProfileInEffect == nil ? nil : filterRows(selection, searching: true),
             activeProfile: appState.isAllProfilesChatsOn ? appState.activeProfile : "",
             owner: { session in
                 guard appState.isAllProfilesChatsOn else { return "" }
@@ -1845,6 +1870,10 @@ struct V2ChatsView: View {
                             ? AppLocalization.string("The chats here are hidden in Filter > Projects. Tick them again to show them.", table: .chat)
                             // The menu here hides nothing: another
                             // profile's or dashboard's choice did it.
+                            // Another dashboard's profile shown in place:
+                            // its Sources are changed on its own dashboard.
+                            : appState.chatsFarProfileInEffect != nil
+                                ? AppLocalization.string("This profile's chats are hidden in its Filter > Sources > Show in Chats. Switch to its dashboard to tick them again.", table: .chat)
                             : sourceChoiceProfile == nil || hiddenSources.isEmpty
                                 ? AppLocalization.string("The chats here are hidden in their profile's Filter > Sources > Show in Chats. Pick the profile to tick them again.", table: .chat)
                                 : AppLocalization.string("The chats here are hidden in Filter > Sources > Show in Chats. Tick them again to show them.", table: .chat))

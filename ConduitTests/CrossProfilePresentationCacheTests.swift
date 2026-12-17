@@ -3865,6 +3865,62 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertTrue(appState.otherCombinedDashboardsChats(excluding: []).isEmpty)
     }
 
+    /// Another combined dashboard's face on Chats' strip narrows All to
+    /// that profile's chats there, in place: no switch, All on, only its
+    /// rows listed. Leaving All, a switch, or that dashboard let go ends it;
+    /// one not kept connected leaves the tap to switch as before.
+    func testAFarFaceOnTheChatsStripNarrowsAllInPlace() async throws {
+        let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations)
+        await appState.switchDashboard(to: vps.id)
+        let kept = try XCTUnwrap(appState.runtime(for: mac.id), "Mac is kept")
+        kept.isConnected = true
+        appState.allProfilesChatsSettings[dashboard: vps.id].isOn = false
+
+        XCTAssertTrue(appState.focusChatsOnFarProfile("atlas", in: mac.id))
+        XCTAssertEqual(appState.activeDashboardID, vps.id, "no switch")
+        XCTAssertTrue(appState.isAllProfilesChatsOn, "All carries the far rows")
+        let focus = try XCTUnwrap(appState.chatsFarProfileInEffect)
+        XCTAssertEqual(focus, ChatsFarProfileFocus(dashboardID: mac.id, profile: "atlas"))
+
+        func row(_ id: String, _ profile: String, on dashboard: UUID?) -> SessionSummary {
+            var row = SessionSummary(id: id, alternateIds: [], title: id, model: "Hermes", updatedLabel: "now",
+                                     profile: profile, source: .chat, isActive: false, isArchived: false, lineageRootId: nil)
+            row.combinedDashboardID = dashboard
+            return row
+        }
+        let rows = [
+            row("here", "atlas", on: nil),
+            row("mac-atlas", "Atlas", on: mac.id),
+            row("mac-default", "default", on: mac.id),
+        ]
+        XCTAssertEqual(V2ChatsView.rows(rows, onFarProfile: focus).map(\.id), ["mac-atlas"],
+                       "its profile's chats there, under any spelling, and none of this dashboard's")
+        XCTAssertEqual(V2ChatsView.rows(rows, onFarProfile: nil).map(\.id), rows.map(\.id))
+
+        // All left: the far profile goes with it, and doesn't come back
+        // with All.
+        appState.setAllProfilesChatsOn(false)
+        XCTAssertNil(appState.chatsFarProfile)
+        appState.setAllProfilesChatsOn(true)
+        XCTAssertNil(appState.chatsFarProfileInEffect)
+
+        // A profile its Hermes no longer lists narrows nothing.
+        XCTAssertTrue(appState.focusChatsOnFarProfile("atlas", in: mac.id))
+        let listed = appState.combinedDashboardChats[mac.id]
+        appState.combinedDashboardChats[mac.id] = CombinedDashboardChats(
+            bridge: ObjectIdentifier(appState), profiles: ["default"], sessions: [], at: Date())
+        XCTAssertNil(appState.chatsFarProfileInEffect, "a deleted far profile doesn't hide every chat")
+        appState.combinedDashboardChats[mac.id] = listed
+
+        // Its dashboard let go: gone, and it doesn't come back with it.
+        XCTAssertTrue(appState.focusChatsOnFarProfile("atlas", in: mac.id))
+        appState.letGoCombinedDashboard(mac.id)
+        XCTAssertNil(appState.chatsFarProfile, "a dashboard no longer kept narrows nothing")
+        XCTAssertFalse(appState.focusChatsOnFarProfile("atlas", in: mac.id), "not kept: the tap switches")
+        XCTAssertFalse(appState.focusChatsOnFarProfile("default", in: vps.id), "the one on screen is a profile pick")
+    }
+
     /// A strip chip whose profile its Hermes deleted since the last read
     /// switches nothing, leaves the strip and its chats and waits go;
     /// neither dashboard's All changes, and a switch whose own list
