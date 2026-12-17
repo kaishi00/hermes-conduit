@@ -2752,6 +2752,7 @@ enum PulseTopicTint {
         case "fact": return .green
         case "deadline": return .orange
         case "next": return .indigo
+        case "prep": return .cyan
         default: return .secondary
         }
     }
