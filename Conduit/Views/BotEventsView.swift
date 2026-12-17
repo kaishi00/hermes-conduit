@@ -213,15 +213,7 @@ struct ConnectorEventRuleEditor: View {
          isNew: Bool, save: @escaping (ConnectorEventRule) async -> Bool,
          remove: ((ConnectorEventRule) async -> Bool)?) {
         self.sources = sources.contains(rule.source) ? sources : sources + [rule.source]
-        // A route the rule names that the host no longer lists stays, so it can be taken off.
-        // One row per name, whatever its case: a row's identity is its name.
-        // The same comparison the toggles use, so no two rows share one toggle.
-        var kept: [ConnectorWebhookRoute] = []
-        for route in webhookRoutes + rule.routes.map({ ConnectorWebhookRoute(name: $0) })
-        where !kept.contains(where: { $0.name.caseInsensitiveCompare(route.name) == .orderedSame }) {
-            kept.append(route)
-        }
-        self.webhookRoutes = kept
+        self.webhookRoutes = ConnectorWebhookRoute.rows(listed: webhookRoutes, ruleRoutes: rule.routes)
         self.botName = botName
         self.isNew = isNew
         self.save = save

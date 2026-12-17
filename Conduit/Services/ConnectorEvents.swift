@@ -166,6 +166,18 @@ struct ConnectorWebhookRoute: Identifiable, Equatable {
 
     var id: String { name }
 
+    /// The editor's rows: the host's routes, then the rule's routes the host
+    /// no longer lists (so they can be taken off), one row per name by the
+    /// comparison the toggles use, so no two rows share one toggle.
+    static func rows(listed: [ConnectorWebhookRoute], ruleRoutes: [String]) -> [ConnectorWebhookRoute] {
+        var kept: [ConnectorWebhookRoute] = []
+        for route in listed + ruleRoutes.map({ ConnectorWebhookRoute(name: $0) })
+        where !kept.contains(where: { $0.name.caseInsensitiveCompare(route.name) == .orderedSame }) {
+            kept.append(route)
+        }
+        return kept
+    }
+
     init(name: String, isMCP: Bool = false, server: String = "", event: String = "", description: String = "",
          events: [String] = []) {
         self.name = name
