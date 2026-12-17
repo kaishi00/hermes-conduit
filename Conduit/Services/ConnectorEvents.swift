@@ -114,9 +114,8 @@ struct ConnectorEventRules: Equatable {
     var supported: Bool
     var rules: [ConnectorEventRule]
     var log: [ConnectorEventLogEntry]
-    /// The platforms Conduit offers first; any other a gateway serves can be typed.
+    /// The platforms the editor lists; Other types any other a gateway serves.
     var sources: [String]
-    var perHour: Int
 
     init?(response: [String: Any]) {
         guard let rules = response["rules"] as? [[String: Any]] else { return nil }
@@ -126,7 +125,6 @@ struct ConnectorEventRules: Equatable {
             .compactMap { ConnectorEventLogEntry(json: $0.element, index: $0.offset) }
         let offered = (response["sources"] as? [Any] ?? []).compactMap { $0 as? String }
         sources = offered.isEmpty ? ConnectorEventSource.offered : offered
-        perHour = (response["limits"] as? [String: Any])?["per_hour"] as? Int ?? 20
     }
 }
 

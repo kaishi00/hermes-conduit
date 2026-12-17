@@ -36,6 +36,12 @@ struct BotEventsView: View {
         .task(id: appState.isConnected) {
             if rules == nil { await load() }
         }
+        // Recent Events again on a pull, and back from a rule's page, so an
+        // event sent to try a rule shows what became of it.
+        .refreshable { await load() }
+        .onAppear {
+            if rules != nil { Task { await load() } }
+        }
     }
 
     private func caption(_ text: String) -> some View {
@@ -170,6 +176,9 @@ struct ConnectorEventRuleEditor: View {
     @State private var isSaving = false
     @State private var failed = false
     @State private var confirmsDelete = false
+    /// Other was picked: the platform is typed.
+    @State private var typesSource = false
+    private static let other = "\u{0}other"
 
     init(rule: ConnectorEventRule, sources: [String], botName: String, isNew: Bool,
          save: @escaping (ConnectorEventRule) async -> Bool, remove: ((ConnectorEventRule) async -> Bool)?) {
@@ -203,11 +212,21 @@ struct ConnectorEventRuleEditor: View {
             ConduitSettingsSection(title: AppLocalization.string("From"), symbol: ConnectorEventSource.symbol(sourceName), tint: .conduitAccent) {
                 TextField(AppLocalization.string("Name (optional)", table: .bots), text: $rule.name)
                 ConduitMenuPicker(
-                    value: rule.source,
-                    choices: sources.map { (id: $0, title: ConnectorEventSource.name($0)) },
-                    onSelect: { rule.source = $0 }
+                    value: typesSource ? Self.other : rule.source,
+                    choices: sources.map { (id: $0, title: ConnectorEventSource.name($0)) }
+                        + [(id: Self.other, title: AppLocalization.string("Other"))],
+                    onSelect: { picked in
+                        typesSource = picked == Self.other
+                        rule.source = typesSource ? "" : picked
+                    }
                 ) {
                     Text(AppLocalization.string("Platform", table: .bots)).foregroundStyle(.secondary)
+                }
+                if typesSource {
+                    // Any platform this bot's gateway serves, by Hermes' name for it (irc, google_chat).
+                    TextField(AppLocalization.string("Platform", table: .bots), text: $rule.source)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
                 }
                 TextField(AppLocalization.string("Senders", table: .bots), text: $senders)
                     .textInputAutocapitalization(.never)
@@ -284,6 +303,7 @@ struct ConnectorEventRuleEditor: View {
                     Button(AppLocalization.string("Save")) {
                         Task { await commit() }
                     }
+                    .disabled(rule.source.trimmingCharacters(in: .whitespaces).isEmpty)
                     .accessibilityIdentifier("bot.events.save")
                 }
             }
@@ -295,6 +315,7 @@ struct ConnectorEventRuleEditor: View {
         saved.senders = ConnectorEventRule.list(senders)
         saved.chats = ConnectorEventRule.list(chats)
         saved.words = ConnectorEventRule.list(words)
+        saved.source = saved.source.trimmingCharacters(in: .whitespaces).lowercased()
         isSaving = true
         let done = await save(saved)
         isSaving = false
