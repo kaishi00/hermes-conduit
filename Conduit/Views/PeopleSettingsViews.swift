@@ -764,6 +764,8 @@ struct OwnPeersSection: View {
     @State private var actionError: String?
     /// The peer a change is saving: one at a time.
     @State private var changingID: String?
+    /// The save holding the switches; one a dashboard switch let go of leaves the hold alone.
+    @State private var changingSave: UUID?
     /// Bumped by each read and each saved mark, so a read that started before
     /// a mark was saved can't put the old mark back.
     @State private var generation = 0
@@ -837,7 +839,12 @@ struct OwnPeersSection: View {
 
     private func load(_ key: String) async {
         loadError = nil
-        if loaded?.key != key { actionError = nil }
+        if loaded?.key != key {
+            actionError = nil
+            // A save still out for the last dashboard doesn't hold this one's switches.
+            changingID = nil
+            changingSave = nil
+        }
         generation += 1
         let started = generation
         do {
@@ -845,7 +852,8 @@ struct OwnPeersSection: View {
             guard key == self.key, started == generation else { return }
             loaded = (key, peers)
         } catch {
-            guard !(error is CancellationError), !Task.isCancelled, key == self.key else { return }
+            // A read older than a saved mark or a newer read leaves what they show alone.
+            guard !(error is CancellationError), !Task.isCancelled, key == self.key, started == generation else { return }
             peopleLogger.notice("Own peers not read: \(LogRedaction.message(error), privacy: .public)")
             loadError = AppLocalization.string("Could not read your other Hermes: \(RoomLinksClient.message(for: error))", table: .rooms)
         }
@@ -857,23 +865,39 @@ struct OwnPeersSection: View {
         // The client of the Hermes this row came from, taken now: a dashboard switch before the task runs
         // can't send the mark to another Hermes.
         let client = appState.roomLinksClient
+        let save = UUID()
         changingID = peer.id
+        changingSave = save
         actionError = nil
         Task {
-            defer { if changingID == peer.id { changingID = nil } }
+            // Only this save frees the switches: one a dashboard switch let go of leaves a newer save's hold alone.
+            defer { if changingSave == save { changingID = nil; changingSave = nil } }
             do {
                 let marked = try await client.setOwnPeer(peer.id, own: own)
+                // A save a dashboard switch let go of may land after a newer one: read what the plugin keeps.
+                guard changingSave == save else {
+                    if key == self.key { await load(key) }
+                    return
+                }
                 guard key == self.key, let loaded, loaded.key == key else { return }
                 generation += 1
                 self.loaded = (key, loaded.peers.map { $0.id == peer.id ? RoomOwnPeer(id: $0.id, handles: $0.handles, rooms: $0.rooms, own: marked) : $0 })
                 Haptics.selection()
             } catch {
                 guard !(error is CancellationError), key == self.key else { return }
+                guard changingSave == save else {
+                    await load(key)
+                    return
+                }
                 Haptics.error()
                 peopleLogger.notice("Own peer not changed: \(LogRedaction.message(error), privacy: .public)")
                 actionError = AppLocalization.string("Could not change \(peer.name): \(RoomLinksClient.message(for: error))", table: .rooms)
                 // The mark may have been saved before the answer was lost: show what the plugin keeps now.
                 await load(key)
+                // The re-read shows the mark saved after all: the error no longer holds.
+                if let loaded, loaded.key == key, loaded.peers.first(where: { $0.id == peer.id })?.own == own {
+                    actionError = nil
+                }
             }
         }
     }
