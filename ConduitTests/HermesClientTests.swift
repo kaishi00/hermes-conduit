@@ -6736,6 +6736,46 @@ extension HermesClientTests {
         incoming.disconnect()
     }
 
+    /// A chat's names the outgoing client learned go with the socket, with
+    /// its running turn: an event under the runtime id on the new holder
+    /// moves the stored id's fences.
+    func testAHandedOnSocketKeepsAChatsNamesOneGroup() async throws {
+        ReplayCursors.shared.removeAll()
+        defer { ReplayCursors.shared.removeAll() }
+        let (outgoing, socket, transport) = try await connectedForHandOff()
+        outgoing.setSessionAuthorityForTesting(true)
+        let count = socket.sentTexts.count
+        let open = Task<SessionResumeResult, Error> { try await outgoing.openSession("chat-stored") }
+        await waitForSends(count + 1, on: socket)
+        guard socket.sentTexts.count > count else { return XCTFail("the resume was never sent") }
+        let resume = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(socket.sentTexts[count].utf8)) as? [String: Any])
+        try deliverReply([
+            "jsonrpc": "2.0", "id": try XCTUnwrap(resume["id"] as? Int),
+            "result": ["session_id": "run-1", "stored_session_id": "chat-stored", "running": true,
+                       "execution_generation": 4, "revision": 1, "messages": [Any]()],
+        ], on: socket)
+        _ = try await awaitResult(of: open, "the resume")
+
+        let incoming = makeClient(transport: transport)
+        XCTAssertTrue(outgoing.handOffSocket(to: incoming))
+        XCTAssertEqual(incoming.runningTurnGeneration(for: "chat-stored"), 4, "the running turn came with the socket")
+        try deliverReply([
+            "jsonrpc": "2.0", "method": "event",
+            "params": ["type": "message.complete", "session_id": "run-1", "execution_generation": 4,
+                       "payload": ["text": "done"]],
+        ], on: socket)
+        await flushMainActor()
+        XCTAssertNil(incoming.runningTurnGeneration(for: "chat-stored"), "the end under the runtime id reaches the stored id")
+        try deliverReply([
+            "jsonrpc": "2.0", "method": "event",
+            "params": ["type": "message.start", "session_id": "run-1", "execution_generation": 5],
+        ], on: socket)
+        await flushMainActor()
+        XCTAssertEqual(incoming.runningTurnGeneration(for: "chat-stored"), 5, "the next start too")
+        outgoing.disconnect()
+        incoming.disconnect()
+    }
+
     /// A resume carried over a hand-off, answered after the socket went
     /// on: the client holding the socket notes the chat's names, so an
     /// event under the runtime id moves the stored id's fences there.
