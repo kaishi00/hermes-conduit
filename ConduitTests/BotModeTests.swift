@@ -2511,7 +2511,7 @@ final class BotModeTests: XCTestCase {
     /// Chat under a Raiden chat's tap, 2026-12-17). The note goes once the
     /// route's own open replaces the chat, or when the route ends without
     /// it, and Back still stands the open down meanwhile.
-    func testARoutesProfileSwitchKeepsTheChatItOpensComing() async {
+    func testARoutesProfileSwitchKeepsTheChatItOpensComing() async throws {
         let harness = makeBotHarness(lifecycleOperations: .live)
         let appState = harness.appState
         appState.activeSessionId = "chat-a"
@@ -2546,7 +2546,20 @@ final class BotModeTests: XCTestCase {
         appState.holdChatScreenOpeningThroughSwitch(generation: toC)
         appState.markChatViewportReplacement()
         XCTAssertTrue(appState.chatScreenAwaitsAnotherChat)
-        appState.releaseChatScreenOpeningHeldThroughSwitch(generation: toC)
+        // The switch's chat lays out: that settles nothing of the route's.
+        appState.noteChatViewportTranscriptReplacement()
+        let laidOut = try XCTUnwrap(appState.chatViewportTransition)
+        appState.chatViewportLayoutDidSettle(
+            sessionKey: try XCTUnwrap(laidOut.expectedSessionKey),
+            transitionGeneration: toC,
+            transcriptRevision: try XCTUnwrap(laidOut.expectedTranscriptRevision),
+            renderRevision: 1,
+            receivedScopedPreference: true
+        )
+        XCTAssertEqual(appState.chatViewportTransition?.generation, toC, "the route's transition waits on its own chat")
+        XCTAssertTrue(appState.chatScreenAwaitsAnotherChat)
+        // The route ends without opening C.
+        appState.endNotificationOpenAttempt(id: UUID(), transitionGeneration: toC)
         XCTAssertFalse(appState.chatScreenAwaitsAnotherChat)
         XCTAssertNil(appState.chatViewportTransition, "the chat the switch put up isn't left frozen")
 
