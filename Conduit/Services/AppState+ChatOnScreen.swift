@@ -138,9 +138,23 @@ extension AppState {
         let durable = farChat.flatMap { owner in
             farRuntime?.conversationIdentityIndex.durableID(forRuntime: sessionID, profile: owner.profile)
         }
-        let seeds = [sessionID, durable, voiceSessionAliases.storedID(forRuntime: sessionID)].compactMap { $0 }
+        // The voice aliases are the phone's, not a dashboard's, so they stay
+        // out: one learned on the screen's dashboard could name a far chat.
+        let seeds = [sessionID, durable].compactMap { $0 }
         let rows = (combinedDashboardChats[far]?.sessions ?? []) + (farRuntime?.sessions ?? [])
-        return Self.ownSessionIDs(for: seeds, in: rows)
+        var ids = Self.ownSessionIDs(for: seeds, in: rows)
+        // A far Bot Chat goes by its kept copy's ids and its bot's canonical
+        // session too, as the screen's Bot Chats do (botChatBadgeSessionIDs).
+        let prefix = "\(far.uuidString)|"
+        for (key, copy) in farRuntime?.keptBotChatCopies ?? [:]
+        where key.hasPrefix(prefix) && !ids.isDisjoint(with: copy.sessionIDs) {
+            ids.formUnion(copy.sessionIDs)
+        }
+        for bot in farBotRoster(in: far) {
+            let canonical = [bot.canonicalSession?.id, bot.canonicalSession?.resolvedID].compactMap { $0 }
+            if !ids.isDisjoint(with: canonical) { ids.formUnion(canonical) }
+        }
+        return ids
     }
 
     /// The dashboard whose notifications the chat or room on screen reads.

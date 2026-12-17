@@ -385,12 +385,21 @@ extension NotificationCopyTests {
         farRow.storedSessionId = "far-stored"
         kept.runtime.sessions = [farRow]
         kept.runtime.conversationIdentityIndex.record(
-            runtimeID: "resumed-1", durableID: "far-durable", profile: "default", source: .resume
+            runtimeID: "resumed-1", durableID: "far-stored", profile: "default", source: .resume
+        )
+        kept.runtime.keptBotChatCopies["\(farID.uuidString)|atlas"] = AppState.KeptBotChatCopy(
+            sessionIDs: ["far-bot-canon", "far-bot-tip"],
+            transcript: OfflineCachedTranscript(sessionID: "far-bot-tip", title: "Atlas",
+                                                savedAt: Date(timeIntervalSince1970: 2_000), messages: [])
         )
         appState.keptDashboardRuntimes[farID] = kept
         addTeardownBlock { @MainActor in appState.keptDashboardRuntimes[farID] = nil }
         XCTAssertEqual(appState.shownChatNotificationSessionIDs(for: "runtime-1"), ["runtime-1", "far-stored"])
-        XCTAssertTrue(appState.shownChatNotificationSessionIDs(for: "resumed-1").contains("far-durable"))
+        // A resume under a fresh id reaches the row through its durable id,
+        // and so the row's old runtime id.
+        XCTAssertEqual(appState.shownChatNotificationSessionIDs(for: "resumed-1"), ["resumed-1", "far-stored", "runtime-1"])
+        // A far Bot Chat's kept copy names its other ids.
+        XCTAssertEqual(appState.shownChatNotificationSessionIDs(for: "far-bot-tip"), ["far-bot-tip", "far-bot-canon"])
 
         // A room on screen reads its own dashboard's, though the far chat
         // stays set under it.
