@@ -214,7 +214,7 @@ extension AppState {
     /// CarPlay reporting Voice unavailable.
     var canRunTransportRecovery: Bool {
         isSceneActive || isCarPlayVoiceSurfaceActive || isLockedVoiceSurfaceActive || isWatchVoiceCallActive || isNativeHermesCallActive
-            || isShortcutSendRunning
+            || isShortcutSendRunning || isFloatingLiveCardPiPActive
     }
 
     var isShortcutSendRunning: Bool { shortcutSendsRunning > 0 || shortcutConnectHeld }

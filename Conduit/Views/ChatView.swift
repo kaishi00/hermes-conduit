@@ -378,8 +378,6 @@ struct ChatView: View {
                     .transition(.conduitSlide(edge: .bottom, reduceMotion: composerReduceMotion))
             }
             planDock
-            // Predictive guesses (off unless turned on in Settings > Chat).
-            PredictiveRow(store: appState.predictive, appState: appState)
             // What the chat still runs in the background: its Kanban tasks
             // (desktop issue 553) and background processes, on one line
             // (desktop issue 779). Not under a saved copy of another chat,
@@ -3187,7 +3185,13 @@ struct ChatBoardView: View {
             } else if current.isEmpty {
                 RichLiveUpdatedLine(title: board.cards.first?.title)
             } else {
-                RichCardsView(cards: current, tabs: board.tabs && current.count > 1)
+                let canFloat = appState.offlineChatPresentation == nil && !rowState.isOffline
+                RichCardsView(
+                    cards: current,
+                    tabs: board.tabs && current.count > 1,
+                    floatingController: canFloat ? appState.floatingLiveCard : nil,
+                    onFloatLiveCard: canFloat ? { card in appState.toggleFloatLiveCard(card) } : nil
+                )
             }
             if followUps, rowID == rowState.followUpBoardRowID, !board.followUps.isEmpty {
                 RichBoardFollowUps(followUps: board.followUps, composer: appState.predictive,

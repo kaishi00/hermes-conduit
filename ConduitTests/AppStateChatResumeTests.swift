@@ -9015,6 +9015,15 @@ final class AppStateChatResumeTests: XCTestCase {
             )
         }
         try await held.waitForRequests(6)
+        func sentCount(_ fragment: String) -> Int {
+            held.sent.filter { ($0.query ?? "").contains(fragment) }.count
+        }
+        // Six requests can be out before the Cron list's own cron read is
+        // (Nightly 2026-12-16): wait for it, so the count below is the joiner's.
+        for _ in 0..<500 where sentCount("source=cron") < 2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(sentCount("source=cron"), 2, "the Cron list reads cron itself")
         // A list read meanwhile takes that page and reuses cached cron.
         let joiner = Task { @MainActor in
             await appState.loadSessions(
@@ -9035,9 +9044,6 @@ final class AppStateChatResumeTests: XCTestCase {
             _ = await joiner.value
             _ = await cronList.value
             return
-        }
-        func sentCount(_ fragment: String) -> Int {
-            held.sent.filter { ($0.query ?? "").contains(fragment) }.count
         }
         XCTAssertEqual(sentCount("archived=only"), 2, "the later read sent no page of its own")
         XCTAssertEqual(sentCount("source=cron"), 2, "nor a cron read: it reused the cached one")

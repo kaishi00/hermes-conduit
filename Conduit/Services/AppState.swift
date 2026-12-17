@@ -576,6 +576,9 @@ final class AppState: ObservableObject {
     /// with what each was read from: every Bots and Chats view reads them
     /// several times a redraw, hidden tabs' included (CombinedBotsMemo).
     var combinedBotsMemo = CombinedBotsMemo()
+    /// How long a sync's older pages wait before their failed read goes
+    /// again (loadDeferredCatalogPages). Test seam.
+    var deferredCatalogRetryDelay: Duration = .seconds(2)
     /// Each other combined dashboard's count of new Pulse cards (all-live
     /// stage 4d), read through its kept connection.
     @Published var combinedDashboardPulse: [UUID: CombinedDashboardPulse] = [:]
@@ -5169,6 +5172,45 @@ final class AppState: ObservableObject {
         let sync = PresentedScreensSync(defaults: defaults)
         sync.onCards = { [weak self] cards in self?.showPresentedCards(cards) }
         return sync
+    }()
+    /// Lightweight mirror flags for the lazy `floatingLiveCard` controller so
+    /// transport recovery, sign-out and privacy-shield checks never initialize
+    /// `AVSampleBufferDisplayLayer` unless a card was actually floated.
+    var isFloatingLiveCardActive = false
+    var isFloatingLiveCardPiPActive = false
+    var floatingLiveCardDashboardID: UUID?
+
+    /// Floating live card popped out of a chat into an in-app overlay and
+    /// system Picture in Picture (FloatingLiveCardController.swift, issue 4702).
+    lazy var floatingLiveCard: FloatingLiveCardController = {
+        let controller = FloatingLiveCardController()
+        controller.onActiveChanged = { [weak self] state in
+            self?.isFloatingLiveCardActive = state != nil
+            self?.floatingLiveCardDashboardID = state?.dashboardID
+        }
+        controller.onPiPActiveChanged = { [weak self] active in
+            guard let self else { return }
+            let wasActive = self.isFloatingLiveCardPiPActive
+            self.isFloatingLiveCardPiPActive = active
+            if wasActive, !active, !self.isSceneActive, !self.keptDashboardRuntimes.isEmpty {
+                self.dropKeptDashboardRuntimesAfterGrace()
+            }
+        }
+        controller.onRestoreFromPiP = { [weak self] state in
+            self?.openFloatingLiveCardChat(state)
+        }
+        controller.isBiometricLockRequired = { [weak self] in
+            self?.floatingCardDashboardRequiresBiometricLock ?? false
+        }
+        controller.canonicalDurableID = { [weak self] sessionID, dashboardID, profile in
+            guard let self else { return nil }
+            if let dashboardID, dashboardID != self.dashboardIDOnScreen,
+               let kept = self.keptDashboardRuntimes[dashboardID] {
+                return kept.runtime.conversationIdentityIndex.durableID(forRuntime: sessionID, profile: profile)
+            }
+            return self.conversationIdentityIndex.durableID(forRuntime: sessionID, profile: profile)
+        }
+        return controller
     }()
     /// A card Hermes showed during a Classic voice conversation, open over it.
     @Published var classicVoiceCard: PresentedCard?

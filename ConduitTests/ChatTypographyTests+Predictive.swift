@@ -963,4 +963,19 @@ extension ChatTypographyTests {
         }
         XCTAssertTrue(condition(), "timed out", file: file, line: line)
     }
+
+    /// The strip inside the composer grows and folds on a short ease, so the
+    /// composer doesn't jump, and just changes under Reduce Motion (mockup F).
+    func testPredictiveStripEasesShortAndNotUnderReduceMotion() {
+        XCTAssertNotNil(PredictiveRow.motion(reduceMotion: false))
+        XCTAssertNil(PredictiveRow.motion(reduceMotion: true))
+    }
+
+    /// The strip's whole message wraps at 250 pt too, never cut short.
+    func testPredictiveStripReplyWrapsPast250() {
+        let host = UIHostingController(rootView: PredictiveStripReply(text: "Vérifie s'il reste des billets pour le Can Can de 6 PM samedi soir", send: { _ in }, edit: { _ in }).fixedSize())
+        let size = host.sizeThatFits(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
+        XCTAssertLessThan(size.width, 280, "250 pt of text plus padding")
+        XCTAssertGreaterThan(size.height, 44, "taller than the one-line 44 pt target")
+    }
 }

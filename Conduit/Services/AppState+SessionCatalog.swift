@@ -33,7 +33,7 @@ extension AppState {
             var ownRead: UInt64?
             for attempt in 0..<2 {
                 if attempt > 0 {
-                    do { try await Task.sleep(for: Self.deferredCatalogRetryDelay) } catch { return }
+                    do { try await Task.sleep(for: self?.deferredCatalogRetryDelay ?? .seconds(2)) } catch { return }
                 }
                 // A sync abandoned for another profile or dashboard leaves the
                 // read to that workspace's own sync.
@@ -44,7 +44,7 @@ extension AppState {
                     guard self.sessionListReadTicket == ownRead else { return }
                     self.noteConnectionStep("Chat list read again after its failed read")
                 }
-                let readBefore = self.sessionListReadTicket
+                let readBefore = attempt == 0 ? self.sessionListReadTicket : nil
                 let listed = await self.loadSessions(
                     forceRefresh: false,
                     requiredViewportTransitionGeneration: nil,
@@ -52,14 +52,12 @@ extension AppState {
                     yieldsToNewerReads: true,
                     joinsReadInFlight: true
                 )
-                if listed { return }
+                guard !listed, let readBefore else { return }
                 ownRead = readBefore &+ 1
             }
         }
     }
 
-    /// How long the older pages' read waits before it goes again.
-    static let deferredCatalogRetryDelay: Duration = .seconds(2)
 
     /// The dashboard endpoint is authoritative. `session.list` is only a
     /// legacy fallback because it is backed by the gateway's current runtime
