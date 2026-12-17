@@ -1341,9 +1341,8 @@ extension AppState {
                 // Gap detected (the replay's own flag, or a poll event that
                 // jumped past unseen events): resync from the room's
                 // authoritative cursor instead of rendering a hole. The
-                // resync refreshes driver status itself. The page's own
-                // events still say who changed, so people are re-read too.
-                rereadActiveRoomPeopleForPosts(fresh)
+                // resync refreshes driver status itself, and reads the
+                // people for a roster change in the tail it takes.
                 await resyncActiveRoom(epoch: epoch)
                 return
             }
@@ -1548,6 +1547,7 @@ extension AppState {
     /// gap, and after a send whose accepted event skipped unseen events.
     private func resyncActiveRoom(epoch: Int) async {
         guard let client, let surface = activeRoomSurface, groupRoomEpoch == epoch else { return }
+        var bringsFirstLinked = false
         do {
             let (state, driver) = try await groupsState(client, roomID: surface.room.roomID)
             guard groupRoomEpoch == epoch, let surface = activeRoomSurface,
@@ -1557,17 +1557,13 @@ extension AppState {
                 await refreshGroupRooms()
                 return
             }
-            let wasLinked = hasLinkedPeople(surface.room)
             // A members answer adopted while this read was out keeps its
             // newer revision on screen, as the open does.
             if !(surface.copy == nil && surface.room.revision > state.revision) {
                 activeRoomSurface = GroupRoomSurface(dashboardID: surface.dashboardID, room: state)
             }
+            bringsFirstLinked = !hasLinkedPeople(surface.room) && hasLinkedPeople(activeRoomSurface?.room ?? state)
             activeRoomDriverStatus = driver
-            // Its first linked person came in what was missed (a poll's gap
-            // or a send that skipped events): read who's who, as the state
-            // poll does.
-            if !wasLinked, hasLinkedPeople(state) { Task { await self.readActiveRoomPeople(epoch: epoch) } }
             var fresh = GroupRoomReplay(roomID: state.roomID)
             let window = min(GroupRoomReplay.tailWindow, groupCapabilities?.maxLogLimit ?? 500)
             let start = max(0, (state.latestSeq ?? 0) - window)
@@ -1578,7 +1574,19 @@ extension AppState {
             activeRoomReplay = fresh
             activeRoomLogRead = state.roomID
             settlePendingRoomSend(from: fresh.events)
+            // What was missed (a poll's gap or a send that skipped events)
+            // may hold a roster change or a post nobody here can name yet:
+            // the tail goes to the one-at-a-time reread once it's in, as a
+            // poll's fresh events do. Its first linked person reads the
+            // people even when the tail asks for no read.
+            rereadActiveRoomPeopleForPosts(fresh.events)
+            if bringsFirstLinked, !activeRoomPeopleRereading {
+                Task { await self.readActiveRoomPeople(epoch: epoch) }
+            }
         } catch {
+            // The room is taken already: its people are read even when the
+            // tail isn't, since the next resync sees it linked.
+            if bringsFirstLinked, groupRoomEpoch == epoch { Task { await self.readActiveRoomPeople(epoch: epoch) } }
             // A failed resync keeps the current transcript; the next poll's
             // gap flag retries.
         }
