@@ -936,7 +936,9 @@ extension AppState {
                 }
             }
             // Hermes dropped while the chat opened: say so, not nothing.
-            if !started, !isVoiceInUse, errorMessage == nil {
+            // Connected, it was the user opening another chat meanwhile,
+            // which needs no word (`staysInOpenChat`).
+            if !started, !isVoiceInUse, errorMessage == nil, !isConnected {
                 errorMessage = AppLocalization.string("Reconnect to Hermes to start voice.")
             }
         }
