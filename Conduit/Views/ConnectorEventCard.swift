@@ -42,9 +42,9 @@ struct ConnectorEventCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             card
-            if let link = event.link {
+            if let link = event.link, let host = link.host {
                 Link(destination: link) {
-                    Label(AppLocalization.string("Open \(link.host ?? link.absoluteString)"),
+                    Label(AppLocalization.string("Open \(host)"),
                           systemImage: "arrow.up.right.square")
                         .scaledFont(.caption)
                         .lineLimit(1)
