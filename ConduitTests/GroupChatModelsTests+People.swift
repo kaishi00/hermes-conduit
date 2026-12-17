@@ -250,6 +250,45 @@ extension GroupChatModelsTests {
     }
 
     @MainActor
+    func testHermesPeersAreReadAndMarkedOnThisHermes() async throws {
+        // notifier#1644: Hermes' own peering, marked on this Hermes alone (Eric 2026-12-17).
+        var asked: [(path: String, method: String, body: [String: Any]?)] = []
+        let client = RoomLinksClient { path, method, body, _ in
+            asked.append((path, method, body))
+            if method == "GET" {
+                return ["ok": true, "peers": [
+                    ["peer_id": "install:mona", "handles": ["laifu", "laifu-2"],
+                     "rooms": [["room_id": "r1", "name": "Trip"], ["room_id": "r2", "name": " "]], "own": false],
+                    ["peer_id": "install:gone", "handles": [], "rooms": [], "own": true],
+                    ["peer_id": "", "own": true],
+                    ["peer_id": "install:odd"],
+                ]]
+            }
+            return ["ok": true, "peer": ["peer_id": "install:mona", "own": true]]
+        }
+        let peers = try await client.ownPeers()
+        XCTAssertEqual(peers, [RoomOwnPeer(id: "install:mona", handles: ["laifu", "laifu-2"], rooms: ["Trip"], own: false),
+                               RoomOwnPeer(id: "install:gone", handles: [], rooms: [], own: true)])
+        XCTAssertEqual(peers.map(\.name), ["@laifu, @laifu-2", "install:gone"])
+        let marked = try await client.setOwnPeer("install:mona", own: true)
+        XCTAssertTrue(marked)
+        XCTAssertEqual(asked.map(\.path), ["/api/plugins/conduit_push/rooms/own-peers", "/api/plugins/conduit_push/rooms/own-peers"])
+        XCTAssertEqual(asked.last?.method, "PUT")
+        XCTAssertEqual(asked.last?.body?["peer_id"] as? String, "install:mona")
+        XCTAssertEqual(asked.last?.body?["own"] as? Bool, true)
+        // An answer about another peer isn't this one's.
+        do {
+            _ = try await client.setOwnPeer("install:other", own: true)
+            XCTFail("an answer naming another peer isn't one")
+        } catch {}
+        let refusing = RoomLinksClient { _, _, _, _ in ["ok": true] }
+        do {
+            _ = try await refusing.ownPeers()
+            XCTFail("an answer without peers isn't one")
+        } catch {}
+    }
+
+    @MainActor
     func testYourOtherHermesBotsAreReadByLink() async throws {
         let answer: [String: Any] = ["ok": true, "links": [
             "own2": ["name": "Lab", "brings": true, "bots": [
