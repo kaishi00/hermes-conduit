@@ -5105,7 +5105,9 @@ extension AppStateMultiDashboardTests {
         let owner = PlanLimitsOwner(dashboardID: mac, profile: "default")
 
         let read = Task { await appState.refreshPlanLimits(maxAge: AppState.planLimitsRingMaxAge, afterChatOnScreen: true) }
-        try await Task.sleep(for: .milliseconds(200))
+        for _ in 0..<40 where appState.planLimits[owner] == nil {
+            try await Task.sleep(for: .milliseconds(25))
+        }
         XCTAssertEqual((appState.planLimits[owner]?.quotas ?? []).map(\.slug), ["openai"], "the kept quota shows while it waits")
         XCTAssertEqual(appState.planLimits[owner]?.askedAt, .distantPast, "not counted as asked")
 
@@ -5134,7 +5136,9 @@ extension AppStateMultiDashboardTests {
         let far = PlanLimitsOwner(dashboardID: vps.id, profile: "work")
 
         let read = Task { await appState.refreshPlanLimits(maxAge: AppState.planLimitsRingMaxAge, afterChatOnScreen: true) }
-        try await Task.sleep(for: .milliseconds(200))
+        for _ in 0..<40 where appState.planLimits[far] == nil {
+            try await Task.sleep(for: .milliseconds(25))
+        }
         XCTAssertEqual((appState.planLimits[far]?.quotas ?? []).map(\.slug), ["anthropic"], "the far chat's kept quota shows while it waits")
         XCTAssertEqual(appState.planLimits[far]?.askedAt, .distantPast, "not counted as asked")
         XCTAssertNil(appState.planLimits[PlanLimitsOwner(dashboardID: appState.activeDashboardID, profile: appState.activeProfile)], "the dashboard on screen's kept quota isn't put up for it")
