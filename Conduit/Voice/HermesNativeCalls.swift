@@ -243,13 +243,6 @@ final class HermesNativeCalls: NSObject {
         ringingBuilt && offersRinging
     }
 
-    /// Whether a Watch handoff `start` carried by a `ringSettled` push should
-    /// launch a Watch session: suppress only when this iPhone already owns the
-    /// settled call (confirmed settlement win or kept on its headset). While
-    /// settlement is still unresolved (`settlement == nil`) or when the Watch
-    /// won (`.alreadySettled(_, by: .watch)`), the start must still dispatch
-    /// so `connect` ending the iPhone call as `.answeredElsewhere` never
-    /// strands the call on both devices.
     /// Whether a sealed start for `ringID` is handed to the Watch: once,
     /// and never from a recovery read for a ring whose Watch call already
     /// took its start over the link (that would prepare the running call
@@ -259,6 +252,13 @@ final class HermesNativeCalls: NSObject {
         !handedOff && !(recovered && startedOverLink)
     }
 
+    /// Whether a Watch handoff `start` carried by a `ringSettled` push should
+    /// launch a Watch session: suppress only when this iPhone already owns the
+    /// settled call (confirmed settlement win or kept on its headset). While
+    /// settlement is still unresolved (`settlement == nil`) or when the Watch
+    /// won (`.alreadySettled(_, by: .watch)`), the start must still dispatch
+    /// so `connect` ending the iPhone call as `.answeredElsewhere` never
+    /// strands the call on both devices.
     nonisolated static func shouldStartWatchCall(
         hasStart: Bool,
         isAnsweredHere: Bool,
