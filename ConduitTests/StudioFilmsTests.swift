@@ -566,10 +566,12 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertNil(model.actionFailure)
         XCTAssertTrue(model.sentUnread)
         XCTAssertTrue(model.sentUnreadWasWithdraw, "a withdraw is said as taken back, not as sent")
+        XCTAssertEqual(model.sentUnreadNote, "Taken back. It leaves here once your Hermes answers again.")
         // the next act that goes in is said as sent again
         _ = await model.send(["op": "submit"], stub.client())
         XCTAssertTrue(model.sentUnread)
         XCTAssertFalse(model.sentUnreadWasWithdraw)
+        XCTAssertEqual(model.sentUnreadNote, "Sent to the film. It shows here once your Hermes answers again.")
     }
 
     func testAFileGoesUpUnderItsNameForTheAskItFills() async throws {
