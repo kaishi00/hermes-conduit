@@ -405,6 +405,17 @@ extension NotificationCopyTests {
         kept.runtime.botChatSessionProfiles["far-bot-fresh"] = "atlas"
         XCTAssertEqual(appState.shownChatNotificationSessionIDs(for: "far-bot-fresh"),
                        ["far-bot-fresh", "far-bot-canon", "far-bot-tip"])
+        // A copied bot sharing a stored id with it stays out once the owner
+        // is known.
+        kept.runtime.keptBotChatCopies["\(farID.uuidString)|scout"] = AppState.KeptBotChatCopy(
+            sessionIDs: ["scout-runtime", "far-bot-canon"],
+            transcript: OfflineCachedTranscript(sessionID: "scout-runtime", title: "Scout",
+                                                savedAt: Date(timeIntervalSince1970: 2_000), messages: [])
+        )
+        XCTAssertFalse(appState.shownChatNotificationSessionIDs(for: "far-bot-fresh").contains("scout-runtime"))
+        // A phone-wide voice alias never joins a far chat's ids.
+        _ = appState.voiceSessionAliases.learn(runtimeID: "runtime-1", storedID: "other-far-chat")
+        XCTAssertFalse(appState.shownChatNotificationSessionIDs(for: "runtime-1").contains("other-far-chat"))
 
         // A room on screen reads its own dashboard's, though the far chat
         // stays set under it.

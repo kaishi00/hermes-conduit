@@ -137,7 +137,7 @@ extension AppState {
         let farRuntime = keptDashboardRuntimes[far]?.runtime
         // A Bot Chat's resume records under its bot's profile, not the
         // dashboard's.
-        let bot = farRuntime?.botChatSessionProfiles[sessionID]
+        let bot = farRuntime?.botChatSessionProfiles[ChatScrollIdentityNormalization.sessionID(sessionID) ?? sessionID]
         let durable = (bot ?? farChat?.profile).flatMap { profile in
             farRuntime?.conversationIdentityIndex.durableID(forRuntime: sessionID, profile: profile)
         }
@@ -149,17 +149,24 @@ extension AppState {
         // A far Bot Chat goes by its kept copy's ids and its bot's canonical
         // session too, as the screen's Bot Chats do (botChatBadgeSessionIDs).
         let prefix = "\(far.uuidString)|"
-        // The bot is the one the far runtime noted for this id, else the one
-        // whose ids it shares.
-        let botKey = bot.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        // The bot is the one the far runtime noted for this id; only when it
+        // noted none, the one whose ids it shares (copied bots can share a
+        // stored id, so a known owner is never overridden by an overlap).
+        func owns(_ name: String, _ others: [String]) -> Bool {
+            if let bot { return Self.profilesMatch(name, bot) }
+            return !ids.isDisjoint(with: others)
+        }
         for (key, copy) in farRuntime?.keptBotChatCopies ?? [:] where key.hasPrefix(prefix) {
-            let copyBot = String(key.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if copyBot == botKey || !ids.isDisjoint(with: copy.sessionIDs) { ids.formUnion(copy.sessionIDs) }
+            if owns(String(key.dropFirst(prefix.count)), copy.sessionIDs) { ids.formUnion(copy.sessionIDs) }
         }
         for profile in farBotRoster(in: far) {
             let canonical = [profile.canonicalSession?.id, profile.canonicalSession?.resolvedID].compactMap { $0 }
-            if bot.map({ Self.profilesMatch(profile.name, $0) }) == true || !ids.isDisjoint(with: canonical) {
-                ids.formUnion(canonical)
+            if owns(profile.name, canonical) { ids.formUnion(canonical) }
+        }
+        // And every id the far runtime noted for that bot.
+        if let bot {
+            for (id, owner) in farRuntime?.botChatSessionProfiles ?? [:] where Self.profilesMatch(owner, bot) {
+                ids.insert(id)
             }
         }
         return ids
