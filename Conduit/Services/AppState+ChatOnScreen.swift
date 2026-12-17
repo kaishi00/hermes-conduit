@@ -160,7 +160,8 @@ extension AppState {
             if owns(String(key.dropFirst(prefix.count)), Array(copy.sessionIDs)) { ids.formUnion(copy.sessionIDs) }
         }
         for profile in farBotRoster(in: far) {
-            let canonical = [profile.canonicalSession?.id, profile.canonicalSession?.resolvedID].compactMap { $0 }
+            let canonical = [profile.canonicalSession?.id, profile.canonicalSession?.resolvedID]
+                .compactMap(ChatScrollIdentityNormalization.sessionID)
             if owns(profile.name, canonical) { ids.formUnion(canonical) }
         }
         // And every id the far runtime noted for that bot.
