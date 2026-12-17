@@ -757,6 +757,13 @@ extension AppState {
                 appendSlashOutput(AppLocalization.string("/retry can only send a text message again."), context: context)
                 return true
             }
+            // Edit and resend has nothing to put back for a turn whose words
+            // aren't text alone (a clip line Hermes wrote, #4698), so it
+            // takes nothing back either (#4762's review).
+            if editing != nil, target.text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true {
+                appendSlashOutput(AppLocalization.string("Only a typed message can be edited and sent again."), context: context)
+                return true
+            }
             // `hermes dashboard`'s `/undo N` has no fence: N is counted in
             // the snapshot (issue 2431). The turns are read again just
             // before it, so a chat another writer moved meanwhile (another

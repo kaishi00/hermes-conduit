@@ -159,7 +159,17 @@ extension AppState {
                floatingChecklist.sessionIDs.contains(durable) {
                 return true
             }
-            return floatingChecklist.sessionIDs.contains { active.sessionIDs.contains($0) }
+            let runtimeForDash = dashboardID.flatMap { runtime(for: $0) }
+            return floatingChecklist.sessionIDs.contains { id in
+                guard active.sessionIDs.contains(id) else { return false }
+                if let durable = active.durableSessionID, !durable.isEmpty,
+                   let runtimeForDash,
+                   let owner = runtimeForDash.conversationIdentityIndex.durableID(forRuntime: id, profile: active.profile),
+                   !owner.isEmpty, owner != durable {
+                    return false
+                }
+                return true
+            }
         }()
         if let dashboardID,
            (dashboardID == farChatDashboardID || allowedForFloat),

@@ -948,6 +948,50 @@ final class GroupChatModelsTests: XCTestCase {
         XCTAssertEqual(GroupRoomTurns.members([furina], namedBy: []), [furina])
     }
 
+    /// #4733's review: a former member keeps isFormer through a rename,
+    /// and a speaker named by a profile that a current and a former member
+    /// share is the current one, so its pictures still resolve.
+    func testAFormerMemberStaysFormerWhenRenamedAndACurrentOneSpeaksForASharedProfile() throws {
+        var former = try XCTUnwrap(GroupDecoders.member(any([
+            "member_id": "m-old", "profile": "furina", "handle": "furina", "display_name": "Furina",
+        ])))
+        former.isFormer = true
+        var bot = BotProfile(
+            name: "furina", botTitle: "Focalors", displayName: "Furina", profileDescription: "",
+            model: nil, provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
+            appearanceColor: nil, canonicalSession: nil, lastActive: nil
+        )
+        bot.previousNames = []
+        let renamed = GroupRoomTurns.members([former], namedBy: [bot])
+        XCTAssertEqual(renamed.map(GroupRoomTurns.displayName(of:)), ["Focalors"])
+        XCTAssertEqual(renamed.map(\.isFormer), [true])
+
+        let current = try XCTUnwrap(GroupDecoders.member(any([
+            "member_id": "m-new", "profile": "furina", "handle": "furina", "display_name": "Furina",
+        ])))
+        let said = GroupEvent(
+            roomID: "room", seq: 7, eventID: "e7", kind: "message.created",
+            actor: GroupActor(kind: "member", id: "furina", profile: "furina", displayName: nil, connectionID: nil),
+            authorityEpoch: nil, payload: [:], createdAt: 0
+        )
+        let speaker = GroupRoomTurns.speaker(of: said, members: [current, former])
+        XCTAssertEqual(speaker?.memberID, "m-new")
+        XCTAssertEqual(GroupRoomTurns.localProfile(of: speaker), "furina")
+        // A former peer sharing the profile finds nobody: its files are on its own host.
+        var formerPeer = try XCTUnwrap(GroupDecoders.member(any([
+            "member_id": "m-peer", "profile": "furina", "target": ["kind": "peer"],
+        ])))
+        formerPeer.isFormer = true
+        XCTAssertNil(GroupRoomTurns.speaker(of: said, members: [current, formerPeer]))
+        // By its own id, the former member is still found.
+        let old = GroupEvent(
+            roomID: "room", seq: 3, eventID: "e3", kind: "message.created",
+            actor: GroupActor(kind: "member", id: "m-old", profile: "furina", displayName: nil, connectionID: nil),
+            authorityEpoch: nil, payload: [:], createdAt: 0
+        )
+        XCTAssertEqual(GroupRoomTurns.speaker(of: old, members: [current, former])?.memberID, "m-old")
+    }
+
     func testAMembersFilesAreReadFromItsOwnLocalProfile() {
         let local = GroupDecoders.member(any(["member_id": "m1", "profile": " furina ", "handle": "furina"]))
         let explicit = GroupDecoders.member(any(["member_id": "m2", "profile": "nahida", "target": ["kind": "local"]]))

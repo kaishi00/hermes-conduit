@@ -355,8 +355,11 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         incomingIDs: Set<String>,
         sameChat: ((String, String) -> Bool)?
     ) -> ChatMatchResult {
+        // Only treat a durable ID already bound to `active` as authoritative;
+        // never infer `activeDurable` from a catalog row via a runtime alias,
+        // because Hermes may have rebound that runtime alias to a different
+        // chat whose live catalog row now has `id == runtime, storedSessionId == otherDurable`.
         let activeDurable = active.durableSessionID
-            ?? active.sessionIDs.compactMap { catalogDurableOwner?($0, active.dashboardID, active.profile) }.first
         let validKnownIDs: [String] = active.sessionIDs.filter { known in
             guard let activeDurable,
                   let owner = canonicalDurableID?(known, active.dashboardID, active.profile),
@@ -375,20 +378,22 @@ final class FloatingLiveCardController: NSObject, ObservableObject {
         if let activeDurable, !incomingOwners.isEmpty, !incomingOwners.contains(activeDurable) {
             return ChatMatchResult(matched: false, validKnownIDs: Array(validKnownSet), learnedDurableID: activeDurable, incomingOwners: incomingOwners)
         }
-        // Even if the floated chat had no durable ID at float time (e.g. brand-new
-        // chat mid-first-turn), reject an incoming runtime alias whose resolved
-        // durable owner belongs to an existing catalog row that does not include
-        // any of the floated chat's retained IDs.
-        if activeDurable == nil, !incomingOwners.isEmpty, let catalogDurableOwner {
-            let conflictingOwner = incomingOwners.contains { owner in
-                if let rowOwner = catalogDurableOwner(owner, active.dashboardID, active.profile),
-                   !active.sessionIDs.contains(rowOwner) {
-                    let knownMatch = active.sessionIDs.contains { known in
-                        catalogDurableOwner(known, active.dashboardID, active.profile) == rowOwner
-                    }
-                    if !knownMatch { return true }
+        // When the floated chat had no durable ID at float time (`activeDurable == nil`),
+        // reject any incoming update whose runtime ID is now claimed by a durable owner
+        // (via `canonicalDurableID` or a catalog row) that was NOT already among the
+        // floated chat's retained IDs — even if that catalog row now carries the
+        // rebound runtime ID as its live `row.id`.
+        if activeDurable == nil {
+            let catalogOwners = Set(incomingIDs.compactMap { id -> String? in
+                guard let owner = catalogDurableOwner?(id, active.dashboardID, active.profile), !owner.isEmpty else {
+                    return nil
                 }
-                return false
+                return owner
+            })
+            let allClaimedOwners = incomingOwners.union(catalogOwners)
+            let conflictingOwner = allClaimedOwners.contains { owner in
+                !active.sessionIDs.contains(owner)
+                    && (catalogDurableOwner?(owner, active.dashboardID, active.profile) != nil || catalogOwners.contains(owner))
             }
             if conflictingOwner {
                 return ChatMatchResult(matched: false, validKnownIDs: Array(validKnownSet), learnedDurableID: nil, incomingOwners: incomingOwners)

@@ -832,8 +832,9 @@ extension AppStateVoiceCapabilityTests {
             card,
             dashboardID: vps.id,
             profile: "default",
-            sessionID: "vps-chat-1",
-            sessionIDs: ["vps-chat-1"]
+            sessionID: "vps-rt-1",
+            sessionIDs: ["vps-rt-1", "vps-dur-1"],
+            durableSessionID: "vps-dur-1"
         )
         // Generic board taps (no floatingChecklist scope) and other chats on vps are still refused off-screen.
         XCTAssertThrowsError(try appState.richChecklistBridge(for: vps.id))
@@ -841,10 +842,18 @@ extension AppStateVoiceCapabilityTests {
             for: vps.id,
             floatingChecklist: (profile: "default", sessionIDs: ["other-vps-chat"])
         ))
-        // The active floating checklist's own profile + session receives vps's kept bridge.
+        // If vps rebinds "vps-rt-1" to a different durable chat, a checklist carrying only [vps-rt-1, vps-dur-other] is refused.
+        _ = appState.keptDashboardRuntimes[vps.id]?.runtime.conversationIdentityIndex.recordAuthoritative(
+            runtimeID: "vps-rt-1", durableID: "vps-dur-other", profile: "default", source: .resume
+        )
+        XCTAssertThrowsError(try appState.richChecklistBridge(
+            for: vps.id,
+            floatingChecklist: (profile: "default", sessionIDs: ["vps-rt-1", "vps-dur-other"])
+        ))
+        // The active floating checklist's own durable ID still receives vps's kept bridge.
         let bridge = try appState.richChecklistBridge(
             for: vps.id,
-            floatingChecklist: (profile: "default", sessionIDs: ["vps-chat-1"])
+            floatingChecklist: (profile: "default", sessionIDs: ["vps-rt-1", "vps-dur-1"])
         )
         XCTAssertTrue(bridge === held.bridge)
     }
@@ -1098,6 +1107,103 @@ extension AppStateVoiceCapabilityTests {
         let card2 = try XCTUnwrap(RichCard.cards(raw: [withFrames]).first)
         XCTAssertEqual(card1.normalizedJSON, card2.normalizedJSON,
                        "appending host-maintained frames must not invalidate composed card field/tap identity")
+    }
+
+    @MainActor
+    func testUnboundFloatRejectsReboundAliasWithRealisticLiveCatalogRow() throws {
+        let appState = AppState()
+        addTeardownBlock { @MainActor in appState.floatingLiveCard.dismiss() }
+        let profile = appState.activeProfile
+
+        // Brand-new chat A floats mid-first-turn with no durable ID yet ("rt-new").
+        let initial = try XCTUnwrap(RichCard.cards(raw: [[
+            "type": "status",
+            "title": "Fresh Deploy",
+            "live": "deploy",
+            "status": ["state": "Starting", "phase": "active"],
+        ]]).first)
+        appState.floatingLiveCard.float(
+            initial,
+            dashboardID: appState.activeDashboardID,
+            profile: profile,
+            sessionID: "rt-new",
+            sessionIDs: ["rt-new"],
+            durableSessionID: nil
+        )
+
+        // Hermes rebinds "rt-new" to chat B with the realistic live catalog shape:
+        // `id == "rt-new"`, `storedSessionId == "dur-b"`, `alternateIds == ["dur-b"]`.
+        var rowB = SessionSummary(
+            id: "rt-new",
+            alternateIds: ["dur-b"],
+            title: "Other Chat B",
+            model: "Hermes",
+            updatedLabel: "now",
+            profile: profile,
+            source: .chat,
+            isActive: true,
+            isArchived: false,
+            lineageRootId: nil
+        )
+        rowB.storedSessionId = "dur-b"
+        appState.sessions = [rowB]
+        _ = appState.conversationIdentityIndex.recordAuthoritative(
+            runtimeID: "rt-new", durableID: "dur-b", profile: profile, source: .resume
+        )
+
+        let hijack = #"{"ok":true,"cards":[{"type":"status","title":"Other Deploy","live":"deploy","status":{"state":"Hijacked by B","phase":"done"}}]}"#
+        appState.observeFloatingLiveCardStreamEvent(
+            .toolComplete(sessionId: "rt-new", toolName: RichCard.toolName, toolOutput: hijack, toolID: "tc-hijack-live-row")
+        )
+        XCTAssertEqual(appState.floatingLiveCard.active?.card.status?.state, "Starting",
+                       "unbound float must reject rebound runtime alias even when chat B's live catalog row uses id == runtime")
+        XCTAssertNil(appState.floatingLiveCard.active?.durableSessionID,
+                     "rejected rebound alias must not bind durableSessionID to chat B")
+    }
+
+    @MainActor
+    func testBoundFloatPostSwitchUpdateIgnoresNilProfileRuntimeOnlyRow() throws {
+        let appState = AppState()
+        addTeardownBlock { @MainActor in appState.floatingLiveCard.dismiss() }
+        appState.activeProfile = "work"
+        let initial = try XCTUnwrap(RichCard.cards(raw: [[
+            "type": "status",
+            "title": "Work Build",
+            "live": "build",
+            "status": ["state": "Step 1", "phase": "active"],
+        ]]).first)
+        appState.floatingLiveCard.float(
+            initial,
+            dashboardID: appState.activeDashboardID,
+            profile: "work",
+            workspaceProfile: "work",
+            sessionID: "rt-work",
+            sessionIDs: ["rt-work", "dur-work"],
+            durableSessionID: "dur-work"
+        )
+        appState.activeProfile = "personal"
+        // A nil-profile runtime-only catalog row for the floated chat's own runtime ID.
+        appState.sessions = [
+            SessionSummary(
+                id: "rt-work",
+                alternateIds: [],
+                title: "Work Build",
+                model: "Hermes",
+                updatedLabel: "now",
+                profile: nil,
+                source: .chat,
+                isActive: true,
+                isArchived: false,
+                lineageRootId: nil
+            )
+        ]
+
+        let update = #"{"ok":true,"cards":[{"type":"status","title":"Work Build","live":"build","status":{"state":"Step 2","phase":"done"}}]}"#
+        appState.observeFloatingLiveCardStreamEvent(
+            .toolComplete(sessionId: "rt-work", toolName: RichCard.toolName, toolOutput: update, toolID: "tc-nil-prof")
+        )
+        XCTAssertEqual(appState.floatingLiveCard.active?.card.status?.state, "Step 2",
+                       "nil-profile runtime-only row for the floated chat itself must not block post-switch updates")
     }
 
     @MainActor

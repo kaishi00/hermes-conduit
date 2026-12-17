@@ -813,9 +813,17 @@ extension AppState {
                let floatedDurable = floated.durableSessionID, !floatedDurable.isEmpty {
                 let activeOwner = conversationIdentityIndex.durableID(forRuntime: streamSessionId, profile: activeProfile)
                 let activeCatalogClaimsOtherChat = sessions.contains(where: { row in
-                    (row.profile.map { Self.profilesMatch($0, activeProfile) } ?? true)
-                        && (row.id == streamSessionId || row.storedSessionId == streamSessionId || row.alternateIds.contains(streamSessionId))
-                        && (row.storedSessionId ?? row.id) != floatedDurable
+                    guard (row.profile.map { Self.profilesMatch($0, activeProfile) } ?? true),
+                          (row.id == streamSessionId || row.storedSessionId == streamSessionId || row.alternateIds.contains(streamSessionId)) else {
+                        return false
+                    }
+                    // A nil-profile runtime-only row (`id == streamSessionId`, `storedSessionId == nil`)
+                    // for a runtime ID already belonging to the bound float is not evidence of another chat.
+                    if row.profile == nil, row.storedSessionId == nil, row.id == streamSessionId,
+                       floated.sessionIDs.contains(streamSessionId) {
+                        return false
+                    }
+                    return (row.storedSessionId ?? row.id) != floatedDurable
                 })
                 let activeConflicts =
                     (activeOwner != nil && activeOwner != floatedDurable)

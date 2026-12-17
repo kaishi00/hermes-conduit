@@ -609,7 +609,7 @@ struct BackgroundProcessCard: View {
 /// One tool call in an agent's Live output (issue 4544): the chat's icon and
 /// words for the tool, what it was about beside them, and, when Hermes kept
 /// a preview, a chevron that opens it under the row with the tool's own name.
-private struct SubagentToolRow: View {
+struct SubagentToolRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let name: String
     let preview: String?
@@ -621,7 +621,9 @@ private struct SubagentToolRow: View {
     private var label: ChatStepLabel { ChatStepLabel(toolName: name, input: arguments) }
     /// What the collapsed row says it was about: the preview's first line,
     /// else the subject the arguments name.
-    private var about: String? {
+    private var about: String? { Self.about(preview: preview, label: label, arguments: arguments) }
+
+    static func about(preview: String?, label: ChatStepLabel, arguments: String?) -> String? {
         if let preview, let first = preview.split(whereSeparator: \.isNewline).first {
             return String(first)
         }
@@ -740,10 +742,15 @@ private struct DelegateAgentTailSheet: View {
                                     case .tool(let id, let name, let preview, let arguments):
                                         SubagentToolRow(name: name, preview: preview, arguments: arguments,
                                                         opened: openedTools.contains(id)) {
-                                            // Reading: new output no longer pulls the sheet down.
-                                            following = false
                                             withAnimation(.snappy) {
-                                                if openedTools.contains(id) { openedTools.remove(id) } else { openedTools.insert(id) }
+                                                if openedTools.contains(id) {
+                                                    openedTools.remove(id)
+                                                } else {
+                                                    // Reading: new output no longer pulls the sheet down
+                                                    // (closing a row leaves following as it was).
+                                                    following = false
+                                                    openedTools.insert(id)
+                                                }
                                             }
                                         }
                                     }
@@ -819,9 +826,8 @@ private struct DelegateAgentTailSheet: View {
                 let next = await load()
                 failed = next == nil
                 if let next {
+                    openedTools = SubagentTail.keptOpen(openedTools, was: tail?.entries ?? [], now: next.entries)
                     tail = next
-                    // A row that left the window lets go of its id.
-                    openedTools.formIntersection(next.entries.map(\.id))
                 }
                 lines = activity()
                 loaded = true
