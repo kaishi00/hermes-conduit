@@ -2296,16 +2296,18 @@ final class HermesClientTests: XCTestCase {
 
         let (second, socket) = try await authorityClient()
         before = socket.sentTexts.count
-        let reopened = Task { try await second.openSession("local-1") }
+        let reopened = Task { try await second.openSession("local-1", profile: "analyst") }
         await waitForSends(before + 2, on: socket)
         let replay = try sentFrame(socket, at: before)
         XCTAssertEqual(replay["method"] as? String, "session.events.since")
         let params = try XCTUnwrap(replay["params"] as? [String: Any])
         XCTAssertEqual(params["session_id"] as? String, "local-1")
+        XCTAssertEqual(params["profile"] as? String, "analyst", "the resume's own profile, as the resume names")
         XCTAssertEqual(params["last_seen"] as? Int, 14)
         XCTAssertEqual(params["replay_epoch"] as? String, "epoch-a")
         let resume = try sentFrame(socket, at: before + 1)
         XCTAssertEqual(resume["method"] as? String, "session.resume", "the resume goes without waiting for the replay")
+        XCTAssertEqual((resume["params"] as? [String: Any])?["profile"] as? String, "analyst")
         // The replay's answer is no request's: dropped, the resume's lands.
         try await deliverFrame(["jsonrpc": "2.0", "id": try XCTUnwrap(replay["id"] as? Int),
                                 "result": ["events": [Any](), "snapshot_required": false]], to: socket)
@@ -2358,6 +2360,22 @@ final class HermesClientTests: XCTestCase {
         }
         XCTAssertNil(cursors.cursor(dashboard: "d", session: "s"), "the oldest goes past the capacity")
         XCTAssertNotNil(cursors.cursor(dashboard: "d", session: "other-0"))
+    }
+
+    /// A chat's ids share one cursor: an event under the runtime id moves
+    /// the one a return resumes by.
+    func testAChatsIdsShareOneReplayCursor() {
+        let cursors = ReplayCursors()
+        cursors.note(ReplayCursor(epoch: "e", sequence: 5), dashboard: "d", sessions: ["asked", "runtime", "stored"])
+        cursors.advance(to: 12, dashboard: "d", session: "runtime")
+        XCTAssertEqual(cursors.cursor(dashboard: "d", session: "stored"), ReplayCursor(epoch: "e", sequence: 12))
+        XCTAssertEqual(cursors.cursor(dashboard: "d", session: "asked")?.sequence, 12)
+        cursors.note(ReplayCursor(epoch: "f", sequence: 2), dashboard: "d", sessions: ["stored"])
+        XCTAssertEqual(cursors.cursor(dashboard: "d", session: "runtime"), ReplayCursor(epoch: "f", sequence: 2))
+        cursors.note(ReplayCursor(epoch: "g", sequence: 1), dashboard: "d", sessions: ["runtime", "other"])
+        cursors.advance(to: 7, dashboard: "d", session: "other")
+        XCTAssertEqual(cursors.cursor(dashboard: "d", session: "stored")?.sequence, 7, "still one chat")
+        XCTAssertNil(cursors.cursor(dashboard: "elsewhere", session: "stored"))
     }
 
     func testOnlyTheAuthorityReadyMarksTheSocketAsTheAuthority() async throws {

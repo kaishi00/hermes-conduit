@@ -3653,15 +3653,18 @@ final class HermesClient: ObservableObject {
     ///
     /// Only on the session authority, for a chat this socket hasn't resumed
     /// yet, with a cursor an earlier socket kept.
-    private func sendReconnectReplay(for sessionId: String) {
+    private func sendReconnectReplay(for sessionId: String, profile: String?) {
         guard speaksSessionAuthority, !resumedOnThisSocket.contains(sessionId),
               let cursor = ReplayCursors.shared.cursor(dashboard: connection.baseUrl, session: sessionId),
               let socket, socket.closeCode == .invalid, isConnected else { return }
-        let params = scopeParams([
+        // The resume's own profile wins, as it does for the resume.
+        var replay: [String: Any] = [
             "session_id": sessionId,
             "last_seen": cursor.sequence,
             "replay_epoch": cursor.epoch
-        ])?.mapValues { AnyCodable.from($0) }
+        ]
+        if let profile { replay["profile"] = profile }
+        let params = scopeParams(replay)?.mapValues { AnyCodable.from($0) }
         let request = JsonRpcRequest(id: incrementRequestId(), method: "session.events.since", params: params)
         guard let body = try? JSONEncoder().encode(request) else { return }
         logger.notice("Sending the reconnect replay ahead of a resume")
@@ -3676,10 +3679,8 @@ final class HermesClient: ObservableObject {
         resumedOnThisSocket.formUnion(ids)
         guard speaksSessionAuthority, let epoch = object["replay_epoch"]?.stringValue, !epoch.isEmpty,
               let sequence = Self.exactIntValue(object["last_sequence"]), sequence >= 0 else { return }
-        for id in ids {
-            ReplayCursors.shared.note(ReplayCursor(epoch: epoch, sequence: sequence),
-                                      dashboard: connection.baseUrl, session: id)
-        }
+        ReplayCursors.shared.note(ReplayCursor(epoch: epoch, sequence: sequence),
+                                  dashboard: connection.baseUrl, sessions: ids)
     }
 
     /// An event's `seq` moves its chat's cursor on, within the epoch its
@@ -3711,7 +3712,7 @@ final class HermesClient: ObservableObject {
         if let profile, !profile.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             params["profile"] = profile
         }
-        sendReconnectReplay(for: sessionId)
+        sendReconnectReplay(for: sessionId, profile: params["profile"] as? String)
         let result = try await shapedRPC(timeout: Self.resumeTimeout(omitMessages: omitMessages)) { authority in
             var shaped = params
             if !omitMessages && !authority {
@@ -8655,36 +8656,74 @@ final class ReplayCursors {
     /// Enough for every chat a person opens in a day; past it the oldest go.
     static let capacity = 256
 
-    private var cursors: [String: ReplayCursor] = [:]
-    private var order: [String] = []
+    /// One cursor per chat, shared by every id the chat answered to (the
+    /// id asked for, the runtime id its events carry, the stored id a later
+    /// return resumes by), so an event moves it for all of them.
+    private var cursors: [Int: ReplayCursor] = [:]
+    private var members: [Int: Set<String>] = [:]
+    private var groupOf: [String: Int] = [:]
+    private var order: [Int] = []
+    private var nextGroup = 0
 
     private static func key(_ dashboard: String, _ session: String) -> String { dashboard + "\n" + session }
 
     func cursor(dashboard: String, session: String) -> ReplayCursor? {
-        cursors[Self.key(dashboard, session)]
+        groupOf[Self.key(dashboard, session)].flatMap { cursors[$0] }
     }
 
-    /// A resume's cursor replaces what was kept: it is the server's own word.
     func note(_ cursor: ReplayCursor, dashboard: String, session: String) {
-        let key = Self.key(dashboard, session)
-        if cursors.updateValue(cursor, forKey: key) == nil {
-            order.append(key)
-            if order.count > Self.capacity {
-                cursors.removeValue(forKey: order.removeFirst())
-            }
+        note(cursor, dashboard: dashboard, sessions: [session])
+    }
+
+    /// A resume's cursor replaces what was kept: it is the server's own
+    /// word, for every id it answered for.
+    func note(_ cursor: ReplayCursor, dashboard: String, sessions: Set<String>) {
+        let keys = Set(sessions.filter { !$0.isEmpty }.map { Self.key(dashboard, $0) })
+        guard !keys.isEmpty else { return }
+        let group: Int
+        if let kept = keys.compactMap({ groupOf[$0] }).first {
+            group = kept
+        } else {
+            group = nextGroup
+            nextGroup += 1
+            order.append(group)
         }
+        for key in keys {
+            if let other = groupOf[key], other != group { leave(key, group: other) }
+            groupOf[key] = group
+        }
+        members[group, default: []].formUnion(keys)
+        cursors[group] = cursor
+        while order.count > Self.capacity { drop(order.removeFirst()) }
     }
 
     /// An event moves a kept cursor forward, never back.
     func advance(to sequence: Int, dashboard: String, session: String) {
-        let key = Self.key(dashboard, session)
-        guard var cursor = cursors[key], sequence > cursor.sequence else { return }
+        guard let group = groupOf[Self.key(dashboard, session)], var cursor = cursors[group],
+              sequence > cursor.sequence else { return }
         cursor.sequence = sequence
-        cursors[key] = cursor
+        cursors[group] = cursor
+    }
+
+    private func leave(_ key: String, group: Int) {
+        members[group]?.remove(key)
+        if members[group]?.isEmpty == true {
+            order.removeAll { $0 == group }
+            drop(group)
+        }
+    }
+
+    private func drop(_ group: Int) {
+        for key in members.removeValue(forKey: group) ?? [] where groupOf[key] == group {
+            groupOf.removeValue(forKey: key)
+        }
+        cursors.removeValue(forKey: group)
     }
 
     func removeAll() {
         cursors.removeAll()
+        members.removeAll()
+        groupOf.removeAll()
         order.removeAll()
     }
 }
