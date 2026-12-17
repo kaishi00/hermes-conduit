@@ -107,6 +107,11 @@ extension AppState {
             rows.append(["member_id": bot.name, "profile": bot.name, "handle": handle, "display_name": bot.displayLabel])
         }
         let epoch = groupRoomEpoch
+        // Where the change was asked from: its answer goes to this
+        // dashboard's list and room screen, never to another one shown
+        // meanwhile or to a linked copy of the same room.
+        let runtime = shownRuntime
+        let dashboardID = surface.dashboardID
         let changed: GroupRoom
         do {
             if let operation = groupChatOperations.membersUpdate {
@@ -127,22 +132,29 @@ extension AppState {
         // The host took it: the room it answered with goes on screen and in
         // the list even when the room was opened again meanwhile, so Members
         // shows it and doesn't offer the bot again (adoptChangedRoom keeps to
-        // the same room).
-        adoptChangedRoom(changed)
+        // the same room on the same dashboard).
+        adoptChangedRoom(changed, onRuntime: runtime, dashboardID: dashboardID)
         if groupRoomEpoch == epoch { await pollActiveRoomNow(epoch: epoch) }
         return nil
     }
 
     /// Take the room the host answered a roster change with: its members
     /// and revision, on screen and in the room list, so Members shows the
-    /// change and the next one sends the new revision.
-    func adoptChangedRoom(_ changed: GroupRoom) {
-        if let index = groupRooms.firstIndex(where: { $0.roomID == changed.roomID }),
-           groupRooms[index].revision <= changed.revision {
-            groupRooms[index] = changed
+    /// change and the next one sends the new revision. With `runtime` and
+    /// `dashboardID` (an answer that came back across an await), the list
+    /// is that dashboard's and the screen takes it only while it still
+    /// shows that dashboard's hosted room, not a linked copy of it.
+    func adoptChangedRoom(_ changed: GroupRoom, onRuntime runtime: DashboardRuntime? = nil, dashboardID: UUID? = nil) {
+        act(onRuntime: runtime ?? shownRuntime) {
+            if let index = groupRooms.firstIndex(where: { $0.roomID == changed.roomID }),
+               groupRooms[index].revision <= changed.revision {
+                groupRooms[index] = changed
+            }
         }
+        if let runtime, runtime !== shownRuntime { return }
         guard let surface = activeRoomSurface, surface.room.roomID == changed.roomID,
               surface.room.revision <= changed.revision else { return }
+        if let dashboardID, surface.dashboardID != dashboardID || surface.copy != nil { return }
         activeRoomSurface = GroupRoomSurface(dashboardID: surface.dashboardID, room: changed, copy: surface.copy)
     }
 
