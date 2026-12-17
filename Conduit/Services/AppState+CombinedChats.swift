@@ -143,6 +143,7 @@ extension AppState {
             // pass.
             if !stale, !answered, let listed, let last = combinedDashboardChats[id], last.profiles != listed {
                 combinedDashboardChats[id] = Self.combinedChats(last, keepingProfiles: listed, unread: unread, at: now)
+                endFarFocusesNoLongerListed(on: id)
                 wroteAny = true
             }
             guard !stale, answered else { continue }
@@ -186,6 +187,7 @@ extension AppState {
                 cronAt: cronAt,
                 unreadProfiles: unread
             )
+            endFarFocusesNoLongerListed(on: id)
             // A profile whose saved order is still owed its host goes along
             // even with no pinned chat left, so the retry reaches it.
             let pinnedProfiles = Array(Set(
@@ -351,6 +353,15 @@ extension AppState {
 
     /// The far profile is one its dashboard's last read still lists (or
     /// none was read yet).
+    /// A far profile Chats was narrowed to that its Hermes no longer
+    /// lists: the narrowing ends for good, so the profile made again later
+    /// under the same name doesn't bring it back untapped.
+    func endFarFocusesNoLongerListed(on dashboardID: UUID) {
+        if let focus = chatsFarProfile, focus.dashboardID == dashboardID, !farProfileStillListed(focus) {
+            clearChatsFarProfile()
+        }
+    }
+
     func farProfileStillListed(_ focus: ChatsFarProfileFocus) -> Bool {
         guard let listed = combinedDashboardChats[focus.dashboardID]?.profiles, !listed.isEmpty else { return true }
         return listed.contains { profilesMatch($0, focus.profile) }
@@ -382,8 +393,8 @@ extension AppState {
         // One at a time, as New Chat (`canTapNewChat` dims it meanwhile).
         guard !isStartingNewChat else { return }
         isStartingNewChat = true
-        // A chat opened or a tab left meanwhile is the newer choice: the
-        // chat made isn't opened over it, nor a switch made for it.
+        // A chat opened meanwhile is the newer choice: the chat made isn't
+        // opened over it, nor a switch made for it.
         let navigation = chatNavigationGeneration
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -400,8 +411,12 @@ extension AppState {
                 if let said { self.showChatOpenFailure(said) }
             case .notInPlace:
                 guard stillWanted(),
+                      // Still this narrowing (All or another face tapped
+                      // meanwhile ends it), or the switch it asked for has
+                      // landed, which ends the narrowing itself.
                       await self.switchForCombinedProfile(in: focus.dashboardID, profile: focus.profile, stillWanted: { [weak self] in
-                          self?.chatNavigationGeneration == navigation
+                          guard let self, self.chatNavigationGeneration == navigation else { return false }
+                          return self.chatsFarProfile == focus || self.activeDashboardID == focus.dashboardID
                       }) else { return }
                 self.startNewChat()
             }

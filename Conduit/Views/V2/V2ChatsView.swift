@@ -1870,6 +1870,10 @@ struct V2ChatsView: View {
                             ? AppLocalization.string("The chats here are hidden in Filter > Projects. Tick them again to show them.", table: .chat)
                             // The menu here hides nothing: another
                             // profile's or dashboard's choice did it.
+                            // Another dashboard's profile shown in place:
+                            // its Sources are changed on its own dashboard.
+                            : appState.chatsFarProfileInEffect != nil
+                                ? AppLocalization.string("This profile's chats are hidden in its Filter > Sources > Show in Chats. Switch to its dashboard to tick them again.", table: .chat)
                             : sourceChoiceProfile == nil || hiddenSources.isEmpty
                                 ? AppLocalization.string("The chats here are hidden in their profile's Filter > Sources > Show in Chats. Pick the profile to tick them again.", table: .chat)
                                 : AppLocalization.string("The chats here are hidden in Filter > Sources > Show in Chats. Tick them again to show them.", table: .chat))

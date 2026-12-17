@@ -579,6 +579,9 @@ struct V2VoiceButtonContent: View, Equatable {
 /// new chat in its folder. Voice moves to the top bar's New chat slot.
 struct V2NewChatButton: View {
     let context: V2VoiceContext
+    /// Chats' list is the tab showing: only there does a narrowing to
+    /// another dashboard's profile decide where the new chat goes.
+    var onChatsList = false
     @EnvironmentObject private var appState: AppState
     @Environment(\.v2MainButtonDiameter) private var mainButtonDiameter
     /// A creation in a project's folder in flight: a second tap doesn't
@@ -623,7 +626,7 @@ struct V2NewChatButton: View {
                 // Chats narrowed to another dashboard's profile: its new
                 // chat, made and opened there in place, as Chats' own
                 // New Chat makes it.
-                if case .home = context, let focus = appState.chatsFarProfileInEffect {
+                if onChatsList, case .home = context, let focus = appState.chatsFarProfileInEffect {
                     appState.startNewChatInFarProfile(focus)
                     return
                 }

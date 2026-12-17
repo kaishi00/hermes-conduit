@@ -798,7 +798,8 @@ struct V2ProfileStrip: View {
         .accessibilityIdentifier("v2.profile.\(dashboardID.uuidString).\(profile)")
         .accessibilityLabel(AppLocalization.string("\(profile) profile", table: .chat))
         .accessibilityValue(Self.spokenValue(waiting: waiting, also: dashboardName.isEmpty ? nil : dashboardName))
-        .accessibilityHint(showsAllChip && appState.runtime(for: dashboardID)?.isConnected == true
+        // The face already shown: a tap does nothing, so no hint.
+        .accessibilityHint(isSelected ? "" : showsAllChip && appState.runtime(for: dashboardID)?.isConnected == true
             ? AppLocalization.string("Shows this profile's chats", table: .chat)
             : AppLocalization.string("Switches to that dashboard and this profile", table: .chat))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
