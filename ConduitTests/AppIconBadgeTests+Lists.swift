@@ -330,11 +330,15 @@ extension NotificationCopyTests {
     func testAScheduledRunsChangeCountsTheBadgeAgain() {
         let defaults = makeScratchDefaults("BadgeCronRecount")
         let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        // The run is seen first, so the change below moves no read state:
+        // only the scheduled runs' own watch can count again.
+        appState.cronSessions = [badgeRow("cron-run", profile: appState.activeProfile, source: .cron, unread: false)]
         let changes = appState.appIconBadgeChanges()
         defer { changes.cancel() }
         appState.appIconBadgeRefresh?.cancel()
         appState.appIconBadgeRefresh = nil
-        appState.cronSessions = [badgeRow("cron-run", profile: appState.activeProfile, source: .cron, unread: false)]
+        appState.cronSessions = [badgeRow("cron-run", profile: appState.activeProfile, title: "Renamed", source: .cron,
+                                          unread: false)]
         XCTAssertNotNil(appState.appIconBadgeRefresh, "A scheduled run's change schedules a count")
         appState.appIconBadgeRefresh?.cancel()
     }
@@ -366,6 +370,27 @@ extension NotificationCopyTests {
         screenRow.storedSessionId = "screen-stored"
         appState.sessions = [screenRow]
         XCTAssertEqual(appState.shownChatNotificationSessionIDs(for: "runtime-1"), ["runtime-1"])
+
+        // Its own dashboard's rows and identity index name it: a row's stored
+        // id, and the durable id a resume under a fresh runtime id recorded
+        // before the far list shows it.
+        let farConnection = HermesConnection(baseUrl: "https://127.0.0.9:1", ticket: "far")
+        let kept = KeptDashboardRuntime(
+            client: HermesClient(connection: farConnection, profile: "default"),
+            bridge: DashboardTicketBridge(baseURL: farConnection.baseUrl, dashboardID: farID),
+            connection: farConnection,
+            keptAt: Date()
+        )
+        var farRow = badgeRow("runtime-1", profile: "default")
+        farRow.storedSessionId = "far-stored"
+        kept.runtime.sessions = [farRow]
+        kept.runtime.conversationIdentityIndex.record(
+            runtimeID: "resumed-1", durableID: "far-durable", profile: "default", source: .resume
+        )
+        appState.keptDashboardRuntimes[farID] = kept
+        addTeardownBlock { @MainActor in appState.keptDashboardRuntimes[farID] = nil }
+        XCTAssertEqual(appState.shownChatNotificationSessionIDs(for: "runtime-1"), ["runtime-1", "far-stored"])
+        XCTAssertTrue(appState.shownChatNotificationSessionIDs(for: "resumed-1").contains("far-durable"))
 
         // A room on screen reads its own dashboard's, though the far chat
         // stays set under it.

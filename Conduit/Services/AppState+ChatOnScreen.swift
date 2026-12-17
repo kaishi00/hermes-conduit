@@ -131,8 +131,16 @@ extension AppState {
         guard let far = farChatDashboardID, far != activeDashboardID else {
             return chatOwnSessionIDs(for: sessionID).union(botChatBadgeSessionIDs(for: sessionID) ?? [])
         }
-        let rows = (combinedDashboardChats[far]?.sessions ?? []) + (keptDashboardRuntimes[far]?.runtime.sessions ?? [])
-        return Self.ownSessionIDs(for: sessionID, in: rows)
+        // As the screen's chats do: a chat resumed under a new runtime id
+        // the far list may not show yet is known by its durable id too, read
+        // from the far runtime's own identity index.
+        let farRuntime = keptDashboardRuntimes[far]?.runtime
+        let durable = farChat.flatMap { owner in
+            farRuntime?.conversationIdentityIndex.durableID(forRuntime: sessionID, profile: owner.profile)
+        }
+        let seeds = [sessionID, durable, voiceSessionAliases.storedID(forRuntime: sessionID)].compactMap { $0 }
+        let rows = (combinedDashboardChats[far]?.sessions ?? []) + (farRuntime?.sessions ?? [])
+        return Self.ownSessionIDs(for: seeds, in: rows)
     }
 
     /// The dashboard whose notifications the chat or room on screen reads.
