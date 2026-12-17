@@ -27,7 +27,7 @@ struct PredictiveRow: View {
     /// than jumping (a change the store publishes animates only this view).
     @State private var shown: Shown?
 
-    private struct Shown: Equatable {
+    struct Shown: Equatable {
         var next: [Predictive.Guess]
         var replies: [Predictive.Guess]
     }
@@ -49,21 +49,29 @@ struct PredictiveRow: View {
         reduceMotion ? nil : .easeOut(duration: 0.18)
     }
 
-    private var wanted: Shown? {
+    private var wanted: Shown? { Self.shown(store, repliesOn: repliesOn, pauseOn: pauseOn) }
+
+    /// What the strip shows for the store and the two switches: a paused
+    /// draft's guesses under While I pause, an empty composer's replies under
+    /// Suggested replies, and no reply while something is staged with no draft,
+    /// since a tap would send it along (#1990). Nil while folded or empty.
+    static func shown(_ store: PredictiveStore, repliesOn: Bool, pauseOn: Bool) -> Shown? {
         guard store.isShowing, !store.isFolded else { return nil }
-        let next = visibleNext
-        let replies = visibleReplies
-        return next.isEmpty && replies.isEmpty ? nil : Shown(next: next, replies: replies)
+        let forDraft = !store.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let next = pauseOn ? store.currentNext : []
+        let replies: [Predictive.Guess]
+        if !forDraft && store.hasStagedAttachments {
+            replies = []
+        } else {
+            replies = (forDraft ? pauseOn : repliesOn) ? store.currentReplies : []
+        }
+        // One chip per wording: the strip keys its chips by their words.
+        return next.isEmpty && replies.isEmpty ? nil : Shown(next: unique(next), replies: unique(replies))
     }
 
-    private var visibleNext: [Predictive.Guess] { pauseOn ? store.currentNext : [] }
-
-    /// Whole messages: a reply's suggestions, or a paused draft's.
-    private var visibleReplies: [Predictive.Guess] {
-        let forDraft = !store.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        // A reply sent with a photo staged would take the photo along.
-        guard forDraft || !store.hasStagedAttachments else { return [] }
-        return (forDraft ? pauseOn : repliesOn) ? store.currentReplies : []
+    private static func unique(_ guesses: [Predictive.Guess]) -> [Predictive.Guess] {
+        var seen = Set<String>()
+        return guesses.filter { seen.insert($0.text).inserted }
     }
 
     private func strip(_ shown: Shown) -> some View {
@@ -71,11 +79,13 @@ struct PredictiveRow: View {
             HStack(spacing: 0) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 0) {
-                        ForEach(Array(shown.next.enumerated()), id: \.offset) { index, guess in
+                        // Keyed by kind and words, so a refreshed guess is a new
+                        // chip, not the old one's view with new text.
+                        ForEach(Array(shown.next.enumerated()), id: \.element.text) { index, guess in
                             if index > 0 { PredictiveStripDivider() }
                             continuationChip(guess)
                         }
-                        ForEach(Array(shown.replies.enumerated()), id: \.offset) { index, guess in
+                        ForEach(Array(shown.replies.enumerated()), id: \.element.text) { index, guess in
                             if index > 0 || !shown.next.isEmpty { PredictiveStripDivider() }
                             replyChip(guess)
                         }

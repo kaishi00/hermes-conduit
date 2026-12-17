@@ -311,8 +311,8 @@ final class ComposerEmptiness: ObservableObject {
     }
 }
 
-/// What the suggestion row above the composer shows. Kept apart from
-/// AppState so a new guess redraws the row, not the chat.
+/// What the suggestion strip inside the composer's top shows. Kept apart
+/// from AppState so a new guess redraws the strip, not the chat.
 @MainActor
 final class PredictiveStore: ObservableObject {
     /// The chat and the reply the guesses belong to.
