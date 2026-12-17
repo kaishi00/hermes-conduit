@@ -469,7 +469,7 @@ enum KanbanActivityFormatter {
             // Hermes' own `initial_status` code reads as what it means.
             let reason = string("reason")
             return Row(
-                label: AppLocalization.string("Blocked", table: .tasks),
+                label: AppLocalization.string("Blocked"),
                 detail: reason == KanbanBlockedQuestion.createdBlockedReason ? AppLocalization.string("Created as Blocked", table: .tasks) : reason
             )
         case "unblocked":
