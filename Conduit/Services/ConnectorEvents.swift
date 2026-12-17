@@ -19,6 +19,12 @@ struct ConnectorEventRule: Identifiable, Equatable {
     var senders: [String]
     var chats: [String]
     var words: [String]
+    /// A webhook rule's filters: the routes it comes through (an MCP event
+    /// subscription is one) and the event types, or type.action.
+    var routes: [String] = []
+    var events: [String] = []
+
+    var isWebhook: Bool { source == ConnectorEventSource.webhook }
 
     /// A new rule as the plugin makes one: a notice, the headline and the
     /// first 500 characters, the message's own chat still running (Eric,
@@ -55,6 +61,8 @@ struct ConnectorEventRule: Identifiable, Equatable {
         senders = Self.strings(json["senders"])
         chats = Self.strings(json["chats"])
         words = Self.strings(json["words"])
+        routes = Self.strings(json["routes"])
+        events = Self.strings(json["events"])
     }
 
     private static func strings(_ value: Any?) -> [String] {
@@ -62,10 +70,22 @@ struct ConnectorEventRule: Identifiable, Equatable {
     }
 
     /// The plugin's field names, for a save: every field the editor shows.
+    /// A webhook rule's own filters go only with a webhook rule, so a plugin
+    /// from before them (which refuses a field it doesn't know) still saves
+    /// every other rule.
     var fields: [String: Any] {
-        ["name": name, "source": source, "enabled": enabled, "delivery": delivery.rawValue,
-         "content": content.rawValue, "bot_chat_only": botChatOnly, "senders": senders, "chats": chats,
-         "words": words]
+        var fields: [String: Any] = [
+            "name": name, "source": source, "enabled": enabled, "delivery": delivery.rawValue,
+            "content": content.rawValue, "bot_chat_only": botChatOnly, "words": words,
+        ]
+        if isWebhook {
+            fields["routes"] = routes
+            fields["events"] = events
+        } else {
+            fields["senders"] = senders
+            fields["chats"] = chats
+        }
+        return fields
     }
 
     /// The rule's name, or the plugin's own label for one without
@@ -116,6 +136,8 @@ struct ConnectorEventRules: Equatable {
     var log: [ConnectorEventLogEntry]
     /// The platforms the editor lists; Other types any other a gateway serves.
     var sources: [String]
+    /// The webhook routes and MCP event subscriptions a webhook rule can name.
+    var webhookRoutes: [ConnectorWebhookRoute]
 
     init?(response: [String: Any]) {
         guard let rules = response["rules"] as? [[String: Any]] else { return nil }
@@ -125,12 +147,59 @@ struct ConnectorEventRules: Equatable {
             .compactMap { ConnectorEventLogEntry(json: $0.element, index: $0.offset) }
         let offered = (response["sources"] as? [Any] ?? []).compactMap { $0 as? String }
         sources = offered.isEmpty ? ConnectorEventSource.offered : offered
+        webhookRoutes = (response["webhook_routes"] as? [[String: Any]] ?? []).compactMap(ConnectorWebhookRoute.init(json:))
+    }
+}
+
+/// A webhook route the bot's deliveries come through, as the plugin lists
+/// it (webhook_routes.describe): one that starts an agent run, for this
+/// bot's profile. An MCP event subscription is one too, named by its server
+/// and event.
+struct ConnectorWebhookRoute: Identifiable, Equatable {
+    let name: String
+    let isMCP: Bool
+    let server: String
+    let event: String
+    let description: String
+    /// The event types the route takes (its own filter), when it has one.
+    let events: [String]
+
+    var id: String { name }
+
+    init(name: String, isMCP: Bool = false, server: String = "", event: String = "", description: String = "",
+         events: [String] = []) {
+        self.name = name
+        self.isMCP = isMCP
+        self.server = server
+        self.event = event
+        self.description = description
+        self.events = events
+    }
+
+    init?(json: [String: Any]) {
+        guard let name = json["name"] as? String, !name.isEmpty else { return nil }
+        let server = json["server"] as? String ?? ""
+        let event = json["event"] as? String ?? ""
+        self.init(name: name, isMCP: json["kind"] as? String == "mcp" && !server.isEmpty && !event.isEmpty,
+                  server: server, event: event, description: json["description"] as? String ?? "",
+                  events: (json["events"] as? [Any] ?? []).compactMap { $0 as? String })
+    }
+
+    /// "linear", or an MCP subscription as "tracker: ticket.created".
+    var title: String { isMCP ? "\(server): \(event)" : name }
+
+    var subtitle: String {
+        if isMCP { return AppLocalization.string("MCP event", table: .bots) }
+        if !description.isEmpty { return description }
+        return events.joined(separator: ", ")
     }
 }
 
 enum ConnectorEventSource {
+    /// A webhook route's deliveries, MCP event subscriptions' included.
+    static let webhook = "webhook"
     static let offered = ["email", "slack", "telegram", "discord", "whatsapp", "signal", "sms", "matrix",
-                          "mattermost", "teams"]
+                          "mattermost", "teams", webhook]
 
     /// A platform as people know it, as the plugin names it (event_routes.SOURCE_NAMES).
     static func name(_ platform: String) -> String {
@@ -149,6 +218,7 @@ enum ConnectorEventSource {
         case "google_chat": return "Google Chat"
         case "irc": return "IRC"
         case "line": return "LINE"
+        case "webhook": return "Webhook"
         default:
             return platform.replacingOccurrences(of: "_", with: " ").capitalized
         }
@@ -159,6 +229,7 @@ enum ConnectorEventSource {
         case "email": return "envelope"
         case "sms", "imessage": return "message"
         case "slack", "discord", "mattermost", "teams", "matrix", "irc": return "number"
+        case "webhook", "mcp": return "bolt.horizontal"
         default: return "bubble.left.and.bubble.right"
         }
     }
@@ -210,8 +281,8 @@ final class ConnectorEventsClient {
 }
 
 /// An event a rule brought to the Bot Chat, as the plugin writes it
-/// (event_routes.NOTICE_HEADER and WAKE_HEADER, then From, In, Subject or
-/// Headline, then the sender's words fenced as data). A notice is a note in
+/// (event_routes.NOTICE_HEADER and WAKE_HEADER, then From, In, Event,
+/// Subject or Headline, Link, then the sender's words fenced as data). A notice is a note in
 /// the chat; a woken one is the turn's trigger, with the bot's reply below.
 struct ConnectorEvent: Equatable {
     let rule: String
@@ -220,7 +291,11 @@ struct ConnectorEvent: Equatable {
     let woke: Bool
     var from = ""
     var place = ""
+    /// A webhook's event type and action ("Issue.create").
+    var kind = ""
     var headline = ""
+    /// A webhook's link (its issue or pull request), http or https only.
+    var link: URL?
     var words = ""
 
     private static let header = try? NSRegularExpression(
@@ -248,6 +323,10 @@ struct ConnectorEvent: Equatable {
                 event.headline = String(line.dropFirst(9))
             } else if line.hasPrefix("Headline: ") {
                 event.headline = String(line.dropFirst(10))
+            } else if line.hasPrefix("Event: ") {
+                event.kind = String(line.dropFirst(7))
+            } else if line.hasPrefix("Link: ") {
+                event.link = Self.webLink(String(line.dropFirst(6)))
             }
             index += 1
         }
@@ -265,8 +344,17 @@ struct ConnectorEvent: Equatable {
     /// has no name of its own.
     var title: String { rule }
 
-    /// Who sent it and where, on one line.
+    /// Who sent it and where (or which event), on one line.
     var byline: String {
-        [from, place].filter { !$0.isEmpty }.joined(separator: " · ")
+        [from, place, kind].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    /// The link the plugin wrote, only as a web page: outside content never
+    /// opens an app or a file.
+    static func webLink(_ text: String) -> URL? {
+        guard let url = URL(string: text.trimmingCharacters(in: .whitespaces)),
+              let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              let host = url.host, !host.isEmpty else { return nil }
+        return url
     }
 }

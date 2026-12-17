@@ -62706,6 +62706,826 @@
           }
         }
       }
+    },
+    "Bring messages that reach %@ on email, Slack or another platform it’s connected to, and webhook or MCP events, into its Bot Chat. They’re shown as outside content, never as your words." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hol Nachrichten, die %@ per E-Mail, Slack oder über eine andere verbundene Plattform erreichen, sowie Webhook- und MCP-Ereignisse in seinen Bot-Chat. Sie erscheinen als fremder Inhalt, nie als deine Worte."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trae a su Bot Chat los mensajes que llegan a %@ por correo, Slack u otra plataforma conectada, y los eventos de webhook o MCP. Se muestran como contenido externo, nunca como tus palabras."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Amène dans son Bot Chat les messages qui parviennent à %@ par e-mail, Slack ou une autre plateforme connectée, ainsi que les événements webhook ou MCP. Ils s’affichent comme du contenu extérieur, jamais comme vos mots."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bawa pesan yang sampai ke %@ lewat email, Slack, atau platform lain yang terhubung, serta peristiwa webhook atau MCP, ke Bot Chat-nya. Pesan ditampilkan sebagai konten luar, tidak pernah sebagai kata-katamu."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Porta nella sua Bot Chat i messaggi che arrivano a %@ via email, Slack o un’altra piattaforma collegata, e gli eventi webhook o MCP. Sono mostrati come contenuto esterno, mai come parole tue."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メール、Slack、その他の接続済みプラットフォームで %@ に届いたメッセージと、Webhook や MCP のイベントを Bot チャットに届けます。あなたの言葉ではなく、外部のコンテンツとして表示されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이메일, Slack 또는 연결된 다른 플랫폼으로 %@에게 온 메시지와 웹훅·MCP 이벤트를 Bot 채팅으로 가져옵니다. 내 말이 아닌 외부 콘텐츠로 표시됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przenoś do jego Bot Chatu wiadomości, które docierają do %@ przez e-mail, Slacka lub inną połączoną platformę, oraz zdarzenia webhooków i MCP. Są pokazywane jako treść z zewnątrz, nigdy jako Twoje słowa."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traga para o Bot Chat as mensagens que chegam a %@ por e-mail, Slack ou outra plataforma conectada, e os eventos de webhook ou MCP. Elas aparecem como conteúdo externo, nunca como suas palavras."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Переносите в его Bot Chat сообщения, которые приходят %@ по почте, в Slack или на другую подключённую платформу, а также события вебхуков и MCP. Они показываются как внешний контент, а не как ваши слова."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ adlı bota e-posta, Slack veya bağlı başka bir platformdan gelen mesajları ve webhook ya da MCP olaylarını Bot Sohbetine getir. Senin sözlerin olarak değil, dış içerik olarak gösterilirler."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将通过电子邮件、Slack 或其他已连接平台发给 %@ 的消息，以及 Webhook 或 MCP 事件，带到它的 Bot 聊天中。它们显示为外部内容，绝不会当作你的话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將透過電子郵件、Slack 或其他已連接平台傳給 %@ 的訊息，以及 Webhook 或 MCP 事件，帶到它的 Bot 聊天中。它們顯示為外部內容，絕不會當作你的話。"
+          }
+        }
+      }
+    },
+    "Event types" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ereignistypen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tipos de evento"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Types d’événement"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jenis peristiwa"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tipi di evento"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "イベントの種類"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이벤트 유형"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Typy zdarzeń"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tipos de evento"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Типы событий"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Olay türleri"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "事件类型"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "事件類型"
+          }
+        }
+      }
+    },
+    "MCP event" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MCP-Ereignis"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Evento MCP"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Événement MCP"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peristiwa MCP"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Evento MCP"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MCP イベント"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MCP 이벤트"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zdarzenie MCP"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Evento MCP"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Событие MCP"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MCP olayı"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MCP 事件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MCP 事件"
+          }
+        }
+      }
+    },
+    "No webhook routes or MCP event subscriptions reach %@ yet. Add one in Hermes, and it shows here." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch erreichen keine Webhook-Routen oder MCP-Ereignis-Abos %@. Füge in Hermes eine hinzu, dann erscheint sie hier."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todavía no llega a %@ ninguna ruta de webhook ni suscripción a eventos MCP. Añade una en Hermes y aparecerá aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune route webhook ni aucun abonnement à des événements MCP n’atteint encore %@. Ajoutez-en un dans Hermes et il apparaîtra ici."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Belum ada rute webhook atau langganan peristiwa MCP yang sampai ke %@. Tambahkan di Hermes, dan akan muncul di sini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessuna route webhook o iscrizione a eventi MCP raggiunge ancora %@. Aggiungine una in Hermes e comparirà qui."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ に届く Webhook ルートや MCP イベントの購読はまだありません。Hermes で追加するとここに表示されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아직 %@에게 오는 웹훅 경로나 MCP 이벤트 구독이 없습니다. Hermes에서 추가하면 여기에 표시됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Do %@ nie trafia jeszcze żadna trasa webhooka ani subskrypcja zdarzeń MCP. Dodaj ją w Hermesie, a pojawi się tutaj."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhuma rota de webhook ou assinatura de eventos MCP chega a %@ ainda. Adicione uma no Hermes e ela aparece aqui."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "К %@ пока не ведёт ни один маршрут вебхука и ни одна подписка на события MCP. Добавьте её в Hermes, и она появится здесь."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ adlı bota henüz hiçbir webhook rotası veya MCP olay aboneliği ulaşmıyor. Hermes'te bir tane ekle, burada görünür."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前还没有 Webhook 路由或 MCP 事件订阅到达 %@。在 Hermes 中添加一个，它就会显示在这里。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前還沒有 Webhook 路由或 MCP 事件訂閱到達 %@。在 Hermes 中新增一個，它就會顯示在這裡。"
+          }
+        }
+      }
+    },
+    "Pick none to bring events from every route." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle keine aus, um Ereignisse aller Routen zu holen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No elijas ninguna para traer eventos de todas las rutas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "N’en choisissez aucune pour recevoir les événements de toutes les routes."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jangan pilih satu pun untuk membawa peristiwa dari semua rute."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non sceglierne nessuna per ricevere gli eventi di tutte le route."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "何も選ばなければ、すべてのルートのイベントを届けます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아무것도 고르지 않으면 모든 경로의 이벤트를 가져옵니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie wybieraj żadnej, aby przenosić zdarzenia ze wszystkich tras."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não escolha nenhuma para trazer eventos de todas as rotas."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не выбирайте ни одного, чтобы получать события со всех маршрутов."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tüm rotalardan olay getirmek için hiçbirini seçme."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不选任何一项即可接收所有路由的事件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不選任何一項即可接收所有路由的事件。"
+          }
+        }
+      }
+    },
+    "Separated by commas, such as Issue or pull_request. Add the action after a dot for only that: Issue.create." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durch Kommas getrennt, etwa Issue oder pull_request. Hänge die Aktion nach einem Punkt an, um nur diese zu holen: Issue.create."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Separados por comas, como Issue o pull_request. Añade la acción tras un punto para solo esa: Issue.create."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Séparés par des virgules, comme Issue ou pull_request. Ajoutez l’action après un point pour n’avoir qu’elle : Issue.create."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dipisahkan koma, misalnya Issue atau pull_request. Tambahkan aksi setelah titik untuk hanya itu: Issue.create."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Separati da virgole, come Issue o pull_request. Aggiungi l’azione dopo un punto per avere solo quella: Issue.create."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カンマ区切りで、Issue や pull_request など。ドットの後にアクションを付けるとそれだけに絞れます: Issue.create。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "쉼표로 구분합니다(예: Issue, pull_request). 점 뒤에 동작을 붙이면 그것만 가져옵니다: Issue.create."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozdzielone przecinkami, np. Issue lub pull_request. Dodaj akcję po kropce, aby tylko ją: Issue.create."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Separados por vírgulas, como Issue ou pull_request. Adicione a ação depois de um ponto para só ela: Issue.create."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Через запятую, например Issue или pull_request. Добавьте действие после точки, чтобы только его: Issue.create."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Virgülle ayrılmış, ör. Issue veya pull_request. Yalnızca o eylem için noktadan sonra ekle: Issue.create."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用逗号分隔，例如 Issue 或 pull_request。在点号后加上动作即可只接收该动作：Issue.create。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以逗號分隔，例如 Issue 或 pull_request。在點號後加上動作即可只接收該動作：Issue.create。"
+          }
+        }
+      }
+    },
+    "The route’s own run doesn’t start: the event only comes to the Bot Chat." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der eigene Lauf der Route startet nicht: Das Ereignis kommt nur in den Bot-Chat."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La ejecución propia de la ruta no empieza: el evento solo llega al Bot Chat."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’exécution propre de la route ne démarre pas : l’événement arrive seulement dans le Bot Chat."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proses rute itu sendiri tidak dimulai: peristiwanya hanya masuk ke Bot Chat."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’esecuzione propria della route non parte: l’evento arriva solo nella Bot Chat."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ルート自身の実行は始まりません。イベントは Bot チャットにだけ届きます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "경로 자체의 실행은 시작되지 않습니다. 이벤트는 Bot 채팅으로만 옵니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Własne uruchomienie trasy się nie zaczyna: zdarzenie trafia tylko do Bot Chatu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A execução própria da rota não começa: o evento só vem para o Bot Chat."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Собственный запуск маршрута не начинается: событие приходит только в Bot Chat."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rotanın kendi çalışması başlamaz: olay yalnızca Bot Sohbetine gelir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "路由自身的运行不会开始：事件只会进入 Bot 聊天。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "路由本身的執行不會開始：事件只會進入 Bot 聊天。"
+          }
+        }
+      }
+    },
+    "The route’s own run starts as usual, and the event also comes to the Bot Chat." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der eigene Lauf der Route startet wie gewohnt, und das Ereignis kommt auch in den Bot-Chat."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La ejecución propia de la ruta empieza como siempre, y el evento también llega al Bot Chat."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’exécution propre de la route démarre comme d’habitude, et l’événement arrive aussi dans le Bot Chat."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proses rute itu sendiri dimulai seperti biasa, dan peristiwanya juga masuk ke Bot Chat."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’esecuzione propria della route parte come sempre, e l’evento arriva anche nella Bot Chat."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ルート自身の実行はいつもどおり始まり、イベントは Bot チャットにも届きます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "경로 자체의 실행은 평소처럼 시작되고, 이벤트는 Bot 채팅으로도 옵니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Własne uruchomienie trasy zaczyna się jak zwykle, a zdarzenie trafia też do Bot Chatu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A execução própria da rota começa como sempre, e o evento também vem para o Bot Chat."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Собственный запуск маршрута начинается как обычно, а событие приходит и в Bot Chat."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rotanın kendi çalışması her zamanki gibi başlar ve olay Bot Sohbetine de gelir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "路由自身的运行照常开始，事件也会进入 Bot 聊天。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "路由本身的執行照常開始，事件也會進入 Bot 聊天。"
+          }
+        }
+      }
+    },
+    "Webhook or MCP Event" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Webhook oder MCP-Ereignis"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Webhook o evento MCP"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Webhook ou événement MCP"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Webhook atau peristiwa MCP"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Webhook o evento MCP"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Webhook または MCP イベント"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹훅 또는 MCP 이벤트"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Webhook lub zdarzenie MCP"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Webhook ou evento MCP"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вебхук или событие MCP"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Webhook veya MCP olayı"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Webhook 或 MCP 事件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Webhook 或 MCP 事件"
+          }
+        }
+      }
+    },
+    "An event matches when it has any one of these words. Leave both empty to bring every event from the routes you picked." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Ereignis passt, wenn es eines dieser Wörter enthält. Lass beides leer, um jedes Ereignis der gewählten Routen zu holen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un evento coincide cuando contiene alguna de estas palabras. Deja ambos vacíos para traer todos los eventos de las rutas elegidas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un événement correspond s’il contient l’un de ces mots. Laissez les deux vides pour recevoir chaque événement des routes choisies."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peristiwa cocok jika berisi salah satu kata ini. Kosongkan keduanya untuk membawa setiap peristiwa dari rute yang kamu pilih."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un evento corrisponde quando contiene una di queste parole. Lascia vuoti entrambi per ricevere ogni evento delle route scelte."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらの語のいずれかを含むイベントが一致します。両方を空にすると、選んだルートのすべてのイベントを届けます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 단어 중 하나라도 있으면 이벤트가 일치합니다. 둘 다 비워 두면 고른 경로의 모든 이벤트를 가져옵니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zdarzenie pasuje, gdy zawiera którekolwiek z tych słów. Zostaw oba puste, aby przenosić każde zdarzenie z wybranych tras."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um evento corresponde quando tem qualquer uma destas palavras. Deixe os dois vazios para trazer todo evento das rotas escolhidas."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Событие подходит, если в нём есть любое из этих слов. Оставьте оба поля пустыми, чтобы получать все события с выбранных маршрутов."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kelimelerden birini içeren olay eşleşir. Seçtiğin rotalardaki her olayı getirmek için ikisini de boş bırak."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "事件包含其中任意一个词时即匹配。两项都留空即可接收所选路由的每个事件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "事件包含其中任一個字詞時即符合。兩項都留空即可接收所選路由的每個事件。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -5,7 +5,8 @@ import SwiftUI
 /// outside content, so they show as plain text, never as Markdown with its
 /// links and pictures. A notice opens to its words; one that woke the bot
 /// has the bot's reply right below, so folded it's one line naming what
-/// started the turn, as a cron report the bot acts on is.
+/// started the turn, as a cron report the bot acts on is. A webhook event's
+/// link (its issue or pull request) opens below the card, in the browser.
 struct ConnectorEventCard: View {
     let event: ConnectorEvent
     let timestamp: String
@@ -39,6 +40,24 @@ struct ConnectorEventCard: View {
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            card
+            if let link = event.link {
+                Link(destination: link) {
+                    Label(AppLocalization.string("Open \(link.host ?? link.absoluteString)"),
+                          systemImage: "arrow.up.right.square")
+                        .scaledFont(.caption)
+                        .lineLimit(1)
+                }
+                .padding(.leading, 16)
+                .accessibilityIdentifier("connector.event.link")
+            }
+        }
+        .frame(maxWidth: 560, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var card: some View {
         Button {
             Haptics.selection()
             let opens = !expanded
@@ -103,8 +122,6 @@ struct ConnectorEventCard: View {
         }
         .buttonStyle(.plain)
         .disabled(!expandable)
-        .frame(maxWidth: 560, alignment: .leading)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityValue(expandable ? (expanded ? AppLocalization.string("Expanded") : AppLocalization.string("Collapsed")) : "")
         .accessibilityHint(expandable ? (expanded ? AppLocalization.string("Shows less") : AppLocalization.string("Shows more")) : "")
         .accessibilityIdentifier("connector.event")

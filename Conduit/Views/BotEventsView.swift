@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Edit Bot > Events: rules that bring an email, a Slack message or a
-/// message on any other platform the bot's gateway serves into its Bot
-/// Chat, as a notice or a turn (docs/FEATURE_MAP.md "Connector events in a
+/// Edit Bot > Events: rules that bring an email, a Slack message, a
+/// message on any other platform the bot's gateway serves, or a webhook
+/// route's delivery (an MCP event's too) into its Bot Chat, as a notice or
+/// a turn (docs/FEATURE_MAP.md "Connector events in a
 /// Bot Chat"; notifier #1626). The plugin keeps them in the bot's profile,
 /// so every device agrees, and each save goes there at once.
 struct BotEventsView: View {
@@ -65,11 +66,11 @@ struct BotEventsView: View {
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            caption(AppLocalization.string("Bring messages that reach \(botName) on email, Slack or another platform it’s connected to into its Bot Chat. They’re shown as outside content, never as your words.", table: .bots))
+            caption(AppLocalization.string("Bring messages that reach \(botName) on email, Slack or another platform it’s connected to, and webhook or MCP events, into its Bot Chat. They’re shown as outside content, never as your words.", table: .bots))
             ForEach(rules.rules) { rule in
                 NavigationLink {
-                    ConnectorEventRuleEditor(rule: rule, sources: rules.sources, botName: botName, isNew: false,
-                                             save: save, remove: remove)
+                    ConnectorEventRuleEditor(rule: rule, sources: rules.sources, webhookRoutes: rules.webhookRoutes,
+                                             botName: botName, isNew: false, save: save, remove: remove)
                 } label: {
                     SettingsLinkRow(title: rule.shownName, value: Self.summary(rule))
                 }
@@ -78,7 +79,8 @@ struct BotEventsView: View {
             }
             NavigationLink {
                 ConnectorEventRuleEditor(rule: .new(source: rules.sources.first ?? "email"), sources: rules.sources,
-                                         botName: botName, isNew: true, save: save, remove: nil)
+                                         webhookRoutes: rules.webhookRoutes, botName: botName, isNew: true,
+                                         save: save, remove: nil)
             } label: {
                 SettingsLinkRow(title: AppLocalization.string("Add Rule", table: .bots))
             }
@@ -187,6 +189,7 @@ struct BotEventsView: View {
 /// Bot Chat. Saved with Save, so a half-typed filter never fires.
 struct ConnectorEventRuleEditor: View {
     let sources: [String]
+    let webhookRoutes: [ConnectorWebhookRoute]
     let botName: String
     let isNew: Bool
     let save: (ConnectorEventRule) async -> Bool
@@ -198,6 +201,7 @@ struct ConnectorEventRuleEditor: View {
     @State private var senders: String
     @State private var chats: String
     @State private var words: String
+    @State private var events: String
     @State private var isSaving = false
     @State private var failed = false
     @State private var confirmsDelete = false
@@ -205,9 +209,14 @@ struct ConnectorEventRuleEditor: View {
     @State private var typesSource = false
     private static let other = "\u{0}other"
 
-    init(rule: ConnectorEventRule, sources: [String], botName: String, isNew: Bool,
-         save: @escaping (ConnectorEventRule) async -> Bool, remove: ((ConnectorEventRule) async -> Bool)?) {
+    init(rule: ConnectorEventRule, sources: [String], webhookRoutes: [ConnectorWebhookRoute] = [], botName: String,
+         isNew: Bool, save: @escaping (ConnectorEventRule) async -> Bool,
+         remove: ((ConnectorEventRule) async -> Bool)?) {
         self.sources = sources.contains(rule.source) ? sources : sources + [rule.source]
+        // A route the rule names that the host no longer lists stays, so it can be taken off.
+        self.webhookRoutes = webhookRoutes + rule.routes
+            .filter { name in !webhookRoutes.contains { $0.name.caseInsensitiveCompare(name) == .orderedSame } }
+            .map { ConnectorWebhookRoute(name: $0) }
         self.botName = botName
         self.isNew = isNew
         self.save = save
@@ -216,6 +225,17 @@ struct ConnectorEventRuleEditor: View {
         _senders = State(initialValue: rule.senders.joined(separator: ", "))
         _chats = State(initialValue: rule.chats.joined(separator: ", "))
         _words = State(initialValue: rule.words.joined(separator: ", "))
+        _events = State(initialValue: rule.events.joined(separator: ", "))
+    }
+
+    private func picks(_ route: ConnectorWebhookRoute) -> Binding<Bool> {
+        Binding(
+            get: { rule.routes.contains { $0.caseInsensitiveCompare(route.name) == .orderedSame } },
+            set: { on in
+                rule.routes.removeAll { $0.caseInsensitiveCompare(route.name) == .orderedSame }
+                if on { rule.routes.append(route.name) }
+            }
+        )
     }
 
     private func caption(_ text: String) -> some View {
@@ -238,7 +258,11 @@ struct ConnectorEventRuleEditor: View {
                 TextField(AppLocalization.string("Name (optional)", table: .bots), text: $rule.name)
                 ConduitMenuPicker(
                     value: typesSource ? Self.other : rule.source,
-                    choices: sources.map { (id: $0, title: ConnectorEventSource.name($0)) }
+                    choices: sources.map { source in
+                        (id: source, title: source == ConnectorEventSource.webhook
+                            ? AppLocalization.string("Webhook or MCP Event", table: .bots)
+                            : ConnectorEventSource.name(source))
+                    }
                         + [(id: Self.other, title: AppLocalization.string("Other"))],
                     onSelect: { picked in
                         if picked == Self.other {
@@ -259,15 +283,19 @@ struct ConnectorEventRuleEditor: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 }
-                TextField(AppLocalization.string("Senders", table: .bots), text: $senders)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                caption(AppLocalization.string("Addresses, names or ids, separated by commas. @example.com matches a whole domain.", table: .bots))
-                TextField(AppLocalization.string("Chats or channels", table: .bots), text: $chats)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                TextField(AppLocalization.string("Words", table: .bots), text: $words)
-                caption(AppLocalization.string("A message matches when it has any one of these words. Leave all three empty to bring every \(sourceName) message \(botName) gets.", table: .bots))
+                if rule.isWebhook {
+                    webhookFilters
+                } else {
+                    TextField(AppLocalization.string("Senders", table: .bots), text: $senders)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    caption(AppLocalization.string("Addresses, names or ids, separated by commas. @example.com matches a whole domain.", table: .bots))
+                    TextField(AppLocalization.string("Chats or channels", table: .bots), text: $chats)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    TextField(AppLocalization.string("Words", table: .bots), text: $words)
+                    caption(AppLocalization.string("A message matches when it has any one of these words. Leave all three empty to bring every \(sourceName) message \(botName) gets.", table: .bots))
+                }
             }
             ConduitSettingsSection(title: AppLocalization.string("In the Bot Chat", table: .bots), symbol: "bubble.left.and.text.bubble.right", tint: .blue) {
                 ConduitMenuPicker(
@@ -298,9 +326,13 @@ struct ConnectorEventRuleEditor: View {
                     : AppLocalization.string("The headline and the first 500 characters.", table: .bots))
                 Toggle(AppLocalization.string("Bot Chat Only", table: .bots), isOn: $rule.botChatOnly)
                     .tint(.conduitAccent)
-                caption(rule.botChatOnly
-                    ? AppLocalization.string("The message’s own chat doesn’t answer it: it only comes to the Bot Chat.", table: .bots)
-                    : AppLocalization.string("The message’s own chat answers it as usual, and it also comes to the Bot Chat.", table: .bots))
+                caption(rule.isWebhook
+                    ? (rule.botChatOnly
+                        ? AppLocalization.string("The route’s own run doesn’t start: the event only comes to the Bot Chat.", table: .bots)
+                        : AppLocalization.string("The route’s own run starts as usual, and the event also comes to the Bot Chat.", table: .bots))
+                    : (rule.botChatOnly
+                        ? AppLocalization.string("The message’s own chat doesn’t answer it: it only comes to the Bot Chat.", table: .bots)
+                        : AppLocalization.string("The message’s own chat answers it as usual, and it also comes to the Bot Chat.", table: .bots)))
                 Toggle(AppLocalization.string("On"), isOn: $rule.enabled)
                     .tint(.conduitAccent)
             }
@@ -342,11 +374,44 @@ struct ConnectorEventRuleEditor: View {
         }
     }
 
+    /// A webhook rule's filters: the routes (an MCP event subscription is
+    /// one), the event types and the words.
+    @ViewBuilder
+    private var webhookFilters: some View {
+        if webhookRoutes.isEmpty {
+            caption(AppLocalization.string("No webhook routes or MCP event subscriptions reach \(botName) yet. Add one in Hermes, and it shows here.", table: .bots))
+        } else {
+            ForEach(webhookRoutes) { route in
+                Toggle(isOn: picks(route)) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: route.title)
+                        if !route.subtitle.isEmpty {
+                            Text(verbatim: route.subtitle)
+                                .scaledFont(.footnote)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                    }
+                }
+                .tint(.conduitAccent)
+                .accessibilityIdentifier("bot.events.route.\(route.name)")
+            }
+            caption(AppLocalization.string("Pick none to bring events from every route.", table: .bots))
+        }
+        TextField(AppLocalization.string("Event types", table: .bots), text: $events)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+        caption(AppLocalization.string("Separated by commas, such as Issue or pull_request. Add the action after a dot for only that: Issue.create.", table: .bots))
+        TextField(AppLocalization.string("Words", table: .bots), text: $words)
+        caption(AppLocalization.string("An event matches when it has any one of these words. Leave both empty to bring every event from the routes you picked.", table: .bots))
+    }
+
     private func commit() async {
         var saved = rule
         saved.senders = ConnectorEventRule.list(senders)
         saved.chats = ConnectorEventRule.list(chats)
         saved.words = ConnectorEventRule.list(words)
+        saved.events = ConnectorEventRule.list(events)
         saved.source = saved.source.trimmingCharacters(in: .whitespaces).lowercased()
         isSaving = true
         let done = await save(saved)
