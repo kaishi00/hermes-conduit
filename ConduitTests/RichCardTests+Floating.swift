@@ -996,6 +996,92 @@ extension AppStateVoiceCapabilityTests {
     }
 
     @MainActor
+    func testScrubberAnchorSurvivesEvictionOfEarlierDuplicate() throws {
+        let a1 = try XCTUnwrap(RichCardFrame(json: ["url": "MEDIA:/tmp/a.png", "mtime": 100]))
+        let a2 = try XCTUnwrap(RichCardFrame(json: ["url": "MEDIA:/tmp/a.png", "mtime": 100]))
+        let b = try XCTUnwrap(RichCardFrame(json: ["url": "MEDIA:/tmp/b.png", "mtime": 200]))
+        let c = try XCTUnwrap(RichCardFrame(json: ["url": "MEDIA:/tmp/c.png", "mtime": 300]))
+        let d = try XCTUnwrap(RichCardFrame(json: ["url": "MEDIA:/tmp/d.png", "mtime": 400]))
+
+        let initial = [a1, a2, b, c]
+        let anchors = RichCardFrameScrubber.anchorIDs(for: initial)
+        XCTAssertEqual(Set(anchors).count, 4)
+        let selectedSecondA = anchors[1]
+
+        // Shift window left: drop a1 (earlier duplicate) and append d.
+        let shifted = [a2, b, c, d]
+        XCTAssertEqual(
+            RichCardFrameScrubber.resolvedIndex(for: selectedSecondA, in: shifted),
+            0,
+            "retained duplicate must keep its anchor after an earlier duplicate is evicted"
+        )
+    }
+
+    @MainActor
+    func testPostSwitchConflictingActiveProfileOwnerBlocksFloatedUpdate() throws {
+        let appState = AppState()
+        addTeardownBlock { @MainActor in appState.floatingLiveCard.dismiss() }
+        appState.activeProfile = "work"
+        _ = appState.conversationIdentityIndex.recordAuthoritative(
+            runtimeID: "rt-shared", durableID: "dur-work", profile: "work", source: .resume
+        )
+        let initial = try XCTUnwrap(RichCard.cards(raw: [[
+            "type": "status",
+            "title": "Work Build",
+            "live": "build",
+            "status": ["state": "Work Step 1", "phase": "active"],
+        ]]).first)
+        appState.floatingLiveCard.float(
+            initial,
+            dashboardID: appState.activeDashboardID,
+            profile: "work",
+            workspaceProfile: "work",
+            sessionID: "rt-shared",
+            sessionIDs: ["rt-shared", "dur-work"],
+            durableSessionID: "dur-work"
+        )
+        // Switch workspace to personal, where personal has reused "rt-shared" for "dur-personal".
+        appState.activeProfile = "personal"
+        _ = appState.conversationIdentityIndex.recordAuthoritative(
+            runtimeID: "rt-shared", durableID: "dur-personal", profile: "personal", source: .resume
+        )
+
+        let personalEvent = #"{"ok":true,"cards":[{"type":"status","title":"Personal Build","live":"build","status":{"state":"Personal Step 2","phase":"done"}}]}"#
+        appState.observeFloatingLiveCardStreamEvent(
+            .toolComplete(sessionId: "rt-shared", toolName: RichCard.toolName, toolOutput: personalEvent, toolID: "tc-conflict")
+        )
+        XCTAssertEqual(
+            appState.floatingLiveCard.active?.card.status?.state,
+            "Work Step 1",
+            "conflicting activeProfile runtime owner must block cross-profile overwrite of floated card"
+        )
+    }
+
+    @MainActor
+    func testLiveComposedCardNormalizedJSONIgnoresFrameHistoryUpdates() throws {
+        let baseCard: [String: Any] = [
+            "type": "composed",
+            "title": "Live Form",
+            "live": "live-form",
+            "sections": [[
+                "items": [
+                    ["kind": "image", "url": "MEDIA:/tmp/shot.png", "mtime": 100],
+                    ["kind": "field", "id": "note", "label": "Note", "input": "text"],
+                ]
+            ]],
+        ]
+        var withFrames = baseCard
+        withFrames["frames"] = [
+            ["url": "MEDIA:/tmp/f1.png", "mtime": 50, "label": "Step 1"],
+            ["url": "MEDIA:/tmp/f2.png", "mtime": 100, "label": "Step 2"],
+        ]
+        let card1 = try XCTUnwrap(RichCard.cards(raw: [baseCard]).first)
+        let card2 = try XCTUnwrap(RichCard.cards(raw: [withFrames]).first)
+        XCTAssertEqual(card1.normalizedJSON, card2.normalizedJSON,
+                       "appending host-maintained frames must not invalidate composed card field/tap identity")
+    }
+
+    @MainActor
     func testCaptureLiveFrameScrubberScreenshotsIfRequested() async throws {
         guard ProcessInfo.processInfo.environment["CAPTURE_LIVE_FRAMES_SHOTS"] == "1" else { return }
         let outDir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["LIVE_FRAMES_SHOTS_DIR"] ?? "/tmp")

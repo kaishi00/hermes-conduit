@@ -279,17 +279,21 @@ struct RichCardFrameScrubber: View {
     let frames: [RichCardFrame]
     @Binding var selectedFrameID: String?
 
-    /// Produces unique anchor IDs for `frames` so repeated identical frames
-    /// never collapse onto the same scrub anchor while distinct frames keep
-    /// their natural `RichCardFrame.id` across ring shifts.
+    /// Produces unique anchor IDs for `frames` counted from the newest (right)
+    /// edge so duplicate frames remain distinct within a window AND a retained
+    /// duplicate keeps its exact anchor when an earlier duplicate is evicted
+    /// from the left edge of the ring.
     static func anchorIDs(for frames: [RichCardFrame]) -> [String] {
         var counts: [String: Int] = [:]
-        return frames.map { frame in
+        var reversed: [String] = []
+        reversed.reserveCapacity(frames.count)
+        for frame in frames.reversed() {
             let base = frame.id
             let occurrence = counts[base, default: 0]
             counts[base] = occurrence + 1
-            return occurrence == 0 ? base : "\(base)#dup\(occurrence)"
+            reversed.append(occurrence == 0 ? base : "\(base)#dup\(occurrence)")
         }
+        return reversed.reversed()
     }
 
     /// Resolves `selectedID` to an index in `frames`, defaulting to the latest

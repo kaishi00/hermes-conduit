@@ -808,31 +808,36 @@ extension AppState {
             if let floated = floatingLiveCard.active,
                floated.dashboardID == dashboard,
                !Self.profilesMatch(floated.profile, activeProfile) {
-                if let durable = conversationIdentityIndex.durableID(forRuntime: streamSessionId, profile: floated.profile),
-                   !durable.isEmpty,
-                   (floated.durableSessionID == durable || floated.sessionIDs.contains(durable)) {
-                    return floated.profile
-                }
-                if let floatedDurable = floated.durableSessionID, !floatedDurable.isEmpty {
-                    if floatedDurable == streamSessionId {
+                let activeOwner = conversationIdentityIndex.durableID(forRuntime: streamSessionId, profile: activeProfile)
+                let activeCatalogClaimsOtherChat = sessions.contains(where: { row in
+                    (row.profile.map { Self.profilesMatch($0, activeProfile) } ?? true)
+                        && (row.id == streamSessionId || row.storedSessionId == streamSessionId || row.alternateIds.contains(streamSessionId))
+                        && (floated.durableSessionID == nil || (row.storedSessionId ?? row.id) != floated.durableSessionID)
+                })
+                let activeConflicts =
+                    (activeOwner != nil && activeOwner != floated.durableSessionID)
+                    || activeCatalogClaimsOtherChat
+                if !activeConflicts {
+                    if let durable = conversationIdentityIndex.durableID(forRuntime: streamSessionId, profile: floated.profile),
+                       !durable.isEmpty,
+                       (floated.durableSessionID == durable || floated.sessionIDs.contains(durable)) {
                         return floated.profile
                     }
-                    let activeOwner = conversationIdentityIndex.durableID(forRuntime: streamSessionId, profile: activeProfile)
-                    if floated.sessionIDs.contains(streamSessionId),
-                       (activeOwner == nil || activeOwner == floatedDurable) {
-                        return floated.profile
-                    }
-                } else if floated.sessionIDs.contains(streamSessionId) {
-                    // Unbound float (no durable ID yet): require positive ownership
-                    // evidence under `floated.profile` in the identity index or catalog.
-                    let knownInFloatedProfile =
-                        conversationIdentityIndex.durableID(forRuntime: streamSessionId, profile: floated.profile) != nil
-                        || sessions.contains(where: { row in
+                    if let floatedDurable = floated.durableSessionID, !floatedDurable.isEmpty {
+                        if floatedDurable == streamSessionId || floated.sessionIDs.contains(streamSessionId) {
+                            return floated.profile
+                        }
+                    } else if floated.sessionIDs.contains(streamSessionId) {
+                        // Unbound float (no durable ID yet): require a catalog row explicitly
+                        // belonging to `floated.profile` so a stale identity-index entry alone
+                        // cannot re-route another profile's reused runtime ID.
+                        let confirmedInFloatedCatalog = sessions.contains(where: { row in
                             row.profile.map { Self.profilesMatch($0, floated.profile) } == true
                                 && (row.id == streamSessionId || row.storedSessionId == streamSessionId || row.alternateIds.contains(streamSessionId))
                         })
-                    if knownInFloatedProfile {
-                        return floated.profile
+                        if confirmedInFloatedCatalog {
+                            return floated.profile
+                        }
                     }
                 }
             }
