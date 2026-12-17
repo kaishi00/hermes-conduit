@@ -91,7 +91,7 @@ extension AppState {
             return
         }
         #endif
-        let sessionIDs = sessionID.map { chatOwnSessionIDs(for: $0).union(botChatBadgeSessionIDs(for: $0) ?? []) } ?? []
+        let sessionIDs = sessionID.map { shownChatNotificationSessionIDs(for: $0) } ?? []
         // Another combined dashboard's chat read here in place clears its
         // own dashboard's notifications, not the screen's (issue 4703).
         let activeDashboardID = shownChatNotificationsDashboardID
@@ -121,6 +121,18 @@ extension AppState {
                 self.scheduleAppIconBadgeRefresh()
             }
         }
+    }
+
+    /// The ids a shown chat's notifications go by. A far chat's come from
+    /// its own dashboard's rows, never the screen's, so an id the screen's
+    /// dashboard gives another chat can't clear one of the far dashboard's
+    /// (issue 4703).
+    func shownChatNotificationSessionIDs(for sessionID: String) -> Set<String> {
+        guard let far = farChatDashboardID, far != activeDashboardID else {
+            return chatOwnSessionIDs(for: sessionID).union(botChatBadgeSessionIDs(for: sessionID) ?? [])
+        }
+        let rows = (combinedDashboardChats[far]?.sessions ?? []) + (keptDashboardRuntimes[far]?.runtime.sessions ?? [])
+        return Self.ownSessionIDs(for: sessionID, in: rows)
     }
 
     /// The dashboard whose notifications the chat or room on screen reads.

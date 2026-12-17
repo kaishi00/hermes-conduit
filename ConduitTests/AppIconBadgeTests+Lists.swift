@@ -360,6 +360,13 @@ extension NotificationCopyTests {
         addTeardownBlock { @MainActor in appState.farChat = nil }
         XCTAssertEqual(appState.shownChatNotificationsDashboardID, farID)
 
+        // The far chat's ids come from its own dashboard's rows, not the
+        // screen's, where the same runtime id is another chat's.
+        var screenRow = badgeRow("runtime-1", profile: "default")
+        screenRow.storedSessionId = "screen-stored"
+        appState.sessions = [screenRow]
+        XCTAssertEqual(appState.shownChatNotificationSessionIDs(for: "runtime-1"), ["runtime-1"])
+
         // A room on screen reads its own dashboard's, though the far chat
         // stays set under it.
         XCTAssertEqual(
