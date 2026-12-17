@@ -125,6 +125,7 @@ struct BotEditorSheet: View {
                     BotDefaultFolderCard(profile: bot.name, botName: bot.displayLabel)
                 }
                 workSection
+                eventsSection
                 pluginSection
                 advancedSection
             }
@@ -746,6 +747,27 @@ struct BotEditorSheet: View {
                 }
                 .buttonStyle(.plain)
                 Text(AppLocalization.string("How \(bot.displayLabel) hands tasks to workstreams and keeps track of them in its Bot Chat.", table: .bots))
+                    .scaledFont(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// Edit Bot > Events: the bot's rules that bring email, Slack and other
+    /// platforms' messages to its Bot Chat, kept by the plugin. Only for a
+    /// bot that exists, on a plugin that serves them.
+    @ViewBuilder
+    private var eventsSection: some View {
+        if let bot = editedBot, appState.servesConnectorEvents {
+            SettingsCard {
+                NavigationLink {
+                    BotEventsView(profile: bot.name, botName: bot.displayLabel)
+                } label: {
+                    SettingsLinkRow(title: AppLocalization.string("Events", table: .bots))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("bot.editor.events")
+                Text(AppLocalization.string("Bring email, Slack and other messages \(bot.displayLabel) gets into its Bot Chat.", table: .bots))
                     .scaledFont(.footnote)
                     .foregroundStyle(.secondary)
             }

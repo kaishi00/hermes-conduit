@@ -7336,7 +7336,9 @@ enum MessageNormalizer {
             return true
         }
         guard let text else { return false }
-        return CronBotChatReport.parse(text.trimmingCharacters(in: .whitespacesAndNewlines)) != nil
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Or an event a bot's rule brought (the plugin's event_routes headers).
+        return CronBotChatReport.parse(trimmed) != nil || ConnectorEvent.parse(trimmed) != nil
     }
 
     /// The one-line title Hermes stamps on a background completion's

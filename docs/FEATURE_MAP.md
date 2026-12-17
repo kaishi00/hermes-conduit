@@ -4896,6 +4896,56 @@ sheet over the Pulse page from that Pulse's own dashboard, marked read then
 
 **Checked:** 2026-12-15, #4657 (#4650's review: a failed store whose kept rows all went keeps its next page, and Load More reads a store with no row shown together with those at the floor (`FeedReportsReread.storesToPage`, as the desktop's `storesToPage`), so its empty page never stalls the others; the Code line names `Kept`'s cursors; desktop#1888 keeps it the same way); 2026-12-15, #4650 (issue 4522, #4508's leftovers: the list's floors and Try Again follow the last finished read, a failed store whose kept rows all went drops its next page, Mark All as Read's marks need the same read as well as the same filters; tested in FeedsTests; desktop: desktop#1881 drops the same next page in rereadReports and checks the read before its marks land; it keeps its cursors through a read, so no row shows and goes there); 2026-12-14, #4508 (issues 4437 and 4455: a feed's settings close at every dashboard leave (FeedsListModel.leaves), a report list read again keeps a failed store's page across an overlapping read and offers a failed Load More again, All unread drops a kept row whose feed is muted since, Mark All as Read's marks go on kept rows; tested in FeedsTests; desktop: done, desktop#1777, for the muted feed and the marks); 2026-12-13, #4486 (issue 4477: the Inbox widget's unread count is formatted in the language the widget's words are in (WidgetLocalization.locale), as its report times are); 2026-12-13, #4474 (the Inbox widget's report times follow the language the widget's words are in (WidgetLocalization.locale), as the Plan limits widget's do); 2026-12-13, #4449 (desktop issue 1692: a report list read again keeps a failed store's reports and next page for the same read, FeedReportsReread in Feeds.swift, tested in FeedsTests; with desktop#1698, rereadReports in state/feeds.ts); 2026-12-12, #4436 (#4434's review leftovers: New Feed's settings opened before the Inbox's first read take the dashboard on screen, so a switch still closes them; FeedSettingsListing on the Code line); 2026-12-12, #4434 (issue 4423: New Feed's settings whose feed the list never read close on a dashboard switch; the settings' close rule is FeedSettingsListing in Feeds.swift, tested in FeedsTests; desktop not needed, a dashboard switch remounts its Shell (keyed by the dashboard's address) and the settings sheet with it); 2026-12-12, #4422 (issue 4419: the folder page starts from the tapped folder's name and feeds; a feed's settings opened from the list close if the feed is already off it when they first show, New Feed's stay open when the list first reads the feed and close if it later leaves; the folder page's seed moves on to the live folder on its first showing; desktop not needed, Inbox.tsx falls back to All unread); 2026-12-12, #4420 (#4416's review leftovers: a list a dashboard switch overtook is dropped, a report named again is evicted last, an empty list says none; tests); 2026-12-12, #4416 (read aloud: a live call's `read_feeds` lists and reads unread reports, the one read out marked read); 2026-12-12, #4414 (the widget keeps its last read across a store's rename or a reorder); 2026-12-12, #4417 (#4415's review leftovers: a feed's page and a folder's already off the list when they first show close too (not New Feed's settings, shown before the list reads the feed); a profile switch closes them at the list's next read that drops the feed; the Code line names lists and listsFolder); 2026-12-12, #4415 (Yelan 4413: a feed's page and a folder's close once the list no longer holds them, as the settings do; no read of the feed on the dashboard switched to; desktop already falls back to All unread); 2026-12-12, #4410 (the Inbox widget: small, medium and large, read by the widget itself, a report's tap opening it; docs/WIDGETS.md and README.md; four new strings in every language); 2026-12-12, #4407 (Pulse cards for unread critical reports with Open Report, put away once read, with notifier #1495 (0.260.0) and desktop#1664; two new strings in every language); 2026-12-12, #4406 (feed folders: a feed's group lists it under its folder's row, across hosts and casings, pinned on top and muted in Muted; a feed's settings offer the folders in use; desktop#1663 does the same in the side list); 2026-12-12, #4396 (#4388's review leftovers: changes publish only on the dashboard asked on; a call that starts during a tapped report's switch waits too; a renamed store keeps its feeds; an IPv6 dashboard's feed address; the reports page follows new reports and every read, a filter's read drops the old cursors, Try Again for a failed next page, Refresh on an empty page; settings send one change at a time and close with their dashboard; report bodies fetch nothing; desktop#1657 for the desktop's); 2026-12-11, #4388 (the feeds mailbox, a feed's and a report's pages, settings, New Feed, the push and its tap, Settings > Notifications > Feed reports).
 
+## Connector events in a Bot Chat
+
+A bot's rules that bring a message it gets on email, Slack, Telegram,
+Discord or any other platform its gateway serves into its Bot Chat (notifier
+issue 1626, stage 1; plugin capability `event-routes`, notifier#1660). Each
+rule names the platform and, optionally, senders, chats and words; the first
+rule a message matches brings it once (deduplicated, at most 20 an hour per
+rule) as a notice (a note in the Bot Chat and a push, no turn) or a turn (the
+bot answers it, told it's outside content and not approval to act). The
+message's own chat answers it as usual unless the rule is Bot Chat only.
+
+**Siblings:** Edit Bot > Events (the rules, Add Rule, a rule's page: name,
+platform, senders, chats or channels, words, Shown As Notice or Turn, Content
+the headline and start or the message too, Bot Chat Only, On, Delete Rule;
+Recent Events with each event's outcome: delivered, queued, held, blocked,
+already shown, not delivered; a Hermes without the gateway hook says so) · the
+event in the Bot Chat (a card naming the rule, sender, place and headline, the
+sender's words as plain text, never Markdown; a turn's card folds to one line
+above the reply, as a cron report the bot acts on does) · the notice's push
+(response.ready, opening the Bot Chat, titled by the platform and sender, none
+while the Bot Chat is muted) · the notifier (event_routes.py's
+`post_gateway_admission` hook, its notice and turn texts and its delivery
+through Hermes' Bot Chat door; event_routes_store.py; event_routes_tool.py's
+`conduit_event_routes` and its description; dashboard/api/event_routes.py's
+routes; README.md's section) · Settings search (not needed: Edit Bot is no
+Settings page)
+
+**Desktop app:** has it: Edit Bot > Events with the same rules, rule editor
+and Recent Events, and the event card in the transcript
+(`desktop/src/renderer/src/components/BotEvents.tsx`,
+`desktop/src/renderer/src/state/connectorEvents.ts`, ConnectorEventCard in
+`desktop/src/renderer/src/components/Transcript.tsx`, desktop#2011).
+
+**Code**
+- Models, client and the event's parse: `Conduit/Services/ConnectorEvents.swift` (ConnectorEventRule, ConnectorEventLogEntry, ConnectorEventRules, ConnectorEventSource, ConnectorEventsClient, ConnectorEvent.parse); `Conduit/Services/AppState+ConnectorEvents.swift` (servesConnectorEvents, connectorEventsClient)
+- Views: `Conduit/Views/BotEventsView.swift` (BotEventsView, ConnectorEventRuleEditor); `Conduit/Views/BotEditorSheet.swift` (eventsSection); `Conduit/Views/ConnectorEventCard.swift`, drawn from `Conduit/Views/ChatView.swift`'s system rows; `Conduit/Services/HermesClient.swift` (MessageNormalizer.isUntypedNote: an event's row is a note, not the user's words)
+- The notifier: `notifier/event_routes.py`, `notifier/event_routes_store.py`, `notifier/event_routes_tool.py`, `notifier/dashboard/api/event_routes.py`
+- Tests: `ConduitTests/ConnectorEventsTests.swift`; the notifier's `notifier/tests/test_event_routes.py` and `notifier/upstream/test_event_routes.py` (Hermes' real admission hook)
+
+**Rulings**
+- Eric, 2026-12-17 (plan doc "Connector events into a Bot Chat", "Go with recommendations"): stage 1 is the chat platforms Hermes' gateway serves, through the plugin alone (Hermes 1.0.6's `post_gateway_admission`, no Nous change). A new rule is a notice; Bot Chat only is a per-rule choice, off by default; content is the headline and the first 500 characters, or the message too (up to 4,000). An event is always outside content: its words are fenced as data, a turn says it isn't the user's and isn't approval to act, and a card draws them as plain text.
+- A wake into a muted Bot Chat, or one whose bot isn't running, comes as a notice instead; a held event writes one note when its rule first passes the hour's limit (notifier#1660).
+
+**Open gaps**
+- Stage 2: webhooks and MCP events (Linear, GitHub) as sources; stage 3: Inbox feeds as a source (Eric, 2026-12-17).
+- A notice may land after the message's own turn has started (the hook fires after the busy lane); to check on a host.
+- Attachments come as their names only.
+
+**Checked:** 2026-12-17, #APPPR (stage 1: Edit Bot > Events and the event card, with notifier#1660 and desktop#2011; 37 new strings in every language)
+
 ## A scheduled job's model
 
 A scheduled job runs on the profile's model and reasoning unless it pins its
