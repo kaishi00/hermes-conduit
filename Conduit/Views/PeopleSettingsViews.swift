@@ -764,6 +764,8 @@ struct OwnPeersSection: View {
     @State private var actionError: String?
     /// The peer a change is saving: one at a time.
     @State private var changingID: String?
+    /// The save holding the switches; one a dashboard switch let go of leaves the hold alone.
+    @State private var changingSave: UUID?
     /// Bumped by each read and each saved mark, so a read that started before
     /// a mark was saved can't put the old mark back.
     @State private var generation = 0
@@ -841,6 +843,7 @@ struct OwnPeersSection: View {
             actionError = nil
             // A save still out for the last dashboard doesn't hold this one's switches.
             changingID = nil
+            changingSave = nil
         }
         generation += 1
         let started = generation
@@ -862,10 +865,13 @@ struct OwnPeersSection: View {
         // The client of the Hermes this row came from, taken now: a dashboard switch before the task runs
         // can't send the mark to another Hermes.
         let client = appState.roomLinksClient
+        let save = UUID()
         changingID = peer.id
+        changingSave = save
         actionError = nil
         Task {
-            defer { if changingID == peer.id { changingID = nil } }
+            // Only this save frees the switches: one a dashboard switch let go of leaves a newer save's hold alone.
+            defer { if changingSave == save { changingID = nil; changingSave = nil } }
             do {
                 let marked = try await client.setOwnPeer(peer.id, own: own)
                 guard key == self.key, let loaded, loaded.key == key else { return }
