@@ -1243,7 +1243,8 @@ struct GroupMemberBubble: View {
                         GroupMessageCopyButton(text: GroupRoomMentions.refanged(parts.text), label: .response)
                         if let roomEventID {
                             GroupMessageQuoteButton(
-                                text: parts.text, authorName: name, authorHandle: handle, threadID: roomThreadID
+                                text: parts.text, authorName: name, authorHandle: handle, threadID: roomThreadID,
+                                quoteOnly: member?.isAddressable == false
                             )
                             GroupReadAloudButton(eventID: roomEventID, text: parts.text, memberProfile: member?.profile)
                         }
@@ -2034,6 +2035,10 @@ struct GroupMessageQuoteButton: View {
     var authorHandle: String? = nil
     /// The message's thread: the reply is sent in it.
     var threadID: String? = nil
+    /// A member the room can't address (taken out, or out over Links):
+    /// its words go in as a quote, with no "Replying to" chip that reads
+    /// as a reply to it.
+    var quoteOnly = false
 
     var body: some View {
         // A room someone else hosts has a composer only while it takes
@@ -2045,9 +2050,13 @@ struct GroupMessageQuoteButton: View {
 
     private var button: some View {
         Button {
-            appState.replyInRoomComposer(
-                text: text, authorName: authorName, authorHandle: authorHandle, threadID: threadID
-            )
+            if quoteOnly {
+                appState.quoteIntoRoomComposer(text)
+            } else {
+                appState.replyInRoomComposer(
+                    text: text, authorName: authorName, authorHandle: authorHandle, threadID: threadID
+                )
+            }
         } label: {
             Image(systemName: "quote.bubble")
                 .scaledFont(.footnote.weight(.semibold))
@@ -2059,7 +2068,7 @@ struct GroupMessageQuoteButton: View {
         .foregroundStyle(.secondary)
         .disabled(!appState.canQuoteIntoRoom())
         .accessibilityLabel(
-            authorHandle == nil
+            authorHandle == nil || quoteOnly
                 ? AppLocalization.string("Quote this response", table: .rooms)
                 : AppLocalization.string("Reply to \(authorName)", table: .rooms)
         )
