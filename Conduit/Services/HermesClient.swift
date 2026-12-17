@@ -1766,6 +1766,7 @@ final class HermesClient: ObservableObject {
         modelConfirmTokens = [:]
         authorityRunningSessions = []
         authorityLostTurnSessions = []
+        authorityAliases = [:]
         resumedOnThisSocket = []
 
         closedIntentionally = false
@@ -1884,6 +1885,7 @@ final class HermesClient: ObservableObject {
         modelConfirmTokens.merge(predecessor.modelConfirmTokens) { mine, _ in mine }
         authorityRunningSessions.formUnion(predecessor.authorityRunningSessions)
         authorityLostTurnSessions.formUnion(predecessor.authorityLostTurnSessions)
+        authorityAliases.merge(predecessor.authorityAliases) { mine, theirs in mine.union(theirs) }
         // Server requests still open on the socket come here, so a later
         // request.cancel still withdraws their cards.
         openServerRequestIDs.formUnion(predecessor.openServerRequestIDs)
@@ -2950,26 +2952,64 @@ final class HermesClient: ObservableObject {
     private func noteAuthorityFences(fromEvent event: [String: AnyCodable]?) {
         guard speaksSessionAuthority, let event,
               let sessionId = event["session_id"]?.stringValue else { return }
-        noteAuthorityFences(
-            sessionId: sessionId,
-            generation: Self.exactIntValue(event["execution_generation"]),
-            revision: nil
-        )
+        // An event names the runtime id alone: its fences reach every name
+        // a snapshot gave the chat, so a send by its stored id reads them.
+        let ids = authorityIDs(of: sessionId)
+        for id in ids {
+            noteAuthorityFences(
+                sessionId: id,
+                generation: Self.exactIntValue(event["execution_generation"]),
+                revision: nil
+            )
+        }
         switch event["type"]?.stringValue {
         case "approval.request", "clarify.request":
             notePrompt(event["payload"]?.objectValue, sessionId: sessionId,
                        askingGeneration: Self.exactIntValue(event["execution_generation"]))
         case "message.start":
-            authorityRunningSessions.insert(sessionId)
+            authorityRunningSessions.formUnion(ids)
         case "message.complete":
             // The authority ends every turn with it, a failed one included
             // (its error card rides on it, run_turn_runner); it sends no
             // turn-ending `error` event.
-            authorityRunningSessions.remove(sessionId)
+            authorityRunningSessions.subtract(ids)
         case "session.info":
-            noteLostTurn(event["payload"]?.objectValue?["pending"], sessionIds: [sessionId])
+            noteLostTurn(event["payload"]?.objectValue?["pending"], sessionIds: Array(ids))
         default:
             break
+        }
+    }
+
+    /// The names a snapshot gave each chat (the id asked for, its runtime
+    /// id and its stored id's spellings, `snapshotSessionIDs`), so a fence
+    /// an event or a control moves under one moves under all of them.
+    private var authorityAliases: [String: Set<String>] = [:]
+
+    /// A socket's worth of chats; past it the names start over, and a
+    /// fence moves under the one id it's named by until the next snapshot.
+    private static let authorityAliasCapacity = 1_024
+
+    private func noteAuthorityAliases(_ ids: Set<String>) {
+        guard ids.count > 1 else { return }
+        // A chat's names noted again take no new room.
+        let added = ids.filter { authorityAliases[$0] == nil }.count
+        if authorityAliases.count + added > Self.authorityAliasCapacity { authorityAliases = [:] }
+        let group = ids.reduce(into: ids) { group, id in group.formUnion(authorityAliases[id] ?? []) }
+        for id in group { authorityAliases[id] = group }
+    }
+
+    /// `sessionId` and every other name a snapshot gave its chat.
+    private func authorityIDs(of sessionId: String) -> Set<String> {
+        authorityAliases[sessionId] ?? [sessionId]
+    }
+
+    /// The turn up to `generation` no longer runs, under every name of the
+    /// chat: a name whose newer turn's start came meanwhile still runs.
+    /// Nil ends whatever runs.
+    private func endRunningTurn(of sessionId: String, through generation: Int?) {
+        for id in authorityIDs(of: sessionId) {
+            if let generation, let newest = executionGenerations[id], newest > generation { continue }
+            authorityRunningSessions.remove(id)
         }
     }
 
@@ -3035,6 +3075,7 @@ final class HermesClient: ObservableObject {
     private func noteAuthorityFences(fromSnapshot object: [String: AnyCodable], sessionId: String) {
         guard speaksSessionAuthority else { return }
         let ids = Self.snapshotSessionIDs(object, asked: sessionId)
+        noteAuthorityAliases(ids)
         let running = object["running"]?.boolValue
         let snapshotTurn = Self.exactIntValue(object["execution_generation"])
         for id in ids {
@@ -4586,7 +4627,10 @@ final class HermesClient: ObservableObject {
         if let stopped = control.generation, let newest = executionGenerations[sessionId], newest > stopped {
             return stopped
         }
-        authorityRunningSessions.remove(sessionId)
+        // Nothing went through: the session read already ended the turn it
+        // found idle, and a newer one may have started under another name.
+        guard control.result != nil else { return nil }
+        endRunningTurn(of: sessionId, through: control.generation)
         return control.generation
     }
 
@@ -4618,7 +4662,7 @@ final class HermesClient: ObservableObject {
             // A bot chat is only found under its own profile.
             let snapshot = try await resumeSessionObject(sessionId, omitMessages: true, profile: profile)
             guard snapshot["running"]?.boolValue == true else {
-                authorityRunningSessions.remove(sessionId)
+                endRunningTurn(of: sessionId, through: Self.exactIntValue(snapshot["execution_generation"]))
                 return (nil, nil)
             }
             // The authority's word on the running turn, even below what this
@@ -4635,7 +4679,7 @@ final class HermesClient: ObservableObject {
                 return (try await rpc(request.method, params: request.params), generation)
             } catch let error as RpcError where error.reason == "stale_generation" {
                 // No turn runs after all: a send there starts one, not held.
-                authorityRunningSessions.remove(sessionId)
+                endRunningTurn(of: sessionId, through: generation)
                 return (nil, nil)
             }
         }

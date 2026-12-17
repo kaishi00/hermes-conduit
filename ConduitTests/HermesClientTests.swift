@@ -2998,6 +2998,105 @@ final class HermesClientTests: XCTestCase {
         client.disconnect()
     }
 
+    /// A resume names the chat by its runtime and stored ids; its events
+    /// name the runtime id alone. A turn's end and a discarded cut-off
+    /// turn reach the stored id too, so a send by it never reads the chat
+    /// as still running or held (#4778's review).
+    func testEventsUnderTheRuntimeIdMoveTheFencesOfEveryNameTheResumeGave() async throws {
+        let (client, socket) = try await authorityClient()
+        let count = socket.sentTexts.count
+        let open = Task<SessionResumeResult, Error> { try await client.openSession("chat-stored") }
+        try await answerRequest(on: socket, after: count, method: "session.resume", result: [
+            "session_id": "run-1", "stored_session_id": "chat-stored", "running": true,
+            "execution_generation": 4, "revision": 1, "messages": [],
+            "pending": [
+                ["admission_id": "adm-1", "input_id": "sub-1", "text": "cut off", "status": "unknown", "sequence": 1,
+                 "execution_generation": 3, "controls": [], "steering": false]
+            ]
+        ])
+        _ = try await awaitResult(of: open, "the resume")
+        XCTAssertEqual(client.runningTurnGeneration(for: "chat-stored"), 4)
+        XCTAssertTrue(client.chatIsHeldByLostTurn("chat-stored"))
+
+        try await deliverFrame([
+            "jsonrpc": "2.0", "method": "event",
+            "params": ["type": "session.info", "session_id": "run-1", "payload": ["pending": [Any]()]]
+        ], to: socket)
+        XCTAssertFalse(client.chatIsHeldByLostTurn("chat-stored"), "the discard reaches the stored id")
+        try await deliverFrame([
+            "jsonrpc": "2.0", "method": "event",
+            "params": ["type": "message.start", "session_id": "run-1", "execution_generation": 5]
+        ], to: socket)
+        XCTAssertEqual(client.runningTurnGeneration(for: "chat-stored"), 5, "the next turn's number too")
+        try await deliverFrame([
+            "jsonrpc": "2.0", "method": "event",
+            "params": ["type": "message.complete", "session_id": "run-1", "execution_generation": 5,
+                       "payload": ["text": "done"]]
+        ], to: socket)
+        XCTAssertNil(client.runningTurnGeneration(for: "chat-stored"), "the turn's end reaches the stored id")
+        XCTAssertNil(client.runningTurnGeneration(for: "run-1"))
+        client.disconnect()
+    }
+
+    /// A stop under one of a chat's names ends the turn under all of them:
+    /// an interrupt that went through, and a stale refusal whose reread
+    /// finds nothing running (#4780's review).
+    func testAStopUnderOneNameEndsTheTurnUnderEveryNameTheResumeGave() async throws {
+        let (client, socket) = try await authorityClient()
+        func resume(running: Bool, generation: Int) async throws {
+            let count = socket.sentTexts.count
+            let open = Task<SessionResumeResult, Error> { try await client.openSession("chat-stored") }
+            try await answerRequest(on: socket, after: count, method: "session.resume", result: [
+                "session_id": "run-1", "stored_session_id": "chat-stored", "running": running,
+                "execution_generation": generation, "revision": 1, "messages": []
+            ])
+            _ = try await awaitResult(of: open, "the resume")
+        }
+        try await resume(running: true, generation: 4)
+        XCTAssertEqual(client.runningTurnGeneration(for: "chat-stored"), 4)
+        var count = socket.sentTexts.count
+        var stop = Task<Int?, Error> { try await client.cancel("run-1") }
+        try await answerRequest(on: socket, after: count, method: "session.interrupt", result: [:])
+        _ = try await awaitResult(of: stop, "the interrupt")
+        XCTAssertNil(client.runningTurnGeneration(for: "chat-stored"), "stopped under the runtime id, ended under the stored id")
+
+        try await resume(running: true, generation: 6)
+        count = socket.sentTexts.count
+        stop = Task<Int?, Error> { try await client.cancel("chat-stored") }
+        try await answerRequest(on: socket, after: count, method: "session.interrupt", error: [
+            "code": 4001, "message": "stale_generation", "data": ["reason": "stale_generation"]
+        ])
+        try await answerRequest(on: socket, after: count + 1, method: "session.resume", result: [
+            "session_id": "run-1", "stored_session_id": "chat-stored", "running": false, "execution_generation": 6
+        ])
+        _ = try await awaitResult(of: stop, "the interrupt with nothing to stop")
+        XCTAssertNil(client.runningTurnGeneration(for: "run-1"), "nothing runs under the runtime id either")
+        XCTAssertNil(client.runningTurnGeneration(for: "chat-stored"))
+
+        // A newer turn starts while the read after a refused stop is out:
+        // the read's idle answer is about the older turn, and the newer one
+        // keeps running under both names.
+        try await resume(running: true, generation: 8)
+        count = socket.sentTexts.count
+        stop = Task<Int?, Error> { try await client.cancel("chat-stored") }
+        try await answerRequest(on: socket, after: count, method: "session.interrupt", error: [
+            "code": 4001, "message": "stale_generation", "data": ["reason": "stale_generation"]
+        ])
+        await waitForSends(count + 2, on: socket)
+        try await deliverFrame([
+            "jsonrpc": "2.0", "method": "event",
+            "params": ["type": "message.start", "session_id": "run-1", "execution_generation": 9]
+        ], to: socket)
+        try await answerRequest(on: socket, after: count + 1, method: "session.resume", result: [
+            "session_id": "run-1", "stored_session_id": "chat-stored", "running": false, "execution_generation": 8
+        ])
+        let stopped = try await awaitResult(of: stop, "the interrupt that found the older turn idle")
+        XCTAssertNil(stopped)
+        XCTAssertEqual(client.runningTurnGeneration(for: "run-1"), 9)
+        XCTAssertEqual(client.runningTurnGeneration(for: "chat-stored"), 9, "the newer turn runs under the stored id too")
+        client.disconnect()
+    }
+
     func testAuthorityAnswersNameThePromptAndTheTurnThatAsked() async throws {
         let (client, socket) = try await authorityClient()
         try await deliverFrame([
