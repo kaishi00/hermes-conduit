@@ -1333,7 +1333,9 @@ extension AppState {
                 // Gap detected (the replay's own flag, or a poll event that
                 // jumped past unseen events): resync from the room's
                 // authoritative cursor instead of rendering a hole. The
-                // resync refreshes driver status itself.
+                // resync refreshes driver status itself. The page's own
+                // events still say who changed, so people are re-read too.
+                rereadActiveRoomPeopleForPosts(fresh)
                 await resyncActiveRoom(epoch: epoch)
                 return
             }
@@ -1366,7 +1368,12 @@ extension AppState {
                 // Desktop) comes in with a newer revision: Members shows it
                 // and the next change sends it (issue 4704).
                 if let shown = activeRoomSurface?.room, shown.roomID == room.roomID, room.revision > shown.revision {
+                    let wasLinked = hasLinkedPeople(shown)
                     adoptChangedRoom(room)
+                    // Its first linked person came with this change: the
+                    // log's roster change was let go as unlinked, so read
+                    // who's who now.
+                    if !wasLinked, hasLinkedPeople(room) { await refreshActiveRoomPeople() }
                 }
                 sweepRoomApprovalAnswers()
             }
@@ -1813,12 +1820,16 @@ extension AppState {
     /// (your own messages count, as the people never name them; a few
     /// times a visit);
     /// in a copy, your posts while the name the home gives you isn't known
-    /// yet (the opening read failed). One read at a time, and one asked for
-    /// meanwhile runs after it.
+    /// yet (the opening read failed); and in either, a roster change
+    /// (`room.members_changed`), which changes whose agents are in it and
+    /// whether every Hermes there is yours (issue 4795). One read at a
+    /// time, and one asked for meanwhile runs after it.
     private func rereadActiveRoomPeopleForPosts(_ events: [GroupEvent]) {
         guard let surface = activeRoomSurface else { return }
         let attribution = activeRoomPostAttribution
-        if surface.copy != nil {
+        if events.contains(where: { $0.kind == "room.members_changed" }) {
+            guard surface.copy != nil || hasLinkedPeople(surface.room) else { return }
+        } else if surface.copy != nil {
             // Each tick until it's known, a few times a visit.
             guard attribution.you == nil, activeRoomPeopleReadFailed, activeRoomPeopleRetries < Self.roomCopyNameReadLimit,
                   activeRoomReplay.events.contains(where: { attribution.poster(of: $0) == .you }) else { return }

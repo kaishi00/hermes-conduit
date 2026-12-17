@@ -95,6 +95,11 @@ struct GroupMember: Equatable, Codable {
     /// keeps its name and picture on what it said before, but isn't one the
     /// room can be addressed to (issue 4704).
     var isFormer = false
+    /// Whether the room can be addressed to it, so a Mention or a Reply to
+    /// it is offered: not taken out, and not out of the room over Links
+    /// (GroupRoomRecipients.pickable leaves those out; a former member
+    /// isn't on the roster it picks from).
+    var isAddressable: Bool { out == nil && !isFormer }
 
     /// What a kept room list saves: everything but `isFormer`, which the
     /// room's replay works out again, so a list saved before it decodes.

@@ -877,16 +877,20 @@ struct OwnPeersSection: View {
                 // A save a dashboard switch let go of may land after a newer one: read what the plugin keeps.
                 guard changingSave == save else {
                     if key == self.key { await load(key) }
+                    Task { await appState.refreshActiveRoomPeople() }
                     return
                 }
                 guard key == self.key, let loaded, loaded.key == key else { return }
                 generation += 1
                 self.loaded = (key, loaded.peers.map { $0.id == peer.id ? RoomOwnPeer(id: $0.id, handles: $0.handles, rooms: $0.rooms, own: marked) : $0 })
                 Haptics.selection()
+                // A room open meanwhile reads who's yours again: its owner chips and Group Info follow the mark (issue 4795).
+                Task { await appState.refreshActiveRoomPeople() }
             } catch {
                 guard !(error is CancellationError), key == self.key else { return }
                 guard changingSave == save else {
                     await load(key)
+                    Task { await appState.refreshActiveRoomPeople() }
                     return
                 }
                 Haptics.error()
@@ -897,6 +901,7 @@ struct OwnPeersSection: View {
                 // The re-read shows the mark saved after all: the error no longer holds, unless a newer save owns it now.
                 if changingSave == save, let loaded, loaded.key == key, loaded.peers.first(where: { $0.id == peer.id })?.own == own {
                     actionError = nil
+                    Task { await appState.refreshActiveRoomPeople() }
                 }
             }
         }

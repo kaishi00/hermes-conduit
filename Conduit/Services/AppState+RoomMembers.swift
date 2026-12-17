@@ -21,13 +21,40 @@ extension AppState {
         if let runtime = farRoomRuntime, runtime !== shownRuntime { return act(onRuntime: runtime) { activeRoomBotsToAdd } }
         guard activeRoomEditsMembers, let room = activeRoomSurface?.room,
               room.members.count < GroupRoomLimits.maxMembers else { return [] }
-        let seated = Set(room.members.filter { !$0.isPeer }.compactMap { $0.profile?.lowercased() })
+        let seated = Self.seatedNames(room.members)
         let seatable = groupCapabilities?.seatableProfiles.map { Set($0.map { $0.lowercased() }) }
         let handles = room.members.compactMap(\.handle)
+        let current = Set(shownBotRoster.map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
         return shownBotRoster.filter { bot in
-            !seated.contains(bot.name.lowercased())
+            !Self.isSeated(bot, in: seated, current: current)
                 && (seatable?.contains(bot.name.lowercased()) ?? true)
                 && BotMentions.roomHandle(for: bot, besides: handles) != nil
+        }
+    }
+
+    /// Every name the room's own bots are in it under: the profile each
+    /// joined as (a room keeps the name a bot had when it joined) and its
+    /// member id. Not the labels it was shown under: another bot may have
+    /// one of those as its name.
+    static func seatedNames(_ members: [GroupMember]) -> Set<String> {
+        Set(members.filter { !$0.isPeer }.flatMap { member in
+            [member.profile, member.memberID].compactMap { $0 }
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                .filter { !$0.isEmpty }
+        })
+    }
+
+    /// Whether `bot` is in the room already, under its name now or one it
+    /// had: a bot renamed since it joined is still seated (issue 4793). A
+    /// name another bot has now (`current`) is that bot's, never an old one's,
+    /// so two bots that swapped names read by their names now: the one seated
+    /// under its old name is offered again (a rare case, left as is).
+    static func isSeated(_ bot: BotProfile, in seated: Set<String>, current: Set<String>) -> Bool {
+        let name = bot.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if seated.contains(name) { return true }
+        return bot.previousNames.contains {
+            let old = $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return old != name && !current.contains(old) && seated.contains(old)
         }
     }
 
@@ -80,6 +107,11 @@ extension AppState {
             rows.append(["member_id": bot.name, "profile": bot.name, "handle": handle, "display_name": bot.displayLabel])
         }
         let epoch = groupRoomEpoch
+        // Where the change was asked from: its answer goes to this
+        // dashboard's list and room screen, never to another one shown
+        // meanwhile or to a linked copy of the same room.
+        let runtime = shownRuntime
+        let dashboardID = surface.dashboardID
         let changed: GroupRoom
         do {
             if let operation = groupChatOperations.membersUpdate {
@@ -90,27 +122,40 @@ extension AppState {
                 )
             }
         } catch {
-            guard groupRoomEpoch == epoch else { return nil }
             // A refusal may be a room changed elsewhere meanwhile: read it
             // again, so a retry starts from its new members and revision.
-            await pollActiveRoomNow(epoch: epoch)
+            // A room opened again meanwhile reads itself; the refusal is
+            // still said either way, never taken for a change made (issue 4794).
+            if groupRoomEpoch == epoch { await pollActiveRoomNow(epoch: epoch) }
             return Self.roomMembersRefusal(error)
         }
-        guard groupRoomEpoch == epoch else { return nil }
-        adoptChangedRoom(changed)
-        await pollActiveRoomNow(epoch: epoch)
+        // The host took it: the room it answered with goes on screen and in
+        // the list even when the room was opened again meanwhile, so Members
+        // shows it and doesn't offer the bot again (adoptChangedRoom keeps to
+        // the same room on the same dashboard).
+        adoptChangedRoom(changed, onRuntime: runtime, dashboardID: dashboardID)
+        if groupRoomEpoch == epoch { await pollActiveRoomNow(epoch: epoch) }
         return nil
     }
 
     /// Take the room the host answered a roster change with: its members
     /// and revision, on screen and in the room list, so Members shows the
-    /// change and the next one sends the new revision.
-    func adoptChangedRoom(_ changed: GroupRoom) {
-        guard let surface = activeRoomSurface, surface.room.roomID == changed.roomID else { return }
-        activeRoomSurface = GroupRoomSurface(dashboardID: surface.dashboardID, room: changed, copy: surface.copy)
-        if let index = groupRooms.firstIndex(where: { $0.roomID == changed.roomID }) {
-            groupRooms[index] = changed
+    /// change and the next one sends the new revision. With `runtime` and
+    /// `dashboardID` (an answer that came back across an await), the list
+    /// is that dashboard's and the screen takes it only while it still
+    /// shows that dashboard's hosted room (in place too, while another
+    /// dashboard is selected), not a linked copy of it.
+    func adoptChangedRoom(_ changed: GroupRoom, onRuntime runtime: DashboardRuntime? = nil, dashboardID: UUID? = nil) {
+        act(onRuntime: runtime ?? shownRuntime) {
+            if let index = groupRooms.firstIndex(where: { $0.roomID == changed.roomID }),
+               groupRooms[index].revision <= changed.revision {
+                groupRooms[index] = changed
+            }
         }
+        guard let surface = activeRoomSurface, surface.room.roomID == changed.roomID,
+              surface.room.revision <= changed.revision else { return }
+        if let dashboardID, surface.dashboardID != dashboardID || surface.copy != nil { return }
+        activeRoomSurface = GroupRoomSurface(dashboardID: surface.dashboardID, room: changed, copy: surface.copy)
     }
 
     /// What a refused roster change says, in the words Hermes' reasons mean.
