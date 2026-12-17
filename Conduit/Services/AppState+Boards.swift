@@ -109,6 +109,7 @@ extension AppState {
                                             send: { [weak self] text in self?.requestBoardFollowUp(.send, text: text) },
                                             tap: tap)
         context.sameChat = { [weak self] old, new in self?.richCardChatsAreSame(old, new) ?? (old == new) }
+        context.storeProfile = profile
         return context
     }
 

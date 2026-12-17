@@ -802,17 +802,38 @@ extension AppState {
             // If the user switched workspace profiles while an ordinary chat's
             // live card is floated, keep routing events for that chat under
             // the floated card's own store profile instead of freezing on
-            // `activeProfile`.
+            // `activeProfile`, but only with confirmed ownership evidence so
+            // an unbound float's raw runtime alias cannot be hijacked after
+            // switching profiles when the original profile's catalog is absent.
             if let floated = floatingLiveCard.active,
                floated.dashboardID == dashboard,
-               floated.profile != activeProfile {
+               !Self.profilesMatch(floated.profile, activeProfile) {
                 if let durable = conversationIdentityIndex.durableID(forRuntime: streamSessionId, profile: floated.profile),
                    !durable.isEmpty,
                    (floated.durableSessionID == durable || floated.sessionIDs.contains(durable)) {
                     return floated.profile
                 }
-                if floated.sessionIDs.contains(streamSessionId) || floated.durableSessionID == streamSessionId {
-                    return floated.profile
+                if let floatedDurable = floated.durableSessionID, !floatedDurable.isEmpty {
+                    if floatedDurable == streamSessionId {
+                        return floated.profile
+                    }
+                    let activeOwner = conversationIdentityIndex.durableID(forRuntime: streamSessionId, profile: activeProfile)
+                    if floated.sessionIDs.contains(streamSessionId),
+                       (activeOwner == nil || activeOwner == floatedDurable) {
+                        return floated.profile
+                    }
+                } else if floated.sessionIDs.contains(streamSessionId) {
+                    // Unbound float (no durable ID yet): require positive ownership
+                    // evidence under `floated.profile` in the identity index or catalog.
+                    let knownInFloatedProfile =
+                        conversationIdentityIndex.durableID(forRuntime: streamSessionId, profile: floated.profile) != nil
+                        || sessions.contains(where: { row in
+                            row.profile.map { Self.profilesMatch($0, floated.profile) } == true
+                                && (row.id == streamSessionId || row.storedSessionId == streamSessionId || row.alternateIds.contains(streamSessionId))
+                        })
+                    if knownInFloatedProfile {
+                        return floated.profile
+                    }
                 }
             }
             return activeProfile

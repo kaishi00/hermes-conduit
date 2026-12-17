@@ -150,7 +150,7 @@ struct RichCardSchema {
         return text
     }
 
-    func normalizeCards(_ value: Any?) -> [[String: Any]] {
+    func normalizeCards(_ value: Any?, allowFrames: Bool = true) -> [[String: Any]] {
         guard let list = value as? [Any] else { return [] }
         var cards: [[String: Any]] = []
         var live: Set<String> = []
@@ -159,6 +159,10 @@ struct RichCardSchema {
             guard var card = normalizeCard(raw) else { continue }
             if let name = card["live"] as? String, !live.insert(name).inserted {
                 card["live"] = nil
+                card["frames"] = nil
+            }
+            if !allowFrames {
+                card["frames"] = nil
             }
             cards.append(card)
         }

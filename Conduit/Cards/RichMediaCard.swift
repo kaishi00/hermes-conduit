@@ -49,12 +49,17 @@ struct RichCardFrame: Equatable, Hashable, Identifiable {
     let at: TimeInterval?
 
     var id: String {
+        let base: String
         switch source {
         case .remote(let url):
-            return url.absoluteString
+            base = url.absoluteString
         case .gateway(let path, let mtime):
-            return mtime.map { "MEDIA:\(path)#\($0)" } ?? "MEDIA:\(path)"
+            base = mtime.map { "MEDIA:\(path)#\($0)" } ?? "MEDIA:\(path)"
         }
+        if let at {
+            return "\(base)@\(Int64(at))"
+        }
+        return base
     }
 
     init?(json: [String: Any]) {
@@ -112,18 +117,20 @@ struct RichMedia: Equatable, Hashable {
 
     /// Returns a copy presenting `source` (used when scrubbing historical
     /// frames on a live media card so full-screen preview opens that frame).
-    func replacingImageSource(_ source: RichCardImageSource, captionOverride: String? = nil) -> RichMedia {
+    /// Replaces `caption` unconditionally so a historical frame without a
+    /// label never inherits the newest frame's caption.
+    func replacingImageSource(_ source: RichCardImageSource, caption: String?) -> RichMedia {
         switch source {
         case .remote(let remoteURL):
             return RichMedia(
                 kind: kind, url: remoteURL, gatewayPath: nil, mtime: nil,
-                title: title, by: by, caption: captionOverride ?? caption,
+                title: title, by: by, caption: caption,
                 duration: duration, artwork: artwork, page: page
             )
         case .gateway(let path, let frameMtime):
             return RichMedia(
                 kind: kind, url: nil, gatewayPath: path, mtime: frameMtime,
-                title: title, by: by, caption: captionOverride ?? caption,
+                title: title, by: by, caption: caption,
                 duration: duration, artwork: artwork, page: page
             )
         }

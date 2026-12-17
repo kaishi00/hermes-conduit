@@ -840,6 +840,162 @@ extension AppStateVoiceCapabilityTests {
     }
 
     @MainActor
+    func testDuplicateLiveAndLiveModelBoundaryStripFrames() throws {
+        let schema = try XCTUnwrap(RichCardSchema.bundled)
+        let frame1: [String: Any] = ["url": "MEDIA:/tmp/a.png", "mtime": 100]
+        let frame2: [String: Any] = ["url": "MEDIA:/tmp/b.png", "mtime": 200]
+        let rawCards: [[String: Any]] = [
+            [
+                "type": "media",
+                "title": "First",
+                "source": ["name": "Host"],
+                "live": "agent-screen",
+                "media": [["kind": "image", "url": "MEDIA:/tmp/b.png", "mtime": 200]],
+                "frames": [frame1, frame2],
+            ],
+            [
+                "type": "media",
+                "title": "Duplicate",
+                "source": ["name": "Host"],
+                "live": "agent-screen",
+                "media": [["kind": "image", "url": "MEDIA:/tmp/c.png", "mtime": 300]],
+                "frames": [frame1, ["url": "MEDIA:/tmp/c.png", "mtime": 300]],
+            ],
+            [
+                "type": "composed",
+                "title": "First composed",
+                "live": "composed-screen",
+                "sections": [["items": [["kind": "image", "url": "MEDIA:/tmp/b.png", "mtime": 200]]]],
+                "frames": [frame1, frame2],
+            ],
+            [
+                "type": "composed",
+                "title": "Duplicate composed",
+                "live": "composed-screen",
+                "sections": [["items": [["kind": "image", "url": "MEDIA:/tmp/c.png", "mtime": 300]]]],
+                "frames": [frame1, ["url": "MEDIA:/tmp/c.png", "mtime": 300]],
+            ],
+        ]
+
+        // Duplicate live strips both `live` and `frames` from demoted cards while keeping first cards intact.
+        let normalized = schema.normalizeCards(rawCards)
+        XCTAssertEqual(normalized.count, 4)
+        XCTAssertEqual(normalized[0]["live"] as? String, "agent-screen")
+        XCTAssertEqual((normalized[0]["frames"] as? [[String: Any]])?.count, 2)
+        XCTAssertNil(normalized[1]["live"])
+        XCTAssertNil(normalized[1]["frames"])
+        XCTAssertEqual(normalized[2]["live"] as? String, "composed-screen")
+        XCTAssertEqual((normalized[2]["frames"] as? [[String: Any]])?.count, 2)
+        XCTAssertNil(normalized[3]["live"])
+        XCTAssertNil(normalized[3]["frames"])
+
+        // Live-model `show_on_screen` input boundary (`allowFrames: false`) strips all model-supplied `frames`.
+        let liveNormalized = schema.normalizeCards(rawCards, allowFrames: false)
+        XCTAssertEqual(liveNormalized.count, 4)
+        for card in liveNormalized {
+            XCTAssertNil(card["frames"])
+        }
+    }
+
+    @MainActor
+    func testWatchFarCallEndedInsideFarScopePreservesActivePiPCard() throws {
+        var mac = SavedDashboard(
+            id: UUID(),
+            label: "Mac",
+            normalizedURL: "https://mac-\(UUID().uuidString.lowercased()).invalid"
+        )
+        mac.combined = true
+        var vps = SavedDashboard(
+            id: UUID(),
+            label: "VPS",
+            normalizedURL: "https://vps-\(UUID().uuidString.lowercased()).invalid"
+        )
+        vps.combined = true
+        let registry = SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps])
+        let appState = AppState(dashboardRegistry: registry)
+        addTeardownBlock { @MainActor in appState.floatingLiveCard.dismiss() }
+
+        let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "t")
+        let client = HermesClient(connection: connection, profile: "default", keepaliveInterval: nil, monitorsPath: false)
+        let held = HeldDashboardRequests(baseURL: vps.normalizedURL, dashboardID: vps.id)
+        addTeardownBlock { @MainActor in held.releaseAll() }
+        let kept = KeptDashboardRuntime(client: client, bridge: held.bridge, connection: connection, keptAt: Date())
+        appState.keptDashboardRuntimes[vps.id] = kept
+
+        let card = try XCTUnwrap(RichCard.cards(raw: [[
+            "type": "status",
+            "title": "VPS Build",
+            "live": "vps-build",
+            "status": ["state": "Running", "phase": "active"],
+        ]]).first)
+        appState.floatingLiveCard.float(card, dashboardID: vps.id, profile: "default", sessionID: "vps-1", sessionIDs: ["vps-1"])
+        appState.isFloatingLiveCardPiPActive = true
+        appState.isSceneActive = false
+        appState.keptDashboardRuntimesGraceTask = nil
+
+        // Simulate WatchDirectBroker calling watchFarCallEnded from inside the far dashboard's runtime scope.
+        appState.act(onRuntime: kept.runtime) {
+            appState.watchFarCallEnded(vps.id)
+        }
+        XCTAssertNotNil(appState.keptDashboardRuntimes[vps.id], "watchFarCallEnded in far scope must keep runtime held by active PiP card")
+        XCTAssertNotNil(appState.floatingLiveCard.active)
+    }
+
+    @MainActor
+    func testUnboundFloatAfterProfileSwitchRejectsUnconfirmedRuntimeAlias() throws {
+        let appState = AppState()
+        addTeardownBlock { @MainActor in appState.floatingLiveCard.dismiss() }
+        appState.activeProfile = "work"
+
+        let initial = try XCTUnwrap(RichCard.cards(raw: [[
+            "type": "status",
+            "title": "Build",
+            "live": "build",
+            "status": ["state": "Step 1", "phase": "active"],
+        ]]).first)
+        // Float unbound (durableSessionID: nil) under "work" with runtime ID "rt-shared".
+        appState.floatingLiveCard.float(
+            initial,
+            dashboardID: appState.activeDashboardID,
+            profile: "work",
+            workspaceProfile: "work",
+            sessionID: "rt-shared",
+            sessionIDs: ["rt-shared"],
+            durableSessionID: nil
+        )
+        // Switch workspace profile to "personal" with no catalog or identity evidence for "rt-shared" in "work".
+        appState.activeProfile = "personal"
+        appState.sessions = []
+
+        let hijackOutput = #"{"ok":true,"cards":[{"type":"status","title":"Build","live":"build","status":{"state":"Hijacked","phase":"done"}}]}"#
+        appState.observeFloatingLiveCardStreamEvent(
+            .toolComplete(sessionId: "rt-shared", toolName: RichCard.toolName, toolOutput: hijackOutput, toolID: "t-hijack")
+        )
+        XCTAssertEqual(appState.floatingLiveCard.active?.card.status?.state, "Step 1",
+                       "unbound float must not adopt unconfirmed post-switch runtime alias")
+    }
+
+    @MainActor
+    func testScrubberAnchorDisambiguatesDuplicatesAndClearsStaleCaption() throws {
+        let dup1 = try XCTUnwrap(RichCardFrame(json: ["url": "MEDIA:/tmp/a.png", "mtime": 100]))
+        let dup2 = try XCTUnwrap(RichCardFrame(json: ["url": "MEDIA:/tmp/a.png", "mtime": 100]))
+        let latest = try XCTUnwrap(RichCardFrame(json: ["url": "MEDIA:/tmp/b.png", "mtime": 200, "label": "Latest"]))
+        let frames = [dup1, dup2, latest]
+        let anchors = RichCardFrameScrubber.anchorIDs(for: frames)
+        XCTAssertEqual(Set(anchors).count, 3)
+        XCTAssertEqual(RichCardFrameScrubber.resolvedIndex(for: anchors[0], in: frames), 0)
+        XCTAssertEqual(RichCardFrameScrubber.resolvedIndex(for: anchors[1], in: frames), 1)
+
+        let media = RichMedia(
+            kind: .image, url: nil, gatewayPath: "/tmp/b.png", mtime: 200,
+            title: "Screen", by: nil, caption: "Newest caption",
+            duration: nil, artwork: nil, page: nil
+        )
+        let scrubbed = media.replacingImageSource(dup1.source, caption: dup1.label)
+        XCTAssertNil(scrubbed.caption, "historical frame with nil label must not keep newest frame's caption")
+    }
+
+    @MainActor
     func testCaptureLiveFrameScrubberScreenshotsIfRequested() async throws {
         guard ProcessInfo.processInfo.environment["CAPTURE_LIVE_FRAMES_SHOTS"] == "1" else { return }
         let outDir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["LIVE_FRAMES_SHOTS_DIR"] ?? "/tmp")
@@ -950,7 +1106,7 @@ extension AppStateVoiceCapabilityTests {
             }
             var body: some View {
                 let frame = card.frames[RichCardFrameScrubber.resolvedIndex(for: selectedID, in: card.frames)]
-                let shownMedia = card.media[0].replacingImageSource(frame.source, captionOverride: frame.label)
+                let shownMedia = card.media[0].replacingImageSource(frame.source, caption: frame.label)
                 VStack(alignment: .leading, spacing: 14) {
                     Text(verbatim: "Hermes · Browser Agent")
                         .scaledFont(.headline)

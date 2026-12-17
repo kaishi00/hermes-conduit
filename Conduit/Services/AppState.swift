@@ -5220,7 +5220,7 @@ final class AppState: ObservableObject {
                 rows = self.sessions
             }
             if let row = rows.first(where: {
-                ($0.profile == nil || $0.profile == profile) &&
+                ($0.profile.map { Self.profilesMatch($0, profile) } ?? true) &&
                 ($0.id == sessionID || $0.storedSessionId == sessionID || $0.alternateIds.contains(sessionID))
             }) {
                 return row.storedSessionId ?? row.id

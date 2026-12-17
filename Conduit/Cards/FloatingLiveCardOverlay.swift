@@ -331,7 +331,7 @@ private struct RichCardFloatButtonObserved: View {
         return controller.isFloating(
             liveName: liveName,
             dashboardID: hostDashboard ?? active.dashboardID,
-            profile: parts?.profile,
+            profile: cardActions.storeProfile ?? parts?.profile,
             sessionIDs: cardActions.sessionIDs,
             sameChat: parts.map { chatParts in
                 { known, incoming in

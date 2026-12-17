@@ -225,7 +225,9 @@ private struct RichElementView: View {
                 .accessibilityHidden(true)
         case .image:
             if let source = overrideImageSource ?? element.imageSource {
-                RichCardImage(source: source, liveSlot: liveSlot) { phase in
+                // Historical frame scrubs must not overwrite the live card's
+                // previous-frame continuity cache.
+                RichCardImage(source: source, liveSlot: overrideImageSource == nil ? liveSlot : nil) { phase in
                     if case .success(let image) = phase {
                         image.resizable().scaledToFit()
                     } else {
