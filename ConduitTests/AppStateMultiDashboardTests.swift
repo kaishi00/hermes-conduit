@@ -5106,7 +5106,7 @@ extension AppStateMultiDashboardTests {
 
         let read = Task { await appState.refreshPlanLimits(maxAge: AppState.planLimitsRingMaxAge, afterChatOnScreen: true) }
         try await Task.sleep(for: .milliseconds(200))
-        XCTAssertEqual(appState.planLimits[owner]?.quotas.map(\.slug), ["openai"], "the kept quota shows while it waits")
+        XCTAssertEqual((appState.planLimits[owner]?.quotas ?? []).map(\.slug), ["openai"], "the kept quota shows while it waits")
         XCTAssertEqual(appState.planLimits[owner]?.askedAt, .distantPast, "not counted as asked")
 
         // Once the chat is read back, the read goes (its answer is held, so
@@ -5116,7 +5116,7 @@ extension AppStateMultiDashboardTests {
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTAssertGreaterThan(appState.planLimits[owner]?.askedAt ?? .distantPast, .distantPast, "asked once the chat was read back")
-        XCTAssertEqual(appState.planLimits[owner]?.quotas.map(\.slug), ["openai"], "the kept quota stays up while asked")
+        XCTAssertEqual((appState.planLimits[owner]?.quotas ?? []).map(\.slug), ["openai"], "the kept quota stays up while asked")
         read.cancel()
     }
 }
