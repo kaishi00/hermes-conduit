@@ -562,6 +562,14 @@ final class HermesNativeCalls: NSObject {
             endedAtOnce(plan, target: target, sentAt: sentAt, ringID: ring?.id)
         case .ring:
             guard calls[id] != nil else { return }
+            if let ring, calls[id]?.watchStopped == false {
+                HermesRingSettler.follow(ring, on: .phone, active: { [weak self] in
+                    guard let call = self?.calls[id] else { return false }
+                    return !call.answered && !call.keptFromWatch && call.ring?.id == ring.id
+                }, receive: { [weak self] stop in
+                    self?.ringSettled(stop, mustReport: false, completion: {})
+                })
+            }
             HermesCallTrace.shared.note(calls[id]?.watchStopped == true ? "Ringing (in the car: not on the Watch)" : "Ringing")
             calls[id]?.unanswered = Task {
                 do { try await Task.sleep(for: Self.unansweredAfter) } catch { return }
@@ -1499,6 +1507,9 @@ final class HermesNativeCalls: NSObject {
             failed("unreadableStart")
             return
         }
+        // The normal push and recovery can deliver the same sealed start.
+        guard !handedOff.contains(ringID) else { return }
+        handedOff = Array((handedOff + [ringID]).suffix(32))
         let end = BackgroundTaskHold.begin("conduit.hermesCall.watchStart")
         let startedAt = Date()
         WatchVoiceLink.shared.startAnsweredCall(start) { reply in
@@ -1688,6 +1699,7 @@ final class HermesNativeCalls: NSObject {
 
     /// Rings whose Watch call already started over the link: never kept
     /// here after that, or both would answer.
+    private var handedOff: [String] = []
     private var watchStartedRings: [String] = []
 
     func startedOnWatch(ringID: String) {
