@@ -1230,7 +1230,7 @@ extension AppState {
                 activeRoomSurface = GroupRoomSurface(dashboardID: dashboardID, room: state)
             }
             activeRoomDriverStatus = driver
-            if hasLinkedPeople(state) {
+            if hasLinkedPeople(activeRoomSurface?.room ?? state) {
                 Task { await self.readActiveRoomPeople(epoch: epoch) }
             } else if activeRoomOwnHermes == nil {
                 // No linked people: only this Hermes' agents, so not a room
@@ -1344,14 +1344,7 @@ extension AppState {
                 // resync refreshes driver status itself. The page's own
                 // events still say who changed, so people are re-read too.
                 rereadActiveRoomPeopleForPosts(fresh)
-                let wasLinked = hasLinkedPeople(surface.room)
                 await resyncActiveRoom(epoch: epoch)
-                // The resync took a room whose first linked person came in
-                // the gap: read who's who, as the state poll does.
-                if !wasLinked, groupRoomEpoch == epoch, let shown = activeRoomSurface?.room,
-                   shown.roomID == surface.room.roomID, hasLinkedPeople(shown) {
-                    await refreshActiveRoomPeople()
-                }
                 return
             }
             if !fresh.isEmpty {
@@ -1564,8 +1557,17 @@ extension AppState {
                 await refreshGroupRooms()
                 return
             }
-            activeRoomSurface = GroupRoomSurface(dashboardID: surface.dashboardID, room: state)
+            let wasLinked = hasLinkedPeople(surface.room)
+            // A members answer adopted while this read was out keeps its
+            // newer revision on screen, as the open does.
+            if !(surface.copy == nil && surface.room.revision > state.revision) {
+                activeRoomSurface = GroupRoomSurface(dashboardID: surface.dashboardID, room: state)
+            }
             activeRoomDriverStatus = driver
+            // Its first linked person came in what was missed (a poll's gap
+            // or a send that skipped events): read who's who, as the state
+            // poll does.
+            if !wasLinked, hasLinkedPeople(state) { Task { await self.readActiveRoomPeople(epoch: epoch) } }
             var fresh = GroupRoomReplay(roomID: state.roomID)
             let window = min(GroupRoomReplay.tailWindow, groupCapabilities?.maxLogLimit ?? 500)
             let start = max(0, (state.latestSeq ?? 0) - window)
