@@ -8820,6 +8820,17 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertNil(appState.sessions.first?.storedSessionId, "the older chat's row gave way to the tapped one")
         XCTAssertTrue(held.sent.isEmpty)
 
+        // The cron rows already hold the tapped chat: the older twin still
+        // leaves the list, which the route reads first.
+        appState.sessions = [session("work-bare", storedID: "older-chat", profile: "work")]
+        appState.cronSessions = [bare]
+        let cronRead = await appState.notificationOpenListRead(
+            tap(bare), transitionGeneration: appState.chatViewportTransitionGeneration
+        )
+        XCTAssertEqual(cronRead, .listedByTap)
+        XCTAssertTrue(appState.sessions.isEmpty, "the older chat's row is gone; the cron row stands")
+        appState.cronSessions = []
+
         // Another profile's row: the list is read, and the row isn't taken.
         appState.sessions = []
         let server = Task { @MainActor in
