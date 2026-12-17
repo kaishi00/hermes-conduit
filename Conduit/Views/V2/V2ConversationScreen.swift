@@ -572,7 +572,7 @@ struct V2ConversationScreen: View {
             pendingEditBotWarning = nil
         }) { mode in
             // Editing makes no new chat: nothing to open when it closes.
-            BotEditorSheet(mode: mode) { _, warning, _ in pendingEditBotWarning = warning }
+            BotEditorSheet(mode: mode) { _, warning, _, _ in pendingEditBotWarning = warning }
                 .environmentObject(appState)
         }
         .onChange(of: appState.activeDashboardID) { _, _ in

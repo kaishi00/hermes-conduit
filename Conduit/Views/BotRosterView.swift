@@ -361,8 +361,14 @@ struct BotRosterView: View {
             .environmentObject(appState)
         }
         .sheet(item: $editorMode) { mode in
-            BotEditorSheet(mode: mode) { createdName, warning, introduces in
+            BotEditorSheet(mode: mode) { createdName, warning, introduces, farDashboard in
                 managementNotice = warning
+                // Made on another combined dashboard in place: its Bot Chat
+                // opens there in place too.
+                if let farDashboard, let createdName {
+                    appState.openNewFarBotChat(named: createdName, in: farDashboard, introduces: introduces)
+                    return
+                }
                 guard let createdName,
                       let bot = appState.botRoster.first(where: { $0.name == createdName }) else { return }
                 // Desktop opens a new bot's forever chat straight away, and

@@ -21,8 +21,10 @@ struct BotEditorSheet: View {
     let mode: Mode
     /// Called after a successful save, with the new bot's profile name (for
     /// a create), any best-effort part that did not save, and whether the
-    /// new bot can introduce itself (its profile reaches a model).
-    let onFinished: (_ createdBotName: String?, _ warning: String?, _ introduces: Bool) -> Void
+    /// new bot can introduce itself (its profile reaches a model), and the
+    /// combined dashboard it was made on when that isn't the one on screen
+    /// (made there in place, through its kept connection).
+    let onFinished: (_ createdBotName: String?, _ warning: String?, _ introduces: Bool, _ farDashboard: UUID?) -> Void
 
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
@@ -162,7 +164,7 @@ struct BotEditorSheet: View {
             Button(AppLocalization.string("Cancel"), role: .cancel) {
                 // Everything else already saved; only the model stays.
                 dismiss()
-                onFinished(nil, AppLocalization.string("The model was not saved."), false)
+                onFinished(nil, AppLocalization.string("The model was not saved."), false, nil)
             }
         } message: { message in
             Text(verbatim: message)
@@ -1194,13 +1196,19 @@ struct BotEditorSheet: View {
         Task {
             let result: BotSaveResult
             var createdName: String?
-            // Another dashboard picked: switch there, then make it as on that
-            // dashboard. Its model, its Start From and its skills and tools
-            // are that dashboard's defaults: what the sheet read was the
-            // first one's, and none of it is written to the other. The reset
-            // stays on the sheet, so a retry there sends it as well.
+            // Another dashboard picked: made there in place through its kept
+            // connection, no switch (one whose connection can't take it
+            // switches there first, as before). Its model, its Start From
+            // and its skills and tools are that dashboard's defaults: what
+            // the sheet read was the first one's, and none of it is written
+            // to the other. The reset stays on the sheet, so a retry there
+            // sends it as well.
+            var farRuntime: DashboardRuntime?
             if let target {
-                if target != appState.activeDashboardID {
+                if target != appState.activeDashboardID, let kept = appState.farBotChatRuntime(in: target),
+                   kept.isConnected {
+                    farRuntime = kept
+                } else if target != appState.activeDashboardID {
                     guard !appState.refusesCombinedSwitchDuringCall(to: target) else { isSaving = false; return }
                     await appState.switchToCombinedDashboardUntilSettled(target)
                     guard appState.activeDashboardID == target, appState.isConnected else {
@@ -1218,6 +1226,15 @@ struct BotEditorSheet: View {
             }
             if let bot = editedBot {
                 result = await appState.updateBot(bot, draft: draft, loadedDetails: details)
+            } else if let farRuntime {
+                let made = draft
+                // Its name checked and made against that dashboard's own roster.
+                let answer = await appState.actAcrossAwaits(onRuntime: farRuntime) {
+                    let name = appState.newBotSlug(for: made.name).slug
+                    return (name, await appState.createBot(made))
+                }
+                createdName = answer.0
+                result = answer.1
             } else {
                 createdName = appState.newBotSlug(for: draft.name).slug
                 result = await appState.createBot(draft)
@@ -1230,7 +1247,7 @@ struct BotEditorSheet: View {
             case .saved(let warning, let needsModel):
                 if warning == nil { Haptics.success() } else { Haptics.warning() }
                 dismiss()
-                onFinished(createdName, warning, createdName != nil && !needsModel)
+                onFinished(createdName, warning, createdName != nil && !needsModel, farRuntime == nil ? nil : target)
             case .confirmModel(let message):
                 Haptics.warning()
                 // Only Edit Bot asks; a create pins through profiles.create.
@@ -1251,11 +1268,11 @@ struct BotEditorSheet: View {
             case .saved(let warning, _):
                 if warning == nil { Haptics.success() } else { Haptics.warning() }
                 dismiss()
-                onFinished(nil, warning, false)
+                onFinished(nil, warning, false, nil)
             case .confirmModel, .failed:
                 Haptics.warning()
                 dismiss()
-                onFinished(nil, AppLocalization.string("The model was not saved."), false)
+                onFinished(nil, AppLocalization.string("The model was not saved."), false, nil)
             }
         }
     }

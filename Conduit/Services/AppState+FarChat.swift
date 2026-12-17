@@ -475,6 +475,27 @@ extension AppState {
         }
     }
 
+    /// A bot New Bot just made on another combined dashboard in place: its
+    /// Bot Chat opens there in place, and the bot introduces itself as a
+    /// new bot on screen does (`openNewBotChat`) when it can reach a model.
+    func openNewFarBotChat(named name: String, in dashboardID: UUID, introduces: Bool) {
+        guard let runtime = farBotChatRuntime(in: dashboardID),
+              let bot = runtime.botRoster.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else { return }
+        beginOpeningBotChat(bot.name, label: bot.displayLabel)
+        guard let open = openFarBotChatInPlace(of: bot, in: dashboardID) else { return }
+        Task { @MainActor [weak self] in
+            guard await open.value, introduces, let self, self.farChat?.dashboardID == dashboardID else { return }
+            // Still its new chat, empty and idle, read on its own dashboard.
+            let fresh = self.act(onRuntime: runtime) {
+                guard let sessionId = self.activeSessionId else { return false }
+                return self.botChatSessionProfiles[sessionId]?.caseInsensitiveCompare(bot.name) == .orderedSame
+                    && self.messages.isEmpty && !self.turnState.isRunning
+            }
+            guard fresh else { return }
+            _ = await self.submitComposer(text: AppLocalization.string("Hey, tell me about yourself!"))
+        }
+    }
+
     /// Another combined dashboard's kept runtime a Bot Chat of its opens on
     /// in place: kept connected, not the dashboard on screen.
     func farBotChatRuntime(in dashboardID: UUID) -> DashboardRuntime? {
