@@ -949,6 +949,19 @@ struct V2ChatsView: View {
                 if !shell.hasChatVoiceBeside {
                     V2VoiceButton(context: .home, style: .capsule)
                 }
+            } else if let focus = appState.chatsFarProfileInEffect {
+                // Narrowed to another dashboard's profile: its new chat,
+                // made and opened there in place.
+                Button {
+                    Haptics.medium()
+                    appState.startNewChatInFarProfile(focus)
+                } label: {
+                    V2CapsuleIcon(systemImage: "square.and.pencil")
+                }
+                .buttonStyle(PressableButtonStyle())
+                .disabled(!appState.canTapNewChat)
+                .accessibilityLabel(AppLocalization.string("New Chat"))
+                .macTooltip(AppLocalization.string("New Chat"))
             } else if appState.isAllProfilesChatsOn && appState.allProfilesIncluded.count > 1 {
                 newChatInProfileMenu
             } else {
@@ -1496,7 +1509,8 @@ struct V2ChatsView: View {
     }
 
     private func filterRows(_ selection: V2FilterSelection, searching: Bool) -> [SessionSummary] {
-        renderMemo.filterRows(selection.rawValue, searching: searching) {
+        let farKey = appState.chatsFarProfileInEffect.map { "|far:" + $0.chipID } ?? ""
+        return renderMemo.filterRows(selection.rawValue + farKey, searching: searching) {
             uncachedFilterRows(selection, searching: searching)
         }
     }
@@ -1508,6 +1522,13 @@ struct V2ChatsView: View {
         return rows.filter { session in
             (session.combinedDashboardID ?? screen).map { dashboards.contains($0) } ?? false
         }
+    }
+
+    /// The rows of the far profile the strip narrowed All to; none keeps
+    /// every row.
+    static func rows(_ rows: [SessionSummary], onFarProfile focus: ChatsFarProfileFocus?) -> [SessionSummary] {
+        guard let focus else { return rows }
+        return rows.filter(focus.lists)
     }
 
     private func uncachedFilterRows(_ chosen: V2FilterSelection, searching: Bool, hiding: Bool = true) -> [SessionSummary] {
@@ -1534,6 +1555,9 @@ struct V2ChatsView: View {
             )
         }
         rows = Self.rows(rows, onDashboards: dashboards, screen: appState.activeDashboardID)
+        // Another dashboard's face picked on the strip: its profile's chats
+        // alone, in place (`chatsFarProfileInEffect`).
+        rows = Self.rows(rows, onFarProfile: appState.chatsFarProfileInEffect)
         // A search looks through every chat, a hidden project's or
         // source's too, and Needs approval lists every wait, as the amber
         // dot counts them. A source the filter chose lists its chats.

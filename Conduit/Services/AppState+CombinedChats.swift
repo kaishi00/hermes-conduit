@@ -318,6 +318,75 @@ extension AppState {
 
 /// One picture of Chats' profile strip in a combined group: a profile of
 /// the dashboard on screen, or of another combined dashboard.
+/// Another combined dashboard's profile Chats' strip narrows All to, in
+/// place on that dashboard's kept connection (no switch).
+struct ChatsFarProfileFocus: Equatable {
+    let dashboardID: UUID
+    let profile: String
+
+    /// Its key in the strip's order, the chip it selects.
+    var chipID: String { CombinedBotsHomeOrder.key(dashboardID, profile) }
+
+    /// Whether a Chats row is one of its chats: that dashboard's, under
+    /// any spelling of the profile.
+    func lists(_ session: SessionSummary) -> Bool {
+        session.combinedDashboardID == dashboardID
+            && AppState.profilesMatch(session.profile ?? "", profile)
+    }
+}
+
+extension AppState {
+    /// The far profile Chats is narrowed to, while it still can be: All on,
+    /// that dashboard not the one on screen and still kept. Otherwise none,
+    /// and the list is All again.
+    var chatsFarProfileInEffect: ChatsFarProfileFocus? {
+        guard let focus = chatsFarProfile, isAllProfilesChatsOn,
+              focus.dashboardID != activeDashboardID,
+              keptDashboardRuntimes[focus.dashboardID] != nil else { return nil }
+        return focus
+    }
+
+    /// A tap on another combined dashboard's face on Chats' strip: All
+    /// narrowed to that profile's chats there, read through its kept
+    /// connection as All already reads them, with no switch (as the
+    /// desktop's profile column does, desktop#319). False when that
+    /// dashboard isn't kept connected: the tap switches there as before.
+    @discardableResult
+    func focusChatsOnFarProfile(_ profile: String, in dashboardID: UUID) -> Bool {
+        guard dashboardID != activeDashboardID,
+              let runtime = runtime(for: dashboardID), runtime.isConnected else { return false }
+        if !isAllProfilesChatsOn { setAllProfilesChatsOn(true) }
+        chatsFarProfile = ChatsFarProfileFocus(dashboardID: dashboardID, profile: profile)
+        return true
+    }
+
+    func clearChatsFarProfile() {
+        if chatsFarProfile != nil { chatsFarProfile = nil }
+    }
+
+    /// Chats' New Chat while the list is narrowed to a far profile: the
+    /// chat is made there and opened in place (`startFarNewChat`). One
+    /// whose kept connection can't take it now switches there and starts
+    /// it as New Chat does on that dashboard.
+    func startNewChatInFarProfile(_ focus: ChatsFarProfileFocus) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let outcome = await self.startFarNewChat(profile: focus.profile, in: focus.dashboardID) { [weak self] in
+                self?.chatsFarProfileInEffect == focus
+            }
+            switch outcome {
+            case .started:
+                return
+            case .failed(let said):
+                if let said { self.showChatOpenFailure(said) }
+            case .notInPlace:
+                guard await self.switchForCombinedProfile(in: focus.dashboardID, profile: focus.profile) else { return }
+                self.startNewChat()
+            }
+        }
+    }
+}
+
 struct CombinedProfileChip: Identifiable, Equatable {
     /// The dashboard whose profile it is; nil only outside a group.
     let dashboardID: UUID?

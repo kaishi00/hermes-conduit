@@ -821,6 +821,8 @@ extension AppState {
     private func runDashboardSwitch(to id: UUID, widgetLease: WidgetLaunchLease?) async {
         // A pick from the list, or a launch's own switch (a widget, a draft).
         endLaunchDashboardChoice()
+        // Chats narrowed to a far profile was the screen's view of the group.
+        if id != activeDashboardID { clearChatsFarProfile() }
         if widgetLease == nil { widgetLaunchCoordinator.supersede() }
         guard widgetLease?.isCurrent != false else { return }
         widgetAwaitingInteractiveAuthenticationDashboardID = nil
