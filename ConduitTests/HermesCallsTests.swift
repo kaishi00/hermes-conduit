@@ -1814,6 +1814,20 @@ extension VoiceConversationControllerTests {
     /// dropped) may have reached the relay, which then forwarded the
     /// Watch's start to the iPhone: the Watch still fetches its handoff.
     /// One the relay refused (it forgot the ring) or never got is a failure.
+    func testARecoveryReadNeverHandsAStartTheWatchsLinkTook() {
+        // A stop push hands it even then: the link's answer may not have reached the Watch.
+        XCTAssertTrue(HermesNativeCalls.handsWatchStart(recovered: false, handedOff: false, startedOverLink: true))
+        XCTAssertFalse(HermesNativeCalls.handsWatchStart(recovered: true, handedOff: false, startedOverLink: true))
+        XCTAssertTrue(HermesNativeCalls.handsWatchStart(recovered: true, handedOff: false, startedOverLink: false))
+        // Handed once, whichever brought it.
+        XCTAssertFalse(HermesNativeCalls.handsWatchStart(recovered: false, handedOff: true, startedOverLink: false))
+        XCTAssertFalse(HermesNativeCalls.handsWatchStart(recovered: true, handedOff: true, startedOverLink: false))
+    }
+
+    func testTheRecoveryReadsLastAsLongAsTheRing() {
+        XCTAssertEqual(HermesRingSettler.followEvery * HermesRingSettler.followReads, HermesNativeCalls.unansweredAfter)
+    }
+
     func testRingRecoveryStaysOnItsOwnCall() throws {
         let id = String(repeating: "a", count: 22)
         for source in ["computer", "watch"] {

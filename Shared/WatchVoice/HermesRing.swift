@@ -223,14 +223,21 @@ enum HermesRingSettler {
         return stop
     }
 
+    /// While a call rings, the settlement is read every `followEvery` for
+    /// at most `followReads` reads: 45 s, the ring's own window on the
+    /// iPhone (HermesNativeCalls.unansweredAfter) and the Watch
+    /// (HermesWatchCalls.ringsFor).
+    static let followEvery: Duration = .milliseconds(1500)
+    static let followReads = 30
+
     @MainActor static func follow(_ ring: HermesRing, on device: HermesRingDevice,
                                   active: @escaping @MainActor () -> Bool,
                                   receive: @escaping @MainActor (HermesRingSettled) -> Void) {
         Task { @MainActor in
             var request = URLRequest(url: ring.url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
             request.setValue("Bearer \(ring.token)", forHTTPHeaderField: "Authorization")
-            for _ in 0..<30 {
-                do { try await Task.sleep(nanoseconds: 1_500_000_000) } catch { return }
+            for _ in 0..<followReads {
+                do { try await Task.sleep(for: followEvery) } catch { return }
                 guard active() else { return }
                 guard let (data, response) = try? await URLSession.shared.data(for: request),
                       let http = response as? HTTPURLResponse else { continue }

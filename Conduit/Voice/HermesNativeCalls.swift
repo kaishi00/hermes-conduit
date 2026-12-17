@@ -250,6 +250,15 @@ final class HermesNativeCalls: NSObject {
     /// won (`.alreadySettled(_, by: .watch)`), the start must still dispatch
     /// so `connect` ending the iPhone call as `.answeredElsewhere` never
     /// strands the call on both devices.
+    /// Whether a sealed start for `ringID` is handed to the Watch: once,
+    /// and never from a recovery read for a ring whose Watch call already
+    /// took its start over the link (that would prepare the running call
+    /// again); a stop push still hands it, since the link's answer may not
+    /// have reached the Watch.
+    nonisolated static func handsWatchStart(recovered: Bool, handedOff: Bool, startedOverLink: Bool) -> Bool {
+        !handedOff && !(recovered && startedOverLink)
+    }
+
     nonisolated static func shouldStartWatchCall(
         hasStart: Bool,
         isAnsweredHere: Bool,
@@ -1513,7 +1522,7 @@ final class HermesNativeCalls: NSObject {
         // the Watch's call already took over the link, which would prepare
         // its running call again; a stop push still does, as before, since
         // the link's answer may not have reached the Watch.
-        guard !handedOff.contains(ringID), !(recovered && watchStartedRings.contains(ringID)) else {
+        guard Self.handsWatchStart(recovered: recovered, handedOff: handedOff.contains(ringID), startedOverLink: watchStartedRings.contains(ringID)) else {
             log.note("watchAnswerHandoff", ["ok": true, "why": "alreadyStarted"])
             return
         }
