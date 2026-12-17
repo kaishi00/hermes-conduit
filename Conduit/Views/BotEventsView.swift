@@ -13,6 +13,8 @@ struct BotEventsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var rules: ConnectorEventRules?
     @State private var loadFailed = false
+    /// Bumped by each save and delete, so a read they overtook is dropped.
+    @State private var loadGeneration = 0
 
     var body: some View {
         SettingsDetailContainer {
@@ -140,10 +142,16 @@ struct BotEventsView: View {
             loadFailed = rules == nil
             return
         }
+        // A read that a save or delete overtook answers from before it, so
+        // it's dropped rather than put the old rule back.
+        let generation = loadGeneration
         do {
-            rules = try await appState.connectorEventsClient(profile: profile).load()
+            let answer = try await appState.connectorEventsClient(profile: profile).load()
+            guard generation == loadGeneration else { return }
+            rules = answer
             loadFailed = false
         } catch {
+            guard generation == loadGeneration else { return }
             loadFailed = rules == nil
         }
     }
@@ -157,6 +165,7 @@ struct BotEventsView: View {
             await load()
             return false
         }
+        loadGeneration += 1
         rules = answer
         return true
     }
@@ -166,6 +175,7 @@ struct BotEventsView: View {
             await load()
             return false
         }
+        loadGeneration += 1
         rules = answer
         return true
     }
@@ -229,8 +239,14 @@ struct ConnectorEventRuleEditor: View {
                     choices: sources.map { (id: $0, title: ConnectorEventSource.name($0)) }
                         + [(id: Self.other, title: AppLocalization.string("Other"))],
                     onSelect: { picked in
-                        typesSource = picked == Self.other
-                        rule.source = typesSource ? "" : picked
+                        if picked == Self.other {
+                            // Other again keeps the platform being typed.
+                            if !typesSource { rule.source = "" }
+                            typesSource = true
+                        } else {
+                            typesSource = false
+                            rule.source = picked
+                        }
                     }
                 ) {
                     Text(AppLocalization.string("Platform", table: .bots)).foregroundStyle(.secondary)
