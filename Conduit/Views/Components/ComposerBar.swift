@@ -887,6 +887,18 @@ struct ComposerBar: View {
         }
     }
 
+    /// The chat on screen's Predictive strip, or a kept chat's own (stage 4c);
+    /// it grows in and folds away on its own short ease (PredictiveRow).
+    @ViewBuilder private var predictiveStrip: some View {
+        if let kept = chat as? KeptComposerChat {
+            KeptChatPredictiveRow(chat: kept.chat, appState: appState)
+                .padding(.top, 2)
+        } else if writesToChatOnScreen {
+            PredictiveRow(store: appState.predictive, appState: appState)
+                .padding(.top, 2)
+        }
+    }
+
     fileprivate var composerContent: some View {
         VStack(spacing: 0) {
             if showsStateNotice {
@@ -949,6 +961,10 @@ struct ComposerBar: View {
                 .padding(.top, 8)
                 .transition(.conduitSlide(edge: .bottom, reduceMotion: reduceMotion))
             }
+
+            // Predictive's guesses, in the top of the box, over the field
+            // (Eric 2026-12-16, mockup F; off unless turned on in Settings > Chat).
+            predictiveStrip
 
             // A voice message being recorded or previewed takes the field's
             // place; the draft waits underneath. The mic that holds it stays

@@ -2,10 +2,11 @@
 //  PredictiveRow.swift
 //  Conduit
 //
-//  The one row above the composer where Predictive guesses show
-//  (Predictive.swift): continuations of a paused draft (dashed, insert)
-//  and whole messages (filled, send), best first. Typing folds it to a ✦
-//  button instead of making it vanish.
+//  The strip inside the top of the composer where Predictive guesses show
+//  (Predictive.swift): continuations of a paused draft (blue, insert) and
+//  whole messages (send), best first, in one horizontal scroll, split by
+//  hairlines (Eric 2026-12-16, mockup F). Typing folds it away; it grows in
+//  and folds over a short ease so the composer never jumps.
 //
 
 import SwiftUI
@@ -21,19 +22,38 @@ struct PredictiveRow: View {
     @AppStorage(Predictive.repliesKey) private var repliesOn = false
     @AppStorage(Predictive.pauseKey) private var pauseOn = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// What the strip draws: the store's guesses, mirrored inside an
+    /// animation so the composer around it grows and shrinks with it rather
+    /// than jumping (a change the store publishes animates only this view).
+    @State private var shown: Shown?
+
+    private struct Shown: Equatable {
+        var next: [Predictive.Guess]
+        var replies: [Predictive.Guess]
+    }
 
     var body: some View {
         Group {
-            if store.isShowing, !visibleNext.isEmpty || !visibleReplies.isEmpty {
-                if store.isFolded {
-                    foldedButton
-                } else {
-                    row
-                }
+            if let shown {
+                strip(shown)
             }
         }
-        .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: store.isShowing)
-        .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: store.isFolded)
+        .onAppear { shown = wanted }
+        .onChange(of: wanted) { _, new in
+            withAnimation(Self.motion(reduceMotion: reduceMotion)) { shown = new }
+        }
+    }
+
+    /// Short and eased; under Reduce Motion it just changes.
+    static func motion(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .easeOut(duration: 0.18)
+    }
+
+    private var wanted: Shown? {
+        guard store.isShowing, !store.isFolded else { return nil }
+        let next = visibleNext
+        let replies = visibleReplies
+        return next.isEmpty && replies.isEmpty ? nil : Shown(next: next, replies: replies)
     }
 
     private var visibleNext: [Predictive.Guess] { pauseOn ? store.currentNext : [] }
@@ -46,33 +66,37 @@ struct PredictiveRow: View {
         return (forDraft ? pauseOn : repliesOn) ? store.currentReplies : []
     }
 
-    private var row: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                let next = visibleNext
-                let replies = visibleReplies
-                ForEach(Array(next.enumerated()), id: \.offset) { _, guess in
-                    continuationChip(guess)
-                }
-                if !next.isEmpty, !replies.isEmpty {
-                    Divider().frame(height: 22)
-                }
-                ForEach(Array(replies.enumerated()), id: \.offset) { index, guess in
-                    replyChip(guess, isFirst: index == 0)
+    private func strip(_ shown: Shown) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 0) {
+                        ForEach(Array(shown.next.enumerated()), id: \.offset) { index, guess in
+                            if index > 0 { PredictiveStripDivider() }
+                            continuationChip(guess)
+                        }
+                        ForEach(Array(shown.replies.enumerated()), id: \.offset) { index, guess in
+                            if index > 0 || !shown.next.isEmpty { PredictiveStripDivider() }
+                            replyChip(guess)
+                        }
+                    }
+                    .padding(.horizontal, 6)
                 }
                 moreMenu
             }
-            .padding(.horizontal, 14)
+            Rectangle()
+                .fill(Color.primary.opacity(0.1))
+                .frame(height: 1)
+                .padding(.horizontal, 14)
         }
-        .frame(minHeight: 44)
-        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+        .transition(.opacity)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Suggestions"))
     }
 
     /// A whole message: tap sends it, long-press puts it in the composer.
-    private func replyChip(_ guess: Predictive.Guess, isFirst: Bool) -> some View {
-        PredictiveReplyChip(text: guess.text, isFirst: isFirst, send: send, edit: edit)
+    private func replyChip(_ guess: Predictive.Guess) -> some View {
+        PredictiveReplyChip(text: guess.text, send: send, edit: edit)
     }
 
     /// The next words of the draft: tap puts them after it.
@@ -80,13 +104,8 @@ struct PredictiveRow: View {
         Text(verbatim: "…" + guess.text.trimmingCharacters(in: .whitespaces))
             .lineLimit(1)
             .scaledFont(.subheadline)
-            .foregroundStyle(.primary)
+            .foregroundStyle(Color.conduitAura)
             .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.conduitAura.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-            )
             .frame(minHeight: 44)
             .contentShape(Rectangle())
             .onTapGesture { insert(guess.text) }
@@ -116,29 +135,6 @@ struct PredictiveRow: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(Text("More suggestion options"))
-    }
-
-    /// While typing: the guesses wait behind this button.
-    private var foldedButton: some View {
-        HStack {
-            Spacer(minLength: 0)
-            Button {
-                Haptics.selection()
-                store.unfold()
-            } label: {
-                Image(systemName: "sparkles")
-                    .scaledFont(.footnote.weight(.semibold))
-                    .foregroundStyle(Color.conduitAura)
-                    .frame(width: 44, height: 32)
-                    .background(Capsule().fill(Color.conduitAura.opacity(0.12)))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text("Show suggestions"))
-        }
-        .padding(.horizontal, 14)
-        .transition(.opacity)
     }
 
     private func send(_ text: String) {
@@ -196,38 +192,35 @@ struct PredictiveFollowUpTag: View {
     }
 }
 
-/// A whole message as a chip in the row (PredictiveRow): tap sends it,
-/// long-press puts it in the composer.
+/// The hairline between two suggestions in the strip.
+struct PredictiveStripDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.14))
+            .frame(width: 1, height: 18)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A whole message in the strip (PredictiveRow): tap sends it, long-press
+/// puts it in the composer.
 struct PredictiveReplyChip: View {
     let text: String
-    let isFirst: Bool
     let send: (String) -> Void
     let edit: (String) -> Void
 
     var body: some View {
-        HStack(spacing: 6) {
-            // A tap sends it, so it shows all of it: never cut short with
-            // an ellipsis, it wraps instead.
-            WrapsPastWidth(maxWidth: 250) {
-                Text(text)
-                    .multilineTextAlignment(.leading)
-            }
-            Image(systemName: "arrow.up")
-                .scaledFont(.caption.weight(.bold))
-                .foregroundStyle(Color.conduitAura)
-                .accessibilityHidden(true)
+        // A tap sends it, so it shows all of it: never cut short with an
+        // ellipsis, it wraps instead.
+        WrapsPastWidth(maxWidth: 250) {
+            Text(text)
+                .multilineTextAlignment(.leading)
         }
         .scaledFont(.subheadline)
         .foregroundStyle(.primary)
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        // Rounded, not a capsule: a chip that wraps keeps its corners.
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.conduitAura.opacity(isFirst ? 0.2 : 0.1)))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Color.conduitAura.opacity(isFirst ? 0.6 : 0.35), lineWidth: 1)
-        )
-        // A 44 pt target around the smaller chip.
+        // A 44 pt target around the words.
         .frame(minHeight: 44)
         .contentShape(Rectangle())
         .onTapGesture { send(text) }

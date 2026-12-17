@@ -807,15 +807,15 @@ extension ChatTypographyTests {
         XCTAssertGreaterThan(long.height, short.height * 1.5, "the long guess takes a second line")
 
         // The real chip, in the row's scroll view (no width offered): its
-        // text wraps at 250 pt inside the chip's padding and arrow.
+        // text wraps at 250 pt inside the chip's padding.
         func chip(_ text: String) -> CGSize {
-            let host = UIHostingController(rootView: PredictiveReplyChip(text: text, isFirst: true, send: { _ in }, edit: { _ in }).fixedSize())
+            let host = UIHostingController(rootView: PredictiveReplyChip(text: text, send: { _ in }, edit: { _ in }).fixedSize())
             return host.sizeThatFits(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
         }
         // On one line this guess runs past 400 pt; with no line limit and its
         // ideal height, a chip this narrow holds it on more lines.
         let longChip = chip("Vérifie s'il reste des billets pour le Can Can de 6 PM samedi soir")
-        XCTAssertLessThan(longChip.width, 320, "250 pt of text plus padding and the arrow")
+        XCTAssertLessThan(longChip.width, 320, "250 pt of text plus padding")
         XCTAssertGreaterThan(longChip.height, 44, "taller than the one-line chip's 44 pt target")
 
         // Offered less than 250 pt, it wraps at what it's offered.
@@ -962,5 +962,12 @@ extension ChatTypographyTests {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertTrue(condition(), "timed out", file: file, line: line)
+    }
+
+    /// The strip inside the composer grows and folds on a short ease, so the
+    /// composer doesn't jump, and just changes under Reduce Motion (mockup F).
+    func testPredictiveStripEasesShortAndNotUnderReduceMotion() {
+        XCTAssertNotNil(PredictiveRow.motion(reduceMotion: false))
+        XCTAssertNil(PredictiveRow.motion(reduceMotion: true))
     }
 }
