@@ -10,6 +10,7 @@ struct BotEventsView: View {
     let botName: String
 
     @EnvironmentObject private var appState: AppState
+    @Environment(\.dismiss) private var dismiss
     @State private var rules: ConnectorEventRules?
     @State private var loadFailed = false
 
@@ -39,6 +40,9 @@ struct BotEventsView: View {
         // Recent Events again on a pull, and back from a rule's page, so an
         // event sent to try a rule shows what became of it.
         .refreshable { await load() }
+        // The rules are this dashboard's: another dashboard's page never
+        // saves through them (as a room's approvals close on a switch).
+        .onChange(of: appState.activeDashboardID) { _, _ in dismiss() }
         .onAppear {
             if rules != nil { Task { await load() } }
         }
@@ -147,13 +151,21 @@ struct BotEventsView: View {
     /// Saves a rule, new or changed; false when the plugin didn't take it.
     private func save(_ rule: ConnectorEventRule) async -> Bool {
         let client = appState.connectorEventsClient(profile: profile)
-        guard let answer = try? await (rule.id.isEmpty ? client.add(rule) : client.update(rule)) else { return false }
+        guard let answer = try? await (rule.id.isEmpty ? client.add(rule) : client.update(rule)) else {
+            // The save may have landed before its answer was lost: the list
+            // reads what the host keeps before Try again.
+            await load()
+            return false
+        }
         rules = answer
         return true
     }
 
     private func remove(_ rule: ConnectorEventRule) async -> Bool {
-        guard let answer = try? await appState.connectorEventsClient(profile: profile).remove(rule.id) else { return false }
+        guard let answer = try? await appState.connectorEventsClient(profile: profile).remove(rule.id) else {
+            await load()
+            return false
+        }
         rules = answer
         return true
     }
@@ -168,6 +180,7 @@ struct ConnectorEventRuleEditor: View {
     let save: (ConnectorEventRule) async -> Bool
     let remove: ((ConnectorEventRule) async -> Bool)?
 
+    @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
     @State private var rule: ConnectorEventRule
     @State private var senders: String
@@ -294,6 +307,7 @@ struct ConnectorEventRuleEditor: View {
             }
         }
         .disabled(isSaving)
+        .onChange(of: appState.activeDashboardID) { _, _ in dismiss() }
         .navigationTitle(isNew ? AppLocalization.string("New Rule", table: .bots) : rule.shownName)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
