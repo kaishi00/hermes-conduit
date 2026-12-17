@@ -103,7 +103,7 @@ extension ComposerAttachmentPolicyTests {
     func testARecordingOverTheLimitGoesAsItsCompressedCopy() async throws {
         let recorded = try AttachmentStaging.destination(for: "video.mov")
         defer { try? FileManager.default.removeItem(at: recorded) }
-        try await Self.writeNoisyMovie(to: recorded, seconds: 1)
+        try await Self.writeNoisyMovie(to: recorded, seconds: 1, attempts: 2)
         let size = try XCTUnwrap(AttachmentSizeLimit.fileSize(at: recorded))
         try XCTSkipIf(size <= AttachmentSizeLimit.byteLimit(megabytes: 1), "the encoder wrote a recording under 1 MB")
 
@@ -128,6 +128,20 @@ extension ComposerAttachmentPolicyTests {
     /// A 720p movie of random pixels at a high bitrate, so a second of it
     /// is several megabytes. A writer that stops taking frames, or fails,
     /// throws at once rather than hanging the run (issue 3708).
+    /// The fixture, written again once if the writer fails: on a loaded
+    /// hosted simulator it failed on its own with "couldn't be removed"
+    /// (Nightly 2026-12-16), which says nothing about the code under test.
+    private static func writeNoisyMovie(to url: URL, seconds: Int, attempts: Int) async throws {
+        for attempt in 1...attempts {
+            do {
+                return try await writeNoisyMovie(to: url, seconds: seconds)
+            } catch where attempt < attempts {
+                print("The noisy movie fixture failed (\(error)); writing it again")
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+    }
+
     private static func writeNoisyMovie(to url: URL, seconds: Int) async throws {
         let width = 1_280, height = 720, fps = 30
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
