@@ -1885,7 +1885,7 @@ final class HermesClient: ObservableObject {
         modelConfirmTokens.merge(predecessor.modelConfirmTokens) { mine, _ in mine }
         authorityRunningSessions.formUnion(predecessor.authorityRunningSessions)
         authorityLostTurnSessions.formUnion(predecessor.authorityLostTurnSessions)
-        authorityAliases.merge(predecessor.authorityAliases) { mine, theirs in mine.union(theirs) }
+        for group in Set(predecessor.authorityAliases.values) { noteAuthorityAliases(group) }
         // Server requests still open on the socket come here, so a later
         // request.cancel still withdraws their cards.
         openServerRequestIDs.formUnion(predecessor.openServerRequestIDs)
@@ -3164,10 +3164,12 @@ final class HermesClient: ObservableObject {
 
     /// A control of the running turn (steer, redirect, interrupt) on the
     /// authority, which names the turn by its generation.
-    private func authorityControl(_ method: String, sessionId: String, text: String? = nil) -> GatewayRequest {
+    private func authorityControl(
+        _ method: String, sessionId: String, text: String? = nil, generation: Int? = nil
+    ) -> GatewayRequest {
         var params: [String: Any] = [
             "session_id": sessionId,
-            "execution_generation": executionGenerations[sessionId] ?? 0
+            "execution_generation": generation ?? executionGenerations[sessionId] ?? 0
         ]
         if let text { params["text"] = text }
         return GatewayRequest(method: method, params: params)
@@ -3775,6 +3777,10 @@ final class HermesClient: ObservableObject {
         }
         let object = result.objectValue ?? [:]
         noteAuthorityFences(fromSnapshot: object, sessionId: sessionId)
+        // A resume carried over a hand-off is answered after the socket
+        // went on: the client holding it now reads the chat's events.
+        let holder = socketHolder
+        if holder !== self { holder.noteAuthorityFences(fromSnapshot: object, sessionId: sessionId) }
         noteReplayCursor(fromSnapshot: object, sessionId: sessionId)
         // The profile the resume went to: the one named, else the one
         // `scopeParams` named for this chat. Only a named profile changes it.
@@ -4673,9 +4679,11 @@ final class HermesClient: ObservableObject {
                 // refusal stands, and the chat still reads as running.
                 throw error
             }
-            executionGenerations[sessionId] = generation
+            // The control names it; the chat's own numbers stay, so a turn
+            // whose start came while the read was out still reads as running
+            // under every name, and a refusal below ends only this one.
             do {
-                let request = authorityControl(method, sessionId: sessionId, text: text)
+                let request = authorityControl(method, sessionId: sessionId, text: text, generation: generation)
                 return (try await rpc(request.method, params: request.params), generation)
             } catch let error as RpcError where error.reason == "stale_generation" {
                 // No turn runs after all: a send there starts one, not held.
