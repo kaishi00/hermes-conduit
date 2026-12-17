@@ -36,7 +36,8 @@ extension AppState {
     /// dashboard's to read, and stays without a dot.
     func isGroupRoomUnread(_ room: GroupRoom) -> Bool {
         guard let latest = room.latestSeq else { return false }
-        if roomShownOnScreen == room.roomID { return false }
+        // Open here, not another dashboard's room of the same id.
+        if roomShownOnScreen == room.roomID, farRoomRuntime == nil { return false }
         guard let seen = chatReadState.roomSeenSeq(room.roomID) else { return false }
         return latest > seen
     }
@@ -113,7 +114,11 @@ extension AppState {
             guard seq > chatReadState.roomSeenSeq(roomID) ?? Int.min else { return }
             updateChatReadState { $0.markRoomSeen(roomID: roomID, seq: seq) }
         }
-        if let runtime = roomRuntimeToEnter { act(onRuntime: runtime) { write() } } else { write() }
+        if let runtime = roomRuntimeToEnter {
+            act(onRuntime: runtime) { write() }
+            // A kept runtime's read state isn't one the badge watches.
+            scheduleAppIconBadgeRefresh()
+        } else { write() }
     }
 
     /// A chat changed on the host while Bots Home shows: the roster is read
