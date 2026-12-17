@@ -14,14 +14,13 @@ import SwiftUI
 /// defaults, and an ungated tab re-ran with it while hidden.
 struct V2SettingsTabGate: View, Equatable {
     @IdentityEquatable var appState: AppState
-    @Binding var link: ConduitAppLink.SettingsLink?
+    /// The link waiting to open, compared by its value: a new one draws
+    /// the tab.
+    let linkValue: ConduitAppLink.SettingsLink?
+    @EqualityIgnored var link: Binding<ConduitAppLink.SettingsLink?>
 
     var body: some View {
-        V2SettingsTab(appState: appState, link: $link)
-    }
-
-    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs._appState == rhs._appState && lhs.link == rhs.link
+        V2SettingsTab(appState: appState, link: link)
     }
 }
 

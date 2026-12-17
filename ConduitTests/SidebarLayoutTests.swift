@@ -880,6 +880,9 @@ final class SidebarLayoutTests: XCTestCase {
         XCTAssertTrue(Set(V2TasksView.defaultsKeys).isSuperset(of: [
             V2TasksView.segmentKey, V2ScheduledList.pinnedKey, KanbanView.groupRunningByProfileKey,
         ]))
+        XCTAssertTrue(SidebarKanbanView.defaultsKeys.contains(KanbanView.groupRunningByProfileKey), "the drawer's board")
+        XCTAssertTrue(V2ShownUpdates.pageDefaultsKeys.contains(ArtifactsClient.showMissingKey),
+                      "the Artifacts tab's page and a chat's panel both draw the list")
         XCTAssertTrue(Set(BotRosterHost.defaultsKeys).isSuperset(of: [
             BotsHomeLayoutChoice.storageKey, BotCategories.foldedKey, BotPets.shownKey, BotPets.picturesKey,
         ]))
