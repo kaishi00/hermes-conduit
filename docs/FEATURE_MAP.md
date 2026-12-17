@@ -7602,7 +7602,7 @@ point to and the notifier README
 **Desktop app:** not applicable: the catalog is the notifier's; desktop draws what Hermes sends.
 
 **Code**
-- Descriptions: `notifier/call_tool.py`, `notifier/call_watches.py`, `notifier/phone_tool.py`, `notifier/health_tool.py`, `notifier/location_tool.py` (voice_description too), `notifier/maps_tool.py`, `notifier/inbox_tool.py`, `notifier/notify_tool.py`, `notifier/present_tool.py`, `notifier/show_tool.py`, `notifier/settings_tool.py`, `notifier/room_tool.py`, `notifier/room_asks.py`, `notifier/room_free_busy.py`, `notifier/link_ask_tool.py`, `notifier/work_tool.py`
+- Descriptions: `notifier/call_tool.py`, `notifier/call_watches.py`, `notifier/phone_tool.py` (photos too), `notifier/feed_tool.py`, `notifier/studio_tool.py`, `notifier/pc_control_tool.py`, `notifier/health_tool.py`, `notifier/location_tool.py` (voice_description too), `notifier/maps_tool.py`, `notifier/inbox_tool.py`, `notifier/notify_tool.py`, `notifier/present_tool.py`, `notifier/show_tool.py`, `notifier/settings_tool.py`, `notifier/room_tool.py`, `notifier/room_asks.py`, `notifier/room_free_busy.py`, `notifier/link_ask_tool.py`, `notifier/work_tool.py`
 - Listed before what they read is shared: `notifier/tests/test_gates.py`
 - Where the call tools' text continues: `notifier/skills/calling-the-user/SKILL.md`, `notifier/README.md` (Calls from Hermes)
 - Check: `notifier/upstream/test_tool_catalog.py` (every tool's line, through Hermes' own `_short_desc`, against a real Hermes)
