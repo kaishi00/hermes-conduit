@@ -3683,7 +3683,10 @@ final class CarPlayVoicePrepareOutcomeTests: XCTestCase {
         let key = { (profile: String, id: String) in ComposerDraftKey(dashboard: nil, profile: profile, sessionID: id) }
         let a = key("default", "run-1"), b = key("default", "run-2")
         XCTAssertTrue(AppState.isSameChatStillOnScreen(before: a, ownerBefore: "stored-1", now: b, ownerNow: "stored-1", sameKeys: false))
-        XCTAssertFalse(AppState.isSameChatStillOnScreen(before: a, ownerBefore: "stored-1", now: b, ownerNow: "stored-2", sameKeys: true))
+        XCTAssertFalse(AppState.isSameChatStillOnScreen(before: a, ownerBefore: "stored-1", now: b, ownerNow: "stored-2", sameKeys: false))
+        // A row that gained its stored id meanwhile: its owner moved from
+        // the runtime id, and its keys still say it's the chat.
+        XCTAssertTrue(AppState.isSameChatStillOnScreen(before: a, ownerBefore: "run-1", now: a, ownerNow: "stored-1", sameKeys: true))
         XCTAssertTrue(AppState.isSameChatStillOnScreen(before: a, ownerBefore: nil, now: b, ownerNow: "stored-1", sameKeys: true))
         XCTAssertFalse(AppState.isSameChatStillOnScreen(before: a, ownerBefore: "stored-1", now: b, ownerNow: nil, sameKeys: false))
         // Another profile listing the same stored id is another chat: its

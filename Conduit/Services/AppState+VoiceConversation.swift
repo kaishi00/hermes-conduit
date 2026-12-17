@@ -1106,9 +1106,9 @@ extension AppState {
     /// creation failed, turn conflict): the message must be surfaced and NO
     /// Voice presentation attached.
     /// Whether the chat a voice start was asked in is still the one on
-    /// screen: by the stored identity the list gave it before and after,
-    /// when both are listed (a new runtime id is the same chat), else by
-    /// its draft keys.
+    /// screen: by its draft keys, or by the stored identity the list gave
+    /// it before and after when both are listed (a new runtime id is the
+    /// same chat).
     /// Owners are compared only within one dashboard and profile: another
     /// profile's list can carry the same stored id for another chat, and
     /// the draft keys keep their own rules there (a Bot Chat's included).
@@ -1117,9 +1117,13 @@ extension AppState {
         now: ComposerDraftKey, ownerNow: String?,
         sameKeys: Bool
     ) -> Bool {
-        if before.dashboard == now.dashboard, before.profile == now.profile,
-           let ownerBefore, let ownerNow { return ownerBefore == ownerNow }
-        return sameKeys
+        // Either says it's the same chat: the list's owner (a new runtime
+        // id, the old one dropped) or the draft keys (a row that gained its
+        // stored id meanwhile, whose owner moved from its runtime id).
+        if sameKeys { return true }
+        guard before.dashboard == now.dashboard, before.profile == now.profile,
+              let ownerBefore, let ownerNow else { return false }
+        return ownerBefore == ownerNow
     }
 
     enum VoiceConversationPrepareOutcome: Equatable {
