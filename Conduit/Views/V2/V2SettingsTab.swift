@@ -10,11 +10,24 @@
 import SwiftUI
 
 struct V2SettingsTab: View {
-    @EnvironmentObject private var appState: AppState
+    /// Followed through `updates`, which holds AppState's changes back
+    /// while another tab is up, for this tab's own body and its top bar
+    /// (`V2TopBar`). The pages under it still follow AppState themselves.
+    private let appState: AppState
+    @StateObject private var updates: V2ShownUpdates
     @Environment(\.v2Shell) private var shell
     /// A settings link (`conduit://settings/voice`) waiting to open its page.
     @Binding var link: ConduitAppLink.SettingsLink?
     @State private var snapshot: SettingsSnapshot?
+
+    init(appState: AppState, link: Binding<ConduitAppLink.SettingsLink?>) {
+        self.appState = appState
+        _link = link
+        // The top bar's Profiles setting (`V2ProfileStrip`).
+        _updates = StateObject(wrappedValue: V2ShownUpdates(appState, defaultsKeys: [
+            V2SessionsBarPreferences.Profiles.key,
+        ]))
+    }
 
     var body: some View {
         ZStack {
@@ -46,6 +59,10 @@ struct V2SettingsTab: View {
             guard !active else { return }
             Task { await appState.refreshVoiceCapabilities() }
         }
+        .onChange(of: shell.isTabActive, initial: true) { _, active in
+            updates.isShown = active
+        }
+        .environmentObject(updates)
     }
 
     /// A link's page opens on a fresh Settings stack; a page this host

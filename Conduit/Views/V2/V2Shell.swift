@@ -1734,7 +1734,7 @@ struct V2Shell: View {
         case .settings:
             // Settings puts the clearance inside its own stack, on its home
             // and on every page it pushes (`v2TabBarClearance()`).
-            V2SettingsTab(link: $settingsLink)
+            V2SettingsTab(appState: appState, link: $settingsLink)
                 .environment(\.v2TabBarClearance, barClearance)
         }
     }
@@ -1847,7 +1847,7 @@ struct V2Shell: View {
                 .accessibilityHidden(showsSettings)
                 if hostsSettings, showsSettings || visitedTabs.contains(.settings) {
                     // No bar under this column: the bar sits under the list.
-                    V2SettingsTab(link: $settingsLink)
+                    V2SettingsTab(appState: appState, link: $settingsLink)
                         .environment(\.v2TabBarClearance, 0)
                         .transformEnvironment(\.v2Shell) {
                             $0.isTabActive = showsSettings
