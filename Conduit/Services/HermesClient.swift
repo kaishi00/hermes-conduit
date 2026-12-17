@@ -2991,7 +2991,9 @@ final class HermesClient: ObservableObject {
 
     private func noteAuthorityAliases(_ ids: Set<String>) {
         guard ids.count > 1 else { return }
-        if authorityAliases.count + ids.count > Self.authorityAliasCapacity { authorityAliases = [:] }
+        // A chat's names noted again take no new room.
+        let added = ids.filter { authorityAliases[$0] == nil }.count
+        if authorityAliases.count + added > Self.authorityAliasCapacity { authorityAliases = [:] }
         let group = ids.reduce(into: ids) { group, id in group.formUnion(authorityAliases[id] ?? []) }
         for id in group { authorityAliases[id] = group }
     }
@@ -2999,6 +3001,16 @@ final class HermesClient: ObservableObject {
     /// `sessionId` and every other name a snapshot gave its chat.
     private func authorityIDs(of sessionId: String) -> Set<String> {
         authorityAliases[sessionId] ?? [sessionId]
+    }
+
+    /// The turn up to `generation` no longer runs, under every name of the
+    /// chat: a name whose newer turn's start came meanwhile still runs.
+    /// Nil ends whatever runs.
+    private func endRunningTurn(of sessionId: String, through generation: Int?) {
+        for id in authorityIDs(of: sessionId) {
+            if let generation, let newest = executionGenerations[id], newest > generation { continue }
+            authorityRunningSessions.remove(id)
+        }
     }
 
     /// Chats this socket saw a turn start in and not yet end, kept from
@@ -4615,7 +4627,7 @@ final class HermesClient: ObservableObject {
         if let stopped = control.generation, let newest = executionGenerations[sessionId], newest > stopped {
             return stopped
         }
-        authorityRunningSessions.subtract(authorityIDs(of: sessionId))
+        endRunningTurn(of: sessionId, through: control.generation)
         return control.generation
     }
 
@@ -4647,7 +4659,7 @@ final class HermesClient: ObservableObject {
             // A bot chat is only found under its own profile.
             let snapshot = try await resumeSessionObject(sessionId, omitMessages: true, profile: profile)
             guard snapshot["running"]?.boolValue == true else {
-                authorityRunningSessions.subtract(authorityIDs(of: sessionId))
+                endRunningTurn(of: sessionId, through: Self.exactIntValue(snapshot["execution_generation"]))
                 return (nil, nil)
             }
             // The authority's word on the running turn, even below what this
@@ -4664,7 +4676,7 @@ final class HermesClient: ObservableObject {
                 return (try await rpc(request.method, params: request.params), generation)
             } catch let error as RpcError where error.reason == "stale_generation" {
                 // No turn runs after all: a send there starts one, not held.
-                authorityRunningSessions.subtract(authorityIDs(of: sessionId))
+                endRunningTurn(of: sessionId, through: generation)
                 return (nil, nil)
             }
         }
