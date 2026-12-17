@@ -1905,6 +1905,109 @@ final class AppStateDecisionFenceTests: XCTestCase {
         XCTAssertEqual(appState.messages.first?.approval?.status, .approved)
     }
 
+    // MARK: - Slash catalog scope (issue 4808)
+
+    /// A gateway serving several profiles on one socket finds a specialist's
+    /// Bot Chat only by its `profile`: the catalog read names the bot's, and
+    /// the default profile's commands make way for the bot's own.
+    func testABotChatsSlashCatalogNamesItsBotsProfile() async throws {
+        let botSessionID = "bot-session-catalog"
+        let botProfile = "specialist"
+        let appState = makeAppState()
+        appState.setActiveProfileForTesting("default")
+        appState.activeSessionId = botSessionID
+        appState.noteBotChatSessionForTesting(botSessionID, profile: botProfile)
+        let socket = ClarifyFakeSocket()
+        _ = try await installConnectedClient(appState, socket: socket, transport: ClarifyFakeTransport())
+        // The catalog read while the profile in use's chat was open.
+        appState.slashCommands = AppState.builtInSlashCommands + [SlashCommand(name: "default-only", description: "x", category: "User commands")]
+        appState.slashCatalogOwner = "default"
+
+        let sent = ClarifyGate()
+        socket.onSend = { sent.signal() }
+        appState.readSlashCatalogIfItIsAnotherProfiles()
+        try await sent.wait("commands.catalog to be sent")
+
+        let request = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(try XCTUnwrap(socket.sentTexts.last).utf8)) as? [String: Any]
+        )
+        XCTAssertEqual(request["method"] as? String, "commands.catalog")
+        let params = try XCTUnwrap(request["params"] as? [String: Any])
+        XCTAssertEqual(params["profile"] as? String, botProfile)
+        XCTAssertEqual(params["session_id"] as? String, botSessionID)
+        XCTAssertFalse(appState.slashCommands.contains { $0.name == "default-only" },
+                       "another profile's commands don't stand in for the bot's")
+
+        deliverResult(socket, rpcID: try XCTUnwrap(request["id"] as? Int), result: [
+            "categories": [["name": "User commands", "pairs": [["/specialist-action", "The specialist's quick action"]]]]
+        ])
+        for _ in 0..<200 where appState.slashCatalogOwner != botProfile {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(appState.slashCatalogOwner, botProfile)
+        XCTAssertTrue(appState.slashCommands.contains { $0.name == "specialist-action" })
+    }
+
+    /// A Bot Chat's catalog that fails leaves the built-in commands, never
+    /// the profile in use's list.
+    func testAFailedSlashCatalogForABotChatLeavesTheBuiltInCommands() async throws {
+        let botSessionID = "bot-session-catalog-fails"
+        let appState = makeAppState()
+        appState.setActiveProfileForTesting("default")
+        appState.activeSessionId = botSessionID
+        appState.noteBotChatSessionForTesting(botSessionID, profile: "specialist")
+        let socket = ClarifyFakeSocket()
+        _ = try await installConnectedClient(appState, socket: socket, transport: ClarifyFakeTransport())
+        appState.slashCommands = AppState.builtInSlashCommands + [SlashCommand(name: "default-only", description: "x", category: "User commands")]
+        appState.slashCatalogOwner = "default"
+
+        let sent = ClarifyGate()
+        socket.onSend = { sent.signal() }
+        let load = Task { await appState.loadSlashCommands() }
+        try await sent.wait("commands.catalog to be sent")
+        deliverError(socket, rpcID: try rpcID(try XCTUnwrap(socket.sentTexts.last)), code: 4001, message: "not_found")
+        await load.value
+
+        XCTAssertEqual(appState.slashCommands.map(\.name), AppState.builtInSlashCommands.map(\.name))
+        XCTAssertNil(appState.slashCatalogOwner)
+    }
+
+    /// A chat beside the open one suggests its own profile's commands,
+    /// never the open Bot Chat's bot's.
+    func testAKeptChatSuggestsItsOwnProfilesSlashCommands() {
+        let defaults = [SlashCommand(name: "default-only", description: "x")]
+        let specialist = [SlashCommand(name: "specialist-action", description: "x")]
+        XCTAssertEqual(AppState.slashCommands(for: "default", shownOwner: "specialist", shown: specialist,
+                                              byOwner: ["default": defaults, "specialist": specialist]), defaults)
+        XCTAssertEqual(AppState.slashCommands(for: "specialist", shownOwner: "specialist", shown: specialist,
+                                              byOwner: [:]), specialist)
+        XCTAssertEqual(AppState.slashCommands(for: "default", shownOwner: "specialist", shown: specialist,
+                                              byOwner: ["specialist": specialist]).map(\.name),
+                       AppState.builtInSlashCommands.map(\.name))
+    }
+
+    /// A reset catalog doesn't come back on an App Language change, and a
+    /// profile's last read shows again once its chat is open.
+    func testAResetSlashCatalogStaysGoneAndAProfilesLastReadComesBack() {
+        let appState = makeAppState()
+        let payload: AnyCodable = .object(["categories": .array([.object([
+            "name": .string("User commands"),
+            "pairs": .array([.array([.string("/specialist-action"), .string("x")])])
+        ])])])
+        appState.slashCatalogPayloads = ["specialist": payload]
+        appState.showSlashCatalog(of: "specialist")
+        XCTAssertTrue(appState.slashCommands.contains { $0.name == "specialist-action" })
+        appState.showSlashCatalog(of: "default")
+        XCTAssertFalse(appState.slashCommands.contains { $0.name == "specialist-action" })
+        appState.showSlashCatalog(of: "specialist")
+        XCTAssertEqual(appState.slashCatalogOwner, "specialist")
+
+        appState.resetSlashCatalog()
+        appState.appLanguageDidChange()
+        XCTAssertEqual(appState.slashCommands.map(\.name), AppState.builtInSlashCommands.map(\.name))
+        XCTAssertNil(appState.slashCatalogOwner)
+    }
+
     // MARK: - Live Legacy Submission & Error State Precedence Tests
 
     func testLiveLegacySubmissionSurvivesAuthoritativeResumeOmission() async throws {
