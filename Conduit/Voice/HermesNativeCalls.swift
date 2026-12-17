@@ -567,7 +567,7 @@ final class HermesNativeCalls: NSObject {
                     guard let call = self?.calls[id] else { return false }
                     return !call.answered && !call.keptFromWatch && call.ring?.id == ring.id
                 }, receive: { [weak self] stop in
-                    self?.ringSettled(stop, mustReport: false, completion: {})
+                    self?.ringSettled(stop, mustReport: false, recovered: true, completion: {})
                 })
             }
             HermesCallTrace.shared.note(calls[id]?.watchStopped == true ? "Ringing (in the car: not on the Watch)" : "Ringing")
@@ -1379,7 +1379,8 @@ final class HermesNativeCalls: NSObject {
     /// ended at once. Where iOS needs no call for the push (`mustReport`
     /// false: a call is still on here, or Conduit is in the foreground),
     /// none is reported.
-    private func ringSettled(_ settled: HermesRingSettled, mustReport: Bool = true, completion: @escaping () -> Void) {
+    /// `recovered`: read from the relay while ringing (HermesRingSettler.follow), not a stop push.
+    private func ringSettled(_ settled: HermesRingSettled, mustReport: Bool = true, recovered: Bool = false, completion: @escaping () -> Void) {
         if mustReport, provider == nil {
             ensureProvider()
         }
@@ -1406,7 +1407,7 @@ final class HermesNativeCalls: NSObject {
                    settlement: activeCall?.settlementResult,
                    keptFromWatch: activeCall?.keptFromWatch ?? false
                ) {
-                startWatchCall(start, ringID: settled.id, ring: match?.value.ring ?? record?.ring, target: match?.value.target ?? record?.target, sentAt: match?.value.sentAt ?? record?.sentAt)
+                startWatchCall(start, ringID: settled.id, ring: match?.value.ring ?? record?.ring, target: match?.value.target ?? record?.target, sentAt: match?.value.sentAt ?? record?.sentAt, recovered: recovered)
             }
             completion()
             return
@@ -1475,7 +1476,7 @@ final class HermesNativeCalls: NSObject {
     /// can't reach the relay leaves the Watch's call to fail, and one the
     /// Watch's voice refused ends there: the call is missed then, here and
     /// for Hermes (#1780).
-    private func startWatchCall(_ sealedStart: String, ringID: String, ring: HermesRing?, target: ConduitNotificationTarget?, sentAt: Date?) {
+    private func startWatchCall(_ sealedStart: String, ringID: String, ring: HermesRing?, target: ConduitNotificationTarget?, sentAt: Date?, recovered: Bool = false) {
         let log = WatchVoiceLink.shared.log
         func failed(_ why: String) {
             HermesCallTrace.shared.note("The Watch's answer couldn't be handed its session (\(why))")
@@ -1508,9 +1509,11 @@ final class HermesNativeCalls: NSObject {
             return
         }
         // The stop push and the ring's recovery read can both bring the same
-        // sealed start, and a start the Watch already has (over the link, or
-        // handed it before) must not prepare its running call again.
-        guard !watchStartedRings.contains(ringID), !handedOff.contains(ringID) else {
+        // sealed start: it's handed once. A recovery read never hands a start
+        // the Watch's call already took over the link, which would prepare
+        // its running call again; a stop push still does, as before, since
+        // the link's answer may not have reached the Watch.
+        guard !handedOff.contains(ringID), !(recovered && watchStartedRings.contains(ringID)) else {
             log.note("watchAnswerHandoff", ["ok": true, "why": "alreadyStarted"])
             return
         }
