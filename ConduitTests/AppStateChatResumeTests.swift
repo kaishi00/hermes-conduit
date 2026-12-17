@@ -8800,6 +8800,15 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertTrue(held.sent.isEmpty, "nothing is read before the open")
         XCTAssertEqual(appState.sessions.map(\.id), ["work-runtime"], "the tapped row stands in until the list is read after")
 
+        // A row Hermes listed with no stored id is taken too.
+        appState.sessions = []
+        let bare = session("work-bare", profile: "work")
+        let bareRead = await appState.notificationOpenListRead(
+            tap(bare), transitionGeneration: appState.chatViewportTransitionGeneration
+        )
+        XCTAssertEqual(bareRead, .listedByTap)
+        XCTAssertTrue(held.sent.isEmpty)
+
         // Another profile's row: the list is read, and the row isn't taken.
         appState.sessions = []
         let server = Task { @MainActor in

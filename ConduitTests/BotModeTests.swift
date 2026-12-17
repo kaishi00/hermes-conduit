@@ -2542,7 +2542,7 @@ final class BotModeTests: XCTestCase {
         XCTAssertTrue(appState.chatScreenAwaitsAnotherChat)
         appState.releaseChatScreenOpeningHeldThroughSwitch(generation: toC)
         XCTAssertFalse(appState.chatScreenAwaitsAnotherChat)
-        appState.finishChatViewportTransition(generation: toC)
+        XCTAssertNil(appState.chatViewportTransition, "the chat the switch put up isn't left frozen")
 
         // The profile's last chat is the one the route opens: nothing hides.
         let toLast = appState.beginExplicitChatViewportTransition()

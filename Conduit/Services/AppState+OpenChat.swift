@@ -1654,10 +1654,15 @@ extension AppState {
         // the newest page's open does. Waiting for the profile's whole list
         // first held the tap 1.3-2.8 s on Gridania, the chat's own resume
         // taking 0.4-0.7 s of it.
+        // The row is Hermes' own listing of the chat in its profile, so a
+        // row with no stored id counts too: the check a push's bare runtime
+        // id needs (it can name another chat by now) isn't this one's.
         if let listed = routeListedRow(target),
-           !Self.catalogListsSession(listed.id, in: sessions + cronSessions) {
-            sessions.insert(listed, at: 0)
-            if !needsRead() { return .listedByTap }
+           Self.catalogListsSession(target.sessionId, in: [listed]) {
+            if !Self.catalogListsSession(listed.id, in: sessions + cronSessions) {
+                sessions.insert(listed, at: 0)
+            }
+            return .listedByTap
         }
         // Unconfirmed until a listing says the newest page was the whole
         // list: a read that a later one beat lists nothing of its own.

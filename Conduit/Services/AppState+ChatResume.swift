@@ -255,10 +255,15 @@ extension AppState {
 
     /// The navigation that began transition `generation` ended: a note a
     /// profile switch held goes with it, whether or not its chat opened.
+    /// One still held there means the route's chat never replaced the
+    /// switch's: the transition, kept from finishing on the switch's chat
+    /// laying out (`chatViewportLayoutDidSettle`), finishes now, so the
+    /// chat the switch put up isn't left frozen.
     func releaseChatScreenOpeningHeldThroughSwitch(generation: UInt64) {
         guard let opening = chatScreenOpening, opening.generation == generation,
               opening.heldThroughSwitch else { return }
         chatScreenOpening = nil
+        finishChatViewportTransition(generation: generation)
     }
 
     /// The navigation that began transition `generation` opens `target`:
@@ -408,6 +413,10 @@ extension AppState {
         guard let transition = chatViewportTransition,
               transitionGeneration == transition.generation,
               transition.hasReplacement,
+              // The chat a route's profile switch put up laid out (its
+              // sync resumed it): the route's own chat is still on its
+              // way, and the transition is the route's until that lands.
+              !(chatScreenOpening.map { $0.generation == transitionGeneration && $0.heldThroughSwitch } ?? false),
               transition.expectedTranscriptRevision == transcriptRevision,
               receivedScopedPreference,
               transition.expectedSessionKey.map({ expected in
