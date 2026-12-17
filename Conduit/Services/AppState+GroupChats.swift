@@ -1548,6 +1548,7 @@ extension AppState {
     /// gap, and after a send whose accepted event skipped unseen events.
     private func resyncActiveRoom(epoch: Int) async {
         guard let client, let surface = activeRoomSurface, groupRoomEpoch == epoch else { return }
+        var bringsFirstLinked = false
         do {
             let (state, driver) = try await groupsState(client, roomID: surface.room.roomID)
             guard groupRoomEpoch == epoch, let surface = activeRoomSurface,
@@ -1557,17 +1558,13 @@ extension AppState {
                 await refreshGroupRooms()
                 return
             }
-            let wasLinked = hasLinkedPeople(surface.room)
             // A members answer adopted while this read was out keeps its
             // newer revision on screen, as the open does.
             if !(surface.copy == nil && surface.room.revision > state.revision) {
                 activeRoomSurface = GroupRoomSurface(dashboardID: surface.dashboardID, room: state)
             }
+            bringsFirstLinked = !hasLinkedPeople(surface.room) && hasLinkedPeople(activeRoomSurface?.room ?? state)
             activeRoomDriverStatus = driver
-            // Its first linked person came in what was missed (a poll's gap
-            // or a send that skipped events): read who's who, as the state
-            // poll does.
-            if !wasLinked, hasLinkedPeople(state) { Task { await self.readActiveRoomPeople(epoch: epoch) } }
             var fresh = GroupRoomReplay(roomID: state.roomID)
             let window = min(GroupRoomReplay.tailWindow, groupCapabilities?.maxLogLimit ?? 500)
             let start = max(0, (state.latestSeq ?? 0) - window)
@@ -1578,7 +1575,14 @@ extension AppState {
             activeRoomReplay = fresh
             activeRoomLogRead = state.roomID
             settlePendingRoomSend(from: fresh.events)
+            // Its first linked person came in what was missed (a poll's gap
+            // or a send that skipped events): read who's who once the tail
+            // is in, as the state poll does.
+            if bringsFirstLinked { Task { await self.readActiveRoomPeople(epoch: epoch) } }
         } catch {
+            // The room is taken already: its people are read even when the
+            // tail isn't, since the next resync sees it linked.
+            if bringsFirstLinked, groupRoomEpoch == epoch { Task { await self.readActiveRoomPeople(epoch: epoch) } }
             // A failed resync keeps the current transcript; the next poll's
             // gap flag retries.
         }
