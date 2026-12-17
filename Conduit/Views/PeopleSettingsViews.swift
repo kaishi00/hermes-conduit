@@ -182,6 +182,10 @@ struct PeopleSettingsPage: View {
             if let invites = shown?.list.invites, !invites.isEmpty {
                 invitesSection(invites)
             }
+            // Hermes peers in rooms this Hermes hosts, marked as yours here (notifier#1644).
+            if appState.canMarkOwnPeers {
+                OwnPeersSection()
+            }
         }
         .navigationTitle(Text(AppLocalization.string("Multiplayer")))
         .task(id: key) { await load(key) }
@@ -742,6 +746,115 @@ struct LinkAsksSection: View {
                 Haptics.error()
                 peopleLogger.notice("Link rules not changed: \(LogRedaction.message(error), privacy: .public)")
                 actionError = AppLocalization.string("Could not change what \(link.name)'s Hermes can ask: \(RoomLinksClient.message(for: error))", table: .rooms)
+            }
+        }
+    }
+}
+
+/// Settings > Multiplayer's Your other Hermes (notifier#1644): the Hermes peers
+/// (Hermes' own peering, not Links) in rooms this Hermes hosts, each marked as
+/// yours or not. A room of only your own Hermes runs here without your room
+/// rules. The marks are this Hermes' alone (Eric, 2026-12-17): another Hermes
+/// keeps its own. Hidden while there are none.
+struct OwnPeersSection: View {
+    @EnvironmentObject private var appState: AppState
+
+    @State private var loaded: (key: String, peers: [RoomOwnPeer])?
+    @State private var loadError: String?
+    @State private var actionError: String?
+    /// The peer a change is saving: one at a time.
+    @State private var changingID: String?
+
+    private var key: String { appState.activeDashboardID?.uuidString ?? "" }
+
+    private var shown: [RoomOwnPeer]? { loaded?.key == key ? loaded?.peers : nil }
+
+    var body: some View {
+        Group {
+            if let shown, shown.isEmpty, loadError == nil {
+                EmptyView()
+            } else {
+                section
+            }
+        }
+        .task(id: key) { await load(key) }
+    }
+
+    private var section: some View {
+        ConduitSettingsSection(title: AppLocalization.string("Your other Hermes", table: .rooms), symbol: "server.rack", tint: .conduitAccent) {
+            Text(AppLocalization.string("Hermes that joined rooms this Hermes hosts through Hermes' own peering. Mark the ones that are yours: a room with only your own Hermes runs here without your room rules. Each Hermes keeps its own marks.", table: .rooms))
+                .scaledFont(.footnote)
+                .foregroundStyle(.secondary)
+            if let shown {
+                ForEach(shown) { peer in
+                    peerRow(peer)
+                }
+            } else if loadError == nil {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+            }
+            if let loadError {
+                Label(loadError, systemImage: "exclamationmark.triangle.fill")
+                    .scaledFont(.footnote)
+                    .foregroundStyle(.orange)
+                Button(AppLocalization.string("Try again")) { Task { await load(key) } }
+                    .buttonStyle(.settings)
+                    .disabled(changingID != nil)
+            }
+            if let actionError {
+                Label(actionError, systemImage: "exclamationmark.triangle.fill")
+                    .scaledFont(.footnote)
+                    .foregroundStyle(.orange)
+            }
+        }
+    }
+
+    private func peerRow(_ peer: RoomOwnPeer) -> some View {
+        Toggle(isOn: Binding(get: { peer.own }, set: { change(peer, to: $0) })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: peer.name)
+                    .scaledFont(.subheadline.weight(.semibold))
+                if !peer.rooms.isEmpty {
+                    Text(verbatim: AppLocalization.string("In \(peer.rooms.joined(separator: ", "))"))
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .disabled(changingID != nil)
+        .accessibilityHint(Text(AppLocalization.string("Marks this Hermes as yours", table: .rooms)))
+    }
+
+    private func load(_ key: String) async {
+        loadError = nil
+        do {
+            let peers = try await appState.roomLinksClient.ownPeers()
+            guard key == self.key else { return }
+            loaded = (key, peers)
+        } catch {
+            guard !(error is CancellationError), !Task.isCancelled, key == self.key else { return }
+            peopleLogger.notice("Own peers not read: \(LogRedaction.message(error), privacy: .public)")
+            loadError = AppLocalization.string("Could not read your other Hermes: \(RoomLinksClient.message(for: error))", table: .rooms)
+        }
+    }
+
+    private func change(_ peer: RoomOwnPeer, to own: Bool) {
+        guard changingID == nil, own != peer.own else { return }
+        let key = key
+        changingID = peer.id
+        actionError = nil
+        Task {
+            defer { if changingID == peer.id { changingID = nil } }
+            do {
+                let marked = try await appState.roomLinksClient.setOwnPeer(peer.id, own: own)
+                guard key == self.key, let loaded, loaded.key == key else { return }
+                self.loaded = (key, loaded.peers.map { $0.id == peer.id ? RoomOwnPeer(id: $0.id, handles: $0.handles, rooms: $0.rooms, own: marked) : $0 })
+                Haptics.selection()
+            } catch {
+                guard !(error is CancellationError), key == self.key else { return }
+                Haptics.error()
+                peopleLogger.notice("Own peer not changed: \(LogRedaction.message(error), privacy: .public)")
+                actionError = AppLocalization.string("Could not change \(peer.name): \(RoomLinksClient.message(for: error))", table: .rooms)
             }
         }
     }
