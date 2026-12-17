@@ -579,13 +579,16 @@ struct V2ChatsView: View {
 
     init(appState: AppState) {
         self.appState = appState
-        _updates = StateObject(wrappedValue: V2ShownUpdates(appState, defaultsKeys: [
-            Self.presentationKey, Self.filterKey, Self.expandedNestsKey, V2MainButtonPreference.key,
-            ProjectChatsInChats.key, HiddenChatProjects.key, HiddenChatSources.key,
-            V2SessionsBarPreferences.Profiles.key, V2SessionsBarPreferences.showsProjectsKey,
-            OtherAppOffer.pairedComputerKey,
-        ]))
+        _updates = StateObject(wrappedValue: V2ShownUpdates(appState, defaultsKeys: Self.defaultsKeys))
     }
+
+    /// The saved settings the list and its top bar read through `updates`.
+    static let defaultsKeys = [
+        presentationKey, filterKey, expandedNestsKey, V2MainButtonPreference.key,
+        ProjectChatsInChats.key, HiddenChatProjects.key, HiddenChatSources.key,
+        V2SessionsBarPreferences.Profiles.key, V2SessionsBarPreferences.showsProjectsKey,
+        OtherAppOffer.pairedComputerKey,
+    ]
 
     /// Nothing pushed over the list, on the selected tab.
     private var isShown: Bool { visibility.isShown }

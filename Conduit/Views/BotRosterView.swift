@@ -3316,7 +3316,11 @@ struct BotRosterHost: View {
     @StateObject private var updates: V2ShownUpdates
 
     /// The saved settings Bots Home reads through its updates.
-    static let defaultsKeys = [BotsHomeLayoutChoice.storageKey, BotCategories.foldedKey]
+    /// The pets' marks on its portraits read theirs through it too
+    /// (`BotPetMark`).
+    static let defaultsKeys = [
+        BotsHomeLayoutChoice.storageKey, BotCategories.foldedKey, BotPets.shownKey, BotPets.picturesKey,
+    ]
 
     init(appState: AppState) {
         _updates = StateObject(wrappedValue: V2ShownUpdates(appState, defaultsKeys: Self.defaultsKeys))

@@ -62,10 +62,15 @@ struct V2TasksView: View {
     init(appState: AppState) {
         self.appState = appState
         // The top bar's Profiles setting too (`V2ProfileStrip`).
-        _updates = StateObject(wrappedValue: V2ShownUpdates(appState, defaultsKeys: [
-            Self.segmentKey, V2ScheduledList.pinnedKey, V2SessionsBarPreferences.Profiles.key,
-        ]))
+        _updates = StateObject(wrappedValue: V2ShownUpdates(appState, defaultsKeys: Self.defaultsKeys))
     }
+
+    /// The saved settings the tab reads through its updates: its pages',
+    /// the Board's and the top bar's Profiles setting (`V2ProfileStrip`).
+    static let defaultsKeys = [
+        segmentKey, V2ScheduledList.pinnedKey, KanbanView.groupRunningByProfileKey,
+        V2SessionsBarPreferences.Profiles.key,
+    ]
 
     private var segment: Binding<Segment> {
         Binding(

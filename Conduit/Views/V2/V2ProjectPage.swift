@@ -16,7 +16,11 @@ struct V2ProjectPage: View {
     /// once a pop has slid, coalesced beside a chat.
     @StateObject private var updates: V2ShownUpdates
     private var appState: AppState { updates.appState }
-    @AppStorage(V2MainButtonPreference.key) private var mainButtonNewChat = V2MainButtonPreference.defaultValue
+    /// Read through `updates`, not `@AppStorage`, which would redraw the
+    /// covered page on every write to the defaults.
+    private var mainButtonNewChat: Bool {
+        updates.defaults.object(forKey: V2MainButtonPreference.key) as? Bool ?? V2MainButtonPreference.defaultValue
+    }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.v2Shell) private var shell
     @Environment(\.v2OpenBeside) private var openBeside
@@ -51,7 +55,7 @@ struct V2ProjectPage: View {
         self.project = project
         // Under All, a project only another profile has opens in that one.
         _owner = State(initialValue: project.listedProfile)
-        _updates = StateObject(wrappedValue: V2ShownUpdates(appState))
+        _updates = StateObject(wrappedValue: V2ShownUpdates(appState, defaultsKeys: [V2MainButtonPreference.key]))
     }
 
     /// What shows the page: its tab, and no chat pushed over it.

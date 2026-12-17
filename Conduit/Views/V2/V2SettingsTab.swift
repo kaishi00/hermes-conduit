@@ -23,11 +23,11 @@ struct V2SettingsTab: View {
     init(appState: AppState, link: Binding<ConduitAppLink.SettingsLink?>) {
         self.appState = appState
         _link = link
-        // The top bar's Profiles setting (`V2ProfileStrip`).
-        _updates = StateObject(wrappedValue: V2ShownUpdates(appState, defaultsKeys: [
-            V2SessionsBarPreferences.Profiles.key,
-        ]))
+        _updates = StateObject(wrappedValue: V2ShownUpdates(appState, defaultsKeys: Self.defaultsKeys))
     }
+
+    /// The top bar's Profiles setting (`V2ProfileStrip`).
+    static let defaultsKeys = [V2SessionsBarPreferences.Profiles.key]
 
     var body: some View {
         ZStack {

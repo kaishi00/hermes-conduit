@@ -855,6 +855,26 @@ final class SidebarLayoutTests: XCTestCase {
         XCTAssertEqual(sent, 3)
     }
 
+    /// Each tab reads its saved settings through its held updates, so each
+    /// lists the keys its views read, the top bar's Profiles setting
+    /// included: a key left out would keep a hidden tab's view stale until
+    /// the next publish (Gridania, 2026-12-16).
+    @MainActor
+    func testEachTabListsTheSavedSettingsItsViewsRead() {
+        let profiles = V2SessionsBarPreferences.Profiles.key
+        for (tab, keys) in [("Chats", V2ChatsView.defaultsKeys), ("Tasks", V2TasksView.defaultsKeys),
+                            ("Settings", V2SettingsTab.defaultsKeys)] {
+            XCTAssertTrue(keys.contains(profiles), "\(tab)'s top bar reads the Profiles setting")
+        }
+        XCTAssertTrue(V2ChatsView.defaultsKeys.contains(OtherAppOffer.pairedComputerKey))
+        XCTAssertTrue(Set(V2TasksView.defaultsKeys).isSuperset(of: [
+            V2TasksView.segmentKey, V2ScheduledList.pinnedKey, KanbanView.groupRunningByProfileKey,
+        ]))
+        XCTAssertTrue(Set(BotRosterHost.defaultsKeys).isSuperset(of: [
+            BotsHomeLayoutChoice.storageKey, BotCategories.foldedKey, BotPets.shownKey, BotPets.picturesKey,
+        ]))
+    }
+
     /// The Chats and drawer menus' Needs you entry watches the store: on a
     /// dashboard whose plugin keeps no list, another combined dashboard's
     /// first wait brings it with nothing else redrawing, and its last one

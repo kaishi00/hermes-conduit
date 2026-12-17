@@ -475,7 +475,14 @@ struct KanbanView: View {
     @State private var showFilters = false
     @State private var assigneeFilter: String?
     @State private var tenantFilter: String?
-    @AppStorage("conduit.kanbanGroupRunningByProfile") private var groupRunningByProfile = false
+    /// Read through the Tasks tab's updates, which list the key
+    /// (`V2TasksView.defaultsKeys`): an `@AppStorage` view redraws on every
+    /// write to the defaults, whatever its key, so the hidden board did.
+    private var groupRunningByProfile: Bool {
+        get { updates.defaults.bool(forKey: Self.groupRunningByProfileKey) }
+        nonmutating set { updates.set(newValue, forKey: Self.groupRunningByProfileKey) }
+    }
+    static let groupRunningByProfileKey = "conduit.kanbanGroupRunningByProfile"
     /// V3C multi-select + bulk operations. Selection belongs to ONE exact
     /// board/server context captured when selection mode begins; the selected
     /// IDs alone are never ownership.
@@ -868,7 +875,7 @@ struct KanbanView: View {
                 includeArchived: $includeArchived,
                 assigneeFilter: $assigneeFilter,
                 tenantFilter: $tenantFilter,
-                groupRunningByProfile: $groupRunningByProfile
+                groupRunningByProfile: Binding(get: { groupRunningByProfile }, set: { groupRunningByProfile = $0 })
             )
             .environment(store)
             .foldAwareDetents([.medium])
