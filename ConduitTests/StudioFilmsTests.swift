@@ -552,6 +552,7 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertTrue(sent)
         XCTAssertNil(model.actionFailure)
         XCTAssertTrue(model.sentUnread)
+        XCTAssertFalse(model.sentUnreadWasWithdraw)
         // a read that works says no more of it
         stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
         await model.reload(stub.client())
@@ -564,6 +565,11 @@ final class StudioFilmsTests: XCTestCase {
         await model.withdraw(entry, stub.client())
         XCTAssertNil(model.actionFailure)
         XCTAssertTrue(model.sentUnread)
+        XCTAssertTrue(model.sentUnreadWasWithdraw, "a withdraw is said as taken back, not as sent")
+        // the next act that goes in is said as sent again
+        _ = await model.send(["op": "submit"], stub.client())
+        XCTAssertTrue(model.sentUnread)
+        XCTAssertFalse(model.sentUnreadWasWithdraw)
     }
 
     func testAFileGoesUpUnderItsNameForTheAskItFills() async throws {

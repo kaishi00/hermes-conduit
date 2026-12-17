@@ -465,9 +465,10 @@ struct PageViewerSheet: View {
             html, theme: HTMLPreviewTheme(light: colorScheme == .light),
             presentation: .fullScreen,
             headAddition: LivePresentation.prelude(
-                previous: AppLocalization.string("Previous slide"),
-                next: AppLocalization.string("Next slide"),
-                countLabel: AppLocalization.string("Slide"),
+                previous: AppLocalization.string("Previous slide", table: .chat),
+                next: AppLocalization.string("Next slide", table: .chat),
+                countLabel: AppLocalization.string("Slide", table: .chat),
+                navigationLabel: AppLocalization.string("Slide navigation", table: .chat),
                 controlFontSize: Double(slideControlFontSize)
             )
         )
@@ -507,6 +508,9 @@ private struct PresentedLivePage: View {
                 interactive: true,
                 onFailed: { dismiss() }
             )
+            // Under the home indicator, so the controls bar's
+            // env(safe-area-inset-bottom) padding lifts its buttons clear.
+            .ignoresSafeArea(edges: .bottom)
             .navigationTitle(Text(verbatim: deck.title))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

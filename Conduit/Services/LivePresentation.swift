@@ -17,8 +17,9 @@ enum LivePresentation {
     Make it a self-contained HTML document. Start with <!doctype html> followed on the next line by <!-- conduit:slides-v1 -->. In the body place the slides inside one <main data-conduit-deck>. Each slide must be a direct <section data-conduit-slide> child with its own heading. Use responsive CSS and keep every slide readable on a phone; no CDN, external fonts, JavaScript, or custom navigation needed. Conduit adds presentation controls. Keep the unpresented HTML usable as a scrolling document. When I ask for revisions, publish a new version of the same page, not a duplicate.
     """
 
-    static func prelude(previous: String, next: String, countLabel: String, controlFontSize: Double = 16) -> String {
-        let labels = [previous, next, countLabel]
+    static func prelude(previous: String, next: String, countLabel: String, navigationLabel: String,
+                        controlFontSize: Double = 16) -> String {
+        let labels = [previous, next, countLabel, navigationLabel]
         // An HTML parser must never see a closing script tag in label data.
         guard let data = try? JSONEncoder().encode(labels),
               let encoded = String(data: data, encoding: .utf8) else { return "" }
@@ -41,7 +42,7 @@ enum LivePresentation {
           border-radius:.7rem;font:inherit;font-size:1.3em;min-width:44px;min-height:44px;width:2.3em;height:1.8em;cursor:pointer}
         #conduit-slide-controls button:disabled{opacity:.4;cursor:default}
         #conduit-slide-controls button:focus-visible{outline:3px solid #a9d3ff;outline-offset:2px}
-        #conduit-slide-count{min-width:0;text-align:center;font-variant-numeric:tabular-nums}
+        #conduit-slide-count{min-width:min(4em,24vw);text-align:center;font-variant-numeric:tabular-nums}
         </style>
         """
     }
@@ -57,7 +58,7 @@ enum LivePresentation {
         let index = 0;
         const bar = document.createElement('nav');
         bar.id = 'conduit-slide-controls';
-        bar.setAttribute('aria-label', labels[2]);
+        bar.setAttribute('aria-label', labels[3]);
         const control = (label, symbol) => {
           const button = document.createElement('button');
           button.type = 'button';

@@ -28,7 +28,7 @@ final class LivePresentationTests: XCTestCase {
     }
 
     func testPresenterEscapesLocalizedLabelsForAnHTMLScript() {
-        let prelude = LivePresentation.prelude(previous: "</script><img>", next: "Next", countLabel: "Slide")
+        let prelude = LivePresentation.prelude(previous: "</script><img>", next: "Next", countLabel: "Slide", navigationLabel: "Slide navigation")
         XCTAssertFalse(prelude.contains("</script><img>"))
         XCTAssertTrue(prelude.contains("\\u003c"))
     }
@@ -37,7 +37,7 @@ final class LivePresentationTests: XCTestCase {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         let view = WKWebView(frame: .zero, configuration: config)
-        let prelude = LivePresentation.prelude(previous: "Previous", next: "Next", countLabel: "Slide", controlFontSize: 32)
+        let prelude = LivePresentation.prelude(previous: "Previous", next: "Next", countLabel: "Slide", navigationLabel: "Slide navigation", controlFontSize: 32)
         // The document full screen builds (PresentedLivePage), so the theme
         // prelude, CSP and bridge scripts are in it too.
         let page = HTMLPreviewPage.framed(
@@ -55,6 +55,10 @@ final class LivePresentationTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(50))
         }
         guard ready else { return XCTFail("Presentation controls never appeared") }
+        let barLabel = try await view.evaluateJavaScript(
+            "document.querySelector('#conduit-slide-controls').getAttribute('aria-label')"
+        ) as? String
+        XCTAssertEqual(barLabel, "Slide navigation", "the bar has its own name, not the counter's word")
 
         func visibleSlide() async throws -> String? {
             try await view.evaluateJavaScript("document.querySelector('[data-conduit-slide]:not([hidden]) h1').textContent") as? String
