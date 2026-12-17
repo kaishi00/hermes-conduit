@@ -5090,6 +5090,35 @@ extension AppStateMultiDashboardTests {
         XCTAssertNil(appState.keptUsageReport(days: 30), "Another profile")
         XCTAssertNil(appState.keptProviderQuotas())
     }
+
+    /// While the ring's read waits for the chat on screen to be read back,
+    /// the kept quota stands in, never counted as asked (#4820 review).
+    func testTheKeptDotShowsWhileTheRingsReadWaits() async throws {
+        let (appState, _, _) = heldSwitchFixture()
+        let mac = try XCTUnwrap(appState.activeDashboardID)
+        appState.offlineChatCacheForTesting.recordAnswer(
+            ["providers": [["slug": "openai", "name": "OpenAI", "usage": ["windows": [["label": "5h", "used_percent": 40]]]]]],
+            route: AppState.KeptRoute.providerQuotas, dashboardID: mac, profile: "default"
+        )
+        appState.isConnected = true
+        appState.turnState = .reconnecting
+        let owner = PlanLimitsOwner(dashboardID: mac, profile: "default")
+
+        let read = Task { await appState.refreshPlanLimits(maxAge: AppState.planLimitsRingMaxAge, afterChatOnScreen: true) }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(appState.planLimits[owner]?.quotas.map(\.slug), ["openai"], "the kept quota shows while it waits")
+        XCTAssertEqual(appState.planLimits[owner]?.askedAt, .distantPast, "not counted as asked")
+
+        // Once the chat is read back, the read goes (its answer is held, so
+        // the test doesn't wait for it).
+        appState.turnState = .idle
+        for _ in 0..<40 where appState.planLimits[owner]?.askedAt == .distantPast {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertGreaterThan(appState.planLimits[owner]?.askedAt ?? .distantPast, .distantPast, "asked once the chat was read back")
+        XCTAssertEqual(appState.planLimits[owner]?.quotas.map(\.slug), ["openai"], "the kept quota stays up while asked")
+        read.cancel()
+    }
 }
 
 // MARK: - The Bots list opens on its last answer (#1533)
