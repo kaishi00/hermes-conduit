@@ -24,8 +24,9 @@ extension AppState {
         let seated = Self.seatedNames(room.members)
         let seatable = groupCapabilities?.seatableProfiles.map { Set($0.map { $0.lowercased() }) }
         let handles = room.members.compactMap(\.handle)
+        let current = Set(shownBotRoster.map { $0.name.lowercased() })
         return shownBotRoster.filter { bot in
-            !Self.isSeated(bot, in: seated)
+            !Self.isSeated(bot, in: seated, current: current)
                 && (seatable?.contains(bot.name.lowercased()) ?? true)
                 && BotMentions.roomHandle(for: bot, besides: handles) != nil
         }
@@ -44,10 +45,14 @@ extension AppState {
     }
 
     /// Whether `bot` is in the room already, under its name now or one it
-    /// had: a bot renamed since it joined is still seated (issue 4793).
-    static func isSeated(_ bot: BotProfile, in seated: Set<String>) -> Bool {
-        ([bot.name] + bot.previousNames).contains {
-            seated.contains($0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+    /// had: a bot renamed since it joined is still seated (issue 4793). A
+    /// name another bot has now (`current`) is that bot's, never an old one's.
+    static func isSeated(_ bot: BotProfile, in seated: Set<String>, current: Set<String>) -> Bool {
+        let name = bot.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if seated.contains(name) { return true }
+        return bot.previousNames.contains {
+            let old = $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return old != name && !current.contains(old) && seated.contains(old)
         }
     }
 

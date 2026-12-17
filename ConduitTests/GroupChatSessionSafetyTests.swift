@@ -1398,6 +1398,12 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         await appState.openGroupRoom(base)
         XCTAssertEqual(appState.activeRoomBotsToAdd.map(\.name), ["sloane"],
                        "a bot in the room under the name it joined with isn't offered again (issue 4793)")
+        // "writer" once went by "researcher", but a bot has that name now: the seat is that bot's.
+        var writer = bot("writer", "Writer")
+        writer.previousNames = ["researcher"]
+        appState.botRoster = [bot("researcher", "Research Buddy"), writer]
+        XCTAssertEqual(appState.activeRoomBotsToAdd.map(\.name), ["writer"],
+                       "an old name another bot has now is that bot's")
         appState.closeGroupRoom()
     }
 
