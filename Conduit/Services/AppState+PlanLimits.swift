@@ -95,6 +95,12 @@ extension AppState {
     /// waited behind it. The kept dot stands in meanwhile.
     func refreshPlanLimits(maxAge: TimeInterval, afterChatOnScreen: Bool = false) async {
         if afterChatOnScreen {
+            // The kept dot shows while it waits (a fresh launch has none in
+            // memory yet), never counted as asked, so the read still goes.
+            if case .inScope = chatRuntimeRoute, planLimits[planLimitsOwnerInScope] == nil,
+               let kept = keptProviderQuotas() {
+                planLimits[planLimitsOwnerInScope] = PlanLimitsRead(quotas: kept, askedAt: .distantPast)
+            }
             await waitForChatOnScreenToSettle()
             guard !Task.isCancelled else { return }
         }

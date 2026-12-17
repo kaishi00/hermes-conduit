@@ -97,13 +97,18 @@ final class PlanLimitsStateTests: XCTestCase {
         appState.turnState = .reconnecting
         let owner = PlanLimitsOwner(dashboardID: appState.activeDashboardID, profile: appState.activeProfile)
 
-        let read = Task { await appState.refreshPlanLimits(maxAge: AppState.planLimitsRingMaxAge, afterChatOnScreen: true) }
-        try await Task.sleep(for: .milliseconds(450))
-        XCTAssertNil(appState.planLimits[owner], "nothing asked while the chat is being read back")
-
-        appState.turnState = .idle
-        await read.value
+        // The chat is read back 0.4 s from now; the ring's read returns only after that.
+        let readBack = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            XCTAssertNil(appState.planLimits[owner], "nothing asked while the chat is being read back")
+            appState.turnState = .idle
+        }
+        let started = Date()
+        await appState.refreshPlanLimits(maxAge: AppState.planLimitsRingMaxAge, afterChatOnScreen: true)
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(started), 0.4, "the read waited for the chat")
+        await readBack.value
         XCTAssertNotNil(appState.planLimits[owner], "asked once the chat was read back")
+        XCTAssertGreaterThan(appState.planLimits[owner]?.askedAt ?? .distantPast, started)
 
         // The sheet, opened to look, asks at once.
         appState.planLimits = [:]
