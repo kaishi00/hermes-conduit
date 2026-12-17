@@ -28250,6 +28250,252 @@
           }
         }
       }
+    },
+    "Getting ready" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vorbereitung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Préparation"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persiapan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparazione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "準備"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "준비"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przygotowanie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparação"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подготовка"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hazırlık"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "准备"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "準備"
+          }
+        }
+      }
+    },
+    "Pulse hasn't had an update from %@ since %@, so it may have missed changes to your calendar or reminders. Opening Conduit there catches it up." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse hat seit %2$@ nichts mehr von %1$@ bekommen und hat Änderungen an deinem Kalender oder deinen Erinnerungen vielleicht verpasst. Öffne Conduit dort, um es nachzuholen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse no ha recibido nada de %1$@ desde el %2$@, así que puede que se haya perdido cambios en tu calendario o tus recordatorios. Abre Conduit allí para ponerlo al día."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse n’a rien reçu de %1$@ depuis le %2$@ et a peut-être manqué des changements dans ton calendrier ou tes rappels. Ouvre Conduit sur cet appareil pour le mettre à jour."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse belum menerima pembaruan dari %1$@ sejak %2$@, jadi mungkin melewatkan perubahan di kalender atau pengingatmu. Buka Conduit di sana untuk menyusulnya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse non riceve aggiornamenti da %1$@ dal %2$@, quindi potrebbe aver perso modifiche al calendario o ai promemoria. Apri Conduit lì per aggiornarlo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulseは%2$@から%1$@の更新を受け取っていないため、カレンダーやリマインダーの変更を見逃しているかもしれません。そちらでConduitを開くと最新になります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse가 %2$@ 이후로 %1$@에서 업데이트를 받지 못해 캘린더나 미리 알림의 변경 사항을 놓쳤을 수 있어요. 그 기기에서 Conduit을 열면 따라잡아요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse nie dostał aktualizacji z %1$@ od %2$@, więc mógł przegapić zmiany w Twoim kalendarzu lub przypomnieniach. Otwórz tam Conduit, żeby to nadrobić."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Pulse não recebe atualizações de %1$@ desde %2$@, então pode ter perdido mudanças no seu calendário ou lembretes. Abra o Conduit lá para atualizar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse не получал обновлений с %1$@ с %2$@ и мог пропустить изменения в календаре или напоминаниях. Откройте там Conduit, чтобы всё догнать."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse %2$@ tarihinden beri %1$@ cihazından güncelleme almadı, bu yüzden takvimindeki veya anımsatıcılarındaki değişiklikleri kaçırmış olabilir. Orada Conduit'i açman onu günceller."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse 自 %2$@ 起没有收到 %1$@ 的更新，可能错过了你日历或提醒事项的变化。在那台设备上打开 Conduit 即可同步。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse 自 %2$@ 起沒有收到 %1$@ 的更新，可能錯過了你行事曆或提醒事項的變動。在那台裝置上打開 Conduit 即可同步。"
+          }
+        }
+      }
+    },
+    "Pulse hasn't heard where you are from %@ since %@. Opening Conduit there catches it up." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse hat seit %2$@ von %1$@ nicht mehr erfahren, wo du bist. Öffne Conduit dort, um es nachzuholen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse no sabe dónde estás según %1$@ desde el %2$@. Abre Conduit allí para ponerlo al día."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse ne sait plus où tu es depuis le %2$@ : %1$@ ne l’a plus indiqué. Ouvre Conduit sur cet appareil pour le mettre à jour."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse belum tahu lokasimu dari %1$@ sejak %2$@. Buka Conduit di sana untuk menyusulnya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse non sa dove sei da %1$@ dal %2$@. Apri Conduit lì per aggiornarlo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulseは%2$@から%1$@の現在地を受け取っていません。そちらでConduitを開くと最新になります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse가 %2$@ 이후로 %1$@에서 현재 위치를 받지 못했어요. 그 기기에서 Conduit을 열면 따라잡아요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse nie wie, gdzie jesteś, z %1$@ od %2$@. Otwórz tam Conduit, żeby to nadrobić."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Pulse não sabe onde você está pelo %1$@ desde %2$@. Abra o Conduit lá para atualizar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse не знает, где вы, по данным %1$@ с %2$@. Откройте там Conduit, чтобы всё догнать."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse %2$@ tarihinden beri %1$@ cihazından nerede olduğunu öğrenemedi. Orada Conduit'i açman onu günceller."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse 自 %2$@ 起没有从 %1$@ 得知你的位置。在那台设备上打开 Conduit 即可同步。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse 自 %2$@ 起沒有從 %1$@ 得知你的位置。在那台裝置上打開 Conduit 即可同步。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -746,6 +746,7 @@ enum PulseCardKind {
         case "fact": return AppLocalization.string("Worth knowing")
         case "deadline": return AppLocalization.string("Deadline")
         case "next": return AppLocalization.string("Next step")
+        case "prep": return AppLocalization.string("Getting ready", table: .pulse)
         default: return AppLocalization.string("Noticed")
         }
     }
@@ -758,6 +759,42 @@ enum PulseCardKind {
         case "deadline": return AppLocalization.string("Deadlines", table: .pulse)
         case "next": return AppLocalization.string("Next steps", table: .pulse)
         default: return topic(kind)
+        }
+    }
+}
+
+/// A source Pulse lost sight of (pulse_access.py): the phone's calendar and
+/// reminders, or where the user is, shared but not synced for two days.
+struct PulseLostAccess: Equatable, Identifiable {
+    enum Source: String {
+        case phone, location
+    }
+
+    let source: Source
+    /// The device that stopped syncing, as the plugin knows it.
+    let device: String
+    let since: Date
+
+    var id: String { source.rawValue }
+
+    init?(json: Any) {
+        guard let object = json as? [String: Any],
+              let source = (object["source"] as? String).flatMap(Source.init(rawValue:)),
+              let since = PulseJSON.date(object["since"]) else { return nil }
+        self.source = source
+        device = (object["device"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        self.since = since
+    }
+
+    /// The banner's words.
+    var line: String {
+        let device = device.isEmpty ? AppLocalization.string("your phone", table: .pulse) : device
+        let day = since.formatted(.dateTime.weekday(.abbreviated).day().month().locale(AppLocalization.formattingLocale))
+        switch source {
+        case .phone:
+            return AppLocalization.string("Pulse hasn't had an update from \(device) since \(day), so it may have missed changes to your calendar or reminders. Opening Conduit there catches it up.", table: .pulse)
+        case .location:
+            return AppLocalization.string("Pulse hasn't heard where you are from \(device) since \(day). Opening Conduit there catches it up.", table: .pulse)
         }
     }
 }
@@ -858,6 +895,9 @@ struct PulseFeedPage: Equatable {
     /// 0.225.0): how many and since when; nil while they get through, and
     /// from an older plugin.
     var trouble: String?
+    /// What Pulse lost sight of (0.293.0, pulse_access): a source shared
+    /// with it that stopped syncing; empty while none, and from an older plugin.
+    var lostAccess: [PulseLostAccess] = []
     /// The night (0.86.0), for Not now's choices; nil when there's none,
     /// and from an older plugin.
     var night: PulseNight?
@@ -879,6 +919,7 @@ struct PulseFeedPage: Equatable {
         quietEndsAt = quietNow == nil ? nil : PulseJSON.date(json["quiet_ends_at"])
         let trouble = (json["trouble"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.trouble = trouble?.isEmpty == false ? trouble : nil
+        lostAccess = (json["lost_access"] as? [Any] ?? []).compactMap(PulseLostAccess.init(json:))
         night = PulseNight(json: json["night"])
         briefTime = (json["brief_time"] as? String).flatMap(PulseReportTime.minutes)
     }

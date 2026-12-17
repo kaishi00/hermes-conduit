@@ -563,6 +563,11 @@ struct V2PulsePage: View {
                             .padding(.horizontal, 16)
                             .padding(.top, 8)
                     }
+                    ForEach(page.lostAccess) { lost in
+                        troubleBanner(lost.line, id: "pulse.lostAccess")
+                            .padding(.horizontal, 16)
+                            .padding(.top, 8)
+                    }
                     if page.quietNow != nil {
                         quietBanner(page)
                             .padding(.horizontal, 16)
@@ -739,6 +744,7 @@ struct V2PulsePage: View {
     @ViewBuilder private func topRows(_ page: PulseFeedPage, _ layout: PulseLayout, new count: Int,
                                       filters: [PulseFilter], picked: String?) -> some View {
         if let trouble = page.trouble { troubleBanner(trouble).pulseRow() }
+        ForEach(page.lostAccess) { lost in troubleBanner(lost.line, id: "pulse.lostAccess").pulseRow() }
         if page.quietNow != nil { quietBanner(page).pulseRow() }
         summary(layout, new: count).pulseRow()
         if !filters.isEmpty { filterRow(filters, picked: picked).pulseRow() }
@@ -937,8 +943,9 @@ struct V2PulsePage: View {
 
     /// Pulse's turns keep failing (plugin 0.225.0), in the plugin's own
     /// words: on Eric's host every turn failed for three days and the screen
-    /// just stopped getting reports and briefs (2026-12-03).
-    private func troubleBanner(_ trouble: String) -> some View {
+    /// just stopped getting reports and briefs (2026-12-03). The same banner
+    /// says what Pulse lost sight of (plugin 0.293.0, PulseLostAccess).
+    private func troubleBanner(_ trouble: String, id: String = "pulse.trouble") -> some View {
         Label {
             Text(verbatim: trouble)
                 .scaledFont(.footnote)
@@ -956,7 +963,7 @@ struct V2PulsePage: View {
                 .strokeBorder(Color.orange.opacity(0.35), lineWidth: 1)
         )
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("pulse.trouble")
+        .accessibilityIdentifier(id)
     }
 
     // MARK: Morning brief

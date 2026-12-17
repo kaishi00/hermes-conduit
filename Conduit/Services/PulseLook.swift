@@ -7,8 +7,8 @@
 //  (pulse_picks.py). A shape with its facts (a date, something due, a
 //  job's recent runs, a promise in the words it was made, a status, the
 //  steps of something underway, a value that moved, someone the user is
-//  waiting on, what a watch found, a card body drawn like a chat's conduit_show card, or plain
-//  words) and at most two actions. The
+//  waiting on, what a watch found, a card body drawn like a chat's conduit_show card, what to
+//  know before a calendar entry, or plain words) and at most two actions. The
 //  morning brief's card carries its parts the same way: its summary, what's
 //  on today, what's still open, and how many of each. A card from an older
 //  plugin, or one whose look this build can't read, has none and shows its
@@ -16,6 +16,37 @@
 //
 
 import Foundation
+
+/// One line of a prep (pulse_prep.py): what to know, and where it came
+/// from: a chat, what Pulse remembers, or the calendar entry's own notes.
+struct PulsePrepLine: Equatable {
+    enum Source: String {
+        case chat, memory, calendar
+    }
+
+    let text: String
+    let source: Source
+    /// The chat's title, the remembered item's words, or the entry's title.
+    let title: String
+
+    init?(json: Any) {
+        guard let object = json as? [String: Any],
+              let source = (object["from"] as? String).flatMap(Source.init(rawValue:)) else { return nil }
+        let text = (object["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        self.text = text
+        self.source = source
+        title = (object["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var symbol: String {
+        switch source {
+        case .chat: return "bubble.left"
+        case .memory: return "sparkles"
+        case .calendar: return "calendar"
+        }
+    }
+}
 
 struct PulseLook: Equatable {
     enum State: String {
@@ -51,6 +82,10 @@ struct PulseLook: Equatable {
         case found(asked: String, answer: String, place: String)
         /// A card body drawn as a chat's conduit_show card is.
         case drawn(RichCard)
+        /// Getting ready for a calendar entry (plugin `pulse-prep`): a few
+        /// lines from what the user already has about it, each naming
+        /// where it came from.
+        case prep(lines: [PulsePrepLine])
         /// The morning brief's parts (pulse_brief.look).
         case brief(summary: String, today: [PulseBriefLine], open: [PulseBriefLine], held: Int)
         case plain
@@ -175,6 +210,9 @@ struct PulseLook: Equatable {
         case "drawn":
             guard let body = facts["body"], let card = RichCard.cards(raw: [body]).first else { return nil }
             return .drawn(card)
+        case "prep":
+            let lines = (facts["lines"] as? [Any] ?? []).compactMap(PulsePrepLine.init(json:))
+            return lines.isEmpty ? nil : .prep(lines: lines)
         case "brief":
             let counts = facts["counts"] as? [String: Any] ?? [:]
             let marks = facts["line_marks"] as? [String: Any] ?? [:]
