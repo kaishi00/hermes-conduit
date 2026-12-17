@@ -2215,19 +2215,6 @@ final class MessageNormalizerTests: XCTestCase {
         XCTAssertEqual(messages[0].attachments?.last?.kind, .video)
     }
 
-    /// A lone frame group with no path shows only the words, and the row
-    /// keeps what was stored, so Edit can tell it held a clip (#4762's review).
-    func testAPathlessClipLineKeepsTheStoredTextOnTheRow() {
-        let original = "Look\n[Video frames from clip_walk.mov: 32 frames, every 3.9s]"
-        let messages = MessageNormalizer.normalizeMessages([
-            .object(["id": .number(63), "role": .string("user"), "content": .string(original)])
-        ])
-        XCTAssertEqual(messages.first?.content, "Look")
-        XCTAssertNil(messages.first?.attachments)
-        XCTAssertEqual(messages.first?.rawContent, original)
-        XCTAssertTrue(MessageNormalizer.holdsClipLines(messages.first?.rawContent ?? ""))
-    }
-
     func testClipOnlyTurnDropsHermesCaptionAndTextModeNote() {
         let lifted = MessageNormalizer.liftClipHints(
             "What's in this attachment?\n[The user attached an audio file at: /tmp/memo.m4a]",

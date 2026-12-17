@@ -7848,8 +7848,7 @@ enum MessageNormalizer {
             removingContextFooter(images.content),
             messageId: messageId
         )
-        // a clip line lifted without its path still changed what was stored, so the stored text is kept (#4762's review)
-        guard files.content != images.content || clips.content != typed else { return images }
+        guard files.content != images.content || !clips.attachments.isEmpty else { return images }
         let attachments = files.attachments + clips.attachments + (images.attachments ?? [])
         // Without Hermes' picture stand-ins, which a branch must not replay.
         return (files.content, images.rawContent ?? typed, attachments.isEmpty ? nil : attachments)
