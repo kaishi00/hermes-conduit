@@ -91,10 +91,12 @@ extension AppState {
             return
         }
         #endif
-        let sessionIDs = sessionID.map { chatOwnSessionIDs(for: $0).union(botChatBadgeSessionIDs(for: $0) ?? []) } ?? []
-        let activeDashboardID = activeDashboardID
+        let sessionIDs = sessionID.map { shownChatNotificationSessionIDs(for: $0) } ?? []
+        // Another combined dashboard's chat read here in place clears its
+        // own dashboard's notifications, not the screen's (issue 4703).
+        let activeDashboardID = shownChatNotificationsDashboardID
         let savedDashboardIDs = savedDashboardRegistry.dashboards.map(\.id)
-        let gatewayIDs = activeDashboardRelayGatewayIDs
+        let gatewayIDs = activeDashboardID.map { relayGatewayIDs(of: $0) } ?? []
         let center = UNUserNotificationCenter.current()
         Task { @MainActor in
             let delivered = await center.deliveredNotifications()
@@ -119,6 +121,44 @@ extension AppState {
                 self.scheduleAppIconBadgeRefresh()
             }
         }
+    }
+
+    /// The ids a shown chat's notifications go by. A far chat's come from
+    /// its own dashboard's rows, never the screen's, so an id the screen's
+    /// dashboard gives another chat can't clear one of the far dashboard's
+    /// (issue 4703).
+    func shownChatNotificationSessionIDs(for sessionID: String) -> Set<String> {
+        guard let far = farChatDashboardID, far != activeDashboardID else {
+            return chatOwnSessionIDs(for: sessionID).union(botChatBadgeSessionIDs(for: sessionID) ?? [])
+        }
+        // As the screen's chats do: a chat resumed under a new runtime id
+        // the far list may not show yet is known by its durable id too, read
+        // from the far runtime's own identity index.
+        let farRuntime = keptDashboardRuntimes[far]?.runtime
+        let durable = farChat.flatMap { owner in
+            farRuntime?.conversationIdentityIndex.durableID(forRuntime: sessionID, profile: owner.profile)
+        }
+        let seeds = [sessionID, durable, voiceSessionAliases.storedID(forRuntime: sessionID)].compactMap { $0 }
+        let rows = (combinedDashboardChats[far]?.sessions ?? []) + (farRuntime?.sessions ?? [])
+        return Self.ownSessionIDs(for: seeds, in: rows)
+    }
+
+    /// The dashboard whose notifications the chat or room on screen reads.
+    var shownChatNotificationsDashboardID: UUID? {
+        Self.shownChatNotificationsDashboardID(
+            roomDashboardID: roomShownOnScreen == nil ? nil : activeRoomSurface?.dashboardID,
+            farChatDashboardID: farChatDashboardID,
+            activeDashboardID: activeDashboardID
+        )
+    }
+
+    /// A room on screen reads its own dashboard's (a far chat can stay set
+    /// under it); else a far chat its own (no-switch stage 2); else the one
+    /// acting now.
+    static func shownChatNotificationsDashboardID(
+        roomDashboardID: UUID?, farChatDashboardID: UUID?, activeDashboardID: UUID?
+    ) -> UUID? {
+        roomDashboardID ?? farChatDashboardID ?? activeDashboardID
     }
 
     /// Brings the host's hold in line with what is on screen. Called on each
