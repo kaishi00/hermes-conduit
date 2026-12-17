@@ -4977,7 +4977,7 @@ type and link (desktop#2021).
 - A notice may land after the message's own turn has started (the hook fires after the busy lane); to check on a host.
 - Attachments come as their names only.
 
-**Checked:** 2026-12-17, #4791 (one route row per name, by the toggles' comparison; the link label from the host. Before: #4788, stage 2: webhook routes and MCP events, the route picker, event types, the card's link; with notifier#1673 and desktop#2021)
+**Checked:** 2026-12-17, #4796 (route rows by the toggles' name comparison, with a test; #4791 one route row per name, the link label from the host. Before: #4788, stage 2: webhook routes and MCP events, the route picker, event types, the card's link; with notifier#1673 and desktop#2021)
 
 ## A scheduled job's model
 
