@@ -317,8 +317,7 @@ extension AppState {
             supportsProjects = false
             projectsLoading = false
             projectsLoadFailed = false
-            slashCommands = Self.builtInSlashCommands
-            slashSubcommands = Self.conduitSlashSubcommands
+            resetSlashCatalog()
             restoreActiveSessionState(for: target)
             restorePinnedSessions(for: target)
             // The target's list as it showed last time, until its own lands.
@@ -712,8 +711,7 @@ extension AppState {
         supportsProjects = false
         projectsLoading = false
         projectsLoadFailed = false
-        slashCommands = Self.builtInSlashCommands
-        slashSubcommands = Self.conduitSlashSubcommands
+        resetSlashCatalog()
         messages = []
         persistedTranscriptWindow = nil
         resetTranscriptLifecycleEvidence()

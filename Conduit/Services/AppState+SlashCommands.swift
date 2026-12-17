@@ -211,19 +211,62 @@ extension AppState {
         return (normalizedSlashName(String(first)), parts.count > 1 ? String(parts[1]) : "", cleaned)
     }
 
+    /// The profile whose commands the open chat takes, and the one the
+    /// catalog read names: a Bot Chat's bot's, which it runs in whatever
+    /// profile is in use (nil for any other chat, which `scopeParams`
+    /// scopes as before); and the key the catalog is kept under, which
+    /// also counts the profile a chat was opened under (issue 4808).
+    func slashCatalogScope(using client: HermesClient) -> (named: String?, owner: String) {
+        guard let sessionID = activeSessionId, !sessionID.isEmpty else { return (nil, activeProfile) }
+        let named = botChatStoreProfile(forSessionID: sessionID)
+        return (named, named ?? client.sessionProfile(for: sessionID) ?? activeProfile)
+    }
+
+    /// Back to the built-in commands, which stand in until a profile's own
+    /// catalog is read.
+    func resetSlashCatalog() {
+        slashCommands = Self.builtInSlashCommands
+        slashSubcommands = Self.conduitSlashSubcommands
+        lastSlashCatalogPayload = nil
+        slashCatalogOwner = nil
+        slashCatalogAskedOwner = nil
+    }
+
     func loadSlashCommands() async {
         guard let client else { return }
         let profile = activeProfile
         let sessionID = activeSessionId
+        let scope = slashCatalogScope(using: client)
+        // Another profile's commands aren't this chat's: a specialist's
+        // Bot Chat showed the default profile's list, and kept it when its
+        // own read failed (issue 4808). The built-in ones stand in.
+        if slashCatalogOwner != nil, slashCatalogOwner != scope.owner { resetSlashCatalog() }
+        slashCatalogAskedOwner = scope.owner
         do {
-            let result = try await client.commandsCatalog(sessionId: sessionID)
-            guard profile == activeProfile, self.client === client else { return }
+            let result = try await client.commandsCatalog(sessionId: sessionID, profile: scope.named)
+            guard profile == activeProfile, self.client === client,
+                  slashCatalogScope(using: client).owner == scope.owner else { return }
             lastSlashCatalogPayload = result
             slashCommands = Self.normalizedSlashCatalog(result)
             slashSubcommands = Self.slashSubcommandMap(result)
+            slashCatalogOwner = scope.owner
         } catch {
-            // Non-fatal — keep whatever we have
+            // Non-fatal: the same profile's last list stays, and a chat of
+            // another profile keeps the built-in commands.
         }
+    }
+
+    /// A chat that opened under another profile than the catalog's (a Bot
+    /// Chat after one of the profile in use, or back) reads its own: the
+    /// catalog is read on a connect, a return and a profile switch, which
+    /// opening a chat is none of (issue 4808).
+    func readSlashCatalogIfItIsAnotherProfiles() {
+        // Before the first read (a connect's, which waits for this open)
+        // there is nothing to replace; a read left for a chat since closed
+        // counts as the one shown, as its answer is dropped.
+        guard let client, let shown = slashCatalogOwner ?? slashCatalogAskedOwner,
+              shown != slashCatalogScope(using: client).owner else { return }
+        Task { [weak self] in await self?.loadSlashCommands() }
     }
 
     /// Re-resolves the slash command list after an in-app App Language

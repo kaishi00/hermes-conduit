@@ -439,6 +439,10 @@ final class DashboardRuntime: ObservableObject {
     /// by command name: `fast` → normal, fast, ultrafast, …
     @Published var slashSubcommands: [String: [String]] = AppState.conduitSlashSubcommands
     var lastSlashCatalogPayload: AnyCodable?
+    /// The profile whose catalog `slashCommands` holds, nil for the
+    /// built-in commands alone; and the one the last read asked for.
+    var slashCatalogOwner: String?
+    var slashCatalogAskedOwner: String?
     /// Whether Hermes can generate pictures, as last asked
     /// (`refreshPictureGeneration`).
     @Published var canGeneratePictures: Bool = false
@@ -545,6 +549,7 @@ final class DashboardRuntime: ObservableObject {
         slashCommands = other.slashCommands
         slashSubcommands = other.slashSubcommands
         lastSlashCatalogPayload = other.lastSlashCatalogPayload
+        slashCatalogOwner = other.slashCatalogOwner
         canGeneratePictures = other.canGeneratePictures
         conversationIdentityIndex.replaceAll(with: other.conversationIdentityIndex)
         chatReadState = other.chatReadState

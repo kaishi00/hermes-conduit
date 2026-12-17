@@ -544,8 +544,7 @@ extension AppState {
             sessions = []
             cronSessions = []
             archivedSessions = []
-            slashCommands = Self.builtInSlashCommands
-            slashSubcommands = Self.conduitSlashSubcommands
+            resetSlashCatalog()
         }
         // Fence deferred presentation-cache writes created under the
         // previous profile before transcripts change over.

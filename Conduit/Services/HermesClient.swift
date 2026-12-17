@@ -5620,9 +5620,17 @@ final class HermesClient: ObservableObject {
 
     // MARK: - Slash Commands
 
-    func commandsCatalog(sessionId: String? = nil) async throws -> AnyCodable {
+    /// The commands a chat takes. `profile` names the profile that owns the
+    /// chat (a Bot Chat's bot): a gateway serving several profiles on one
+    /// socket finds another profile's chat only by it, and answers
+    /// `not_found` without it (issue 4808). Unnamed, `scopeParams` names the
+    /// one the chat was opened under, else the client's own.
+    func commandsCatalog(sessionId: String? = nil, profile: String? = nil) async throws -> AnyCodable {
         var params: [String: Any] = [:]
         if let sessionId { params["session_id"] = sessionId }
+        if let profile = profile?.trimmingCharacters(in: .whitespacesAndNewlines), !profile.isEmpty {
+            params["profile"] = profile
+        }
         return try await rpc("commands.catalog", params: params.isEmpty ? nil : params)
     }
 
