@@ -157,7 +157,7 @@ extension AppState {
             return !ids.isDisjoint(with: others)
         }
         for (key, copy) in farRuntime?.keptBotChatCopies ?? [:] where key.hasPrefix(prefix) {
-            if owns(String(key.dropFirst(prefix.count)), copy.sessionIDs) { ids.formUnion(copy.sessionIDs) }
+            if owns(String(key.dropFirst(prefix.count)), Array(copy.sessionIDs)) { ids.formUnion(copy.sessionIDs) }
         }
         for profile in farBotRoster(in: far) {
             let canonical = [profile.canonicalSession?.id, profile.canonicalSession?.resolvedID].compactMap { $0 }
