@@ -1665,9 +1665,15 @@ extension AppState {
             let sameChat = { (row: SessionSummary) in
                 row.id == listed.id && row.storedSessionId == listed.storedSessionId
             }
-            if !sessions.contains(where: sameChat), !cronSessions.contains(where: sameChat) {
-                sessions.removeAll { $0.id == listed.id }
-                sessions.insert(listed, at: 0)
+            // The route reads `sessions` first, so the stale twin goes from
+            // there even when the cron rows hold the chat; a row sharing the
+            // id that is the tapped chat's own stays.
+            if !sessions.contains(where: sameChat) {
+                sessions.removeAll { row in
+                    row.id == listed.id && row.storedSessionId != nil
+                        && row.storedSessionId != listed.storedSessionId
+                }
+                if !cronSessions.contains(where: sameChat) { sessions.insert(listed, at: 0) }
             }
             return .listedByTap
         }
