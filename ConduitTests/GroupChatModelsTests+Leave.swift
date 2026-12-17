@@ -219,6 +219,13 @@ extension GroupChatModelsTests {
         let nahida = leaveOwnRoom.members[0]
         XCTAssertEqual(MentionAutocomplete.roomCandidates([kuro, nahida]).map(\.tag), ["nahida", "all"])
         XCTAssertEqual(GroupRoomRecipients.pickable([kuro, nahida]).map(\.handle), ["nahida"])
+        // Nor offered a Mention or a Reply on its bubble and pill (issue 4792),
+        // as a member taken out isn't.
+        XCTAssertFalse(kuro.isAddressable)
+        XCTAssertTrue(nahida.isAddressable)
+        var former = nahida
+        former.isFormer = true
+        XCTAssertFalse(former.isAddressable)
     }
 
     @MainActor

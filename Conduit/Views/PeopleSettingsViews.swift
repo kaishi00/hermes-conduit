@@ -883,6 +883,8 @@ struct OwnPeersSection: View {
                 generation += 1
                 self.loaded = (key, loaded.peers.map { $0.id == peer.id ? RoomOwnPeer(id: $0.id, handles: $0.handles, rooms: $0.rooms, own: marked) : $0 })
                 Haptics.selection()
+                // A room open meanwhile reads who's yours again: its owner chips and Group Info follow the mark (issue 4795).
+                Task { await appState.refreshActiveRoomPeople() }
             } catch {
                 guard !(error is CancellationError), key == self.key else { return }
                 guard changingSave == save else {
