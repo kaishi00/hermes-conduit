@@ -16,14 +16,45 @@ struct RichComposedCard: View {
 
     @State private var values: [String: String] = [:]
     @State private var open = false
+    @State private var selectedFrameID: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.richCardActions) private var context
 
+    private var scrubbedFrameSource: RichCardImageSource? {
+        guard card.frames.count > 1, selectedFrameID != nil else { return nil }
+        let idx = RichCardFrameScrubber.resolvedIndex(for: selectedFrameID, in: card.frames)
+        guard card.frames.indices.contains(idx), idx < card.frames.count - 1 else { return nil }
+        return card.frames[idx].source
+    }
+
+    private var firstLocalImageLocation: (section: Int, element: Int)? {
+        for (secIdx, section) in card.sections.enumerated() {
+            for (elIdx, element) in section.elements.enumerated() {
+                if element.kind == .image, case .gateway = element.imageSource {
+                    return (secIdx, elIdx)
+                }
+            }
+        }
+        return nil
+    }
+
     var body: some View {
+        let firstLocal = firstLocalImageLocation
         RichInfoCardFrame(title: card.title, source: card.source) {
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(shownSections, id: \.offset) { sectionIndex, section in
-                    RichComposedSection(card: card, section: section, sectionIndex: sectionIndex, values: $values)
+                    let overrideElementIndex = (firstLocal?.section == sectionIndex) ? firstLocal?.element : nil
+                    RichComposedSection(
+                        card: card,
+                        section: section,
+                        sectionIndex: sectionIndex,
+                        overrideImageIndex: overrideElementIndex,
+                        overrideImageSource: overrideElementIndex != nil ? scrubbedFrameSource : nil,
+                        values: $values
+                    )
+                }
+                if card.frames.count > 1 {
+                    RichCardFrameScrubber(frames: card.frames, selectedFrameID: $selectedFrameID)
                 }
                 if card.sections.contains(where: \.more) {
                     Button {
@@ -104,10 +135,12 @@ private struct RichComposedSection: View {
     let card: RichCard
     let section: RichSection
     let sectionIndex: Int
+    var overrideImageIndex: Int? = nil
+    var overrideImageSource: RichCardImageSource? = nil
     @Binding var values: [String: String]
 
     var body: some View {
-        let shown = section.elements.filter { $0.kind != .button }
+        let shown = section.elements.enumerated().filter { $0.element.kind != .button }
         let buttons = section.elements.compactMap(\.button)
         VStack(alignment: .leading, spacing: 8) {
             if !shown.isEmpty {
@@ -132,12 +165,13 @@ private struct RichComposedSection: View {
     }
 
     @ViewBuilder
-    private func elements(_ elements: [RichElement], inRow: Bool = false) -> some View {
-        ForEach(Array(elements.enumerated()), id: \.offset) { index, element in
+    private func elements(_ elements: [(offset: Int, element: RichElement)], inRow: Bool = false) -> some View {
+        ForEach(elements, id: \.offset) { originalIndex, element in
             RichElementView(
                 element: element,
                 inRow: inRow,
-                liveSlot: card.live.map { "\($0)#s\(sectionIndex)e\(index)" },
+                liveSlot: card.live.map { "\($0)#s\(sectionIndex)e\(originalIndex)" },
+                overrideImageSource: originalIndex == overrideImageIndex ? overrideImageSource : nil,
                 values: $values
             )
         }
@@ -150,6 +184,8 @@ private struct RichElementView: View {
     var inRow = false
     /// Live card slot for smooth in-place frame swaps on composed images.
     var liveSlot: String? = nil
+    /// Optional historical frame source when the user scrubs a live composed card.
+    var overrideImageSource: RichCardImageSource? = nil
     @Binding var values: [String: String]
 
     var body: some View {
@@ -188,8 +224,10 @@ private struct RichElementView: View {
                 .foregroundStyle(element.tone == .neutral ? Color.secondary : tint)
                 .accessibilityHidden(true)
         case .image:
-            if let source = element.imageSource {
-                RichCardImage(source: source, liveSlot: liveSlot) { phase in
+            if let source = overrideImageSource ?? element.imageSource {
+                // Historical frame scrubs must not overwrite the live card's
+                // previous-frame continuity cache.
+                RichCardImage(source: source, liveSlot: overrideImageSource == nil ? liveSlot : nil) { phase in
                     if case .success(let image) = phase {
                         image.resizable().scaledToFit()
                     } else {

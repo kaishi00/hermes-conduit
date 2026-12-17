@@ -1179,9 +1179,11 @@ struct GroupMemberBubble: View {
 
     /// The member's tag, when the room can be addressed to it.
     private var handle: String? {
-        // A member taken out keeps its name, not a mention or a Reply to it;
-        // quoting what it said still works (it quotes the message).
-        guard roomEventID != nil, member?.isFormer != true,
+        // A member taken out, or out of the room over Links, keeps its name,
+        // not a mention or a Reply to it: the room can't be addressed to it
+        // (GroupRoomRecipients.pickable). Quoting what it said still works
+        // (it quotes the message).
+        guard roomEventID != nil, member?.isAddressable != false,
               let handle = member?.handle?.trimmingCharacters(in: .whitespacesAndNewlines),
               !handle.isEmpty else { return nil }
         return handle
@@ -1315,7 +1317,9 @@ struct GroupRoomStatusStrip: View {
     @ViewBuilder
     private func pill(_ member: GroupMember) -> some View {
         let name = GroupRoomTurns.displayName(of: member)
-        let handle = member.handle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        // One the room can't be addressed to (out over Links, or taken out)
+        // isn't a button that would pick it in the To row.
+        let handle = member.isAddressable ? member.handle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" : ""
         let status = statuses[member.identityKey]
         let isLead = member.identityKey == leadKey
         let label = GroupRoomStatusPill(

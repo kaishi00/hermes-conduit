@@ -1220,9 +1220,17 @@ extension AppState {
                 await refreshGroupRooms()
                 return
             }
-            activeRoomSurface = GroupRoomSurface(dashboardID: dashboardID, room: state)
+            // A members change answered while this read was on its way may
+            // have put a newer revision on screen already: keep it.
+            let shownNewer = activeRoomSurface.map {
+                $0.dashboardID == dashboardID && $0.copy == nil && $0.room.roomID == state.roomID
+                    && $0.room.revision > state.revision
+            } ?? false
+            if !shownNewer {
+                activeRoomSurface = GroupRoomSurface(dashboardID: dashboardID, room: state)
+            }
             activeRoomDriverStatus = driver
-            if hasLinkedPeople(state) {
+            if hasLinkedPeople(activeRoomSurface?.room ?? state) {
                 Task { await self.readActiveRoomPeople(epoch: epoch) }
             } else if activeRoomOwnHermes == nil {
                 // No linked people: only this Hermes' agents, so not a room
@@ -1333,7 +1341,8 @@ extension AppState {
                 // Gap detected (the replay's own flag, or a poll event that
                 // jumped past unseen events): resync from the room's
                 // authoritative cursor instead of rendering a hole. The
-                // resync refreshes driver status itself.
+                // resync refreshes driver status itself, and reads the
+                // people for a roster change in the tail it takes.
                 await resyncActiveRoom(epoch: epoch)
                 return
             }
@@ -1366,7 +1375,12 @@ extension AppState {
                 // Desktop) comes in with a newer revision: Members shows it
                 // and the next change sends it (issue 4704).
                 if let shown = activeRoomSurface?.room, shown.roomID == room.roomID, room.revision > shown.revision {
+                    let wasLinked = hasLinkedPeople(shown)
                     adoptChangedRoom(room)
+                    // Its first linked person came with this change: the
+                    // log's roster change was let go as unlinked, so read
+                    // who's who now.
+                    if !wasLinked, hasLinkedPeople(room) { await refreshActiveRoomPeople() }
                 }
                 sweepRoomApprovalAnswers()
             }
@@ -1533,6 +1547,7 @@ extension AppState {
     /// gap, and after a send whose accepted event skipped unseen events.
     private func resyncActiveRoom(epoch: Int) async {
         guard let client, let surface = activeRoomSurface, groupRoomEpoch == epoch else { return }
+        var bringsFirstLinked = false
         do {
             let (state, driver) = try await groupsState(client, roomID: surface.room.roomID)
             guard groupRoomEpoch == epoch, let surface = activeRoomSurface,
@@ -1542,7 +1557,12 @@ extension AppState {
                 await refreshGroupRooms()
                 return
             }
-            activeRoomSurface = GroupRoomSurface(dashboardID: surface.dashboardID, room: state)
+            // A members answer adopted while this read was out keeps its
+            // newer revision on screen, as the open does.
+            if !(surface.copy == nil && surface.room.revision > state.revision) {
+                activeRoomSurface = GroupRoomSurface(dashboardID: surface.dashboardID, room: state)
+            }
+            bringsFirstLinked = !hasLinkedPeople(surface.room) && hasLinkedPeople(activeRoomSurface?.room ?? state)
             activeRoomDriverStatus = driver
             var fresh = GroupRoomReplay(roomID: state.roomID)
             let window = min(GroupRoomReplay.tailWindow, groupCapabilities?.maxLogLimit ?? 500)
@@ -1554,7 +1574,19 @@ extension AppState {
             activeRoomReplay = fresh
             activeRoomLogRead = state.roomID
             settlePendingRoomSend(from: fresh.events)
+            // What was missed (a poll's gap or a send that skipped events)
+            // may hold a roster change or a post nobody here can name yet:
+            // the tail goes to the one-at-a-time reread once it's in, as a
+            // poll's fresh events do. Its first linked person reads the
+            // people even when the tail asks for no read.
+            rereadActiveRoomPeopleForPosts(fresh.events)
+            if bringsFirstLinked, !activeRoomPeopleRereading {
+                Task { await self.readActiveRoomPeople(epoch: epoch) }
+            }
         } catch {
+            // The room is taken already: its people are read even when the
+            // tail isn't, since the next resync sees it linked.
+            if bringsFirstLinked, groupRoomEpoch == epoch { Task { await self.readActiveRoomPeople(epoch: epoch) } }
             // A failed resync keeps the current transcript; the next poll's
             // gap flag retries.
         }
@@ -1813,12 +1845,16 @@ extension AppState {
     /// (your own messages count, as the people never name them; a few
     /// times a visit);
     /// in a copy, your posts while the name the home gives you isn't known
-    /// yet (the opening read failed). One read at a time, and one asked for
-    /// meanwhile runs after it.
+    /// yet (the opening read failed); and in either, a roster change
+    /// (`room.members_changed`), which changes whose agents are in it and
+    /// whether every Hermes there is yours (issue 4795). One read at a
+    /// time, and one asked for meanwhile runs after it.
     private func rereadActiveRoomPeopleForPosts(_ events: [GroupEvent]) {
         guard let surface = activeRoomSurface else { return }
         let attribution = activeRoomPostAttribution
-        if surface.copy != nil {
+        if events.contains(where: { $0.kind == "room.members_changed" }) {
+            guard surface.copy != nil || hasLinkedPeople(surface.room) else { return }
+        } else if surface.copy != nil {
             // Each tick until it's known, a few times a visit.
             guard attribution.you == nil, activeRoomPeopleReadFailed, activeRoomPeopleRetries < Self.roomCopyNameReadLimit,
                   activeRoomReplay.events.contains(where: { attribution.poster(of: $0) == .you }) else { return }

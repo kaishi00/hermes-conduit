@@ -406,12 +406,57 @@ extension ComposerFullEditorTests {
         XCTAssertFalse(ComposerBar.dictateLooksAvailable(composerIsEnabled: false, composerWaitsForResync: true, isVoiceInUse: true, resyncOutlastedGrace: false))
         XCTAssertFalse(ComposerBar.dictateLooksAvailable(composerIsEnabled: true, composerWaitsForResync: false, isVoiceInUse: true, resyncOutlastedGrace: false))
         XCTAssertEqual(ComposerDictation.tap(isCapturing: false, isStarting: false, canDictate: false), .nothing)
-        // Attach follows the same rule.
-        XCTAssertTrue(ComposerBar.attachLooksAvailable(composerIsEnabled: false, composerWaitsForResync: true, resyncOutlastedGrace: false))
-        XCTAssertFalse(ComposerBar.attachLooksAvailable(composerIsEnabled: false, composerWaitsForResync: true, resyncOutlastedGrace: true))
-        XCTAssertFalse(ComposerBar.attachLooksAvailable(composerIsEnabled: false, composerWaitsForResync: false, resyncOutlastedGrace: false))
-        XCTAssertTrue(ComposerBar.attachLooksAvailable(composerIsEnabled: true, composerWaitsForResync: false, resyncOutlastedGrace: true))
         XCTAssertEqual(ResyncGrace.duration, .milliseconds(500))
+    }
+
+    func testAttachTakesFilesWhileTheChatIsReadBack() {
+        // Files are staged on the phone: Attach works through the whole
+        // read back of a return, and Send waits for the chat.
+        XCTAssertTrue(ComposerBar.takesAttachments(composerIsEnabled: false, composerWaitsForResync: true))
+        XCTAssertTrue(ComposerBar.takesAttachments(composerIsEnabled: true, composerWaitsForResync: false))
+        // Off for another reason (an offline copy, a chat being made): off.
+        XCTAssertFalse(ComposerBar.takesAttachments(composerIsEnabled: false, composerWaitsForResync: false))
+        // A file staging while the read back binds the chat a new runtime id
+        // still lands: its draft is the same chat's.
+        let editor = UUID()
+        let before = ComposerDraftKey(dashboard: nil, profile: "default", sessionID: "runtime-1")
+        let after = ComposerDraftKey(dashboard: nil, profile: "default", sessionID: "runtime-2")
+        let origin = ComposerBar.photoImportContext(editorIdentity: editor, draftKey: before, attachmentGeneration: 3)
+        XCTAssertTrue(ComposerBar.shouldAcceptAsyncAttachmentCompletion(
+            startedIn: origin, currentEditorIdentity: editor, currentDraftKey: after,
+            currentAttachmentGeneration: 3, sameChat: { _, _ in true }
+        ))
+        // Another chat, a new editor or a cleared draft still drops it.
+        XCTAssertFalse(ComposerBar.shouldAcceptAsyncAttachmentCompletion(
+            startedIn: origin, currentEditorIdentity: editor, currentDraftKey: after, currentAttachmentGeneration: 3
+        ))
+        XCTAssertFalse(ComposerBar.shouldAcceptAsyncAttachmentCompletion(
+            startedIn: origin, currentEditorIdentity: UUID(), currentDraftKey: before,
+            currentAttachmentGeneration: 3, sameChat: { _, _ in true }
+        ))
+        XCTAssertFalse(ComposerBar.shouldAcceptAsyncAttachmentCompletion(
+            startedIn: origin, currentEditorIdentity: editor, currentDraftKey: before,
+            currentAttachmentGeneration: 4, sameChat: { _, _ in true }
+        ))
+    }
+
+    func testACallTapWhileTheChatIsReadBackStartsOnlyInTheChatItWasTappedIn() {
+        let chat = ComposerDraftKey(dashboard: nil, profile: "default", sessionID: "stored-a")
+        let other = ComposerDraftKey(dashboard: nil, profile: "default", sessionID: "stored-b")
+        let held = ResyncHeldTap(navigation: 4, chat: chat)
+        XCTAssertTrue(held.fires(navigation: 4, chat: chat))
+        // The user moved to another chat, or back to the same one, meanwhile.
+        XCTAssertFalse(held.fires(navigation: 5, chat: chat))
+        XCTAssertFalse(held.fires(navigation: 4, chat: other))
+        // Past the limit it never fires, whenever the read back ends.
+        XCTAssertFalse(held.fires(navigation: 4, chat: chat, now: held.at + .seconds(11)))
+        XCTAssertTrue(held.fires(navigation: 4, chat: chat, now: held.at + .seconds(9)))
+        XCTAssertTrue(held.isFor(navigation: 4, chat: chat))
+        XCTAssertFalse(held.isFor(navigation: 4, chat: other))
+        // The read back named the chat's stored id: still the chat tapped in.
+        XCTAssertTrue(held.fires(navigation: 4, chat: other, sameChat: { _, _ in true }))
+        XCTAssertFalse(held.fires(navigation: 5, chat: other, sameChat: { _, _ in true }))
+        XCTAssertEqual(ResyncGrace.heldTapLimit, .seconds(10))
     }
 
     func testSendAndThePlaceholderKeepTheirLookThroughAShortResyncInTheSameChat() {

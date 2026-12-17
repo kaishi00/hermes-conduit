@@ -5228,6 +5228,23 @@ final class AppState: ObservableObject {
             }
             return self.conversationIdentityIndex.durableID(forRuntime: sessionID, profile: profile)
         }
+        controller.catalogDurableOwner = { [weak self] sessionID, dashboardID, profile in
+            guard let self else { return nil }
+            let rows: [SessionSummary]
+            if let dashboardID, dashboardID != self.dashboardIDOnScreen,
+               let kept = self.keptDashboardRuntimes[dashboardID] {
+                rows = kept.runtime.sessions
+            } else {
+                rows = self.sessions
+            }
+            if let row = rows.first(where: {
+                ($0.profile.map { Self.profilesMatch($0, profile) } ?? true) &&
+                ($0.id == sessionID || $0.storedSessionId == sessionID || $0.alternateIds.contains(sessionID))
+            }) {
+                return row.storedSessionId ?? row.id
+            }
+            return nil
+        }
         return controller
     }()
     /// A card Hermes showed during a Classic voice conversation, open over it.

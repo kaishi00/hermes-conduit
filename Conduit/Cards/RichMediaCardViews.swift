@@ -217,23 +217,48 @@ struct RichMediaCard: View {
     let card: RichCard
 
     @State private var opened: RichMedia?
+    @State private var selectedFrameID: String?
 
     private var visual: [RichMedia] { card.media.filter { $0.kind != .audio } }
     private var audio: [RichMedia] { card.media.filter { $0.kind == .audio } }
 
+    private var activeFrame: RichCardFrame? {
+        guard card.frames.count > 1, selectedFrameID != nil else { return nil }
+        let idx = RichCardFrameScrubber.resolvedIndex(for: selectedFrameID, in: card.frames)
+        guard card.frames.indices.contains(idx), idx < card.frames.count - 1 else { return nil }
+        return card.frames[idx]
+    }
+
+    private func displayedVisualItem(_ item: RichMedia, at index: Int) -> RichMedia {
+        guard index == 0, item.kind == .image, let activeFrame else { return item }
+        return item.replacingImageSource(activeFrame.source, caption: activeFrame.label)
+    }
+
+    private func liveSlot(for index: Int) -> String? {
+        // Historical frame scrubs must not overwrite the live card's previous-frame
+        // continuity cache (`TranscriptPictureMemory.rememberLiveCardFrame`).
+        if index == 0, activeFrame != nil { return nil }
+        return card.live.map { "\($0)#\(index)" }
+    }
+
     var body: some View {
         RichInfoCardFrame(title: card.title, source: card.source) {
             VStack(alignment: .leading, spacing: 12) {
-                if visual.count == 1, let item = visual.first {
-                    RichMediaTile(item: item, wide: true, liveSlot: card.live.map { "\($0)#0" }) { opened = item }
+                if visual.count == 1, let first = visual.first {
+                    let shown = displayedVisualItem(first, at: 0)
+                    RichMediaTile(item: shown, wide: true, liveSlot: liveSlot(for: 0)) { opened = shown }
                 } else if !visual.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
                             ForEach(Array(visual.enumerated()), id: \.offset) { index, item in
-                                RichMediaTile(item: item, wide: false, liveSlot: card.live.map { "\($0)#\(index)" }) { opened = item }
+                                let shown = displayedVisualItem(item, at: index)
+                                RichMediaTile(item: shown, wide: false, liveSlot: liveSlot(for: index)) { opened = shown }
                             }
                         }
                     }
+                }
+                if card.frames.count > 1 {
+                    RichCardFrameScrubber(frames: card.frames, selectedFrameID: $selectedFrameID)
                 }
                 ForEach(Array(audio.enumerated()), id: \.offset) { _, item in
                     RichAudioRow(item: item)
@@ -243,6 +268,196 @@ struct RichMediaCard: View {
         .sheet(item: $opened) { item in
             RichMediaViewer(item: item)
         }
+    }
+}
+
+/// Interactive scrubber over a `live` card's host-maintained ring of recent
+/// local screenshot frames (hermes-conduit#4701 follow-up). Stays pinned to
+/// the newest ("Live") frame until the user scrubs back, and anchors to the
+/// inspected frame's ID as new frames arrive.
+struct RichCardFrameScrubber: View {
+    let frames: [RichCardFrame]
+    @Binding var selectedFrameID: String?
+
+    /// Produces unique anchor IDs for `frames` counted from the newest (right)
+    /// edge so duplicate frames remain distinct within a window AND a retained
+    /// duplicate keeps its exact anchor when an earlier duplicate is evicted
+    /// from the left edge of the ring.
+    static func anchorIDs(for frames: [RichCardFrame]) -> [String] {
+        var counts: [String: Int] = [:]
+        var reversed: [String] = []
+        reversed.reserveCapacity(frames.count)
+        for frame in frames.reversed() {
+            let base = frame.id
+            let occurrence = counts[base, default: 0]
+            counts[base] = occurrence + 1
+            reversed.append(occurrence == 0 ? base : "\(base)#dup\(occurrence)")
+        }
+        return reversed.reversed()
+    }
+
+    /// Resolves `selectedID` to an index in `frames`, defaulting to the latest
+    /// frame (`frames.count - 1`) when `selectedID` is nil or was evicted.
+    static func resolvedIndex(for selectedID: String?, in frames: [RichCardFrame]) -> Int {
+        guard !frames.isEmpty else { return 0 }
+        let anchors = anchorIDs(for: frames)
+        if let selectedID, let idx = anchors.firstIndex(of: selectedID) {
+            return idx
+        }
+        return frames.count - 1
+    }
+
+    private var currentIndex: Int {
+        Self.resolvedIndex(for: selectedFrameID, in: frames)
+    }
+
+    private var isLive: Bool {
+        currentIndex >= frames.count - 1
+    }
+
+    private var currentFrame: RichCardFrame? {
+        frames.indices.contains(currentIndex) ? frames[currentIndex] : nil
+    }
+
+    private func select(index: Int) {
+        guard !frames.isEmpty else { return }
+        let clamped = min(max(0, index), frames.count - 1)
+        let anchors = Self.anchorIDs(for: frames)
+        selectedFrameID = clamped >= frames.count - 1 ? nil : anchors[clamped]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Button {
+                    select(index: currentIndex - 1)
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .scaledFont(.caption2.weight(.semibold))
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(currentIndex > 0 ? Color.primary : Color.secondary.opacity(0.4))
+                .disabled(currentIndex <= 0)
+                .accessibilityLabel(Text("Previous frame"))
+
+                GeometryReader { trackGeo in
+                    let count = max(2, frames.count)
+                    let fraction = CGFloat(currentIndex) / CGFloat(count - 1)
+                    let width = max(1, trackGeo.size.width)
+                    let thumbX = fraction * width
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(Color.secondary.opacity(0.22))
+                            .frame(height: 4)
+                        Capsule()
+                            .fill(isLive ? Color.green : Color.conduitAccent)
+                            .frame(width: max(4, thumbX), height: 4)
+                        HStack(spacing: 0) {
+                            ForEach(0..<count, id: \.self) { step in
+                                Circle()
+                                    .fill(step <= currentIndex ? (isLive ? Color.green : Color.conduitAccent) : Color.secondary.opacity(0.45))
+                                    .frame(width: step == currentIndex ? 12 : 5, height: step == currentIndex ? 12 : 5)
+                                    .overlay {
+                                        if step == currentIndex {
+                                            Circle().strokeBorder(Color(.systemBackground), lineWidth: 1.5)
+                                        }
+                                    }
+                                if step < count - 1 {
+                                    Spacer(minLength: 0)
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                let ratio = min(max(0, value.location.x / width), 1)
+                                select(index: Int((ratio * CGFloat(count - 1)).rounded()))
+                            }
+                    )
+                }
+                .frame(height: 24)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: "\(currentIndex + 1)/\(frames.count)"))
+                .accessibilityValue(Text(verbatim: currentFrame?.label ?? ""))
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: select(index: currentIndex + 1)
+                    case .decrement: select(index: currentIndex - 1)
+                    @unknown default: break
+                    }
+                }
+
+                Button {
+                    select(index: currentIndex + 1)
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .scaledFont(.caption2.weight(.semibold))
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(currentIndex < frames.count - 1 ? Color.primary : Color.secondary.opacity(0.4))
+                .disabled(currentIndex >= frames.count - 1)
+                .accessibilityLabel(Text("Next frame"))
+            }
+
+            HStack(spacing: 6) {
+                Text(verbatim: "\(currentIndex + 1)/\(frames.count)")
+                    .scaledFont(.caption2.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(isLive ? Color.secondary : Color.primary)
+
+                if let label = currentFrame?.label, !label.isEmpty {
+                    Text(verbatim: label)
+                        .scaledFont(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 4)
+
+                if isLive {
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(Color.green)
+                            .frame(width: 6, height: 6)
+                            .accessibilityHidden(true)
+                        Text("Live")
+                            .scaledFont(.caption2.weight(.semibold))
+                            .foregroundStyle(.green)
+                    }
+                } else {
+                    Button {
+                        selectedFrameID = nil
+                    } label: {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(Color.green)
+                                .frame(width: 6, height: 6)
+                                .accessibilityHidden(true)
+                            Text("Live")
+                                .scaledFont(.caption2.weight(.semibold))
+                        }
+                        .foregroundStyle(.green)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.green.opacity(0.14), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("Jump to live frame"))
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("rich-card-frame-scrubber")
     }
 }
 

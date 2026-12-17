@@ -902,7 +902,7 @@ extension AppState {
         // What holds it, asked against the dashboard on screen rather than
         // `liveCallHolds`' `activeDashboardID`: a release made in the far
         // call's scope would read that dashboard as the one acted on.
-        let held = (isLiveCallUp && liveCallDashboardID == id) || farCallStartHolds(dashboard: id) || watchCallFarDashboardID == id
+        let held = (isLiveCallUp && liveCallDashboardID == id) || farCallStartHolds(dashboard: id) || watchCallFarDashboardID == id || (isFloatingLiveCardPiPActive && floatingLiveCardDashboardID == id)
         guard !isSceneActive, keptDashboardRuntimesGraceTask == nil, id != dashboardIDOnScreen,
               keptDashboardRuntimes[id] != nil, !held else { return }
         dropKeptDashboardRuntime(id, keepingLists: true)

@@ -111,6 +111,27 @@ extension GroupChatModelsTests {
     }
 
     @MainActor
+    func testARosterChangeInTheLogReadsThePeopleAgain() async throws {
+        // Issue 4795: a room.members_changed a poll brings reads who's in
+        // again, so owner chips and Group Info follow the new roster.
+        let routes = CopiesRoutes(copies: [])
+        routes.people = leaveOwnPeople(laifu: "in")
+        let appState = try await leaveAppState(routes, room: leaveOwnRoom)
+        await appState.openGroupRoom(leaveOwnRoom)
+        await copiesWait("the people read", until: { appState.activeRoomPeople["m-laifu"]?.owner == "Mona" })
+        let asked = routes.peopleReads.count
+        routes.people = leaveOwnPeople(laifu: "removed")
+        routes.ownEvents = [GroupEvent(
+            roomID: "conduit-5", seq: 1, eventID: "members:1", kind: "room.members_changed",
+            actor: GroupActor(kind: "user", id: "eric", profile: nil, displayName: nil, connectionID: nil),
+            authorityEpoch: 1, payload: [:], createdAt: 0
+        )]
+        await appState.pollActiveRoomNow(epoch: appState.groupRoomEpoch)
+        await copiesWait("the people read again", until: { routes.peopleReads.count > asked })
+        appState.closeGroupRoom()
+    }
+
+    @MainActor
     func testATakeOutStillOnItsWayReadsThePeopleAgain() async throws {
         let routes = CopiesRoutes(copies: [])
         routes.people = leaveOwnPeople(laifu: "in")
@@ -219,6 +240,13 @@ extension GroupChatModelsTests {
         let nahida = leaveOwnRoom.members[0]
         XCTAssertEqual(MentionAutocomplete.roomCandidates([kuro, nahida]).map(\.tag), ["nahida", "all"])
         XCTAssertEqual(GroupRoomRecipients.pickable([kuro, nahida]).map(\.handle), ["nahida"])
+        // Nor offered a Mention or a Reply on its bubble and pill (issue 4792),
+        // as a member taken out isn't.
+        XCTAssertFalse(kuro.isAddressable)
+        XCTAssertTrue(nahida.isAddressable)
+        var former = nahida
+        former.isFormer = true
+        XCTAssertFalse(former.isAddressable)
     }
 
     @MainActor

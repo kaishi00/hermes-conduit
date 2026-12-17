@@ -231,6 +231,9 @@ struct RichCardActionContext {
     /// Whether two `chat` values are one chat: a new chat's runtime id
     /// giving way to its durable one keeps what was typed on its cards.
     var sameChat: @MainActor (_ old: String, _ new: String) -> Bool = { $0 == $1 }
+    /// The profile whose store owns this chat's host state (for a Bot Chat,
+    /// the bot's own profile rather than the workspace profile encoded in `chat`).
+    var storeProfile: String? = nil
 
     static let capability = "card-taps"
     /// The plugin forgets a tap whose message didn't go (DELETE

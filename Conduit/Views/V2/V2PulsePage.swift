@@ -554,38 +554,52 @@ struct V2PulsePage: View {
         }
     }
 
+    @ViewBuilder private func emptyPage(_ page: PulseFeedPage) -> some View {
+        VStack(spacing: 12) {
+            if let trouble = page.trouble {
+                troubleBanner(trouble)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+            }
+            ForEach(page.lostAccess) { lost in
+                troubleBanner(lost.line, id: "pulse.lostAccess.\(lost.source.rawValue)")
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+            }
+            if page.quietNow != nil {
+                quietBanner(page)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+            }
+            if let errorMessage {
+                Text(verbatim: errorMessage)
+                    .scaledFont(.footnote)
+                    .foregroundStyle(.red)
+                    .padding(.horizontal, 20)
+            }
+            ContentUnavailableView {
+                Label(AppLocalization.string("Nothing yet", table: .pulse), systemImage: "waveform.path.ecg")
+            } description: {
+                Text("Your reports, your morning brief and the news on what Hermes promised to check land here.")
+            } actions: {
+                if appState.pulseExplainsLearning {
+                    Button(AppLocalization.string("What Pulse left out")) { showsLeftOut = true }
+                }
+                if hasHomeChat {
+                    Button(AppLocalization.string("Open Pulse's chat", table: .pulse)) { openHomeChat() }
+                }
+            }
+        }
+    }
+
     @ViewBuilder private var content: some View {
         if let page {
             if page.cards.isEmpty {
-                VStack(spacing: 12) {
-                    if let trouble = page.trouble {
-                        troubleBanner(trouble)
-                            .padding(.horizontal, 16)
-                            .padding(.top, 8)
-                    }
-                    if page.quietNow != nil {
-                        quietBanner(page)
-                            .padding(.horizontal, 16)
-                            .padding(.top, 8)
-                    }
-                    if let errorMessage {
-                        Text(verbatim: errorMessage)
-                            .scaledFont(.footnote)
-                            .foregroundStyle(.red)
-                            .padding(.horizontal, 20)
-                    }
-                    ContentUnavailableView {
-                        Label(AppLocalization.string("Nothing yet", table: .pulse), systemImage: "waveform.path.ecg")
-                    } description: {
-                        Text("Your reports, your morning brief and the news on what Hermes promised to check land here.")
-                    } actions: {
-                        if appState.pulseExplainsLearning {
-                            Button(AppLocalization.string("What Pulse left out")) { showsLeftOut = true }
-                        }
-                        if hasHomeChat {
-                            Button(AppLocalization.string("Open Pulse's chat", table: .pulse)) { openHomeChat() }
-                        }
-                    }
+                // Its banners (turns failing, each source Pulse lost sight of, quiet) can
+                // outgrow a small screen at large text: then it scrolls, so the buttons stay reachable.
+                ViewThatFits(in: .vertical) {
+                    emptyPage(page)
+                    ScrollView { emptyPage(page) }
                 }
             } else {
                 cardList(page)
@@ -739,6 +753,7 @@ struct V2PulsePage: View {
     @ViewBuilder private func topRows(_ page: PulseFeedPage, _ layout: PulseLayout, new count: Int,
                                       filters: [PulseFilter], picked: String?) -> some View {
         if let trouble = page.trouble { troubleBanner(trouble).pulseRow() }
+        ForEach(page.lostAccess) { lost in troubleBanner(lost.line, id: "pulse.lostAccess.\(lost.source.rawValue)").pulseRow() }
         if page.quietNow != nil { quietBanner(page).pulseRow() }
         summary(layout, new: count).pulseRow()
         if !filters.isEmpty { filterRow(filters, picked: picked).pulseRow() }
@@ -937,8 +952,9 @@ struct V2PulsePage: View {
 
     /// Pulse's turns keep failing (plugin 0.225.0), in the plugin's own
     /// words: on Eric's host every turn failed for three days and the screen
-    /// just stopped getting reports and briefs (2026-12-03).
-    private func troubleBanner(_ trouble: String) -> some View {
+    /// just stopped getting reports and briefs (2026-12-03). The same banner
+    /// says what Pulse lost sight of (plugin 0.293.0, PulseLostAccess).
+    private func troubleBanner(_ trouble: String, id: String = "pulse.trouble") -> some View {
         Label {
             Text(verbatim: trouble)
                 .scaledFont(.footnote)
@@ -956,7 +972,7 @@ struct V2PulsePage: View {
                 .strokeBorder(Color.orange.opacity(0.35), lineWidth: 1)
         )
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("pulse.trouble")
+        .accessibilityIdentifier(id)
     }
 
     // MARK: Morning brief
@@ -2736,6 +2752,7 @@ enum PulseTopicTint {
         case "fact": return .green
         case "deadline": return .orange
         case "next": return .indigo
+        case "prep": return .cyan
         default: return .secondary
         }
     }
