@@ -85,7 +85,9 @@ extension AppState {
         let state = chatReadState
         var botSeeds: [(ids: Set<String>, at: Date)] = []
         for bot in bots {
-            guard let lastActive = Self.botChatActivity(bot) else { continue }
+            // A hidden bot wears no dot, and its mark would tell the badge
+            // its delivered notifications were read.
+            guard !bot.isHiddenByMeta, let lastActive = Self.botChatActivity(bot) else { continue }
             let ids = botChatReadIDs(bot, dashboardID: nil)
             guard !ids.isEmpty, state.botChatSeenTime(for: ids) == nil else { continue }
             // Both times are the host's: the clock slack the check allows
@@ -107,6 +109,8 @@ extension AppState {
     /// its log shows.
     func noteShownRoomSeen() {
         guard let roomID = roomShownOnScreen, !shownChatIsCovered, activeRoomReplay.roomID == roomID else { return }
+        // A log with a gap hasn't shown what the gap holds yet.
+        guard !activeRoomReplay.hasGap else { return }
         let seq = max(activeRoomReplay.sinceSeq, activeRoomReplay.events.last?.seq ?? 0)
         guard seq > 0 else { return }
         // Another combined dashboard's room is read in its own ledger.
@@ -116,8 +120,6 @@ extension AppState {
         }
         if let runtime = roomRuntimeToEnter {
             act(onRuntime: runtime) { write() }
-            // A kept runtime's read state isn't one the badge watches.
-            scheduleAppIconBadgeRefresh()
         } else { write() }
     }
 
@@ -147,8 +149,11 @@ extension AppState {
     /// those rosters.
     func refreshBotsHomeUnreadIfDue(now: Date = Date()) async {
         guard isSceneActive, isConnected else { return }
-        if let at = botsHomeUnreadReadAt, now.timeIntervalSince(at) < Self.botsHomeUnreadEvery - 1 { return }
+        // Another dashboard on screen reads its own at once.
+        if let at = botsHomeUnreadReadAt, botsHomeUnreadReadFor == dashboardIDOnScreen,
+           now.timeIntervalSince(at) < Self.botsHomeUnreadEvery - 1 { return }
         botsHomeUnreadReadAt = now
+        botsHomeUnreadReadFor = dashboardIDOnScreen
         // The own roster too: a change while Bots Home was hidden, one that
         // joined an older read, or a Hermes that sends no sessions.changed.
         await refreshBotRoster()
