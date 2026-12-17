@@ -271,14 +271,18 @@ struct ComposerBar: View {
         return identity.areEquivalent(lhs.sessionID, rhs.sessionID)
     }
 
+    /// `sameChat`: the chat's draft under another id still takes it (a
+    /// read back can bind the chat a new runtime id while a file stages;
+    /// the field stays then, `handoffComposer`).
     static func shouldAcceptAsyncAttachmentCompletion(
         startedIn origin: AsyncAttachmentContext,
         currentEditorIdentity: UUID,
         currentDraftKey: ComposerDraftKey,
-        currentAttachmentGeneration: UInt64
+        currentAttachmentGeneration: UInt64,
+        sameChat: (ComposerDraftKey, ComposerDraftKey) -> Bool = (==)
     ) -> Bool {
         origin.editorIdentity == currentEditorIdentity
-            && origin.draftKey == currentDraftKey
+            && sameChat(origin.draftKey, currentDraftKey)
             && origin.attachmentGeneration == currentAttachmentGeneration
     }
 
@@ -298,14 +302,16 @@ struct ComposerBar: View {
         openedIn origin: AsyncAttachmentContext?,
         currentEditorIdentity: UUID,
         currentDraftKey: ComposerDraftKey,
-        currentAttachmentGeneration: UInt64
+        currentAttachmentGeneration: UInt64,
+        sameChat: (ComposerDraftKey, ComposerDraftKey) -> Bool = (==)
     ) -> Bool {
         guard let origin else { return false }
         return shouldAcceptAsyncAttachmentCompletion(
             startedIn: origin,
             currentEditorIdentity: currentEditorIdentity,
             currentDraftKey: currentDraftKey,
-            currentAttachmentGeneration: currentAttachmentGeneration
+            currentAttachmentGeneration: currentAttachmentGeneration,
+            sameChat: sameChat
         )
     }
 
@@ -3142,7 +3148,8 @@ struct ComposerBar: View {
             startedIn: origin,
             currentEditorIdentity: editorIdentity,
             currentDraftKey: activeDraftKey,
-            currentAttachmentGeneration: attachmentGeneration
+            currentAttachmentGeneration: attachmentGeneration,
+            sameChat: { chat.composerDraftKeysAreSameChat($0, $1) }
         )
     }
 
@@ -3151,7 +3158,8 @@ struct ComposerBar: View {
             openedIn: origin,
             currentEditorIdentity: editorIdentity,
             currentDraftKey: activeDraftKey,
-            currentAttachmentGeneration: attachmentGeneration
+            currentAttachmentGeneration: attachmentGeneration,
+            sameChat: { chat.composerDraftKeysAreSameChat($0, $1) }
         )
     }
 

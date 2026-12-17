@@ -416,6 +416,28 @@ extension ComposerFullEditorTests {
         XCTAssertTrue(ComposerBar.takesAttachments(composerIsEnabled: true, composerWaitsForResync: false))
         // Off for another reason (an offline copy, a chat being made): off.
         XCTAssertFalse(ComposerBar.takesAttachments(composerIsEnabled: false, composerWaitsForResync: false))
+        // A file staging while the read back binds the chat a new runtime id
+        // still lands: its draft is the same chat's.
+        let editor = UUID()
+        let before = ComposerDraftKey(dashboard: nil, profile: "default", sessionID: "runtime-1")
+        let after = ComposerDraftKey(dashboard: nil, profile: "default", sessionID: "runtime-2")
+        let origin = ComposerBar.photoImportContext(editorIdentity: editor, draftKey: before, attachmentGeneration: 3)
+        XCTAssertTrue(ComposerBar.shouldAcceptAsyncAttachmentCompletion(
+            startedIn: origin, currentEditorIdentity: editor, currentDraftKey: after,
+            currentAttachmentGeneration: 3, sameChat: { _, _ in true }
+        ))
+        // Another chat, a new editor or a cleared draft still drops it.
+        XCTAssertFalse(ComposerBar.shouldAcceptAsyncAttachmentCompletion(
+            startedIn: origin, currentEditorIdentity: editor, currentDraftKey: after, currentAttachmentGeneration: 3
+        ))
+        XCTAssertFalse(ComposerBar.shouldAcceptAsyncAttachmentCompletion(
+            startedIn: origin, currentEditorIdentity: UUID(), currentDraftKey: before,
+            currentAttachmentGeneration: 3, sameChat: { _, _ in true }
+        ))
+        XCTAssertFalse(ComposerBar.shouldAcceptAsyncAttachmentCompletion(
+            startedIn: origin, currentEditorIdentity: editor, currentDraftKey: before,
+            currentAttachmentGeneration: 4, sameChat: { _, _ in true }
+        ))
     }
 
     func testACallTapWhileTheChatIsReadBackStartsOnlyInTheChatItWasTappedIn() {
