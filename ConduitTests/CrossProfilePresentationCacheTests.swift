@@ -3905,10 +3905,18 @@ extension CrossProfilePresentationCacheTests {
         appState.setAllProfilesChatsOn(true)
         XCTAssertNil(appState.chatsFarProfileInEffect)
 
-        // Its dashboard let go: no longer in effect.
+        // A profile its Hermes no longer lists narrows nothing.
+        XCTAssertTrue(appState.focusChatsOnFarProfile("atlas", in: mac.id))
+        let listed = appState.combinedDashboardChats[mac.id]
+        appState.combinedDashboardChats[mac.id] = CombinedDashboardChats(
+            bridge: ObjectIdentifier(appState), profiles: ["default"], sessions: [], at: Date())
+        XCTAssertNil(appState.chatsFarProfileInEffect, "a deleted far profile doesn't hide every chat")
+        appState.combinedDashboardChats[mac.id] = listed
+
+        // Its dashboard let go: gone, and it doesn't come back with it.
         XCTAssertTrue(appState.focusChatsOnFarProfile("atlas", in: mac.id))
         appState.letGoCombinedDashboard(mac.id)
-        XCTAssertNil(appState.chatsFarProfileInEffect, "a dashboard no longer kept narrows nothing")
+        XCTAssertNil(appState.chatsFarProfile, "a dashboard no longer kept narrows nothing")
         XCTAssertFalse(appState.focusChatsOnFarProfile("atlas", in: mac.id), "not kept: the tap switches")
         XCTAssertFalse(appState.focusChatsOnFarProfile("default", in: vps.id), "the one on screen is a profile pick")
     }

@@ -337,13 +337,23 @@ struct ChatsFarProfileFocus: Equatable {
 
 extension AppState {
     /// The far profile Chats is narrowed to, while it still can be: All on,
-    /// that dashboard not the one on screen and still kept. Otherwise none,
-    /// and the list is All again.
+    /// that dashboard not the one on screen and still kept, and its Hermes
+    /// still listing the profile (one deleted or renamed there since leaves
+    /// the strip, and so does the narrowing). Otherwise none, and the list
+    /// is All again.
     var chatsFarProfileInEffect: ChatsFarProfileFocus? {
         guard let focus = chatsFarProfile, isAllProfilesChatsOn,
               focus.dashboardID != activeDashboardID,
-              keptDashboardRuntimes[focus.dashboardID] != nil else { return nil }
+              keptDashboardRuntimes[focus.dashboardID] != nil,
+              farProfileStillListed(focus) else { return nil }
         return focus
+    }
+
+    /// The far profile is one its dashboard's last read still lists (or
+    /// none was read yet).
+    func farProfileStillListed(_ focus: ChatsFarProfileFocus) -> Bool {
+        guard let listed = combinedDashboardChats[focus.dashboardID]?.profiles, !listed.isEmpty else { return true }
+        return listed.contains { profilesMatch($0, focus.profile) }
     }
 
     /// A tap on another combined dashboard's face on Chats' strip: All
@@ -369,18 +379,30 @@ extension AppState {
     /// whose kept connection can't take it now switches there and starts
     /// it as New Chat does on that dashboard.
     func startNewChatInFarProfile(_ focus: ChatsFarProfileFocus) {
+        // One at a time, as New Chat (`canTapNewChat` dims it meanwhile).
+        guard !isStartingNewChat else { return }
+        isStartingNewChat = true
+        // A chat opened or a tab left meanwhile is the newer choice: the
+        // chat made isn't opened over it, nor a switch made for it.
+        let navigation = chatNavigationGeneration
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let outcome = await self.startFarNewChat(profile: focus.profile, in: focus.dashboardID) { [weak self] in
-                self?.chatsFarProfileInEffect == focus
+            let stillWanted = { [weak self] () -> Bool in
+                guard let self else { return false }
+                return self.chatsFarProfileInEffect == focus && self.chatNavigationGeneration == navigation
             }
+            let outcome = await self.startFarNewChat(profile: focus.profile, in: focus.dashboardID, stillWanted: stillWanted)
+            self.isStartingNewChat = false
             switch outcome {
             case .started:
                 return
             case .failed(let said):
                 if let said { self.showChatOpenFailure(said) }
             case .notInPlace:
-                guard await self.switchForCombinedProfile(in: focus.dashboardID, profile: focus.profile) else { return }
+                guard stillWanted(),
+                      await self.switchForCombinedProfile(in: focus.dashboardID, profile: focus.profile, stillWanted: { [weak self] in
+                          self?.chatNavigationGeneration == navigation
+                      }) else { return }
                 self.startNewChat()
             }
         }

@@ -798,7 +798,7 @@ struct V2ProfileStrip: View {
         .accessibilityIdentifier("v2.profile.\(dashboardID.uuidString).\(profile)")
         .accessibilityLabel(AppLocalization.string("\(profile) profile", table: .chat))
         .accessibilityValue(Self.spokenValue(waiting: waiting, also: dashboardName.isEmpty ? nil : dashboardName))
-        .accessibilityHint(showsAllChip
+        .accessibilityHint(showsAllChip && appState.runtime(for: dashboardID)?.isConnected == true
             ? AppLocalization.string("Shows this profile's chats", table: .chat)
             : AppLocalization.string("Switches to that dashboard and this profile", table: .chat))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -849,8 +849,9 @@ struct V2ProfileStrip: View {
                 // a call only once the user accepts, so Cancel leaves the
                 // list as it was (V2Shell.pickProfile). A pick while a
                 // switch runs is only kept for later and asks nothing, so
-                // All goes off now, as before.
-                if allSelected, switching {
+                // All goes off now, as before, and a far profile's
+                // narrowing with it.
+                if allSelected || farFocus != nil, switching {
                     appState.setAllProfilesChatsOn(false)
                     shell.pickProfile(profile)
                 } else if allSelected {

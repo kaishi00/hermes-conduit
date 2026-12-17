@@ -1711,7 +1711,8 @@ struct V2ChatsView: View {
             hits: contentSearch.hits,
             listed: displayed,
             known: known,
-            allowed: selection.isEmpty ? nil : filterRows(selection, searching: true),
+            // Narrowed to a far profile, only its chats, as the list above.
+            allowed: selection.isEmpty && appState.chatsFarProfileInEffect == nil ? nil : filterRows(selection, searching: true),
             activeProfile: appState.isAllProfilesChatsOn ? appState.activeProfile : "",
             owner: { session in
                 guard appState.isAllProfilesChatsOn else { return "" }

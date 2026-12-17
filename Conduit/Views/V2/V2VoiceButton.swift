@@ -620,6 +620,13 @@ struct V2NewChatButton: View {
             let target = Self.targetProfile(for: context, activeProfile: appState.activeProfile)
             guard let path = folder else {
                 Haptics.medium()
+                // Chats narrowed to another dashboard's profile: its new
+                // chat, made and opened there in place, as Chats' own
+                // New Chat makes it.
+                if case .home = context, let focus = appState.chatsFarProfileInEffect {
+                    appState.startNewChatInFarProfile(focus)
+                    return
+                }
                 appState.startNewChat(inProfile: target)
                 return
             }
