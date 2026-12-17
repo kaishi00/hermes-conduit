@@ -4036,9 +4036,6 @@ final class HermesClient: ObservableObject {
         let object = result.objectValue ?? [:]
         let sid = object["session_id"]?.stringValue ?? ""
         noteAuthorityFences(fromSnapshot: object, sessionId: sid)
-        // A create answered after a hand-off: as a carried resume's.
-        let holder = socketHolder
-        if holder !== self { holder.noteAuthorityFences(fromSnapshot: object, sessionId: sid) }
         let stored = object["stored_session_id"]?.stringValue
         let profile = object["profile"]?.stringValue ?? object["profile_id"]?.stringValue
         if let inProfile { noteSessionProfile(inProfile, for: [sid, stored]) }

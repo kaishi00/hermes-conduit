@@ -6736,9 +6736,9 @@ extension HermesClientTests {
         incoming.disconnect()
     }
 
-    /// A chat's names the outgoing client learned go with the socket: an
-    /// event under the runtime id on the new holder moves the stored id's
-    /// fences, and a name the new holder already grouped joins the group.
+    /// A chat's names the outgoing client learned go with the socket, with
+    /// its running turn: an event under the runtime id on the new holder
+    /// moves the stored id's fences.
     func testAHandedOnSocketKeepsAChatsNamesOneGroup() async throws {
         ReplayCursors.shared.removeAll()
         defer { ReplayCursors.shared.removeAll() }
@@ -6758,6 +6758,7 @@ extension HermesClientTests {
 
         let incoming = makeClient(transport: transport)
         XCTAssertTrue(outgoing.handOffSocket(to: incoming))
+        XCTAssertEqual(incoming.runningTurnGeneration(for: "chat-stored"), 4, "the running turn came with the socket")
         try deliverReply([
             "jsonrpc": "2.0", "method": "event",
             "params": ["type": "message.complete", "session_id": "run-1", "execution_generation": 4,
