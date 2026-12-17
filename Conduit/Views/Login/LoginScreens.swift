@@ -294,7 +294,39 @@ struct LoginAddressStep: View {
             .foregroundStyle(.primary)
             .disabled(flow.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .accessibilityIdentifier("\(prefix).extra-headers")
+            Button {
+                focusedField = nil
+                flow.clientCertificateRequest = LoginExtraHeadersRequest(
+                    serverURL: LoginAddress.bestGuess(flow.address)
+                )
+            } label: {
+                HStack {
+                    Text(AppLocalization.string("Client certificate"))
+                        .scaledFont(.callout.weight(.semibold))
+                    Spacer()
+                    if let subject = clientCertificateSubject {
+                        Text(verbatim: subject)
+                            .lineLimit(1)
+                            .foregroundStyle(.secondary)
+                    }
+                    Image(systemName: "chevron.right")
+                        .scaledFont(.footnote.weight(.semibold))
+                        .foregroundStyle(.conduitTertiary)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.primary)
+            .disabled(flow.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .accessibilityIdentifier("\(prefix).client-certificate")
         }
+    }
+
+    /// Who the client certificate saved for the address typed so far names.
+    private var clientCertificateSubject: String? {
+        _ = flow.extraHeadersRevision
+        return ClientCertificateStore.shared.summary(forServerURL: LoginAddress.bestGuess(flow.address))?.subject
     }
 
     /// Valid extra headers saved for the address typed so far.
@@ -1386,6 +1418,11 @@ struct LoginFlowPresentations: ViewModifier {
                     headers: CustomHeaderStore.shared.headers(forServerURL: request.serverURL)
                 ) { headers in
                     CustomHeaderStore.shared.setHeaders(headers, forServerURL: request.serverURL)
+                    flow.extraHeadersRevision += 1
+                }
+            }
+            .sheet(item: $flow.clientCertificateRequest) { request in
+                ClientCertificateSheet(serverURL: request.serverURL) {
                     flow.extraHeadersRevision += 1
                 }
             }

@@ -273,6 +273,8 @@ final class LoginFlowModel {
     var connectionRepairContext: ConnectionRepairContext?
     var extraHeadersRequest: LoginExtraHeadersRequest?
     var extraHeadersRevision = 0
+    /// The client certificate's sheet, for the address typed (ClientCertificates.swift).
+    var clientCertificateRequest: LoginExtraHeadersRequest?
     var showsScanner = false
     /// Diagnostics & logs, from the sign-in screen's footer.
     var showsDiagnostics = false

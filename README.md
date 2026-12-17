@@ -204,6 +204,8 @@ If the dashboard is behind Cloudflare Access, enable the optional service token 
 
 If the dashboard is behind a reverse proxy that checks a header (Pangolin, Traefik forward-auth, nginx), add the header under Extra headers on the login screen or in Settings > Connection. For a proxy that needs `Authorization: Basic` on every request (Pangolin's header auth, Caddy's `basic_auth`, nginx's `auth_basic`), add it there as `Authorization` and sign in to Hermes with a password, or set `HERMES_DASHBOARD_SESSION_TOKEN` on the Hermes host and Conduit asks for that token: it goes in Hermes' own `X-Hermes-Session-Token` header, so the two don't collide. A sign-in through the system browser can't be used behind such a proxy, because Hermes takes its tokens only in `Authorization`.
 
+If the proxy asks for a client certificate (mTLS: Caddy's or nginx's client auth, Traefik's mTLS, a company gateway), choose its `.p12` file under Client certificate on the login screen or in Settings > Connection. Conduit keeps the certificate and its password in Keychain, on this device only, and presents it only to that server.
+
 **Native OAuth limitation:** service-token headers cannot be attached to the system Safari navigation that opens `/auth/native/authorize`. Native OAuth therefore requires that browser authorization route to be reachable through an interactive Cloudflare policy or without a service-token challenge. The token exchange, refresh, REST, and WebSocket-ticket requests still use the configured service-token headers. A service-token-only challenge in front of the authorize route cannot be bypassed by Conduit and must not silently fall back to embedded Google OAuth.
 
 ## Notifications, voice and phone features

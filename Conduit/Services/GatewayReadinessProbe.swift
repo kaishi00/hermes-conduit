@@ -22,7 +22,7 @@ enum GatewayReadinessProbe {
         configuration.waitsForConnectivity = false
         configuration.httpCookieStorage = nil
         configuration.urlCache = nil
-        return URLSession(configuration: configuration)
+        return URLSession(configuration: configuration, delegate: ClientCertificateSessionDelegate.shared, delegateQueue: nil)
     }()
 
     /// Whether the dashboard at `baseURL` answered. Any HTTP answer counts

@@ -355,6 +355,16 @@ struct AuthWebView: UIViewRepresentable {
             self.parent = parent
         }
 
+        /// A proxy in front of the dashboard that asks for a client certificate gets the one chosen for it (ClientCertificates.swift).
+        func webView(
+            _ webView: WKWebView,
+            didReceive challenge: URLAuthenticationChallenge,
+            completionHandler: @escaping @MainActor @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+        ) {
+            let answer = ClientCertificateChallenge.resolution(for: challenge)
+            completionHandler(answer.disposition, answer.credential)
+        }
+
         private var expectedURL: URL? {
             guard let normalized = try? ConnectionURLPolicy.normalizedBaseURL(parent.url) else { return nil }
             return URL(string: normalized)

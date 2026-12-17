@@ -739,6 +739,16 @@ final class SecureRedirectDelegate: NSObject, URLSessionTaskDelegate {
         super.init()
     }
 
+    /// A proxy in front of the dashboard that asks for a client certificate gets the one chosen for it (ClientCertificates.swift).
+    func urlSession(
+        _ session: URLSession,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        ClientCertificateChallenge.handle(challenge, completionHandler: completionHandler)
+    }
+
+
     func urlSession(
         _ session: URLSession,
         task: URLSessionTask,

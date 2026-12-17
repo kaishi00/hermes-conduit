@@ -550,7 +550,8 @@ final class MediaPreviewPresenter {
     /// fetch.
     nonisolated static func boundedDownloadResult(_ url: URL, limit: Int = DataURLLimits.maxDecodedBytes) async -> BoundedDownloadResult {
         do {
-            let (bytes, response) = try await URLSession.shared.bytes(from: url)
+            // A link on a dashboard behind a client-certificate proxy passes it too.
+            let (bytes, response) = try await URLSession.dashboardShared.bytes(from: url)
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return .failed }
             if response.expectedContentLength > Int64(limit) { return .tooLarge }
             var data = Data()

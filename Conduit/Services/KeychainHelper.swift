@@ -111,6 +111,7 @@ enum KeychainHelper {
     private static let pendingServerSignOutsKey = "hermes-conduit.pending-server-sign-outs.v1"
     private static let pushRegistrationKey = "hermes-conduit.push-registration.v1"
     private static let customHeadersKey = "hermes-conduit.custom-headers.v1"
+    private static let clientCertificatesKey = "hermes-conduit.client-certificates.v1"
     private static let healthSyncKeyAccount = "hermes-conduit.health-sync-key.v1"
     private static let phoneSyncKeyAccount = "hermes-conduit.phone-sync-key.v1"
     private static let shortcutInboxKeyAccount = "hermes-conduit.shortcut-inbox-key.v1"
@@ -190,6 +191,25 @@ enum KeychainHelper {
         guard let data = load(account: customHeadersKey),
               let headers = try? JSONDecoder().decode([String: [CustomHeader]].self, from: data) else { return [:] }
         return headers
+    }
+
+    /// Client certificates (mTLS), keyed by secure server origin
+    /// (ClientCertificates.swift): each PKCS #12 file with its password.
+    /// Readable after first unlock like the extra headers, so background
+    /// reconnects pass a proxy that asks for one too.
+    static func saveClientCertificates(_ certificates: [String: StoredClientCertificate]) {
+        guard !certificates.isEmpty else {
+            delete(account: clientCertificatesKey)
+            return
+        }
+        guard let data = try? JSONEncoder().encode(certificates) else { return }
+        save(data, account: clientCertificatesKey, accessibility: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+    }
+
+    static func loadClientCertificates() -> [String: StoredClientCertificate] {
+        guard let data = load(account: clientCertificatesKey),
+              let certificates = try? JSONDecoder().decode([String: StoredClientCertificate].self, from: data) else { return [:] }
+        return certificates
     }
 
     /// The raw legacy global Cloudflare record (origin included), read only
