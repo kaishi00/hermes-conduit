@@ -325,6 +325,20 @@ extension NotificationCopyTests {
                        "An unread scheduled run's notification still counts")
     }
 
+    /// A change to the scheduled runs alone counts the number again.
+    @MainActor
+    func testAScheduledRunsChangeCountsTheBadgeAgain() {
+        let defaults = makeScratchDefaults("BadgeCronRecount")
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        let changes = appState.appIconBadgeChanges()
+        defer { changes.cancel() }
+        appState.appIconBadgeRefresh?.cancel()
+        appState.appIconBadgeRefresh = nil
+        appState.cronSessions = [badgeRow("cron-run", profile: appState.activeProfile, source: .cron, unread: false)]
+        XCTAssertNotNil(appState.appIconBadgeRefresh, "A scheduled run's change schedules a count")
+        appState.appIconBadgeRefresh?.cancel()
+    }
+
     /// Another combined dashboard's chat read here in place clears its own
     /// dashboard's notifications, not the screen's (issue 4703).
     @MainActor
@@ -345,6 +359,14 @@ extension NotificationCopyTests {
         appState.farChat = FarChatOwner(dashboardID: farID, profile: "default")
         addTeardownBlock { @MainActor in appState.farChat = nil }
         XCTAssertEqual(appState.shownChatNotificationsDashboardID, farID)
+
+        // A room on screen reads its own dashboard's, though the far chat
+        // stays set under it.
+        XCTAssertEqual(
+            AppState.shownChatNotificationsDashboardID(roomDashboardID: activeID, farChatDashboardID: farID,
+                                                       activeDashboardID: activeID),
+            activeID
+        )
 
         let delivered: [(identifier: String, target: ConduitNotificationTarget?)] = [
             ("far", ConduitNotificationTarget(profile: "default", sessionId: "far-chat", dashboardID: farID, type: "response.ready")),

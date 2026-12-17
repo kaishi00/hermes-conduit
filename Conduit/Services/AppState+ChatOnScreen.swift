@@ -123,10 +123,22 @@ extension AppState {
         }
     }
 
-    /// The dashboard whose notifications the chat on screen reads: a far
-    /// chat's own (no-switch stage 2), else the one acting now.
+    /// The dashboard whose notifications the chat or room on screen reads.
     var shownChatNotificationsDashboardID: UUID? {
-        farChatDashboardID ?? activeDashboardID
+        Self.shownChatNotificationsDashboardID(
+            roomDashboardID: roomShownOnScreen == nil ? nil : activeRoomSurface?.dashboardID,
+            farChatDashboardID: farChatDashboardID,
+            activeDashboardID: activeDashboardID
+        )
+    }
+
+    /// A room on screen reads its own dashboard's (a far chat can stay set
+    /// under it); else a far chat its own (no-switch stage 2); else the one
+    /// acting now.
+    static func shownChatNotificationsDashboardID(
+        roomDashboardID: UUID?, farChatDashboardID: UUID?, activeDashboardID: UUID?
+    ) -> UUID? {
+        roomDashboardID ?? farChatDashboardID ?? activeDashboardID
     }
 
     /// Brings the host's hold in line with what is on screen. Called on each

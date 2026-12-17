@@ -11,7 +11,7 @@ extension AppState {
     /// What moves the number: the list on screen and its read state, All's
     /// rows and whether All is on, every dashboard's waits, the other
     /// combined dashboards' chats, and what the list leaves out (the bots,
-    /// the projects and whether Hermes has them, Filter ▸ Projects and
+    /// the projects and whether Hermes has them, the scheduled runs, Filter ▸ Projects and
     /// Filter ▸ Sources, the pins that keep a chat in past them, and which
     /// chat is Pulse's).
     func appIconBadgeChanges() -> AnyCancellable {
@@ -44,7 +44,10 @@ extension AppState {
             .removeDuplicates()
             .dropFirst()
             .map { _ in () }
-        return runtime.merge(with: waits, far, listed, leftOut, rooms)
+        // The scheduled runs the list shows, whose read state leaves their
+        // notifications out (issue 4703).
+        let cron = $cronSessions.map { _ in () }
+        return runtime.merge(with: waits, far, listed, leftOut, rooms, cron)
             .sink { [weak self] _ in self?.scheduleAppIconBadgeRefresh() }
     }
 
