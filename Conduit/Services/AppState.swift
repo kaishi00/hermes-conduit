@@ -572,6 +572,10 @@ final class AppState: ObservableObject {
     /// dashboards as the user arranged them (Eric, 2026-11-16), kept on
     /// this phone (CombinedBotsHomeOrder).
     @Published var combinedBotsHomeOrder: [String] = []
+    /// The last combined Bots Home grid and the evidence it was built from,
+    /// with what each was read from: every Bots and Chats view reads them
+    /// several times a redraw, hidden tabs' included (CombinedBotsMemo).
+    var combinedBotsMemo = CombinedBotsMemo()
     /// Each other combined dashboard's count of new Pulse cards (all-live
     /// stage 4d), read through its kept connection.
     @Published var combinedDashboardPulse: [UUID: CombinedDashboardPulse] = [:]
