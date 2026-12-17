@@ -453,6 +453,9 @@ extension ComposerFullEditorTests {
         XCTAssertTrue(held.fires(navigation: 4, chat: chat, now: held.at + .seconds(9)))
         XCTAssertTrue(held.isFor(navigation: 4, chat: chat))
         XCTAssertFalse(held.isFor(navigation: 4, chat: other))
+        // The read back named the chat's stored id: still the chat tapped in.
+        XCTAssertTrue(held.fires(navigation: 4, chat: other, sameChat: { _, _ in true }))
+        XCTAssertFalse(held.fires(navigation: 5, chat: other, sameChat: { _, _ in true }))
         XCTAssertEqual(ResyncGrace.heldTapLimit, .seconds(10))
     }
 

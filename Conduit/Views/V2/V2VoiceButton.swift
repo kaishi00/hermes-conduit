@@ -242,6 +242,11 @@ struct V2VoiceButtonContent: View, Equatable {
     }
 
     /// Off only until the chat has been read back.
+    /// A tap is held through a read back in a chat only: at Home, Bots
+    /// and a project page the button waits only on a reconnect, and a call
+    /// starting by itself there would start one of its own.
+    private var holdsTaps: Bool { context == .conversation }
+
     private var waitsForResync: Bool {
         ResyncGrace.waits(canAct: canAct, canActOnceSynced: canAct(canStartCall: inputs.canStartCallOnceSynced))
     }
@@ -341,10 +346,13 @@ struct V2VoiceButtonContent: View, Equatable {
             }
         }
         .disabled(!looksAvailable)
-        .task(id: waitsForResync) {
+        // Per chat: another chat opening mid-wait gets its own time.
+        .task(id: [AnyHashable(waitsForResync), AnyHashable(inputs.chatOnScreen)]) {
             resyncOutlastedGrace = false
             guard waitsForResync else { return }
-            try? await Task.sleep(for: ResyncGrace.heldTapLimit)
+            // Only the chat's button holds a tap, so only it keeps its look
+            // that long; elsewhere a reconnect dims it after the grace.
+            try? await Task.sleep(for: holdsTaps ? ResyncGrace.heldTapLimit : ResyncGrace.duration)
             guard !Task.isCancelled else { return }
             resyncOutlastedGrace = true
             heldTap = nil
@@ -354,12 +362,16 @@ struct V2VoiceButtonContent: View, Equatable {
         // that holds classic voice back, voice in use), it's dropped.
         // Another chat opened meanwhile: the tap was for the chat left.
         .onChange(of: inputs.chatOnScreen) { _, chat in
-            if let held = heldTap, held.chat != chat { heldTap = nil }
+            if let held = heldTap, !(chat.map { appState.composerDraftKeysAreSameChat(held.chat, $0) } ?? false) { heldTap = nil }
         }
         .onChange(of: waitsForResync) { _, waits in
             guard !waits, let held = heldTap else { return }
             heldTap = nil
-            guard canAct, held.fires(navigation: appState.chatNavigationGeneration, chat: appState.durableComposerDraftKeyOnScreen) else { return }
+            guard canAct, held.fires(
+                navigation: appState.chatNavigationGeneration,
+                chat: appState.durableComposerDraftKeyOnScreen,
+                sameChat: { appState.composerDraftKeysAreSameChat($0, $1) }
+            ) else { return }
             callTap()
         }
         .accessibilityLabel(label)
@@ -399,12 +411,12 @@ struct V2VoiceButtonContent: View, Equatable {
     private func tap() {
         if canAct {
             callTap()
-        } else if waitsForResync, !resyncOutlastedGrace {
+        } else if holdsTaps, waitsForResync, !resyncOutlastedGrace {
             let navigation = appState.chatNavigationGeneration
             let chat = appState.durableComposerDraftKeyOnScreen
             // A second tap in the same chat changes nothing; one held in a
             // chat left meanwhile gives way.
-            guard heldTap?.isFor(navigation: navigation, chat: chat) != true else { return }
+            guard heldTap?.isFor(navigation: navigation, chat: chat, sameChat: { appState.composerDraftKeysAreSameChat($0, $1) }) != true else { return }
             Haptics.selection()
             heldTap = ResyncHeldTap(navigation: navigation, chat: chat)
         }

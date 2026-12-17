@@ -1715,14 +1715,22 @@ struct ResyncHeldTap: Equatable {
 
     /// Whether the tap still starts the call, now that the button can act:
     /// in the same chat, within `ResyncGrace.heldTapLimit` of the tap.
-    func fires(navigation: UInt64, chat: ComposerDraftKey, now: ContinuousClock.Instant = .now) -> Bool {
-        isFor(navigation: navigation, chat: chat) && now - at < ResyncGrace.heldTapLimit
+    /// `sameChat`: the chat's key under the stored id the read back
+    /// established is still its chat (`AppState.composerDraftKeysAreSameChat`).
+    func fires(
+        navigation: UInt64, chat: ComposerDraftKey, now: ContinuousClock.Instant = .now,
+        sameChat: (ComposerDraftKey, ComposerDraftKey) -> Bool = (==)
+    ) -> Bool {
+        isFor(navigation: navigation, chat: chat, sameChat: sameChat) && now - at < ResyncGrace.heldTapLimit
     }
 
     /// Whether it was made on the screen as it is: a tap on another chat's
     /// button replaces it.
-    func isFor(navigation: UInt64, chat: ComposerDraftKey) -> Bool {
-        self.navigation == navigation && self.chat == chat
+    func isFor(
+        navigation: UInt64, chat: ComposerDraftKey,
+        sameChat: (ComposerDraftKey, ComposerDraftKey) -> Bool = (==)
+    ) -> Bool {
+        self.navigation == navigation && sameChat(self.chat, chat)
     }
 }
 
