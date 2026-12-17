@@ -372,7 +372,9 @@ struct V2VoiceButtonContent: View, Equatable {
                 chat: appState.durableComposerDraftKeyOnScreen,
                 sameChat: { appState.composerDraftKeysAreSameChat($0, $1) }
             ) else { return }
-            callTap()
+            // Checked again as the start runs: a move between this check
+            // and the start's first step drops the tap too.
+            callTap(stillFor: held)
         }
         .accessibilityLabel(label)
         .accessibilityHint(hint ?? "")
@@ -415,8 +417,8 @@ struct V2VoiceButtonContent: View, Equatable {
             let navigation = appState.chatNavigationGeneration
             let chat = appState.durableComposerDraftKeyOnScreen
             // A second tap in the same chat changes nothing; one held in a
-            // chat left meanwhile gives way.
-            guard heldTap?.isFor(navigation: navigation, chat: chat, sameChat: { appState.composerDraftKeysAreSameChat($0, $1) }) != true else { return }
+            // chat left meanwhile, or past its limit, gives way.
+            guard heldTap?.fires(navigation: navigation, chat: chat, sameChat: { appState.composerDraftKeysAreSameChat($0, $1) }) != true else { return }
             Haptics.selection()
             heldTap = ResyncHeldTap(navigation: navigation, chat: chat)
         }
@@ -424,7 +426,9 @@ struct V2VoiceButtonContent: View, Equatable {
 
     /// Voice where the button is: back to a minimised call, voice setup,
     /// or a new call.
-    private func callTap() {
+    /// `stillFor`: a held tap's start, which goes only into the chat it
+    /// was tapped in.
+    private func callTap(stillFor held: ResyncHeldTap? = nil) {
         guard canAct else { return }
         if returnsToCall {
             Haptics.medium()
@@ -453,6 +457,11 @@ struct V2VoiceButtonContent: View, Equatable {
             // Voice in the open chat, as the composer's voice button does.
             Task { @MainActor in
                 defer { isStarting = false }
+                if let held, !held.isFor(
+                    navigation: appState.chatNavigationGeneration,
+                    chat: appState.durableComposerDraftKeyOnScreen,
+                    sameChat: { appState.composerDraftKeysAreSameChat($0, $1) }
+                ) { return }
                 await startVoice(
                     PendingVoiceIntent(profile: appState.activeProfile, startsFreshConversation: false, source: .composer)
                 )

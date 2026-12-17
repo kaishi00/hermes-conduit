@@ -1059,7 +1059,8 @@ extension AppState {
             startsFreshConversation: intent.startsFreshConversation,
             widgetLease: widgetLease,
             yieldsToACall: intent.source == .screenQuestion,
-            joinsTurnWaitingOnUser: intent.source == .hermesCall
+            joinsTurnWaitingOnUser: intent.source == .hermesCall,
+            staysInOpenChat: intent.source == .composer && !intent.startsFreshConversation
         )
         guard widgetLease?.isCurrent != false else { return false }
         switch outcome {
@@ -1125,12 +1126,18 @@ extension AppState {
     /// turn is paused on the approval or question the call is about. That
     /// turn writes nothing until the user answers, so Classic joins it
     /// rather than refusing it as a reply still running (issue 2791).
+    ///
+    /// `staysInOpenChat`: voice from the chat's own call button is for the
+    /// chat it was tapped in. When the user opens another chat while the
+    /// capabilities refresh, it starts nothing (`.deferred`) rather than
+    /// talking in the chat now on screen (#4799).
     func prepareVoiceConversation(
         profile: String?,
         startsFreshConversation: Bool,
         widgetLease: WidgetLaunchLease? = nil,
         yieldsToACall: Bool = false,
-        joinsTurnWaitingOnUser: Bool = false
+        joinsTurnWaitingOnUser: Bool = false,
+        staysInOpenChat: Bool = false
     ) async -> VoiceConversationPrepareOutcome {
         // The classic conversation (e.g. CarPlay) takes over from Gemini
         // Live: the two voice modes never run at once.
@@ -1173,6 +1180,7 @@ extension AppState {
         }
         let joinsWaitingTurn = joinsTurnWaitingOnUser && !startsFreshConversation && openChatWaitsOnUserAnswer
         let joinedChat = activeSessionId
+        let navigation = chatNavigationGeneration
         if turnState.isRunning, !joinsWaitingTurn {
             guard startsFreshConversation else {
                 errorMessage = AppLocalization.string("Stop the current response before starting voice in this conversation.")
@@ -1184,6 +1192,9 @@ extension AppState {
         await refreshVoiceCapabilities()
         voiceStartRefreshEndedForTesting?()
         guard widgetLease?.isCurrent != false else { return .deferred }
+        // The user opened another chat meanwhile: the tap was for the one
+        // it was made in.
+        if staysInOpenChat, chatNavigationGeneration != navigation { return .deferred }
         // The card answered elsewhere (or another chat opened) during the
         // refresh: the turn writes again, and a running reply refuses
         // Classic as above.

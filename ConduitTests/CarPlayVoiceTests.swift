@@ -3677,6 +3677,30 @@ final class CarPlayVoicePrepareOutcomeTests: XCTestCase {
         }
     }
 
+    /// #4799: voice from the chat's own call button is for the chat it was
+    /// tapped in. Another chat opened while the capabilities refresh starts
+    /// nothing; without that move, or for callers that don't ask, it starts.
+    func testChatCallButtonVoiceStartsNothingAfterTheUserOpensAnotherChat() async {
+        for (stays, moves, expected) in [
+            (true, true, AppState.VoiceConversationPrepareOutcome.deferred),
+            (true, false, .handled),
+            (false, true, .handled),
+        ] {
+            let harness = makeHarness(activeSessionID: "s1")
+            defer { harness.appState.voiceStartRefreshEndedForTesting = nil }
+            harness.appState.voiceStartRefreshEndedForTesting = {
+                guard moves else { return }
+                harness.appState.chatNavigationGeneration &+= 1
+                harness.appState.activeSessionId = "s2"
+            }
+            let outcome = await harness.appState.prepareVoiceConversation(
+                profile: nil, startsFreshConversation: false, staysInOpenChat: stays
+            )
+            XCTAssertEqual(outcome, expected, "stays \(stays) moves \(moves)")
+            XCTAssertEqual(harness.controller.hasLiveVoiceSession, expected == .handled, "stays \(stays) moves \(moves)")
+        }
+    }
+
     /// A call only joins a turn that waits on the user: one still writing
     /// its reply, or whose card was answered, refuses it as before.
     func testACallFromHermesDoesNotJoinATurnStillWriting() async {
