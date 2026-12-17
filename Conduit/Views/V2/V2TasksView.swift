@@ -296,7 +296,7 @@ struct V2ScheduledList: View {
             canEdit: appState.dashboardTicketBridge != nil,
             zoneLabel: scheduleZoneLabel
         )
-        Group {
+        return Group {
             if all.isEmpty && !appState.cronJobsLoading {
                 let empty = CronJobFilter.emptyState(filter: .all, hasJobs: false, isSearching: false)
                 ScrollView {
