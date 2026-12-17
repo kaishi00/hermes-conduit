@@ -34,6 +34,8 @@ struct V2TopBar<Trailing: View, LowerLeading: View>: View {
     /// Chats: an All chip leads the profiles, for every profile's chats in
     /// one list.
     private var leadsWithAllChip = false
+    /// Tasks: another dashboard's face shows its Tasks in place.
+    private var showsTasksInPlace = false
 
     init(@ViewBuilder lowerLeading: () -> LowerLeading,
          @ViewBuilder trailing: @escaping (_ stacked: Bool) -> Trailing) {
@@ -116,6 +118,7 @@ struct V2TopBar<Trailing: View, LowerLeading: View>: View {
             scrolls: scrolls,
             unread: unread,
             showsAllChip: leadsWithAllChip && appState.allProfilesChatsAvailable,
+            showsTasksInPlace: showsTasksInPlace,
             onManage: { showProfileManager = true },
             onChooseAll: { showAllProfilesChooser = true }
         )
@@ -139,6 +142,14 @@ extension V2TopBar {
     func withAllProfilesChip() -> Self {
         var bar = self
         bar.leadsWithAllChip = true
+        return bar
+    }
+
+    /// The Tasks bar: another combined dashboard's face shows its Board
+    /// and scheduled jobs in place, no switch.
+    func showingFarTasksInPlace() -> Self {
+        var bar = self
+        bar.showsTasksInPlace = true
         return bar
     }
 }
@@ -278,6 +289,9 @@ struct V2ProfileStrip: View {
     let unread: Set<String>
     /// The All chip first (Chats, with two or more profiles).
     var showsAllChip = false
+    /// Tasks: another dashboard's face shows its Tasks in place
+    /// (`AppState.focusTasksOnFarProfile`) rather than switching there.
+    var showsTasksInPlace = false
     let onManage: () -> Void
     /// A tap on the selected All chip: which profiles it shows.
     var onChooseAll: () -> Void = {}
@@ -305,11 +319,11 @@ struct V2ProfileStrip: View {
         showsAllChip && appState.isAllProfilesChatsOn && farFocus == nil
     }
 
-    /// Another dashboard's profile Chats is narrowed to in place: its chip
-    /// is the selected one. Only Chats' strip narrows (it alone has All);
-    /// Tasks and Settings switch there.
+    /// Another dashboard's profile Chats is narrowed to, or Tasks shows,
+    /// in place: its chip is the selected one. Settings switches there.
     private var farFocus: ChatsFarProfileFocus? {
-        showsAllChip ? appState.chatsFarProfileInEffect : nil
+        if showsAllChip { return appState.chatsFarProfileInEffect }
+        return showsTasksInPlace ? appState.tasksFarProfileInEffect : nil
     }
 
     private let pictureSize: CGFloat = 34
@@ -720,10 +734,13 @@ struct V2ProfileStrip: View {
             Haptics.selection()
             // Chats: in place, no switch. The last tap wins over a pick
             // kept for after a running switch, as All's does.
-            if showsAllChip {
+            if showsAllChip || showsTasksInPlace {
                 Self.farPickGeneration += 1
                 if isSelected { return }
-                if appState.focusChatsOnFarProfile(profile, in: dashboardID) {
+                let inPlace = showsAllChip
+                    ? appState.focusChatsOnFarProfile(profile, in: dashboardID)
+                    : appState.focusTasksOnFarProfile(profile, in: dashboardID)
+                if inPlace {
                     shell.dropQueuedProfilePick()
                     return
                 }
@@ -799,10 +816,17 @@ struct V2ProfileStrip: View {
         .accessibilityLabel(AppLocalization.string("\(profile) profile", table: .chat))
         .accessibilityValue(Self.spokenValue(waiting: waiting, also: dashboardName.isEmpty ? nil : dashboardName))
         // The face already shown: a tap does nothing, so no hint.
-        .accessibilityHint(isSelected ? "" : showsAllChip && appState.runtime(for: dashboardID)?.isConnected == true
-            ? AppLocalization.string("Shows this profile's chats", table: .chat)
-            : AppLocalization.string("Switches to that dashboard and this profile", table: .chat))
+        .accessibilityHint(isSelected ? "" : farChipHint(in: dashboardID))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    /// What a far chip's tap does: shows that profile in place while its
+    /// dashboard is kept connected (Chats, Tasks), else switches there.
+    private func farChipHint(in dashboardID: UUID) -> String {
+        let inPlace = appState.runtime(for: dashboardID)?.isConnected == true
+        if inPlace, showsAllChip { return AppLocalization.string("Shows this profile's chats", table: .chat) }
+        if inPlace, showsTasksInPlace { return AppLocalization.string("Shows this profile's tasks", table: .chat) }
+        return AppLocalization.string("Switches to that dashboard and this profile", table: .chat)
     }
 
     private func chip(_ profile: String, unread: Bool, badge: UUID? = nil, order: RowOrder) -> some View {
@@ -820,7 +844,12 @@ struct V2ProfileStrip: View {
             // While a switch runs, every chip is a pick the shell keeps for
             // when it ends (`V2QueuedProfilePick`), the one on screen too.
             let switching = appState.isProfileSwitching || shell.isPickingProfile
-            if farFocus != nil, !switching {
+            if farFocus != nil, !switching, showsTasksInPlace {
+                // Back from a far profile's Tasks to one here.
+                Haptics.selection()
+                appState.clearTasksFarProfile()
+                if profile != appState.activeProfile { shell.pickProfile(profile) }
+            } else if farFocus != nil, !switching {
                 // Back from a far profile to one here: All narrowed to it,
                 // as a pick from All does.
                 Haptics.selection()
@@ -852,8 +881,12 @@ struct V2ProfileStrip: View {
                 // switch runs is only kept for later and asks nothing, so
                 // All goes off now, as before, and a far profile's
                 // narrowing with it.
-                if allSelected || farFocus != nil, switching {
+                if allSelected || (farFocus != nil && showsAllChip), switching {
                     appState.setAllProfilesChatsOn(false)
+                    shell.pickProfile(profile)
+                } else if farFocus != nil, switching {
+                    // Tasks: back to this dashboard's, the pick kept.
+                    appState.clearTasksFarProfile()
                     shell.pickProfile(profile)
                 } else if allSelected {
                     shell.pickProfileLeavingAll(profile)

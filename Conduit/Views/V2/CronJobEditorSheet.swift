@@ -28,6 +28,9 @@ struct CronJobEditorSheet: View {
     let target: Target
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
+    /// Opened from V2's Tasks: the job is the profile's Tasks shows, maybe
+    /// another combined dashboard's in place (`AppState.tasksScope`).
+    @Environment(\.readsFarTasks) private var readsFarTasks
     @ObservedObject private var appLanguage = AppLanguageStore.shared
     @State private var draft = CronJobDraft()
     @State private var original = CronJobDraft()
@@ -74,6 +77,10 @@ struct CronJobEditorSheet: View {
     }
 
     var body: some View {
+        appState.readingTasksRuntime(if: readsFarTasks) { editor }
+    }
+
+    private var editor: some View {
         NavigationStack {
             // Settings' own page, as Edit Bot (Eric 2026-11-05).
             SettingsDetailContainer {
@@ -124,19 +131,25 @@ struct CronJobEditorSheet: View {
             }
         }
         .interactiveDismissDisabled(isSaving || (seeded && (draft != original || botChoiceChanged)))
-        .task { await seed() }
+        .task { await appState.actingOnTasksRuntime(if: readsFarTasks) { await seed() } }
         .onChange(of: appState.inboxAvailability) { _, availability in
             targets = CronDeliveryTarget.whenInboxAnswers(targets, availability)
         }
-        .onAppear { if providers.isEmpty { providers = appState.keptModelProviders() } }
+        .onAppear {
+            if providers.isEmpty {
+                providers = appState.readingTasksRuntime(if: readsFarTasks) { appState.keptModelProviders() }
+            }
+        }
         // Read again when the run mode turns on the Model row, as a script-only job's edit can.
         .task(id: "\(appState.activeProfile ?? "")|\(draft.runsAgent)") {
             // A job that runs no agent shows no Model row to read for.
             guard draft.runsAgent else { return }
-            await loadModels()
-            // Hermes fetches a stale provider list in the background
-            // meanwhile (issue 1807).
-            await ModelCatalogSettle.readAgain { await loadModels() }
+            await appState.actingOnTasksRuntime(if: readsFarTasks) {
+                await loadModels()
+                // Hermes fetches a stale provider list in the background
+                // meanwhile (issue 1807).
+                await ModelCatalogSettle.readAgain { await loadModels() }
+            }
         }
     }
 
@@ -149,7 +162,7 @@ struct CronJobEditorSheet: View {
                 choice: TaggedModelChoice(defaultTag: "", selection: draft.modelTag),
                 catalog: ModelChooserCatalog(providers: providers, loaded: !providers.isEmpty || modelsAnswered, answered: modelsAnswered, failed: modelsFailed),
                 disabled: isSaving || !modelsAnswered,
-                retry: { Task { await loadModels() } },
+                retry: { appState.onTasksRuntime(if: readsFarTasks) { await loadModels() } },
                 onSelect: { draft.modelTag = $0 },
                 reasoning: ModelChooserReasoning(
                     effort: draft.reasoning,
@@ -162,7 +175,7 @@ struct CronJobEditorSheet: View {
             )
             if modelsFailed {
                 // The models listed stay up; Hermes didn't answer.
-                ModelCatalogPlaceholder(state: .failed) { Task { await loadModels() } }
+                ModelCatalogPlaceholder(state: .failed) { appState.onTasksRuntime(if: readsFarTasks) { await loadModels() } }
             }
             Text(AppLocalization.string("Each run uses this model and reasoning. Profile default follows the profile's, so a change there reaches this job too.", table: .tasks))
                 .settingsCaption()
@@ -354,7 +367,7 @@ struct CronJobEditorSheet: View {
         guard !isSaving else { return }
         isSaving = true
         error = nil
-        Task {
+        appState.onTasksRuntime(if: readsFarTasks) {
             defer { isSaving = false }
             do {
                 let profile = appState.activeProfile
@@ -638,6 +651,8 @@ private struct CronSkillsPicker: View {
     @Binding var selection: [String]
     let profile: String
     @EnvironmentObject private var appState: AppState
+    /// The profile may be another combined dashboard's Tasks shows.
+    @Environment(\.readsFarTasks) private var readsFarTasks
     @State private var installed: [CapabilitySkill]?
     @State private var read = false
     /// The job's skills as the picker opened: a row stays to switch back on
@@ -678,7 +693,7 @@ private struct CronSkillsPicker: View {
                 // the installed ones are asked for again. While a read is in
                 // flight, there is nothing to ask again for yet.
                 if failed {
-                    Button(AppLocalization.string("Try Again")) { Task { await load() } }
+                    Button(AppLocalization.string("Try Again")) { appState.onTasksRuntime(if: readsFarTasks) { await load() } }
                 }
                 if !choices.isEmpty {
                     // Folded by category as Edit Bot's Skills page; a skill
@@ -692,7 +707,9 @@ private struct CronSkillsPicker: View {
         .navigationTitle(AppLocalization.string("Skills"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
-            if installed == nil { installed = appState.keptBotSkillDetails(profile: profile) }
+            if installed == nil {
+                installed = appState.readingTasksRuntime(if: readsFarTasks) { appState.keptBotSkillDetails(profile: profile) }
+            }
             if attached == nil { attached = selection }
         }
         .task { await load() }
@@ -706,7 +723,9 @@ private struct CronSkillsPicker: View {
         loadInFlight = true
         failed = false
         defer { loadInFlight = false }
-        let answer = await appState.loadBotSkillDetails(profile: profile)
+        let answer = await appState.actingOnTasksRuntime(if: readsFarTasks) {
+            await appState.loadBotSkillDetails(profile: profile)
+        }
         guard !Task.isCancelled else { return }
         if let answer { installed = answer }
         read = answer != nil
@@ -740,6 +759,9 @@ struct CronBlueprintGallerySheet: View {
     /// Held in an object the pushed form observes: a form opened before
     /// the targets arrived kept the empty list it was made with.
     @StateObject private var delivery = CronDeliveryTargetList()
+    /// Opened from V2's Tasks: the job is the profile's Tasks shows, maybe
+    /// another combined dashboard's in place (`AppState.tasksScope`).
+    @Environment(\.readsFarTasks) private var readsFarTasks
     @State private var loading = true
     @State private var loadInFlight = false
     @State private var error: String?
@@ -750,6 +772,10 @@ struct CronBlueprintGallerySheet: View {
     }
 
     var body: some View {
+        appState.readingTasksRuntime(if: readsFarTasks) { gallery }
+    }
+
+    private var gallery: some View {
         NavigationStack {
             Group {
                 if loading && blueprints.isEmpty {
@@ -761,7 +787,7 @@ struct CronBlueprintGallerySheet: View {
                     } description: {
                         Text(error)
                     } actions: {
-                        Button(AppLocalization.string("Try Again")) { Task { await load() } }
+                        Button(AppLocalization.string("Try Again")) { appState.onTasksRuntime(if: readsFarTasks) { await load() } }
                             .buttonStyle(.settings)
                     }
                 } else if blueprints.isEmpty {
@@ -808,7 +834,7 @@ struct CronBlueprintGallerySheet: View {
                 }
             }
         }
-        .task { await load() }
+        .task { await appState.actingOnTasksRuntime(if: readsFarTasks) { await load() } }
         .onChange(of: appState.inboxAvailability) { _, availability in
             delivery.targets = CronDeliveryTarget.whenInboxAnswers(delivery.targets, availability)
         }
@@ -907,6 +933,9 @@ private struct CronBlueprintForm: View {
     @State private var error: String?
     /// "Let the bot act on it", for a blueprint delivered to a Bot Chat.
     @State private var botActs = false
+    /// Opened from V2's Tasks: the job is the profile's Tasks shows, maybe
+    /// another combined dashboard's in place (`AppState.tasksScope`).
+    @Environment(\.readsFarTasks) private var readsFarTasks
 
     /// A Bot Chat delivery offers "When it runs", as the editor does.
     private var offersBotChoice: Bool {
@@ -921,6 +950,10 @@ private struct CronBlueprintForm: View {
     }
 
     var body: some View {
+        appState.readingTasksRuntime(if: readsFarTasks) { form }
+    }
+
+    private var form: some View {
         SettingsDetailContainer {
             if !blueprint.summary.isEmpty {
                 Text(verbatim: blueprint.summary)
@@ -1041,7 +1074,7 @@ private struct CronBlueprintForm: View {
         guard !isSaving else { return }
         isSaving = true
         error = nil
-        Task {
+        appState.onTasksRuntime(if: readsFarTasks) {
             defer { isSaving = false }
             do {
                 let profile = appState.activeProfile

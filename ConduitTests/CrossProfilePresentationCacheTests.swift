@@ -3921,6 +3921,61 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertFalse(appState.focusChatsOnFarProfile("default", in: vps.id), "the one on screen is a profile pick")
     }
 
+    /// A far face on Tasks' strip shows that dashboard's profile in place:
+    /// what Tasks reads and does runs on its kept runtime, its profile and
+    /// a bot state of its own, so its jobs never land on the screen's bot,
+    /// and a Task made inside carries the scope on. The dashboard let go
+    /// ends it.
+    func testAFarFaceOnTheTasksStripShowsItsTasksInPlace() async throws {
+        let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations)
+        await appState.switchDashboard(to: vps.id)
+        let kept = try XCTUnwrap(appState.runtime(for: mac.id), "Mac is kept")
+        kept.isConnected = true
+        let screenProfile = appState.activeProfile
+        appState.cronJobs = [CronJob(enabled: true, id: "here", scheduleDisplay: "every 1h")]
+
+        XCTAssertNil(appState.tasksScope)
+        XCTAssertTrue(appState.focusTasksOnFarProfile("atlas", in: mac.id))
+        XCTAssertEqual(appState.activeDashboardID, vps.id, "no switch")
+        XCTAssertEqual(appState.tasksFarProfileInEffect, ChatsFarProfileFocus(dashboardID: mac.id, profile: "atlas"))
+        XCTAssertEqual(appState.tasksDashboardID, mac.id)
+
+        // Read on its runtime, its profile and its own jobs.
+        let (dashboard, profile, jobs) = appState.readingTasksRuntime {
+            (appState.activeDashboardID, appState.activeProfile, appState.cronJobs.map(\.id))
+        }
+        XCTAssertEqual(dashboard, mac.id)
+        XCTAssertEqual(profile, "atlas")
+        XCTAssertEqual(jobs, [], "the screen's jobs aren't the far profile's")
+        appState.readingTasksRuntime {
+            appState.cronJobs = [CronJob(enabled: true, id: "there", scheduleDisplay: "every 2h")]
+        }
+        XCTAssertEqual(appState.cronJobs.map(\.id), ["here"], "the far profile's jobs never land on the screen's bot")
+        XCTAssertEqual(appState.activeProfile, screenProfile)
+        XCTAssertEqual(appState.readingTasksRuntime { appState.cronJobs.map(\.id) }, ["there"])
+
+        // Across awaits, and in a Task made inside.
+        let (farProfile, spawned) = await appState.actingOnTasksRuntime {
+            let profile = appState.activeProfile
+            let spawned = await Task { @MainActor in appState.cronJobs.map(\.id) }.value
+            return (profile, spawned)
+        }
+        XCTAssertEqual(farProfile, "atlas")
+        XCTAssertEqual(spawned, ["there"])
+        // Off Tasks (the drawer's sheets), the one on screen's.
+        XCTAssertEqual(appState.readingTasksRuntime(if: false) { appState.cronJobs.map(\.id) }, ["here"])
+
+        // The dashboard let go ends it.
+        XCTAssertTrue(appState.focusTasksOnFarProfile("atlas", in: mac.id))
+        appState.letGoCombinedDashboard(mac.id)
+        XCTAssertNil(appState.tasksFarProfile)
+        XCTAssertNil(appState.tasksScope)
+        XCTAssertEqual(appState.readingTasksRuntime { appState.cronJobs.map(\.id) }, ["here"])
+        XCTAssertFalse(appState.focusTasksOnFarProfile("atlas", in: mac.id), "not kept: the tap switches")
+        XCTAssertFalse(appState.focusTasksOnFarProfile("default", in: vps.id), "the one on screen is a profile pick")
+    }
+
     /// A strip chip whose profile its Hermes deleted since the last read
     /// switches nothing, leaves the strip and its chats and waits go;
     /// neither dashboard's All changes, and a switch whose own list

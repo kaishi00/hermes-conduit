@@ -2926,6 +2926,9 @@ struct CronJobDetailSheet: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
+    /// Opened from V2's Tasks: the job is the profile's Tasks shows, maybe
+    /// another combined dashboard's in place (`AppState.tasksScope`).
+    @Environment(\.readsFarTasks) private var readsFarTasks
     /// The job as it was tapped; `job` follows the live list so Pause and
     /// Resume flip the sheet as soon as Hermes answers.
     let selectedJob: CronJob
@@ -2948,6 +2951,15 @@ struct CronJobDetailSheet: View {
     }
 
     var body: some View {
+        appState.readingTasksRuntime(if: readsFarTasks) { detail }
+    }
+
+    /// Runs `body` on the dashboard and profile the job is on.
+    private func onJobsDashboard(_ body: @escaping @MainActor () async -> Void) {
+        appState.onTasksRuntime(if: readsFarTasks, body)
+    }
+
+    private var detail: some View {
         NavigationStack {
             ZStack {
                 ConduitBackdrop()
@@ -2966,8 +2978,8 @@ struct CronJobDetailSheet: View {
                         if appState.supportsCronNotifications {
                             ConduitSettingsSection(title: AppLocalization.string("Notifications"), symbol: "bell.fill", tint: .conduitAura) {
                                 Toggle(isOn: Binding(
-                                    get: { appState.cronJobNotifies(job) },
-                                    set: { notify in Task { await appState.setCronJobNotifies(notify, for: job) } }
+                                    get: { appState.readingTasksRuntime(if: readsFarTasks) { appState.cronJobNotifies(job) } },
+                                    set: { notify in onJobsDashboard { _ = await appState.setCronJobNotifies(notify, for: job) } }
                                 )) {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(AppLocalization.string("Notify me when it runs", table: .chat)).scaledFont(.subheadline.weight(.medium))
@@ -2983,14 +2995,14 @@ struct CronJobDetailSheet: View {
                             // A finished one-shot job has nothing left to pause
                             // or resume.
                             if !job.isFinished {
-                                Button { Task { _ = await appState.performCronAction(job.enabled ? .pause : .resume, for: job) } } label: {
+                                Button { onJobsDashboard { _ = await appState.performCronAction(job.enabled ? .pause : .resume, for: job) } } label: {
                                     Label(job.enabled ? AppLocalization.string("Pause") : AppLocalization.string("Resume"), systemImage: job.enabled ? "pause.fill" : "play.fill").frame(maxWidth: .infinity)
                                 }
                                 .disabled(appState.cronJobActionID != nil)
                                 .frame(minHeight: 48)
                                 .conduitGlassControl(cornerRadius: 16, tint: .orange.opacity(0.18))
                             }
-                            Button { Task {
+                            Button { onJobsDashboard {
                                 _ = await appState.performCronAction(.trigger, for: job)
                                 // Not if the sheet closed and another job's opened meanwhile.
                                 if appState.cronRunsJobID == job.id { await appState.loadCronRuns(for: job) }
@@ -3033,7 +3045,7 @@ struct CronJobDetailSheet: View {
                             }
                             ForEach(appState.cronRunsJobID == job.id ? appState.cronRuns : []) { run in
                                 if run.opensChat {
-                                    Button { appState.dismissSidebarDrawer(opening: true); dismiss(); appState.requestOpenSession(run.id) } label: {
+                                    Button { appState.dismissSidebarDrawer(opening: true); dismiss(); openRun(run.id) } label: {
                                         HStack { VStack(alignment: .leading) { Text(run.displayName).lineLimit(1); Text(run.model ?? "Hermes").scaledFont(.caption).foregroundStyle(.secondary); CronRunPushOutcomeLine(run: run) }; Spacer(); Text(run.timeLabel()).scaledFont(.caption2).foregroundStyle(.conduitTertiary) }
                                     }
                                     .buttonStyle(.plain)
@@ -3053,11 +3065,12 @@ struct CronJobDetailSheet: View {
         }
         .sheet(isPresented: $editing) {
             CronJobEditorSheet(target: .edit(job))
+                .environment(\.readsFarTasks, readsFarTasks)
                 .environmentObject(appState)
         }
         .alert("Delete scheduled job?", isPresented: $confirmingDelete) {
             Button("Delete", role: .destructive) {
-                Task {
+                onJobsDashboard {
                     let deleted = await appState.deleteCronJob(job)
                     Haptics.mutationCompleted(deleted)
                     if deleted { dismiss() }
@@ -3068,9 +3081,11 @@ struct CronJobDetailSheet: View {
             Text(AppLocalization.string("This removes \(job.displayName) from Hermes, so it won't run again. Chats from its past runs are kept."))
         }
         .task {
-            async let runs: Void = appState.loadCronRuns(for: job)
-            async let notifications: Void = appState.refreshCronNotifications()
-            _ = await (runs, notifications)
+            await appState.actingOnTasksRuntime(if: readsFarTasks) {
+                async let runs: Void = appState.loadCronRuns(for: job)
+                async let notifications: Void = appState.refreshCronNotifications()
+                _ = await (runs, notifications)
+            }
         }
         // The job is the dashboard's it was opened on: on another one its
         // actions and its runs' chats would go to a Hermes that has neither
@@ -3078,6 +3093,11 @@ struct CronJobDetailSheet: View {
         // actions would name the new profile with this job's id.
         .onChange(of: appState.activeDashboardID) { _, _ in dismiss() }
         .onChange(of: appState.activeProfile) { _, _ in dismiss() }
+    }
+
+    /// A run's chat: another dashboard's opens in place there.
+    private func openRun(_ id: String) {
+        if readsFarTasks { appState.openScheduledRunChat(id) } else { appState.requestOpenSession(id) }
     }
 }
 
