@@ -448,6 +448,11 @@ extension ComposerFullEditorTests {
         // The user moved to another chat, or back to the same one, meanwhile.
         XCTAssertFalse(held.fires(navigation: 5, chat: chat))
         XCTAssertFalse(held.fires(navigation: 4, chat: other))
+        // Past the limit it never fires, whenever the read back ends.
+        XCTAssertFalse(held.fires(navigation: 4, chat: chat, now: held.at + .seconds(11)))
+        XCTAssertTrue(held.fires(navigation: 4, chat: chat, now: held.at + .seconds(9)))
+        XCTAssertTrue(held.isFor(navigation: 4, chat: chat))
+        XCTAssertFalse(held.isFor(navigation: 4, chat: other))
         XCTAssertEqual(ResyncGrace.heldTapLimit, .seconds(10))
     }
 

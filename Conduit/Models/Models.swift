@@ -1711,9 +1711,17 @@ struct ResyncHeldTap: Equatable {
     let navigation: UInt64
     /// The chat on screen at the tap, by its durable draft key.
     let chat: ComposerDraftKey
+    var at: ContinuousClock.Instant = .now
 
-    /// Whether the tap still starts the call, now that the button can act.
-    func fires(navigation: UInt64, chat: ComposerDraftKey) -> Bool {
+    /// Whether the tap still starts the call, now that the button can act:
+    /// in the same chat, within `ResyncGrace.heldTapLimit` of the tap.
+    func fires(navigation: UInt64, chat: ComposerDraftKey, now: ContinuousClock.Instant = .now) -> Bool {
+        isFor(navigation: navigation, chat: chat) && now - at < ResyncGrace.heldTapLimit
+    }
+
+    /// Whether it was made on the screen as it is: a tap on another chat's
+    /// button replaces it.
+    func isFor(navigation: UInt64, chat: ComposerDraftKey) -> Bool {
         self.navigation == navigation && self.chat == chat
     }
 }

@@ -391,9 +391,14 @@ struct V2VoiceButtonContent: View, Equatable {
     private func tap() {
         if canAct {
             callTap()
-        } else if waitsForResync, !resyncOutlastedGrace, heldTap == nil {
+        } else if waitsForResync, !resyncOutlastedGrace {
+            let navigation = appState.chatNavigationGeneration
+            let chat = appState.durableComposerDraftKeyOnScreen
+            // A second tap in the same chat changes nothing; one held in a
+            // chat left meanwhile gives way.
+            guard heldTap?.isFor(navigation: navigation, chat: chat) != true else { return }
             Haptics.selection()
-            heldTap = ResyncHeldTap(navigation: appState.chatNavigationGeneration, chat: appState.durableComposerDraftKeyOnScreen)
+            heldTap = ResyncHeldTap(navigation: navigation, chat: chat)
         }
     }
 
