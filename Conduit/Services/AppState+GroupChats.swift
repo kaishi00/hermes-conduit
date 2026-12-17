@@ -1575,12 +1575,12 @@ extension AppState {
             activeRoomLogRead = state.roomID
             settlePendingRoomSend(from: fresh.events)
             // What was missed (a poll's gap or a send that skipped events)
-            // may hold a roster change: the people are read for it once the
-            // tail is in, through the one-at-a-time reread. Its first
-            // linked person reads them even with no roster change shown.
-            if fresh.events.contains(where: { $0.kind == "room.members_changed" }) {
-                rereadActiveRoomPeopleForPosts(fresh.events)
-            } else if bringsFirstLinked {
+            // may hold a roster change or a post nobody here can name yet:
+            // the tail goes to the one-at-a-time reread once it's in, as a
+            // poll's fresh events do. Its first linked person reads the
+            // people even when the tail asks for no read.
+            rereadActiveRoomPeopleForPosts(fresh.events)
+            if bringsFirstLinked, !activeRoomPeopleRereading {
                 Task { await self.readActiveRoomPeople(epoch: epoch) }
             }
         } catch {
