@@ -12847,7 +12847,7 @@ Bots Home (its room tiles read the room's members as the host lists them)
 **Desktop app:** has it (kaishi00/hermes-conduit-desktop#1972: Members in Group Settings and the joined/left lines, `desktop/src/renderer/src/components/RoomSettings.tsx`, `desktop/src/renderer/src/state/groups.ts`); gap: #4733's changed-elsewhere refusal wording, a desktop follow-up after #1972
 
 **Code**
-- Wire: `Conduit/Services/HermesClient.swift` (groupsMembersUpdate), `Conduit/Services/GroupChatModels.swift` (GroupCapabilities.seatableProfiles, GroupMember.rosterRow, GroupRoomTurns.membersChange and formerMembers; GroupRoomTurns.speaker takes a member in the room before a former one of the same profile)
+- Wire: `Conduit/Services/HermesClient.swift` (groupsMembersUpdate), `Conduit/Services/GroupChatModels.swift` (GroupCapabilities.seatableProfiles, GroupMember.rosterRow, GroupRoomTurns.membersChange and formerMembers; GroupRoomTurns.speaker takes a member in the room before a former one of the same profile, when all are this gateway's own; a former peer sharing it finds nobody)
 - App: `Conduit/Services/AppState+RoomMembers.swift` (activeRoomEditsMembers, activeRoomBotsToAdd, activeRoomCanRemove, changeActiveRoomMembers, roomMembersRefusal), `Conduit/Services/RoomDrafts.swift` (BotMentions.roomHandle)
 - Screens: `Conduit/Views/GroupChatView.swift` (GroupRoomSettingsSheet's membersSection, GroupSystemEventCaption's room.members_changed, the transcript's gallery roster with former members, GroupMemberBubble.handle: no mention or Reply for a former member), `Conduit/Views/TranscriptModel.swift` (GroupRoomTranscript.rows names former members)
 - Tests: `ConduitTests/GroupChatModelsTests.swift` (testAMembersChangeSaysWhoJoinedAndWhoLeft, testAFormerMemberStaysFormerWhenRenamedAndACurrentOneSpeaksForASharedProfile), `ConduitTests/GroupChatSessionSafetyTests.swift` (testMembersAreAddedAndTakenOutWithTheKeptRowsAsTheHostGaveThem)
@@ -12862,7 +12862,7 @@ Bots Home (its room tiles read the room's members as the host lists them)
 - Linked Rooms: another person's agent in a room you host is taken out over Links (`hermes conduit-push rooms remove`), and no agent of a linked person is added after the room starts; Members here shows it without Remove.
 - A busy room refuses the change (Hermes edits idle rooms only); the app says so and doesn't wait to try again.
 
-**Checked:** 2026-12-17, #4762 (a profile a current and a former member share names the current one as speaker, so its pictures resolve; former stays former through a rename); 2026-12-16, #4733 (the room follows the host's revision, the changed-elsewhere refusal, former members' gallery pictures and no mention or Reply to them); 2026-12-16, #4727 (the entry: Members in Group Settings, joined and left lines, for issue 4704)
+**Checked:** 2026-12-17, #4762 (a profile a current and a former member of this gateway share names the current one as speaker, so its pictures resolve, never across to a peer; former stays former through a rename); 2026-12-16, #4733 (the room follows the host's revision, the changed-elsewhere refusal, former members' gallery pictures and no mention or Reply to them); 2026-12-16, #4727 (the entry: Members in Group Settings, joined and left lines, for issue 4704)
 
 ## Member statuses in group rooms
 

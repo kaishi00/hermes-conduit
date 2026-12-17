@@ -69,6 +69,12 @@ final class StudioFilmModel: ObservableObject {
     @Published private(set) var sentUnread = false
     /// What went in unread was a withdraw: its line says taken back, not sent (#4646's review).
     @Published private(set) var sentUnreadWasWithdraw = false
+    /// What the page, the Plan and the Room say while `sentUnread`: a withdraw is taken back, anything else sent.
+    var sentUnreadNote: String {
+        sentUnreadWasWithdraw
+            ? AppLocalization.string("Taken back. It leaves here once your Hermes answers again.")
+            : AppLocalization.string("Sent to the film. It shows here once your Hermes answers again.")
+    }
     @Published private(set) var sending = false
     /// A file of the person's own is on its way (the busy flag above covers every act).
     @Published private(set) var uploading = false
@@ -776,9 +782,7 @@ struct V2StudioFilmPage: View {
                 }
                 // what the person did went in; only the read after it didn't answer, so it isn't said as a failure
                 if model.sentUnread {
-                    Text(verbatim: model.sentUnreadWasWithdraw
-                         ? AppLocalization.string("Taken back. It leaves here once your Hermes answers again.")
-                         : AppLocalization.string("Sent to the film. It shows here once your Hermes answers again."))
+                    Text(verbatim: model.sentUnreadNote)
                         .scaledFont(.caption)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1342,7 +1346,7 @@ private struct StudioPageSheet: View {
                         .background(.bar)
                 } else if editing == nil, model.sentUnread {
                     // the save went in; the page shows it once a read answers
-                    Text(verbatim: AppLocalization.string("Sent to the film. It shows here once your Hermes answers again."))
+                    Text(verbatim: model.sentUnreadNote)
                         .scaledFont(.caption)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1467,7 +1471,7 @@ private struct StudioAgentChat: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     } else if model.sentUnread {
                         // the line went in; the conversation shows it once a read answers
-                        Text(verbatim: AppLocalization.string("Sent to the film. It shows here once your Hermes answers again."))
+                        Text(verbatim: model.sentUnreadNote)
                             .scaledFont(.caption)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)

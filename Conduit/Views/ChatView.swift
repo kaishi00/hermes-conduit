@@ -2101,9 +2101,10 @@ struct UserMessageMoreMenu: View {
         self.message = message
         hasText = UserMessageCopyButton.copyText(for: message).contains(where: { !$0.isWhitespace })
         // A clip line left without its path (a lone `[Video frames from …]`)
-        // is no typed word either: the rewind would bring back nothing (#4698's review).
+        // is no typed word either: the rewind would bring back nothing (#4698's review). The
+        // stored text is asked, since the shown one has the line lifted.
         canEdit = hasText && (message.attachments ?? []).isEmpty && VoiceMessage.parse(message.content) == nil
-            && !MessageNormalizer.holdsClipLines(message.content)
+            && !MessageNormalizer.holdsClipLines(message.rawContent ?? message.content)
     }
 
     var body: some View {

@@ -977,6 +977,12 @@ final class GroupChatModelsTests: XCTestCase {
         let speaker = GroupRoomTurns.speaker(of: said, members: [current, former])
         XCTAssertEqual(speaker?.memberID, "m-new")
         XCTAssertEqual(GroupRoomTurns.localProfile(of: speaker), "furina")
+        // A former peer sharing the profile finds nobody: its files are on its own host.
+        var formerPeer = try XCTUnwrap(GroupDecoders.member(any([
+            "member_id": "m-peer", "profile": "furina", "target": ["kind": "peer"],
+        ])))
+        formerPeer.isFormer = true
+        XCTAssertNil(GroupRoomTurns.speaker(of: said, members: [current, formerPeer]))
         // By its own id, the former member is still found.
         let old = GroupEvent(
             roomID: "room", seq: 3, eventID: "e3", kind: "message.created",
