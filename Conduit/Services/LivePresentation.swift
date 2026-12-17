@@ -42,7 +42,7 @@ enum LivePresentation {
           border-radius:.7rem;font:inherit;font-size:1.3em;min-width:44px;min-height:44px;width:2.3em;height:1.8em;cursor:pointer}
         #conduit-slide-controls button:disabled{opacity:.4;cursor:default}
         #conduit-slide-controls button:focus-visible{outline:3px solid #a9d3ff;outline-offset:2px}
-        #conduit-slide-count{min-width:4em;text-align:center;font-variant-numeric:tabular-nums}
+        #conduit-slide-count{min-width:min(4em,24vw);text-align:center;font-variant-numeric:tabular-nums}
         </style>
         """
     }
