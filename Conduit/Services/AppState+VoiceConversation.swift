@@ -1183,6 +1183,7 @@ extension AppState {
         let joinsWaitingTurn = joinsTurnWaitingOnUser && !startsFreshConversation && openChatWaitsOnUserAnswer
         let joinedChat = activeSessionId
         let navigation = chatNavigationGeneration
+        let chatOnScreen = durableComposerDraftKeyOnScreen
         if turnState.isRunning, !joinsWaitingTurn {
             guard startsFreshConversation else {
                 errorMessage = AppLocalization.string("Stop the current response before starting voice in this conversation.")
@@ -1194,9 +1195,11 @@ extension AppState {
         await refreshVoiceCapabilities()
         voiceStartRefreshEndedForTesting?()
         guard widgetLease?.isCurrent != false else { return .deferred }
-        // The user opened another chat meanwhile: the tap was for the one
-        // it was made in.
-        if staysInOpenChat, chatNavigationGeneration != navigation { return .deferred }
+        // The user (or a notification's route, which moves no navigation)
+        // opened another chat meanwhile: the tap was for the one it was
+        // made in. The same chat under a new id is still that chat.
+        if staysInOpenChat, chatNavigationGeneration != navigation
+            || !composerDraftKeysAreSameChat(chatOnScreen, durableComposerDraftKeyOnScreen) { return .deferred }
         // The card answered elsewhere (or another chat opened) during the
         // refresh: the turn writes again, and a running reply refuses
         // Classic as above.

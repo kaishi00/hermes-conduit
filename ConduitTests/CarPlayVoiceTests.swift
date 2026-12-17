@@ -3681,23 +3681,25 @@ final class CarPlayVoicePrepareOutcomeTests: XCTestCase {
     /// tapped in. Another chat opened while the capabilities refresh starts
     /// nothing; without that move, or for callers that don't ask, it starts.
     func testChatCallButtonVoiceStartsNothingAfterTheUserOpensAnotherChat() async {
-        for (stays, moves, expected) in [
-            (true, true, AppState.VoiceConversationPrepareOutcome.deferred),
-            (true, false, .handled),
-            (false, true, .handled),
+        // A notification's route opens a chat without moving navigation.
+        for (stays, moves, routed, expected) in [
+            (true, true, false, AppState.VoiceConversationPrepareOutcome.deferred),
+            (true, true, true, .deferred),
+            (true, false, false, .handled),
+            (false, true, false, .handled),
         ] {
             let harness = makeHarness(activeSessionID: "s1")
             defer { harness.appState.voiceStartRefreshEndedForTesting = nil }
             harness.appState.voiceStartRefreshEndedForTesting = {
                 guard moves else { return }
-                harness.appState.chatNavigationGeneration &+= 1
+                if !routed { harness.appState.chatNavigationGeneration &+= 1 }
                 harness.appState.activeSessionId = "s2"
             }
             let outcome = await harness.appState.prepareVoiceConversation(
                 profile: nil, startsFreshConversation: false, staysInOpenChat: stays
             )
-            XCTAssertEqual(outcome, expected, "stays \(stays) moves \(moves)")
-            XCTAssertEqual(harness.controller.hasLiveVoiceSession, expected == .handled, "stays \(stays) moves \(moves)")
+            XCTAssertEqual(outcome, expected, "stays \(stays) moves \(moves) routed \(routed)")
+            XCTAssertEqual(harness.controller.hasLiveVoiceSession, expected == .handled, "stays \(stays) moves \(moves) routed \(routed)")
         }
     }
 
