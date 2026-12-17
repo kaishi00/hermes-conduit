@@ -648,6 +648,8 @@ struct BotsTalkingRoomsReader: ViewModifier {
                 await appState.refreshTalkingRoomsIfDue(every: Self.every)
                 // The other combined dashboards' rooms, on their own runtimes.
                 await appState.refreshCombinedRoomTilesIfDue(every: Self.every)
+                // Rooms past the talking read and other dashboards' bots, for the dots.
+                await appState.refreshBotsHomeUnreadIfDue()
                 try? await Task.sleep(for: Self.every)
             }
         }

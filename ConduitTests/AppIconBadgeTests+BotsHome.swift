@@ -105,6 +105,18 @@ extension NotificationCopyTests {
     }
 
     @MainActor
+    func testAReplySecondsAfterTheSeedStillWearsTheDot() {
+        let (appState, _) = unreadAppState("BotsHomeUnreadSeedSlack")
+        appState.chatReadStateNow = { Date(timeIntervalSince1970: 2_000) }
+        appState.botRoster = [unreadBot(lastActive: 1_000)]
+        appState.seedBotsHomeReadBaselines(bots: appState.botRoster)
+        XCTAssertFalse(appState.isBotChatUnread(appState.botRoster[0]))
+        // Both times are the host's, so no clock slack hides this one.
+        appState.botRoster = [unreadBot(lastActive: 1_002)]
+        XCTAssertTrue(appState.isBotChatUnread(appState.botRoster[0]))
+    }
+
+    @MainActor
     func testABotChatsActivityInMillisecondsReadsAsSeconds() {
         XCTAssertEqual(AppState.botChatActivity(unreadBot(lastActive: 1_700_000_000_000)), 1_700_000_000)
         XCTAssertEqual(AppState.botChatActivity(unreadBot(lastActive: 1_700_000_000)), 1_700_000_000)

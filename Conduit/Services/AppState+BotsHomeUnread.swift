@@ -73,7 +73,9 @@ extension AppState {
             guard let lastActive = Self.botChatActivity(bot) else { continue }
             let ids = botChatReadIDs(bot, dashboardID: nil)
             guard !ids.isEmpty, state.botChatSeenTime(for: ids) == nil else { continue }
-            botSeeds.append((ids, Date(timeIntervalSince1970: lastActive)))
+            // Both times are the host's: the clock slack the check allows
+            // is taken back, so any newer reply reads unread.
+            botSeeds.append((ids, Date(timeIntervalSince1970: lastActive - ChatReadState.activityClockSlack)))
         }
         let roomSeeds: [(String, Int)] = rooms.compactMap { room in
             guard let latest = room.latestSeq, state.roomSeenSeq(room.roomID) == nil else { return nil }
@@ -107,6 +109,25 @@ extension AppState {
             self.botsHomeRosterReread = nil
             guard !Task.isCancelled, self.botsHomeShowing, self.shownRuntime === runtime else { return }
             await self.refreshBotRoster()
+        }
+    }
+
+    /// How often Bots Home reads what its dots need beyond the 12 s
+    /// talking-rooms read, which only reads the rooms updated last.
+    static let botsHomeUnreadEvery: TimeInterval = 60
+
+    /// While Bots Home shows, once a minute: the rooms listed again when
+    /// there are more than the talking read reaches, so a quieter room's
+    /// new messages still light its face, and the other combined
+    /// dashboards' bots read again, as their chats' changes don't reread
+    /// those rosters.
+    func refreshBotsHomeUnreadIfDue(now: Date = Date()) async {
+        guard isSceneActive, isConnected else { return }
+        if let at = botsHomeUnreadReadAt, now.timeIntervalSince(at) < Self.botsHomeUnreadEvery - 1 { return }
+        botsHomeUnreadReadAt = now
+        if groupRoomsListed, groupRooms.count > Self.talkingRoomsRead { await refreshGroupRooms() }
+        if !combinedDashboardBots.isEmpty || keptDashboardRuntimes.keys.contains(where: { isInCombinedGroup($0) && $0 != activeDashboardID }) {
+            await readOtherCombinedDashboardsBots(maxAge: Self.botsHomeUnreadEvery)
         }
     }
 

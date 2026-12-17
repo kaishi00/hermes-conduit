@@ -438,7 +438,10 @@ extension AppState {
 
     /// Reads each other combined dashboard's bots through its kept client.
     /// Quiet on failure: a roster that can't be read keeps what it showed.
-    func readOtherCombinedDashboardsBots(force: Bool = false, now: Date = Date()) async {
+    /// `maxAge`: how old a stored roster may be and still stand (Bots Home
+    /// asks sooner, for its unread dots).
+    func readOtherCombinedDashboardsBots(force: Bool = false, maxAge: TimeInterval = combinedDashboardBotsMaxAge,
+                                         now: Date = Date()) async {
         let kept = keptDashboardRuntimes.filter { isInCombinedGroup($0.key) && $0.key != activeDashboardID }
         // One that dropped by itself keeps its last list until it's back;
         // out of the group or opened here, it goes.
@@ -449,7 +452,7 @@ extension AppState {
             guard isSceneActive else { return }
             let client = ObjectIdentifier(runtime.client)
             if !force, let last = combinedDashboardBots[id], last.client == client,
-               now.timeIntervalSince(last.at) < Self.combinedDashboardBotsMaxAge { continue }
+               now.timeIntervalSince(last.at) < maxAge { continue }
             let snapshot: BotRosterSnapshot?
             if let keptDashboardBotRosterReader {
                 snapshot = try? await keptDashboardBotRosterReader(runtime.client)
