@@ -1972,6 +1972,42 @@ final class AppStateDecisionFenceTests: XCTestCase {
         XCTAssertNil(appState.slashCatalogOwner)
     }
 
+    /// A chat beside the open one suggests its own profile's commands,
+    /// never the open Bot Chat's bot's.
+    func testAKeptChatSuggestsItsOwnProfilesSlashCommands() {
+        let defaults = [SlashCommand(name: "default-only", description: "x")]
+        let specialist = [SlashCommand(name: "specialist-action", description: "x")]
+        XCTAssertEqual(AppState.slashCommands(for: "default", shownOwner: "specialist", shown: specialist,
+                                              byOwner: ["default": defaults, "specialist": specialist]), defaults)
+        XCTAssertEqual(AppState.slashCommands(for: "specialist", shownOwner: "specialist", shown: specialist,
+                                              byOwner: [:]), specialist)
+        XCTAssertEqual(AppState.slashCommands(for: "default", shownOwner: "specialist", shown: specialist,
+                                              byOwner: ["specialist": specialist]).map(\.name),
+                       AppState.builtInSlashCommands.map(\.name))
+    }
+
+    /// A reset catalog doesn't come back on an App Language change, and a
+    /// profile's last read shows again once its chat is open.
+    func testAResetSlashCatalogStaysGoneAndAProfilesLastReadComesBack() {
+        let appState = makeAppState()
+        let payload: AnyCodable = .object(["categories": .array([.object([
+            "name": .string("User commands"),
+            "pairs": .array([.array([.string("/specialist-action"), .string("x")])])
+        ])])])
+        appState.slashCatalogPayloads = ["specialist": payload]
+        appState.showSlashCatalog(of: "specialist")
+        XCTAssertTrue(appState.slashCommands.contains { $0.name == "specialist-action" })
+        appState.showSlashCatalog(of: "default")
+        XCTAssertFalse(appState.slashCommands.contains { $0.name == "specialist-action" })
+        appState.showSlashCatalog(of: "specialist")
+        XCTAssertEqual(appState.slashCatalogOwner, "specialist")
+
+        appState.resetSlashCatalog()
+        appState.appLanguageDidChange()
+        XCTAssertEqual(appState.slashCommands.map(\.name), AppState.builtInSlashCommands.map(\.name))
+        XCTAssertNil(appState.slashCatalogOwner)
+    }
+
     // MARK: - Live Legacy Submission & Error State Precedence Tests
 
     func testLiveLegacySubmissionSurvivesAuthoritativeResumeOmission() async throws {

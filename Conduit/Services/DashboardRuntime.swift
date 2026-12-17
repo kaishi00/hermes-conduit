@@ -443,6 +443,12 @@ final class DashboardRuntime: ObservableObject {
     /// built-in commands alone; and the one the last read asked for.
     var slashCatalogOwner: String?
     var slashCatalogAskedOwner: String?
+    /// Each profile's last catalog read on this runtime, as Hermes sent it
+    /// and as suggested: a chat beside the open one suggests its own
+    /// profile's, and a chat that opens shows its profile's at once while
+    /// its own read goes (issue 4808).
+    var slashCatalogPayloads: [String: AnyCodable] = [:]
+    var slashCommandsByOwner: [String: [SlashCommand]] = [:]
     /// Whether Hermes can generate pictures, as last asked
     /// (`refreshPictureGeneration`).
     @Published var canGeneratePictures: Bool = false
@@ -550,6 +556,9 @@ final class DashboardRuntime: ObservableObject {
         slashSubcommands = other.slashSubcommands
         lastSlashCatalogPayload = other.lastSlashCatalogPayload
         slashCatalogOwner = other.slashCatalogOwner
+        slashCatalogAskedOwner = other.slashCatalogAskedOwner
+        slashCatalogPayloads = other.slashCatalogPayloads
+        slashCommandsByOwner = other.slashCommandsByOwner
         canGeneratePictures = other.canGeneratePictures
         conversationIdentityIndex.replaceAll(with: other.conversationIdentityIndex)
         chatReadState = other.chatReadState

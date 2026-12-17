@@ -5299,6 +5299,14 @@ final class AppState: ObservableObject {
         get { shownRuntime.slashCatalogAskedOwner }
         set { shownRuntime.slashCatalogAskedOwner = newValue }
     }
+    var slashCatalogPayloads: [String: AnyCodable] {
+        get { shownRuntime.slashCatalogPayloads }
+        set { shownRuntime.slashCatalogPayloads = newValue }
+    }
+    var slashCommandsByOwner: [String: [SlashCommand]] {
+        get { shownRuntime.slashCommandsByOwner }
+        set { shownRuntime.slashCommandsByOwner = newValue }
+    }
 
     // MARK: - Profiles and preferences (AppState+SessionCatalog.swift, AppState+TranscriptHistory.swift, AppState+Profiles.swift, AppState+Clarify.swift, AppState+Projects.swift)
 

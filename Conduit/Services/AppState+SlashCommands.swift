@@ -223,13 +223,29 @@ extension AppState {
     }
 
     /// Back to the built-in commands, which stand in until a profile's own
-    /// catalog is read.
+    /// catalog is read, every profile's kept catalog forgotten (another
+    /// server, or another profile in use).
     func resetSlashCatalog() {
-        slashCommands = Self.builtInSlashCommands
-        slashSubcommands = Self.conduitSlashSubcommands
-        lastSlashCatalogPayload = nil
-        slashCatalogOwner = nil
+        showSlashCatalog(of: nil)
         slashCatalogAskedOwner = nil
+        slashCatalogPayloads = [:]
+        slashCommandsByOwner = [:]
+    }
+
+    /// Shows `owner`'s last catalog read on this runtime, or the built-in
+    /// commands when there is none: never another profile's.
+    func showSlashCatalog(of owner: String?) {
+        if let owner, let payload = slashCatalogPayloads[owner] {
+            lastSlashCatalogPayload = payload
+            slashCommands = slashCommandsByOwner[owner] ?? Self.normalizedSlashCatalog(payload)
+            slashSubcommands = Self.slashSubcommandMap(payload)
+            slashCatalogOwner = owner
+        } else {
+            slashCommands = Self.builtInSlashCommands
+            slashSubcommands = Self.conduitSlashSubcommands
+            lastSlashCatalogPayload = nil
+            slashCatalogOwner = nil
+        }
     }
 
     func loadSlashCommands() async {
@@ -239,17 +255,17 @@ extension AppState {
         let scope = slashCatalogScope(using: client)
         // Another profile's commands aren't this chat's: a specialist's
         // Bot Chat showed the default profile's list, and kept it when its
-        // own read failed (issue 4808). The built-in ones stand in.
-        if slashCatalogOwner != nil, slashCatalogOwner != scope.owner { resetSlashCatalog() }
+        // own read failed (issue 4808). Its profile's last list, else the
+        // built-in ones, stand in.
+        if slashCatalogOwner != scope.owner { showSlashCatalog(of: scope.owner) }
         slashCatalogAskedOwner = scope.owner
         do {
             let result = try await client.commandsCatalog(sessionId: sessionID, profile: scope.named)
             guard profile == activeProfile, self.client === client,
                   slashCatalogScope(using: client).owner == scope.owner else { return }
-            lastSlashCatalogPayload = result
-            slashCommands = Self.normalizedSlashCatalog(result)
-            slashSubcommands = Self.slashSubcommandMap(result)
-            slashCatalogOwner = scope.owner
+            slashCatalogPayloads[scope.owner] = result
+            slashCommandsByOwner[scope.owner] = Self.normalizedSlashCatalog(result)
+            showSlashCatalog(of: scope.owner)
         } catch {
             // Non-fatal: the same profile's last list stays, and a chat of
             // another profile keeps the built-in commands.
@@ -264,8 +280,12 @@ extension AppState {
         // Before the first read (a connect's, which waits for this open)
         // there is nothing to replace; a read left for a chat since closed
         // counts as the one shown, as its answer is dropped.
-        guard let client, let shown = slashCatalogOwner ?? slashCatalogAskedOwner,
-              shown != slashCatalogScope(using: client).owner else { return }
+        guard let client, let shown = slashCatalogOwner ?? slashCatalogAskedOwner else { return }
+        let owner = slashCatalogScope(using: client).owner
+        guard shown != owner else { return }
+        // Its profile's last list, if this runtime read one, until its own
+        // read lands; the built-in commands otherwise.
+        showSlashCatalog(of: owner)
         Task { [weak self] in await self?.loadSlashCommands() }
     }
 
@@ -274,6 +294,7 @@ extension AppState {
     /// server catalog is a stored protocol payload (descriptions are server
     /// data and stay raw), so only the merge is re-run — no refetch.
     func appLanguageDidChange() {
+        slashCommandsByOwner = slashCatalogPayloads.mapValues { Self.normalizedSlashCatalog($0) }
         if let payload = lastSlashCatalogPayload {
             slashCommands = Self.normalizedSlashCatalog(payload)
         } else {
