@@ -339,7 +339,7 @@ extension AppState {
         let transcript: OfflineCachedTranscript
     }
 
-    private static func keptBotChatCopyKey(dashboardID: UUID, bot: String) -> String {
+    static func keptBotChatCopyKey(dashboardID: UUID, bot: String) -> String {
         "\(dashboardID.uuidString)|\(bot)"
     }
 

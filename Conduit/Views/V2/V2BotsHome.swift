@@ -181,6 +181,10 @@ struct GroupRoomPortrait: View {
                     // Other people's agents as their own Conduits draw them.
                     .environment(\.groupRoomLooks, appState.homeRoomLooks(roomID: room.roomID))
                     .modifier(RoomTileBadge(systemImage: RoomTileBadge.linked, shown: room.isLinked))
+                    // Messages since the user last looked (issue 4349).
+                    .overlay(alignment: .topTrailing) {
+                        if appState.isGroupRoomUnread(room) { BotsHomeUnreadDot().offset(x: 2, y: -2) }
+                    }
             }
         }
         .buttonStyle(PressableButtonStyle())
@@ -247,6 +251,7 @@ struct GroupRoomPortrait: View {
     private var accessibilityValue: String {
         var parts = [AppLocalization.string("\(room.members.count) members")]
         if room.isLinked { parts.insert(AppLocalization.string("With linked people"), at: 0) }
+        if appState.isGroupRoomUnread(room) { parts.insert(AppLocalization.string("Unread"), at: 0) }
         if talking { parts.insert(AppLocalization.string("Talking now", table: .bots), at: 0) }
         return parts.joined(separator: ", ")
     }
@@ -635,6 +640,9 @@ struct BotsTalkingRoomsReader: ViewModifier {
         let shown = shell.isTabActive && !shell.isRootCovered && scenePhase == .active
         content.task(id: "\(shown)\u{1F}\(appState.isConnected)\u{1F}\(appState.groupRoomsListed)") {
             guard shown else { return }
+            // A chat changing meanwhile reads the bots' unread dots again (issue 4349).
+            appState.botsHomeShowings += 1
+            defer { appState.botsHomeShowings -= 1 }
             await updates.settled()
             while !Task.isCancelled {
                 await appState.refreshTalkingRoomsIfDue(every: Self.every)
@@ -1726,6 +1734,15 @@ struct BotPortraitCell<MenuContent: View>: View {
                 }
             }
             .overlay(alignment: .topTrailing) {
+                // A reply not seen yet (issue 4349), where nothing else
+                // takes the corner.
+                if isUnread, finishedAt == nil, !isNeedsYou(status), !wearsWaitedOnFace(status) {
+                    BotsHomeUnreadDot()
+                        .offset(x: -2, y: 2)
+                        .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
+                }
+            }
+            .overlay(alignment: .topTrailing) {
                 if case .needsYou(let count) = status {
                     // How many things wait on the person (issue 3845).
                     BotNeedsYouBadge(count: count)
@@ -1751,6 +1768,12 @@ struct BotPortraitCell<MenuContent: View>: View {
 
     private func isNeedsYou(_ status: BotPortraitStatus) -> Bool {
         if case .needsYou = status { return true }
+        return false
+    }
+
+    /// Waiting on another bot, whose face takes the corner.
+    private func wearsWaitedOnFace(_ status: BotPortraitStatus) -> Bool {
+        if case .waitingOn = status { return status.otherBot(in: appState.shownBotRoster) != nil }
         return false
     }
 
@@ -1797,11 +1820,15 @@ struct BotPortraitCell<MenuContent: View>: View {
         }
     }
 
+    /// Its Bot Chat has a reply the user hasn't seen (issue 4349).
+    private var isUnread: Bool { appState.isBotChatUnread(bot) }
+
     private func accessibilityValue(_ status: BotPortraitStatus) -> String {
         let parts = [
             bot.isPinned ? AppLocalization.string("Pinned") : "",
             room.valuePart ?? "",
             status == .idle ? "" : status.title,
+            isUnread ? AppLocalization.string("Unread") : "",
         ]
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
@@ -1894,6 +1921,21 @@ struct WidestWordLayout: Layout {
         subviews[0].place(at: CGPoint(x: bounds.midX, y: bounds.minY), anchor: .top, proposal: .zero)
         subviews[1].place(at: CGPoint(x: bounds.midX, y: bounds.minY), anchor: .top,
                           proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+    }
+}
+
+/// A reply the user hasn't seen, on a bot's or a room's face on Bots Home
+/// (issue 4349): the gold dot a Chats row and a project's tile wear.
+/// What needs the user outranks it, so a face shows one or the other.
+struct BotsHomeUnreadDot: View {
+    var size: CGFloat = 14
+
+    var body: some View {
+        Circle()
+            .fill(Color.conduitAccent)
+            .frame(width: size, height: size)
+            .overlay(Circle().strokeBorder(Color(.systemBackground), lineWidth: 2))
+            .accessibilityHidden(true)
     }
 }
 
@@ -2709,5 +2751,14 @@ struct BotPortraitMotion: ViewModifier {
                 .opacity(0.9 * (1 - progress))
                 .allowsHitTesting(false)
         }
+    }
+}
+
+extension BotPortraitStatus {
+    /// Something waits on the user: its count takes the face's corner,
+    /// where the unread dot would go (issue 4349).
+    var isNeedsYouForDot: Bool {
+        if case .needsYou = self { return true }
+        return false
     }
 }

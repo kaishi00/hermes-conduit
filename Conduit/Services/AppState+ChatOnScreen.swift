@@ -59,6 +59,8 @@ extension AppState {
     /// leave this device's Notification Center, and the Watch's with the
     /// iPhone's (#1579; a room's, issue 2064). Other devices keep theirs.
     func clearShownChatNotifications() {
+        // The room on screen's dot on Bots Home goes with them (issue 4349).
+        noteShownRoomSeen()
         // A sheet over the chat (Settings, a voice sheet, the chat's own
         // Artifacts or Rename, the bot's screen, Usage Details) hides it:
         // what arrives meanwhile hasn't been read. Closing it clears

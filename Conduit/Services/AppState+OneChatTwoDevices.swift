@@ -433,6 +433,7 @@ extension AppState {
         catalogChangeSignal.noteChanged()
         readPendingCatalogChange()
         scheduleHermesInboxRefresh()
+        scheduleBotsHomeRosterReread()
     }
 
     /// Reads the catalog for a pending `sessions.changed` when it may: not

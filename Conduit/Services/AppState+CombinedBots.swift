@@ -471,6 +471,8 @@ extension AppState {
                 glows: combinedDashboardGlows(id, bots: bots, avatars: avatars),
                 hiddenBots: snapshot.bots.filter(\.isHiddenByMeta)
             )
+            // A bot first seen there starts with its Bot Chat read (issue 4349).
+            seedBotsHomeReadBaselines(bots: bots, dashboardID: id)
             // Its Bot Chats in Siri, Spotlight and the widgets.
             publishCombinedWidgetWorkspaces()
         }
