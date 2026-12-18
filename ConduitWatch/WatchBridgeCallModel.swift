@@ -827,6 +827,7 @@ final class WatchBridgeCallModel: ObservableObject {
                 "greetingApplied": info.greetingApplied,
                 "gaEvents": info.gaEvents,
                 "voiceInstructions": info.voiceInstructions != nil,
+                "briefingRest": info.briefingRest?.count ?? 0,
             ])
             // The host's rates are fixed for wire version 1; other rates
             // would play at the wrong speed and send mis-framed audio.
@@ -854,6 +855,14 @@ final class WatchBridgeCallModel: ObservableObject {
             if info.gaEvents, let briefing, !briefing.isEmpty {
                 let briefing = GPTLiveProtocol.briefing(briefing, withVoiceInstructions: info.voiceInstructions)
                 for message in GPTLiveProtocol.contextAppendMessages(briefing, channel: .instructions, dialect: .ga) {
+                    sendEvent(message, counted: false)
+                }
+            }
+            // The host seeded the start of a briefing too long for the
+            // session; the rest (the profile's voice instructions among it)
+            // follows, as on the iPhone (issues 4342, 4846).
+            if !info.gaEvents, let rest = info.briefingRest {
+                for message in GPTLiveProtocol.contextAppendMessages(rest, channel: .instructions, dialect: info.gptLiveDialect) {
                     sendEvent(message, counted: false)
                 }
             }

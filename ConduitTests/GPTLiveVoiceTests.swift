@@ -1158,6 +1158,7 @@ extension VoiceConversationControllerTests {
         headsetMute: HeadsetMicrophoneMute? = nil,
         openingPrompt: String? = nil,
         openingRecoveryLine: String? = nil,
+        briefing: String = "[rules]",
         speakLine: @escaping @MainActor (String) async -> Void = { _ in },
         clock: @escaping () -> Date
     ) -> (GPTLiveConversationController, FakeGPTLiveSessionControl, VoiceBackgroundJobSupervisor, FakeVoiceJobBackend) {
@@ -1168,7 +1169,7 @@ extension VoiceConversationControllerTests {
         let controller = GPTLiveConversationController(
             makeSession: { _ in session },
             availability: { try await client.availability() },
-            briefing: { "[rules]" },
+            briefing: { briefing },
             openingPrompt: { openingPrompt },
             openingRecoveryLine: { openingRecoveryLine },
             speakLine: speakLine,
@@ -1619,14 +1620,13 @@ extension VoiceConversationControllerTests {
     }
 
     func testGPTLiveSendsTheProfilesVoiceInstructionsWithABriefingTheHostDidntTake() async {
-        let (controller, session, _, _) = makeGPTController(clock: Date.init)
+        let (controller, session, _, _) = makeGPTController(briefing: "[rules]\nLanguage: speak English.", clock: Date.init)
         session.voiceInstructions = "<voice_instructions>\nCall me Captain.\n</voice_instructions>"
         await controller.start()
         session.becomeReady()
         let sent = session.appended.filter { $0.channel == .instructions }.map(\.text).joined()
         XCTAssertTrue(sent.contains("<voice_instructions>\nCall me Captain.\n</voice_instructions>"), "Issue 4846: they reach the model on the GA endpoint")
-        XCTAssertLessThan(sent.range(of: "</voice_instructions>")!.lowerBound, sent.range(of: "\nLanguage: ", options: .backwards)!.lowerBound,
-                          "the language rule still ends the briefing")
+        XCTAssertTrue(sent.contains("</voice_instructions>\nLanguage: speak English."), "the language rule still ends the briefing")
         controller.stop()
     }
 
