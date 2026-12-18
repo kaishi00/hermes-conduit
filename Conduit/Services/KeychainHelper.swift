@@ -442,12 +442,16 @@ enum KeychainHelper {
         delete(account: scopedAccount(dashboardCookieKey, dashboardID: dashboardID))
     }
 
-    static func saveCredentials(_ credentials: DashboardCredentials, dashboardID: UUID) {
-        guard let data = try? JSONEncoder().encode(credentials) else { return }
+    /// Whether the Keychain took it (issue 4852: a caller that would undo
+    /// something on a failed write knows it failed).
+    @discardableResult
+    static func saveCredentials(_ credentials: DashboardCredentials, dashboardID: UUID) -> Bool {
+        guard let data = try? JSONEncoder().encode(credentials) else { return false }
         let account = scopedAccount(credentialsKey, dashboardID: dashboardID)
-        save(data, account: account, accessibility: credentialsAccessibility)
+        guard save(data, account: account, accessibility: credentialsAccessibility) else { return false }
         // Saved over an earlier build's password, the item kept its class.
         moveCredentialsAccessibility(account: account, force: true)
+        return true
     }
 
     static func loadCredentials(dashboardID: UUID) -> DashboardCredentials? {

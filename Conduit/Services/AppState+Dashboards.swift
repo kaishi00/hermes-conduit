@@ -15,6 +15,8 @@ import OSLog
 import UIKit
 import WebKit
 
+private let dashboardsLogger = Logger(subsystem: "com.milim.relay", category: "Dashboards")
+
 extension AppState {
     // MARK: - Dashboard-scoped presentation (#148)
 
@@ -608,9 +610,14 @@ extension AppState {
         // Its kept connection is to the old address, and so is a quiet
         // sign-in still out.
         letGoCombinedDashboard(id)
-        if let previous = savedDashboardRegistry.dashboards[index].pendingURL, previous != url,
+        // Another spelling of the same server is no other address (issue
+        // 4851): a password saved for it still answers there, and for the
+        // server the dashboard is on now.
+        let current = savedDashboardRegistry.dashboards[index].normalizedURL
+        if let previous = savedDashboardRegistry.dashboards[index].pendingURL,
+           !Self.isSameAddress(previous, url), !Self.isSameAddress(previous, current),
            let credentials = KeychainHelper.loadCredentials(dashboardID: id),
-           Self.normalizedDashboardURL(credentials.baseURL) == previous {
+           Self.isSameAddress(Self.normalizedDashboardURL(credentials.baseURL), previous) {
             clearSavedPassword(dashboardID: id)
         }
         var registry = savedDashboardRegistry
@@ -660,11 +667,20 @@ extension AppState {
             let savedForOld = Self.normalizedDashboardURL(credentials.baseURL) == oldURL
                 || SavedDashboardAddress.isSameListener(Self.normalizedDashboardURL(credentials.baseURL), oldURL)
             if sameHermes, sameListener || SavedDashboardAddress.isSecure(newURL), savedForOld {
-                KeychainHelper.saveCredentials(
+                let carried = KeychainHelper.saveCredentials(
                     DashboardCredentials(baseURL: newURL, username: credentials.username,
                                          password: credentials.password, requiresFaceID: credentials.requiresFaceID),
                     dashboardID: id
                 )
+                // A write the Keychain refused changes nothing (issue 4852):
+                // within one server the move waits, still staged, for the
+                // next sign-in to try again, and the password stays where it
+                // was. A move to https goes on without it, below, so it
+                // isn't left to be sent over http.
+                if !carried, sameListener {
+                    dashboardsLogger.error("Dashboard move waits: the Keychain refused the saved password at the new address")
+                    return savedDashboardRegistry.dashboard(with: id)
+                }
                 // A password that didn't move would still be sent to the old
                 // address, over http after a move to https: it goes instead.
                 if KeychainHelper.loadCredentials(dashboardID: id).map({ Self.normalizedDashboardURL($0.baseURL) }) != newURL {
@@ -739,16 +755,24 @@ extension AppState {
     /// move would send that dashboard's next sign-in here: it goes too.
     private func dropPendingDashboardMoves(toNormalizedURL url: String) {
         var registry = savedDashboardRegistry
-        for index in registry.dashboards.indices where registry.dashboards[index].pendingURL == url {
+        // Spelled another way, it's the same address (issue 4851).
+        for index in registry.dashboards.indices
+        where registry.dashboards[index].pendingURL.map({ Self.isSameAddress($0, url) }) == true {
             let id = registry.dashboards[index].id
             if let credentials = KeychainHelper.loadCredentials(dashboardID: id),
-               Self.normalizedDashboardURL(credentials.baseURL) == url {
+               Self.isSameAddress(Self.normalizedDashboardURL(credentials.baseURL), url) {
                 clearSavedPassword(dashboardID: id)
             }
             registry.dashboards[index].pendingURL = nil
         }
         guard registry != savedDashboardRegistry else { return }
         commitDashboardRegistry(registry)
+    }
+
+    /// One server however it's spelled: host case and the scheme's own
+    /// port, as the conflict lookups compare (`isSameListener`).
+    static func isSameAddress(_ a: String, _ b: String) -> Bool {
+        a == b || SavedDashboardAddress.isSameListener(a, b)
     }
 
     private static func normalizedDashboardURL(_ url: String) -> String {

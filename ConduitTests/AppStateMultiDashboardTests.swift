@@ -1044,6 +1044,76 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: lan.id), "Not sent to the old address over http")
     }
 
+    /// Issue 4852: within one server, a password the Keychain won't write at
+    /// the new spelling stays where it was, and the move waits for the next
+    /// sign-in instead of signing the dashboard out of it.
+    func testAPasswordTheKeychainWontMoveWithinOneServerStaysAndTheMoveWaits() {
+        let mac = dashboard("Mac", "https://mac.lan")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac]))
+        let password = DashboardCredentials(baseURL: "https://mac.lan", username: "hermes", password: "s3cret", requiresFaceID: false)
+        KeychainHelper.saveCredentials(password, dashboardID: mac.id)
+        appState.stageDashboardMove(mac.id, toNormalizedURL: "https://mac.lan:443")
+        backend.failingAccounts = [KeychainHelper.scopedAccount("hermes-conduit.credentials.v1", dashboardID: mac.id)]
+
+        appState.settlePendingDashboardMove(mac.id)
+
+        let waiting = appState.savedDashboardRegistry.dashboard(with: mac.id)
+        XCTAssertEqual(waiting?.normalizedURL, "https://mac.lan")
+        XCTAssertEqual(waiting?.pendingURL, "https://mac.lan:443", "still staged")
+        XCTAssertEqual(KeychainHelper.loadCredentials(dashboardID: mac.id), password, "the password stays")
+
+        backend.failingAccounts = []
+        appState.settlePendingDashboardMove(mac.id)
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: mac.id)?.normalizedURL, "https://mac.lan:443")
+        XCTAssertNil(appState.savedDashboardRegistry.dashboard(with: mac.id)?.pendingURL)
+        XCTAssertEqual(KeychainHelper.loadCredentials(dashboardID: mac.id)?.password, "s3cret")
+    }
+
+    /// Issue 4851: editing a staged move to another spelling of the same
+    /// server keeps the password saved for it; so does staging the
+    /// dashboard's own server spelled another way.
+    func testRespellingAStagedMoveKeepsItsPassword() {
+        let mac = dashboard("Mac", "https://mac.lan")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac]))
+        let password = DashboardCredentials(baseURL: "https://mac.lan:443", username: "hermes", password: "s3cret", requiresFaceID: false)
+        KeychainHelper.saveCredentials(password, dashboardID: mac.id)
+        appState.stageDashboardMove(mac.id, toNormalizedURL: "https://mac.lan:443")
+
+        appState.stageDashboardMove(mac.id, toNormalizedURL: "https://Mac.lan")
+        XCTAssertEqual(KeychainHelper.loadCredentials(dashboardID: mac.id), password, "the same server")
+
+        // A move to another server still drops the password saved for the
+        // move it replaces.
+        appState.stageDashboardMove(mac.id, toNormalizedURL: "https://studio.lan")
+        XCTAssertEqual(KeychainHelper.loadCredentials(dashboardID: mac.id), password, "saved for the server it's on")
+        let elsewhere = DashboardCredentials(baseURL: "https://studio.lan", username: "hermes", password: "other", requiresFaceID: false)
+        KeychainHelper.saveCredentials(elsewhere, dashboardID: mac.id)
+        appState.stageDashboardMove(mac.id, toNormalizedURL: "https://lab.lan")
+        XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: mac.id), "saved for a move called off")
+    }
+
+    /// Issue 4851: moves staged onto an address another dashboard took are
+    /// called off however they spell it, with the passwords saved for them.
+    func testMovesOntoATakenAddressAreCalledOffHoweverTheySpellIt() {
+        let mac = dashboard("Mac", "https://mac.lan")
+        let lab = dashboard("Lab", "https://lab.lan")
+        let vps = dashboard("VPS", "https://vps.example")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: vps.id, dashboards: [mac, lab, vps]))
+        appState.stageDashboardMove(mac.id, toNormalizedURL: "https://vps.example:443")
+        appState.stageDashboardMove(lab.id, toNormalizedURL: "https://VPS.example")
+        KeychainHelper.saveCredentials(
+            DashboardCredentials(baseURL: "https://VPS.example", username: "hermes", password: "s3cret", requiresFaceID: false),
+            dashboardID: lab.id
+        )
+
+        appState.settlePendingDashboardMove(mac.id)
+
+        XCTAssertNil(appState.savedDashboardRegistry.dashboard(with: mac.id)?.pendingURL)
+        XCTAssertNil(appState.savedDashboardRegistry.dashboard(with: lab.id)?.pendingURL)
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: lab.id)?.normalizedURL, "https://lab.lan")
+        XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: lab.id), "saved for the move called off")
+    }
+
     /// Issue 4710: a removal the list can't save removes nothing, and says so.
     func testARemovalTheListCantSaveRemovesNothing() {
         let mac = dashboard("Mac", "https://mac.tailnet.ts.net")
