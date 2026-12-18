@@ -1009,6 +1009,11 @@ final class ConnectionBotsRead {
     /// there was none to open): never from a `value()` that waits for the
     /// bots ahead of that chat.
     var onChatOpened: (@MainActor () -> Void)?
+    /// The hook ran: a sync that stopped before its chat opened (a
+    /// notification tap waiting, superseded work) leaves it false, so the
+    /// pass after the sync is the group's first and tries one waiting on a
+    /// retry at once.
+    private(set) var ranChatOpenedHook = false
 
     init(_ read: @escaping @MainActor () async -> Void) {
         self.read = read
@@ -1019,7 +1024,10 @@ final class ConnectionBotsRead {
     func chatOpened() {
         let hook = onChatOpened
         onChatOpened = nil
-        if !cancelled { hook?() }
+        if !cancelled, let hook {
+            ranChatOpenedHook = true
+            hook()
+        }
         start()
     }
 

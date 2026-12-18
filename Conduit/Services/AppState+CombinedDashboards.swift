@@ -766,8 +766,8 @@ extension AppState {
         }
     }
 
-    /// Once the dashboard on screen has connected and synced (at launch, on
-    /// a return to Conduit, after a switch): every other combined dashboard
+    /// Once the dashboard on screen has connected and its open chat has
+    /// opened (at launch, on a return to Conduit, after a switch): every other combined dashboard
     /// not yet kept signs in quietly beside it, up to the cap. One that
     /// needs typing, or a Face ID unlock this launch hasn't had, is left
     /// for a tap.

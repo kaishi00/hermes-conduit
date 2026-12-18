@@ -95,9 +95,6 @@ final class AppStateMultiDashboardTests: XCTestCase {
 
     // MARK: - Busy mode on a profile switch
 
-    /// A profile switched to shows the busy mode it last had on this
-    /// dashboard at once, before Hermes is asked again (#1443), and Hermes'
-    /// own default when it never had one here.
     /// The rest of a combined group signs in once the chat on screen has
     /// opened: a wait for the bots ahead of that chat (none on hand) reads
     /// them without starting it, and the hook runs once.
@@ -110,14 +107,32 @@ final class AppStateMultiDashboardTests: XCTestCase {
         await botsRead.value()
         XCTAssertEqual(reads, 1)
         XCTAssertEqual(opened, 0, "Waiting for the bots ahead of the chat starts no sign-in")
+        XCTAssertFalse(botsRead.ranChatOpenedHook, "The pass after the sync is then the group's first")
 
         botsRead.chatOpened()
         botsRead.chatOpened()
         await botsRead.value()
         XCTAssertEqual(opened, 1, "Once, when the chat has opened")
+        XCTAssertTrue(botsRead.ranChatOpenedHook)
         XCTAssertEqual(reads, 1, "The read itself goes once")
     }
 
+    /// A cancelled read runs no hook, so its connect's pass after the sync
+    /// counts as the group's first.
+    func testACancelledBotsReadRunsNoChatOpenedHook() async {
+        var opened = 0
+        let botsRead = ConnectionBotsRead {}
+        botsRead.onChatOpened = { opened += 1 }
+        botsRead.cancel()
+        botsRead.chatOpened()
+        await botsRead.value()
+        XCTAssertEqual(opened, 0)
+        XCTAssertFalse(botsRead.ranChatOpenedHook)
+    }
+
+    /// A profile switched to shows the busy mode it last had on this
+    /// dashboard at once, before Hermes is asked again (#1443), and Hermes'
+    /// own default when it never had one here.
     func testAProfileSwitchedToShowsItsLastBusyModeAtOnce() {
         let appState = makeAppState(registry: SavedDashboardRegistry())
         defaults.set("server-a", forKey: AppState.chatResumeServerIdentityKey)
