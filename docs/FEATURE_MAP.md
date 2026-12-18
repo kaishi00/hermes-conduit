@@ -3339,14 +3339,40 @@ pulse where`, `pulse spots` and `pulse status` commands (`pulse status` shows Wh
 
 **Checked:** 2026-12-15, #4612 (issue 4595: both CLMonitors run under background location's Always service session, so arrivals and departures come as they happen; Pulse, the notifier and Settings needed no change); 2026-12-14, #4569 (Settings > Pulse names the condition that stops this iPhone watching shops; Detail not Precise, iOS access, or not sharing; tested in LocationSpotsTests); 2026-12-11, #4399 (clears `LocationHostPass` when background location sharing turns off and refreshes it on re-enable; tested); 2026-11-10, #2136 with notifier #684 (a held pick's card stays on what it's about; the app draws it as given and needed no change); 2026-11-05, #1793 (the place editor built from Settings' cards, see Sheets in Settings' look); 2026-11-03, #1683 (the saved places' monitor reopens when its events end, as walking past's did; the saved-place monitor added to Code); 2026-10-31, #1555 (Settings > Pulse opens on its kept state, which never stops this iPhone's watches: only Pulse's answer does; the stores needed no change); 2026-10-30, #1542 (All history stays after the host's 2000 limit and stops at the oldest reading; the stores needed no change); 2026-10-29, #1517 (the `pulse` branch merged into main: the app paths it lists are on main now; nothing else changed); 2026-10-28, #1462 (the notifier code it lists moved from dashboard/plugin_api.py to dashboard/api/, one module per feature, notifier #449); 2026-10-28, at #1427, carrying #1426 from the `pulse` branch (the Walking past switch and its caption in Settings > Pulse, closing that gap, with the plugin version that shows it and the Location settings its lines follow; the shops' deletion cites the walking-past decision); at #1423, carrying the `pulse` branch's entry: #1414 (walking past, from notifier #435 and the app's spot watcher; the rest as at #1379).
 
+## Needs you widget
+
+A tap opens the existing Needs you list after sign-in. Small and medium
+widgets can show waiting counts from the foreground read.
+
+**Siblings:** the foreground Needs you list and dashboard choice on launch ·
+the launcher widget bundle and URL router · `docs/WIDGETS.md`. No new
+notifier or Watch behavior.
+
+**Desktop app:** not applicable, this is an iOS Home Screen widget.
+
+**Code**
+- Bundle and view in `ConduitWidgets/LauncherWidgets.swift` and `ConduitWidgets/NeedsYouWidget.swift`.
+- Counts in `Shared/Widgets/NeedsYouWidgetSnapshot.swift`, `Conduit/Services/AppState+NeedsYou.swift` and `Conduit/Services/AppState+NeedsYouWidget.swift`.
+- Routing and reset in `Conduit/Services/AppState+WidgetLaunch.swift`, `Conduit/Views/RootView.swift`, `Conduit/Services/AppState.swift` and `Conduit/Services/AppState+Connection.swift`.
+- Tests in `ConduitTests/NeedsYouWidgetTests.swift`.
+
+**Rulings**
+- The widget only opens the list. Counts are opt-in, scoped to the current
+  workspace, cleared on scope changes and unavailable after 15 minutes.
+  The snapshot contains no credentials or task content.
+
+**Open gaps**
+- WidgetKit controls when a timeline reload appears.
+
+**Checked:** 2026-12-18, #4876 (workspace changes and launch routing).
+
 ## Launcher widgets
 
 The Native and Conduit-chan Home Screen widgets, in small, medium and large
 (issue 1532), and the Bots widget, medium and large (issue 3666). Each instance picks a workspace (or follows the one in use) and
 a conversation. Medium opens or resumes that conversation, starts a new chat
 or starts Talk; large adds the workspace's other saved chats under it; small
-takes one tap, so it opens what its Small size opens picks. The Needs you
-widget opens the existing list, with optional short-lived counts.
+takes one tap, so it opens what its Small size opens picks.
 
 **Siblings:** the widget tap's route (`conduit://widget/`, the same three
 actions for every size) · the app's widget snapshot (the chats the picker and
@@ -3362,8 +3388,7 @@ chats in Spotlight and Siri (read the same snapshot; not needed) · a Lock
 Screen size (gap) · the Mac (gap) · the Watch's widgets (their own app; not
 needed) · Apple HomeView (a tap can't open Conduit there, so the launchers
 only show; Night Mode's vibrant drawing done; see the Pulse widget for its
-buttons) · the Needs you widget, with the existing in-app list and foreground
-wait read (done) · docs/WIDGETS.md · README.md
+buttons) · docs/WIDGETS.md · README.md
 
 **Desktop app:** not applicable: iOS widgets are phone-only.
 
@@ -3374,10 +3399,7 @@ wait read (done) · docs/WIDGETS.md · README.md
 - App: `Conduit/Services/WidgetSnapshotPublisher.swift` and `Conduit/Services/AppState+Widgets.swift` (the snapshot), `Conduit/Services/AppState+WidgetLaunch.swift` (the tap's route), `Conduit/Services/AppState+FarNotification.swift` (openWidgetChatInPlace: another combined dashboard's chat opened in place, a Bot Chat (a `.bot` link, by its chat's id or its link's bot; a chat's link to its Pulse chat goes on as before) through openFarBotChatInPlace(of:); tests `ConduitTests/CrossProfilePresentationCacheTests.swift` testAWidgetOrSiriChatOfAKeptDashboardOpensInPlaceThroughItsKeptConnection, testAKeptDashboardsBotChatPushLinkAndWidgetOpenInPlace)
 - Tests: `ConduitTests/WidgetSnapshotTests.swift` (selection, the large list, the small tap), `ConduitTests/WidgetConfigurationTests.swift`, `ConduitTests/WidgetLaunchLinkTests.swift`, `ConduitTests/WidgetLaunchCoordinatorTests.swift`
 
-- Needs you widget: `ConduitWidgets/NeedsYouWidget.swift`, `Shared/Widgets/NeedsYouWidgetSnapshot.swift`, `Conduit/Services/AppState+NeedsYouWidget.swift`; tested in `ConduitTests/NeedsYouWidgetTests.swift`.
-
 **Rulings**
-- Needs you is open-only and counts are opt-in, current workspace only, and stale after 15 minutes; no credentials or task content enter its snapshot.
 - The small size is one tap target (WidgetKit takes no links there). It opens the conversation by default; New Chat or Talk when picked, falling back to the conversation (or its Open Conduit recovery) while that action has no link (#2264).
 - The large size lists up to four of the workspace's other saved chats, in the snapshot's order (the last used, pinned, then recent), never the one shown above them; two at accessibility text sizes, so the last row still fits. With Hide conversation title on, or while the widget says Open Conduit to refresh, it lists none: titles stay off a widget that hides them (#2264).
 - Titles and workspace labels are privacy-sensitive, so a locked StandBy redacts them (#550).
@@ -3392,7 +3414,7 @@ wait read (done) · docs/WIDGETS.md · README.md
 - Whether the launcher widgets load on a Mac is untried (see Live Activity for a running turn). Since Conduit needs iOS 18, that's macOS 15 or later: macOS 14 can't install it (#3654).
 - Not tried on a device: the small and large layouts on the smallest and largest phones and iPad, and the vibrant artwork in StandBy at night and on HomeView.
 
-**Checked:** 2026-12-18, #4876 (added the opt-in Needs you widget, fenced late reads across profile changes and gated taps on sign-in); 2026-12-11, #4402 (added `WidgetReloadDebouncer` with `.background` flush, `WidgetBots` diffing, 45-min refresh cadence, fixed `project.yml` `ConduitWidgets` strip-localizations path, and removed invalid small `PulseWidget` `Link`; tested); 2026-12-05, #3997 (carries #3654 up to date with main: Conduit needs iOS 18, so the Mac gap is macOS 15 and later); 2026-12-03, #3800 (#3785's review leftovers: a stored plain last chat, a padded id and a hidden bot with no canonical chat listed, tested); 2026-12-03, #3785 (another combined dashboard's last chat and stored choices drop the Bot Chat of a bot hidden there, from the hidden bots its read keeps, tested; the open gap closed); 2026-12-02, #3775 (#3773's leftovers: faces keep their detail on a tinted or clear Home Screen; the snapshot no longer offers the last Bot Chat of a bot hidden since on the dashboard in use, for the launchers, Siri and the Bots widget alike, tested); 2026-12-02, #3773 (the Bots widget, issue 3666, reading the workspace in use only, so a bot deleted since doesn't come back from another profile's older record; the 40 Bot Chat cap tested; the launchers unchanged but for the snapshot keeping every Bot Chat); 2026-11-23, #3193 (#3192's review: a widget's far chat link (`.dashboard`) to that dashboard's Pulse chat goes on as before, never opened as a Bot Chat, while a bot's link (`.bot`) opens its Bot Chat as the switch's launch would; tested); 2026-11-23, #3192 (a kept dashboard's Bot Chat from a widget or Siri opens in place through its bot's open, no switch, tested; the desktop has no widgets); 2026-11-22, #3063 (another combined dashboard's chat from a widget opens in place, no switch, tested); 2026-11-20, #2892 (the bundle adds the Plan limits widget; the launchers unchanged); 2026-11-19, #2863 (the New Chat shortcut goes through the New Chat launch, with its own origin; a widget's still keeps the keyboard down, tested); 2026-11-15, #2587 (vibrant artwork; HomeView, issue 2561); 2026-11-12, #2264.
+**Checked:** 2026-12-11, #4402 (added `WidgetReloadDebouncer` with `.background` flush, `WidgetBots` diffing, 45-min refresh cadence, fixed `project.yml` `ConduitWidgets` strip-localizations path, and removed invalid small `PulseWidget` `Link`; tested); 2026-12-05, #3997 (carries #3654 up to date with main: Conduit needs iOS 18, so the Mac gap is macOS 15 and later); 2026-12-03, #3800 (#3785's review leftovers: a stored plain last chat, a padded id and a hidden bot with no canonical chat listed, tested); 2026-12-03, #3785 (another combined dashboard's last chat and stored choices drop the Bot Chat of a bot hidden there, from the hidden bots its read keeps, tested; the open gap closed); 2026-12-02, #3775 (#3773's leftovers: faces keep their detail on a tinted or clear Home Screen; the snapshot no longer offers the last Bot Chat of a bot hidden since on the dashboard in use, for the launchers, Siri and the Bots widget alike, tested); 2026-12-02, #3773 (the Bots widget, issue 3666, reading the workspace in use only, so a bot deleted since doesn't come back from another profile's older record; the 40 Bot Chat cap tested; the launchers unchanged but for the snapshot keeping every Bot Chat); 2026-11-23, #3193 (#3192's review: a widget's far chat link (`.dashboard`) to that dashboard's Pulse chat goes on as before, never opened as a Bot Chat, while a bot's link (`.bot`) opens its Bot Chat as the switch's launch would; tested); 2026-11-23, #3192 (a kept dashboard's Bot Chat from a widget or Siri opens in place through its bot's open, no switch, tested; the desktop has no widgets); 2026-11-22, #3063 (another combined dashboard's chat from a widget opens in place, no switch, tested); 2026-11-20, #2892 (the bundle adds the Plan limits widget; the launchers unchanged); 2026-11-19, #2863 (the New Chat shortcut goes through the New Chat launch, with its own origin; a widget's still keeps the keyboard down, tested); 2026-11-15, #2587 (vibrant artwork; HomeView, issue 2561); 2026-11-12, #2264.
 
 ## Pulse widget
 

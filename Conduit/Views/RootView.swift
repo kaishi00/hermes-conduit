@@ -100,6 +100,15 @@ struct RootView: View {
             ConnectLinkSheet(link: link)
                 .environmentObject(appState)
         }
+        // A widget tap opens the list, not an approval. Keep the intent
+        // until the primary window is connected and past sign-in.
+        .sheetAboveAll(item: Binding(
+            get: { isPrimaryWindow ? appState.presentedNeedsYouWidgetRequest : nil },
+            set: { if $0 == nil, !appState.showLogin { appState.needsYouWidgetRequest = nil } }
+        ), preferredColorScheme: appState.themePreference.colorScheme) { _ in
+            NeedsYouSheet(store: appState.needsYou)
+                .environmentObject(appState)
+        }
         // A Link invite, deferred while the sign-in screen is up so saved
         // dashboard names stay hidden until Face ID / sign-in completes.
         .sheetAboveAll(item: Binding(
@@ -128,15 +137,6 @@ struct RootView: View {
         // An invite to a room whose notification was tapped: its join card.
         .sheetAboveAll(item: $appState.presentedRoomInvite, preferredColorScheme: appState.themePreference.colorScheme) { invite in
             RoomInviteSheet(invite: invite)
-                .environmentObject(appState)
-        }
-        // A widget tap opens the list, not an approval. Keep the intent
-        // until the primary window is connected and past sign-in.
-        .sheetAboveAll(item: Binding(
-            get: { isPrimaryWindow ? appState.presentedNeedsYouWidgetRequest : nil },
-            set: { if $0 == nil, !appState.showLogin { appState.needsYouWidgetRequest = nil } }
-        ), preferredColorScheme: appState.themePreference.colorScheme) { _ in
-            NeedsYouSheet(store: appState.needsYou)
                 .environmentObject(appState)
         }
         // A feed's report whose notification was tapped.

@@ -137,9 +137,15 @@ final class NeedsYouWidgetAppStateTests: XCTestCase {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let app = AppState(defaults: defaults, loadSavedConnection: false)
+        app.launchAwaitsDashboardChoice = true
         XCTAssertTrue(app.routeWidgetLaunchURL(URL(string: "conduit://widget/needs-you?approve=1")!))
         XCTAssertNil(app.needsYouWidgetRequest)
+        XCTAssertTrue(app.launchAwaitsDashboardChoice)
+        // A saved sign-in already underway must not be started twice.
+        app.isConnecting = true
         XCTAssertTrue(app.routeWidgetLaunchURL(NeedsYouWidgetSnapshot.openURL))
+        XCTAssertFalse(app.launchAwaitsDashboardChoice)
+        app.isConnecting = false
         XCTAssertNotNil(app.needsYouWidgetRequest)
         XCTAssertTrue(app.showLogin)
         let requestID = app.needsYouWidgetRequest?.id
