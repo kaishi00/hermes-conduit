@@ -11,6 +11,7 @@
 //
 
 import SwiftUI
+import Combine
 
 /// How the dock's one line counts the queue.
 enum AuthorityQueueText {
@@ -58,6 +59,9 @@ struct AuthorityQueueRows: View {
     let editing: (QueuedPrompt) -> Void
     /// Folded runs the user opened, by their first row.
     @State private var opened: Set<String> = []
+    /// Whether this chat's reply runs, from its turn's own values: the turn
+    /// isn't observed, and the dock redraws only on a queue change.
+    @State private var replyRunning = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -71,6 +75,7 @@ struct AuthorityQueueRows: View {
                 }
             }
         }
+        .onReceive(turnStates) { replyRunning = $0.isRunning }
     }
 
     private func row(_ row: QueuedPrompt, count: Int, group: QueuedPromptGroup?) -> some View {
@@ -200,10 +205,9 @@ struct AuthorityQueueRows: View {
         return appState.chatBusyInputMode
     }
 
-    /// Whether this chat's reply is running: the open chat's, or a kept chat's own.
-    private var replyRunning: Bool {
-        if let keptChat { return keptChat.isRunning }
-        return appState.turnState.isRunning
+    /// This chat's turn as it changes: the chat on screen's, or a kept chat's own.
+    private var turnStates: AnyPublisher<TurnState, Never> {
+        (keptChat?.state ?? appState.chatOnScreen).turnStateValues
     }
 
     private func send(_ row: QueuedPrompt, as mode: BusyInputMode) async {
