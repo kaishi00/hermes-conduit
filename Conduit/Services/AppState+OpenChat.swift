@@ -2647,11 +2647,6 @@ extension AppState {
         guard farChat == nil else { return }
         let rows = listedRowsOnHand(for: target, savedList: true)
         guard Set(rows.map(\.durableKey)).count == 1, let row = rows.first else { return }
-        // A runtime id alone could be one Hermes reused for another chat:
-        // the route reads the list before trusting it, so only a row stored
-        // under the push's id shows early (catalogListsStoredSession).
-        if target.durableSessionID == nil,
-           !Self.catalogListsStoredSession(target.sessionId, in: [row]) { return }
         var ids = Set(rows.flatMap(\.nestingIDs))
         ids.formUnion([target.sessionId, target.durableSessionID].compactMap { $0 }.filter { !$0.isEmpty })
         // Pulse's chat opens its screen instead.
@@ -2753,6 +2748,11 @@ extension AppState {
     func listOnHandShowsOrdinaryChat(for target: ConduitNotificationTarget, savedList: Bool = false) -> Bool {
         let rows = listedRowsOnHand(for: target, savedList: savedList)
         guard !rows.isEmpty else { return false }
+        // A runtime id alone could be one Hermes reused: only a row stored
+        // under it vouches for the chat (the route's rule,
+        // catalogListsStoredSession).
+        if target.durableSessionID == nil,
+           !Self.catalogListsStoredSession(target.sessionId, in: rows) { return false }
         let botOwned = botOwnedSessionIDs
         return !rows.contains { row in
             BotChatHygiene.isCanonicalBotChatRow(row, roster: botRoster)
