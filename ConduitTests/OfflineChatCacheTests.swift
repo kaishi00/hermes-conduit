@@ -1786,6 +1786,36 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertFalse(ArtifactThumbnailCache.isUnrenderable(forKey: failedAtOneSize))
     }
 
+    /// A thumbnail is kept on the phone for the next launch, by key and
+    /// size (a file replaced at the same path draws anew), and a purge takes
+    /// the kept files too.
+    func testAnArtifactThumbnailIsKeptOnThePhoneUntilThePurge() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ArtifactThumbnails-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let key = ArtifactsListKey.thumbnailCacheKey(dashboard: nil, profile: "default", path: "/root/out/kept.png")
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        }
+        ArtifactThumbnailCache.store(image, forKey: key, size: 1024, in: directory)
+        let file = ArtifactThumbnailCache.diskFile(forKey: key, size: 1024, in: directory)
+        for _ in 0..<100 where !FileManager.default.fileExists(atPath: file.path) {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        // The next launch: nothing in memory, the kept file draws.
+        ArtifactThumbnailCache.shared.removeAllObjects()
+        let kept = await ArtifactThumbnailCache.keptImage(forKey: key, size: 1024, in: directory)
+        XCTAssertNotNil(kept)
+        XCTAssertNotNil(ArtifactThumbnailCache.shared.object(forKey: key), "held in memory once read")
+        let replaced = await ArtifactThumbnailCache.keptImage(forKey: key, size: 2048, in: directory)
+        XCTAssertNil(replaced, "a file replaced at the same path draws anew")
+
+        await ArtifactThumbnailCache.purge(in: directory).value
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertNil(ArtifactThumbnailCache.shared.object(forKey: key))
+    }
+
     func testSignOutWipesTheCopy() {
         let (appState, store, dashboard) = makeAppState()
         seedCopy(store, dashboard: dashboard)

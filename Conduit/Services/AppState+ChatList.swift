@@ -805,6 +805,8 @@ extension AppState {
         forgetLeftBackfilledTranscripts(dashboardID: nil)
         TranscriptImageCache.purge()
         TranscriptPictureMemory.forgetAll()
+        // The Artifacts page's thumbnails kept on the phone too.
+        ArtifactThumbnailCache.purge()
         HTMLPreviewDocuments.shared.removeAll()
         // The summaries describing runs of steps go with the chats.
         forgetStepSummaries(scopePrefix: nil)
