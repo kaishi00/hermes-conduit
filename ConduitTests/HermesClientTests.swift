@@ -2448,6 +2448,7 @@ final class HermesClientTests: XCTestCase {
         )
         _ = try await listenerReload.value
         XCTAssertEqual(listenerParams["session_id"] as? String, "runtime-1")
+        XCTAssertEqual(listenerParams["confirm"] as? Bool, true)
         XCTAssertNil(listenerParams["profile"], "the authority refuses profile on reload.mcp (issue 4894)")
         XCTAssertEqual(listenerParams["always"] as? Bool, true, "the authority keeps always since Hermes 1.0.4")
 
@@ -2464,6 +2465,18 @@ final class HermesClientTests: XCTestCase {
         XCTAssertNil(again["always"])
         XCTAssertNil(again["profile"])
         XCTAssertEqual(again["confirm"] as? Bool, true)
+
+        // A refusal that names another key isn't about always: it stands.
+        sent = listenerSocket.sentTexts.count
+        let otherKey = Task { try await listener.reloadMCP(sessionId: "runtime-1", confirm: true, always: true) }
+        try await answerRequest(on: listenerSocket, after: sent, method: "reload.mcp", error: [
+            "code": 4001, "message": "invalid params", "data": ["reason": "invalid_params", "fields": ["rev"]]
+        ])
+        do {
+            _ = try await otherKey.value
+            XCTFail("a refusal naming another key goes no further")
+        } catch is RpcError {}
+        XCTAssertEqual(listenerSocket.sentTexts.count, sent + 1, "nothing resent")
         listener.disconnect()
     }
 
