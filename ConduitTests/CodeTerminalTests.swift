@@ -6,10 +6,10 @@ private let folder = CodeWorkspace(dashboard: UUID(), baseURL: "https://example.
 private let row = CodeShell(id: "t1", root: folder.folder, title: "Terminal", exited: false)
 
 private func frame(_ type: String, _ end: Int, _ output: [UInt8] = [], start: Int = 0,
-                   shell: String = row.id) -> Data {
+                   shell: String = row.id, title: String = row.title) -> Data {
     try! JSONSerialization.data(withJSONObject: [
         "type": type, "start": start, "end": end, "b64": Data(output).base64EncodedString(),
-        "terminal": ["id": shell, "root": folder.folder, "title": "Terminal", "exited": false]
+        "terminal": ["id": shell, "root": folder.folder, "title": title, "exited": false]
     ])
 }
 
@@ -41,30 +41,95 @@ private final class ScratchHost: CodeHost {
     let workspace = folder
     var current = true
     var creations = 0
+    var holdCreate = false
+    var createReply: CheckedContinuation<CodeShell, Never>?
     var offsets: [Int] = []
     var sockets: [ScratchSocket] = []
     var refuse = false
+    var rows = [row]
+    var renamed: [String] = []
+    var ended: [String] = []
+    var failOpen = false
+    var holdRename = false
+    var renameReply: CheckedContinuation<Void, Never>?
+    var renameReturned = false
+    var holdEnd = false
+    var endReply: CheckedContinuation<Void, Error>?
+
+    func rename(_ shell: CodeShell, title: String) async throws -> CodeShell {
+        if refuse { throw CodeFailure.unavailable }
+        renamed.append(title)
+        if holdRename { await withCheckedContinuation { renameReply = $0 } }
+        renameReturned = true
+        return CodeShell(id: shell.id, root: shell.root, title: title, exited: false)
+    }
+
+    func end(_ shell: CodeShell) async throws {
+        if refuse { throw CodeFailure.unavailable }
+        ended.append(shell.id)
+        if holdEnd { try await withCheckedThrowingContinuation { endReply = $0 } }
+    }
 
     func list() async throws -> [CodeShell] {
         if refuse { throw CodeFailure.unavailable }
-        return [row]
+        return rows
     }
     func create() async throws -> CodeShell {
         creations += 1
+        if holdCreate { return await withCheckedContinuation { createReply = $0 } }
         return row
     }
     func open(id: String, since: Int) async throws -> CodeSocket {
-        XCTAssertEqual(id, row.id)
+        if failOpen { throw CodeFailure.disconnected }
+        let shell = try XCTUnwrap(rows.first { $0.id == id })
         offsets.append(since)
         let socket = ScratchSocket()
         let text = Array("ok".utf8)
-        socket.frames = [frame("hello", 2), frame("output", 2, text)]
+        socket.frames = [frame("hello", 2, shell: id, title: shell.title), frame("output", 2, text, shell: id)]
         sockets.append(socket)
         return socket
     }
 }
 
 final class CodeTerminalTests: XCTestCase {
+    @MainActor
+    func testCreatingKeepsOwnershipUntilReplyEvenIfParkedTabTapped() async {
+        let host = ScratchHost()
+        let model = await attached(host)
+        let other = CodeShell(id: "t2", root: folder.folder, title: "New", exited: false)
+        model.showPicker()
+        await settle { model.phase == .choosing }
+        host.holdCreate = true
+        model.newTerminal()
+        await settle { host.createReply != nil }
+        model.switchTab(row.id)
+        XCTAssertNil(model.selected)
+        host.rows.append(other)
+        host.createReply?.resume(returning: other)
+        await settle { model.phase == .live }
+        XCTAssertEqual(model.selected, other)
+        XCTAssertEqual(model.tabs, [row, other])
+        model.switchTab(row.id)
+        XCTAssertEqual(model.selected, row)
+        model.switchTab(other.id)
+        XCTAssertEqual(model.selected, other)
+        model.activate(false)
+    }
+
+    func testResetTitleIsValidForUnusualFolderNames() throws {
+        for (name, expected) in [
+            ("/", "/"), ("/tmp/  My\t\nWork  /", "My Work"), ("/tmp/ \n\t /", "Terminal"),
+            ("/tmp/a\u{1b}b", "a b"), ("/tmp/\u{7f}", "Terminal"),
+            ("/tmp/   " + String(repeating: "📚", count: 81), String(repeating: "📚", count: 80))
+        ] {
+            let workspace = try XCTUnwrap(CodeWorkspace(dashboard: folder.dashboard, baseURL: folder.baseURL,
+                                                         profile: folder.profile, folder: name))
+            XCTAssertEqual(workspace.defaultTitle, expected)
+            XCTAssertEqual(CodeShell.validTitle(workspace.defaultTitle), expected)
+            XCTAssertEqual(workspace.folder, name)
+        }
+    }
+
     func testFolderAndProfileNeverFallBack() throws {
         XCTAssertEqual(try folder.listPath(),
                        "/api/plugins/conduit_push/terminals?conduit_profile=A%20%26%20B&root=%2Fwork%2FDocs%20%2B%20CLI")
@@ -294,5 +359,231 @@ final class CodeTerminalTests: XCTestCase {
         await Task.yield()
         XCTAssertTrue(host.sockets[0].sent.isEmpty)
         model.activate(false)
+    }
+
+    func testTabNamesAndScopedMutationRoutes() throws {
+        XCTAssertEqual(folder.renamePath, "/api/plugins/conduit_push/terminals/rename?conduit_profile=A%20%26%20B")
+        XCTAssertEqual(try folder.endPath(id: "x&other=y"), folder.createPath + "&id=x%26other%3Dy")
+        XCTAssertThrowsError(try folder.endPath(id: ""))
+        XCTAssertEqual(folder.defaultTitle, "Docs + CLI")
+        XCTAssertEqual(CodeShell.validTitle("  Build 🛠  "), "Build 🛠")
+        XCTAssertNil(CodeShell.validTitle("  "))
+        XCTAssertNil(CodeShell.validTitle("x\u{1b}y"))
+        XCTAssertNil(CodeShell.validTitle(String(repeating: "a", count: 81)))
+        XCTAssertNotNil(CodeShell.validTitle(String(repeating: "🧱", count: 80)))
+    }
+
+    func testTranscriptSearchUsesUnicodeOffsetsAndIgnoresCase() {
+        let search = CodeSearch(data: Data("🧱Log\nlog".utf8))
+        XCTAssertEqual(search.matches("LOG"), [NSRange(location: 2, length: 3), NSRange(location: 6, length: 3)])
+        XCTAssertTrue(search.matches("").isEmpty)
+        XCTAssertTrue(search.matches("other").isEmpty)
+    }
+
+    @MainActor
+    func testSwitchRestoresBufferAndOffsetWithoutAnotherShell() async throws {
+        let host = ScratchHost()
+        let other = CodeShell(id: "t2", root: folder.folder, title: "Other", exited: false)
+        host.rows.append(other)
+        let model = CodeSession(host: host)
+        let display = CodeDisplay()
+        display.bind(model)
+        model.activate(true)
+        await settle { model.phase == .choosing }
+        model.choose(row)
+        await settle { model.phase == .live }
+        let first = display.view
+        first.acceptsInput = true
+        XCTAssertEqual(display.lineKey(home: true), "\u{1b}[H")
+        XCTAssertEqual(display.lineKey(home: false), "\u{1b}[F")
+        first.feed(byteArray: Array("\u{1b}[?1h".utf8)[...])
+        first.updatePointSize(17)
+        XCTAssertTrue(first.getTerminal().applicationCursor)
+        display.requestPaste("blocked\nsecond")
+        XCTAssertTrue(display.confirmPaste)
+        model.showPicker()
+        await settle { model.phase == .choosing }
+        XCTAssertFalse(display.confirmPaste)
+        XCTAssertFalse(first.acceptsInput)
+        XCTAssertTrue(host.sockets[0].cancelled)
+        model.choose(other)
+        await settle { model.phase == .live }
+        XCTAssertFalse(display.view === first)
+        display.sendPaste()
+        display.send(source: first, data: Array("late-key".utf8)[...])
+        model.input("current-key")
+        await settle { host.sockets[1].sent.contains { $0.contains("current-key") } }
+        XCTAssertFalse(host.sockets[1].sent.contains { $0.contains("late-key") })
+        model.moveTab(other.id, by: -1)
+        XCTAssertEqual(model.tabs.map(\.id), [other.id, row.id])
+        model.input("queued-key")
+        model.switchTab(row.id)
+        await settle { model.phase == .live }
+        model.input("back-on-first")
+        await settle { host.sockets[2].sent.contains { $0.contains("back-on-first") } }
+        XCTAssertFalse(host.sockets.flatMap { $0.sent }.contains { $0.contains("queued-key") })
+        XCTAssertTrue(display.view === first)
+        XCTAssertEqual(first.font.pointSize, 17)
+        XCTAssertEqual(display.lineKey(home: true), "\u{1b}OH")
+        XCTAssertEqual(display.lineKey(home: false), "\u{1b}OF")
+        XCTAssertEqual(host.offsets, [0, 0, 2])
+        XCTAssertTrue(host.sockets[1].cancelled)
+        XCTAssertFalse(host.sockets[1].sent.contains { $0.contains("blocked") })
+        XCTAssertEqual(host.creations, 0)
+        model.detach()
+        XCTAssertEqual(model.tabs, [other])
+        XCTAssertTrue(host.ended.isEmpty)
+        model.activate(false)
+    }
+
+    @MainActor
+    func testReattachPicksUpSharedTitleWithoutDiscardingOutput() async throws {
+        let host = ScratchHost()
+        let model = CodeSession(host: host)
+        model.activate(true)
+        await settle { model.phase == .choosing }
+        model.choose(row)
+        await settle { model.phase == .live }
+        model.activate(false)
+        let renamed = CodeShell(id: row.id, root: row.root, title: "Desktop build", exited: false)
+        host.rows = [renamed]
+        model.activate(true)
+        await settle { model.phase == .live }
+        XCTAssertEqual(model.selected, renamed)
+        XCTAssertEqual(model.tabs, [renamed])
+        XCTAssertEqual(host.offsets, [0, 2])
+        XCTAssertTrue(host.renamed.isEmpty)
+        model.activate(false)
+    }
+
+    @MainActor
+    func testRenameResetAndEndRequireCurrentLiveTab() async throws {
+        let host = ScratchHost()
+        let model = CodeSession(host: host)
+        model.activate(true)
+        await settle { model.phase == .choosing }
+        model.choose(row)
+        await settle { model.phase == .live }
+        model.rename("wrong", to: "Ignore")
+        model.end("wrong")
+        model.rename(row.id, to: "  Build  ")
+        await settle { !model.updating }
+        XCTAssertEqual(model.tabs.first?.title, "Build")
+        XCTAssertEqual(model.selected?.title, "Build")
+        host.refuse = true
+        model.rename(row.id, to: "Rejected")
+        await settle { !model.updating }
+        XCTAssertEqual(model.actionError, .rename)
+        XCTAssertEqual(model.selected?.title, "Build")
+        host.refuse = false
+        model.rename(row.id, to: folder.defaultTitle)
+        await settle { !model.updating }
+        XCTAssertEqual(host.renamed, ["Build", folder.defaultTitle])
+        host.current = false
+        model.end(row.id)
+        XCTAssertFalse(model.updating)
+        host.current = true
+        XCTAssertTrue(host.ended.isEmpty)
+        model.end(row.id)
+        model.end(row.id)
+        await settle { model.phase == .choosing }
+        XCTAssertEqual(host.ended, [row.id])
+        XCTAssertTrue(host.sockets[0].cancelled)
+        XCTAssertNil(model.selected)
+        XCTAssertTrue(model.tabs.isEmpty)
+        XCTAssertEqual(host.offsets, [0])
+        model.activate(false)
+    }
+
+    @MainActor
+    func testEndBlocksInputAndARefusalKeepsTheTab() async throws {
+        let host = ScratchHost()
+        let model = await attached(host)
+        let socket = try XCTUnwrap(host.sockets.first)
+        host.holdEnd = true
+        model.end(row.id)
+        await settle { host.endReply != nil }
+        XCTAssertTrue(model.ending)
+        XCTAssertFalse(model.acceptsInput)
+        model.input("blocked")
+        model.detach()
+        model.showPicker()
+        XCTAssertEqual(model.selected, row)
+        host.endReply?.resume(throwing: CodeFailure.unavailable)
+        await settle { !model.ending }
+        XCTAssertEqual(model.actionError, .end)
+        XCTAssertEqual(model.tabs, [row])
+        XCTAssertTrue(model.acceptsInput)
+        XCTAssertFalse(socket.cancelled)
+        model.input("after")
+        await settle { socket.sent.contains { $0.contains("after") } }
+        XCTAssertFalse(socket.sent.contains { $0.contains("blocked") })
+        XCTAssertEqual(host.ended, [row.id])
+        model.activate(false)
+    }
+
+    @MainActor
+    func testRefusedEndAfterLeavingCodeReattaches() async {
+        let host = ScratchHost()
+        let model = await attached(host)
+        host.holdEnd = true
+        model.end(row.id)
+        await settle { host.endReply != nil }
+        model.activate(false)
+        model.activate(true)
+        XCTAssertEqual(host.sockets.count, 1)
+        host.endReply?.resume(throwing: CodeFailure.unavailable)
+        await settle { model.acceptsInput }
+        XCTAssertEqual(model.actionError, .end)
+        XCTAssertEqual(host.sockets.count, 2)
+        XCTAssertEqual(host.offsets, [0, 2])
+        XCTAssertEqual(host.ended, [row.id])
+        model.activate(false)
+    }
+
+    @MainActor
+    func testDetachDuringRenameIgnoresLateReplyEvenAfterReselectingSameID() async {
+        let host = ScratchHost()
+        let model = await attached(host)
+        host.holdRename = true
+        model.rename(row.id, to: "Late")
+        await settle { host.renameReply != nil }
+        XCTAssertTrue(model.updating)
+        model.detach()
+        XCTAssertTrue(host.sockets[0].cancelled)
+        XCTAssertNil(model.selected)
+        XCTAssertTrue(model.tabs.isEmpty)
+        await settle { model.phase == .choosing }
+        model.choose(row)
+        await settle { model.acceptsInput }
+        host.renameReply?.resume()
+        await settle { host.renameReturned }
+        XCTAssertEqual(model.selected, row)
+        XCTAssertEqual(model.tabs, [row])
+        XCTAssertNil(model.actionError)
+        XCTAssertTrue(host.ended.isEmpty)
+        model.activate(false)
+    }
+
+    @MainActor
+    private func attached(_ host: ScratchHost) async -> CodeSession {
+        let model = CodeSession(host: host)
+        model.activate(true)
+        await settle { model.phase == .choosing }
+        model.choose(row)
+        await settle { model.phase == .live }
+        return model
+    }
+
+    @MainActor
+    func testSearchJoinsSoftWrapsButPreservesHardBreaksAndLastRow() {
+        let display = CodeDisplay()
+        let terminal = display.view.getTerminal()
+        terminal.resize(cols: 12, rows: 4)
+        display.view.feed(text: "0123456789ne" + "edle\r\nne\r\nedle")
+        let snapshot = CodeSearch(terminal: terminal)
+        XCTAssertEqual(snapshot.matches("needle").count, 1)
+        XCTAssertEqual(snapshot.matches("ne\nedle").count, 1)
+        XCTAssertTrue(snapshot.text.hasSuffix("edle"))
     }
 }
