@@ -38,6 +38,8 @@ struct CronJobEditorSheet: View {
     @State private var seeded = false
     @State private var isSaving = false
     @State private var error: String?
+    /// The far profile it opened on, if any: its save goes there or nowhere.
+    @State private var openedOn: ChatsFarProfileFocus?
     /// "Let the bot act on it" for a job delivered to a Bot Chat; off, its
     /// report just shows there (cron_bot_chat).
     @State private var botActs = false
