@@ -650,6 +650,14 @@ extension AppState {
                 async let rosterLoad: Void = self.loadChatResumeBotRoster()
                 _ = await (profilesLoad, rosterLoad)
             }
+            // The chat on screen has opened (or there was none to open):
+            // the rest of the group signs in now, beside this one's lists
+            // and history page, not after them. Each has its own socket, so
+            // none goes out ahead of this chat's requests.
+            botEvidence.onChatOpened = { [weak self] in
+                guard let self, self.client === client else { return }
+                self.connectOtherCombinedDashboards()
+            }
             let synced = await withTaskCancellationHandler {
                 await synchronizeTransportContinuation(
                     purpose: continuationPurpose,
@@ -689,8 +697,10 @@ extension AppState {
                 || continuation.handedOffAutomaticIntent
             Task { await loadChatResumeSlashCommands() }
             Task { await refreshNotifierPluginStatus() }
-            // The dashboard on screen first, then the rest of the group.
-            connectOtherCombinedDashboards()
+            // The dashboard on screen first, then the rest of the group:
+            // most started once its chat opened (onChatOpened above); this
+            // catches any that pass left, such as one past the cap.
+            connectOtherCombinedDashboards(leavingWaitingRetries: true)
         } catch {
             guard let continuation = transportContinuation(
                     purpose: syncPurpose,
@@ -1809,6 +1819,14 @@ extension AppState {
                 async let rosterLoad: Void = self.loadChatResumeBotRoster()
                 _ = await (profilesLoad, rosterLoad)
             }
+            // The chat on screen has opened (or there was none to open):
+            // the rest of the group signs in now, beside this one's lists
+            // and history page, not after them. Each has its own socket, so
+            // none goes out ahead of this chat's requests.
+            botEvidence.onChatOpened = { [weak self] in
+                guard let self, self.client === client else { return }
+                self.connectOtherCombinedDashboards()
+            }
             let synced = await withTaskCancellationHandler {
                 await synchronizeTransportContinuation(
                     purpose: continuationPurpose,
@@ -1841,8 +1859,9 @@ extension AppState {
             Task { await loadChatResumeSlashCommands() }
             Task { await refreshNotifierPluginStatus() }
             // The rest of the combined group connects beside it, as after a
-            // sign-in (the background grace may have let them go).
-            connectOtherCombinedDashboards()
+            // sign-in (the background grace may have let them go); most
+            // started once its chat opened (onChatOpened above).
+            connectOtherCombinedDashboards(leavingWaitingRetries: true)
         } catch {
             guard refreshTransportContinuation(),
                   let activeClient = self.client, activeClient === client else { return }

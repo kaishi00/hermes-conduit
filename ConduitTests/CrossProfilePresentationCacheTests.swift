@@ -1910,6 +1910,38 @@ extension CrossProfilePresentationCacheTests {
     /// screen isn't connected: one with nothing to sign in with waits for a
     /// tap; one whose server didn't answer is down and tried again until
     /// it connects; a kept one whose socket drops is down again.
+    /// A connect's second pass, after its sync, leaves a dashboard the
+    /// first pass left waiting on a retry: no second try at once, no
+    /// doubled backoff. A pass of its own (a return, a switch) still tries it.
+    func testTheSecondPassOfAConnectLeavesADashboardWaitingOnItsRetry() async throws {
+        final class Mints { var count = 0 }
+        let mints = Mints()
+        var operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        operations.mintTicket = { _ in
+            mints.count += 1
+            throw DashboardTicketBridgeError.http(status: 503, detail: "")
+        }
+        let (appState, _, vps, _, _) = try await combinedDashboards(operations: operations)
+        appState.isConnected = true
+        appState.combinedDashboardRetryBaseDelay = 60
+        KeychainHelper.saveConnection(HermesConnection(baseUrl: vps.normalizedURL, ticket: "spent"), dashboardID: vps.id)
+
+        appState.connectOtherCombinedDashboards()
+        await waitUntil { appState.combinedDashboardRetries[vps.id]?.task != nil }
+        XCTAssertEqual(mints.count, 1)
+        XCTAssertEqual(appState.combinedDashboardRetries[vps.id]?.attempt, 1)
+
+        appState.connectOtherCombinedDashboards(leavingWaitingRetries: true)
+        XCTAssertFalse(appState.combinedSignInsUnderWay.contains(vps.id), "its retry waits on")
+        XCTAssertNotNil(appState.combinedDashboardRetries[vps.id]?.task)
+        XCTAssertEqual(mints.count, 1)
+
+        appState.connectOtherCombinedDashboards()
+        XCTAssertTrue(appState.combinedSignInsUnderWay.contains(vps.id), "a pass of its own tries it at once")
+        await waitUntil { !appState.combinedSignInsUnderWay.contains(vps.id) }
+        XCTAssertEqual(mints.count, 2)
+    }
+
     func testACombinedDashboardSaysWhyItIsntConnectedAndOneDownIsTriedAgain() async throws {
         final class Mints {
             var failures = 1; var count = 0; var status = 503

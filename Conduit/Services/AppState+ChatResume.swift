@@ -1005,9 +1005,22 @@ final class ConnectionBotsRead {
     private let read: @MainActor () async -> Void
     private var task: Task<Void, Never>?
     private var cancelled = false
+    /// Runs once, when the sync says the chat on screen has opened (or
+    /// there was none to open): never from a `value()` that waits for the
+    /// bots ahead of that chat.
+    var onChatOpened: (@MainActor () -> Void)?
 
     init(_ read: @escaping @MainActor () async -> Void) {
         self.read = read
+    }
+
+    /// The chat on screen has opened, or there was none to open: the
+    /// hook runs, and the read starts if nothing has started it yet.
+    func chatOpened() {
+        let hook = onChatOpened
+        onChatOpened = nil
+        if !cancelled { hook?() }
+        start()
     }
 
     func start() {
