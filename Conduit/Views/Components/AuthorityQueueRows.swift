@@ -39,10 +39,12 @@ enum AuthorityQueueAlternates {
     }
 
     /// Steer shows where Hermes steers the row itself or it has words to
-    /// send; Interrupt where it has words. Never on an automated row (the
-    /// gateway's own) or under another busy mode, where Send now stays.
-    static func offers(_ row: QueuedPrompt, busyMode: BusyInputMode) -> (steer: Bool, interrupt: Bool) {
-        guard busyMode == .queue, !row.automated else { return (false, false) }
+    /// send; Interrupt where it has words. Only while a reply runs, as on
+    /// desktop: with none, a row held behind a cut-off turn would only go to
+    /// the back of the queue. Never on an automated row (the gateway's own)
+    /// or under another busy mode, where Send now stays.
+    static func offers(_ row: QueuedPrompt, busyMode: BusyInputMode, replyRunning: Bool) -> (steer: Bool, interrupt: Bool) {
+        guard busyMode == .queue, replyRunning, !row.automated else { return (false, false) }
         let hasWords = !words(row).isEmpty
         return (row.canSendNow || hasWords, hasWords)
     }
@@ -132,7 +134,7 @@ struct AuthorityQueueRows: View {
             }
             if !store.readOnly {
                 if count == 1 {
-                    let alternates = AuthorityQueueAlternates.offers(row, busyMode: busyMode)
+                    let alternates = AuthorityQueueAlternates.offers(row, busyMode: busyMode, replyRunning: replyRunning)
                     if alternates.steer {
                         Button {
                             Task { await send(row, as: .steer) }
@@ -196,6 +198,12 @@ struct AuthorityQueueRows: View {
     private var busyMode: BusyInputMode {
         if let keptChat { return appState.keptChatBusyInputMode(keptChat) }
         return appState.chatBusyInputMode
+    }
+
+    /// Whether this chat's reply is running: the open chat's, or a kept chat's own.
+    private var replyRunning: Bool {
+        if let keptChat { return keptChat.isRunning }
+        return appState.turnState.isRunning
     }
 
     private func send(_ row: QueuedPrompt, as mode: BusyInputMode) async {

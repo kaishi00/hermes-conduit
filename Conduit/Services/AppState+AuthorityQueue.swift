@@ -4,7 +4,7 @@
 //
 //  The open chat's queue on the gateway's own listener (AuthorityQueue.swift):
 //  what the dock above the composer does with a queued message (Cancel,
-//  Edit, Send now) and with a turn a gateway restart cut off (Discard,
+//  Edit, Send now, and Steer or Interrupt while During a response is Queue) and with a turn a gateway restart cut off (Discard,
 //  Resend). `hermes dashboard` keeps no queue, so none of this shows there.
 //
 

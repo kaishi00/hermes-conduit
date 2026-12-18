@@ -3,7 +3,8 @@
 //  Conduit
 //
 //  Above the composer, on the gateway's own listener (the Webapp): the
-//  chat's messages waiting their turn, each with Send now, Edit and Remove,
+//  chat's messages waiting their turn, each with Send now, Edit and Remove
+//  (Steer and Interrupt in place of Send now while During a response is Queue),
 //  and a turn a gateway restart cut off, with Resend and Discard, since
 //  nothing after it runs until one is chosen. On `hermes dashboard` the
 //  same rows come from the notifier plugin (ChatLiveWork) and show without
