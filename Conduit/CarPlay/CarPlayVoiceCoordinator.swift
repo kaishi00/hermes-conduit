@@ -2164,8 +2164,14 @@ final class CarPlayVoiceCoordinator {
         let request = voiceStartRequest
         let start = Task { @MainActor [weak self] in
             await previous?.value
-            guard let self, self.isCurrent(generation), self.isConnected, self.farAgent == far,
-                  !endCallsOff || self.voiceStartRequest == request else { return }
+            // Asked again after each wait: an End or another agent while
+            // the start waited (a quiet sign-in included) calls it off.
+            let stillWanted = { [weak self] () -> Bool in
+                guard let self else { return false }
+                return self.isCurrent(generation) && self.isConnected && self.farAgent == far
+                    && (!endCallsOff || self.voiceStartRequest == request)
+            }
+            guard let self, stillWanted() else { return }
             let appState = self.lastBoundAppState ?? self.appStateProvider()
             self.forgetStaleFarAgent(appState)
             // On screen now: the start goes on as one on screen.
@@ -2178,7 +2184,11 @@ final class CarPlayVoiceCoordinator {
             // have). One let go meanwhile signs in quietly first
             // (`onFarCallDashboardReaching`), as a Watch call does.
             if appState.canStartLiveCallOnFarDashboard(dashboardID, profile: far.profile, reaching: true),
-               await appState.onFarCallDashboardReaching(dashboardID, profile: far.profile, { await body() }) != nil { return }
+               await appState.onFarCallDashboardReaching(dashboardID, profile: far.profile, {
+                   guard stillWanted() else { return }
+                   await body()
+               }) != nil { return }
+            guard stillWanted() else { return }
             self.farAgent = nil
             guard await self.switchToAgent(far.profile, on: dashboardID, appState: appState, generation: generation) else { return }
             await body()
