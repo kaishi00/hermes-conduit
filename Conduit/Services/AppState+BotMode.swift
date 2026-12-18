@@ -717,21 +717,41 @@ extension AppState {
     /// for its `has_avatar`.
     func recheckBotPictures() async {
         guard servesBotPictureRevisions, isConnected, let bridge = dashboardTicketBridge,
+              let dashboardID = activeDashboardID,
               let path = BotPictureRevisions.route(names: botRoster.map(\.name)) else { return }
         let epoch = botRosterEpoch
-        let dashboardID = activeDashboardID
         guard let response = try? await bridge.requestJSON(path: path, timeoutMilliseconds: 10_000),
               botModeStateIsCurrent(epoch: epoch, dashboardID: dashboardID) else { return }
-        let moves = BotPictureRevisions.moves(seen: botPictureRevisions, answer: response)
+        let key = { (name: String) in Self.botPictureKey(name, dashboardID: dashboardID) }
+        var seen: [String: String] = [:]
+        for bot in botRoster { if let revision = botPictureSeenRevisions[key(bot.name)] { seen[bot.name] = revision } }
+        let moves = BotPictureRevisions.moves(seen: seen, answer: response)
         // Before the revisions publish: the faces' fetch ids change with
         // them, and each moved one must find its picture unread.
         for name in moves.moved {
             botAvatarFetchedGeneration[name] = nil
-            if let dashboardID { botPictureFetchedAt[Self.botPictureKey(name, dashboardID: dashboardID)] = nil }
+            botPictureFetchedAt[key(name)] = nil
+            botPictureMoves[key(name), default: 0] &+= 1
+        }
+        var shown = botPictureRevisions
+        for (name, revision) in moves.revisions {
+            botPictureSeenRevisions[key(name)] = revision
+            shown[name] = revision
         }
         // Published, and the same on most rounds: an equal write redraws.
-        if botPictureRevisions != moves.revisions { botPictureRevisions = moves.revisions }
-        if moves.cameOrWent { await refreshBotRoster() }
+        if botPictureRevisions != shown { botPictureRevisions = shown }
+        guard moves.cameOrWent else { return }
+        await refreshBotRoster()
+        guard botModeStateIsCurrent(epoch: epoch, dashboardID: dashboardID) else { return }
+        // A roster read already out when the picture came or went may
+        // predate it: a bot the roster still has wrong keeps its earlier
+        // revision, so the next round reads the roster again.
+        for name in moves.moved {
+            guard let earlier = seen[name], let revision = moves.revisions[name],
+                  let bot = botRoster.first(where: { $0.name == name }),
+                  bot.hasAvatar == revision.isEmpty else { continue }
+            botPictureSeenRevisions[key(name)] = earlier
+        }
     }
 
     /// A face's part of its fetch id: its picture's revision, so one
@@ -890,6 +910,10 @@ extension AppState {
         let epoch = botRosterEpoch
         let dashboardID = activeDashboardID
         let writeMark = profileAvatarLastWrite[name]
+        // A picture whose file moved on the host during the fetch may have
+        // come back as the old one: it isn't settled (desktop issue 2086).
+        let moveKey = dashboardID.map { Self.botPictureKey(name, dashboardID: $0) }
+        let moveMark = moveKey.flatMap { botPictureMoves[$0] }
         botAvatarFetchInflight[name] = generation
         defer {
             if epoch == botRosterEpoch, botAvatarFetchInflight[name] == generation {
@@ -904,6 +928,7 @@ extension AppState {
             // one, nor a picture this app wrote meanwhile.
             if let fetched = botAvatarFetchedGeneration[name], fetched > generation { return true }
             guard profileAvatarLastWrite[name] == writeMark else { return true }
+            guard moveKey.flatMap({ botPictureMoves[$0] }) == moveMark else { return false }
             // A read with no usable bytes keeps the last picture and is not
             // pinned to the generation, so a retry can still land it.
             guard let data, let image else { return false }

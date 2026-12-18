@@ -1629,6 +1629,14 @@ final class AppState: ObservableObject {
     /// switch back within `botPictureRecheckInterval` shows the phone's
     /// copy instead of downloading it again.
     var botPictureFetchedAt: [String: Date] = [:]
+    /// Each bot's picture revision as the plugin last gave it, by
+    /// dashboard and name like `botPictureFetchedAt` and kept as long, so a
+    /// picture changed on the host while another dashboard showed is read
+    /// again on the way back (desktop issue 2086).
+    var botPictureSeenRevisions: [String: String] = [:]
+    /// How many times each picture's revision moved, by dashboard and name:
+    /// a fetch that started before a move doesn't settle the picture.
+    var botPictureMoves: [String: Int] = [:]
     /// Name to the generation its in-flight fetch serves, so a newer
     /// generation can start its own fetch instead of being deduped away.
     var botAvatarFetchInflight: [String: Int] {
