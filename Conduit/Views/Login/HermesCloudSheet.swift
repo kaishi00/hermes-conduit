@@ -171,6 +171,12 @@ struct HermesCloudSheet: View {
             listing = try await portal.listAgents()
             problem = nil
         } catch {
+            // Signed out meanwhile (here or by the portal): the sheet asks
+            // for a sign-in, and a cancelled list says nothing.
+            if (error as? HermesCloudError) == .cancelled { return }
+            if !portal.signedIn, (error as? HermesCloudError) == .signInEnded {
+                listing = nil
+            }
             problem = (error as? LocalizedError)?.errorDescription
                 ?? AppLocalization.string("Please try again.", table: .connection)
         }

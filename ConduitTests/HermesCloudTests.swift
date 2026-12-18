@@ -68,6 +68,7 @@ final class HermesCloudTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
         kept = nil
         clock = Date(timeIntervalSince1970: 1_800_000_000)
         HermesCloudURLProtocolStub.handler = nil
@@ -255,6 +256,125 @@ final class HermesCloudTests: XCTestCase {
         // The spent refresh token was never sent again.
         XCTAssertEqual(refreshes, 1)
         XCTAssertEqual(HermesCloudURLProtocolStub.requests.last?.value(forHTTPHeaderField: "Authorization"), "Bearer new-access")
+    }
+
+    override func tearDown() {
+        KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend())
+        HermesCloudURLProtocolStub.handler = nil
+        super.tearDown()
+    }
+
+    func testAListOutDuringASignOutIsNeitherKeptNorShown() async throws {
+        let portal = portal()
+        HermesCloudURLProtocolStub.handler = { _ in
+            DispatchQueue.main.sync { MainActor.assumeIsolated { portal.signOut() } }
+            return (200, hermesCloudAgents, [:])
+        }
+        do {
+            _ = try await portal.listAgents()
+            XCTFail("A list from before the sign-out was shown")
+        } catch let error as HermesCloudError {
+            XCTAssertEqual(error, .cancelled)
+        }
+        XCTAssertNil(kept?.tokens)
+        XCTAssertEqual(kept?.bindings, [:])
+    }
+
+    func testAPortalRefusingATokenItJustRenewedEndsTheSignIn() async throws {
+        let portal = portal()
+        HermesCloudURLProtocolStub.handler = { request in
+            if request.url?.path == "/api/agents" { return (401, ["error": "invalid_token"], [:]) }
+            return (200, ["access_token": "new-access", "refresh_token": "new-refresh", "expires_in": 3600], [:])
+        }
+        do {
+            _ = try await portal.listAgents()
+            XCTFail("A refused list listed agents")
+        } catch let error as HermesCloudError {
+            XCTAssertEqual(error, .signInEnded)
+        }
+        // The sheet offers a new sign-in.
+        XCTAssertFalse(portal.signedIn)
+        XCTAssertNil(kept?.tokens)
+    }
+
+    private func cloudSession(portal: HermesCloudPortal) -> NativeOAuthSession {
+        NativeOAuthSession(
+            tokens: NativeOAuthTokenSet(
+                // The session checks expiry against the real clock.
+                accessToken: "agent-bearer-1", refreshToken: "", expiresAt: 0,
+                provider: HermesCloudPortal.agentProvider, userID: "agent-1", cloudAgent: "agent-1"
+            ),
+            dashboardID: UUID(),
+            client: NativeOAuthAPIClient(baseURL: "https://furina.agents.test", sessionConfiguration: configuration()),
+            persistsToKeychain: false,
+            cloudPortal: portal
+        )
+    }
+
+    func testAnAgentsGrantRenewsByExchangeNotByTheDashboard() async throws {
+        let portal = portal()
+        HermesCloudURLProtocolStub.handler = { request in
+            switch request.url?.path {
+            case "/api/agents": return (200, hermesCloudAgents, [:])
+            case "/api/oauth/token":
+                XCTAssertEqual(hermesCloudBody(request)["audience"] as? String, "agent:agent-1")
+                return (200, ["access_token": "agent-bearer-2", "expires_in": 900], [:])
+            case "/api/auth/ws-ticket":
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer agent-bearer-2")
+                return (200, ["ticket": "ticket-1"], [:])
+            default:
+                XCTFail("Unexpected request \(request.url?.path ?? "")")
+                return (404, [:], [:])
+            }
+        }
+        let session = cloudSession(portal: portal)
+        defer { session.invalidate() }
+        let ticket = try await session.mintTicket()
+        XCTAssertEqual(ticket, "ticket-1")
+        XCTAssertEqual(session.currentTokens.accessToken, "agent-bearer-2")
+        XCTAssertEqual(session.currentTokens.cloudAgent, "agent-1")
+        XCTAssertFalse(HermesCloudURLProtocolStub.requests.contains { $0.url?.path == "/auth/native/refresh" })
+    }
+
+    func testAnAgentThePortalNoLongerLetsInEndsItsGrant() async throws {
+        let portal = portal()
+        HermesCloudURLProtocolStub.handler = { request in
+            if request.url?.path == "/api/agents" { return (200, hermesCloudAgents, [:]) }
+            if request.url?.path == "/api/oauth/token" { return (400, ["error": "invalid_target"], [:]) }
+            XCTFail("The dashboard was asked with a grant the portal refused")
+            return (500, [:], [:])
+        }
+        let session = cloudSession(portal: portal)
+        defer { session.invalidate() }
+        do {
+            _ = try await session.mintTicket()
+            XCTFail("A refused agent grant minted a ticket")
+        } catch DashboardTicketBridgeError.signInRequired {}
+    }
+
+    func testAPortalWaitKeepsTheAgentsGrant() async throws {
+        let portal = portal()
+        HermesCloudURLProtocolStub.handler = { request in
+            if request.url?.path == "/api/agents" { return (200, hermesCloudAgents, [:]) }
+            return (429, ["error": "slow_down"], ["Retry-After": "30"])
+        }
+        let session = cloudSession(portal: portal)
+        defer { session.invalidate() }
+        do {
+            _ = try await session.mintTicket()
+            XCTFail("A ticket was minted during the portal's wait")
+        } catch let error as HermesCloudError {
+            XCTAssertEqual(error, .wait(seconds: 30))
+        }
+        XCTAssertEqual(session.currentTokens.accessToken, "agent-bearer-1")
+    }
+
+    func testARenewedAgentGrantIsInItsLineage() {
+        let first = NativeOAuthTokenSet(accessToken: "a1", refreshToken: "", expiresAt: 1, provider: HermesCloudPortal.agentProvider, userID: "agent-1", cloudAgent: "agent-1")
+        let renewed = NativeOAuthTokenSet(accessToken: "a2", refreshToken: "", expiresAt: 2, provider: HermesCloudPortal.agentProvider, userID: "agent-1", cloudAgent: "agent-1")
+        let other = NativeOAuthTokenSet(accessToken: "b1", refreshToken: "", expiresAt: 2, provider: HermesCloudPortal.agentProvider, userID: "agent-2", cloudAgent: "agent-2")
+        XCTAssertTrue(NativeOAuthSession.isGrant(renewed, inLineageOf: first, dashboardID: UUID()))
+        XCTAssertFalse(NativeOAuthSession.isGrant(other, inLineageOf: first, dashboardID: UUID()))
     }
 
     func testSignOutForgetsTheSignInAndTheAddresses() async throws {

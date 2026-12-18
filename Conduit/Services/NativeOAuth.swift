@@ -553,6 +553,8 @@ final class NativeOAuthSession {
     private let dashboardID: UUID
     private let client: NativeOAuthAPIClient
     private let persistsToKeychain: Bool
+    /// Where a Hermes Cloud agent's grant is renewed (tests stand one in).
+    private let cloudPortal: HermesCloudPortal
     private var tokens: NativeOAuthTokenSet
     private var refreshTask: Task<NativeOAuthTokenSet, Error>?
     private var isInvalidated = false
@@ -566,18 +568,21 @@ final class NativeOAuthSession {
         self.tokens = tokens
         self.client = NativeOAuthAPIClient(baseURL: baseURL, cloudflareAccess: cloudflareAccess)
         self.persistsToKeychain = true
+        self.cloudPortal = .shared
     }
 
     init(
         tokens: NativeOAuthTokenSet,
         dashboardID: UUID,
         client: NativeOAuthAPIClient,
-        persistsToKeychain: Bool = true
+        persistsToKeychain: Bool = true,
+        cloudPortal: HermesCloudPortal? = nil
     ) {
         self.dashboardID = dashboardID
         self.tokens = tokens
         self.client = client
         self.persistsToKeychain = persistsToKeychain
+        self.cloudPortal = cloudPortal ?? .shared
     }
 
     /// The session's live grant, including any in-memory rotation performed
@@ -746,6 +751,11 @@ final class NativeOAuthSession {
         guard let candidate else { return false }
         var current = origin
         if candidate == current { return true }
+        // A Hermes Cloud agent's grant has no refresh token to chain by: a
+        // grant the portal minted again for the same agent is its renewal.
+        if let agent = origin.cloudAgent, candidate.cloudAgent == agent, candidate.isSameAccount(as: origin) {
+            return true
+        }
         var visited: Set<String> = []
         while !current.refreshToken.isEmpty,
               visited.insert(current.refreshToken).inserted,
@@ -961,10 +971,15 @@ final class NativeOAuthSession {
             // mints a new one. A portal that no longer lets this sign-in
             // reach the agent is a refused grant, like a dashboard's 401.
             do {
-                return try await HermesCloudPortal.shared.agentGrant(agent: agent, dashboardURL: client.baseURL)
+                return try await cloudPortal.agentGrant(agent: agent, dashboardURL: client.baseURL)
             } catch let error as HermesCloudError where error.endsSignIn {
                 nativeOAuthLogger.notice("OAuth refresh: Hermes Cloud refused the agent grant")
                 throw NativeOAuthError.requestFailed(status: 401)
+            } catch HermesCloudError.cancelled {
+                // A portal sign-out or sign-in cut the renewal short: the
+                // request ends as cancelled, not with the portal's sign-in
+                // wording. The grant stays for the next try.
+                throw CancellationError()
             }
         }
         do {
