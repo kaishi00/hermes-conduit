@@ -95,9 +95,6 @@ final class AppStateMultiDashboardTests: XCTestCase {
 
     // MARK: - Busy mode on a profile switch
 
-    /// A profile switched to shows the busy mode it last had on this
-    /// dashboard at once, before Hermes is asked again (#1443), and Hermes'
-    /// own default when it never had one here.
     /// The rest of a combined group signs in once the chat on screen has
     /// opened: a wait for the bots ahead of that chat (none on hand) reads
     /// them without starting it, and the hook runs once.
@@ -118,6 +115,9 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertEqual(reads, 1, "The read itself goes once")
     }
 
+    /// A profile switched to shows the busy mode it last had on this
+    /// dashboard at once, before Hermes is asked again (#1443), and Hermes'
+    /// own default when it never had one here.
     func testAProfileSwitchedToShowsItsLastBusyModeAtOnce() {
         let appState = makeAppState(registry: SavedDashboardRegistry())
         defaults.set("server-a", forKey: AppState.chatResumeServerIdentityKey)
