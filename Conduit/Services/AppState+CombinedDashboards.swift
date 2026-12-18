@@ -266,6 +266,8 @@ extension AppState {
         for id in Set(combinedDashboardTrouble.keys).union(combinedDashboardRetries.keys) where !group.contains(id) {
             clearCombinedDashboardTrouble(id)
         }
+        // Nor does the Inbox widget read it any more (CodeRabbit on #4844).
+        act(onRuntime: runtimeOnScreen) { syncInboxWidgetSources() }
     }
 
     /// Before a switch retires the connection: a combined dashboard that is

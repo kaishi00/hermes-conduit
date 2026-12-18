@@ -324,13 +324,16 @@ extension AppState {
             )
             let dashboardID = activeDashboardID
             let generation = dashboardSwitchGeneration
+            let navigation = chatNavigationGeneration
             Task { @MainActor [weak self] in
                 if item.unread { await self?.markHermesInboxItemRead(item.sessionID, read: true) }
                 // A dashboard switch while the read was out, even one back
                 // again: the tap was on the page that's gone, so it opens
                 // nothing (Greptile and CodeRabbit on #4844).
                 guard let self, self.activeDashboardID == dashboardID,
-                      self.dashboardSwitchGeneration == generation else { return }
+                      self.dashboardSwitchGeneration == generation,
+                      // Nor another chat opened meanwhile (CodeRabbit on #4844).
+                      self.chatNavigationGeneration == navigation else { return }
                 _ = await self.openNotificationTarget(target)
             }
             return

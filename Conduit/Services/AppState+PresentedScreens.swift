@@ -303,7 +303,9 @@ extension AppState {
     nonisolated static func expectedMapsPrompt(in prompts: [PresentedConfirm], id: String,
                                                profile: String, at now: Date = Date()) -> PresentedConfirm? {
         prompts.first {
-            $0.id == id && profilesMatch($0.profile, profile) && $0.maps != nil && !$0.isExpired(at: now)
+            // The dashboard on screen's own: another combined dashboard's
+            // prompt never opens Maps without a tap (CodeRabbit on #4844).
+            $0.farDashboard == nil && $0.id == id && profilesMatch($0.profile, profile) && $0.maps != nil && !$0.isExpired(at: now)
         }
     }
 
@@ -427,7 +429,9 @@ extension AppState {
             opened = await open.value
         }
         // Its own chat on screen, that dashboard's and profile's, before its draft is filled.
-        guard opened, let owner = farChat, owner.dashboardID == far, Self.profilesMatch(owner.profile, profile) else {
+        // (A Bot Chat's workspace profile can differ from its bot's, so only a named chat's is compared.)
+        guard opened, let owner = farChat, owner.dashboardID == far,
+              prompt.sessionID == nil || Self.profilesMatch(owner.profile, profile) else {
             if errorMessage == nil {
                 errorMessage = AppLocalization.string("Couldn't open the chat to edit it. Hermes knows you want changes.", table: .chat)
             }
