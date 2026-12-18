@@ -424,6 +424,21 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         XCTAssertEqual(appState.messages.map(\.id), ["r0", "local-1", "local-2", "r1"])
     }
 
+    /// A later message Hermes ran in the batch before its bubble was held
+    /// (an Edit whose receipt was still on its way) goes below the first,
+    /// above the turn's replies, when it comes.
+    func testABatchedMessageWhoseBubbleComesLateGoesAboveTheReplies() {
+        let appState = twoHeld()
+        _ = appState.takeQueuedSendRow(admissionID: "adm-2")
+        appState.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-1")
+        appState.handleStreamEvent(.sessionInfo(sessionId: "sess-q", snapshot: Self.batchSnapshot([
+            ("adm-1", "started", 7), ("adm-2", "started", 7)
+        ])))
+        appState.messages.append(ChatMessage(id: "r1", role: .assistant, content: "Both done.", timestamp: "3"))
+        appState.holdQueuedSendRow(ChatMessage(id: "local-2", role: .user, content: "Second, edited", timestamp: "2"), admissionID: "adm-2")
+        XCTAssertEqual(appState.messages.map(\.id), ["r0", "local-1", "local-2", "r1"])
+    }
+
     private static func batchSnapshot(_ rows: [(String, String, Int?)], automated: Set<String> = []) -> SessionRuntimeSnapshot {
         SessionRuntimeSnapshot(object: [
             "running": .bool(true),

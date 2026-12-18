@@ -367,7 +367,15 @@ extension AppState {
             let keptRowID = shownChat.ownSendRowIDs.removeValue(forKey: row.admissionID)
             shownChat.startedAdmissionIDs.insert(row.admissionID)
             guard var follower = takeQueuedSendRow(admissionID: row.admissionID) else {
-                if let keptRowID { shownChat.startedAdmissionRowIDs[row.admissionID] = keptRowID }
+                if let keptRowID {
+                    shownChat.startedAdmissionRowIDs[row.admissionID] = keptRowID
+                } else {
+                    // Its bubble isn't here yet (an Edit's receipt still on its
+                    // way): when it comes it goes below the turn's last bubble
+                    // of the user's, above the replies (holdQueuedSendRow).
+                    let below = batchFollowerIndex(head: head.admissionID)
+                    shownChat.startedAdmissionAnchors[row.admissionID] = .some(below > messages.startIndex ? messages[below - 1].id : nil)
+                }
                 continue
             }
             changed = true
@@ -388,15 +396,20 @@ extension AppState {
             // above its replies.
             follower.timestamp = Self.localTimestamp()
             follower.queuedTurnStarted = true
-            let below = messages[turnStart(of: head.admissionID)...]
-                .lastIndex(where: { $0.role == .user && $0.queuedTurnStarted }).map { $0 + 1 } ?? turnStart(of: head.admissionID)
-            messages.insert(follower, at: below)
+            messages.insert(follower, at: batchFollowerIndex(head: head.admissionID))
             shownChat.startedAdmissionRowIDs[row.admissionID] = follower.id
         }
         if changed {
             scrollToLatestOnScreen()
             cachePresentationOnScreen()
         }
+    }
+
+    /// Where a batched turn's later message goes on its own: below the
+    /// turn's last bubble of the user's, above its replies.
+    private func batchFollowerIndex(head: String) -> Int {
+        let start = turnStart(of: head)
+        return messages[start...].lastIndex(where: { $0.role == .user && $0.queuedTurnStarted }).map { $0 + 1 } ?? start
     }
 
     /// Where `admissionID`'s turn begins in the chat: its bubble, else the
@@ -492,6 +505,18 @@ extension AppState {
             act(on: kept) { releaseKeptQueuedSendRow(admissionID: admissionID) }
             besideChatLive.moved(kept)
             return
+        }
+        // A kept chat whose turn began with a message it doesn't hold
+        // (another client's, an automated one): it still learns the turn,
+        // so a later message of its own that Hermes ran in it comes back
+        // with its next queue push (joinBatchedQueuedSends).
+        if !eventBelongsToActiveSession(sessionID),
+           let kept = backgroundChats.first(where: { $0.dashboardID == activeDashboardID && $0.answers(to: sessionID) }) {
+            act(on: kept) {
+                shownChat.startedAdmissionIDs.insert(admissionID)
+                shownChat.startedAdmissionAnchors[admissionID] = .some(messages.last?.id)
+                noteTurnAdmission(admissionID, rowID: nil)
+            }
         }
         let keptRowID = shownChat.ownSendRowIDs.removeValue(forKey: admissionID)
         noteTurnAdmission(admissionID, rowID: keptRowID)
