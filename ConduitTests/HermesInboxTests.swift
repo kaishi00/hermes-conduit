@@ -468,6 +468,33 @@ final class HermesInboxTests: XCTestCase {
         XCTAssertFalse(HermesClient.isMissingRPCMethod(AppState.HermesInboxOtherProfileFailure(underlying: missing)))
     }
 
+    /// Another combined dashboard's runs list beside the screen's, tagged
+    /// with their dashboard and profile, newest first, their unread added;
+    /// a dashboard that couldn't be read keeps the runs it showed last; one
+    /// session id on two dashboards is two rows.
+    func testOtherCombinedDashboardsRunsListBesideTheScreens() {
+        let far = UUID(), down = UUID()
+        func run(_ id: String, at: TimeInterval, unread: Bool) -> HermesInboxItem {
+            HermesInboxItem(sessionID: id, jobID: "j", jobName: id, deliveredAt: Date(timeIntervalSince1970: at),
+                            preview: "", unread: unread, running: false)
+        }
+        let own = HermesInboxListResponse(items: [run("s1", at: 100, unread: true)], unreadCount: 1)
+        var shownBefore = run("s9", at: 50, unread: true)
+        shownBefore.dashboardID = down
+        shownBefore.profile = "default"
+        let merged = own.addingFar(
+            [(dashboard: far, profile: "atlas", response: HermesInboxListResponse(
+                items: [run("s1", at: 300, unread: false), run("s2", at: 200, unread: true)], unreadCount: 3))],
+            kept: [shownBefore]
+        )
+        XCTAssertEqual(merged.items.map(\.sessionID), ["s1", "s2", "s1", "s9"])
+        XCTAssertEqual(merged.items.map(\.dashboardID), [far, far, nil, down])
+        XCTAssertEqual(merged.items.map(\.profile), ["atlas", "atlas", nil, "default"])
+        XCTAssertEqual(Set(merged.items.map(\.id)).count, 4, "the same id on two dashboards is two rows")
+        XCTAssertEqual(merged.unreadCount, 5, "1 here, 3 there, the kept one's 1")
+        XCTAssertEqual(own.addingFar([]), own, "none beside it: the screen's list as it was")
+    }
+
     /// Unread counts that add past Int.max saturate instead of trapping.
     func testMergedUnreadCountsSaturate() {
         let big = HermesInboxListResponse(items: [], unreadCount: Int.max)

@@ -34,8 +34,53 @@ extension AppState {
     /// All profiles on, as All's rows in Chats do (issue 4615); nil for the
     /// profile in use.
     func hermesInboxProfileLabel(_ item: HermesInboxItem) -> String? {
+        if let far = item.dashboardID {
+            // Another combined dashboard's: its bot and that dashboard, as
+            // its rows in Chats are badged.
+            let profile = item.profile ?? "default"
+            let bot = farBotRoster(in: far).first { Self.profilesMatch($0.name, profile) }?.displayName ?? profile
+            let dashboard = combinedDashboardBadge(far)?.name ?? ""
+            return dashboard.isEmpty ? bot : "\(bot) · \(dashboard)"
+        }
         guard let profile = item.profile, !Self.profilesMatch(profile, activeProfile) else { return nil }
         return profileDisplayName(profile)
+    }
+
+    /// The other combined dashboards whose runs the Inbox lists beside the
+    /// screen's: with All on, as the Chats list shows their chats, each one
+    /// kept connected, under the profiles its listed chats name.
+    var hermesInboxFarDashboards: [(dashboard: UUID, profiles: [String])] {
+        guard isAllProfilesChatsOn, isInCombinedGroup(dashboardIDOnScreen) else { return [] }
+        return savedDashboardRegistry.dashboards.compactMap { dashboard in
+            guard dashboard.id != dashboardIDOnScreen, isInCombinedGroup(dashboard.id),
+                  let kept = keptDashboardRuntimes[dashboard.id], kept.client.isConnected else { return nil }
+            let listed = combinedDashboardChats[dashboard.id]?.profiles ?? []
+            let profiles = listed.isEmpty ? [kept.runtime.activeProfile] : listed
+            return (dashboard.id, profiles)
+        }
+    }
+
+    /// Each other combined dashboard's runs, read through its kept
+    /// connection by profile. A dashboard that can't be read now keeps the
+    /// runs it showed last (`kept`), so it never fails the screen's read.
+    private func listFarHermesInboxes(previous: [HermesInboxItem]) async
+        -> (lists: [(dashboard: UUID, profile: String, response: HermesInboxListResponse)], kept: [HermesInboxItem]) {
+        var lists: [(dashboard: UUID, profile: String, response: HermesInboxListResponse)] = []
+        var kept: [HermesInboxItem] = []
+        for far in hermesInboxFarDashboards {
+            guard let client = keptDashboardRuntimes[far.dashboard]?.client else { continue }
+            var answered: [(dashboard: UUID, profile: String, response: HermesInboxListResponse)] = []
+            do {
+                for profile in far.profiles {
+                    answered.append((far.dashboard, profile,
+                                     try await client.inboxList(limit: HermesInboxListResponse.defaultLimit, profile: profile)))
+                }
+                lists += answered
+            } catch {
+                kept += previous.filter { $0.dashboardID == far.dashboard }
+            }
+        }
+        return (lists, kept)
     }
 
     /// The `profile` an Inbox RPC on `client` names for a run listed from
@@ -149,7 +194,9 @@ extension AppState {
             // older than the read state it would repaint: drop it and read
             // again (the refresh loop coalesces one follow-up).
             let fetchedAtEpoch = runtime.hermesInbox.readStateEpoch
-            let response = try await listHermesInbox(client: client, profiles: hermesInboxProfiles)
+            let own = try await listHermesInbox(client: client, profiles: hermesInboxProfiles)
+            let far = await listFarHermesInboxes(previous: runtime.hermesInbox.items)
+            let response = own.addingFar(far.lists, kept: far.kept)
             guard !Task.isCancelled, shownRuntime === runtime, hermesInboxScopeKey == scope else { return }
             if !runtime.hermesInbox.applyList(response, inScope: scope, fetchedAtEpoch: fetchedAtEpoch),
                runtime.hermesInbox.scope == scope {
@@ -225,13 +272,18 @@ extension AppState {
     func markHermesInboxItemRead(_ sessionID: String, read: Bool = true) async -> HermesInboxReadOutcome {
         let runtime = shownRuntime
         let scope = hermesInboxScopeKey
-        let listedFrom = runtime.hermesInbox.items.first { $0.sessionID == sessionID }?.profile
+        let listed = runtime.hermesInbox.items.first { $0.sessionID == sessionID }
+        let listedFrom = listed?.profile
+        // Another combined dashboard's run: its read goes there, through
+        // its kept connection, as its profile there.
+        let farClient = listed?.dashboardID.flatMap { keptDashboardRuntimes[$0]?.client }
         guard let token = runtime.hermesInbox.beginOptimisticRead(sessionID: sessionID, read: read, inScope: scope) else {
             // Already in the desired state, or no longer in the list: nothing
             // to send and nothing failed.
             return .unchanged
         }
-        guard let client, isConnected else {
+        guard listed?.dashboardID == nil || farClient?.isConnected == true,
+              let client = farClient ?? self.client, isConnected else {
             runtime.hermesInbox.rollbackOptimisticRead(sessionID: sessionID, read: read, token: token, inScope: scope)
             return .failed
         }
@@ -261,6 +313,21 @@ extension AppState {
     /// socket hand-off would fail it in flight and roll the row back
     /// (DeepSeek on #4738).
     func openHermesInboxItem(_ item: HermesInboxItem) {
+        // Another combined dashboard's run opens in place there, as its
+        // chat link does (through a switch only when it isn't kept now),
+        // its read answered first on that dashboard's connection.
+        if let far = item.dashboardID {
+            dismissSidebarDrawer(opening: true)
+            let target = ConduitNotificationTarget(
+                profile: item.profile ?? "default", sessionId: item.sessionID, dashboardID: far,
+                type: nil, isChatLink: true
+            )
+            Task { @MainActor [weak self] in
+                if item.unread { await self?.markHermesInboxItemRead(item.sessionID, read: true) }
+                _ = await self?.openNotificationTarget(target)
+            }
+            return
+        }
         let otherProfile = item.profile.flatMap { Self.profilesMatch($0, activeProfile) ? nil : $0 }
         dismissSidebarDrawer(opening: true)
         if let otherProfile {
