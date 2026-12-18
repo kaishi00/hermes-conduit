@@ -4923,8 +4923,8 @@ extension CrossProfilePresentationCacheTests {
         appState.keptDashboardBotRosterReader = { _ in BotRosterSnapshot(bots: [], supportsBotProtocol: true) }
         await appState.readOtherCombinedDashboardsBots(force: true)
         XCTAssertEqual(appState.otherCombinedDashboardsBots.first?.bots.map(\.name), ["raiden"], "the grid keeps it too")
-        // Delete Saved Chats takes the grid's copy with the phone's.
-        appState.wipeOfflineChatCache(dashboardID: nil)
+        // Delete Saved Chats (Settings) takes the grid's copy with the phone's.
+        appState.deleteSavedChats()
         XCTAssertTrue(appState.otherCombinedDashboardsBots.isEmpty, "wiped with the copies it came from")
         // The copy back on the phone for the next check.
         appState.keptDashboardBotRosterReader = { _ in
