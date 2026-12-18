@@ -300,7 +300,8 @@ final class HermesCloudTests: XCTestCase {
     private func cloudSession(portal: HermesCloudPortal) -> NativeOAuthSession {
         NativeOAuthSession(
             tokens: NativeOAuthTokenSet(
-                accessToken: "agent-bearer-1", refreshToken: "", expiresAt: clock.timeIntervalSince1970 - 10,
+                // The session checks expiry against the real clock.
+                accessToken: "agent-bearer-1", refreshToken: "", expiresAt: 0,
                 provider: HermesCloudPortal.agentProvider, userID: "agent-1", cloudAgent: "agent-1"
             ),
             dashboardID: UUID(),

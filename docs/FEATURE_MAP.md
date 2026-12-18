@@ -7486,7 +7486,7 @@ the notifier, Watch and CarPlay (not needed: no sign-in there)
 
 **Open gaps**
 - Not run against the real portal: no Cloud account in the project.
-- Following Hermes' new address on its own (Cloud's `/api/status` names it) is not done yet; a moved agent is picked from the list again.
+- Not done, on purpose: following a Cloud dashboard's `webapp_url` (its signed-in `/api/status` named the Webapp's address while both ran). Nous retired those dashboards on December 6, so a saved old address no longer answers to say where it went; picking the agent from the Hermes Cloud list gets its current address (2026-12-18, #4831).
 
 **Checked:** 2026-12-18, #4831 (#4828's review leftovers: a refused renewed portal token ends the sign-in, stale lists dropped, renewal tested through NativeOAuthSession); 2026-12-17, #4828 (added).
 
