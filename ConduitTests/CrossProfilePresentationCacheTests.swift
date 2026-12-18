@@ -1403,6 +1403,58 @@ extension CrossProfilePresentationCacheTests {
         appState.minimisedLiveVoice = nil
     }
 
+    /// CarPlay's Chats read keeps a far dashboard connected (off screen,
+    /// and past the cap) without a start's hold: a call or chat on another
+    /// profile of it takes the socket in place meanwhile. A dashboard that
+    /// signs in with a browser grant alone, no saved connection, is reached
+    /// by its saved address; a read that can't sign in holds nothing after.
+    func testCarPlaysChatsReadKeepsAFarDashboardWithoutHoldingItsSocket() async throws {
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+        let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        let appState = makeHarness(lifecycleOperations: operations) { _ in }.appState
+        let mac = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://127.0.0.1:1", combined: true)
+        let vps = SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://127.0.0.2:1", combined: true)
+        appState.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: vps.id, dashboards: [mac, vps])
+        addTeardownBlock { @MainActor in appState.dropAllKeptDashboardRuntimes() }
+        let macClient = try await openClient(mac.normalizedURL)
+        let macBridge = DashboardTicketBridge(baseURL: mac.normalizedURL, dashboardID: mac.id)
+        appState.keep(KeptDashboardRuntime(client: macClient, bridge: macBridge, connection: macClient.connection, keptAt: Date()), for: mac.id)
+
+        appState.farChatReadsInFlight[mac.id] = 1
+        XCTAssertTrue(appState.farChatReadHolds(dashboard: mac.id))
+        XCTAssertFalse(appState.farCallStartHolds(dashboard: mac.id), "no start's hold")
+        XCTAssertNotNil(appState.keptRuntime(mac.id, on: "work"), "another profile takes the socket in place")
+        appState.isSceneActive = false
+        appState.dropUnheldKeptDashboardRuntimesForBackground()
+        XCTAssertNotNil(appState.keptDashboardRuntimes[mac.id], "kept through the read off screen")
+        appState.farChatReadsInFlight[mac.id] = nil
+        appState.dropUnheldKeptDashboardRuntimesForBackground()
+        XCTAssertNil(appState.keptDashboardRuntimes[mac.id], "let go once the read ends")
+        appState.isSceneActive = true
+
+        // A browser grant and no saved connection: reached by its address.
+        var workLive = VoiceProfilePreferences()
+        workLive.gptLiveEnabled = true
+        appState.keep(KeptDashboardRuntime(client: macClient, bridge: macBridge, connection: macClient.connection, keptAt: Date()), for: mac.id)
+        let macRuntime = try XCTUnwrap(appState.runtime(for: mac.id))
+        appState.act(onRuntime: macRuntime) { appState.saveVoiceProfilePreferences(workLive, profile: "work") }
+        appState.keptDashboardRuntimes[mac.id] = nil
+        XCTAssertFalse(appState.canStartLiveCallOnFarDashboard(mac.id, profile: "work", reaching: true), "nothing to sign in with")
+        KeychainHelper.saveNativeOAuthTokens(
+            NativeOAuthTokenSet(accessToken: "access", refreshToken: "refresh", expiresAt: 4_000_000_000, provider: "self-hosted", userID: "user"),
+            dashboardID: mac.id
+        )
+        XCTAssertNil(KeychainHelper.loadConnection(dashboardID: mac.id))
+        XCTAssertTrue(appState.canStartLiveCallOnFarDashboard(mac.id, profile: "work", reaching: true), "its grant signs it in")
+
+        // Refused: the read signs nothing in and holds nothing after.
+        appState.combinedSignInsRefused.insert(mac.id)
+        await appState.readFarCallDashboardChats(mac.id, timeout: .milliseconds(200))
+        XCTAssertEqual(appState.farChatReadsInFlight[mac.id] ?? 0, 0)
+        XCTAssertEqual(appState.farCallStartsInFlight[mac.id] ?? 0, 0)
+    }
+
     /// CarPlay and Siri call another combined dashboard's bot that isn't
     /// kept now (Conduit in the pocket let it go) in place too: it can sign
     /// in quietly and its profile is in a live mode there, read by its

@@ -167,6 +167,13 @@ extension AppState {
         (farCallStartsInFlight[id] ?? 0) > 0 && !(isLiveCallUp && liveCallDashboardID == id)
     }
 
+    /// Whether CarPlay's Chats read keeps this dashboard connected now
+    /// (`farChatReadsInFlight`): it isn't let go off screen or for the cap,
+    /// but, unlike a start, hands its socket to whichever profile asks.
+    func farChatReadHolds(dashboard id: UUID) -> Bool {
+        (farChatReadsInFlight[id] ?? 0) > 0 && id != dashboardIDOnScreen
+    }
+
     /// The call's dashboard dropped by itself (the network, the server)
     /// while the call was still starting there: no engine is up to go on
     /// and be signed in again for, so what the start began ends, and the
@@ -453,19 +460,22 @@ extension AppState {
     /// CarPlay's read of a far agent's chats, for its Chats tab: through
     /// the dashboard's kept connection, or, where it isn't kept now and can
     /// sign in quietly (as a call to it would, `onFarCallDashboardReaching`),
-    /// signed in for the read, held as a start holds it, and let go after
-    /// with Conduit off screen. The list read stays (`keepingLists`), so the
-    /// tab shows it rather than "Connecting…" or the last list kept.
+    /// signed in for the read, kept connected through it (a read's hold,
+    /// which never stops a call or chat started meanwhile from taking the
+    /// socket to its own profile), and let go after with Conduit off
+    /// screen. The list read stays (`keepingLists`), so the tab shows it
+    /// rather than "Connecting…" or the last list kept.
     func readFarCallDashboardChats(_ dashboardID: UUID, timeout: Duration = WatchDirectBroker.connectWait) async {
         guard farCallGateway(dashboardID) == nil, farCallReachableGateway(dashboardID) != nil else {
             await readOtherCombinedDashboardsChats(force: true, only: dashboardID, forCar: true)
             return
         }
-        farCallStartsInFlight[dashboardID, default: 0] += 1
+        farChatReadsInFlight[dashboardID, default: 0] += 1
         if await watchFarRuntimeReaching(dashboardID, timeout: timeout) != nil {
             await readOtherCombinedDashboardsChats(force: true, only: dashboardID, forCar: true)
         }
-        farCallStartEnded(dashboardID)
+        let left = (farChatReadsInFlight[dashboardID] ?? 1) - 1
+        farChatReadsInFlight[dashboardID] = left > 0 ? left : nil
         watchFarCallEnded(dashboardID)
     }
 
@@ -476,7 +486,11 @@ extension AppState {
     /// or can't sign in with nobody there.
     private func farCallReachableGateway(_ dashboardID: UUID) -> String? {
         guard keptDashboardRuntimes[dashboardID] == nil, watchCanReachFarDashboard(dashboardID) else { return nil }
+        // A browser sign-in's grant or a password signs in with no saved
+        // connection (a refused socket can retire it): the saved address,
+        // which the quiet sign-in uses too.
         return KeychainHelper.loadConnection(dashboardID: dashboardID)?.baseUrl
+            ?? savedDashboardRegistry.dashboard(with: dashboardID)?.normalizedURL
     }
 
     /// The address of another combined dashboard a call can start on, as

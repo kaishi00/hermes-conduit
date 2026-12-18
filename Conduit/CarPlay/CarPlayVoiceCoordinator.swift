@@ -306,6 +306,10 @@ final class CarPlayVoiceCoordinator {
     /// The far start running now: one far start on a dashboard at a time
     /// (`onFarCallDashboard`), so each waits for the one before.
     private var farStartTail: Task<Void, Never>?
+    /// Counts the driver's agent picks, so a far start that fell back to a
+    /// switch stands down when another agent was picked during it (the
+    /// fallback's own `farAgent = nil` isn't one).
+    var agentPicks: UInt64 = 0
     /// An agent picked while a profile switch was running, switched to
     /// once it ends.
     private(set) var queuedAgent = V2QueuedProfilePick()
@@ -2010,6 +2014,7 @@ final class CarPlayVoiceCoordinator {
         defer { refreshVoiceTab() }
         guard listedAgents.indices.contains(index) else { return }
         let agent = listedAgents[index]
+        agentPicks &+= 1
         let appState = lastBoundAppState ?? appStateProvider()
         if let dashboardID = agent.dashboardID {
             queuedAgentObservation = nil
@@ -2168,6 +2173,7 @@ final class CarPlayVoiceCoordinator {
         // End calls off a start still queued behind another; one asked
         // after End goes ahead.
         let request = voiceStartRequest
+        let picks = agentPicks
         let start = Task { @MainActor [weak self] in
             await previous?.value
             // Asked again after each wait: an End or another agent while
@@ -2196,8 +2202,10 @@ final class CarPlayVoiceCoordinator {
                }) != nil { return }
             guard stillWanted() else { return }
             self.farAgent = nil
+            // Another agent picked while it switched: that pick is the one wanted.
             guard await self.switchToAgent(far.profile, on: dashboardID, appState: appState, generation: generation),
-                  self.isCurrent(generation), !endCallsOff || self.voiceStartRequest == request else { return }
+                  self.isCurrent(generation), self.agentPicks == picks,
+                  !endCallsOff || self.voiceStartRequest == request else { return }
             await body()
         }
         farStartTail = start
