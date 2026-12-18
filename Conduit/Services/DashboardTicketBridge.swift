@@ -1295,9 +1295,10 @@ final class DashboardTicketBridge: NSObject {
     /// A read whose request died at the network layer before any answer went
     /// out a second time, once (#4845). When the device's network path
     /// changes under the app (Wi-Fi or VPN flapping, a tablet waking),
-    /// WebKit's fetch rejects with `TypeError: Load failed`, and URLSession
-    /// (the page-free path and the native sign-in's) fails with the
-    /// connection gone. Neither says anything about the dashboard's state: the
+    /// WebKit's fetch rejects with `TypeError: Load failed`, and the page-free
+    /// path's URLSession fails with the connection gone. The native sign-in's
+    /// requests are left to NativeOAuthSession, whose own renewal retries a
+    /// second round here could repeat with a spent grant. Neither says anything about the dashboard's state: the
     /// server can be healthy and may even have finished the very work the read
     /// follows. Repeating a read is safe, so the first such death is asked
     /// again after a moment; the second answer, good or bad, is what the
@@ -1333,9 +1334,6 @@ final class DashboardTicketBridge: NSObject {
         do {
             return try await once(true)
         } catch is DashboardDroppedTransport {
-            guard !Task.isCancelled else { throw CancellationError() }
-        } catch let error as URLError where Self.droppedTransportCodes.contains(error.code) && nativeOAuthSession != nil {
-            // The native sign-in's request, which throws URLSession's own error.
             guard !Task.isCancelled else { throw CancellationError() }
         } catch DashboardTicketBridgeError.http(let status, let detail) where Self.isDroppedFetchTransport(status: status, detail: detail) {
             guard !Task.isCancelled else { throw CancellationError() }
