@@ -2170,7 +2170,7 @@ struct ComposerBar: View {
         // a turn later, so check the live state too, and take the key.
         guard appState.botChatComingOverAnother == nil else { return true }
         // So does another chat on its way over a hidden one (issue 4354).
-        guard !(writesToChatOnScreen && appState.chatScreenAwaitsAnotherChat) else { return true }
+        guard !(writesToChatOnScreen && appState.chatScreenHoldsSends) else { return true }
         // Return stands for Send, which is dictation's Stop while it runs.
         if dictationHoldsSendSlot {
             dictation.tapSlot()
@@ -2198,7 +2198,7 @@ struct ComposerBar: View {
         }
         // Another chat on its way over a hidden one: nothing goes to the
         // hidden chat (issue 4354); the words stay in the field.
-        guard !(writesToChatOnScreen && appState.chatScreenAwaitsAnotherChat) else {
+        guard !(writesToChatOnScreen && appState.chatScreenHoldsSends) else {
             SendTrace.shared.note("Held: another chat is on its way over this one")
             return
         }

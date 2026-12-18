@@ -398,6 +398,7 @@ final class AppStateWidgetLaunchTests: XCTestCase {
         let attempt = appState.beginNotificationOpenAttempt(for: target)
         XCTAssertTrue(appState.chatScreenAwaitsAnotherChat)
         XCTAssertTrue(appState.chatOnItsWayShowsItsCopy)
+        XCTAssertFalse(appState.chatScreenHoldsSends, "words sent now wait for the tapped chat")
         appState.endNotificationOpenAttempt(id: attempt.id, transitionGeneration: attempt.transition)
 
         // The same tap again (a retry) leaves it as it is; the tap done with,
