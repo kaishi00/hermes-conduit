@@ -1935,11 +1935,14 @@ private struct ArtifactPDFThumbnail: View {
         image = nil
         guard let path = item.openPath,
               ArtifactPreviewPolicy.canRead(openPath: path, size: item.size) else { return }
+        // Taken before any read: a purge from here on keeps what this load
+        // finds out of the cache.
+        let started = ArtifactThumbnailCache.currentGeneration
         if let cached = ArtifactThumbnailCache.shared.object(forKey: cacheKey) {
             image = cached
             return
         }
-        if let kept = await ArtifactThumbnailCache.keptImage(forKey: cacheKey, size: item.size) {
+        if let kept = await ArtifactThumbnailCache.keptImage(forKey: cacheKey, size: item.size, generation: started) {
             guard !Task.isCancelled else { return }
             image = kept
             return
@@ -1955,7 +1958,7 @@ private struct ArtifactPDFThumbnail: View {
             ArtifactThumbnailCache.markUnrenderable(forKey: unrenderableKey)
             return
         }
-        ArtifactThumbnailCache.store(rendered, forKey: cacheKey, size: item.size)
+        ArtifactThumbnailCache.store(rendered, forKey: cacheKey, size: item.size, generation: started)
         image = rendered
     }
 }
@@ -2146,11 +2149,14 @@ struct ArtifactThumbnail: View {
             return
         }
         guard let path = item.openPath else { return }
+        // Taken before any read: a purge from here on keeps what this load
+        // finds out of the cache.
+        let started = ArtifactThumbnailCache.currentGeneration
         if let cached = ArtifactThumbnailCache.shared.object(forKey: cacheKey) {
             image = cached
             return
         }
-        if let kept = await ArtifactThumbnailCache.keptImage(forKey: cacheKey, size: item.size) {
+        if let kept = await ArtifactThumbnailCache.keptImage(forKey: cacheKey, size: item.size, generation: started) {
             guard !Task.isCancelled else { return }
             image = kept
             return
@@ -2176,7 +2182,7 @@ struct ArtifactThumbnail: View {
             ArtifactThumbnailCache.markUnrenderable(forKey: unrenderableKey)
             return
         }
-        ArtifactThumbnailCache.store(thumbnail, forKey: cacheKey, size: item.size)
+        ArtifactThumbnailCache.store(thumbnail, forKey: cacheKey, size: item.size, generation: started)
         image = thumbnail
     }
 
@@ -2186,11 +2192,14 @@ struct ArtifactThumbnail: View {
     private func loadVideoThumbnail() async {
         guard item.path != nil, let path = item.openPath,
               ArtifactPreviewPolicy.canRead(openPath: path, size: item.size) else { return }
+        // Taken before any read: a purge from here on keeps what this load
+        // finds out of the cache.
+        let started = ArtifactThumbnailCache.currentGeneration
         if let cached = ArtifactThumbnailCache.shared.object(forKey: cacheKey) {
             image = cached
             return
         }
-        if let kept = await ArtifactThumbnailCache.keptImage(forKey: cacheKey, size: item.size) {
+        if let kept = await ArtifactThumbnailCache.keptImage(forKey: cacheKey, size: item.size, generation: started) {
             guard !Task.isCancelled else { return }
             image = kept
             return
@@ -2205,7 +2214,7 @@ struct ArtifactThumbnail: View {
         guard !Task.isCancelled else { return }
         switch outcome {
         case .rendered(let rendered):
-            ArtifactThumbnailCache.store(rendered, forKey: cacheKey, size: item.size)
+            ArtifactThumbnailCache.store(rendered, forKey: cacheKey, size: item.size, generation: started)
             image = rendered
         case .unrenderable:
             ArtifactThumbnailCache.markUnrenderable(forKey: unrenderableKey)
@@ -2235,40 +2244,48 @@ enum ArtifactThumbnailCache {
         return base.appendingPathComponent("ArtifactThumbnails", isDirectory: true)
     }
 
-    /// Moves on with every `purge`: a render that started before one keeps
-    /// nothing on disk.
+    /// Moves on with every `purge`: a read or render that started before
+    /// one keeps nothing, in memory or on disk. A tile takes it as its load
+    /// starts and hands it to `keptImage` and `store`.
     private nonisolated(unsafe) static var generation = 0
     private static let lock = NSLock()
+
+    static var currentGeneration: Int { lock.withLock { generation } }
 
     /// The kept file's name: the thumbnail key and the file's reported
     /// size, so a file replaced at the same path is drawn anew.
     static func diskFile(forKey key: NSString, size: Int64?, in directory: URL = directory) -> URL {
         let stem = SHA256.hash(data: Data("\(key)\u{0}\(size.map { String($0) } ?? "")".utf8))
             .map { String(format: "%02x", $0) }.joined()
-        return directory.appendingPathComponent("\(stem).jpg")
+        return directory.appendingPathComponent("\(stem).thumb")
     }
 
     /// The thumbnail kept on the phone for `key`, read off the main thread,
     /// and held in memory from then on; nil when none is kept.
-    static func keptImage(forKey key: NSString, size: Int64?, in directory: URL = directory) async -> UIImage? {
+    static func keptImage(forKey key: NSString, size: Int64?, generation started: Int, in directory: URL = directory) async -> UIImage? {
         let file = diskFile(forKey: key, size: size, in: directory)
         let image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
             guard let data = try? Data(contentsOf: file), let image = UIImage(data: data) else { return nil }
             try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
             return image
         }.value
-        if let image { shared.setObject(image, forKey: key, cost: cost(of: image)) }
+        guard let image else { return nil }
+        // A purge while the file was read: it's gone, keep nothing.
+        let current = lock.withLock { generation == started }
+        guard current else { return nil }
+        shared.setObject(image, forKey: key, cost: cost(of: image))
         return image
     }
 
     /// Holds a thumbnail in memory and keeps it on the phone for the next
-    /// launch (the write off the caller's thread).
-    static func store(_ image: UIImage, forKey key: NSString, size: Int64?, in directory: URL = directory) {
+    /// launch (the write off the caller's thread), unless a purge came since
+    /// `started`, the generation its load began in.
+    static func store(_ image: UIImage, forKey key: NSString, size: Int64?, generation started: Int, in directory: URL = directory) {
+        guard lock.withLock({ generation == started }) else { return }
         store(image, forKey: key)
         let file = diskFile(forKey: key, size: size, in: directory)
-        let started = lock.withLock { generation }
         Task.detached(priority: .utility) {
-            guard let data = image.jpegData(compressionQuality: 0.8) else { return }
+            guard let data = encoded(image) else { return }
             let kept = lock.withLock { () -> Bool in
                 guard generation == started else { return false }
                 do {
@@ -2286,6 +2303,18 @@ enum ArtifactThumbnailCache {
             if kept {
                 TranscriptImageCache.trim(directory, budget: diskBudgetBytes, target: diskTrimTargetBytes)
             }
+        }
+    }
+
+    /// A picture with transparency is kept as PNG, so its clear parts stay
+    /// clear; anything else as JPEG, smaller.
+    static func encoded(_ image: UIImage) -> Data? {
+        let alpha = image.cgImage?.alphaInfo ?? .none
+        switch alpha {
+        case .none, .noneSkipFirst, .noneSkipLast:
+            return image.jpegData(compressionQuality: 0.8)
+        default:
+            return image.pngData()
         }
     }
 

@@ -1788,7 +1788,7 @@ final class OfflineChatCacheTests: XCTestCase {
 
     /// A thumbnail is kept on the phone for the next launch, by key and
     /// size (a file replaced at the same path draws anew), and a purge takes
-    /// the kept files too.
+    /// the kept files too, and what a load begun before it finds.
     func testAnArtifactThumbnailIsKeptOnThePhoneUntilThePurge() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("ArtifactThumbnails-\(UUID().uuidString)", isDirectory: true)
@@ -1798,22 +1798,52 @@ final class OfflineChatCacheTests: XCTestCase {
             UIColor.red.setFill()
             context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
         }
-        ArtifactThumbnailCache.store(image, forKey: key, size: 1024, in: directory)
+        ArtifactThumbnailCache.store(image, forKey: key, size: 1024, generation: ArtifactThumbnailCache.currentGeneration, in: directory)
         let file = ArtifactThumbnailCache.diskFile(forKey: key, size: 1024, in: directory)
         for _ in 0..<100 where !FileManager.default.fileExists(atPath: file.path) {
             try await Task.sleep(for: .milliseconds(20))
         }
         // The next launch: nothing in memory, the kept file draws.
         ArtifactThumbnailCache.shared.removeAllObjects()
-        let kept = await ArtifactThumbnailCache.keptImage(forKey: key, size: 1024, in: directory)
+        let kept = await ArtifactThumbnailCache.keptImage(forKey: key, size: 1024, generation: ArtifactThumbnailCache.currentGeneration, in: directory)
         XCTAssertNotNil(kept)
         XCTAssertNotNil(ArtifactThumbnailCache.shared.object(forKey: key), "held in memory once read")
-        let replaced = await ArtifactThumbnailCache.keptImage(forKey: key, size: 2048, in: directory)
+        let replaced = await ArtifactThumbnailCache.keptImage(forKey: key, size: 2048, generation: ArtifactThumbnailCache.currentGeneration, in: directory)
         XCTAssertNil(replaced, "a file replaced at the same path draws anew")
 
         await ArtifactThumbnailCache.purge(in: directory).value
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
         XCTAssertNil(ArtifactThumbnailCache.shared.object(forKey: key))
+
+        // A load that began before the purge keeps nothing, in memory or on
+        // disk: its render lands after the folder went.
+        let before = ArtifactThumbnailCache.currentGeneration
+        await ArtifactThumbnailCache.purge(in: directory).value
+        ArtifactThumbnailCache.store(image, forKey: key, size: 1024, generation: before, in: directory)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(ArtifactThumbnailCache.shared.object(forKey: key))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    /// A thumbnail with transparency is kept as PNG, so its clear parts
+    /// stay clear; an opaque one as JPEG.
+    func testAnArtifactThumbnailWithTransparencyIsKeptAsPNG() throws {
+        let opaqueFormat = UIGraphicsImageRendererFormat()
+        opaqueFormat.opaque = true
+        let opaque = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4), format: opaqueFormat).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+        }
+        let clearFormat = UIGraphicsImageRendererFormat()
+        clearFormat.opaque = false
+        let clear = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4), format: clearFormat).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
+        }
+        let jpeg = try XCTUnwrap(ArtifactThumbnailCache.encoded(opaque))
+        let png = try XCTUnwrap(ArtifactThumbnailCache.encoded(clear))
+        XCTAssertEqual(Array(jpeg.prefix(2)), [0xFF, 0xD8], "opaque is JPEG")
+        XCTAssertEqual(Array(png.prefix(4)), [0x89, 0x50, 0x4E, 0x47], "transparent is PNG")
     }
 
     func testSignOutWipesTheCopy() {
