@@ -587,6 +587,13 @@ final class HermesSpeechStream: VoiceSpeechStream {
         case "end":
             complete(.success(receivedPCM))
         case "fallback":
+            // After audio the part already played can't be spoken again:
+            // the reply fails now rather than waiting out the idle window.
+            if receivedPCM {
+                complete(.failure(DashboardTicketBridgeError.requestFailed(AppLocalization.string("Hermes speech stream failed.", table: .voice))))
+                task.cancel(with: .goingAway, reason: nil)
+                return
+            }
             fallbackMode = true
             keepalive?.stop()
             task.cancel(with: .goingAway, reason: nil)

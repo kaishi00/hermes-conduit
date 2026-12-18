@@ -265,7 +265,9 @@ final class HermesVoiceGatewayTimeoutTests: XCTestCase {
 
     /// A slow speech backend pauses between sentences longer than the
     /// window before audio, then carries on (issue 4815): once audio has
-    /// arrived the stream waits out the longer window.
+    /// arrived the stream waits out the longer window. In Read Aloud's
+    /// order: finish() arms the timer before any audio, so the timer must
+    /// take up the longer window when the first audio comes.
     func testPauseAfterAudioLongerThanTheFirstWindowStillCompletes() async throws {
         let socket = ScriptedSpeechSocket()
         let recorder = SpeechStreamRecorder()
@@ -276,10 +278,9 @@ final class HermesVoiceGatewayTimeoutTests: XCTestCase {
         )
 
         try await stream.append("A long reply")
-        socket.deliver(.data(Data(count: 4)))
-        for _ in 0..<1_000 where !recorder.receivedPCM { await Task.yield() }
-        XCTAssertTrue(recorder.receivedPCM)
         let feeder = Task {
+            try? await Task.sleep(for: .milliseconds(50))
+            socket.deliver(.data(Data(count: 4)))
             // Three times the first window, well inside the second.
             try? await Task.sleep(for: .milliseconds(600))
             socket.deliver(.data(Data(count: 4)))
@@ -290,6 +291,31 @@ final class HermesVoiceGatewayTimeoutTests: XCTestCase {
 
         XCTAssertTrue(streamed)
         XCTAssertEqual(recorder.pcmChunks, 2)
+    }
+
+    /// Hermes asking for the one-shot fallback after audio already played
+    /// fails the reply at once: the fallback would repeat what was said,
+    /// and finish() must not wait out the 60 s window.
+    func testFallbackAskedAfterAudioFailsAtOnce() async throws {
+        let socket = ScriptedSpeechSocket()
+        let recorder = SpeechStreamRecorder()
+        let stream = recorder.makeStream(socket: socket)
+
+        try await stream.append("Hello")
+        socket.deliver(.data(Data(count: 4)))
+        for _ in 0..<1_000 where !recorder.receivedPCM { await Task.yield() }
+        XCTAssertTrue(recorder.receivedPCM)
+        socket.deliver(.string(#"{"type":"fallback"}"#))
+
+        let started = ContinuousClock.now
+        do {
+            _ = try await stream.finish()
+            XCTFail("a fallback asked for after audio must fail the reply")
+        } catch {
+            XCTAssertFalse(error is CancellationError)
+        }
+        XCTAssertLessThan(ContinuousClock.now - started, .seconds(5))
+        XCTAssertNil(recorder.fallbackText)
     }
 }
 
