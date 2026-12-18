@@ -25,14 +25,12 @@ enum BotPictureRevisions {
         var revisions: [String: String]
         /// The bots whose picture is read again.
         var moved: [String]
-        /// A picture came or went: the roster's `has_avatar` is read again.
-        var cameOrWent: Bool
     }
 
     /// What an answer moved. A bot seen for the first time moves nothing:
     /// the picture read this run is the one it names, or is read from it.
     static func moves(seen: [String: String], answer: [String: Any]) -> Moves {
-        var result = Moves(revisions: seen, moved: [], cameOrWent: false)
+        var result = Moves(revisions: seen, moved: [])
         guard let revisions = answer["revisions"] as? [String: Any] else { return result }
         for name in revisions.keys.sorted() {
             let revision = revisions[name] as? String ?? ""
@@ -40,8 +38,14 @@ enum BotPictureRevisions {
             result.revisions[name] = revision
             guard let earlier, earlier != revision else { continue }
             result.moved.append(name)
-            if earlier.isEmpty != revision.isEmpty { result.cameOrWent = true }
         }
         return result
+    }
+
+    /// Whether the roster says a bot has a picture where its revision says
+    /// it hasn't, or the other way: a picture added or taken away on the
+    /// host, or before the roster was read. The roster is read again.
+    static func rosterDisagrees(hasAvatar: [String: Bool], revisions: [String: String]) -> Bool {
+        hasAvatar.contains { name, has in revisions[name].map { $0.isEmpty == has } ?? false }
     }
 }

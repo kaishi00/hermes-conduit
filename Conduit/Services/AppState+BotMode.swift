@@ -657,7 +657,7 @@ extension AppState {
             botRosterRetry.succeeded()
             syncProfileAvatarsWithHermes(rosterWriteSerial: avatarWriteSerial)
             // A picture changed on the host since the last read is read again.
-            Task { await self.recheckBotPictures() }
+            Task { await self.recheckBotPictures(readsRoster: false) }
         } catch {
             guard botModeStateIsCurrent(epoch: epoch, dashboardID: dashboardID),
                   !Task.isCancelled else { return }
@@ -715,7 +715,7 @@ extension AppState {
     /// roster carries no revision and broadcasts nothing when a picture's
     /// file changes. A picture that came or went reads the roster again,
     /// for its `has_avatar`.
-    func recheckBotPictures() async {
+    func recheckBotPictures(readsRoster: Bool = true) async {
         guard servesBotPictureRevisions, isConnected, let bridge = dashboardTicketBridge,
               let dashboardID = activeDashboardID,
               let path = BotPictureRevisions.route(names: botRoster.map(\.name)) else { return }
@@ -740,17 +740,13 @@ extension AppState {
         }
         // Published, and the same on most rounds: an equal write redraws.
         if botPictureRevisions != shown { botPictureRevisions = shown }
-        guard moves.cameOrWent else { return }
-        await refreshBotRoster()
-        guard botModeStateIsCurrent(epoch: epoch, dashboardID: dashboardID) else { return }
-        // A roster read already out when the picture came or went may
-        // predate it: a bot the roster still has wrong keeps its earlier
-        // revision, so the next round reads the roster again.
-        for name in moves.moved {
-            guard let earlier = seen[name], let revision = moves.revisions[name],
-                  let bot = botRoster.first(where: { $0.name == name }),
-                  bot.hasAvatar == revision.isEmpty else { continue }
-            botPictureSeenRevisions[key(name)] = earlier
+        // A picture added or taken away on the host, or before the roster
+        // was read: its `has_avatar` is read again. The check after a roster
+        // read leaves it to the round, so a roster that keeps disagreeing
+        // is read once a round, never in a loop.
+        let hasAvatar = Dictionary(botRoster.map { ($0.name, $0.hasAvatar) }, uniquingKeysWith: { first, _ in first })
+        if readsRoster, BotPictureRevisions.rosterDisagrees(hasAvatar: hasAvatar, revisions: moves.revisions) {
+            await refreshBotRoster()
         }
     }
 
