@@ -4171,6 +4171,29 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertTrue(appState.isOnScreen(pending))
     }
 
+    /// With no network, an attempt the reconnect timer makes anyway leaves a
+    /// pending New Chat saying Connecting…, not flipping to take text.
+    func testAPendingNewChatStaysConnectingThroughAnAttemptWithNoNetwork() {
+        let (appState, store, dashboard) = makeAppState()
+        seedCopy(store, dashboard: dashboard)
+        appState.presentOfflineChatIfAvailable(dashboardID: dashboard)
+        appState.showLogin = false
+        appState.isConnecting = true
+        appState.startNewChat()
+        XCTAssertTrue(appState.showsPendingNewChat)
+        XCTAssertEqual(appState.composerChatOnScreen, .newChat)
+        XCTAssertTrue(appState.composerWaitsForChat, "With a network an attempt takes the message")
+
+        appState.networkPathUsable = false
+        XCTAssertEqual(appState.composerPlaceholder, AppLocalization.string("Connecting…"))
+        XCTAssertFalse(appState.composerWaitsForChat)
+        XCTAssertFalse(appState.composerTakesText)
+        appState.isConnecting = false
+        XCTAssertEqual(appState.composerPlaceholder, AppLocalization.string("Connecting…"))
+        XCTAssertFalse(appState.composerTakesText)
+        appState.networkPathUsable = true
+    }
+
     func testTypingInAPendingNewChatDoesNotPickTheHiddenSavedCopy() {
         let (appState, store, dashboard) = makeAppState()
         seedCopy(store, dashboard: dashboard)
