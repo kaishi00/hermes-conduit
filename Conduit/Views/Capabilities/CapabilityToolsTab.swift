@@ -119,7 +119,7 @@ struct CapabilityToolsTab: View {
         .accessibilityLabel(Text("Tool options"))
     }
 
-    /// Holds the order first shown (kept counts', or by name before any
+    /// Holds the order first shown (kept counts', or A-Z by label before any
     /// count is in), and adds toolsets that arrive later at the end.
     private func holdShownOrder() {
         shownOrder = CapabilityHeldOrder.extending(shownOrder, with: sortedToolsets.map(\.name))
