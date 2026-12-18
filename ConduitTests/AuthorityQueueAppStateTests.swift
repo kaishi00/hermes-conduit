@@ -425,9 +425,9 @@ final class AuthorityQueueAppStateTests: XCTestCase {
     }
 
     /// A later message Hermes ran in the batch before its bubble was held
-    /// (an Edit whose receipt was still on its way) goes below the first,
-    /// above the turn's replies, when it comes.
-    func testABatchedMessageWhoseBubbleComesLateGoesAboveTheReplies() {
+    /// (an Edit whose receipt was still on its way) joins the first's
+    /// bubble when it comes, above the turn's replies.
+    func testABatchedMessageWhoseBubbleComesLateJoinsTheFirst() {
         let appState = twoHeld()
         _ = appState.takeQueuedSendRow(admissionID: "adm-2")
         appState.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-1")
@@ -436,7 +436,43 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         ])))
         appState.messages.append(ChatMessage(id: "r1", role: .assistant, content: "Both done.", timestamp: "3"))
         appState.holdQueuedSendRow(ChatMessage(id: "local-2", role: .user, content: "Second, edited", timestamp: "2"), admissionID: "adm-2")
+        XCTAssertEqual(appState.messages.map(\.id), ["r0", "local-1", "r1"])
+        XCTAssertEqual(appState.messages[1].content, "First\n\nSecond, edited")
+    }
+
+    /// Two late ones in a turn begun by an automated row come back on
+    /// their own, in the order Hermes ran them, above the replies.
+    func testTwoLateBatchedMessagesKeepTheirOrder() {
+        let appState = twoHeld()
+        _ = appState.takeQueuedSendRow(admissionID: "adm-1")
+        _ = appState.takeQueuedSendRow(admissionID: "adm-2")
+        appState.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-auto")
+        appState.handleStreamEvent(.sessionInfo(sessionId: "sess-q", snapshot: Self.batchSnapshot([
+            ("adm-auto", "started", 7), ("adm-1", "started", 7), ("adm-2", "started", 7)
+        ], automated: ["adm-auto"])))
+        appState.messages.append(ChatMessage(id: "r1", role: .assistant, content: "Both done.", timestamp: "3"))
+        appState.holdQueuedSendRow(ChatMessage(id: "local-1", role: .user, content: "First", timestamp: "1"), admissionID: "adm-1")
+        appState.holdQueuedSendRow(ChatMessage(id: "local-2", role: .user, content: "Second", timestamp: "2"), admissionID: "adm-2")
         XCTAssertEqual(appState.messages.map(\.id), ["r0", "local-1", "local-2", "r1"])
+    }
+
+    /// A stored queued row (read back while it waited) that Hermes ran in
+    /// the batch joins the first's stored row, instead of staying behind
+    /// looking queued for a later turn to take.
+    func testAStoredQueuedRowInABatchJoinsTheFirst() {
+        let appState = makeAppState()
+        appState.activeSessionId = "sess-q"
+        var first = ChatMessage(id: "s1", role: .user, content: "First", timestamp: "1")
+        first.isQueuedPrompt = true
+        var second = ChatMessage(id: "s2", role: .user, content: "Second", timestamp: "2")
+        second.isQueuedPrompt = true
+        appState.messages = [ChatMessage(id: "r0", role: .assistant, content: "Working on it.", timestamp: "0"), first, second]
+        appState.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-1")
+        appState.handleStreamEvent(.sessionInfo(sessionId: "sess-q", snapshot: Self.batchSnapshot([
+            ("adm-1", "started", 7), ("adm-2", "started", 7)
+        ])))
+        XCTAssertEqual(appState.messages.map(\.id), ["r0", "s1"])
+        XCTAssertEqual(appState.messages.last?.content, "First\n\nSecond")
     }
 
     private static func batchSnapshot(_ rows: [(String, String, Int?)], automated: Set<String> = []) -> SessionRuntimeSnapshot {

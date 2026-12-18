@@ -401,6 +401,10 @@ final class ChatState {
     /// The admission the running turn's `message.start` named: the turn a
     /// batch's later messages run in.
     var turnAdmissionID: String?
+    /// A batched turn's later messages whose bubble wasn't here when the
+    /// queue listed them started (an Edit's receipt still on its way): the
+    /// turn's first admission, and whether they join its bubble.
+    var batchFollowerHeads: [String: BatchFollowerHead] = [:]
     /// What the row asks the composer to do: send, edit or insert a guess.
     var predictiveComposerRequest: PredictiveComposerRequest?
     /// The reply suggested replies were last asked for (asked once each).
@@ -490,4 +494,11 @@ final class ChatState {
     var lastReactionRequestGeneration = 0
     @ObservationIgnored var inlineImageRowFetches: [String: Task<AppState.InlineImageRowFetch, Never>] = [:]
     var inlineImageRowsUnavailable: Set<String> = []
+}
+
+/// The turn a batched message ran in (Hermes 1.0.7): its first admission,
+/// and whether the message joins that one's bubble.
+struct BatchFollowerHead: Equatable {
+    let admissionID: String
+    let joins: Bool
 }
