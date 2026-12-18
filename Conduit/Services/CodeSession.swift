@@ -1,24 +1,42 @@
 import Foundation
 import Combine
 
-/// Owns a viewer, never the host process. Switching away drops the socket
-/// and queued keystrokes. Only the selected shell ID and drawn byte offset
-/// are used on return. A failed POST is never repeated automatically.
+/// Owns viewers, never a host process, except when the person confirms End
+/// terminal. Each tab keeps its renderer and drawn byte offset; only the
+/// selected one holds a socket. Switching away drops queued keystrokes.
+/// A failed POST or DELETE is never repeated automatically.
 @MainActor
 final class CodeSession: ObservableObject {
     enum Phase: Equatable {
         case idle, listing, choosing, connecting, live, disconnected, unavailable, ended
     }
 
+    enum ActionError: String, Identifiable {
+        case rename, end
+        var id: String { rawValue }
+    }
+
     let host: CodeHost
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var shells: [CodeShell] = []
     @Published private(set) var selected: CodeShell?
+    @Published private(set) var tabs: [CodeShell] = []
+    @Published private(set) var renaming = false
+    @Published private(set) var ending = false
+    @Published var actionError: ActionError?
+    /// A rename or End is in flight, or a new shell is being created.
+    var updating: Bool { renaming || ending || (phase == .connecting && selected == nil) }
+    var acceptsInput: Bool { phase == .live && !ending }
+    // Move the renderer together with its cursor, before opening the new socket.
+    var showBuffer: ((String?) -> Void)?
+    var discardBuffer: ((String) -> Void)?
+    private var parked: [String: CodeCursor] = [:]
     private var generation = 0
     private var visible = false
     private var socket: CodeSocket?
     private var reader: Task<Void, Never>?
     private var writer: Task<Void, Never>?
+    private var renamer: Task<Void, Never>?
     private var queue: [String] = []
     private var cursor = CodeCursor()
     private var size: (columns: Int, rows: Int)?
@@ -37,19 +55,109 @@ final class CodeSession: ObservableObject {
         }
     }
 
+    /// Closes this tab and leaves the shell running on the host.
     func detach() {
+        guard !ending, let id = selected?.id else { return }
+        drop(id)
+    }
+
+    private func drop(_ id: String) {
+        if selected?.id == id { park() }
+        tabs.removeAll { $0.id == id }
+        parked[id] = nil
+        discardBuffer?(id)
+        if selected == nil { resume() }
+    }
+
+    private func park() {
         stop()
+        if let selected { parked[selected.id] = cursor }
         cursor = CodeCursor()
         selected = nil
         size = nil
+        showBuffer?(nil)
+    }
+
+    func showPicker() {
+        guard visible, host.current, selected != nil, !updating else { return }
+        park()
         resume()
+    }
+
+    func switchTab(_ id: String) {
+        guard visible, host.current, selected?.id != id, !updating,
+              let row = tabs.first(where: { $0.id == id }) else { return }
+        park()
+        select(row)
+        if cursor.exited { phase = .ended } else { resume() }
+    }
+
+    private func select(_ row: CodeShell) {
+        if let index = tabs.firstIndex(where: { $0.id == row.id }) { tabs[index] = row }
+        else { tabs.append(row) }
+        selected = row
+        cursor = parked.removeValue(forKey: row.id) ?? CodeCursor()
+        showBuffer?(row.id)
+    }
+
+    /// Order is this device's only.
+    func moveTab(_ id: String, by offset: Int) {
+        guard let i = tabs.firstIndex(where: { $0.id == id }), tabs.indices.contains(i + offset) else { return }
+        tabs.swapAt(i, i + offset)
+    }
+
+    /// The host owns the name, so other clients see it too.
+    func rename(_ id: String, to raw: String) {
+        guard visible, host.current, !updating, acceptsInput, let title = CodeShell.validTitle(raw),
+              let row = selected, row.id == id, row.matches(host.workspace) else { return }
+        let visit = generation
+        renaming = true
+        renamer = Task { [weak self, host] in
+            do {
+                let result = try await host.rename(row, title: title)
+                guard let self, self.generation == visit, host.current else { return }
+                self.renaming = false
+                guard result.id == id, result.matches(host.workspace),
+                      let i = self.tabs.firstIndex(where: { $0.id == id }) else { throw CodeFailure.invalid }
+                self.tabs[i] = result
+                self.selected = result
+            } catch {
+                guard let self, self.generation == visit else { return }
+                self.renaming = false
+                self.actionError = .rename
+            }
+        }
+    }
+
+    /// Stops the host shell after the person confirmed it, then closes its
+    /// tab. Input stops at once; the request is never retried.
+    func end(_ id: String) {
+        guard visible, host.current, !updating, acceptsInput,
+              let row = selected, row.id == id, row.matches(host.workspace) else { return }
+        ending = true
+        queue.removeAll()
+        Task { [weak self, host] in
+            do {
+                try await host.end(row)
+                guard let self else { return }
+                self.ending = false
+                self.drop(id)
+            } catch {
+                guard let self else { return }
+                self.ending = false
+                guard self.visible else { return }
+                self.actionError = .end
+                // A rotation while ending sent no frame.
+                if let size = self.size { self.resize(columns: size.columns, rows: size.rows) }
+            }
+        }
     }
 
     func choose(_ shell: CodeShell) {
         guard visible, host.current, phase == .choosing, shells.contains(shell),
               shell.matches(host.workspace), !shell.exited else { return }
-        selected = shell
-        resume()
+        select(shell)
+        if cursor.exited { phase = .ended } else { resume() }
     }
 
     func newTerminal() {
@@ -58,7 +166,7 @@ final class CodeSession: ObservableObject {
     }
 
     func resume() {
-        guard visible, !cursor.exited else { return }
+        guard visible, !cursor.exited, !ending else { return }
         run(create: false)
     }
 
@@ -74,13 +182,16 @@ final class CodeSession: ObservableObject {
                     let row = try await host.create()
                     guard self?.generation == visit else { return }
                     guard host.current, row.matches(host.workspace), !row.exited else { throw CodeFailure.invalid }
-                    self?.selected = row
+                    self?.select(row)
                 }
                 guard let shell = self?.selected else {
                     let rows = try await host.list()
                     guard self?.generation == visit else { return }
                     guard host.current else { throw CodeFailure.changed }
                     self?.shells = rows
+                    if let self {
+                        self.tabs = self.tabs.map { tab in rows.first { $0.id == tab.id } ?? tab }
+                    }
                     self?.phase = .choosing
                     return
                 }
@@ -104,6 +215,13 @@ final class CodeSession: ObservableObject {
                         return
                     }
                     if frame.type == "hello" {
+                        // Another client may have renamed this shell while it was parked.
+                        // consume has checked both the shell ID and the exact folder.
+                        if let current = frame.terminal, current.title != shell.title,
+                           let index = self.tabs.firstIndex(where: { $0.id == shell.id }) {
+                            self.tabs[index] = current
+                            self.selected = current
+                        }
                         self.phase = .live
                         if let size = self.size { self.resize(columns: size.columns, rows: size.rows) }
                     }
@@ -118,6 +236,9 @@ final class CodeSession: ObservableObject {
 
     private func stop() {
         generation &+= 1
+        renamer?.cancel()
+        renamer = nil
+        renaming = false
         reader?.cancel()
         reader = nil
         writer?.cancel()
@@ -148,7 +269,7 @@ final class CodeSession: ObservableObject {
 
     /// One ordered sender. Never replay pending input across an interruption.
     private func enqueue(_ frame: [String: Any]) {
-        guard visible, phase == .live, let socket, host.current,
+        guard visible, acceptsInput, let socket, host.current,
               let data = try? JSONSerialization.data(withJSONObject: frame) else { return }
         guard queue.count < 256 else {
             stop()
