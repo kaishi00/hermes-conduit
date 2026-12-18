@@ -4848,6 +4848,69 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertNil(appState.combinedDashboardBots[vps.id])
     }
 
+    /// Another combined dashboard's roster read through its kept client is
+    /// kept on the phone for that dashboard, so a launch draws its bots on
+    /// Bots Home's grid from the first frame, as kept copies, before its
+    /// kept connection is back; its first read there still runs, and a
+    /// wipe since the read asked keeps nothing.
+    func testAKeptDashboardsBotsAreKeptOnThePhoneForTheNextLaunch() async throws {
+        final class Counts { var reads = 0 }
+        let counts = Counts()
+        var operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        operations.persistedTranscript = { _, _, _ in .unavailable }
+        let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations)
+        await appState.switchDashboard(to: vps.id)
+        func bot(_ name: String, hidden: Bool = false) -> BotProfile {
+            BotProfile(name: name, botTitle: nil, displayName: name.capitalized, profileDescription: "", model: nil,
+                       provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: hidden,
+                       appearanceColor: nil, canonicalSession: nil, lastActive: nil)
+        }
+        appState.keptDashboardBotRosterReader = { _ in
+            counts.reads += 1
+            return BotRosterSnapshot(bots: [bot("raiden"), bot("nahida", hidden: true)], supportsBotProtocol: true)
+        }
+        await appState.readOtherCombinedDashboardsBots()
+        XCTAssertEqual(counts.reads, 1)
+        appState.offlineChatCache.waitForPendingWrites()
+        let kept = try XCTUnwrap(appState.keptRead(KeptBotRoster.self, AppState.KeptRoute.botRoster,
+                                                   profile: AppState.KeptRoute.everyProfile, dashboardID: mac.id))
+        XCTAssertEqual(kept.bots.map(\.name), ["raiden", "nahida"], "the whole roster, a hidden bot included")
+
+        // The next launch: nothing read this run yet, the kept copy draws.
+        appState.combinedDashboardBots.removeAll()
+        XCTAssertTrue(appState.otherCombinedDashboardsBots.isEmpty)
+        appState.presentOfflineChatIfAvailable(dashboardID: vps.id)
+        let section = try XCTUnwrap(appState.otherCombinedDashboardsBots.first)
+        XCTAssertEqual(section.dashboardID, mac.id)
+        XCTAssertEqual(section.bots.map(\.name), ["raiden"], "a hidden bot stays hidden")
+        XCTAssertTrue(section.bots.allSatisfy(\.isKeptCopy), "nothing writes a kept copy")
+        XCTAssertEqual(appState.combinedDashboardBots[mac.id]?.hiddenBots.map(\.name), ["nahida"])
+        XCTAssertTrue(appState.combinedBotsHomeRostersIn, "the group's order holds from the first frame")
+        // Its kept client still reads, at once, and replaces it.
+        await appState.readOtherCombinedDashboardsBots()
+        XCTAssertEqual(counts.reads, 2, "the kept copy never stands in for a read")
+        XCTAssertFalse(appState.otherCombinedDashboardsBots.first?.bots.first?.isKeptCopy ?? true)
+
+        // A copy already drawn this run isn't put back over a read.
+        appState.presentOfflineChatIfAvailable(dashboardID: vps.id)
+        XCTAssertFalse(appState.otherCombinedDashboardsBots.first?.bots.first?.isKeptCopy ?? true)
+
+        // A wipe while a read is out keeps nothing from it.
+        appState.wipeOfflineChatCache(dashboardID: mac.id)
+        appState.keptDashboardBotRosterReader = { _ in
+            counts.reads += 1
+            await MainActor.run { appState.wipeOfflineChatCache(dashboardID: mac.id) }
+            return BotRosterSnapshot(bots: [bot("raiden")], supportsBotProtocol: true)
+        }
+        await appState.readOtherCombinedDashboardsBots(force: true)
+        appState.offlineChatCache.waitForPendingWrites()
+        XCTAssertNil(appState.keptRead(KeptBotRoster.self, AppState.KeptRoute.botRoster,
+                                       profile: AppState.KeptRoute.everyProfile, dashboardID: mac.id))
+        appState.combinedDashboardBots.removeAll()
+        appState.presentOfflineChatIfAvailable(dashboardID: vps.id)
+        XCTAssertTrue(appState.otherCombinedDashboardsBots.isEmpty, "nothing kept, nothing drawn")
+    }
+
     /// Bots Home's mixed order across a combined group: the saved keys
     /// first, new ones after as shown, and a drop takes the target's place
     /// as on the Home Screen.

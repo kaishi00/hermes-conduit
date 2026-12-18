@@ -862,6 +862,8 @@ extension AppState {
         defer { restorePendingSendsLeftBehind(dashboardID: dashboardID) }
         // The dashboard's Bot Chat copies, for the Bot Chats opened from here.
         defer { readKeptBotChatCopies(dashboardID: dashboardID) }
+        // The other combined dashboards' bots, for Bots Home's first frame.
+        defer { seedOtherCombinedDashboardsBotsFromKept() }
         guard offlineChatPresentation == nil, messages.isEmpty else { return }
         let snapshot = offlineChatCache.load(dashboardID: dashboardID, profile: activeProfile)
         // A launch resuming a Bot Chat shows its bot's copy, never the
