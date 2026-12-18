@@ -207,6 +207,14 @@ final class HeldMenuUIButton: UIButton {
         CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric)
     }
 
+    /// Where VoiceOver's double tap lands: the middle of the button, on
+    /// screen. Inside SwiftUI's overlay UIKit's own answer came back as
+    /// infinity, which a double tap can't land on.
+    override var accessibilityActivationPoint: CGPoint {
+        get { UIAccessibility.convertToScreenCoordinates(CGRect(x: bounds.midX, y: bounds.midY, width: 0, height: 0), in: self).origin }
+        set { super.accessibilityActivationPoint = newValue }
+    }
+
     /// The open menu's checkmarks after a pick, from the items as they are
     /// now (a filter picked can untick All), once the pick's own writes
     /// land, so the next run loop pass. Only the menu the pick was in is

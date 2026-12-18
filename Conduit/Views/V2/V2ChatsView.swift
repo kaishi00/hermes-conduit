@@ -1385,8 +1385,10 @@ struct V2ChatsView: View {
             return [
                 HeldMenu.button(
                     title: AppLocalization.string("Show all sources", table: .chat),
-                    systemImage: "eye",
-                    disabled: hidden.isEmpty
+                    // Always offered: an open submenu's picks redraw only its
+                    // checkmarks, so a dimmed one would stay dimmed after a
+                    // source is hidden (HeldMenu.Refresh).
+                    systemImage: "eye"
                 ) {
                     Haptics.selection()
                     setHiddenSources([])
