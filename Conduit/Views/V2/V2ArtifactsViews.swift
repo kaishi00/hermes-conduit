@@ -2252,6 +2252,11 @@ enum ArtifactThumbnailCache {
 
     static var currentGeneration: Int { lock.withLock { generation } }
 
+    /// Purges whose folder removal hasn't run yet: until it has, no kept
+    /// file is read (it's about to go) and none is written (it would go
+    /// with it).
+    private nonisolated(unsafe) static var removalsPending = 0
+
     /// The kept file's name: the thumbnail key and the file's reported
     /// size, so a file replaced at the same path is drawn anew.
     static func diskFile(forKey key: NSString, size: Int64?, in directory: URL = directory) -> URL {
@@ -2265,29 +2270,36 @@ enum ArtifactThumbnailCache {
     static func keptImage(forKey key: NSString, size: Int64?, generation started: Int, in directory: URL = directory) async -> UIImage? {
         let file = diskFile(forKey: key, size: size, in: directory)
         let image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
-            guard let data = try? Data(contentsOf: file), let image = UIImage(data: data) else { return nil }
+            guard lock.withLock({ removalsPending == 0 }),
+                  let data = try? Data(contentsOf: file), let image = UIImage(data: data) else { return nil }
             try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
             return image
         }.value
         guard let image else { return nil }
         // A purge while the file was read: it's gone, keep nothing.
-        let current = lock.withLock { generation == started }
-        guard current else { return nil }
-        shared.setObject(image, forKey: key, cost: cost(of: image))
-        return image
+        let current = lock.withLock { () -> Bool in
+            guard generation == started else { return false }
+            shared.setObject(image, forKey: key, cost: cost(of: image))
+            return true
+        }
+        return current ? image : nil
     }
 
     /// Holds a thumbnail in memory and keeps it on the phone for the next
     /// launch (the write off the caller's thread), unless a purge came since
     /// `started`, the generation its load began in.
     static func store(_ image: UIImage, forKey key: NSString, size: Int64?, generation started: Int, in directory: URL = directory) {
-        guard lock.withLock({ generation == started }) else { return }
-        store(image, forKey: key)
+        let current = lock.withLock { () -> Bool in
+            guard generation == started else { return false }
+            store(image, forKey: key)
+            return true
+        }
+        guard current else { return }
         let file = diskFile(forKey: key, size: size, in: directory)
         Task.detached(priority: .utility) {
             guard let data = encoded(image) else { return }
             let kept = lock.withLock { () -> Bool in
-                guard generation == started else { return false }
+                guard generation == started, removalsPending == 0 else { return false }
                 do {
                     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                     var folder = directory
@@ -2363,11 +2375,19 @@ enum ArtifactThumbnailCache {
     /// kept files are named by a hash. Renders under way keep nothing.
     @discardableResult
     static func purge(in directory: URL = directory) -> Task<Void, Never> {
-        shared.removeAllObjects()
         unrenderable.removeAllObjects()
-        lock.withLock { generation += 1 }
+        // Under the lock the kept reads and stores check: none lands
+        // between the bump and the clear.
+        lock.withLock {
+            generation += 1
+            removalsPending += 1
+            shared.removeAllObjects()
+        }
         return Task.detached(priority: .utility) {
-            lock.withLock { _ = try? FileManager.default.removeItem(at: directory) }
+            lock.withLock {
+                _ = try? FileManager.default.removeItem(at: directory)
+                removalsPending -= 1
+            }
         }
     }
 }
