@@ -1205,8 +1205,7 @@ struct BotEditorSheet: View {
             // sends it as well.
             var farRuntime: DashboardRuntime?
             if let target {
-                if target != appState.activeDashboardID, let kept = appState.farBotChatRuntime(in: target),
-                   kept.isConnected {
+                if target != appState.activeDashboardID, let kept = appState.farBotChatRuntime(in: target) {
                     farRuntime = kept
                 } else if target != appState.activeDashboardID {
                     guard !appState.refusesCombinedSwitchDuringCall(to: target) else { isSaving = false; return }
