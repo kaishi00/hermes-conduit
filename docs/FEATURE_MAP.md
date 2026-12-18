@@ -5055,7 +5055,7 @@ carrying desktop#2070).
 - A notice may land after the message's own turn has started (the hook fires after the busy lane); to check on a host.
 - Attachments come as their names only.
 
-**Checked:** 2026-12-18, #4924 (Test Rule's sample trimmed, its fields held while a test runs, the answer announced; with desktop#2093. Before: #4916, Test Rule on the phone, with notifier#1725 and desktop#2088, carrying stephenlthorn's notifier#1715 and desktop#2070. Before: 2026-12-17, #4796, route rows by the toggles' name comparison, with a test; #4791 one route row per name, the link label from the host. Before: #4788, stage 2: webhook routes and MCP events, the route picker, event types, the card's link; with notifier#1673 and desktop#2021)
+**Checked:** 2026-12-18, #4933 (Test Rule's answer is announced only while the editor is on screen. Before: #4924 (Test Rule's sample trimmed, its fields held while a test runs, the answer announced; with desktop#2093. Before: #4916, Test Rule on the phone, with notifier#1725 and desktop#2088, carrying stephenlthorn's notifier#1715 and desktop#2070. Before: 2026-12-17, #4796, route rows by the toggles' name comparison, with a test; #4791 one route row per name, the link label from the host. Before: #4788, stage 2: webhook routes and MCP events, the route picker, event types, the card's link; with notifier#1673 and desktop#2021))
 
 ## A scheduled job's model
 
