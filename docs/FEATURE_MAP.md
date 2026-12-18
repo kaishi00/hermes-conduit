@@ -8883,7 +8883,7 @@ transcription stream (listening, not speaking)
 **Open gaps**
 - The speech-server speech stream has no keepalive, so a dead path there shows as "Your speech server stopped speaking." after its idle timeout.
 
-**Checked:** 2026-12-18, #PRNUM (issue 4815: a Hermes stream waits 60 s between audio after its first; the speech-server stream keeps 20 s, as it has no keepalive and a longer window would hold a dead path that long, see Open gaps; Desktop not applicable, it speaks with one request); 2026-11-02, #1664 (the iPhone fallback's voice is the iPhone voice entry's); 2026-10-24, at #1208, carried in #1229.
+**Checked:** 2026-12-18, #4860 (issue 4815: a Hermes stream waits 60 s between audio after its first; the speech-server stream keeps 20 s, as it has no keepalive and a longer window would hold a dead path that long, see Open gaps; Desktop not applicable, it speaks with one request); 2026-11-02, #1664 (the iPhone fallback's voice is the iPhone voice entry's); 2026-10-24, at #1208, carried in #1229.
 
 ## iPhone voice
 
