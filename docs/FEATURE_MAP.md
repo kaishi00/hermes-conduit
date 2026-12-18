@@ -4959,7 +4959,12 @@ routes this bot's profile serves to pick from, an MCP subscription named by
 its server and event, event types and words; Shown As Notice or Turn, Content
 the headline and start or the message too, Bot Chat Only, On, Delete Rule;
 Recent Events with each event's outcome: delivered, queued, held, blocked,
-already shown, not delivered; a Hermes without the gateway hook says so) · the
+already shown, not delivered; a Hermes without the gateway hook says so; Test
+Rule on a rule's page, when the plugin reports `supports_preview`: a made-up
+sample (a sender and place, or a webhook's route, event type and action, then
+a headline and message) checked against the unsaved rule in the saved rules'
+order, answering matches, does not match, an earlier rule matches first, or
+off, with nothing sent or saved) · the
 event in the Bot Chat (a card naming the rule, sender, place and headline, the
 sender's words as plain text, never Markdown; a turn's card folds to one line
 above the reply, as a cron report the bot acts on does; a webhook event's card
@@ -4972,19 +4977,20 @@ webhook payload's event type, title and link, its notice and turn texts and
 its delivery through Hermes' Bot Chat door; event_routes_store.py;
 webhook_routes.py, the routes listed; event_routes_tool.py's
 `conduit_event_routes`, its `routes` action and its description;
-dashboard/api/event_routes.py's routes and `webhook_routes`; README.md's
-section) · Settings search (not needed: Edit Bot is no
+dashboard/api/event_routes.py's routes, `webhook_routes` and
+`POST /event-routes/preview`; README.md's section) · Settings search (not needed: Edit Bot is no
 Settings page)
 
 **Desktop app:** has it: Edit Bot > Events with the same rules, rule editor
 and Recent Events, and the event card in the transcript (BotEvents.tsx,
 state/connectorEvents.ts, Transcript.tsx's ConnectorEventCard; desktop#2011);
 webhook rules with the route picker and event types, and the card's event
-type and link (desktop#2021).
+type and link (desktop#2021); Test Rule on the rule editor (desktop#2088,
+carrying desktop#2070).
 
 **Code**
-- Models, client and the event's parse: `Conduit/Services/ConnectorEvents.swift` (ConnectorEventRule, ConnectorEventLogEntry, ConnectorEventRules, ConnectorWebhookRoute, ConnectorEventSource, ConnectorEventsClient, ConnectorEvent.parse and webLink); `Conduit/Services/AppState+ConnectorEvents.swift` (servesConnectorEvents, connectorEventsClient)
-- Views: `Conduit/Views/BotEventsView.swift` (BotEventsView, ConnectorEventRuleEditor); `Conduit/Views/BotEditorSheet.swift` (eventsSection); `Conduit/Views/ConnectorEventCard.swift`, drawn from `Conduit/Views/ChatView.swift`'s system rows; `Conduit/Services/HermesClient.swift` (MessageNormalizer.isUntypedNote: an event's row is a note, not the user's words)
+- Models, client and the event's parse: `Conduit/Services/ConnectorEvents.swift` (ConnectorEventRule, ConnectorEventLogEntry, ConnectorEventRules, ConnectorWebhookRoute, ConnectorEventSource, ConnectorEventSample, ConnectorEventPreviewOutcome, ConnectorEventsClient and its preview, ConnectorEvent.parse and webLink); `Conduit/Services/AppState+ConnectorEvents.swift` (servesConnectorEvents, connectorEventsClient)
+- Views: `Conduit/Views/BotEventsView.swift` (BotEventsView, ConnectorEventRuleEditor and its testSection); `Conduit/Views/BotEditorSheet.swift` (eventsSection); `Conduit/Views/ConnectorEventCard.swift`, drawn from `Conduit/Views/ChatView.swift`'s system rows; `Conduit/Services/HermesClient.swift` (MessageNormalizer.isUntypedNote: an event's row is a note, not the user's words)
 - The notifier: `notifier/event_routes.py`, `notifier/event_routes_store.py`, `notifier/webhook_routes.py`, `notifier/event_routes_tool.py`, `notifier/dashboard/api/event_routes.py`
 - Tests: `ConduitTests/ConnectorEventsTests.swift`; the notifier's `notifier/tests/test_event_routes.py`, `notifier/upstream/test_event_routes.py` (Hermes' real admission hook) and `notifier/upstream/test_event_routes_webhook.py` (a signed delivery to Hermes' real webhook listener)
 
@@ -4993,6 +4999,7 @@ type and link (desktop#2021).
 - A wake into a muted Bot Chat (a mute on a chat it was compacted from included), one whose bot isn't running, or one Hermes refuses comes as a notice instead; a held event writes one note when its rule first passes the hour's limit; Bot Chat only skips the message's own turn only when the event will reach the Bot Chat, so a message never reaches neither chat (notifier#1660).
 - A notice is a note, never a turn of the user's; a wake's trigger is a Bot Chat turn Hermes ran, so /undo and /retry count it as Hermes does (`SessionRewindSnapshot.userTurn` reads metadata only), while the transcript draws it as the event's card (#4774).
 - Stage 2 (coordinator's go on Eric's "work through everything", 2026-12-17, under the plan's defaults): a webhook route's deliveries are source `webhook`, MCP event subscriptions' included, and a rule filters them by route and event type (the type, or type.action), never by sender or chat. Hermes hands the admission hook only the rendered prompt, so the plugin reads the payload's event type, title and link from `pre_gateway_dispatch`, which it only reads and never uses to change or drop a delivery; GitHub's event type, which rides in a header no plugin sees, is named by the payload's shape. Only routes that start an agent run reach a rule (not `deliver_only` or `cron_job`), each for the profile it serves, so an MCP event subscription (Hermes binds it to `default`) reaches only the main bot's rules. Bot Chat only skips the route's own run. A link opens only as a web page.
+- Eric, 2026-12-18 (card, "Carry with fixes + phone"): stephenlthorn's Test Rule (notifier#1715, desktop#2070) is carried with its reviews' fixes and comes to the phone in the same change. A test answers matching and order only (never delivery, the bot's readiness, deduplication or the hour's limit), sends only the platform's own sample fields, and is never admitted, saved or logged.
 
 **Open gaps**
 - Stage 3: Inbox feeds as a source (Eric, 2026-12-17).
@@ -5000,7 +5007,7 @@ type and link (desktop#2021).
 - A notice may land after the message's own turn has started (the hook fires after the busy lane); to check on a host.
 - Attachments come as their names only.
 
-**Checked:** 2026-12-17, #4796 (route rows by the toggles' name comparison, with a test; #4791 one route row per name, the link label from the host. Before: #4788, stage 2: webhook routes and MCP events, the route picker, event types, the card's link; with notifier#1673 and desktop#2021)
+**Checked:** 2026-12-18, #PHONE (Test Rule on the phone, with notifier#1725 and desktop#2088, carrying stephenlthorn's notifier#1715 and desktop#2070. Before: 2026-12-17, #4796, route rows by the toggles' name comparison, with a test; #4791 one route row per name, the link label from the host. Before: #4788, stage 2: webhook routes and MCP events, the route picker, event types, the card's link; with notifier#1673 and desktop#2021)
 
 ## A scheduled job's model
 
