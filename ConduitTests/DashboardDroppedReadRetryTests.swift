@@ -138,6 +138,7 @@ final class DashboardDroppedReadRetryTests: XCTestCase {
 
     /// A bridge whose requests go out page-free (the way background requests
     /// do), recorded in order, answered by the scripted outcomes below.
+    @MainActor
     private final class Harness {
         let bridge: DashboardTicketBridge
         private(set) var methods: [String] = []
