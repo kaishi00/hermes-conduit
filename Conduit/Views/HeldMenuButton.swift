@@ -165,6 +165,12 @@ private struct HeldMenuButtonRepresentable: UIViewRepresentable {
         HeldMenuUIButton()
     }
 
+    /// The label's whole size, so its taps and VoiceOver's frame are the
+    /// button's: an empty button's own size would be next to nothing.
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: HeldMenuUIButton, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? uiView.bounds.width, height: proposal.height ?? uiView.bounds.height)
+    }
+
     /// Only the next opening reads the new items; an open menu stays as it is.
     func updateUIView(_ button: HeldMenuUIButton, context: Context) {
         button.items = items
@@ -195,6 +201,11 @@ final class HeldMenuUIButton: UIButton {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// No size of its own: it takes the label's (sizeThatFits).
+    override var intrinsicContentSize: CGSize {
+        CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric)
+    }
 
     /// The open menu's checkmarks after a pick, from the items as they are
     /// now (a filter picked can untick All), once the pick's own writes
