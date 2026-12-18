@@ -514,6 +514,9 @@ final class DictationVocabularyStore: ObservableObject {
             defaults.set(true, forKey: Self.unsentKey)
             return
         }
+        // A correction learned sends that pair alone: an earlier change that
+        // failed stays unsent after it, and the list here keeps it.
+        let partial = method != "PUT" && defaults.bool(forKey: Self.unsentKey)
         // Unsent until its Hermes answers, so a switch meanwhile keeps it aside.
         defaults.set(true, forKey: Self.unsentKey)
         let (profile, current, edit, previous) = (self.profile, generation, edits, writes)
@@ -526,7 +529,7 @@ final class DictationVocabularyStore: ObservableObject {
             do {
                 let saved = try await bridge.requestJSON(
                     path: DashboardPath.withProfile(path, profile: profile), method: method, body: body)
-                guard current == self.generation, edit == self.edits else { return }
+                guard current == self.generation, edit == self.edits, !partial else { return }
                 // Taken, and no newer edit is on its way.
                 self.defaults.removeObject(forKey: Self.unsentKey)
                 if let host = DictationVocabulary.parse(saved) { self.keepLocally(host.words, host.corrections) }
