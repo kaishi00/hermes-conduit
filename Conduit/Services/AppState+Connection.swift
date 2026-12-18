@@ -646,6 +646,11 @@ extension AppState {
             // otherwise once that chat has opened (ConnectionBotsRead).
             let botEvidence = ConnectionBotsRead { [weak self] in
                 guard let self else { return }
+                // The chat on screen has opened (or there was none to open):
+                // the rest of the group signs in now, beside this one's
+                // lists and history page, not after them. Each has its own
+                // socket, so none goes out ahead of this chat's requests.
+                if self.client === client { self.connectOtherCombinedDashboards() }
                 async let profilesLoad: Void = self.loadChatResumeProfiles()
                 async let rosterLoad: Void = self.loadChatResumeBotRoster()
                 _ = await (profilesLoad, rosterLoad)
@@ -689,7 +694,9 @@ extension AppState {
                 || continuation.handedOffAutomaticIntent
             Task { await loadChatResumeSlashCommands() }
             Task { await refreshNotifierPluginStatus() }
-            // The dashboard on screen first, then the rest of the group.
+            // The dashboard on screen first, then the rest of the group:
+            // most started once its chat opened (the bots read above); this
+            // catches any that pass left, such as one past the cap.
             connectOtherCombinedDashboards()
         } catch {
             guard let continuation = transportContinuation(
@@ -1805,6 +1812,11 @@ extension AppState {
             // when one goes out ahead of the list (ConnectionBotsRead).
             let botEvidence = ConnectionBotsRead { [weak self] in
                 guard let self else { return }
+                // The chat on screen has opened (or there was none to open):
+                // the rest of the group signs in now, beside this one's
+                // lists and history page, not after them. Each has its own
+                // socket, so none goes out ahead of this chat's requests.
+                if self.client === client { self.connectOtherCombinedDashboards() }
                 async let profilesLoad: Void = self.loadChatResumeProfiles()
                 async let rosterLoad: Void = self.loadChatResumeBotRoster()
                 _ = await (profilesLoad, rosterLoad)
@@ -1841,7 +1853,8 @@ extension AppState {
             Task { await loadChatResumeSlashCommands() }
             Task { await refreshNotifierPluginStatus() }
             // The rest of the combined group connects beside it, as after a
-            // sign-in (the background grace may have let them go).
+            // sign-in (the background grace may have let them go); most
+            // started once its chat opened (the bots read above).
             connectOtherCombinedDashboards()
         } catch {
             guard refreshTransportContinuation(),
