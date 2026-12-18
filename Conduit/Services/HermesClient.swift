@@ -5660,8 +5660,9 @@ final class HermesClient: ObservableObject {
         do {
             let result = try await rpc("reload.mcp", params: params, timeout: Self.mcpReloadTimeout, scoped: false)
             return MCPReloadOutcome(from: result)
-        } catch let error as RpcError where always && speaksSessionAuthority && error.refusesShape
-            && error.code != Self.methodNotFoundCode {
+        } catch let error as RpcError where always && speaksSessionAuthority
+            && (error.refusesUnknownParam("always") || (error.refusesShape && error.code != Self.methodNotFoundCode
+                && (error.fields?.isEmpty ?? true))) {
             params.removeValue(forKey: "always")
             let result = try await rpc("reload.mcp", params: params, timeout: Self.mcpReloadTimeout, scoped: false)
             return MCPReloadOutcome(from: result)
