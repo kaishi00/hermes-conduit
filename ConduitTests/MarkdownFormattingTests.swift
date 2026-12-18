@@ -1,0 +1,98 @@
+//
+//  MarkdownFormattingTests.swift
+//  ConduitTests
+//
+//  The Markdown editors' formatting buttons (desktop#2066): each formats only
+//  the selection and leaves the rest of the file as it was. The cases are the
+//  desktop's own (test/documentFormat.test.ts), so a file formatted on either
+//  app comes out the same.
+//
+
+import XCTest
+@testable import Conduit
+
+final class MarkdownFormattingTests: XCTestCase {
+    private func format(_ text: String, _ start: Int, _ end: Int, _ kind: MarkdownFormat) -> (text: String, selected: String, edit: MarkdownFormatEdit) {
+        let edit = MarkdownFormatting.edit(text, selection: NSRange(location: min(start, end), length: abs(end - start)), format: kind)
+        let result = edit.applied(to: text)
+        return (result, (result as NSString).substring(with: edit.selection), edit)
+    }
+
+    private func offset(of word: String, in text: String) -> Int {
+        (text as NSString).range(of: word).location
+    }
+
+    func testBoldFormatsOnlyTheSelectionAndTogglesBackOff() {
+        let original = "# Brief\n\nFirst second.\n\n[Keep](https://example.test)\n"
+        let start = offset(of: "second", in: original)
+        let bold = format(original, start, start + 6, .bold)
+        XCTAssertEqual(bold.text, original.replacingOccurrences(of: "second", with: "**second**"))
+        XCTAssertEqual(bold.selected, "second")
+        let again = MarkdownFormatting.edit(bold.text, selection: bold.edit.selection, format: .bold)
+        XCTAssertEqual(again.applied(to: bold.text), original)
+    }
+
+    func testItalicTogglesIndependentlyOfBold() {
+        let bold = format("word", 0, 4, .bold)
+        let both = MarkdownFormatting.edit(bold.text, selection: bold.edit.selection, format: .italic)
+        let bothText = both.applied(to: bold.text)
+        XCTAssertEqual(bothText, "***word***")
+        let italicOff = MarkdownFormatting.edit(bothText, selection: both.selection, format: .italic)
+        XCTAssertEqual(italicOff.applied(to: bothText), "**word**")
+        XCTAssertEqual(italicOff.selection, bold.edit.selection)
+        let boldOff = MarkdownFormatting.edit(bothText, selection: both.selection, format: .bold)
+        XCTAssertEqual(boldOff.applied(to: bothText), "*word*")
+    }
+
+    func testNothingSelectedInsertsAPlaceholderToTypeOver() {
+        let bold = format("a  b", 2, 2, .bold)
+        XCTAssertEqual(bold.text, "a **text** b")
+        XCTAssertEqual(bold.selected, "text")
+    }
+
+    func testATableGoesAfterTheSelectionWithoutReplacingIt() {
+        let original = "Important prose\n\nMore prose"
+        let table = format(original, 0, 9, .table)
+        XCTAssertTrue(table.text.contains("Important prose\n\n| Column 1 | Column 2 |"))
+        XCTAssertTrue(table.text.contains("\n\nMore prose"))
+        XCTAssertEqual(table.selected, "Column 1")
+    }
+
+    func testALinkEscapesItsLabelAndSelectsThePlaceholderAddress() {
+        let link = format("see [a] next", 4, 7, .link)
+        XCTAssertEqual(link.text, "see [\\[a\\]](https://) next")
+        XCTAssertEqual(link.selected, "https://")
+    }
+
+    func testHeadingsAndListsMarkOnlyTheSelectedLines() {
+        XCTAssertEqual(format("one\ntwo\nthree", 5, 5, .heading).text, "one\n## two\nthree")
+        XCTAssertEqual(format("one\ntwo\nthree", 1, 6, .list).text, "- one\n- two\nthree")
+        XCTAssertEqual(format("### Old", 2, 2, .heading).text, "## Old")
+        XCTAssertEqual(format("- done", 0, 0, .list).text, "- done")
+    }
+
+    func testASelectionEndingAtALinesStartLeavesThatLineAlone() {
+        let lines = "one\ntwo\nthree"
+        XCTAssertEqual(format(lines, 0, 4, .list).text, "- one\ntwo\nthree")
+        XCTAssertEqual(format(lines, 8, 0, .heading).text, "## one\n## two\nthree")
+        XCTAssertEqual(format(lines, 4, 4, .heading).text, "one\n## two\nthree")
+        XCTAssertTrue(format(lines, 0, 4, .table).text.hasSuffix("\n\ntwo\nthree"))
+    }
+
+    func testBlankLinesKeepTheSelectionInsideTheText() {
+        for kind in [MarkdownFormat.heading, .list] {
+            let edit = MarkdownFormatting.edit("\n\nnext", selection: NSRange(location: 0, length: 2), format: kind)
+            XCTAssertEqual(edit.applied(to: "\n\nnext"), "\n\nnext")
+            XCTAssertGreaterThanOrEqual(edit.selection.length, 0)
+            XCTAssertLessThanOrEqual(NSMaxRange(edit.selection), ("\n\nnext" as NSString).length)
+        }
+    }
+
+    func testRangesCountUTF16AsTheTextViewDoes() {
+        // An emoji is two UTF-16 units: the selection after it still lands on the word.
+        let text = "😀 word"
+        let bold = format(text, 3, 7, .bold)
+        XCTAssertEqual(bold.text, "😀 **word**")
+        XCTAssertEqual(bold.selected, "word")
+    }
+}
