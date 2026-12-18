@@ -14900,3 +14900,27 @@ by its id)
 - `earlier_changes` and an unfiltered `pending` aren't scoped to the chat that asked: a chat's write still reports, and marks, what another chat or a job without `receipt_only` asked for. A change keeps its chat's title, not its id.
 
 **Checked:** 2026-12-08, #4215 with notifier #1405, 0.244.0 (new entry).
+
+## Guest access
+
+An owner shares one or more bots with people who have no Hermes (a spouse, kids, friends): Share with a guest shows a QR code, and a fresh Conduit's Join as guest scans it and gets those bots and nothing else. The guest's app and the owner's plugin both reach the rooms mailbox outward, so the owner's Hermes stays closed and the guest needs no Tailscale. Design (Eric approved 2026-12-18): https://claude.ai/artifact/Dd6L8Hhb9eLtvv5okLNVAR; plan: hermes-conduit-notifier `docs/superpowers/plans/2026-12-18-guest-access-stage-1.md`.
+
+**Siblings:** the notifier's guest lane (notifier#1702, stage 1, dormant) · the rooms mailbox (a guest allowance, after stage 1's probe) · the push relay (guest-scoped registrations, stage 3) · the owner's Share with a guest and Settings > Multiplayer > Guests (stage 2) · the guest app: first screen's Join as guest, home, chat, settings, revoked (stage 2) · Reminders screen, Siri and the Share sheet (stage 5) · the guest's opt-in calendar, reminders and location (stage 6) · Watch and CarPlay for guests (stage 7) · README.md and Settings captions (stage 2)
+
+**Desktop app:** gap: owner and guest sides come with stage 2; desktop works alone as either, and Siri, the Share sheet and phone data are phone-only.
+
+**Code**
+- Plugin (stage 1): notifier `notifier/guest_protocol.py`, `notifier/guest_lane.py` (GuestLane, GuestPeer), `notifier/guest_stream.py` (StreamPump), `notifier/guest_turns.py` (run_turn over `/api/sessions/{id}/chat/stream`), `notifier/guest_probe.py` (`hermes conduit-push guests probe`, hidden)
+- App: none yet
+
+**Rulings**
+- Guests are trusted people; the bot and its permissions are the sandbox. Each guest is Shared (one common bot: everyone sees and posts in all its chats, the owner's included) or Private (their own chats, which the owner doesn't see in Conduit), chosen per guest and fixed per chat when it starts (Eric, 2026-12-17/18).
+- Approach A: a guest lane in the plugin over the rooms mailbox, with its own identity and inbox separate from Links; no web client (Eric, 2026-12-17).
+- A guest can't change the model, effort or provider, and slash commands are refused; the guest composer is +, text, mic and Send/Stop (Eric, 2026-12-18).
+- Approvals follow the bot's approval mode and go to whoever sent the turn's message; voice keys are shared via short-lived call passes where the provider has them (Eric, 2026-12-17).
+- The lane trusts only an admitted guest's `guest.send` whose header link, mailbox sender, from inbox and signature all match that guest (notifier#1702).
+
+**Open gaps**
+- Stages 2-7 (text guests, everything a chat has, calls, reminders, the guest's phone, Watch and CarPlay): not built.
+
+**Checked:** 2026-12-18, #APPPR (the entry, with notifier#1702's dormant stage 1 lane)
