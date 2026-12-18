@@ -39,6 +39,7 @@ struct ConduitWidgets: WidgetBundle {
         NativeLauncherWidget()
         CharacterLauncherWidget()
         BotsWidget()
+        NeedsYouWidget()
         PulseWidget()
         UsageWidget()
         InboxWidget()

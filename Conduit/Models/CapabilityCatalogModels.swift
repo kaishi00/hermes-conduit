@@ -222,6 +222,11 @@ enum CapabilityToolsetOrdering {
         }
     }
 
+    /// `sorted` in the order the list first showed: see `CapabilityHeldOrder`.
+    static func holding(_ sorted: [CapabilityToolset], shownOrder: [String]) -> [CapabilityToolset] {
+        CapabilityHeldOrder.holding(sorted, name: \.name, shownOrder: shownOrder)
+    }
+
     /// Per-tool call counts from `GET /api/analytics/usage` (`tools`).
     static func toolCallCounts(from response: [String: Any]) -> [String: Int] {
         let rows = response["tools"] as? [Any] ?? []
@@ -1485,5 +1490,38 @@ struct ConnectorServerEdit {
               ),
               let text = String(data: data, encoding: .utf8) else { return "{}" }
         return text
+    }
+}
+
+/// A capability list's order held while it's on screen (Skills and Tools):
+/// newer usage counts move no row under a finger. The hold is taken over the
+/// whole list, before a search filters it, so clearing a search brings rows
+/// back in their places.
+enum CapabilityHeldOrder {
+    /// `sorted` in `shownOrder` (by name); rows the hold doesn't name yet
+    /// follow, in their own sorted order.
+    static func holding<Row>(_ sorted: [Row], name: (Row) -> String, shownOrder: [String]) -> [Row] {
+        guard !shownOrder.isEmpty else { return sorted }
+        var place: [String: Int] = [:]
+        for (index, held) in shownOrder.enumerated() where place[held] == nil { place[held] = index }
+        var shown: [(Int, Row)] = []
+        var rest: [Row] = []
+        for row in sorted {
+            if let index = place[name(row)] { shown.append((index, row)) } else { rest.append(row) }
+        }
+        return shown.sorted { $0.0 < $1.0 }.map(\.1) + rest
+    }
+
+    /// The hold with rows it didn't name yet added at the end, in their
+    /// sorted order: a toolset or skill that arrives later keeps its place
+    /// from then on.
+    /// Names that left the list leave the hold, so one that comes back
+    /// arrives at the end like any other.
+    static func extending(_ shownOrder: [String], with sortedNames: [String]) -> [String] {
+        let present = Set(sortedNames)
+        var order = shownOrder.filter { present.contains($0) }
+        var held = Set(order)
+        for name in sortedNames where held.insert(name).inserted { order.append(name) }
+        return order
     }
 }

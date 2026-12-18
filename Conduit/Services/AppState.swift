@@ -364,6 +364,7 @@ final class AppState: ObservableObject {
                 PlainHTTPApprovals.shared.revokeOrigins(leftBy: oldValue.dashboards, keeping: savedDashboardRegistry.dashboards)
             }
             if oldValue.activeDashboardID != savedDashboardRegistry.activeDashboardID {
+                clearNeedsYouWidget()
                 // A switch makes the chat on screen this dashboard's until
                 // it clears it, as before.
                 farChat = nil
@@ -1322,6 +1323,16 @@ final class AppState: ObservableObject {
     /// Every chat Hermes waits on the user in, every profile's (issue 1705;
     /// AppState+NeedsYou). Its own observable, as `chatCards`.
     let needsYou = NeedsYouStore()
+    var needsYouWidgetGeneration: UInt64 = 0
+    /// A finished pass of this dashboard's waits, published once the other
+    /// combined dashboards' reads beside it end.
+    var needsYouWidgetPendingPass: (dashboardID: UUID?, generation: UInt64)?
+    /// An other combined dashboard's waits failed to read since the last
+    /// publish: the widget keeps its stamp (and lets it expire).
+    var needsYouWidgetFarReadFailed = false
+    var needsYouWidgetStoreOverride: NeedsYouWidgetStore?
+    var needsYouWidgetReloadOverride: (() -> Void)?
+    @Published var needsYouWidgetRequest: NeedsYouWidgetRequest?
     /// The other combined dashboards' reads, coalesced apart from this one's.
     let otherCombinedReads = ReadCoalescer()
     /// A chat opened from the Needs you list or banner, to scroll to its
@@ -1342,8 +1353,13 @@ final class AppState: ObservableObject {
             advanceChatViewportExpectedTranscriptRevisionIfNeeded()
             // Hermes' rows take over from the saved copy's in the same
             // update: the chat view draws one or the other, never a mix, and
-            // rows with the same id stay where they are (#1533).
-            if !messages.isEmpty, offlineChatPresentation != nil {
+            // rows with the same id stay where they are (#1533). A picked
+            // chat's copy over another live chat (a tapped notification's,
+            // shown before its open) stays: those rows are the other chat's,
+            // still answering under it, and the picked chat's own open
+            // replaces the copy.
+            if !messages.isEmpty, let copy = offlineChatPresentation,
+               !(copy.isPickedChat && !copy.chatSessionIDs.contains(activeSessionId ?? "")) {
                 offlineChatPresentation = nil
             }
         }
@@ -1530,6 +1546,9 @@ final class AppState: ObservableObject {
     /// The same while a far dashboard's chat opens in place for a tapped
     /// reply push, which begins no open attempt here.
     var farNotificationReplyLandingIDs: Set<String> = []
+    /// A tapped notification's chat put up as the tap came in, before its
+    /// route could run (`showNotificationChatWhileItOpens`).
+    var notificationChatShownEarly: NotificationChatShownEarly?
 
     /// Bumped on every write to `sessions`.
     var sessionsRevision = 0
@@ -2095,6 +2114,7 @@ final class AppState: ObservableObject {
             // authentication failure it must not reappear on the next sign-in.
             // (The files stay until sign-out/removal/switch wipes them.)
             if showLogin {
+                clearNeedsYouWidget()
                 dismissOfflineChatPresentation()
                 dismissSavedChatList()
             }

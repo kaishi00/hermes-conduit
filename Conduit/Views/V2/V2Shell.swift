@@ -934,6 +934,8 @@ struct V2Shell: View {
         // A link's or a push's open still on its way too, so it can't push
         // the chat left on screen back over the list (issue 4354).
         appState.standDownChatOpenOnItsWay()
+        // And a tapped notification's chat shown before its route ran.
+        appState.standDownNotificationChatShownEarly()
     }
 
     private var conversationVisible: Bool {

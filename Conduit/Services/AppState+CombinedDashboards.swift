@@ -766,14 +766,18 @@ extension AppState {
         }
     }
 
-    /// Once the dashboard on screen has connected and synced (at launch, on
-    /// a return to Conduit, after a switch): every other combined dashboard
+    /// Once the dashboard on screen has connected and its open chat has
+    /// opened (at launch, on a return to Conduit, after a switch): every other combined dashboard
     /// not yet kept signs in quietly beside it, up to the cap. One that
     /// needs typing, or a Face ID unlock this launch hasn't had, is left
     /// for a tap.
     /// `only`: a down dashboard's own retry tries it alone, so another's
     /// retry never cuts its wait short.
-    func connectOtherCombinedDashboards(only: UUID? = nil) {
+    /// `leavingWaitingRetries`: the second pass of one connect, after its
+    /// sync; the first, once the open chat opened, already tried each one,
+    /// so one it left waiting on a retry waits on (no second try at once,
+    /// no doubled backoff).
+    func connectOtherCombinedDashboards(only: UUID? = nil, leavingWaitingRetries: Bool = false) {
         // Beside any dashboard on screen, one left out of the group
         // included: the group connects when Conduit opens.
         guard combinedDashboardsCanConnect, let activeID = activeDashboardID else { return }
@@ -792,7 +796,8 @@ extension AppState {
                   !combinedSignInsUnderWay.contains(id),
                   // Its sign-in was refused: it waits for a tap (opening
                   // it), never asked again on its own.
-                  !combinedSignInsRefused.contains(id) else { continue }
+                  !combinedSignInsRefused.contains(id),
+                  !(leavingWaitingRetries && combinedDashboardRetries[id]?.task != nil) else { continue }
             // The one on screen counts too. One down past the cap says
             // nothing until its turn: no "trying again" with no retry waiting.
             guard keptDashboardRuntimes.count + combinedSignInsUnderWay.count < Self.combinedLiveDashboardCap - 1 else {

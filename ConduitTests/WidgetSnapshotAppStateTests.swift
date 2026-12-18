@@ -108,7 +108,10 @@ final class WidgetSnapshotAppStateTests: XCTestCase {
         let reloadsBefore = reloadCount
         appState.widgetSettledCatalogOwner = nil
 
+        var needsYouReloads = 0
+        appState.needsYouWidgetReloadOverride = { needsYouReloads += 1 }
         appState.publishWidgetLanguage()
+        XCTAssertEqual(needsYouReloads, 1, "Needs you refreshes its language even without a count snapshot")
 
         let after = try XCTUnwrap(store.read())
         XCTAssertEqual(after.workspaces, before.workspaces)
@@ -125,7 +128,10 @@ final class WidgetSnapshotAppStateTests: XCTestCase {
         let writesBefore = writeCount
         let reloadsBefore = reloadCount
 
+        var needsYouReloads = 0
+        appState.needsYouWidgetReloadOverride = { needsYouReloads += 1 }
         appState.publishWidgetLanguage()
+        XCTAssertEqual(needsYouReloads, 1, "Needs you refreshes its language even without a count snapshot")
 
         XCTAssertEqual(store.read()?.appLanguage, AppLanguageStore.shared.selection.rawValue)
         XCTAssertEqual(writeCount - writesBefore, 1, "settled language update collapses to a single write")

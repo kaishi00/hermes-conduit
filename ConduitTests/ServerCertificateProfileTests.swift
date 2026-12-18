@@ -85,26 +85,40 @@ final class ServerCertificateProfileTests: XCTestCase {
     }
 
     /// Conduit never accepts a certificate iOS refuses: no source hands
-    /// URLSession or WebKit a credential for a server trust.
+    /// URLSession or WebKit a credential for a server trust. The one place
+    /// that answers a challenge with a credential is the client
+    /// certificate answer (mTLS), and every credential it makes is an
+    /// identity's.
     func testNoSourceAcceptsAServerTrust() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent() // ConduitTests
             .deletingLastPathComponent() // repo root
         var offenders: [String] = []
         var scanned = 0
+        var clientCertificateSourceFound = false
         for folder in ["Conduit", "Shared", "ConduitWatch", "ConduitNotificationService", "ConduitLocationPush", "ConduitShareExtension", "ConduitWidgets"] {
             let enumerator = FileManager.default.enumerator(at: root.appendingPathComponent(folder), includingPropertiesForKeys: nil)
             while let file = enumerator?.nextObject() as? URL {
                 guard file.pathExtension == "swift" else { continue }
                 let source = try String(contentsOf: file, encoding: .utf8)
                 scanned += 1
-                for forbidden in [".useCredential", "URLCredential(trust:", "SecTrustSetAnchorCertificates", "SecTrustSetExceptions"]
-                where source.contains(forbidden) {
+                let clientCertificateAnswer = file.lastPathComponent == "ClientCertificates.swift"
+                for forbidden in [".useCredential", "URLCredential(trust:", "URLCredential.init(trust:", "SecTrustSetAnchorCertificates", "SecTrustSetExceptions"]
+                where source.contains(forbidden) && !(clientCertificateAnswer && forbidden == ".useCredential") {
                     offenders.append("\(file.lastPathComponent): \(forbidden)")
+                }
+                if clientCertificateAnswer {
+                    clientCertificateSourceFound = true
+                    let made = source.components(separatedBy: "URLCredential(").dropFirst()
+                    XCTAssertFalse(made.isEmpty, "the client certificate answer makes its credentials")
+                    for call in made where !call.hasPrefix("identity:") {
+                        offenders.append("ClientCertificates.swift: URLCredential(\(call.prefix(20))")
+                    }
                 }
             }
         }
         XCTAssertGreaterThan(scanned, 100, "the sources were not found from \(root.path)")
+        XCTAssertTrue(clientCertificateSourceFound, "ClientCertificates.swift moved: point the allowance at it")
         XCTAssertEqual(offenders, [])
     }
 
