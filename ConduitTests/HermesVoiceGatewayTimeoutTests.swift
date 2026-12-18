@@ -273,16 +273,17 @@ final class HermesVoiceGatewayTimeoutTests: XCTestCase {
         let recorder = SpeechStreamRecorder()
         let stream = recorder.makeStream(
             socket: socket,
-            finishIdleTimeout: .milliseconds(200),
-            afterAudioIdleTimeout: .seconds(5)
+            finishIdleTimeout: .seconds(1),
+            afterAudioIdleTimeout: .seconds(8)
         )
 
         try await stream.append("A long reply")
         let feeder = Task {
+            // Well inside the first window, even on a stalled runner.
             try? await Task.sleep(for: .milliseconds(50))
             socket.deliver(.data(Data(count: 4)))
-            // Three times the first window, well inside the second.
-            try? await Task.sleep(for: .milliseconds(600))
+            // Twice the first window, well inside the second.
+            try? await Task.sleep(for: .seconds(2))
             socket.deliver(.data(Data(count: 4)))
             socket.deliver(.string(#"{"type":"end"}"#))
         }
