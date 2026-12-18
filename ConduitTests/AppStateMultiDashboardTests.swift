@@ -1535,6 +1535,49 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertTrue(CustomHeaderStore.shared.headers(forServerURL: solo.normalizedURL).isEmpty)
     }
 
+    func testRemovingADashboardForgetsItsClientCertificateOnlyWhenNothingUsesTheOrigin() async {
+        let active = dashboard("Active", "https://shared.example/two")
+        let sibling = dashboard("Sibling", "https://shared.example/one")
+        let solo = dashboard("Solo", "https://solo.example")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: active.id, dashboards: [active, sibling, solo]))
+        appState.serverSignOutQueue = ServerSignOutQueue(send: { _ in nil }, load: { [] }, save: { _ in })
+        let store = ClientCertificateStore(load: { [:] }, persist: { _ in true })
+        appState.clientCertificateStore = store
+        guard case .success(let stored) = ClientCertificateReader.read(pkcs12: ClientCertificatesTests.pkcs12, password: "conduit") else { return XCTFail() }
+        store.setCertificate(stored, forServerURL: sibling.normalizedURL)
+        store.setCertificate(stored, forServerURL: solo.normalizedURL)
+
+        appState.removeDashboard(sibling.id)
+        appState.removeDashboard(solo.id)
+        await appState.forgetUnusedClientCertificatesAfterSignOuts().value
+
+        // The active dashboard still reaches the shared origin, so its
+        // certificate stays; nothing else uses the solo origin, so it goes.
+        XCTAssertNotNil(store.summary(forServerURL: active.normalizedURL))
+        XCTAssertNil(store.summary(forServerURL: solo.normalizedURL))
+    }
+
+    func testMovingADashboardOffAnOriginRetiresItsClientCertificate() async {
+        let active = dashboard("Active", "https://active.example")
+        let moving = dashboard("Moving", "https://old.example")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: active.id, dashboards: [active, moving]))
+        appState.serverSignOutQueue = ServerSignOutQueue(send: { _ in nil }, load: { [] }, save: { _ in })
+        let store = ClientCertificateStore(load: { [:] }, persist: { _ in true })
+        appState.clientCertificateStore = store
+        guard case .success(let stored) = ClientCertificateReader.read(pkcs12: ClientCertificatesTests.pkcs12, password: "conduit") else { return XCTFail() }
+        store.setCertificate(stored, forServerURL: moving.normalizedURL)
+        store.setCertificate(stored, forServerURL: "https://new.example")
+
+        appState.stageDashboardMove(moving.id, toNormalizedURL: "https://new.example")
+        await appState.forgetUnusedClientCertificatesAfterSignOuts().value
+        XCTAssertNotNil(store.summary(forServerURL: "https://old.example"), "kept while the move is only staged")
+
+        appState.settlePendingDashboardMove(moving.id)
+        await appState.forgetUnusedClientCertificatesAfterSignOuts().value
+        XCTAssertNil(store.summary(forServerURL: "https://old.example"))
+        XCTAssertNotNil(store.summary(forServerURL: "https://new.example"))
+    }
+
     func testRemoveInactiveDashboardNeverTouchesActiveOrOthers() throws {
         let mac = dashboard("Mac", "https://mac.tailnet.ts.net")
         let vps = dashboard("VPS", "https://hermes.example.com")
