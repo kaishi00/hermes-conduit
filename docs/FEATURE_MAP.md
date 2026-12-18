@@ -7469,7 +7469,7 @@ sign-out on the sheet) · location's host pass (not needed: takes the renewed
 bearer from the Keychain as before) · README.md (On Hermes Cloud?, done) ·
 the notifier, Watch and CarPlay (not needed: no sign-in there)
 
-**Desktop app:** has it (desktop#2033): Sign in with Hermes Cloud on the sign-in screen, the agent list, and a typed address the portal lists signing in with Hermes Cloud.
+**Desktop app:** has it (desktop#2033): Sign in with Hermes Cloud on the sign-in screen, the agent list, and a typed address the portal lists signing in with Hermes Cloud (`desktop/src/main/hermesCloud.ts`, `desktop/src/renderer/src/components/HermesCloud.tsx`).
 
 **Code**
 - Portal sign-in, list, exchange: `Conduit/Services/HermesCloud.swift` (HermesCloudPortal: authorizeURL, finishSignIn, listAgents, boundAgent, agentListed, agentGrant, signOut; HermesCloudSignInModel), `Conduit/Services/KeychainHelper.swift` (saveHermesCloudState)
