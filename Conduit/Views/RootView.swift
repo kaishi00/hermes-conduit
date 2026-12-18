@@ -8,6 +8,22 @@
 import SwiftUI
 import UIKit
 
+private enum ScenePrivacyShield {
+    static func isRequired(
+        scenePhase: ScenePhase,
+        showLogin: Bool,
+        showingContent: Bool,
+        requiresBiometricLock: Bool,
+        unlockAwaitsActive: Bool
+    ) -> Bool {
+        // The stretch iOS keeps the scene inactive after Conduit's own Face
+        // ID prompt passed isn't the app switcher: the unlocked app shows,
+        // for that stretch at most (`biometricUnlockHoldLimit`).
+        if scenePhase == .inactive, unlockAwaitsActive { return false }
+        return scenePhase != .active && !showLogin && showingContent && requiresBiometricLock
+    }
+}
+
 /// A sheet is above RootView's shield. Observe the phase inside the sheet:
 /// sheetAboveAll can keep its original content in a separate hosting controller.
 struct NeedsYouWidgetSheet: View {
@@ -21,7 +37,7 @@ struct NeedsYouWidgetSheet: View {
     ) -> Bool {
         // The binding goes nil on sign-out, even before the sheet finishes dismissing.
         guard presented?.id == requestID else { return false }
-        return !RootView.shouldShowPrivacyShield(
+        return !ScenePrivacyShield.isRequired(
             scenePhase: scenePhase, showLogin: false, showingContent: true,
             requiresBiometricLock: requiresBiometricLock, unlockAwaitsActive: unlockAwaitsActive
         )
@@ -64,11 +80,10 @@ struct RootView: View {
         requiresBiometricLock: Bool,
         unlockAwaitsActive: Bool = false
     ) -> Bool {
-        // The stretch iOS keeps the scene inactive after Conduit's own Face
-        // ID prompt passed isn't the app switcher: the unlocked app shows,
-        // for that stretch at most (`biometricUnlockHoldLimit`).
-        if scenePhase == .inactive, unlockAwaitsActive { return false }
-        return scenePhase != .active && !showLogin && showingContent && requiresBiometricLock
+        ScenePrivacyShield.isRequired(
+            scenePhase: scenePhase, showLogin: showLogin, showingContent: showingContent,
+            requiresBiometricLock: requiresBiometricLock, unlockAwaitsActive: unlockAwaitsActive
+        )
     }
 
     static func deferredUntilUnlocked<Value>(_ value: Value?, showLogin: Bool) -> Value? {
