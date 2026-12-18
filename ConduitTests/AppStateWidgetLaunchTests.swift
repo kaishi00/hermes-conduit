@@ -417,6 +417,30 @@ final class AppStateWidgetLaunchTests: XCTestCase {
         XCTAssertNotNil(appState.offlineChatPresentation, "the open's to take down")
     }
 
+    /// Back from a tapped notification's chat shown early, its route not
+    /// done yet: the tap ends there, and the chat under it shows again.
+    func testBackFromATappedNotificationsChatShownEarlyEndsTheTap() throws {
+        let suite = "AppStateWidgetLaunchTests.notification-chat-early-back.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let current = dashboard("Current", id: "00000000-0000-0000-0000-0000000000c4")
+        let appState = makeAppState(defaults: defaults, active: current, dashboards: [current])
+        var tapped = session("runtime-b")
+        tapped.storedSessionId = "stored-b"
+        appState.sessions = [session("chat-a"), tapped]
+        appState.activeSessionId = "chat-a"
+        let target = ConduitNotificationTarget(profile: "default", sessionId: "runtime-b", durableSessionID: "stored-b",
+                                               dashboardID: current.id, type: "response.ready")
+        appState.showNotificationChatWhileItOpens(target)
+        XCTAssertNotNil(appState.offlineChatPresentation?.picked)
+        appState.standDownNotificationChatShownEarly()
+        XCTAssertNil(appState.notificationChatShownEarly)
+        XCTAssertNil(appState.offlineChatPresentation, "chat A shows again")
+        // Nothing shown early: Back leaves things as they are.
+        appState.standDownNotificationChatShownEarly()
+        XCTAssertNil(appState.offlineChatPresentation)
+    }
+
     /// Only a push for this dashboard and profile whose chat the list shows
     /// as one ordinary chat shows early: the rest go the route's way alone.
     func testOnlyAnOrdinaryListedChatOfThisProfileShowsEarly() throws {
