@@ -9451,7 +9451,7 @@ with their yes (issue 4858).
 - Tests: `ConduitTests/DictationVocabularyTests.swift`, `ConduitTests/DictationEngineTests.swift`
 
 **Rulings**
-- One list per Hermes, kept in its root home for all its profiles and bots, not a synced preference: Hermes' own speech to text reads it whatever the Sync switch says. A device keeps a copy of the list of the Hermes it last reached, for dictating offline. Its own list from before merges into the first Hermes that keeps one, and a change a Hermes didn't take (made offline, or a failed write) goes to that Hermes when it's reached again, kept aside if another Hermes is reached first; one Hermes' copy never merges into another's (2026-12-18, issue 4858, Eric picked reach plus learning).
+- One list per Hermes, kept in its root home for all its profiles and bots, not a synced preference: Hermes' own speech to text reads it whatever the Sync switch says. A device keeps a copy of the list of the Hermes it last reached, for dictating offline. Its own list from before merges into the first Hermes that keeps one, and a change a Hermes didn't take (made offline, or a failed write) goes to that Hermes when it's reached again, kept aside if another Hermes is reached first; one Hermes' copy never merges into another's (2026-12-18, issue 4858, Eric picked reach plus learning). A Hermes whose list was read counts as shared even when the merge write fails, the merged list waiting as such a change. Words and corrections added offline merge in; a deletion or a rewritten correction made offline doesn't reach it yet (#4877).
 - Learning is only the person's own edits of a dictation (the draft as dictation left it, words typed before it included, read against what was sent), and only with their yes on "Remember for dictation?"; nothing is learned silently. Capitalizing a first word, words added or dropped alone, and rewrites (no dictated word kept, more than three changes, or a phrase over six words) aren't offered (2026-12-18, issue 4858).
 - Corrections match whole words ignoring case, the longest first; in scripts written without spaces they match anywhere (2026-12-18, issue 4858).
 - Corrections are made once on each path: after the engine (CorrectedDictationRecognizer, Classic's transcribe, a dictation's Retry), and on a live call's user line from the words as heard, never on text already corrected (2026-12-18, #4867).
@@ -9461,7 +9461,7 @@ with their yes (issue 4858).
 - A live call's spoken answer can still say a word its way; only what it writes down is corrected.
 - What Hermes' gateways (Telegram, Discord) transcribe gets the hints, not the corrections.
 
-**Checked:** 2026-12-18, at #4875.
+**Checked:** 2026-12-18, at #4883.
 
 ## Voice message: hold, slide to lock, pause
 
