@@ -1013,7 +1013,14 @@ struct SessionList: View {
                     nest: nest,
                     onRename: { sessionPendingRename = session },
                     onDelete: { sessionPendingDeletion = session },
-                    onReorderPinned: { pinnedOrderTarget = PinnedChatsOrderTarget(profile: appState.rowProfile(session)) },
+                    onReorderPinned: {
+                        // Another combined dashboard's row reorders its own pins, as the V2 list's does.
+                        if let far = appState.combinedChatDashboard(session) {
+                            pinnedOrderTarget = PinnedChatsOrderTarget(scope: .farProfile(dashboardID: far, profile: session.profile ?? "default"))
+                        } else {
+                            pinnedOrderTarget = PinnedChatsOrderTarget(profile: appState.rowProfile(session))
+                        }
+                    },
                     onUsageDetails: { sessionPendingUsage = session }
                 )
             }
@@ -1529,7 +1536,7 @@ struct SessionActionMenuItems: View {
             if V2ShellPreference.isOn && appState.canFileChat(session) {
                 ChatCategoryMenu(session: session)
             }
-            ReadStateToggleButton(session: session)
+            ReadStateToggleButton(session: session, nest: nest)
             if appState.canMuteSession(session) {
                 ChatMuteMenu(session: session)
             }

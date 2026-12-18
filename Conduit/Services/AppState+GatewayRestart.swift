@@ -125,7 +125,11 @@ extension AppState {
                 message: AppLocalization.string("Connect to this dashboard first."), dashboardID: id, at: Date())
             return
         }
+        if gatewayRestartNowFailure?.dashboardID == id { gatewayRestartNowFailure = nil }
         await actAcrossAwaits(onRuntime: runtime) { await restartGatewayNow() }
+        // The wait view reads the screen's runtime: the far run's failure
+        // shows there too, named by its dashboard (CodeRabbit on #4844).
+        if let failure = runtime.gatewayRestartNowFailure, failure.dashboardID == id { gatewayRestartNowFailure = failure }
     }
 
     /// Restart now (GatewayRestartNow), on the dashboard it started on even

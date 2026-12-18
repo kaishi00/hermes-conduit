@@ -684,7 +684,10 @@ extension AppState {
         registry.dashboards[index].pendingURL = nil
         // The old host's Hermes named it: the new host says for itself, and
         // a name the person didn't give follows the new address meanwhile.
-        if !sameHermes { registry.dashboards[index].hermesName = nil }
+        if !sameHermes {
+            registry.dashboards[index].hermesName = nil
+            registry.dashboards[index].hermesID = nil
+        }
         // The same Hermes on the other scheme keeps the name it has.
         if !sameHermes, !registry.dashboards[index].isNamed {
             let others = registry.dashboards.filter { $0.id != id }.map(\.label)

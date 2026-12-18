@@ -318,11 +318,14 @@ extension AppState {
     /// gives that id as evidence too: two with one id are one Hermes from
     /// the start, whatever their lists share (issues 2741, 2761). Only
     /// dashboards that already have evidence, so the group's own.
+    /// What marks a plugin-reported Hermes id among a dashboard's evidence.
+    nonisolated static let hermesIDEvidencePrefix = "hermes\u{1F}"
+
     nonisolated static func addingHermesIDs(_ evidence: [UUID?: Set<String>], registry: [SavedDashboard]) -> [UUID?: Set<String>] {
         var evidence = evidence
         for dashboard in registry {
             guard let hermes = dashboard.hermesID, evidence.keys.contains(dashboard.id) else { continue }
-            evidence[dashboard.id, default: []].insert("hermes\u{1F}\(hermes)")
+            evidence[dashboard.id, default: []].insert(hermesIDEvidencePrefix + hermes)
         }
         return evidence
     }

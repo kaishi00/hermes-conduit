@@ -476,10 +476,21 @@ extension AppState {
 
     /// Each dashboard of the group to its Hermes' number, from what the
     /// lists share (`combinedHermesEvidence`) and the rosters' Bot Chats.
-    var combinedHermesGroups: [UUID?: Int] {
+    var combinedHermesGroups: [UUID?: Int] { combinedHermesGroups(byRecordsOnly: false) }
+
+    /// `byRecordsOnly`: from what the lists share alone, leaving out the
+    /// Hermes id each plugin reports of itself, for what one host's word
+    /// shouldn't decide for another's (a Pulse approval's phone change,
+    /// CodeRabbit on #4844).
+    func combinedHermesGroups(byRecordsOnly: Bool) -> [UUID?: Int] {
         // As the screen sees the group, whatever scope asks (issue 3210).
-        guard actingOnRuntimeOnScreen else { return act(onRuntime: runtimeOnScreen) { combinedHermesGroups } }
+        guard actingOnRuntimeOnScreen else {
+            return act(onRuntime: runtimeOnScreen) { combinedHermesGroups(byRecordsOnly: byRecordsOnly) }
+        }
         var evidence = combinedHermesEvidence
+        if byRecordsOnly {
+            evidence = evidence.mapValues { $0.filter { !$0.hasPrefix(Self.hermesIDEvidencePrefix) } }
+        }
         for bot in shownBotRoster where isInCombinedGroup(activeDashboardID) {
             if let id = bot.canonicalSession?.id { evidence[activeDashboardID, default: []].insert(id) }
         }
@@ -496,8 +507,8 @@ extension AppState {
 
     /// The other dashboards of the group that are the same Hermes as `id`:
     /// an answer given on one leaves each one's Needs you.
-    func combinedHermesTwins(of id: UUID?) -> Set<UUID> {
-        let hermes = combinedHermesGroups
+    func combinedHermesTwins(of id: UUID?, byRecordsOnly: Bool = false) -> Set<UUID> {
+        let hermes = combinedHermesGroups(byRecordsOnly: byRecordsOnly)
         guard let group = hermes[id] else { return [] }
         return Set(hermes.compactMap { other, otherGroup in
             other.flatMap { $0 != id && otherGroup == group ? $0 : nil }

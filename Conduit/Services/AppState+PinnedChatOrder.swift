@@ -811,6 +811,7 @@ extension AppState {
             ChatCategories.storageKey(scope: scope),
             ProjectOrder.storageKey(scope: scope),
             Self.chatReadLedgerKey(scope: scope),
+            Self.owedSyncedKeysStorageKey(dashboardID),
         ] {
             defaults.removeObject(forKey: key)
         }

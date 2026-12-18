@@ -426,7 +426,8 @@ extension AppState {
             dismissSidebarDrawer(opening: true)
             opened = await open.value
         }
-        guard opened, farChat?.dashboardID == far else {
+        // Its own chat on screen, that dashboard's and profile's, before its draft is filled.
+        guard opened, let owner = farChat, owner.dashboardID == far, Self.profilesMatch(owner.profile, profile) else {
             if errorMessage == nil {
                 errorMessage = AppLocalization.string("Couldn't open the chat to edit it. Hermes knows you want changes.", table: .chat)
             }

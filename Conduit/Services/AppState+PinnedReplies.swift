@@ -217,10 +217,12 @@ extension AppState {
         if let far = farPinnedReplyOwner(of: pin) {
             // Its own dashboard's row while it lists it, named with that
             // dashboard, as its row in the Chats list is badged.
+            // Its own profile's row: the dashboard lists every profile's.
             let listed = combinedDashboardChats[far.dashboard]?.sessions.first { session in
-                session.id == pin.sessionID
+                Self.profilesMatch(session.profile ?? "default", far.owner.profile)
+                    && (session.id == pin.sessionID
                     || session.storedSessionId == pin.sessionID
-                    || session.alternateIds.contains(pin.sessionID)
+                    || session.alternateIds.contains(pin.sessionID))
             }
             let current = listed?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let title = current.isEmpty ? pin.chatTitle : current
