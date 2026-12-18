@@ -370,7 +370,8 @@ final class HermesCloudPortal: ObservableObject {
         // A sign-in or sign-out while the list is out makes it another
         // account's (or nobody's): it is neither kept nor shown.
         let epoch = self.epoch
-        guard var token = try await accessToken() else { throw HermesCloudError.signInEnded }
+        guard var token = try await accessToken() else { throw ended(since: epoch) }
+        guard epoch == self.epoch else { throw HermesCloudError.cancelled }
         var body: [String: Any]
         do {
             body = try await get("/api/agents", bearer: token)
@@ -453,7 +454,9 @@ final class HermesCloudPortal: ObservableObject {
         if wait > 0 { throw HermesCloudError.wait(seconds: wait) }
         let epoch = self.epoch
         guard try await boundAgent(at: address) == agent else { throw HermesCloudError.notListed }
-        guard var subject = try await accessToken() else { throw HermesCloudError.signInEnded }
+        guard var subject = try await accessToken() else { throw ended(since: epoch) }
+        // A sign-in meanwhile: another account's token never asks for this agent.
+        guard epoch == self.epoch else { throw HermesCloudError.cancelled }
         var attempt = 0
         while true {
             do {
@@ -485,8 +488,9 @@ final class HermesCloudPortal: ObservableObject {
                 if error.code == "invalid_grant" || error.status == 401, attempt == 0 {
                     attempt += 1
                     guard let renewed = try await accessToken(force: true, rejected: subject) else {
-                        throw HermesCloudError.signInEnded
+                        throw ended(since: epoch)
                     }
+                    guard epoch == self.epoch else { throw HermesCloudError.cancelled }
                     if renewed != subject {
                         subject = renewed
                         continue
@@ -501,6 +505,13 @@ final class HermesCloudPortal: ObservableObject {
         }
     }
 
+    /// No portal token left to exchange: the sign-in ended, unless a
+    /// sign-out or sign-in meanwhile took it, when the request is nobody's
+    /// and the agent's grant stays.
+    private func ended(since epoch: Int) -> HermesCloudError {
+        epoch == self.epoch ? .signInEnded : .cancelled
+    }
+
     /// The portal refused a token it had just renewed: the sign-in is
     /// over, so the sheet offers a new one. Only while the refused token is
     /// still the kept one: a sign-in meanwhile stands.
@@ -509,12 +520,16 @@ final class HermesCloudPortal: ObservableObject {
         // grant is ended for it.
         guard epoch == self.epoch else { return .cancelled }
         var current = state()
-        if current.tokens?.accessToken == token {
-            self.epoch += 1
-            current.tokens = nil
-            current.bindings = [:]
-            write(current)
-        }
+        // Another request renewed past the refused token: the sign-in
+        // stands, and this request is tried again with the kept one.
+        if let kept = current.tokens?.accessToken, kept != token { return .cancelled }
+        // The refused token is the kept one, or a refused renewal already
+        // dropped it: the sign-in is over, and so are its addresses and
+        // anything still out under it.
+        self.epoch += 1
+        current.tokens = nil
+        current.bindings = [:]
+        write(current)
         return .signInEnded
     }
 
