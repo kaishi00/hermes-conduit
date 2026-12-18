@@ -778,7 +778,12 @@ final class HermesNativeCalls: NSObject {
         // The Apple Watch rang too and was answered first: the call is there.
         // Declined there first, the answer here still stands: the user
         // picked up on the iPhone.
-        if let settling = calls[id]?.settling {
+        // With no Watch paired, nothing answers first: the settle runs on
+        // (and records its result) without holding voice back (issue 4822,
+        // from XRGC-Digital's #4571).
+        let link = WatchVoiceLink.shared
+        if let settling = calls[id]?.settling,
+           HermesRingSettleWait.awaitsSettle(watchSessionActivated: link.isActivated, watchPaired: link.isPaired) {
             let result = await settling.value
             calls[id]?.settlementResult = result
             if case .alreadySettled(.answered, by: .watch) = result {
@@ -2431,3 +2436,14 @@ extension HermesNativeCalls {
     }
 }
 #endif
+
+/// Whether opening a phone-answered call's voice waits for its ring's settle
+/// (the answer's POST to the relay, up to its timeout). Only a Watch can
+/// have answered first (its 409), so with the Watch session up and no Watch
+/// paired voice doesn't wait; a session not up yet (a cold launch) counts
+/// as maybe paired. By XRGC-Digital (#4571).
+enum HermesRingSettleWait {
+    static func awaitsSettle(watchSessionActivated: Bool, watchPaired: Bool) -> Bool {
+        !watchSessionActivated || watchPaired
+    }
+}
