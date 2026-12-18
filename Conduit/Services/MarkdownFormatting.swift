@@ -44,6 +44,7 @@ enum MarkdownFormatting {
             index >= 0 && index < length ? source.character(at: index) : nil
         }
         let star = unichar(UInt8(ascii: "*"))
+        let newlineCharacter = unichar(UInt8(ascii: "\n"))
         func newline(from index: Int) -> Int? {
             guard index < length else { return nil }
             let found = source.range(of: "\n", range: NSRange(location: index, length: length - index))
@@ -79,7 +80,8 @@ enum MarkdownFormatting {
             // Never replaces the prose selected: a table of its own after its line.
             let at = newline(from: last) ?? length
             let prefix = at == 0 ? "" : "\n\n"
-            let value = prefix + tableTemplate + (at < length ? "\n" : "")
+            // A blank line already after the selection stays the table's only one.
+            let value = prefix + tableTemplate + (at < length && character(at: at + 1) != newlineCharacter ? "\n" : "")
             let prefixLength = (prefix as NSString).length
             return replace(at, at, value, prefixLength + 2, prefixLength + 10)
         }

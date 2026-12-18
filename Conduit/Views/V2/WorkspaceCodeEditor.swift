@@ -168,15 +168,20 @@ final class MarkdownEditingController {
 
     func apply(_ format: MarkdownFormat) {
         guard let view = textView, view.isEditable else { return }
-        let edit = MarkdownFormatting.edit(view.text ?? "", selection: view.selectedRange, format: format)
-        let current = (view.text ?? "") as NSString
-        if NSMaxRange(edit.range) <= current.length, current.substring(with: edit.range) != edit.replacement,
-           let start = view.position(from: view.beginningOfDocument, offset: edit.range.location),
-           let end = view.position(from: start, offset: edit.range.length),
-           let range = view.textRange(from: start, to: end) {
-            view.replace(range, withText: edit.replacement)
-            view.delegate?.textViewDidChange?(view)
+        let text: String = view.text ?? ""
+        let edit = MarkdownFormatting.edit(text, selection: view.selectedRange, format: format)
+        let current = text as NSString
+        guard NSMaxRange(edit.range) <= current.length else { return }
+        // Nothing to change (a line already marked): the selection stays as it was.
+        guard current.substring(with: edit.range) != edit.replacement else {
+            if !view.isFirstResponder { view.becomeFirstResponder() }
+            return
         }
+        guard let start = view.position(from: view.beginningOfDocument, offset: edit.range.location),
+              let end = view.position(from: start, offset: edit.range.length),
+              let range = view.textRange(from: start, to: end) else { return }
+        // replace(_:withText:) tells the delegate itself, as typing does.
+        view.replace(range, withText: edit.replacement)
         view.selectedRange = edit.selection
         if !view.isFirstResponder { view.becomeFirstResponder() }
         view.scrollRangeToVisible(edit.selection)

@@ -14,7 +14,6 @@ struct MarkdownDocumentEditor: View {
     var findRequest = 0
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.isEnabled) private var isEnabled
     @State private var formatting = MarkdownEditingController()
     /// The person's own choice; until then, on where there's room for both.
     @State private var previewChoice: Bool?
@@ -57,6 +56,11 @@ struct MarkdownDocumentEditor: View {
         // Find searches the source, so it shows the source.
         .onChange(of: findRequest) {
             if covered { previewChoice = false }
+        }
+        // A window narrowed under the preview (rotation, Split View) hides
+        // the source: the keyboard goes with it, as the eye button does.
+        .onChange(of: covered) { _, isCovered in
+            if isCovered { formatting.endEditing() }
         }
         .onChange(of: showsPreview) { _, shown in
             if shown { previewText = text }
