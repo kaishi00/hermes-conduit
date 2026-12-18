@@ -2977,6 +2977,14 @@ extension VoiceConversationControllerTests {
             XCTAssertFalse(briefing.contains("what Hermes found or did"))
         }
         XCTAssertFalse(GPTLiveDelegationBridge.workingInChat.contains("Hermes"))
+        // Once a request went, the voice says nothing more after its own
+        // acknowledgement, or a few words in the first person, never that
+        // it's on its way (desktop issue 2041).
+        let started = GPTLiveDelegationBridge.startedSay
+        XCTAssertTrue(started.contains("If you already acknowledged it, say nothing more now."))
+        XCTAssertTrue(started.contains("in the first person"))
+        XCTAssertTrue(GPTLiveDelegationBridge.sentToChat.contains(started))
+        XCTAssertFalse(GPTLiveDelegationBridge.sentToChat.replacingOccurrences(of: started, with: "").contains("on its way"))
         // The Watch's twins, and the note before a result that waited.
         XCTAssertFalse(WatchBridgeDelegation.working(title: "Check the build").contains("Hermes"))
         XCTAssertFalse(WatchBridgeDelegation.working(title: "Check the build", number: 2).contains("Hermes"))
@@ -4672,6 +4680,7 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(sent.first, .delegationReply(delegationID: "del_2", text: GPTLiveDelegationBridge.answerOnLaterDelegation, channel: .commentary))
         guard case .delegationReply("del_3", let sentText, .speakable)? = sent.dropFirst().first else { return XCTFail("\(sent)") }
         XCTAssertTrue(sentText.hasPrefix(GPTLiveDelegationBridge.sentPrefix), "the model hears it went, and only now: \(sentText)")
+        XCTAssertTrue(sentText.contains(GPTLiveDelegationBridge.startedSay), sentText)
         XCTAssertTrue(GPTLiveDelegationBridge.isStatus(sentText))
 
         // The same yes delegated again right after: no second request.
