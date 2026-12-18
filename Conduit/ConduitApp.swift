@@ -635,6 +635,16 @@ struct ConduitApp: App {
                     if let reply = target.reply { appState.keepNotificationReply(reply, for: target) }
                 }
             }
+            // A tapped notification's chat shows as the tap comes in, before
+            // the route below can run (it waits for Hermes and checks where
+            // the push goes); a newer tap, or the route's end, takes it down
+            // unless that chat opened.
+            .onChange(of: notifications.pendingTarget, initial: true) { _, target in
+                appState.releaseNotificationChatShownEarly(keeping: target)
+                if let target, !notifications.pendingRouteAwaitsCall {
+                    appState.showNotificationChatWhileItOpens(target)
+                }
+            }
             .task(id: notificationRouteKey) {
                 guard let target = notifications.pendingTarget else { return }
                 if notifications.pendingRouteAwaitsCall {

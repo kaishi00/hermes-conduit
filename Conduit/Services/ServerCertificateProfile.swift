@@ -130,10 +130,14 @@ enum ServerCertificateInspector {
                 lock.lock()
                 result = check
                 lock.unlock()
-            } else if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodClientCertificate,
-                      let credential = ClientCertificateStore.shared.credential(for: challenge) {
-                completionHandler(.useCredential, credential)
-                return
+            } else if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodClientCertificate {
+                // A proxy that asks for this origin's client certificate
+                // gets it (mTLS), from the one answer every session uses.
+                let answer = ClientCertificateChallenge.resolution(for: challenge)
+                if answer.credential != nil {
+                    completionHandler(answer.disposition, answer.credential)
+                    return
+                }
             }
             completionHandler(.cancelAuthenticationChallenge, nil)
         }

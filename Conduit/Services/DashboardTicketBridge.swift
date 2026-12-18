@@ -896,6 +896,9 @@ final class DashboardTicketBridge: NSObject {
     var backgroundIssuedCookies: [HTTPCookie] = []
     /// Reads WebKit's cookie store in place of the page's own. Test seam.
     var webKitCookiesForTesting: (@MainActor (Duration) async -> [HTTPCookie]?)?
+    /// Leaves a page request waiting for its answer instead of running it
+    /// in the page, for a test to answer through `pendingRequests`. Test seam.
+    var holdsPageRequestsForTesting = false
     /// Sends a request without the page in place of URLSession. Test seam.
     var loadWithoutPageForTesting: (@MainActor (URLRequest) async throws -> (Data, URLResponse))?
     /// Observes the hidden page's load lifecycle for AppState's connection
@@ -1564,6 +1567,8 @@ final class DashboardTicketBridge: NSObject {
                     })();
                     true;
                     """
+                    // A test answers the request itself, so no page fetch races it.
+                    if self.holdsPageRequestsForTesting { return }
                     // Runs in the isolated world, where the header scripts
                     // attach the proxy headers to this fetch.
                     webView.evaluateJavaScript(script, in: nil, in: DashboardScriptWorld.world) { [weak self] result in

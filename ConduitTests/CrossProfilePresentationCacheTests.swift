@@ -1910,6 +1910,38 @@ extension CrossProfilePresentationCacheTests {
     /// screen isn't connected: one with nothing to sign in with waits for a
     /// tap; one whose server didn't answer is down and tried again until
     /// it connects; a kept one whose socket drops is down again.
+    /// A connect's second pass, after its sync, leaves a dashboard the
+    /// first pass left waiting on a retry: no second try at once, no
+    /// doubled backoff. A pass of its own (a return, a switch) still tries it.
+    func testTheSecondPassOfAConnectLeavesADashboardWaitingOnItsRetry() async throws {
+        final class Mints { var count = 0 }
+        let mints = Mints()
+        var operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        operations.mintTicket = { _ in
+            mints.count += 1
+            throw DashboardTicketBridgeError.http(status: 503, detail: "")
+        }
+        let (appState, _, vps, _, _) = try await combinedDashboards(operations: operations)
+        appState.isConnected = true
+        appState.combinedDashboardRetryBaseDelay = 60
+        KeychainHelper.saveConnection(HermesConnection(baseUrl: vps.normalizedURL, ticket: "spent"), dashboardID: vps.id)
+
+        appState.connectOtherCombinedDashboards()
+        await waitUntil { appState.combinedDashboardRetries[vps.id]?.task != nil }
+        XCTAssertEqual(mints.count, 1)
+        XCTAssertEqual(appState.combinedDashboardRetries[vps.id]?.attempt, 1)
+
+        appState.connectOtherCombinedDashboards(leavingWaitingRetries: true)
+        XCTAssertFalse(appState.combinedSignInsUnderWay.contains(vps.id), "its retry waits on")
+        XCTAssertNotNil(appState.combinedDashboardRetries[vps.id]?.task)
+        XCTAssertEqual(mints.count, 1)
+
+        appState.connectOtherCombinedDashboards()
+        XCTAssertTrue(appState.combinedSignInsUnderWay.contains(vps.id), "a pass of its own tries it at once")
+        await waitUntil { !appState.combinedSignInsUnderWay.contains(vps.id) }
+        XCTAssertEqual(mints.count, 2)
+    }
+
     func testACombinedDashboardSaysWhyItIsntConnectedAndOneDownIsTriedAgain() async throws {
         final class Mints {
             var failures = 1; var count = 0; var status = 503
@@ -4024,6 +4056,8 @@ extension CrossProfilePresentationCacheTests {
     func testAFarFaceOnTheChatsStripNarrowsAllInPlace() async throws {
         let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
         let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations)
+        // Mac's Hermes lists the far profile: the switch carries its list.
+        appState.profiles = ["default", "atlas"]
         await appState.switchDashboard(to: vps.id)
         let kept = try XCTUnwrap(appState.runtime(for: mac.id), "Mac is kept")
         kept.isConnected = true
@@ -4081,6 +4115,8 @@ extension CrossProfilePresentationCacheTests {
     func testAFarFaceOnTheTasksStripShowsItsTasksInPlace() async throws {
         let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
         let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations)
+        // Mac's Hermes lists the far profile: the switch carries its list.
+        appState.profiles = ["default", "atlas"]
         await appState.switchDashboard(to: vps.id)
         let kept = try XCTUnwrap(appState.runtime(for: mac.id), "Mac is kept")
         kept.isConnected = true
@@ -4139,6 +4175,8 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertNil(appState.tasksFarProfile, "the one switched to shows its own Tasks")
         await appState.switchDashboard(to: vps.id)
         try XCTUnwrap(appState.runtime(for: mac.id), "Mac is kept again").isConnected = true
+        // A switch retires the screen's jobs (retireCronJobsForDashboardSwitch); VPS's read lands again.
+        appState.cronJobs = [CronJob(enabled: true, id: "here", scheduleDisplay: "every 1h")]
 
         // The dashboard let go ends it.
         XCTAssertTrue(appState.focusTasksOnFarProfile("atlas", in: mac.id))
@@ -7095,11 +7133,32 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertFalse(appState.chatNeedsSignIn)
         appState.combinedSignInsUnderWay.insert(mac.id)
 
-        // Without network, the far chat does not claim to be reconnecting.
+        // Without network, the far chat does not claim to be reconnecting,
+        // and says what's wrong.
         appState.networkPathUsable = false
         XCTAssertFalse(appState.chatIsRecoveringConnection)
         XCTAssertFalse(appState.chatHidesBriefReconnect)
+        XCTAssertEqual(appState.chatDisconnectedWord, AppLocalization.string("No network connection"))
         appState.combinedSignInsUnderWay.remove(mac.id)
+
+        // Nor does the screen dashboard, even while an attempt made anyway
+        // runs: the words stay put instead of flipping to Reconnecting… and back.
+        appState.farChat = nil
+        appState.isConnected = false
+        appState.isConnecting = true
+        XCTAssertTrue(appState.isRecoveringConnection, "the attempt itself still counts for what waits on it")
+        XCTAssertFalse(appState.showsRecoveringConnection)
+        XCTAssertFalse(appState.chatIsRecoveringConnection, "so the saved copy's banner stays up")
+        XCTAssertEqual(appState.chatDisconnectedWord, AppLocalization.string("No network connection"))
+        appState.isConnecting = false
+        XCTAssertEqual(appState.chatDisconnectedWord, AppLocalization.string("No network connection"))
+        // The composer redraws on the path alone, so its notice follows it.
+        let offline = ComposerInputs(appState, chat: appState)
+        appState.networkPathUsable = true
+        XCTAssertNotEqual(ComposerInputs(appState, chat: appState), offline, "a path-only change redraws the composer")
+        appState.networkPathUsable = false
+        appState.isConnected = true
+        appState.farChat = FarChatOwner(dashboardID: mac.id, profile: "default")
 
         // Leaving the far chat falls back to the screen dashboard's recovery state.
         appState.networkPathUsable = true

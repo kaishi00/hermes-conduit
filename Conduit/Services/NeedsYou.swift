@@ -263,6 +263,8 @@ final class NeedsYouStore: ObservableObject {
     private var otherReadProfiles: [UUID: Set<String>] = [:]
     private var otherSeen: Set<String> = []
     private var reading = false
+    /// Whether a read pass is out (one asked for now joins it).
+    var isReading: Bool { reading }
     private var readAgain = false
     /// Questions whose card Hermes drew itself: the row's copy stays out of
     /// the chat for good, even once Hermes' card is answered and the list,
@@ -577,6 +579,8 @@ final class NeedsYouStore: ObservableObject {
 @MainActor
 final class ReadCoalescer {
     private var reading = false
+    /// Whether a read pass is out (one asked for now joins it).
+    var isReading: Bool { reading }
     private var readAgain = false
 
     func coalescing(_ read: @escaping @MainActor () async -> Void) async {

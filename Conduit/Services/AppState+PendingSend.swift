@@ -85,7 +85,10 @@ extension AppState {
         case .none:
             return false
         case .newChat, .savedCopy:
-            return true
+            // With no network an attempt made anyway leaves a New Chat
+            // saying Connecting… and a saved copy a copy: neither flips to
+            // taking text with each attempt.
+            return isConnected || showsRecoveringConnection
         case .live:
             return liveChatIsOnItsWay || pendingComposerSendOnScreen != nil
         }

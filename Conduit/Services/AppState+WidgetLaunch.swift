@@ -18,6 +18,17 @@ extension AppState {
             openInboxFromWidget(inbox)
             return true
         }
+        if NeedsYouWidgetSnapshot.isOpenURL(url) {
+            releaseLaunchDashboardChoice(for: "the Needs you widget")
+            // A wait on this dashboard won't switch dashboards to dismiss Settings.
+            // Clear the covering sheets before presenting the list above them.
+            revealChatForWidgetLaunch()
+            // sheetAboveAll stacks distinct IDs. Reuse the pending or visible list until dismissal.
+            if needsYouWidgetRequest == nil {
+                needsYouWidgetRequest = NeedsYouWidgetRequest()
+            }
+            return true
+        }
         guard let link = WidgetLaunchLink(url: url) else { return true }
         cancelChatResumeRestoration()
         // Another combined dashboard's chat opens in place, with no switch

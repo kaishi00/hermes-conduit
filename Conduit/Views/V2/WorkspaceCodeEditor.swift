@@ -10,6 +10,8 @@ struct WorkspaceCodeEditor: UIViewRepresentable {
     let language: String
     /// Bumped to show the find bar.
     var findRequest = 0
+    /// The Markdown editor's formatting buttons reach the text view here.
+    var formatting: MarkdownEditingController? = nil
 
     /// Past this many UTF-16 units the editor stops coloring, so typing in a
     /// large file stays quick.
@@ -35,11 +37,13 @@ struct WorkspaceCodeEditor: UIViewRepresentable {
         view.textColor = .label
         view.text = text
         context.coordinator.highlight(view, now: true)
+        formatting?.textView = view
         return view
     }
 
     func updateUIView(_ view: WorkspaceCodeTextView, context: Context) {
         context.coordinator.parent = self
+        formatting?.textView = view
         if view.text != text {
             view.text = text
             context.coordinator.language = language
@@ -153,6 +157,38 @@ struct WorkspaceCodeEditor: UIViewRepresentable {
             storage.addAttribute(.foregroundColor, value: color, range: token.range)
         }
         storage.endEditing()
+    }
+}
+
+/// Applies a Markdown format to the editor's selection, as typing would: one
+/// step for Undo, the binding told through the editor's own delegate.
+@MainActor
+final class MarkdownEditingController {
+    weak var textView: UITextView?
+
+    func apply(_ format: MarkdownFormat) {
+        guard let view = textView, view.isEditable else { return }
+        let text: String = view.text ?? ""
+        let edit = MarkdownFormatting.edit(text, selection: view.selectedRange, format: format)
+        let current = text as NSString
+        guard NSMaxRange(edit.range) <= current.length else { return }
+        // Nothing to change (a line already marked): the selection stays as it was.
+        guard current.substring(with: edit.range) != edit.replacement else {
+            if !view.isFirstResponder { view.becomeFirstResponder() }
+            return
+        }
+        guard let start = view.position(from: view.beginningOfDocument, offset: edit.range.location),
+              let end = view.position(from: start, offset: edit.range.length),
+              let range = view.textRange(from: start, to: end) else { return }
+        // replace(_:withText:) tells the delegate itself, as typing does.
+        view.replace(range, withText: edit.replacement)
+        view.selectedRange = edit.selection
+        if !view.isFirstResponder { view.becomeFirstResponder() }
+        view.scrollRangeToVisible(edit.selection)
+    }
+
+    func endEditing() {
+        textView?.resignFirstResponder()
     }
 }
 

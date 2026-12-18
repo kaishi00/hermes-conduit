@@ -62,7 +62,7 @@ extension AppState {
             // points, unless this is another dashboard's runtime with its
             // own chat on screen: that chat resumes on this socket, so the
             // bots follow it, when the caller asks for them.
-            if actingOnRuntimeOnScreen || !chatOnScreenIsInScope { botEvidence?.start() }
+            if actingOnRuntimeOnScreen || !chatOnScreenIsInScope { botEvidence?.chatOpened() }
             return await syncBesideFarChat(
                 using: existingReconciliationToken,
                 onCatalogPublished: onCatalogPublished
@@ -219,7 +219,7 @@ extension AppState {
             // returns, Gridania 2026-12-03).
             // While the newest chats' short read may still pick one, they
             // wait for its answer too.
-            if savedChat == nil, !readsNewestFirst { botEvidence?.start() }
+            if savedChat == nil, !readsNewestFirst { botEvidence?.chatOpened() }
             let catalogReadFailed = CatalogReadFailure()
             // With a chat going out ahead of the list, a due cron read
             // follows the sync too (below), so the chat's history isn't
@@ -250,7 +250,7 @@ extension AppState {
                 case .listLanded:
                     earlyResumeLogger.notice("Chat resume waits for the chat list: it landed before the newest chats")
                 }
-                if savedChat != nil { latestPickedBeforeList = savedChat?.sessionID  } else { botEvidence?.start() }
+                if savedChat != nil { latestPickedBeforeList = savedChat?.sessionID  } else { botEvidence?.chatOpened() }
             }
             // A notification, a new chat, a saved-list pick or an open of
             // its own (a link, Siri, CarPlay) that came in during the yield
@@ -315,6 +315,8 @@ extension AppState {
                     }
                 }
             }
+            // The chat going out ahead of the list has had its answer.
+            botEvidence?.chatOpened()
             if let botEvidence, !botEvidenceLanded { await botEvidence.value() }
             let catalogLoad = try await catalogRead
             pendingCatalogReadTicket = nil

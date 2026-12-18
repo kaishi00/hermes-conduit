@@ -159,10 +159,11 @@ enum GPTLiveProtocol {
     /// at the end of one without it (issue 4846).
     static func briefing(_ briefing: String, withVoiceInstructions block: String?) -> String {
         guard let block = block?.trimmingCharacters(in: .whitespacesAndNewlines), !block.isEmpty else { return briefing }
-        guard let rule = briefing.range(of: "\nLanguage: ", options: .backwards), rule.lowerBound > briefing.startIndex else {
+        guard let rule = briefing.range(of: "\nLanguage: ", options: .backwards) else {
             return briefing + "\n" + block
         }
-        return String(briefing[..<rule.lowerBound]) + "\n" + block + String(briefing[rule.lowerBound...])
+        let head = String(briefing[..<rule.lowerBound])
+        return head + (head.isEmpty ? "" : "\n") + block + String(briefing[rule.lowerBound...])
     }
 
     /// Appends for `text`, one message per 500-byte chunk. With a

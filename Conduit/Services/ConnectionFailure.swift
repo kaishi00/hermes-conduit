@@ -473,7 +473,7 @@ extension ConnectionFailure {
         case .hostNotFound: return AppLocalization.string("Dashboard not found", table: .connection)
         case .unreachable, .connectionRefused: return AppLocalization.string("Couldn’t reach Hermes", table: .connection)
         case .timedOut: return AppLocalization.string("Connection timed out", table: .connection)
-        case .offline: return AppLocalization.string("No network connection", table: .connection)
+        case .offline: return AppLocalization.string("No network connection")
         case .localNetworkDenied: return AppLocalization.string("Local Network access is off", table: .connection)
         case .tlsUntrusted: return AppLocalization.string("Secure connection failed", table: .connection)
         case .tlsBadDate: return AppLocalization.string("Certificate date problem", table: .connection)

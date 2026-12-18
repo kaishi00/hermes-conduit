@@ -111,7 +111,7 @@ extension AppState {
     /// (`Reconnecting…` rather than `Disconnected`): connecting now or between
     /// the first few quiet retries.
     var chatIsRecoveringConnection: Bool {
-        guard let farDashboardID = farChatDashboardID else { return isRecoveringConnection }
+        guard let farDashboardID = farChatDashboardID else { return showsRecoveringConnection }
         guard networkPathUsable else { return false }
         if combinedDashboardStatus(farDashboardID) == .connecting { return true }
         guard combinedDashboardTrouble[farDashboardID] == .down,
@@ -129,12 +129,20 @@ extension AppState {
         return combinedDashboardStatus(farDashboardID) == .signInNeeded
     }
 
+    /// The far chat's sign-in wait as shown: with no network the header,
+    /// its icon and the menu dot say that instead, steadily.
+    var chatShowsSignInNeeded: Bool {
+        networkPathUsable && chatNeedsSignIn
+    }
+
     /// The chat header's word for a connection that isn't up: a far chat
     /// whose dashboard waits for a sign-in says so, as its Saved Dashboards
     /// row does, rather than "Disconnected" (issue 3211).
     var chatDisconnectedWord: String {
         if chatIsRecoveringConnection { return AppLocalization.string("Reconnecting…") }
-        if chatNeedsSignIn { return CombinedDashboardStatus.signInNeeded.label }
+        // No network: what's wrong, steadily, rather than the dashboard.
+        if !networkPathUsable { return AppLocalization.string("No network connection") }
+        if chatShowsSignInNeeded { return CombinedDashboardStatus.signInNeeded.label }
         return AppLocalization.string("Disconnected")
     }
 

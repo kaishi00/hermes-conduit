@@ -857,6 +857,14 @@ extension AppState {
     /// live one lands. A no-op once any real transcript is on screen.
     func presentOfflineChatIfAvailable(dashboardID: UUID) {
         presentSavedChatListIfAvailable(dashboardID: dashboardID)
+        // A notification tapped to launch Conduit shows its chat over the
+        // one the launch shows, now that the saved list can name it.
+        defer {
+            let notifications = PushNotificationService.shared
+            if let target = notifications.pendingTarget, !notifications.pendingRouteAwaitsCall {
+                showNotificationChatWhileItOpens(target)
+            }
+        }
         // A message an earlier run, or an earlier visit here, left waiting
         // comes back as a draft, once the chat it goes to shows.
         defer { restorePendingSendsLeftBehind(dashboardID: dashboardID) }

@@ -32,6 +32,13 @@ struct CodeTerminalPage: View {
     @Environment(\.scenePhase) private var scene
     @State private var restoreKeyboard = true
     @ScaledMetric(relativeTo: .body) private var pointSize: CGFloat = CodeDisplay.pointSize
+    @State private var keyboardShown = false
+    @State private var zoom = 0
+    @State private var renameID: String?
+    @State private var name = ""
+    @State private var confirmingEnd: CodeShell?
+    @State private var search: CodeSearch?
+    private var fontSize: CGFloat { max(9, pointSize + CGFloat(zoom)) }
     let active: Bool
     let connected: Bool
     let supported: Bool
@@ -47,11 +54,12 @@ struct CodeTerminalPage: View {
     }
 
     private var watching: Bool { active && connected && supported && scene == .active }
-    private var typing: Bool { watching && session.phase == .live }
+    private var typing: Bool { watching && session.acceptsInput }
 
     var body: some View {
         VStack(spacing: 0) {
             header
+            if !session.tabs.isEmpty { tabStrip }
             if !connected && session.selected == nil {
                 notice(AppLocalization.string("Disconnected"))
             } else if connected && pending && session.selected == nil {
@@ -61,17 +69,21 @@ struct CodeTerminalPage: View {
             } else if session.phase == .choosing {
                 picker
             } else if session.selected != nil {
-                CodeTerminalSurface(view: display.view, acceptsInput: typing, pointSize: pointSize)
+                CodeTerminalSurface(view: display.view, acceptsInput: typing && search == nil, pointSize: fontSize)
                     .id(ObjectIdentifier(display.view))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.black)
                     .clipped()
-                if !connected {
+                if typing && keyboardShown { navigationKeys }
+                if session.ending {
+                    Text(AppLocalization.string("Ending terminal…")).padding(8)
+                } else if session.phase == .ended {
+                    Text(AppLocalization.string("Terminal ended")).padding(8)
+                } else if !connected {
                     Text(AppLocalization.string("Disconnected")).padding(8)
                 } else if session.phase == .disconnected {
                     retry
                 }
-                if session.phase == .ended { Text(AppLocalization.string("Terminal ended")).padding(8) }
             } else if session.phase == .disconnected {
                 Spacer()
                 retry
@@ -87,19 +99,68 @@ struct CodeTerminalPage: View {
             }
         }
         .onChange(of: watching) { _, value in
-            if value { display.bind(session) }
-            if !value { resign() }
+            if value {
+                display.bind(session)
+            } else {
+                resign()
+                search = nil
+                renameID = nil
+                confirmingEnd = nil
+                display.cancelPaste()
+            }
             session.activate(value)
         }
         .onChange(of: typing) { _, value in
             if value && restoreKeyboard { display.focus() }
-            if !value { _ = display.view.resignFirstResponder() }
+            if !value {
+                display.cancelPaste()
+                _ = display.view.resignFirstResponder()
+            }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardShown = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardShown = false
+        }
+        .sheet(item: $search, onDismiss: { if restoreKeyboard && typing { display.focus() } }) { snapshot in
+            CodeSearchSheet(snapshot: snapshot, size: fontSize).privacySensitive()
+        }
+        .alert(AppLocalization.string("Rename tab"), isPresented: presenting($renameID), presenting: renameID) { id in
+            TextField(AppLocalization.string("Tab name"), text: $name)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .accessibilityIdentifier("code.name")
+            Button(AppLocalization.string("Save")) { session.rename(id, to: name) }
+                .disabled(CodeShell.validTitle(name) == nil)
+            Button(AppLocalization.string("Reset name")) { session.rename(id, to: session.host.workspace.defaultTitle) }
+            Button(AppLocalization.string("Cancel"), role: .cancel) {}
+        } message: { _ in Text(AppLocalization.string("This name is shared with other clients.")) }
+        // A confirmation popover can omit the Cancel button on iPad and iOS 26.
+        // Keep an explicit, accessible way out beside this destructive action.
+        .alert(AppLocalization.string("End terminal?"), isPresented: presenting($confirmingEnd), presenting: confirmingEnd) { row in
+            Button(AppLocalization.string("End terminal"), role: .destructive) { session.end(row.id) }
+            Button(AppLocalization.string("Cancel"), role: .cancel) {}
+        } message: { row in
+            Text(verbatim: row.title + "\n" + AppLocalization.string("This stops the shell and its running commands. Detach to leave it running."))
+        }
+        .alert(item: $session.actionError) { error in
+            Alert(title: Text(error == .rename ? AppLocalization.string("Could not rename terminal.")
+                                               : AppLocalization.string("Could not end terminal.")))
+        }
+        .alert(AppLocalization.string("Paste multiple lines?"), isPresented: $display.confirmPaste) {
+            Button(AppLocalization.string("Paste")) { if typing { display.sendPaste() } }
+            Button(AppLocalization.string("Cancel"), role: .cancel) { display.cancelPaste() }
+        }
+        .alert(AppLocalization.string("Paste exceeds 16 KiB."), isPresented: $display.tooLarge) {}
         .onDisappear {
             resign()
             session.activate(false)
         }
         .privacySensitive()
+    }
+
+    private func presenting<T>(_ item: Binding<T?>) -> Binding<Bool> {
+        Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
     }
 
     private func resign() {
@@ -137,15 +198,7 @@ struct CodeTerminalPage: View {
                 } else if session.phase == .connecting {
                     ProgressView()
                 }
-                Button {
-                    session.detach()
-                    display.reset(session)
-                    restoreKeyboard = true
-                } label: {
-                    Image(systemName: "rectangle.portrait.and.arrow.right").frame(width: 44, height: 44)
-                }
-                .accessibilityLabel(Text(AppLocalization.string("Detach from terminal")))
-                .accessibilityIdentifier("code.detach")
+                if let row = session.selected { actions(row) }
             } else if session.phase == .choosing {
                 Button { session.resume() } label: {
                     Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
@@ -155,6 +208,139 @@ struct CodeTerminalPage: View {
         }
         .padding(.horizontal, 12)
         .frame(minHeight: 52)
+    }
+
+    private var tabStrip: some View {
+        ScrollViewReader { scroll in
+            HStack(spacing: 0) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(session.tabs) { row in
+                            let current = session.selected?.id == row.id
+                            Button {
+                                if !current { restoreKeyboard = true; session.switchTab(row.id) }
+                            } label: {
+                                HStack(spacing: 5) {
+                                    if current { Image(systemName: "terminal.fill") }
+                                    Text(verbatim: row.title).lineLimit(1).truncationMode(.middle)
+                                }
+                                .scaledFont(.subheadline.weight(current ? .semibold : .regular))
+                                .padding(.horizontal, 12).frame(maxWidth: 200, minHeight: 34)
+                                .background(current ? Color.accentColor.opacity(0.17) : Color.secondary.opacity(0.08), in: Capsule())
+                                .frame(minHeight: 44)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!watching || session.updating)
+                            .accessibilityAddTraits(current ? .isSelected : [])
+                            .accessibilityIdentifier("code.tab.item")
+                            .contextMenu { tabOperations(row) }
+                            .id(row.id)
+                        }
+                    }.padding(.horizontal, 8)
+                }
+                .accessibilityLabel(Text(AppLocalization.string("Terminal tabs")))
+                .onChange(of: session.selected?.id, initial: true) { _, id in
+                    if let id { scroll.scrollTo(id, anchor: .center) }
+                }
+                if session.selected != nil {
+                    Button { session.showPicker() } label: {
+                        Image(systemName: "plus").frame(width: 44, height: 44)
+                    }
+                    .disabled(!watching || session.updating)
+                    .accessibilityLabel(Text(AppLocalization.string("Switch terminal")))
+                    .accessibilityIdentifier("code.switch")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func tabOperations(_ row: CodeShell) -> some View {
+        if row.id == session.selected?.id && typing && !session.updating {
+            Button {
+                name = row.title
+                renameID = row.id
+            } label: { Label(AppLocalization.string("Rename tab"), systemImage: "pencil") }
+            .accessibilityIdentifier("code.rename")
+        }
+        if session.tabs.count > 1 {
+            Button { session.moveTab(row.id, by: -1) } label: {
+                Label(AppLocalization.string("Move left"), systemImage: "arrow.left")
+            }.disabled(session.tabs.first?.id == row.id)
+            Button { session.moveTab(row.id, by: 1) } label: {
+                Label(AppLocalization.string("Move right"), systemImage: "arrow.right")
+            }.disabled(session.tabs.last?.id == row.id)
+        }
+    }
+
+    private func actions(_ row: CodeShell) -> some View {
+        Menu {
+            tabOperations(row)
+            Section {
+                Button {
+                    resign()
+                    search = CodeSearch(terminal: display.view.getTerminal())
+                } label: { Label(AppLocalization.string("Find in scrollback"), systemImage: "magnifyingglass") }
+                .accessibilityIdentifier("code.find")
+                Button { display.view.scrollDown(lines: 1_000_000) } label: {
+                    Label(AppLocalization.string("Jump to bottom"), systemImage: "arrow.down.to.line")
+                }
+                Button {
+                    if let text = display.view.getSelection(), !text.isEmpty {
+                        UIPasteboard.general.setItems([["public.utf8-plain-text": text]], options: [.localOnly: true])
+                    }
+                } label: { Label(AppLocalization.string("Copy selection"), systemImage: "doc.on.doc") }
+                Button { if typing { display.requestPaste(UIPasteboard.general.string) } } label: {
+                    Label(AppLocalization.string("Paste"), systemImage: "doc.on.clipboard")
+                }.disabled(!typing)
+            }
+            Section {
+                Button { zoom -= 1 } label: {
+                    Label(AppLocalization.string("Smaller text"), systemImage: "textformat.size.smaller")
+                }.disabled(zoom <= -4)
+                Button { zoom += 1 } label: {
+                    Label(AppLocalization.string("Larger text"), systemImage: "textformat.size.larger")
+                }.disabled(zoom >= 12)
+                Button { zoom = 0 } label: {
+                    Label(AppLocalization.string("Reset text size"), systemImage: "arrow.counterclockwise")
+                }.disabled(zoom == 0)
+            }
+            Section {
+                Button { session.detach(); restoreKeyboard = true } label: {
+                    Label(AppLocalization.string("Detach"), systemImage: "rectangle.portrait.and.arrow.right")
+                }.accessibilityIdentifier("code.detach")
+                if typing && !session.updating {
+                    Button(role: .destructive) { confirmingEnd = row } label: {
+                        Label(AppLocalization.string("End terminal"), systemImage: "stop.circle")
+                    }.accessibilityIdentifier("code.end")
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
+        }
+        .disabled(session.ending)
+        .accessibilityLabel(Text(AppLocalization.string("Terminal actions")))
+        .accessibilityIdentifier("code.actions")
+    }
+
+    private var navigationKeys: some View {
+        HStack(spacing: 0) {
+            navigationKey(AppLocalization.string("Line start"), display.lineKey(home: true))
+            navigationKey(AppLocalization.string("Line end"), display.lineKey(home: false))
+            navigationKey(AppLocalization.string("Page up"), "\u{1b}[5~")
+            navigationKey(AppLocalization.string("Page down"), "\u{1b}[6~")
+            Button { _ = display.view.resignFirstResponder() } label: {
+                Image(systemName: "keyboard.chevron.compact.down").frame(width: 44, height: 44)
+            }.accessibilityLabel(Text(AppLocalization.string("Keyboard")))
+        }.background(.bar)
+    }
+
+    private func navigationKey(_ title: String, _ text: @autoclosure @escaping () -> String) -> some View {
+        Button {
+            if typing && display.view.isFirstResponder { session.input(text()) }
+        } label: {
+            Text(verbatim: title).scaledFont(.footnote).lineLimit(1).minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
     }
 
     private var picker: some View {
@@ -209,21 +395,79 @@ struct CodeTerminalPage: View {
 final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate {
     /// The terminal's text size before Dynamic Type scales it.
     nonisolated static let pointSize: CGFloat = 13
-    @Published private(set) var view = CodeTerminalView(frame: CGRect(x: 0, y: 0, width: 360, height: 440))
+    @Published private(set) var view = CodeTerminalView.fresh(frame: CGRect(x: 0, y: 0, width: 360, height: 440))
     private weak var session: CodeSession?
+    private var buffers: [String: CodeTerminalView] = [:]
+    private var displayedID: String?
+    @Published var confirmPaste = false
+    @Published var tooLarge = false
+    private var pendingPaste: String?
+
+    func requestPaste(_ text: String?) {
+        guard let text, view.acceptsInput, session?.phase == .live else { return }
+        guard text.utf8.count <= CodeCursor.maxInputBytes else { tooLarge = true; return }
+        if text.rangeOfCharacter(from: .newlines) != nil {
+            pendingPaste = text
+            confirmPaste = true
+        } else {
+            session?.paste(text, bracketed: view.getTerminal().bracketedPasteMode)
+        }
+    }
+
+    func sendPaste() {
+        defer { cancelPaste() }
+        guard let text = pendingPaste, session?.phase == .live else { return }
+        session?.paste(text, bracketed: view.getTerminal().bracketedPasteMode)
+    }
+
+    func cancelPaste() { pendingPaste = nil; confirmPaste = false }
+
+    func lineKey(home: Bool) -> String {
+        let application = view.getTerminal().applicationCursor
+        let bytes = home
+            ? (application ? EscapeSequences.moveHomeApp : EscapeSequences.moveHomeNormal)
+            : (application ? EscapeSequences.moveEndApp : EscapeSequences.moveEndNormal)
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
+    private func show(_ id: String?, session: CodeSession) {
+        guard displayedID != id else { return }
+        cancelPaste()
+        if displayedID == nil, let id, buffers[id] == nil {
+            displayedID = id
+            return
+        }
+        if let displayedID {
+            view.acceptsInput = false
+            view.terminalDelegate = nil
+            buffers[displayedID] = view
+        } else { view.retire() }
+        displayedID = id
+        view = id.flatMap { buffers.removeValue(forKey: $0) } ?? CodeTerminalView.fresh(frame: view.frame)
+        bind(session)
+    }
 
     // A tab change only detaches the socket. A new workspace discards
     // the owner and must also stop SwiftTerm's display link.
-    isolated deinit { view.retire() }
+    isolated deinit {
+        view.retire()
+        for buffer in buffers.values { buffer.retire() }
+    }
 
     func bind(_ session: CodeSession) {
         guard self.session !== session || view.terminalDelegate == nil else { return }
         self.session = session
+        session.showBuffer = { [weak self, weak session] id in
+            if let session { self?.show(id, session: session) }
+        }
+        session.discardBuffer = { [weak self] id in self?.buffers.removeValue(forKey: id)?.retire() }
         view.terminalDelegate = self
-        view.font = UIFont.monospacedSystemFont(ofSize: Self.pointSize, weight: .regular)
+        // The surface sets the requested size only when it changes. Even
+        // reassigning an identical font soft-resets SwiftTerm's input modes.
         view.allowMouseReporting = false
-        view.onPaste = { [weak session] text, bracketed in
-            session?.paste(text, bracketed: bracketed)
+        view.onPaste = { [weak self, weak view] text, _ in
+            guard let self, self.view === view else { return }
+            self.requestPaste(text)
         }
         view.nativeBackgroundColor = .black
         view.nativeForegroundColor = .white
@@ -236,7 +480,7 @@ final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate 
 
     func reset(_ session: CodeSession) {
         view.retire()
-        view = CodeTerminalView(frame: view.frame)
+        view = CodeTerminalView.fresh(frame: view.frame)
         bind(session)
     }
 
@@ -266,6 +510,20 @@ final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate 
 }
 
 final class CodeTerminalView: TerminalView {
+    static func fresh(frame: CGRect) -> CodeTerminalView {
+        let view = CodeTerminalView(frame: frame)
+        view.font = .monospacedSystemFont(ofSize: CodeDisplay.pointSize, weight: .regular)
+        return view
+    }
+
+    func updatePointSize(_ size: CGFloat) {
+        guard font.pointSize != size else { return }
+        let terminal = getTerminal()
+        let applicationCursor = terminal.applicationCursor
+        font = .monospacedSystemFont(ofSize: size, weight: .regular)
+        terminal.applicationCursor = applicationCursor
+    }
+
     var onPaste: ((String, Bool) -> Void)?
 
     // Keep the scroll view and selection gestures usable with a closed socket.
@@ -317,9 +575,7 @@ private struct CodeTerminalSurface: UIViewRepresentable {
 
     func makeUIView(context: Context) -> CodeTerminalView { view }
     func updateUIView(_ uiView: CodeTerminalView, context: Context) {
-        if uiView.font.pointSize != pointSize {
-            uiView.font = UIFont.monospacedSystemFont(ofSize: pointSize, weight: .regular)
-        }
+        uiView.updatePointSize(pointSize)
         uiView.acceptsInput = acceptsInput
     }
 }
@@ -329,5 +585,109 @@ private struct CodeHeaderHint: ViewModifier {
     let title: String?
     func body(content: Content) -> some View {
         if let title, !title.isEmpty { content.accessibilityHint(Text(verbatim: title)) } else { content }
+    }
+}
+
+/// Search a fixed copy so live output cannot move the selected match.
+struct CodeSearch: Identifiable {
+    let id = UUID()
+    let text: String
+
+    init(data: Data) { text = String(decoding: data, as: UTF8.self) }
+
+    init(terminal: Terminal) {
+        // SwiftTerm clamps the final position to the active buffer. Its
+        // selection exporter preserves hard breaks and joins soft wraps.
+        text = terminal.getText(start: Position(col: 0, row: 0),
+                                end: Position(col: terminal.cols, row: Int.max))
+    }
+
+    func matches(_ query: String) -> [NSRange] {
+        guard !query.isEmpty else { return [] }
+        let source = text as NSString
+        var result: [NSRange] = []
+        var start = 0
+        while start < source.length {
+            let match = source.range(of: query, options: [.caseInsensitive, .literal],
+                                     range: NSRange(location: start, length: source.length - start))
+            guard match.location != NSNotFound, match.length > 0 else { break }
+            result.append(match)
+            start = NSMaxRange(match)
+        }
+        return result
+    }
+}
+
+private struct CodeSearchSheet: View {
+    let snapshot: CodeSearch
+    let size: CGFloat
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focused: Bool
+    @State private var query = ""
+    @State private var ranges: [NSRange] = []
+    @State private var index = 0
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                HStack {
+                    TextField(AppLocalization.string("Find in scrollback"), text: $query)
+                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                        .focused($focused).textFieldStyle(.roundedBorder)
+                        .accessibilityIdentifier("code.query")
+                        .onSubmit { step(1) }
+                    if !ranges.isEmpty {
+                        Text(verbatim: "\(index + 1)/\(ranges.count)").monospacedDigit()
+                            .accessibilityIdentifier("code.matches")
+                    }
+                    Button { step(-1) } label: { Image(systemName: "chevron.up").frame(width: 44, height: 44) }
+                        .accessibilityLabel(Text(AppLocalization.string("Previous match")))
+                        .disabled(ranges.isEmpty)
+                    Button { step(1) } label: { Image(systemName: "chevron.down").frame(width: 44, height: 44) }
+                        .accessibilityLabel(Text(AppLocalization.string("Next match")))
+                        .disabled(ranges.isEmpty)
+                }.padding(.horizontal)
+                if !query.isEmpty && ranges.isEmpty { Text(AppLocalization.string("No matches")).padding(6) }
+                CodeTranscript(text: snapshot.text, size: size, match: ranges.indices.contains(index) ? ranges[index] : nil)
+            }
+            .navigationTitle(AppLocalization.string("Find in scrollback"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button(AppLocalization.string("Done")) { dismiss() } }
+            .onAppear { focused = true }
+            .onChange(of: query) { _, value in
+                ranges = snapshot.matches(value)
+                index = max(0, ranges.count - 1)
+            }
+        }
+    }
+
+    private func step(_ delta: Int) {
+        guard !ranges.isEmpty else { return }
+        index = (index + ranges.count + delta) % ranges.count
+    }
+}
+
+private struct CodeTranscript: UIViewRepresentable {
+    let text: String
+    let size: CGFloat
+    let match: NSRange?
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.isEditable = false
+        view.backgroundColor = .black
+        view.textColor = .white
+        view.font = .monospacedSystemFont(ofSize: size, weight: .regular)
+        view.text = text
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        let storage = view.textStorage
+        storage.removeAttribute(.backgroundColor, range: NSRange(location: 0, length: storage.length))
+        if let match {
+            storage.addAttribute(.backgroundColor, value: UIColor.systemIndigo, range: match)
+            view.scrollRangeToVisible(match)
+        }
     }
 }

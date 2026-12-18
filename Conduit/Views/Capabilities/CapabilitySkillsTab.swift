@@ -21,6 +21,10 @@ struct CapabilitySkillsTab: View {
     /// The category the skills to install are filtered to, if one.
     @State private var availableCategory: String?
     @State private var rowsMemo = CapabilityListMemo<RowsInput, Rows>()
+    /// The order the installed skills first showed in, by name, held while
+    /// the tab is on screen so newer usage counts don't move a row under a
+    /// finger (as Tools holds its toolsets).
+    @State private var shownOrder: [String] = []
 
     private struct RowsInput: Equatable {
         let skills: [CapabilitySkill]
@@ -30,6 +34,9 @@ struct CapabilitySkillsTab: View {
     }
 
     private struct Rows {
+        /// Every installed skill sorted, before the search: the hold is
+        /// taken over it.
+        let sortedNames: [String]
         let installed: [CapabilitySkill]
         let available: [OfficialSkill]
     }
@@ -41,11 +48,10 @@ struct CapabilitySkillsTab: View {
             query: query,
             mostUsedFirst: mostUsedFirst
         )) { input in
-            Rows(
-                installed: CapabilitySkillOrdering.sorted(
-                    input.skills.filter { CapabilitySkillOrdering.matches($0, query: input.query) },
-                    mostUsedFirst: input.mostUsedFirst
-                ),
+            let sorted = CapabilitySkillOrdering.sorted(input.skills, mostUsedFirst: input.mostUsedFirst)
+            return Rows(
+                sortedNames: sorted.map(\.name),
+                installed: sorted.filter { CapabilitySkillOrdering.matches($0, query: input.query) },
                 available: CapabilitySkillOrdering.available(
                     input.catalog,
                     installedNames: Set(input.skills.map(\.name)),
@@ -57,11 +63,13 @@ struct CapabilitySkillsTab: View {
 
     var body: some View {
         let rows = currentRows
-        let installed = rows.installed
+        let installed = CapabilityHeldOrder.holding(rows.installed, name: \.name, shownOrder: shownOrder)
         let available = rows.available
         CapabilityTabScroll(refresh: {
             await refresh()
             await store.loadOfficialSkills()
+            shownOrder = []
+            holdShownOrder()
         }) {
             if installed.isEmpty && available.isEmpty && !store.officialSkillsLoading && !store.officialSkillsFailed {
                 CapabilityEmptyState(
@@ -168,6 +176,22 @@ struct CapabilitySkillsTab: View {
         .task(id: store.profile) {
             if store.officialSkills.isEmpty || store.showsKept.contains(.officialSkills) { await store.loadOfficialSkills() }
         }
+        // The first order shown is held; a sort picked or a pull starts over
+        // (another profile or dashboard draws the tab anew).
+        .onAppear { holdShownOrder() }
+        .onChange(of: rows.sortedNames) { _, _ in holdShownOrder() }
+        .onChange(of: mostUsedFirst) { _, _ in
+            shownOrder = []
+            holdShownOrder()
+        }
+    }
+
+    /// Holds the order shown once skills are in, and adds skills that
+    /// arrive later at the end.
+    private func holdShownOrder() {
+        let names = currentRows.sortedNames
+        guard !names.isEmpty else { return }
+        shownOrder = CapabilityHeldOrder.extending(shownOrder, with: names)
     }
 
     /// The skills to install by category, as the plugin catalog's

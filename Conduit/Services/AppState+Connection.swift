@@ -16,7 +16,8 @@ import WebKit
 extension AppState {
     // MARK: - Connection
 
-    /// For status words and dots only: connecting now, or between the first
+    /// What waits on a connection attempt (status words and dots read
+    /// `showsRecoveringConnection`): connecting now, or between the first
     /// few retries after a dropped connection. A drop waits a few seconds
     /// before each early retry with `isConnecting` false, which would
     /// otherwise read as "Disconnected" on every short network blip. After
@@ -26,6 +27,14 @@ extension AppState {
         isConnecting
             || (networkPathUsable && !isConnected && connection != nil
                 && turnState == .reconnecting && reconnectAttempts < Self.quietReconnectAttempts)
+    }
+
+    /// `isRecoveringConnection` for the status words and dots: with no
+    /// network they say so and keep saying it, so an attempt made anyway
+    /// (the timer stands in for a path report that never comes) doesn't
+    /// flip them to Reconnecting… and back.
+    var showsRecoveringConnection: Bool {
+        networkPathUsable && isRecoveringConnection
     }
 
     /// The retries after a drop that still read as reconnecting, before
@@ -641,6 +650,14 @@ extension AppState {
                 async let rosterLoad: Void = self.loadChatResumeBotRoster()
                 _ = await (profilesLoad, rosterLoad)
             }
+            // The chat on screen has opened (or there was none to open):
+            // the rest of the group signs in now, beside this one's lists
+            // and history page, not after them. Each has its own socket, so
+            // none goes out ahead of this chat's requests.
+            botEvidence.onChatOpened = { [weak self] in
+                guard let self, self.client === client else { return }
+                self.connectOtherCombinedDashboards()
+            }
             let synced = await withTaskCancellationHandler {
                 await synchronizeTransportContinuation(
                     purpose: continuationPurpose,
@@ -680,8 +697,14 @@ extension AppState {
                 || continuation.handedOffAutomaticIntent
             Task { await loadChatResumeSlashCommands() }
             Task { await refreshNotifierPluginStatus() }
-            // The dashboard on screen first, then the rest of the group.
-            connectOtherCombinedDashboards()
+            // The dashboard on screen first, then the rest of the group:
+            // most started once its chat opened (onChatOpened above); this
+            // catches any that pass left, such as one past the cap. A sync
+            // that stopped before its chat opened never ran that pass, so
+            // this one is the first and tries a waiting retry at once.
+            connectOtherCombinedDashboards(
+                leavingWaitingRetries: botEvidence.ranChatOpenedHook
+            )
         } catch {
             guard let continuation = transportContinuation(
                     purpose: syncPurpose,
@@ -1115,6 +1138,8 @@ extension AppState {
         sessionMutationID = nil
         sessionMutationToken = nil
         // Its waits belong to the signed-out user (issue 1705).
+        needsYouWidgetRequest = nil
+        clearNeedsYouWidget()
         needsYou.reset(dashboardID: nil)
         Self.clearWatchAgentPictures()
         // A dashboard signed out of is no longer one to open another
@@ -1800,6 +1825,14 @@ extension AppState {
                 async let rosterLoad: Void = self.loadChatResumeBotRoster()
                 _ = await (profilesLoad, rosterLoad)
             }
+            // The chat on screen has opened (or there was none to open):
+            // the rest of the group signs in now, beside this one's lists
+            // and history page, not after them. Each has its own socket, so
+            // none goes out ahead of this chat's requests.
+            botEvidence.onChatOpened = { [weak self] in
+                guard let self, self.client === client else { return }
+                self.connectOtherCombinedDashboards()
+            }
             let synced = await withTaskCancellationHandler {
                 await synchronizeTransportContinuation(
                     purpose: continuationPurpose,
@@ -1832,8 +1865,12 @@ extension AppState {
             Task { await loadChatResumeSlashCommands() }
             Task { await refreshNotifierPluginStatus() }
             // The rest of the combined group connects beside it, as after a
-            // sign-in (the background grace may have let them go).
-            connectOtherCombinedDashboards()
+            // sign-in (the background grace may have let them go); most
+            // started once its chat opened (onChatOpened above), and when
+            // that pass never ran this one tries a waiting retry at once.
+            connectOtherCombinedDashboards(
+                leavingWaitingRetries: botEvidence.ranChatOpenedHook
+            )
         } catch {
             guard refreshTransportContinuation(),
                   let activeClient = self.client, activeClient === client else { return }

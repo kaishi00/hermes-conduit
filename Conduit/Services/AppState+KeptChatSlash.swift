@@ -23,9 +23,11 @@ extension AppState {
     /// (issue 4808).
     func keptChatSlashCommands(_ chat: BackgroundChat) -> [SlashCommand] {
         guard let runtime = keptChatRuntime(for: chat) else { return [] }
-        // The bot the catalog read names for this chat when it is open
-        // (`slashCatalogScope`), read on the chat's own dashboard.
-        let owner = readingKeptChatRuntime(chat) {
+        // A kept Bot Chat's own bot, as it was left (its ids can carry an
+        // alias of a chat it replaced, issue 4819); else the bot the catalog
+        // read names for this chat when it is open (`slashCatalogScope`),
+        // read on the chat's own dashboard.
+        let owner = chat.botChatCopyOwner?.bot ?? readingKeptChatRuntime(chat) {
             chat.sessionIDs.sorted().lazy.compactMap { self.botChatStoreProfile(forSessionID: $0) }.first
         } ?? chat.profile
         return Self.slashCommands(for: owner, shownOwner: runtime.slashCatalogOwner,
