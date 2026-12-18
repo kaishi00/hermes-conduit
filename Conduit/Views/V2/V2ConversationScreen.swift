@@ -982,7 +982,7 @@ struct V2ConversationScreen: View {
                 .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: appState.chatIsConnected)
                 .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: appState.chatIsRecoveringConnection)
                 .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: appState.chatHidesBriefReconnect)
-                .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: appState.chatNeedsSignIn)
+                .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: appState.chatShowsSignInNeeded)
                 // The bar spans the window: half open as a book beside a
                 // panel, the title centres on the chat's half instead of
                 // standing on the crease (issue 3593). Padded, not offset:

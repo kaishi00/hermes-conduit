@@ -4181,6 +4181,7 @@ final class OfflineChatCacheTests: XCTestCase {
     /// pending New Chat saying Connecting…, not flipping to take text.
     func testAPendingNewChatStaysConnectingThroughAnAttemptWithNoNetwork() {
         let (appState, store, dashboard) = makeAppState()
+        appState.networkPathUsable = true
         seedCopy(store, dashboard: dashboard)
         appState.presentOfflineChatIfAvailable(dashboardID: dashboard)
         appState.showLogin = false
