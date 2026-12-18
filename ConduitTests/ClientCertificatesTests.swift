@@ -90,7 +90,7 @@ final class ClientCertificatesTests: XCTestCase {
 
         let credential = try XCTUnwrap(store.credential(for: challenge(host: "HERMES.example", port: 8443)))
         XCTAssertNotNil(credential.identity)
-        XCTAssertEqual(credential.persistence, .forSession)
+        XCTAssertEqual(credential.persistence, .none, "never kept by the session, so a removal takes effect at the next handshake")
         XCTAssertNil(store.credential(for: challenge(host: "hermes.example", port: 443)))
         XCTAssertNil(store.credential(for: challenge(host: "relay.example", port: 8443)))
         XCTAssertNil(store.credential(for: challenge(host: "hermes.example", port: 8443, method: NSURLAuthenticationMethodServerTrust)))

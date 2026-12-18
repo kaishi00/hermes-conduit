@@ -241,17 +241,7 @@ final class ClientCertificateStore: @unchecked Sendable {
         guard persist(next) else { return false }
         cache = next
         identities[origin] = nil
-        if self === Self.shared { Self.dropOpenConnections() }
         return true
-    }
-
-    /// Sessions that live as long as the app start new connections, so the
-    /// next handshake asks again and a removed or replaced certificate isn't
-    /// presented from a connection that already had it. A socket already
-    /// open keeps its connection until it reconnects.
-    private static func dropOpenConnections() {
-        URLSession.dashboardShared.flush {}
-        GatewayReadinessProbe.session.flush {}
     }
 
     /// The credential for a client-certificate challenge from a server that
@@ -271,8 +261,10 @@ final class ClientCertificateStore: @unchecked Sendable {
                 identities[origin] = opened
             }
             guard let opened = identities[origin] else { return nil }
-            // The chain without the leaf, which the identity already carries.
-            return URLCredential(identity: opened.identity, certificates: Array(opened.chain.dropFirst()), persistence: .forSession)
+            // The chain without the leaf, which the identity already carries. Not
+            // kept by the session (.none): every handshake asks the store, so a
+            // removed or replaced certificate is never presented again.
+            return URLCredential(identity: opened.identity, certificates: Array(opened.chain.dropFirst()), persistence: .none)
         }
     }
 }

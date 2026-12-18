@@ -109,7 +109,8 @@ struct ClientCertificateSheet: View {
                 // video picked by mistake is turned away before it is read.
                 let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
                 guard size <= 1_000_000,
-                      let data = try? Data(contentsOf: url), data.count <= 1_000_000 else {
+                      let handle = try? FileHandle(forReadingFrom: url),
+                      let data = try? handle.read(upToCount: 1_000_001), data.count <= 1_000_000 else {
                     problem = ClientCertificateIssue.unreadable.message
                     return
                 }

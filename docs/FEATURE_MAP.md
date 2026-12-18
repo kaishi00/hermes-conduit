@@ -7499,7 +7499,7 @@ that reaches the dashboard.
 **Rulings**
 - Eric asked for mTLS in both apps (2026-12-17). A certificate is bound to the server origin it was chosen for (host and port, HTTPS/WSS only), as the extra headers are, so it is never presented to another server; a challenge from a server without one goes on without a certificate, as before, so the proxy's refusal is what shows.
 - The file and its password stay in Conduit's own Keychain item, readable after first unlock so background reconnects pass the proxy; nothing is installed system-wide and no Face ID is asked.
-- A Keychain write that fails changes nothing and says so; a read that fails is never taken for an empty list, so one edit can't drop the other servers' certificates. Removing or replacing a certificate starts new connections on the app-wide sessions so the next handshake asks again; a socket already open keeps its connection until it reconnects. Forgetting the last dashboard on an origin forgets its certificate, as it does the extra headers.
+- A Keychain write that fails changes nothing and says so; a read that fails is never taken for an empty list, so one edit can't drop the other servers' certificates. The credential is never kept by a session (persistence none), so every handshake asks the store and a removed or replaced certificate isn't presented on a new connection; a connection or socket already open keeps the one it had until it closes. Forgetting the last dashboard on an origin forgets its certificate, as it does the extra headers.
 - The phone takes PKCS #12 (.p12, .pfx), the format iOS can import; the desktop also takes PEM, which is what most servers hand out on a computer.
 
 **Open gaps**

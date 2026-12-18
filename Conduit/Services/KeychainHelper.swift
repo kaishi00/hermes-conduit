@@ -211,7 +211,8 @@ enum KeychainHelper {
     static func saveClientCertificates(_ certificates: [String: StoredClientCertificate]) -> Bool {
         guard !certificates.isEmpty else {
             delete(account: clientCertificatesKey)
-            return true
+            // A refused delete leaves the record: say so, as a refused write does.
+            return backend.status(for: scopedQuery(account: clientCertificatesKey)) == errSecItemNotFound
         }
         guard let data = try? JSONEncoder().encode(certificates) else { return false }
         return save(data, account: clientCertificatesKey, accessibility: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
