@@ -409,7 +409,11 @@ extension AppState {
     /// turn's last bubble of the user's, above its replies.
     private func batchFollowerIndex(head: String) -> Int {
         let start = turnStart(of: head)
-        return messages[start...].lastIndex(where: { $0.role == .user && $0.queuedTurnStarted }).map { $0 + 1 } ?? start
+        // The head's own bubble counts, also one that stayed in the chat
+        // (never held, so never marked as a queued turn's).
+        let headRow = shownChat.startedAdmissionRowIDs[head]
+        return messages[start...].lastIndex(where: { $0.role == .user && ($0.queuedTurnStarted || $0.id == headRow) })
+            .map { $0 + 1 } ?? start
     }
 
     /// Where `admissionID`'s turn begins in the chat: its bubble, else the
@@ -517,9 +521,13 @@ extension AppState {
                 shownChat.startedAdmissionAnchors[admissionID] = .some(messages.last?.id)
                 noteTurnAdmission(admissionID, rowID: nil)
             }
+            besideChatLive.moved(kept)
+            return
         }
         let keptRowID = shownChat.ownSendRowIDs.removeValue(forKey: admissionID)
-        noteTurnAdmission(admissionID, rowID: keptRowID)
+        // Only the open chat's own start names its turn: another chat's
+        // never takes the place of a batch it's in.
+        if eventBelongsToActiveSession(sessionID) { noteTurnAdmission(admissionID, rowID: keptRowID) }
         // A read can report the start before its `message.start` comes.
         let repeatedStart = shownChat.startedAdmissionIDs.contains(admissionID)
         if !repeatedStart, shownChat.startedAdmissionIDs.count >= 64 {
