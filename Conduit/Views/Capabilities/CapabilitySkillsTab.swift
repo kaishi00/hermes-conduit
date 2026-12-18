@@ -176,14 +176,10 @@ struct CapabilitySkillsTab: View {
         .task(id: store.profile) {
             if store.officialSkills.isEmpty || store.showsKept.contains(.officialSkills) { await store.loadOfficialSkills() }
         }
-        // The first order shown is held; a sort picked, a pull or another
-        // profile starts over.
+        // The first order shown is held; a sort picked or a pull starts over
+        // (another profile or dashboard draws the tab anew).
         .onAppear { holdShownOrder() }
         .onChange(of: rows.sortedNames) { _, _ in holdShownOrder() }
-        .onChange(of: store.profile) { _, _ in
-            shownOrder = []
-            holdShownOrder()
-        }
         .onChange(of: mostUsedFirst) { _, _ in
             shownOrder = []
             holdShownOrder()

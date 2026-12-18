@@ -159,9 +159,10 @@ extension KanbanTests {
             CapabilityHeldOrder.holding(
                 CapabilityToolsetOrdering.sorted([web, browser, terminal], counts: newer, mostUsedFirst: true),
                 name: \.name,
-                shownOrder: ["terminal", "browser_use", "web"]
-            ).filter { CapabilityToolsetOrdering.matches($0, query: "") }.map(\.name),
-            ["terminal", "browser_use", "web"]
+                shownOrder: ["web", "terminal", "browser_use"]
+            ).filter { CapabilityToolsetOrdering.matches($0, query: "_") }.map(\.name),
+            ["web", "browser_use"],
+            "a search hides rows without moving the rest out of their held order"
         )
         XCTAssertTrue(CapabilityToolsetOrdering.matches(web, query: "extract"))
         XCTAssertFalse(CapabilityToolsetOrdering.matches(terminal, query: "extract"))

@@ -72,15 +72,10 @@ struct CapabilityToolsTab: View {
         .task(id: store.profile) {
             if store.toolCalls == nil || store.showsKept.contains(.toolCalls) { await store.loadToolCalls() }
         }
-        // The first order shown is held; a sort picked, a pull or another
-        // profile starts over.
+        // The first order shown is held; a sort picked or a pull starts over
+        // (another profile or dashboard draws the tab anew).
         .onAppear { holdShownOrder() }
         .onChange(of: sortedToolsets.map(\.name)) { _, _ in holdShownOrder() }
-        .onChange(of: store.profile) { _, _ in
-            shownOrder = []
-            holdShownOrder()
-        }
-        .onChange(of: store.toolCalls == nil) { _, _ in holdShownOrder() }
         .onChange(of: mostUsedFirst) { _, _ in
             shownOrder = []
             holdShownOrder()
@@ -124,10 +119,9 @@ struct CapabilityToolsTab: View {
         .accessibilityLabel(Text("Tool options"))
     }
 
-    /// Holds the order shown once counts are in (kept or read), and adds
-    /// toolsets that arrive later at the end.
+    /// Holds the order first shown (kept counts', or by name before any
+    /// count is in), and adds toolsets that arrive later at the end.
     private func holdShownOrder() {
-        guard store.toolCalls != nil else { return }
         shownOrder = CapabilityHeldOrder.extending(shownOrder, with: sortedToolsets.map(\.name))
     }
 
