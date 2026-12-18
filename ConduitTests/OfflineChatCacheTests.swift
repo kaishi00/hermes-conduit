@@ -2041,6 +2041,22 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertFalse(windows.biometricUnlockAwaitsActive, "unlocked in the background: the return shields")
     }
 
+    /// An inactive stretch past the prompt's own (the app switcher opened
+    /// before the scene came back) is shielded again: the hold has a limit.
+    func testAFaceIDUnlocksHoldEndsAtItsLimit() async {
+        let (appState, _, _) = makeAppState()
+        appState.biometricUnlockHoldLimit = 0.05
+        appState.noteScenePhase(.inactive, scene: AppState.mainWindowScene)
+        appState.noteBiometricUnlockPassed()
+        XCTAssertTrue(appState.biometricUnlockAwaitsActive)
+        await waitUntil { !appState.biometricUnlockAwaitsActive }
+        XCTAssertFalse(appState.biometricUnlockAwaitsActive, "still inactive past the limit: shielded")
+        XCTAssertTrue(RootView.shouldShowPrivacyShield(
+            scenePhase: .inactive, showLogin: false, showingContent: true, requiresBiometricLock: true,
+            unlockAwaitsActive: appState.biometricUnlockAwaitsActive
+        ))
+    }
+
     func testOneFaceIDUnlockHoldsWhileTheServerCantBeReached() async {
         useInMemoryKeychain()
         // Loopback port 1: nothing listens, so the restore fails as

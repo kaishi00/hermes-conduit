@@ -25,7 +25,8 @@ struct RootView: View {
         unlockAwaitsActive: Bool = false
     ) -> Bool {
         // The stretch iOS keeps the scene inactive after Conduit's own Face
-        // ID prompt passed isn't the app switcher: the unlocked app shows.
+        // ID prompt passed isn't the app switcher: the unlocked app shows,
+        // for that stretch at most (`biometricUnlockHoldLimit`).
         if scenePhase == .inactive, unlockAwaitsActive { return false }
         return scenePhase != .active && !showLogin && showingContent && requiresBiometricLock
     }

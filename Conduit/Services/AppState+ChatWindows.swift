@@ -263,7 +263,18 @@ extension AppState {
         let phase = mergedScenePhase ?? Self.mergedScenePhase(Array(windowScenePhases.values))
         // Only the prompt's own inactive stretch (or a launch's, with no
         // phase yet): an unlock landing while away holds nothing for the return.
-        if phase == .inactive || phase == nil { biometricUnlockAwaitsActive = true }
+        guard phase == .inactive || phase == nil else { return }
+        biometricUnlockAwaitsActive = true
+        biometricUnlockHolds &+= 1
+        let hold = biometricUnlockHolds
+        let limit = biometricUnlockHoldLimit
+        // Bounded: the app switcher opened before the scene came back is
+        // inactive too, and isn't told apart from the prompt's ending.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(limit * 1_000_000_000))
+            guard let self, self.biometricUnlockHolds == hold else { return }
+            self.biometricUnlockAwaitsActive = false
+        }
     }
 
     /// The most active of `phases`: active, then inactive, then background.

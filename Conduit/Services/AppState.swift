@@ -5070,8 +5070,15 @@ final class AppState: ObservableObject {
     /// scene hasn't come back to active yet: iOS keeps it inactive for about
     /// 2 s while its animation ends (Gridania, 2026-12-18), which isn't the
     /// app switcher, so the privacy shield stays down. Cleared once the scene
-    /// is active or goes to the background.
+    /// is active or goes to the background, and past
+    /// `biometricUnlockHoldLimit` in any case: an inactive stretch that long
+    /// is the app switcher or another interruption, which is shielded.
     @Published var biometricUnlockAwaitsActive = false
+    /// How long an unlock's hold may last: the prompt's own inactive
+    /// stretch was 2.3 s on Gridania (2026-12-18).
+    var biometricUnlockHoldLimit: TimeInterval = 4
+    /// Counts each unlock's hold, so only the newest one's limit ends it.
+    var biometricUnlockHolds = 0
 
     /// Dashboards that ask again despite the launch's unlock: their saved
     /// password was cleared (sign-out, removal, a switch to browser sign-in)
