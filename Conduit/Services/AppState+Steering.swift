@@ -310,12 +310,12 @@ extension AppState {
                 return
             }
             // A receipt come again for a message already joined into its
-            // batch's first bubble: its words are there. Only when they are:
-            // an admission mapped to a row by position (an edited prompt's
+            // batch's first bubble: its words are there. Only that one: an
+            // admission mapped to a row by position (an edited prompt's
             // replacement) still puts its words in.
             if let joinedInto = shownChat.startedAdmissionRowIDs[admissionID], joinedInto != row.id,
                messages.contains(where: { $0.id == joinedInto }),
-               shownChat.batchJoinedParts[joinedInto]?.contains(where: { $0.content == row.content }) == true { return }
+               shownChat.batchJoinedParts[joinedInto]?.contains(where: { $0.admissionID == admissionID }) == true { return }
             if !messages.contains(where: { $0.id == row.id }) {
                 // Above the rows its turn has already streamed: they follow
                 // the row that was last when it started.
@@ -433,7 +433,8 @@ extension AppState {
             var parts = shownChat.batchJoinedParts[headRowID]
                 ?? [BatchJoinedPart(sequence: .min, content: into.content, rawContent: into.rawContent)]
             let place = parts.firstIndex { $0.sequence > head.sequence } ?? parts.endIndex
-            parts.insert(BatchJoinedPart(sequence: head.sequence, content: follower.content, rawContent: follower.rawContent),
+            parts.insert(BatchJoinedPart(sequence: head.sequence, content: follower.content, rawContent: follower.rawContent,
+                                         admissionID: admissionID == head.admissionID ? nil : admissionID),
                          at: place)
             if shownChat.batchJoinedParts.count >= 32 { trimBatchBookkeeping(&shownChat.batchJoinedParts) }
             shownChat.batchJoinedParts[headRowID] = parts
@@ -473,12 +474,13 @@ extension AppState {
         messages.removeAll { waiting.contains($0.id) && $0.id != headRowID }
         for follower in followers {
             // Its admission now names the head's bubble, which holds its words.
+            let own = shownChat.startedAdmissionRowIDs.first { $0.value == follower.id }?.key
             for (admission, rowID) in shownChat.startedAdmissionRowIDs where rowID == follower.id {
                 shownChat.startedAdmissionRowIDs[admission] = headRowID
             }
             // One whose place was trimmed goes after those joined so far.
             let sequence = shownChat.batchFollowerSequences.removeValue(forKey: follower.id) ?? .max
-            placeBatchFollower(follower, admissionID: head,
+            placeBatchFollower(follower, admissionID: own ?? head,
                                head: BatchFollowerHead(admissionID: head, joins: true, sequence: sequence))
         }
     }
