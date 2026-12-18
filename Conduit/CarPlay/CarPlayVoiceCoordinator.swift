@@ -1959,7 +1959,7 @@ final class CarPlayVoiceCoordinator {
             }
             guard self.isCurrent(generation), self.isConnected, self.farAgent == far else { return }
             let appState = self.lastBoundAppState ?? self.appStateProvider()
-            if appState.canStartLiveCallOnFarDashboard(dashboardID, profile: far.profile) { return }
+            if appState.canStartLiveCallOnFarDashboard(dashboardID, profile: far.profile, reaching: true) { return }
             self.farAgent = nil
             self.chosenChat = nil
             _ = await self.switchToAgent(far.profile, on: dashboardID, appState: appState, generation: generation)
@@ -1971,10 +1971,11 @@ final class CarPlayVoiceCoordinator {
     /// else the dashboard on screen's.
     private func listedVoiceMode(in appState: AppState) -> CarPlayVoiceMode {
         guard let far = farAgent, let dashboardID = far.dashboardID,
-              appState.farDashboardKeptForCalls(dashboardID) else {
+              appState.farDashboardKeptForCalls(dashboardID)
+                || appState.canStartLiveCallOnFarDashboard(dashboardID, profile: far.profile, reaching: true) else {
             return CarPlayVoiceMode.listed(in: appState)
         }
-        return appState.voiceModeOnFarDashboard(dashboardID, profile: far.profile).map { CarPlayVoiceMode($0) } ?? .classic
+        return appState.voiceModeOnFarDashboard(dashboardID, profile: far.profile, reaching: true).map { CarPlayVoiceMode($0) } ?? .classic
     }
 
     /// Switches the agent (Hermes profile) from the car.
@@ -2008,10 +2009,11 @@ final class CarPlayVoiceCoordinator {
             queuedAgentObservation = nil
             queuedAgent = V2QueuedProfilePick()
             guard agent != farAgent else { return }
-            // Kept connected and set to a live mode there: the car calls it
-            // in place, with no switch. Otherwise (Classic voice talks
-            // through the chat on screen) the phone switches there.
-            guard appState.canStartLiveCallOnFarDashboard(dashboardID, profile: agent.profile) else {
+            // Kept connected, or able to sign in quietly for the call with
+            // the iPhone in the pocket, and set to a live mode there: the
+            // car calls it in place, with no switch. Otherwise (Classic
+            // voice talks through the chat on screen) the phone switches.
+            guard appState.canStartLiveCallOnFarDashboard(dashboardID, profile: agent.profile, reaching: true) else {
                 farAgent = nil
                 switchAgent(to: agent.profile, on: dashboardID, appState: appState)
                 return
@@ -2143,8 +2145,9 @@ final class CarPlayVoiceCoordinator {
     /// Runs a tap's start on the picked agent's dashboard: in place on
     /// another combined dashboard's runtime when the car calls one there
     /// (`onFarCallDashboard`, so the start reads that dashboard's voice
-    /// mode, settings and connection, and the call holds that dashboard),
-    /// else as it is. One far start at a time, each after the one before.
+    /// mode, settings and connection, and the call holds that dashboard;
+    /// one not kept now is signed in quietly first,
+    /// `onFarCallDashboardReaching`), else as it is. One far start at a time, each after the one before.
     /// A dashboard that can no longer carry the call (let go, signed out,
     /// on screen now) falls back to the switch, then the tap goes on.
     /// `endCallsOff`: an End tapped while it waits calls it off, as it does
@@ -2170,10 +2173,12 @@ final class CarPlayVoiceCoordinator {
                 await body()
                 return
             }
-            // Still kept and set to a live mode there (a change to Classic
-            // on the phone meanwhile switches, as the pick would have).
-            if appState.canStartLiveCallOnFarDashboard(dashboardID, profile: far.profile),
-               await appState.onFarCallDashboard(dashboardID, profile: far.profile, { await body() }) != nil { return }
+            // Still reachable and set to a live mode there (a change to
+            // Classic on the phone meanwhile switches, as the pick would
+            // have). One let go meanwhile signs in quietly first
+            // (`onFarCallDashboardReaching`), as a Watch call does.
+            if appState.canStartLiveCallOnFarDashboard(dashboardID, profile: far.profile, reaching: true),
+               await appState.onFarCallDashboardReaching(dashboardID, profile: far.profile, { await body() }) != nil { return }
             self.farAgent = nil
             guard await self.switchToAgent(far.profile, on: dashboardID, appState: appState, generation: generation) else { return }
             await body()
