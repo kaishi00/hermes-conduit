@@ -1767,7 +1767,7 @@ final class OfflineChatCacheTests: XCTestCase {
     /// A PDF, video, or picture that couldn't render is remembered by key and
     /// size, so its row doesn't read it again; a replaced file gets another
     /// try and Sign Out's purge clears it (issue 4135).
-    func testAFailedPreviewIsRememberedUntilTheFileChangesOrTheCacheIsPurged() {
+    func testAFailedPreviewIsRememberedUntilTheFileChangesOrTheCacheIsPurged() async {
         let key = ArtifactsListKey.thumbnailCacheKey(
             dashboard: nil, profile: "default", path: "/root/out/broken.pdf"
         )
@@ -1782,7 +1782,7 @@ final class OfflineChatCacheTests: XCTestCase {
             "A file replaced at the same path gets another try"
         )
 
-        ArtifactThumbnailCache.purge()
+        await ArtifactThumbnailCache.purge().value
         XCTAssertFalse(ArtifactThumbnailCache.isUnrenderable(forKey: failedAtOneSize))
     }
 
