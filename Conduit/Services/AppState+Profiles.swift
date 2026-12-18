@@ -557,8 +557,12 @@ extension AppState {
             // valid fallback instead of leaving `activeProfile ∉ profiles` —
             // a state the profile picker cannot represent. The degraded and
             // empty-payload paths already union `activeProfile` in, so only
-            // this branch can need the correction.
-            if !names.isEmpty, !nextProfiles.contains(activeProfile) {
+            // this branch can need the correction. Only the dashboard on
+            // screen's: the re-home tears down the screen's voice and
+            // transcript, and another dashboard's list read in its scope
+            // (New Bot made there in place) re-homes when it's next read
+            // on screen.
+            if !names.isEmpty, actingOnRuntimeOnScreen, !nextProfiles.contains(activeProfile) {
                 // orderedProfiles always unions "default" into a non-empty
                 // names list, so the fallback is unconditionally "default";
                 // the contains-check stays as cheap defense-in-depth against
@@ -571,9 +575,7 @@ extension AppState {
                 // the transport onto the corrected profile. Fire-and-forget:
                 // never awaited inside discovery, and idempotent — the next
                 // discovery contains the fallback and will not re-adopt.
-                // Only the dashboard on screen's: a Task made here leaves
-                // another dashboard's scope, and would reconnect the screen's.
-                if isConnected, actingOnRuntimeOnScreen {
+                if isConnected {
                     Task { await reconnect() }
                 }
             }

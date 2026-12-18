@@ -268,10 +268,11 @@ final class CarPlayVoiceCoordinator {
     /// Test seam over loading the chat list.
     var chatCatalogLoader: @MainActor (AppState) async -> Void = { await $0.loadSessions() }
     /// Test seam over reading a far agent's chats through its dashboard's
-    /// kept connection, with the phone's scene in the background, as the
+    /// kept connection (or one signed in quietly for the read, where it
+    /// isn't kept now), with the phone's scene in the background, as the
     /// car runs.
     var farChatsLoader: @MainActor (AppState, UUID) async -> Void = { appState, far in
-        await appState.readOtherCombinedDashboardsChats(force: true, only: far, forCar: true)
+        await appState.readFarCallDashboardChats(far)
     }
     /// Test seam over the far read's backoff (`farChatsRetryDelay`).
     var farChatsRetryWait: (Int) -> Duration = { CarPlayVoiceCoordinator.farChatsRetryDelay(afterFailures: $0) }
@@ -305,6 +306,10 @@ final class CarPlayVoiceCoordinator {
     /// The far start running now: one far start on a dashboard at a time
     /// (`onFarCallDashboard`), so each waits for the one before.
     private var farStartTail: Task<Void, Never>?
+    /// Counts the driver's agent picks, so a far start that fell back to a
+    /// switch stands down when another agent was picked during it (the
+    /// fallback's own `farAgent = nil` isn't one).
+    var agentPicks: UInt64 = 0
     /// An agent picked while a profile switch was running, switched to
     /// once it ends.
     private(set) var queuedAgent = V2QueuedProfilePick()
@@ -1588,10 +1593,12 @@ final class CarPlayVoiceCoordinator {
         // A far agent's list stands on its own dashboard's kept connection,
         // not the screen's, and stays loading until a read of it has landed
         // (a failed one is tried again, `loadChatsIfMissing`) (issue 3077).
+        // One that isn't kept now is signed in quietly for the read where
+        // it can be (`readFarCallDashboardChats`): loading, not connecting.
         if let far = farAgent?.dashboardID {
-            if !appState.farDashboardKeptForCalls(far) { return AppLocalization.string("Connecting…") }
             if chatCatalogLoad != nil || !didRequestChatCatalog || !farChatsRead(far, in: appState) {
-                return AppLocalization.string("Loading chats…")
+                let reachable = appState.farDashboardKeptForCalls(far) || appState.watchCanReachFarDashboard(far)
+                return AppLocalization.string(reachable ? "Loading chats…" : "Connecting…")
             }
             return nil
         }
@@ -1620,9 +1627,12 @@ final class CarPlayVoiceCoordinator {
     private func loadChatsIfMissing(_ appState: AppState) {
         guard chatsTemplate != nil, !didRequestChatCatalog, chatCatalogLoad == nil,
               appState.isConnected || farAgent?.dashboardID != nil else { return }
-        // A far agent's are read through its own kept connection.
+        // A far agent's are read through its own kept connection. One whose
+        // dashboard isn't kept now shows the list last kept, read again
+        // once per open (signed in quietly for it) rather than left stale.
         let chats = shownChatList(in: appState)
-        guard chats.pinned.isEmpty, chats.recent.isEmpty else { return }
+        let farUnkept = farAgent?.dashboardID.map { !appState.farDashboardKeptForCalls($0) } ?? false
+        guard (chats.pinned.isEmpty && chats.recent.isEmpty) || farUnkept else { return }
         didRequestChatCatalog = true
         let load = UUID()
         chatCatalogLoad = load
@@ -1959,7 +1969,7 @@ final class CarPlayVoiceCoordinator {
             }
             guard self.isCurrent(generation), self.isConnected, self.farAgent == far else { return }
             let appState = self.lastBoundAppState ?? self.appStateProvider()
-            if appState.canStartLiveCallOnFarDashboard(dashboardID, profile: far.profile) { return }
+            if appState.canStartLiveCallOnFarDashboard(dashboardID, profile: far.profile, reaching: true) { return }
             self.farAgent = nil
             self.chosenChat = nil
             _ = await self.switchToAgent(far.profile, on: dashboardID, appState: appState, generation: generation)
@@ -1971,10 +1981,11 @@ final class CarPlayVoiceCoordinator {
     /// else the dashboard on screen's.
     private func listedVoiceMode(in appState: AppState) -> CarPlayVoiceMode {
         guard let far = farAgent, let dashboardID = far.dashboardID,
-              appState.farDashboardKeptForCalls(dashboardID) else {
+              appState.farDashboardKeptForCalls(dashboardID)
+                || appState.canStartLiveCallOnFarDashboard(dashboardID, profile: far.profile, reaching: true) else {
             return CarPlayVoiceMode.listed(in: appState)
         }
-        return appState.voiceModeOnFarDashboard(dashboardID, profile: far.profile).map { CarPlayVoiceMode($0) } ?? .classic
+        return appState.voiceModeOnFarDashboard(dashboardID, profile: far.profile, reaching: true).map { CarPlayVoiceMode($0) } ?? .classic
     }
 
     /// Switches the agent (Hermes profile) from the car.
@@ -2003,15 +2014,17 @@ final class CarPlayVoiceCoordinator {
         defer { refreshVoiceTab() }
         guard listedAgents.indices.contains(index) else { return }
         let agent = listedAgents[index]
+        agentPicks &+= 1
         let appState = lastBoundAppState ?? appStateProvider()
         if let dashboardID = agent.dashboardID {
             queuedAgentObservation = nil
             queuedAgent = V2QueuedProfilePick()
             guard agent != farAgent else { return }
-            // Kept connected and set to a live mode there: the car calls it
-            // in place, with no switch. Otherwise (Classic voice talks
-            // through the chat on screen) the phone switches there.
-            guard appState.canStartLiveCallOnFarDashboard(dashboardID, profile: agent.profile) else {
+            // Kept connected, or able to sign in quietly for the call with
+            // the iPhone in the pocket, and set to a live mode there: the
+            // car calls it in place, with no switch. Otherwise (Classic
+            // voice talks through the chat on screen) the phone switches.
+            guard appState.canStartLiveCallOnFarDashboard(dashboardID, profile: agent.profile, reaching: true) else {
                 farAgent = nil
                 switchAgent(to: agent.profile, on: dashboardID, appState: appState)
                 return
@@ -2143,8 +2156,9 @@ final class CarPlayVoiceCoordinator {
     /// Runs a tap's start on the picked agent's dashboard: in place on
     /// another combined dashboard's runtime when the car calls one there
     /// (`onFarCallDashboard`, so the start reads that dashboard's voice
-    /// mode, settings and connection, and the call holds that dashboard),
-    /// else as it is. One far start at a time, each after the one before.
+    /// mode, settings and connection, and the call holds that dashboard;
+    /// one not kept now is signed in quietly first,
+    /// `onFarCallDashboardReaching`), else as it is. One far start at a time, each after the one before.
     /// A dashboard that can no longer carry the call (let go, signed out,
     /// on screen now) falls back to the switch, then the tap goes on.
     /// `endCallsOff`: an End tapped while it waits calls it off, as it does
@@ -2159,10 +2173,17 @@ final class CarPlayVoiceCoordinator {
         // End calls off a start still queued behind another; one asked
         // after End goes ahead.
         let request = voiceStartRequest
+        let picks = agentPicks
         let start = Task { @MainActor [weak self] in
             await previous?.value
-            guard let self, self.isCurrent(generation), self.isConnected, self.farAgent == far,
-                  !endCallsOff || self.voiceStartRequest == request else { return }
+            // Asked again after each wait: an End or another agent while
+            // the start waited (a quiet sign-in included) calls it off.
+            let stillWanted = { [weak self] () -> Bool in
+                guard let self else { return false }
+                return self.isCurrent(generation) && self.isConnected && self.farAgent == far
+                    && (!endCallsOff || self.voiceStartRequest == request)
+            }
+            guard let self, stillWanted() else { return }
             let appState = self.lastBoundAppState ?? self.appStateProvider()
             self.forgetStaleFarAgent(appState)
             // On screen now: the start goes on as one on screen.
@@ -2170,12 +2191,21 @@ final class CarPlayVoiceCoordinator {
                 await body()
                 return
             }
-            // Still kept and set to a live mode there (a change to Classic
-            // on the phone meanwhile switches, as the pick would have).
-            if appState.canStartLiveCallOnFarDashboard(dashboardID, profile: far.profile),
-               await appState.onFarCallDashboard(dashboardID, profile: far.profile, { await body() }) != nil { return }
+            // Still reachable and set to a live mode there (a change to
+            // Classic on the phone meanwhile switches, as the pick would
+            // have). One let go meanwhile signs in quietly first
+            // (`onFarCallDashboardReaching`), as a Watch call does.
+            if appState.canStartLiveCallOnFarDashboard(dashboardID, profile: far.profile, reaching: true),
+               await appState.onFarCallDashboardReaching(dashboardID, profile: far.profile, {
+                   guard stillWanted() else { return }
+                   await body()
+               }) != nil { return }
+            guard stillWanted() else { return }
             self.farAgent = nil
-            guard await self.switchToAgent(far.profile, on: dashboardID, appState: appState, generation: generation) else { return }
+            // Another agent picked while it switched: that pick is the one wanted.
+            guard await self.switchToAgent(far.profile, on: dashboardID, appState: appState, generation: generation),
+                  self.isCurrent(generation), self.agentPicks == picks,
+                  !endCallsOff || self.voiceStartRequest == request else { return }
             await body()
         }
         farStartTail = start

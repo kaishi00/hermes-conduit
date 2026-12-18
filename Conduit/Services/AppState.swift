@@ -4542,6 +4542,12 @@ final class AppState: ObservableObject {
     /// or engine says so yet (`isLiveCallUp`). That dashboard's connection
     /// is held as a running call's is (issue 3164).
     var farCallStartsInFlight: [UUID: Int] = [:]
+    /// CarPlay's Chats reads holding another combined dashboard's quiet
+    /// sign-in open (`readFarCallDashboardChats`): kept connected through
+    /// the read, as a call's start keeps it, but its socket can still be
+    /// handed to another profile, so a call or chat started meanwhile goes
+    /// in place.
+    var farChatReadsInFlight: [UUID: Int] = [:]
     /// The dashboard whose far chat's resume after a quiet sign-in waits
     /// for its socket to be free for the chat's profile: a call start
     /// there to end, or a frame to finish going out

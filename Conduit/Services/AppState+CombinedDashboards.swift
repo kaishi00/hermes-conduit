@@ -366,7 +366,7 @@ extension AppState {
         while keptDashboardRuntimes.count > allowed,
               let oldest = keptDashboardRuntimes
                 // Never the one a live call or active system PiP card goes on through.
-                .filter({ $0.key != targetID && !liveCallHolds(dashboard: $0.key) && !floatingPiPCardHolds(dashboard: $0.key) })
+                .filter({ $0.key != targetID && !liveCallHolds(dashboard: $0.key) && !floatingPiPCardHolds(dashboard: $0.key) && !farChatReadHolds(dashboard: $0.key) })
                 .min(by: { $0.value.keptAt < $1.value.keptAt })?.key {
             dropKeptDashboardRuntime(oldest)
         }
@@ -736,7 +736,7 @@ extension AppState {
     /// active live call or an active system PiP floating live card.
     func dropUnheldKeptDashboardRuntimesForBackground() {
         for id in Array(keptDashboardRuntimes.keys)
-        where !liveCallHolds(dashboard: id) && !floatingPiPCardHolds(dashboard: id) {
+        where !liveCallHolds(dashboard: id) && !floatingPiPCardHolds(dashboard: id) && !farChatReadHolds(dashboard: id) {
             dropKeptDashboardRuntime(id, keepingLists: true)
         }
     }
@@ -906,7 +906,7 @@ extension AppState {
         // What holds it, asked against the dashboard on screen rather than
         // `liveCallHolds`' `activeDashboardID`: a release made in the far
         // call's scope would read that dashboard as the one acted on.
-        let held = (isLiveCallUp && liveCallDashboardID == id) || farCallStartHolds(dashboard: id) || watchCallFarDashboardID == id || (isFloatingLiveCardPiPActive && floatingLiveCardDashboardID == id)
+        let held = (isLiveCallUp && liveCallDashboardID == id) || farCallStartHolds(dashboard: id) || farChatReadHolds(dashboard: id) || watchCallFarDashboardID == id || (isFloatingLiveCardPiPActive && floatingLiveCardDashboardID == id)
         guard !isSceneActive, keptDashboardRuntimesGraceTask == nil, id != dashboardIDOnScreen,
               keptDashboardRuntimes[id] != nil, !held else { return }
         dropKeptDashboardRuntime(id, keepingLists: true)
@@ -956,7 +956,7 @@ extension AppState {
             // A Watch call's start holds it: Conduit leaving the screen
             // meanwhile (a new generation) doesn't call it off, and off
             // screen it's still wanted.
-            let heldForCall = farCallStartHolds(dashboard: id)
+            let heldForCall = farCallStartHolds(dashboard: id) || farChatReadHolds(dashboard: id)
             return (generation == keptDashboardRuntimesGeneration || heldForCall)
                 && !combinedSignInsCalledOff.contains(id)
                 && (isSceneActive || heldForCall)

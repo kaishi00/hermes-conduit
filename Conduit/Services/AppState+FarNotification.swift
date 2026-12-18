@@ -9,9 +9,11 @@
 //  stays as it is. That covers listed and unlisted chats, Bot Chats
 //  (through their bot's open), hosted group rooms (on their kept room
 //  runtime) and Pulse chats (opening that dashboard's own Pulse feed in
-//  place, per the Pulse per-instance ruling). A call's push, a peer-hosted
-//  room approval, a dashboard whose kept connection was let go, and a
-//  widget's New Chat or Talk still switch.
+//  place, per the Pulse per-instance ruling). A call's push opens its chat
+//  in place too where its voice can start there (a live mode on that
+//  dashboard), and is answered on that runtime. A call's push in classic
+//  voice, a peer-hosted room approval, a dashboard whose kept connection
+//  was let go, and a widget's New Chat or Talk still switch.
 //  The plan: /mnt/project-files/all-live/no-switch-plan.md.
 //
 
@@ -24,7 +26,8 @@ extension AppState {
     /// dashboard's Pulse feed), Bot Chats (through openFarBotChatNotification),
     /// and listed or unlisted chats (landing a wait's push on its card).
     /// Returns `.opened`, `.retry`, or `.failed`, or `nil` when it opens
-    /// through a switch as before: a call's push (by ruling), a peer-hosted
+    /// through a switch as before: a call's push whose voice can't start
+    /// there (classic voice there, or a chat its list doesn't hold), a peer-hosted
     /// room approval, the dashboard isn't kept connected (or its socket can't
     /// be handed to the chat's profile), its bots aren't read yet, or nothing
     /// knows where its Pulse lives.
@@ -39,8 +42,14 @@ extension AppState {
         }
         guard combinedDashboardBots[dashboardID] != nil || !kept.runtime.botRoster.isEmpty else { return nil }
         // A Bot Chat's push or link opens it in place too, as its Chats row
-        // does: its bot's open on that dashboard's runtime.
-        if let bot = farBotChatPushed(target, in: dashboardID) {
+        // does: its bot's open on that dashboard's runtime. A call's push
+        // too, where its voice can start there (answerHermesCall): the Bot
+        // Chat opens on that runtime's profile, whose mode the call takes.
+        if let bot = farBotChatPushed(target, in: dashboardID, callsInPlace: true) {
+            if target.call != nil,
+               !hermesCallAnswersOnFarDashboard(dashboardID, profile: act(onRuntime: kept.runtime) { activeProfile }) {
+                return nil
+            }
             return await openFarBotChatNotification(target, of: bot, in: dashboardID)
         }
         // Its Pulse's feed read, or its Pulse chat known some other way.
@@ -56,9 +65,15 @@ extension AppState {
             target,
             listed: combinedDashboardChats[dashboardID]?.sessions ?? [],
             botChats: farBotChatIDs(in: dashboardID),
-            pulseHomes: farPulseHomes(in: dashboardID)
+            pulseHomes: farPulseHomes(in: dashboardID),
+            callsInPlace: true
         ) else {
             return await openFarUnlistedChatNotification(target, in: dashboardID, attempt: attempt)
+        }
+        // A call's push opens its listed chat in place where its voice can
+        // start there, on the chat's profile; else it switches, as before.
+        if target.call != nil, !hermesCallAnswersOnFarDashboard(dashboardID, profile: session.profile ?? "default") {
+            return nil
         }
         guard let open = startFarChatOpen(session, in: dashboardID, prepare: {
             // A wait raised while Conduit was away comes on the push:
@@ -331,16 +346,18 @@ extension AppState {
     /// The chat of another combined dashboard's list a push opens in place:
     /// a chat's reply, failure or background task, a wait's question or
     /// approval, or a chat link, for a chat its list holds. Nil for a room's
-    /// push, a call's, its Pulse chat's, a Bot Chat's, or a chat it doesn't
+    /// push, a call's (unless `callsInPlace`: the caller checks its voice
+    /// can start there), its Pulse chat's, a Bot Chat's, or a chat it doesn't
     /// list (a room's hidden chat, a chat newer than its last read). Pure,
     /// for tests.
     static func farNotificationChat(
         _ target: ConduitNotificationTarget,
         listed: [SessionSummary],
         botChats: Set<String>,
-        pulseHomes: Set<String>
+        pulseHomes: Set<String>,
+        callsInPlace: Bool = false
     ) -> SessionSummary? {
-        guard target.call == nil, target.roomID == nil else { return nil }
+        guard target.call == nil || callsInPlace, target.roomID == nil else { return nil }
         let ids = Set([target.sessionId, target.durableSessionID].compactMap { $0 }.filter { !$0.isEmpty })
         guard !ids.isEmpty, ids.isDisjoint(with: botChats) else { return nil }
         guard ids.isDisjoint(with: pulseHomes) else { return nil }
@@ -362,9 +379,10 @@ extension AppState {
     /// link names: by its bots (its kept runtime's, else Bots Home's read),
     /// else by that dashboard's own Bot Chat registry (a compacted Bot
     /// Chat's newer id). Nil for a call's push (it switches, as a call
-    /// does), a room's, or its Pulse chat's.
-    func farBotChatPushed(_ target: ConduitNotificationTarget, in dashboardID: UUID) -> BotProfile? {
-        guard target.call == nil, target.roomID == nil else { return nil }
+    /// does, unless `callsInPlace`: the caller checks its voice can start
+    /// there), a room's, or its Pulse chat's.
+    func farBotChatPushed(_ target: ConduitNotificationTarget, in dashboardID: UUID, callsInPlace: Bool = false) -> BotProfile? {
+        guard target.call == nil || callsInPlace, target.roomID == nil else { return nil }
         let ids = Set([target.sessionId, target.durableSessionID].compactMap {
             ChatScrollIdentityNormalization.sessionID($0)
         })

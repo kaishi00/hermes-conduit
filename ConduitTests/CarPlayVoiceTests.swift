@@ -2384,6 +2384,35 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         withExtendedLifetime(list) {}
     }
 
+    /// #4839's review: a far agent whose dashboard isn't kept now shows
+    /// the list last kept and reads it again once for the open (the read
+    /// signing the dashboard in quietly), rather than leave it stale.
+    func testAFarAgentOnADashboardNotKeptNowReadsItsKeptListAgainOnce() async throws {
+        let harness = makeHarness()
+        let screen = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://mac.invalid", combined: true)
+        let farDashboard = SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://vps.invalid", combined: true)
+        harness.appState.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: screen.id, dashboards: [screen, farDashboard])
+        var old = chatSession("far-old", activity: 1)
+        old.profile = "atlas"
+        harness.appState.combinedDashboardChats[farDashboard.id] = CombinedDashboardChats(
+            bridge: ObjectIdentifier(NSObject()), profiles: ["atlas"], sessions: [old], at: Date(timeIntervalSinceNow: -600)
+        )
+        XCTAssertFalse(harness.appState.farDashboardKeptForCalls(farDashboard.id))
+        var farReads = 0
+        harness.coordinator.chatCatalogLoader = { _ in }
+        harness.coordinator.farChatsLoader = { _, _ in farReads += 1 }
+        harness.coordinator.handleConnect(harness.spy)
+        harness.coordinator.pickFarAgentForTesting(CarPlayAgent(dashboardID: farDashboard.id, profile: "atlas"))
+
+        harness.coordinator.showChats()
+        let list = try XCTUnwrap(harness.coordinator.home?.chats)
+        await settleChats { farReads >= 1 }
+        XCTAssertEqual(farReads, 1, "the kept list is read again for the open")
+        XCTAssertTrue(listTexts(list).contains("far-old"), "the list last kept shows meanwhile")
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(farReads, 1, "once per open")
+    }
+
     func testTheChatsTabIsKeptCurrentUntilTheCarLeaves() async throws {
         let harness = makeHarness()
         harness.coordinator.chatCatalogLoader = { _ in }

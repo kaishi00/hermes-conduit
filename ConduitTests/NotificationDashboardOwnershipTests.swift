@@ -44,6 +44,15 @@ final class NotificationDashboardOwnershipTests: XCTestCase {
         XCTAssertFalse(opens(target("chat", type: HermesCallRequest.type,
                                     call: HermesCallRequest(id: "", kind: .done, title: nil, sessionIDs: ["chat"]))),
                        "a call's")
+        XCTAssertEqual(AppState.farNotificationChat(
+            target("chat", type: HermesCallRequest.type, call: HermesCallRequest(id: "", kind: .done, title: nil, sessionIDs: ["chat"])),
+            listed: listed, botChats: [], pulseHomes: [], callsInPlace: true
+        )?.id, "chat", "a call's where its voice can start there, which the caller checks")
+        XCTAssertNil(AppState.farNotificationChat(
+            target("chat", type: HermesCallRequest.type, call: HermesCallRequest(id: "", kind: .done, title: nil, sessionIDs: ["chat"]),
+                   room: "room-1"),
+            listed: listed, botChats: [], pulseHomes: [], callsInPlace: true
+        ), "a room's call still switches")
         XCTAssertFalse(opens(target("pulse")), "its Pulse")
         XCTAssertNil(AppState.farNotificationChat(target("chat"), listed: listed, botChats: [], pulseHomes: ["pulse", "chat"]),
                      "its Pulse as any source names it")
