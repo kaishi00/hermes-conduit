@@ -5066,6 +5066,13 @@ final class AppState: ObservableObject {
     /// again. Set by the first successful unlock; a cold launch asks.
     var faceIDUnlockedThisLaunch = false
 
+    /// Face ID or Touch ID just passed in Conduit's own prompt, and the
+    /// scene hasn't come back to active yet: iOS keeps it inactive for about
+    /// 2 s while its animation ends (Gridania, 2026-12-18), which isn't the
+    /// app switcher, so the privacy shield stays down. Cleared once the scene
+    /// is active or goes to the background.
+    @Published var biometricUnlockAwaitsActive = false
+
     /// Dashboards that ask again despite the launch's unlock: their saved
     /// password was cleared (sign-out, removal, a switch to browser sign-in)
     /// since. Their next unlock takes them out.

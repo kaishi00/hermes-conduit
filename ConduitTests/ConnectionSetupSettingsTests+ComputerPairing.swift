@@ -183,6 +183,10 @@ extension ConnectionSetupSettingsTests {
         XCTAssertFalse(RootView.shouldShowPrivacyShield(scenePhase: .background, showLogin: false, showingContent: true, requiresBiometricLock: false))
         XCTAssertFalse(RootView.shouldShowPrivacyShield(scenePhase: .background, showLogin: true, showingContent: true, requiresBiometricLock: true))
         XCTAssertFalse(RootView.shouldShowPrivacyShield(scenePhase: .background, showLogin: false, showingContent: false, requiresBiometricLock: true))
+        // The inactive stretch after Conduit's own Face ID passed isn't the
+        // app switcher: the unlocked app shows. Leaving still shields.
+        XCTAssertFalse(RootView.shouldShowPrivacyShield(scenePhase: .inactive, showLogin: false, showingContent: true, requiresBiometricLock: true, unlockAwaitsActive: true))
+        XCTAssertTrue(RootView.shouldShowPrivacyShield(scenePhase: .background, showLogin: false, showingContent: true, requiresBiometricLock: true, unlockAwaitsActive: true))
 
         // Deep-link pairing & room link sheets stay deferred while LoginView is showing.
         XCTAssertNil(RootView.deferredUntilUnlocked("pair-link", showLogin: true))

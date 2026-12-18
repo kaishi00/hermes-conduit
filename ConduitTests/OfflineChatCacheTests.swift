@@ -1978,6 +1978,35 @@ final class OfflineChatCacheTests: XCTestCase {
     /// Conduit active again, which retries the restore. One unlock holds,
     /// so the retries don't bring the sheet back in a loop; a newly saved
     /// password or signing out of the dashboard asks again.
+    /// Face ID passing while the scene is inactive (its prompt up) holds the
+    /// privacy shield down until the scene is active again; leaving to the
+    /// background ends the hold, so the switcher's snapshot is shielded.
+    func testAFaceIDUnlockHoldsThePrivacyShieldDownUntilTheSceneIsActive() async {
+        useInMemoryKeychain()
+        let loopback = SavedDashboard(id: UUID(), label: "Local", normalizedURL: "http://127.0.0.1:1")
+        let (appState, store, dashboard) = makeAppState(
+            registry: SavedDashboardRegistry(activeDashboardID: loopback.id, dashboards: [loopback])
+        )
+        seedCopy(store, dashboard: dashboard)
+        KeychainHelper.saveCredentials(
+            DashboardCredentials(baseURL: loopback.normalizedURL, username: "hermes", password: "unused", requiresFaceID: true),
+            dashboardID: dashboard
+        )
+        appState.noteScenePhase(.inactive, scene: AppState.mainWindowScene)
+        appState.unlockWithFaceID = { true }
+
+        appState.loadSavedConnection()
+        await waitUntil { appState.faceIDUnlockedThisLaunch }
+        XCTAssertTrue(appState.biometricUnlockAwaitsActive, "the prompt's inactive stretch holds the shield down")
+
+        appState.noteScenePhase(.active, scene: AppState.mainWindowScene)
+        XCTAssertFalse(appState.biometricUnlockAwaitsActive, "an active scene ends the hold")
+
+        appState.biometricUnlockAwaitsActive = true
+        appState.noteScenePhase(.background, scene: AppState.mainWindowScene)
+        XCTAssertFalse(appState.biometricUnlockAwaitsActive, "leaving to the background ends it too")
+    }
+
     func testOneFaceIDUnlockHoldsWhileTheServerCantBeReached() async {
         useInMemoryKeychain()
         // Loopback port 1: nothing listens, so the restore fails as

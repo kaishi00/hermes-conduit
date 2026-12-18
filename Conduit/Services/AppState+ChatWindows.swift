@@ -229,6 +229,8 @@ extension AppState {
         guard let merged = Self.mergedScenePhase(Array(windowScenePhases.values)),
               merged != mergedScenePhase else { return }
         mergedScenePhase = merged
+        // The unlock's own inactive stretch is over.
+        if merged != .inactive { biometricUnlockAwaitsActive = false }
         // Leaving the foreground keeps the chat windows open now, so a quit
         // that follows reopens them at the next launch (issue 931).
         if merged == .background { rememberChatWindows() }
