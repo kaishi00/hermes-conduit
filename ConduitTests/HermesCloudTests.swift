@@ -297,6 +297,48 @@ final class HermesCloudTests: XCTestCase {
         XCTAssertNil(kept?.tokens)
     }
 
+    func testARetriedListOutDuringASignOutIsCancelled() async throws {
+        let portal = portal()
+        var lists = 0
+        HermesCloudURLProtocolStub.handler = { request in
+            if request.url?.path == "/api/agents" {
+                lists += 1
+                if lists == 2 { DispatchQueue.main.sync { MainActor.assumeIsolated { portal.signOut() } } }
+                return (401, ["error": "invalid_token"], [:])
+            }
+            return (200, ["access_token": "new-access", "refresh_token": "new-refresh", "expires_in": 3600], [:])
+        }
+        do {
+            _ = try await portal.listAgents()
+            XCTFail("A list refused during a sign-out listed agents")
+        } catch let error as HermesCloudError {
+            // Nobody's answer: not the sheet's "sign-in has ended".
+            XCTAssertEqual(error, .cancelled)
+        }
+    }
+
+    func testAPortalRefusingAnExchangeWithATokenItJustRenewedEndsTheSignIn() async throws {
+        let portal = portal()
+        HermesCloudURLProtocolStub.handler = { request in
+            if request.url?.path == "/api/agents" { return (200, hermesCloudAgents, [:]) }
+            if hermesCloudBody(request)["grant_type"] as? String == "refresh_token" {
+                return (200, ["access_token": "new-access", "refresh_token": "new-refresh", "expires_in": 3600], [:])
+            }
+            if request.url?.path == "/api/oauth/token" { return (401, ["error": "invalid_token"], [:]) }
+            XCTFail("The dashboard was asked with no agent grant")
+            return (500, [:], [:])
+        }
+        do {
+            _ = try await portal.agentGrant(agent: "agent-1", dashboardURL: "https://furina.agents.test")
+            XCTFail("A refused exchange minted a grant")
+        } catch let error as HermesCloudError {
+            XCTAssertEqual(error, .signInEnded)
+        }
+        XCTAssertFalse(portal.signedIn)
+        XCTAssertNil(kept?.tokens)
+        XCTAssertEqual(kept?.bindings, [:])
+    }
+
     private func cloudSession(portal: HermesCloudPortal) -> NativeOAuthSession {
         NativeOAuthSession(
             tokens: NativeOAuthTokenSet(
@@ -369,7 +411,27 @@ final class HermesCloudTests: XCTestCase {
         XCTAssertEqual(session.currentTokens.accessToken, "agent-bearer-1")
     }
 
-    func testARenewedAgentGrantIsInItsLineage() {
+    func testASignOutDuringAnAgentsRenewalKeepsItsGrant() async throws {
+        let portal = portal()
+        HermesCloudURLProtocolStub.handler = { request in
+            if request.url?.path == "/api/agents" { return (200, hermesCloudAgents, [:]) }
+            if request.url?.path == "/api/oauth/token" {
+                DispatchQueue.main.sync { MainActor.assumeIsolated { portal.signOut() } }
+                return (400, ["error": "invalid_grant"], [:])
+            }
+            XCTFail("The dashboard was asked during the sign-out")
+            return (500, [:], [:])
+        }
+        let session = cloudSession(portal: portal)
+        defer { session.invalidate() }
+        do {
+            _ = try await session.mintTicket()
+            XCTFail("A ticket was minted with no portal sign-in")
+        } catch is CancellationError {}
+        XCTAssertEqual(session.currentTokens.accessToken, "agent-bearer-1")
+    }
+
+        func testARenewedAgentGrantIsInItsLineage() {
         let first = NativeOAuthTokenSet(accessToken: "a1", refreshToken: "", expiresAt: 1, provider: HermesCloudPortal.agentProvider, userID: "agent-1", cloudAgent: "agent-1")
         let renewed = NativeOAuthTokenSet(accessToken: "a2", refreshToken: "", expiresAt: 2, provider: HermesCloudPortal.agentProvider, userID: "agent-1", cloudAgent: "agent-1")
         let other = NativeOAuthTokenSet(accessToken: "b1", refreshToken: "", expiresAt: 2, provider: HermesCloudPortal.agentProvider, userID: "agent-2", cloudAgent: "agent-2")
