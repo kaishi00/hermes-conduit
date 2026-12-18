@@ -1308,10 +1308,10 @@ extension AppState {
             // Its client certificate (mTLS) goes too, but only once the
             // sign-out queued above has had its turn: the proxy asks for it
             // there as well.
-            // A dashboard staged to move onto the origin still needs it.
-            if !registry.dashboards.contains(where: { $0.pendingURL.flatMap { CustomHeaderPolicy.origin(forServerURL: $0) } == removedOrigin }) {
-                clientCertificateStore.retireCertificate(forServerURL: removed.normalizedURL)
-            }
+            // Retired is only a candidate: the sweep keeps it while a
+            // dashboard staged to move onto the origin needs it, and
+            // forgets it if that move is called off.
+            clientCertificateStore.retireCertificate(forServerURL: removed.normalizedURL)
         }
         commitDashboardRegistry(registry)
         forgetUnusedClientCertificatesAfterSignOuts()
