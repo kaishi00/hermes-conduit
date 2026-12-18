@@ -290,6 +290,8 @@ extension AppState {
         shownChat.startedAdmissionRowIDs = [:]
         shownChat.turnAdmissionID = nil
         shownChat.batchFollowerHeads = [:]
+        shownChat.batchFollowersAwaitingHead = [:]
+        shownChat.batchFollowerSequences = [:]
     }
 
     /// Keeps a queued message's bubble for when its turn starts. One whose
@@ -318,7 +320,14 @@ extension AppState {
                 case .none:
                     turnStart = messages.endIndex
                 }
+                var row = row
+                row.queuedTurnStarted = true
                 messages.insert(row, at: turnStart)
+                // A batch's later messages join it: those already back on
+                // their own (issue 4884), and any that come after it.
+                if shownChat.startedAdmissionRowIDs.count >= 64 { shownChat.startedAdmissionRowIDs.removeAll() }
+                shownChat.startedAdmissionRowIDs[admissionID] = row.id
+                joinFollowersAwaitingHead(admissionID)
                 scrollToLatestOnScreen()
                 cachePresentationOnScreen()
             }
@@ -376,7 +385,8 @@ extension AppState {
             // Its start is the head's: a reply or a read after it never docks it.
             let keptRowID = shownChat.ownSendRowIDs.removeValue(forKey: row.admissionID)
             shownChat.startedAdmissionIDs.insert(row.admissionID)
-            let batchHead = BatchFollowerHead(admissionID: head.admissionID, joins: !head.automated && !row.automated)
+            let batchHead = BatchFollowerHead(
+                admissionID: head.admissionID, joins: !head.automated && !row.automated, sequence: row.sequence)
             if let follower = takeQueuedSendRow(admissionID: row.admissionID) {
                 placeBatchFollower(follower, admissionID: row.admissionID, head: batchHead)
                 changed = true
@@ -422,19 +432,50 @@ extension AppState {
         var follower = follower
         follower.timestamp = Self.localTimestamp()
         follower.queuedTurnStarted = true
-        messages.insert(follower, at: batchFollowerIndex(head: head.admissionID))
+        messages.insert(follower, at: batchFollowerIndex(head: head.admissionID, sequence: head.sequence))
         shownChat.startedAdmissionRowIDs[admissionID] = follower.id
+        if shownChat.batchFollowerSequences.count >= 64 { shownChat.batchFollowerSequences.removeAll() }
+        shownChat.batchFollowerSequences[follower.id] = head.sequence
+        // One that would have joined a first bubble not here yet joins it
+        // when it comes (holdQueuedSendRow).
+        if head.joins, shownChat.startedAdmissionRowIDs[head.admissionID] == nil {
+            if shownChat.batchFollowersAwaitingHead.count >= 32 { shownChat.batchFollowersAwaitingHead.removeAll() }
+            shownChat.batchFollowersAwaitingHead[head.admissionID, default: []].insert(follower.id)
+        }
+    }
+
+    /// A batched turn's first bubble came after its later messages went
+    /// back on their own: they join it, in the order Hermes ran them.
+    private func joinFollowersAwaitingHead(_ head: String) {
+        guard let waiting = shownChat.batchFollowersAwaitingHead.removeValue(forKey: head),
+              let headRowID = shownChat.startedAdmissionRowIDs[head] else { return }
+        let followers = messages.filter { waiting.contains($0.id) && $0.id != headRowID }
+        messages.removeAll { waiting.contains($0.id) && $0.id != headRowID }
+        for follower in followers {
+            // Its admission now names the head's bubble, which holds its words.
+            for (admission, rowID) in shownChat.startedAdmissionRowIDs where rowID == follower.id {
+                shownChat.startedAdmissionRowIDs[admission] = headRowID
+            }
+            shownChat.batchFollowerSequences.removeValue(forKey: follower.id)
+            placeBatchFollower(follower, admissionID: head, head: BatchFollowerHead(admissionID: head, joins: true))
+        }
     }
 
     /// Where a batched turn's later message goes on its own: below the
-    /// turn's last bubble of the user's, above its replies.
-    private func batchFollowerIndex(head: String) -> Int {
+    /// turn's last bubble of the user's, above its replies; among the
+    /// turn's others on their own, at its place in the queue Hermes ran,
+    /// so one that comes late doesn't land after those it ran before.
+    private func batchFollowerIndex(head: String, sequence: Int) -> Int {
         let start = turnStart(of: head)
         // The head's own bubble counts, also one that stayed in the chat
         // (never held, so never marked as a queued turn's).
         let headRow = shownChat.startedAdmissionRowIDs[head]
-        return messages[start...].lastIndex(where: { $0.role == .user && ($0.queuedTurnStarted || $0.id == headRow) })
+        let end = messages[start...].lastIndex(where: { $0.role == .user && ($0.queuedTurnStarted || $0.id == headRow) })
             .map { $0 + 1 } ?? start
+        let ranLater = messages[start..<end].firstIndex { row in
+            shownChat.batchFollowerSequences[row.id].map { $0 > sequence } ?? false
+        }
+        return ranLater ?? end
     }
 
     /// Where `admissionID`'s turn begins in the chat: its bubble, else the
@@ -540,12 +581,14 @@ extension AppState {
                ?? followedChatIndex(reboundTo: sessionID).map({ backgroundChats[$0] })
                    .flatMap({ $0.dashboardID == activeDashboardID ? $0 : nil }) {
             act(on: kept) {
+                // A read can report the start before its `message.start` comes.
+                let repeatedStart = shownChat.startedAdmissionIDs.contains(admissionID)
                 shownChat.startedAdmissionIDs.insert(admissionID)
                 shownChat.startedAdmissionAnchors[admissionID] = .some(messages.last?.id)
                 // A stored queued row starts it, as in the chat on screen:
                 // the first still waiting moves below the turn it waited in.
                 var rowID: String?
-                if let waiting = messages.firstIndex(where: { $0.isQueuedPrompt && !$0.queuedTurnStarted }) {
+                if !repeatedStart, let waiting = messages.firstIndex(where: { $0.isQueuedPrompt && !$0.queuedTurnStarted }) {
                     var started = messages.remove(at: waiting)
                     started.queuedTurnStarted = true
                     messages.append(started)

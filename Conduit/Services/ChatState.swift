@@ -405,6 +405,13 @@ final class ChatState {
     /// queue listed them started (an Edit's receipt still on its way): the
     /// turn's first admission, and whether they join its bubble.
     var batchFollowerHeads: [String: BatchFollowerHead] = [:]
+    /// A batched turn's later messages placed on their own because the
+    /// turn's first bubble wasn't here yet (an Edit's receipt still on its
+    /// way), by that first admission: they join its bubble when it comes.
+    var batchFollowersAwaitingHead: [String: Set<String>] = [:]
+    /// Where Hermes ran each batched message placed on its own, by its row:
+    /// a late one goes in among them at its place, not after them.
+    var batchFollowerSequences: [String: Int] = [:]
     /// What the row asks the composer to do: send, edit or insert a guess.
     var predictiveComposerRequest: PredictiveComposerRequest?
     /// The reply suggested replies were last asked for (asked once each).
@@ -501,4 +508,6 @@ final class ChatState {
 struct BatchFollowerHead: Equatable {
     let admissionID: String
     let joins: Bool
+    /// The later message's own place in the queue Hermes ran.
+    var sequence: Int = 0
 }

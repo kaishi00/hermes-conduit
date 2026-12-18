@@ -456,6 +456,40 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         XCTAssertEqual(appState.messages.map(\.id), ["r0", "local-1", "local-2", "r1"])
     }
 
+    /// Two late ones whose bubbles come in the other order still go in the
+    /// order Hermes ran them (issue 4884).
+    func testTwoLateBatchedMessagesComingBackwardsGoInTheOrderHermesRanThem() {
+        let appState = twoHeld()
+        _ = appState.takeQueuedSendRow(admissionID: "adm-1")
+        _ = appState.takeQueuedSendRow(admissionID: "adm-2")
+        appState.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-auto")
+        appState.handleStreamEvent(.sessionInfo(sessionId: "sess-q", snapshot: Self.batchSnapshot([
+            ("adm-auto", "started", 7), ("adm-1", "started", 7), ("adm-2", "started", 7)
+        ], automated: ["adm-auto"])))
+        appState.messages.append(ChatMessage(id: "r1", role: .assistant, content: "Both done.", timestamp: "3"))
+        appState.holdQueuedSendRow(ChatMessage(id: "local-2", role: .user, content: "Second", timestamp: "2"), admissionID: "adm-2")
+        appState.holdQueuedSendRow(ChatMessage(id: "local-1", role: .user, content: "First", timestamp: "1"), admissionID: "adm-1")
+        XCTAssertEqual(appState.messages.map(\.id), ["r0", "local-1", "local-2", "r1"])
+    }
+
+    /// The batch's first bubble comes after its later message went back on
+    /// its own (the first's Edit receipt was still on its way): the later
+    /// one joins it then, as it would have (issue 4884).
+    func testABatchsLaterMessageJoinsAFirstBubbleThatComesLate() {
+        let appState = twoHeld()
+        _ = appState.takeQueuedSendRow(admissionID: "adm-1")
+        appState.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-1")
+        appState.handleStreamEvent(.sessionInfo(sessionId: "sess-q", snapshot: Self.batchSnapshot([
+            ("adm-1", "started", 7), ("adm-2", "started", 7)
+        ])))
+        XCTAssertEqual(appState.messages.map(\.id), ["r0", "local-2"], "back on its own while the first is away")
+        appState.messages.append(ChatMessage(id: "r1", role: .assistant, content: "Both done.", timestamp: "3"))
+        appState.holdQueuedSendRow(ChatMessage(id: "local-1", role: .user, content: "First, edited", timestamp: "1"), admissionID: "adm-1")
+        XCTAssertEqual(appState.messages.map(\.id), ["r0", "local-1", "r1"])
+        XCTAssertEqual(appState.messages[1].content, "First, edited\n\nSecond")
+        XCTAssertTrue(appState.messages[1].queuedTurnStarted)
+    }
+
     /// A stored queued row (read back while it waited) that Hermes ran in
     /// the batch joins the first's stored row, instead of staying behind
     /// looking queued for a later turn to take.
