@@ -1340,6 +1340,15 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(appState.composerPlaceholder, AppLocalization.string("Read-only saved copy"))
         XCTAssertFalse(appState.composerWaitsForChat)
         XCTAssertFalse(appState.composerTakesText)
+        // With no network an attempt made anyway doesn't make it read as
+        // the chat again: it stays a copy.
+        appState.networkPathUsable = false
+        appState.isConnecting = true
+        XCTAssertEqual(appState.composerPlaceholder, AppLocalization.string("Read-only saved copy"))
+        XCTAssertFalse(appState.composerWaitsForChat)
+        XCTAssertFalse(appState.composerTakesText)
+        appState.isConnecting = false
+        appState.networkPathUsable = true
     }
 
     /// A chat tapped in the saved list shows at once (its saved copy, or its
@@ -4166,6 +4175,29 @@ final class OfflineChatCacheTests: XCTestCase {
         appState.activeSessionId = "runtime-new"
 
         XCTAssertTrue(appState.isOnScreen(pending))
+    }
+
+    /// With no network, an attempt the reconnect timer makes anyway leaves a
+    /// pending New Chat saying Connecting…, not flipping to take text.
+    func testAPendingNewChatStaysConnectingThroughAnAttemptWithNoNetwork() {
+        let (appState, store, dashboard) = makeAppState()
+        seedCopy(store, dashboard: dashboard)
+        appState.presentOfflineChatIfAvailable(dashboardID: dashboard)
+        appState.showLogin = false
+        appState.isConnecting = true
+        appState.startNewChat()
+        XCTAssertTrue(appState.showsPendingNewChat)
+        XCTAssertEqual(appState.composerChatOnScreen, .newChat)
+        XCTAssertTrue(appState.composerWaitsForChat, "With a network an attempt takes the message")
+
+        appState.networkPathUsable = false
+        XCTAssertEqual(appState.composerPlaceholder, AppLocalization.string("Connecting…"))
+        XCTAssertFalse(appState.composerWaitsForChat)
+        XCTAssertFalse(appState.composerTakesText)
+        appState.isConnecting = false
+        XCTAssertEqual(appState.composerPlaceholder, AppLocalization.string("Connecting…"))
+        XCTAssertFalse(appState.composerTakesText)
+        appState.networkPathUsable = true
     }
 
     func testTypingInAPendingNewChatDoesNotPickTheHiddenSavedCopy() {

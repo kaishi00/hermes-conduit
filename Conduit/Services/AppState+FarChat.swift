@@ -129,6 +129,12 @@ extension AppState {
         return combinedDashboardStatus(farDashboardID) == .signInNeeded
     }
 
+    /// The far chat's sign-in wait as shown: with no network the header,
+    /// its icon and the menu dot say that instead, steadily.
+    var chatShowsSignInNeeded: Bool {
+        networkPathUsable && chatNeedsSignIn
+    }
+
     /// The chat header's word for a connection that isn't up: a far chat
     /// whose dashboard waits for a sign-in says so, as its Saved Dashboards
     /// row does, rather than "Disconnected" (issue 3211).
@@ -136,7 +142,7 @@ extension AppState {
         if chatIsRecoveringConnection { return AppLocalization.string("Reconnecting…") }
         // No network: what's wrong, steadily, rather than the dashboard.
         if !networkPathUsable { return AppLocalization.string("No network connection") }
-        if chatNeedsSignIn { return CombinedDashboardStatus.signInNeeded.label }
+        if chatShowsSignInNeeded { return CombinedDashboardStatus.signInNeeded.label }
         return AppLocalization.string("Disconnected")
     }
 

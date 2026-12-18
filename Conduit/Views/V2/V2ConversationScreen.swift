@@ -1232,7 +1232,7 @@ private struct V2ConnectionLine: View {
             let connecting = appState.chatIsRecoveringConnection
             // A far chat's dashboard waiting for a sign-in: orange, as its
             // Saved Dashboards row, with that row's words.
-            let needsSignIn = !connecting && appState.chatNeedsSignIn
+            let needsSignIn = !connecting && appState.chatShowsSignInNeeded
             let word = appState.chatDisconnectedWord
             HStack(spacing: 4) {
                 Image(systemName: connecting ? "arrow.triangle.2.circlepath" : needsSignIn ? "lock.fill" : "wifi.slash")
@@ -1307,7 +1307,7 @@ private struct V2ConversationMenu: View {
     private var statusColor: Color {
         if appState.chatIsConnected { return .green }
         if appState.chatHidesBriefReconnect { return .secondary }
-        return appState.chatIsRecoveringConnection || appState.chatNeedsSignIn ? .orange : .red
+        return appState.chatIsRecoveringConnection || appState.chatShowsSignInNeeded ? .orange : .red
     }
 
     private var statusWord: String {

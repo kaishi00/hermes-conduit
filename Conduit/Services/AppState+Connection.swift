@@ -16,7 +16,8 @@ import WebKit
 extension AppState {
     // MARK: - Connection
 
-    /// For status words and dots only: connecting now, or between the first
+    /// What waits on a connection attempt (status words and dots read
+    /// `showsRecoveringConnection`): connecting now, or between the first
     /// few retries after a dropped connection. A drop waits a few seconds
     /// before each early retry with `isConnecting` false, which would
     /// otherwise read as "Disconnected" on every short network blip. After
