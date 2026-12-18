@@ -311,7 +311,7 @@ final class AppState: ObservableObject {
     /// that dashboard's own (`DashboardRuntime.activeProfile`). What reacts
     /// to a change on screen runs only for the one on screen.
     var activeProfile: String {
-        get { shownRuntime.activeProfile }
+        get { farBotScope?.focus.profile ?? shownRuntime.activeProfile }
         set {
             let oldValue = shownRuntime.activeProfile
             shownRuntime.activeProfile = newValue
@@ -586,6 +586,13 @@ final class AppState: ObservableObject {
     /// narrowed to its chats, in place, with no switch
     /// (`chatsFarProfileInEffect`).
     @Published var chatsFarProfile: ChatsFarProfileFocus?
+    /// Another dashboard's profile the Tasks tab shows in place (its chip on
+    /// Tasks' strip), read and acted on through its kept connection with no
+    /// switch (AppState+CombinedTasks.swift). Nil for the one on screen's.
+    @Published var tasksFarProfile: ChatsFarProfileFocus?
+    /// The bot state that profile's Tasks read and act on, with its runtime.
+    var farTasksScope: FarBotScope?
+    var farTasksBotChanges: AnyCancellable?
     /// The other combined dashboard whose Pulse the page shows (its chip),
     /// nil for the one on screen's (`pulseDashboardID`).
     @Published var pulseShownDashboardID: UUID? {
@@ -1252,7 +1259,11 @@ final class AppState: ObservableObject {
     var shownChatEdges: AnyCancellable?
     /// The bot on screen: its scheduled jobs so far (BotState, stage 1 of
     /// the all-live rework). Its changes publish as AppState's.
-    let shownBot = BotState()
+    let screenBot = BotState()
+    /// The bot work acts on: the one on screen's, or, while a surface shows
+    /// another dashboard's profile in place (Tasks, `FarBotScope`), that
+    /// one's own, kept apart so its jobs never land on the screen's.
+    var shownBot: BotState { farBotScope?.bot ?? screenBot }
     var shownBotChanges: AnyCancellable?
     /// Keeps BotFaceDirectory in step with the bots shown, on screen and on
     /// the other combined dashboards.
@@ -1935,7 +1946,16 @@ final class AppState: ObservableObject {
     @Published var settingsLinkRequest: ConduitAppLink.SettingsLink?
     /// A Kanban task to show (a Pulse card from its worker): the shell
     /// opens Tasks › Board, and the board opens the task and clears it.
-    @Published var kanbanTaskOpenRequest: KanbanTaskOpenRequest?
+    /// Tasks showing another dashboard's profile in place goes back to
+    /// the one the request names, so the board holding the task shows.
+    @Published var kanbanTaskOpenRequest: KanbanTaskOpenRequest? {
+        didSet {
+            if let request = kanbanTaskOpenRequest, let focus = tasksFarProfile,
+               focus.dashboardID != request.dashboardID {
+                clearTasksFarProfile()
+            }
+        }
+    }
     /// Bumped when something that opens a chat needs Settings out of the
     /// way (a widget's New Chat or Talk); MainView owns the sheet.
     @Published var settingsDismissRequest: UInt64 = 0
@@ -4228,7 +4248,7 @@ final class AppState: ObservableObject {
         // The bot on screen's too: the held screens read its projects and
         // scheduled jobs, so they stay behind the hold until it's rebuilt
         // for observed reads.
-        shownBotChanges = shownBot.objectWillChange.sink { [weak self] _ in
+        shownBotChanges = screenBot.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
         // The runtime on screen's changes publish as AppState's, whichever

@@ -377,6 +377,7 @@ extension AppState {
     /// taking it up points its events back at the screen.
     func keep(_ kept: KeptDashboardRuntime, for id: UUID) {
         keptDashboardRuntimes[id] = kept
+        resumeContextUploadsPaused(on: id)
         // A live call going on through this dashboard (signed in again
         // quietly after its socket dropped): the client names the call's
         // profile for its sessions, as a reconnect's does.
@@ -660,8 +661,9 @@ extension AppState {
         // Its Pulse shown in place goes back to the one on screen's, so a
         // runtime kept anew later doesn't take the page over unannounced.
         if pulseShownDashboardID == id { pulseShownDashboardID = nil }
-        // So does Chats narrowed to one of its profiles.
+        // So do Chats narrowed to one of its profiles, and its Tasks.
         if chatsFarProfile?.dashboardID == id { clearChatsFarProfile() }
+        if tasksFarProfile?.dashboardID == id { clearTasksFarProfile() }
         release(kept)
         // A reply followed through its socket ends here, as its chats' do
         // when the screen's socket closes.

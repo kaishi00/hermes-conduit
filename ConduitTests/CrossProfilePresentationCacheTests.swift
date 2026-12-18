@@ -3921,6 +3921,137 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertFalse(appState.focusChatsOnFarProfile("default", in: vps.id), "the one on screen is a profile pick")
     }
 
+    /// A far face on Tasks' strip shows that dashboard's profile in place:
+    /// what Tasks reads and does runs on its kept runtime, its profile and
+    /// a bot state of its own, so its jobs never land on the screen's bot,
+    /// and a Task made inside carries the scope on. The dashboard let go
+    /// ends it.
+    func testAFarFaceOnTheTasksStripShowsItsTasksInPlace() async throws {
+        let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations)
+        await appState.switchDashboard(to: vps.id)
+        let kept = try XCTUnwrap(appState.runtime(for: mac.id), "Mac is kept")
+        kept.isConnected = true
+        let screenProfile = appState.activeProfile
+        appState.cronJobs = [CronJob(enabled: true, id: "here", scheduleDisplay: "every 1h")]
+
+        XCTAssertNil(appState.tasksScope)
+        XCTAssertTrue(appState.focusTasksOnFarProfile("atlas", in: mac.id))
+        XCTAssertEqual(appState.activeDashboardID, vps.id, "no switch")
+        XCTAssertEqual(appState.tasksFarProfileInEffect, ChatsFarProfileFocus(dashboardID: mac.id, profile: "atlas"))
+        XCTAssertEqual(appState.tasksDashboardID, mac.id)
+
+        // Read on its runtime, its profile and its own jobs.
+        let (dashboard, profile, jobs) = appState.readingTasksRuntime {
+            (appState.activeDashboardID, appState.activeProfile, appState.cronJobs.map(\.id))
+        }
+        XCTAssertEqual(dashboard, mac.id)
+        XCTAssertEqual(profile, "atlas")
+        XCTAssertEqual(jobs, [], "the screen's jobs aren't the far profile's")
+        appState.readingTasksRuntime {
+            appState.cronJobs = [CronJob(enabled: true, id: "there", scheduleDisplay: "every 2h")]
+        }
+        XCTAssertEqual(appState.cronJobs.map(\.id), ["here"], "the far profile's jobs never land on the screen's bot")
+        XCTAssertEqual(appState.activeProfile, screenProfile)
+        XCTAssertEqual(appState.readingTasksRuntime { appState.cronJobs.map(\.id) }, ["there"])
+
+        // Across awaits, and in a Task made inside.
+        let (farProfile, spawned) = await appState.actingOnTasksRuntime {
+            let profile = appState.activeProfile
+            let spawned = await Task { @MainActor in appState.cronJobs.map(\.id) }.value
+            return (profile, spawned)
+        }
+        XCTAssertEqual(farProfile, "atlas")
+        XCTAssertEqual(spawned, ["there"])
+        // Off Tasks (the drawer's sheets), the one on screen's.
+        XCTAssertEqual(appState.readingTasksRuntime(if: false) { appState.cronJobs.map(\.id) }, ["here"])
+
+        // A task opened for the one on screen (a Pulse card) shows its board.
+        appState.kanbanTaskOpenRequest = KanbanTaskOpenRequest(taskID: "t1", dashboardID: vps.id)
+        XCTAssertNil(appState.tasksFarProfile, "the request's dashboard's board shows")
+        appState.kanbanTaskOpenRequest = nil
+
+        // A sheet opened on the far profile saves there or nowhere.
+        XCTAssertTrue(appState.focusTasksOnFarProfile("atlas", in: mac.id))
+        let openedOn = appState.tasksFocus(ifReads: true)
+        XCTAssertEqual(openedOn, ChatsFarProfileFocus(dashboardID: mac.id, profile: "atlas"))
+        XCTAssertNil(appState.tasksFocus(ifReads: false), "a sheet from elsewhere is the one on screen's")
+        appState.clearTasksFarProfile()
+        XCTAssertFalse(appState.onTasksRuntime(openedOn: openedOn) { XCTFail("never runs on the one on screen") },
+                       "its far profile gone, nothing saved to the one on screen")
+        XCTAssertTrue(appState.onTasksRuntime(openedOn: nil) {})
+
+        // A switch to another dashboard ends it.
+        XCTAssertTrue(appState.focusTasksOnFarProfile("atlas", in: mac.id))
+        await appState.switchDashboard(to: mac.id)
+        XCTAssertNil(appState.tasksFarProfile, "the one switched to shows its own Tasks")
+        await appState.switchDashboard(to: vps.id)
+        try XCTUnwrap(appState.runtime(for: mac.id), "Mac is kept again").isConnected = true
+
+        // The dashboard let go ends it.
+        XCTAssertTrue(appState.focusTasksOnFarProfile("atlas", in: mac.id))
+        appState.letGoCombinedDashboard(mac.id)
+        XCTAssertNil(appState.tasksFarProfile)
+        XCTAssertNil(appState.tasksScope)
+        XCTAssertEqual(appState.readingTasksRuntime { appState.cronJobs.map(\.id) }, ["here"])
+        XCTAssertFalse(appState.focusTasksOnFarProfile("atlas", in: mac.id), "not kept: the tap switches")
+        XCTAssertFalse(appState.focusTasksOnFarProfile("default", in: vps.id), "the one on screen is a profile pick")
+    }
+
+    /// A read whose profile list no longer has the far profile Chats or
+    /// Tasks shows ends both for good, so the profile made again later
+    /// under the same name doesn't bring them back untapped.
+    func testAFarProfileItsHermesNoLongerListsEndsBothFocuses() async throws {
+        let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations)
+        await appState.switchDashboard(to: vps.id)
+        let kept = try XCTUnwrap(appState.runtime(for: mac.id), "Mac is kept")
+        kept.isConnected = true
+        XCTAssertTrue(appState.focusChatsOnFarProfile("atlas", in: mac.id))
+        XCTAssertTrue(appState.focusTasksOnFarProfile("atlas", in: mac.id))
+
+        // Still listed (any spelling): both stand.
+        appState.combinedDashboardChats[mac.id] = CombinedDashboardChats(
+            bridge: ObjectIdentifier(appState), profiles: ["default", "Atlas"], sessions: [], at: Date())
+        appState.endFarFocusesNoLongerListed(on: mac.id)
+        XCTAssertNotNil(appState.chatsFarProfile)
+        XCTAssertNotNil(appState.tasksFarProfile)
+
+        // Another dashboard's read leaves them alone.
+        appState.endFarFocusesNoLongerListed(on: vps.id)
+        XCTAssertNotNil(appState.chatsFarProfile)
+
+        // Gone from its Hermes: both end, and stay ended once it's back.
+        appState.combinedDashboardChats[mac.id] = CombinedDashboardChats(
+            bridge: ObjectIdentifier(appState), profiles: ["default"], sessions: [], at: Date())
+        appState.endFarFocusesNoLongerListed(on: mac.id)
+        XCTAssertNil(appState.chatsFarProfile)
+        XCTAssertNil(appState.tasksFarProfile)
+        appState.combinedDashboardChats[mac.id] = CombinedDashboardChats(
+            bridge: ObjectIdentifier(appState), profiles: ["default", "atlas"], sessions: [], at: Date())
+        XCTAssertNil(appState.chatsFarProfileInEffect)
+        XCTAssertNil(appState.tasksFarProfileInEffect)
+    }
+
+    /// What the phone shares goes to the dashboard it was turned on for
+    /// through that one's kept connection while another combined one is on
+    /// screen, and through none once it's let go (the pass then pauses).
+    func testSharedPhoneDataGoesThroughAKeptDashboardsConnection() async throws {
+        let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations)
+        await appState.switchDashboard(to: vps.id)
+        XCTAssertTrue(appState.contextUploadBridge(for: vps.id) === appState.dashboardTicketBridge, "the one on screen's")
+        let kept = try XCTUnwrap(appState.keptDashboardRuntimes[mac.id], "Mac is kept")
+        let runtime = try XCTUnwrap(appState.runtime(for: mac.id))
+        runtime.isConnected = false
+        XCTAssertNil(appState.contextUploadBridge(for: mac.id), "a kept connection that's down takes nothing")
+        runtime.isConnected = true
+        XCTAssertTrue(appState.contextUploadBridge(for: mac.id) === kept.bridge, "its kept connection, no switch")
+        XCTAssertEqual(appState.activeDashboardID, vps.id, "no switch")
+        appState.letGoCombinedDashboard(mac.id)
+        XCTAssertNil(appState.contextUploadBridge(for: mac.id), "let go: nothing to send through")
+    }
+
     /// A strip chip whose profile its Hermes deleted since the last read
     /// switches nothing, leaves the strip and its chats and waits go;
     /// neither dashboard's All changes, and a switch whose own list

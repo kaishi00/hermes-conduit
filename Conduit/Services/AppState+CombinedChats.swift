@@ -351,17 +351,20 @@ extension AppState {
         return focus
     }
 
-    /// The far profile is one its dashboard's last read still lists (or
-    /// none was read yet).
-    /// A far profile Chats was narrowed to that its Hermes no longer
-    /// lists: the narrowing ends for good, so the profile made again later
-    /// under the same name doesn't bring it back untapped.
+    /// A far profile Chats or Tasks shows that its Hermes no longer
+    /// lists: each ends for good, so the profile made again later under
+    /// the same name doesn't bring it back untapped.
     func endFarFocusesNoLongerListed(on dashboardID: UUID) {
         if let focus = chatsFarProfile, focus.dashboardID == dashboardID, !farProfileStillListed(focus) {
             clearChatsFarProfile()
         }
+        if let focus = tasksFarProfile, focus.dashboardID == dashboardID, !farProfileStillListed(focus) {
+            clearTasksFarProfile()
+        }
     }
 
+    /// The far profile is one its dashboard's last read still lists (or
+    /// none was read yet).
     func farProfileStillListed(_ focus: ChatsFarProfileFocus) -> Bool {
         guard let listed = combinedDashboardChats[focus.dashboardID]?.profiles, !listed.isEmpty else { return true }
         return listed.contains { profilesMatch($0, focus.profile) }
@@ -412,8 +415,8 @@ extension AppState {
             case .notInPlace:
                 guard stillWanted(),
                       // Still this narrowing (All or another face tapped
-                      // meanwhile ends it), or the switch it asked for has
-                      // landed, which ends the narrowing itself.
+                      // meanwhile ends it), or already on that dashboard,
+                      // switched to by hand while the chat was being made.
                       await self.switchForCombinedProfile(in: focus.dashboardID, profile: focus.profile, stillWanted: { [weak self] in
                           guard let self, self.chatNavigationGeneration == navigation else { return false }
                           return self.chatsFarProfile == focus || self.activeDashboardID == focus.dashboardID
@@ -608,6 +611,9 @@ extension AppState {
                 cronAt: chats.cronAt,
                 unreadProfiles: chats.unreadProfiles.filter(stillListed)
             )
+            // A Chats or Tasks narrowing to a profile that's gone ends here
+            // too, not only at the next read pass.
+            endFarFocusesNoLongerListed(on: dashboardID)
         }
         needsYou.forgetOther(dashboardID, profilesOtherThan: Set(listed))
         retainWidgetProfiles(Set(listed), dashboardID: dashboardID)

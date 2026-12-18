@@ -19,6 +19,10 @@ import UIKit
 enum RuntimeScope {
     @TaskLocal static var runtime: DashboardRuntime?
     @TaskLocal static var dashboardID: UUID?
+    /// Another dashboard's profile shown in place with a bot state of its
+    /// own (`FarBotScope`, Tasks): its jobs and its profile while work runs
+    /// on that dashboard's runtime.
+    @TaskLocal static var bot: FarBotScope?
 }
 
 /// One dashboard's live state.
