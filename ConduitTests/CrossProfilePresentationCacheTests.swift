@@ -4024,6 +4024,8 @@ extension CrossProfilePresentationCacheTests {
     func testAFarFaceOnTheChatsStripNarrowsAllInPlace() async throws {
         let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
         let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations)
+        // Mac's Hermes lists the far profile: the switch carries its list.
+        appState.profiles = ["default", "atlas"]
         await appState.switchDashboard(to: vps.id)
         let kept = try XCTUnwrap(appState.runtime(for: mac.id), "Mac is kept")
         kept.isConnected = true
@@ -4081,6 +4083,8 @@ extension CrossProfilePresentationCacheTests {
     func testAFarFaceOnTheTasksStripShowsItsTasksInPlace() async throws {
         let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
         let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations)
+        // Mac's Hermes lists the far profile: the switch carries its list.
+        appState.profiles = ["default", "atlas"]
         await appState.switchDashboard(to: vps.id)
         let kept = try XCTUnwrap(appState.runtime(for: mac.id), "Mac is kept")
         kept.isConnected = true
@@ -4139,6 +4143,8 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertNil(appState.tasksFarProfile, "the one switched to shows its own Tasks")
         await appState.switchDashboard(to: vps.id)
         try XCTUnwrap(appState.runtime(for: mac.id), "Mac is kept again").isConnected = true
+        // A switch retires the screen's jobs (retireCronJobsForDashboardSwitch); VPS's read lands again.
+        appState.cronJobs = [CronJob(enabled: true, id: "here", scheduleDisplay: "every 1h")]
 
         // The dashboard let go ends it.
         XCTAssertTrue(appState.focusTasksOnFarProfile("atlas", in: mac.id))
@@ -7095,11 +7101,32 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertFalse(appState.chatNeedsSignIn)
         appState.combinedSignInsUnderWay.insert(mac.id)
 
-        // Without network, the far chat does not claim to be reconnecting.
+        // Without network, the far chat does not claim to be reconnecting,
+        // and says what's wrong.
         appState.networkPathUsable = false
         XCTAssertFalse(appState.chatIsRecoveringConnection)
         XCTAssertFalse(appState.chatHidesBriefReconnect)
+        XCTAssertEqual(appState.chatDisconnectedWord, AppLocalization.string("No network connection"))
         appState.combinedSignInsUnderWay.remove(mac.id)
+
+        // Nor does the screen dashboard, even while an attempt made anyway
+        // runs: the words stay put instead of flipping to Reconnecting… and back.
+        appState.farChat = nil
+        appState.isConnected = false
+        appState.isConnecting = true
+        XCTAssertTrue(appState.isRecoveringConnection, "the attempt itself still counts for what waits on it")
+        XCTAssertFalse(appState.showsRecoveringConnection)
+        XCTAssertFalse(appState.chatIsRecoveringConnection, "so the saved copy's banner stays up")
+        XCTAssertEqual(appState.chatDisconnectedWord, AppLocalization.string("No network connection"))
+        appState.isConnecting = false
+        XCTAssertEqual(appState.chatDisconnectedWord, AppLocalization.string("No network connection"))
+        // The composer redraws on the path alone, so its notice follows it.
+        let offline = ComposerInputs(appState, chat: appState)
+        appState.networkPathUsable = true
+        XCTAssertNotEqual(ComposerInputs(appState, chat: appState), offline, "a path-only change redraws the composer")
+        appState.networkPathUsable = false
+        appState.isConnected = true
+        appState.farChat = FarChatOwner(dashboardID: mac.id, profile: "default")
 
         // Leaving the far chat falls back to the screen dashboard's recovery state.
         appState.networkPathUsable = true

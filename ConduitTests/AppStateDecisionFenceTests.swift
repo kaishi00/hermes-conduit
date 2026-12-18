@@ -1986,6 +1986,88 @@ final class AppStateDecisionFenceTests: XCTestCase {
                        AppState.builtInSlashCommands.map(\.name))
     }
 
+    /// A kept chat on the dashboard on screen, with the open chat's
+    /// catalog the workspace's and each bot's last read kept.
+    private func keptChatSlashAppState() -> (appState: AppState, dashboardID: UUID) {
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+        let appState = makeAppState()
+        let mac = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://127.0.0.1:1")
+        appState.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac])
+        appState.setActiveProfileForTesting("default")
+        appState.slashCommands = [SlashCommand(name: "default-only", description: "x")]
+        appState.slashCatalogOwner = "default"
+        appState.slashCommandsByOwner = [
+            "specialist": [SlashCommand(name: "specialist-action", description: "x")],
+            "other": [SlashCommand(name: "other-action", description: "x")],
+        ]
+        return (appState, mac.id)
+    }
+
+    /// A kept Bot Chat suggests its own bot's commands, even when one of its
+    /// ids is an alias of a chat it replaced that names another bot and
+    /// sorts first (issue 4819); a chat whose copy names no bot falls back
+    /// to the bot its ids name, and an ordinary chat to its profile's.
+    func testAKeptBotChatSuggestsItsOwnBotsSlashCommands() {
+        let (appState, dashboardID) = keptChatSlashAppState()
+        appState.noteBotChatSessionForTesting("a-replaced", profile: "other")
+        appState.noteBotChatSessionForTesting("b-bot", profile: "specialist")
+        let bot = BackgroundChat(
+            sessionIDs: ["a-replaced", "b-bot"], durableSessionID: nil, title: "Specialist", dashboardID: dashboardID,
+            profile: "default", isBotChat: true,
+            botChatCopyOwner: BackgroundChat.BotChatCopyOwner(bot: "specialist", openAs: "b-bot"), state: ChatState()
+        )
+        XCTAssertEqual(appState.keptChatSlashCommands(bot).map(\.name), ["specialist-action"])
+
+        let unnamed = BackgroundChat(
+            sessionIDs: ["b-bot"], durableSessionID: nil, title: "Specialist", dashboardID: dashboardID,
+            profile: "default", isBotChat: true, state: ChatState()
+        )
+        XCTAssertEqual(appState.keptChatSlashCommands(unnamed).map(\.name), ["specialist-action"])
+
+        let workspace = BackgroundChat(
+            sessionIDs: ["plain"], durableSessionID: "plain", title: "Plain", dashboardID: dashboardID,
+            profile: "default", isBotChat: false, state: ChatState()
+        )
+        XCTAssertEqual(appState.keptChatSlashCommands(workspace).map(\.name), ["default-only"])
+    }
+
+    /// A kept chat on another combined dashboard suggests what that
+    /// dashboard's own runtime read for it, never the screen's.
+    func testAKeptChatOnAKeptDashboardSuggestsThatRuntimesSlashCommands() async throws {
+        let (appState, _) = keptChatSlashAppState()
+        let far = UUID()
+        let connection = HermesConnection(baseUrl: "https://two.example", ticket: "ticket")
+        let transport = ClarifyFakeTransport()
+        let socket = ClarifyFakeSocket()
+        transport.nextSocket = { socket }
+        let client = HermesClient(connection: connection, profile: "default", transportFactory: { transport })
+        let connectTask = Task { try await client.connect() }
+        transport.open(socket)
+        _ = try await connectTask.value
+        addTeardownBlock { @MainActor in client.disconnect() }
+        let kept = KeptDashboardRuntime(
+            client: client, bridge: DashboardTicketBridge(baseURL: connection.baseUrl, dashboardID: far),
+            connection: connection, keptAt: Date())
+        kept.runtime.slashCommands = [SlashCommand(name: "far-default", description: "x")]
+        kept.runtime.slashCatalogOwner = "default"
+        kept.runtime.slashCommandsByOwner = ["specialist": [SlashCommand(name: "far-specialist", description: "x")]]
+        appState.keptDashboardRuntimes[far] = kept
+        addTeardownBlock { @MainActor in appState.keptDashboardRuntimes[far] = nil }
+
+        let bot = BackgroundChat(
+            sessionIDs: ["far-bot"], durableSessionID: nil, title: "Specialist", dashboardID: far,
+            profile: "default", isBotChat: true,
+            botChatCopyOwner: BackgroundChat.BotChatCopyOwner(bot: "specialist", openAs: "far-bot"), state: ChatState()
+        )
+        XCTAssertEqual(appState.keptChatSlashCommands(bot).map(\.name), ["far-specialist"])
+        let plain = BackgroundChat(
+            sessionIDs: ["far-plain"], durableSessionID: "far-plain", title: "Plain", dashboardID: far,
+            profile: "default", isBotChat: false, state: ChatState()
+        )
+        XCTAssertEqual(appState.keptChatSlashCommands(plain).map(\.name), ["far-default"])
+    }
+
     /// A reset catalog doesn't come back on an App Language change, and a
     /// profile's last read shows again once its chat is open.
     func testAResetSlashCatalogStaysGoneAndAProfilesLastReadComesBack() {

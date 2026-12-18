@@ -774,10 +774,6 @@ extension AppState {
         message.role == .system && message.id.hasPrefix("slash-")
     }
 
-    /// Settings' Delete Saved Chats: every dashboard's saved Chats lists,
-    /// conversation copies, kept pictures, the chats' command notes and the
-    /// answers its screens last showed, on this phone. The chat in use and its picture reads carry
-    /// on; the list is saved again once Hermes next sends it.
     /// Drops other combined dashboards' bots that were drawn from kept
     /// copies (one dashboard's, or every one's when `dashboardID` is nil);
     /// ones read this run stay.
@@ -787,6 +783,10 @@ extension AppState {
         }
     }
 
+    /// Settings' Delete Saved Chats: every dashboard's saved Chats lists,
+    /// conversation copies, kept pictures, the chats' command notes and the
+    /// answers its screens last showed, on this phone. The chat in use and its picture reads carry
+    /// on; the list is saved again once Hermes next sends it.
     func deleteSavedChats() {
         // Pending messages are the user's words, including those parked
         // on other dashboards. Keep their files rather than rewriting only
@@ -805,6 +805,8 @@ extension AppState {
         forgetLeftBackfilledTranscripts(dashboardID: nil)
         TranscriptImageCache.purge()
         TranscriptPictureMemory.forgetAll()
+        // The Artifacts page's thumbnails kept on the phone too.
+        ArtifactThumbnailCache.purge()
         HTMLPreviewDocuments.shared.removeAll()
         // The summaries describing runs of steps go with the chats.
         forgetStepSummaries(scopePrefix: nil)

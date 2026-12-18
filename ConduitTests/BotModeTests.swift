@@ -5135,6 +5135,76 @@ final class BotModeTests: XCTestCase {
         )
     }
 
+    /// A push for the profile on screen whose chat the list on hand shows
+    /// as an ordinary chat opens without asking the profile for its Bot
+    /// Chat: that lookup only finds a compacted Bot Chat's tip, which the
+    /// list hides, and it held every tap a round trip first. A chat the
+    /// list doesn't show still asks.
+    func testASameProfilePushListedAsAnOrdinaryChatSkipsTheBotChatLookup() async {
+        var lookups = 0
+        var resumedIDs: [String] = []
+        let harness = makeBotHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+            loadCatalog: { _, _ in [self.makeSessionSummary(id: "ordinary-1", title: "Design review", storedID: "ordinary-1")] },
+            openSessionWithProfile: { _, id, _, _ in
+                resumedIDs.append(id)
+                return SessionResumeResult(
+                    sessionId: id,
+                    messages: [],
+                    snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                )
+            },
+            refreshContext: { _, _ in },
+            botRoster: { _ in
+                BotRosterSnapshot(
+                    bots: [self.makeBot(name: "Atlas", canonicalID: "stored-atlas")],
+                    supportsBotProtocol: false
+                )
+            },
+            findBotChat: { _, _ in
+                lookups += 1
+                return []
+            }
+        ))
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        harness.appState.client = HermesClient(connection: connection, profile: "default")
+        harness.appState.connection = connection
+        await harness.appState.refreshBotRoster()
+        harness.appState.sessions = [
+            self.makeSessionSummary(id: "ordinary-1", title: "Design review", storedID: "ordinary-1"),
+            self.makeSessionSummary(id: "ordinary-2", title: "Budget")
+        ]
+
+        let opened = await harness.appState.openNotificationTarget(
+            ConduitNotificationTarget(profile: "default", sessionId: "ordinary-1", type: "response.ready")
+        )
+        XCTAssertTrue(opened)
+        XCTAssertEqual(resumedIDs, ["ordinary-1"])
+        XCTAssertEqual(lookups, 0, "the list on hand already says it's an ordinary chat")
+
+        _ = await harness.appState.openNotificationTarget(
+            ConduitNotificationTarget(profile: "default", sessionId: "unlisted-1", type: "response.ready")
+        )
+        XCTAssertEqual(lookups, 1, "a chat the list doesn't show is looked up")
+
+        // A push naming a stored chat its listed row doesn't list: the
+        // route opens that stored chat, which the row doesn't vouch for.
+        // (The last open's list read left only the catalog's row.)
+        harness.appState.sessions = [self.makeSessionSummary(id: "ordinary-2", title: "Budget")]
+        _ = await harness.appState.openNotificationTarget(
+            ConduitNotificationTarget(profile: "default", sessionId: "ordinary-2", durableSessionID: "stored-elsewhere",
+                                      type: "response.ready")
+        )
+        XCTAssertEqual(lookups, 2, "a row without the push's stored id doesn't vouch for it")
+
+        // A runtime id alone, listed on a row stored under another id: one
+        // Hermes may have reused, so the row doesn't vouch for it either.
+        harness.appState.sessions = [self.makeSessionSummary(id: "ordinary-3", title: "Notes", storedID: "stored-notes")]
+        _ = await harness.appState.openNotificationTarget(
+            ConduitNotificationTarget(profile: "default", sessionId: "ordinary-3", type: "response.ready")
+        )
+        XCTAssertEqual(lookups, 3, "a runtime id alone needs a row stored under it")
+    }
+
     /// The same compaction gap on the profile already on screen: the Bot
     /// Chat's tip is hidden from the session catalog, so only the canonical
     /// lookup can name it, and the push opens that Bot Chat in Bots instead

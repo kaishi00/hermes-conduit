@@ -23,6 +23,28 @@ extension KanbanTests {
             CapabilitySkillOrdering.sorted(skills, mostUsedFirst: false).map(\.name),
             ["delta", "Alpha", "beta", "gamma"]
         )
+        // Skills hold the order they first showed, as Tools does: delta
+        // used more since moves no row, and a new skill follows.
+        let newer = skills.map { skill in
+            CapabilitySkill(name: skill.name, enabled: skill.enabled, usage: skill.name == "delta" ? 50 : skill.usage)
+        } + [CapabilitySkill(name: "epsilon", enabled: true, usage: 99)]
+        XCTAssertEqual(
+            CapabilityHeldOrder.holding(
+                CapabilitySkillOrdering.sorted(newer, mostUsedFirst: true),
+                name: \.name,
+                shownOrder: ["gamma", "Alpha", "beta", "delta"]
+            ).map(\.name),
+            ["gamma", "Alpha", "beta", "delta", "epsilon"]
+        )
+        // As the tab does: the hold is taken over every skill, then the
+        // search filters, so clearing it puts rows back in held places.
+        let searched = CapabilityHeldOrder.holding(
+            CapabilitySkillOrdering.sorted(newer, mostUsedFirst: true)
+                .filter { CapabilitySkillOrdering.matches($0, query: "a") },
+            name: \.name,
+            shownOrder: ["gamma", "Alpha", "beta", "delta", "epsilon"]
+        ).map(\.name)
+        XCTAssertEqual(searched, ["gamma", "Alpha", "beta", "delta"])
     }
 
     func testCapabilityOfficialSkillsLeaveOutInstalledAndMatchTags() {
@@ -112,6 +134,49 @@ extension KanbanTests {
         XCTAssertEqual(
             CapabilityToolsetOrdering.sorted([web, browser, terminal], counts: counts, mostUsedFirst: false).map(\.name),
             ["browser_use", "web", "terminal"]
+        )
+        // The list holds the order it first showed: newer counts that would
+        // put web first move nothing, and a toolset it didn't show follows.
+        let newer = ["web_search": 90, "terminal": 40]
+        XCTAssertEqual(
+            CapabilityToolsetOrdering.holding(
+                CapabilityToolsetOrdering.sorted([web, browser], counts: newer, mostUsedFirst: true),
+                shownOrder: ["terminal", "browser_use", "web"]
+            ).map(\.name),
+            ["browser_use", "web"]
+        )
+        XCTAssertEqual(
+            CapabilityToolsetOrdering.holding(
+                CapabilityToolsetOrdering.sorted([web, browser, terminal], counts: newer, mostUsedFirst: true),
+                shownOrder: ["browser_use", "terminal"]
+            ).map(\.name),
+            ["browser_use", "terminal", "web"]
+        )
+        XCTAssertEqual(
+            CapabilityToolsetOrdering.holding([web, terminal], shownOrder: []).map(\.name),
+            ["web", "terminal"]
+        )
+        // The hold is taken before the search: rows a search hid come back
+        // in their held places once it's cleared, and a toolset that
+        // arrives later is added at the end.
+        XCTAssertEqual(
+            CapabilityHeldOrder.extending(["browser_use"], with: ["terminal", "browser_use", "web"]),
+            ["browser_use", "terminal", "web"]
+        )
+        XCTAssertEqual(CapabilityHeldOrder.extending([], with: ["web", "terminal"]), ["web", "terminal"])
+        XCTAssertEqual(
+            CapabilityHeldOrder.extending(["web", "terminal", "browser_use"], with: ["web", "browser_use"]),
+            ["web", "browser_use"],
+            "a toolset that leaves the list leaves the hold, so it comes back at the end"
+        )
+        XCTAssertEqual(
+            CapabilityHeldOrder.holding(
+                CapabilityToolsetOrdering.sorted([web, browser, terminal], counts: newer, mostUsedFirst: true),
+                name: \.name,
+                shownOrder: ["web", "terminal", "browser_use"]
+            ).filter { CapabilityToolsetOrdering.matches($0, query: "_") }.map(\.name),
+            ["web", "browser_use"],
+            "a search hides rows without moving the rest out of their held order"
         )
         XCTAssertTrue(CapabilityToolsetOrdering.matches(web, query: "extract"))
         XCTAssertFalse(CapabilityToolsetOrdering.matches(terminal, query: "extract"))

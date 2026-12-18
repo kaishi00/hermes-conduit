@@ -16,7 +16,8 @@ import WebKit
 extension AppState {
     // MARK: - Connection
 
-    /// For status words and dots only: connecting now, or between the first
+    /// What waits on a connection attempt (status words and dots read
+    /// `showsRecoveringConnection`): connecting now, or between the first
     /// few retries after a dropped connection. A drop waits a few seconds
     /// before each early retry with `isConnecting` false, which would
     /// otherwise read as "Disconnected" on every short network blip. After
@@ -26,6 +27,14 @@ extension AppState {
         isConnecting
             || (networkPathUsable && !isConnected && connection != nil
                 && turnState == .reconnecting && reconnectAttempts < Self.quietReconnectAttempts)
+    }
+
+    /// `isRecoveringConnection` for the status words and dots: with no
+    /// network they say so and keep saying it, so an attempt made anyway
+    /// (the timer stands in for a path report that never comes) doesn't
+    /// flip them to Reconnecting… and back.
+    var showsRecoveringConnection: Bool {
+        networkPathUsable && isRecoveringConnection
     }
 
     /// The retries after a drop that still read as reconnecting, before
