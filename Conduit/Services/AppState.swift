@@ -1637,6 +1637,9 @@ final class AppState: ObservableObject {
     /// How many times each picture's revision moved, by dashboard and name:
     /// a fetch that started before a move doesn't settle the picture.
     var botPictureMoves: [String: Int] = [:]
+    /// Counts the picture revision asks, so an older answer landing after
+    /// a newer one is dropped.
+    var botPictureCheckSerial = 0
     /// Name to the generation its in-flight fetch serves, so a newer
     /// generation can start its own fetch instead of being deduped away.
     var botAvatarFetchInflight: [String: Int] {
