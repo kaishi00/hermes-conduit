@@ -148,12 +148,10 @@ struct ComposerBar: View {
     /// The draft as dictation last wrote it, so the full editor, which
     /// reports every change the same way, can tell it from typing.
     @State private var dictatedDraft: String?
-    /// Every word dictation wrote into this draft (its dictations, one
-    /// after another), read against the sent message for corrections the
-    /// person made (issue 4858).
-    @State private var dictatedWords: String?
-    /// What `dictatedWords` held when this dictation began.
-    @State private var dictatedWordsBefore: String?
+    /// The whole draft as dictation last wrote it, typed words around it
+    /// included, read against the sent message for the corrections the
+    /// person made (issue 4858). An emptied draft forgets it.
+    @State private var draftAsDictated: String?
     /// Corrections the last sent message made to its dictation, offered to
     /// remember; nothing is kept without the person's yes.
     @State private var correctionOffer: [DictationCorrection] = []
@@ -677,6 +675,7 @@ struct ComposerBar: View {
             if mentionsDismissedFor != newValue { mentionsDismissedFor = nil }
             composerErrorMessage = nil
             if newValue.isEmpty {
+                draftAsDictated = nil
                 composerTextHeight = restingTextHeight
             }
             // Show suggestions when actively typing a slash command prefix
@@ -2227,9 +2226,8 @@ struct ComposerBar: View {
         isShowingFullEditor = false
         let submittedText = text
         // Words typed over the dictation's: offered to remember (issue 4858).
-        correctionOffer = dictatedWords.map { DictationCorrectionLearner.candidates(dictated: $0, sent: submittedText) } ?? []
-        dictatedWords = nil
-        dictatedWordsBefore = nil
+        correctionOffer = draftAsDictated.map { DictationCorrectionLearner.candidates(dictated: $0, sent: submittedText) } ?? []
+        draftAsDictated = nil
         let submittedAttachments = attachments
         // A slash command leaves the reply attached for the next message.
         let submittedReply = ComposerReplyReference.appliesToDraft(
@@ -2665,8 +2663,6 @@ struct ComposerBar: View {
         guard let token = dictation.reserveStart() else { return }
         dictationPrefix = text
         dictatedDraft = nil
-        // A draft emptied since the last dictation starts over.
-        dictatedWordsBefore = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : dictatedWords
         Haptics.medium()
         dictation.onTranscript = { transcript in
             // Typed or replaced since dictation last wrote it: the sheet
@@ -2688,7 +2684,7 @@ struct ComposerBar: View {
             }
             let draft = ComposerDictation.draft(before: prefix, dictated: transcript)
             dictatedDraft = draft
-            dictatedWords = [dictatedWordsBefore, transcript].compactMap { $0 }.joined(separator: " ")
+            draftAsDictated = draft
             // The cursor follows the words, so the next dictation or typing
             // carries on after them.
             replaceComposerText(draft, cursorAtEnd: true)
@@ -2729,7 +2725,8 @@ struct ComposerBar: View {
         composerErrorMessage = nil
         Task {
             do {
-                let words = try await dictationClips.retry(clip, transcribe: gateway.transcribe)
+                // With the person's corrections made, as a dictation's are (issue 4858).
+                let words = try await DictationCorrections.apply(dictationClips.retry(clip, transcribe: gateway.transcribe))
                 // The same rule as the send path's, tested there.
                 guard let key = Self.draftKeyToKeep(loaded: key, loadedClearCount: clearCount,
                                                     storeClearCount: draftStore.clearCount(for: key.dashboard)) else { return }

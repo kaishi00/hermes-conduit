@@ -146,6 +146,15 @@ extension ComposerFullEditorTests {
         )
     }
 
+    /// The draft as dictation left it, typed words before it included: only
+    /// the words typed over are offered (Greptile on #4867).
+    func testLearnerReadsTheWholeDraftAsDictationLeftIt() {
+        XCTAssertEqual(
+            DictationCorrectionLearner.candidates(dictated: "Please contact Milan", sent: "Please contact Milim", known: []),
+            [pair("Milan", "Milim")]
+        )
+    }
+
     func testLearnerReadsUnspacedScriptsCharacterByCharacter() {
         XCTAssertEqual(
             DictationCorrectionLearner.candidates(dictated: "我在用康杜特写代码", sent: "我在用Conduit写代码", known: []),

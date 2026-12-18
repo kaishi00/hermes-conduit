@@ -2086,12 +2086,18 @@ final class GeminiLiveConversationController: ObservableObject {
     private func appendTranscript(_ text: String, speaker: VoiceConversationTranscriptEntry.Speaker) {
         let openID = speaker == .user ? openUserEntry : openAssistantEntry
         if let openID, let index = transcript.firstIndex(where: { $0.id == openID }) {
-            let joined = speaker == .assistant && restoresDroppedSpaces
+            if speaker == .user {
+                // The user's line with their dictation corrections made,
+                // from the words as heard so far, so a correction made early
+                // never stops a longer one matching later (issue 4858).
+                let heard = (rawUserText[openID] ?? transcript[index].text) + text
+                rawUserText[openID] = heard
+                transcript[index].text = DictationCorrections.apply(heard, corrections: userCorrections)
+                return
+            }
+            transcript[index].text = restoresDroppedSpaces
                 ? Self.joinTranscriptChunk(transcript[index].text, text)
                 : transcript[index].text + text
-            // The user's line with their dictation corrections made, as
-            // each phrase completes (issue 4858).
-            transcript[index].text = speaker == .user ? DictationCorrections.apply(joined, corrections: userCorrections) : joined
             return
         }
         // A new line from one side finishes the other side's open line.
@@ -2103,6 +2109,7 @@ final class GeminiLiveConversationController: ObservableObject {
         )
         transcript.append(entry)
         if speaker == .user {
+            rawUserText[entry.id] = opening
             openUserEntry = entry.id
             exchangeUserEntry = entry.id
             // The user speaking starts a new exchange.
@@ -2150,6 +2157,8 @@ final class GeminiLiveConversationController: ObservableObject {
 
     /// The person's dictation corrections, read once per call.
     private lazy var userCorrections = DictationCorrections.load()
+    /// Each user line as heard, before its corrections.
+    private var rawUserText: [UUID: String] = [:]
 
     private func publishFinished(_ entryID: UUID?) {
         guard let entryID,

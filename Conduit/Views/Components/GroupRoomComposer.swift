@@ -66,10 +66,9 @@ struct GroupRoomComposer: View {
     @State private var dictationPrefix = ""
     /// The draft as dictation last wrote it, to tell its writes from typing.
     @State private var dictatedDraft: String?
-    /// Every word dictation wrote into this draft, read against the sent
-    /// message for corrections the person made (issue 4858).
-    @State private var dictatedWords: String?
-    @State private var dictatedWordsBefore: String?
+    /// The whole draft as dictation last wrote it, read against the sent
+    /// message for the corrections the person made (issue 4858).
+    @State private var draftAsDictated: String?
     @State private var correctionOffer: [DictationCorrection] = []
     @AppStorage(AttachmentSizeLimit.preferenceKey) private var attachmentLimitMegabytes = AttachmentSizeLimit.defaultMegabytes
 
@@ -291,6 +290,7 @@ struct GroupRoomComposer: View {
         }
         .onChange(of: draft) { _, text in
             appState.saveActiveRoomDraft(text)
+            if text.isEmpty { draftAsDictated = nil }
             mentionHighlight = nil
             if mentionsDismissedFor != text { mentionsDismissedFor = nil }
             composerError = nil
@@ -752,9 +752,8 @@ struct GroupRoomComposer: View {
         guard canSend else { return }
         let typed = draft
         // Words typed over the dictation's: offered to remember (issue 4858).
-        correctionOffer = dictatedWords.map { DictationCorrectionLearner.candidates(dictated: $0, sent: typed) } ?? []
-        dictatedWords = nil
-        dictatedWordsBefore = nil
+        correctionOffer = draftAsDictated.map { DictationCorrectionLearner.candidates(dictated: $0, sent: typed) } ?? []
+        draftAsDictated = nil
         let reply = replyReference
         let picked = recipients
         // The picked bots' tags lead the user's own words, so they show in
@@ -1034,8 +1033,6 @@ struct GroupRoomComposer: View {
         composerError = nil
         dictationPrefix = draft
         dictatedDraft = nil
-        // A draft emptied since the last dictation starts over.
-        dictatedWordsBefore = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : dictatedWords
         Haptics.medium()
         dictation.onTranscript = { transcript in
             let prefix: String
@@ -1052,7 +1049,7 @@ struct GroupRoomComposer: View {
             }
             let next = ComposerDictation.draft(before: prefix, dictated: transcript)
             dictatedDraft = next
-            dictatedWords = [dictatedWordsBefore, transcript].compactMap { $0 }.joined(separator: " ")
+            draftAsDictated = next
             draft = next
         }
         dictation.onFinish = { _ in Haptics.light() }
@@ -1089,7 +1086,8 @@ struct GroupRoomComposer: View {
         composerError = nil
         Task {
             do {
-                let words = try await dictationClips.retry(clip, transcribe: gateway.transcribe)
+                // With the person's corrections made, as a dictation's are (issue 4858).
+                let words = try await DictationCorrections.apply(dictationClips.retry(clip, transcribe: gateway.transcribe))
                 guard !words.isEmpty else {
                     composerError = AppLocalization.string("No speech was captured.")
                     return

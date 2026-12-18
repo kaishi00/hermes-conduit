@@ -101,10 +101,8 @@ final class HermesVoiceGateway: VoiceGatewayService {
         }
         // Hermes deliberately returns an empty transcript for quiet audio or
         // filtered hallucinations. The controller treats that as re-listen,
-        // not a failed chat submission. What it heard comes back with the
-        // person's corrections made, for every caller: Classic calls, a
-        // dictation's Retry, a call's gap (issue 4858).
-        return DictationCorrections.apply(rawTranscript.trimmingCharacters(in: .whitespacesAndNewlines))
+        // not a failed chat submission.
+        return rawTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Which host and profile this gateway speaks to.

@@ -2719,9 +2719,16 @@ final class GPTLiveConversationController: ObservableObject {
             // GPT-Live's fragments carry their own spaces, and may split a
             // word: joined as they come (Gemini's space repair would add
             // spaces inside words). The user's line gets their dictation
-            // corrections as each phrase completes (issue 4858).
-            let joined = transcript[index].text + text
-            transcript[index].text = speaker == .user ? DictationCorrections.apply(joined, corrections: userCorrections) : joined
+            // corrections, made from the words as heard so far, so a word
+            // split across fragments or a longer correction still matches
+            // (issue 4858).
+            if speaker == .user {
+                let heard = (rawUserText[openID] ?? transcript[index].text) + text
+                rawUserText[openID] = heard
+                transcript[index].text = DictationCorrections.apply(heard, corrections: userCorrections)
+                return
+            }
+            transcript[index].text += text
             return
         }
         let trimmed = text.trimmingCharacters(in: .whitespaces)
@@ -2732,6 +2739,7 @@ final class GPTLiveConversationController: ObservableObject {
         )
         transcript.append(entry)
         if speaker == .user {
+            rawUserText[entry.id] = trimmed
             numberUserEntry(entry.id)
             openUserEntry = entry.id
             userTurnEntries.append(entry.id)
@@ -2743,12 +2751,14 @@ final class GPTLiveConversationController: ObservableObject {
         }
     }
 
+    /// The person's dictation corrections, read once per call.
+    private lazy var userCorrections = DictationCorrections.load()
+    /// Each user line as heard, before its corrections.
+    private var rawUserText: [UUID: String] = [:]
+
     /// `turn.done` carries the whole turn: it becomes the turn's first entry
     /// and replaces the fragments streamed into any later ones (or adds the
     /// turn when none arrived). Returns its text.
-    /// The person's dictation corrections, read once per call.
-    private lazy var userCorrections = DictationCorrections.load()
-
     private func finishTurn(_ entries: [UUID], speaker: VoiceConversationTranscriptEntry.Speaker, text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let final = speaker == .user ? DictationCorrections.apply(trimmed, corrections: userCorrections) : trimmed
@@ -2761,6 +2771,7 @@ final class GPTLiveConversationController: ObservableObject {
         }
         guard !final.isEmpty else { return transcript[index].text }
         transcript[index].text = final
+        if speaker == .user { rawUserText[first] = trimmed }
         let later = Set(entries.dropFirst())
         if !later.isEmpty { transcript.removeAll { later.contains($0.id) } }
         return final
