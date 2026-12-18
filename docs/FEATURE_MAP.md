@@ -11731,8 +11731,8 @@ and waits for a tap only with none saved, see Combined dashboards)
 **Desktop app:** has it: Settings > Windows & startup > Lock asks for Touch ID (Mac) or Windows Hello once per launch before the saved hosts open (`desktop/src/main/appLock.ts`, desktop#74); the sign-ins stay encrypted by the system keychain.
 
 **Code**
-- `Conduit/Services/AppState+SignIn.swift` (restoreSavedCredentials, faceIDUnlockHolds, relockFaceID, clearSavedPassword), `Conduit/Services/AppState.swift` (faceIDUnlockedDashboards, faceIDUnlockedThisLaunch, faceIDRelockedDashboards, isRestoringSavedCredentials, biometricUnlockAwaitsActive), `Conduit/Services/AppState+ChatWindows.swift` (noteScenePhase ends the unlock's hold), `Conduit/Views/RootView.swift` (shouldShowPrivacyShield), `Conduit/Services/AppState+Connection.swift` (disconnect, through clearSavedPassword)
-- Tests: `ConduitTests/OfflineChatCacheTests.swift` (testAFaceIDUnlockHoldsThePrivacyShieldDownUntilTheSceneIsActive, testOneFaceIDUnlockHoldsWhileTheServerCantBeReached, testOneFaceIDUnlockOpensEverySavedDashboardForTheLaunch)
+- `Conduit/Services/AppState+SignIn.swift` (restoreSavedCredentials, faceIDUnlockHolds, relockFaceID, clearSavedPassword), `Conduit/Services/AppState.swift` (faceIDUnlockedDashboards, faceIDUnlockedThisLaunch, faceIDRelockedDashboards, isRestoringSavedCredentials, biometricUnlockAwaitsActive), `Conduit/Services/AppState+ChatWindows.swift` (noteBiometricUnlockPassed arms the unlock's hold unless the scene is already active, counting a first frame's phase; noteScenePhase and countScenePhaseBeforeAnyHeard end it), `Conduit/Views/RootView.swift` (shouldShowPrivacyShield), `Conduit/Services/AppState+Connection.swift` (disconnect, through clearSavedPassword)
+- Tests: `ConduitTests/OfflineChatCacheTests.swift` (testAFaceIDUnlockHoldsThePrivacyShieldDownUntilTheSceneIsActive, testAFaceIDUnlockInAnActiveFirstFrameHoldsNothing, testOneFaceIDUnlockHoldsWhileTheServerCantBeReached, testOneFaceIDUnlockOpensEverySavedDashboardForTheLaunch)
 
 **Rulings**
 - One unlock per launch for every saved dashboard; a cold launch asks (2026-11-13, Eric, multi-instance plan quick win 2, #2423).

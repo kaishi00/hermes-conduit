@@ -247,6 +247,17 @@ extension AppState {
             return
         }
         windowScenePhases[scene] = phase
+        // A first frame already active ends an unlock's hold as a change does.
+        if phase != .inactive { biometricUnlockAwaitsActive = false }
+    }
+
+    /// A Face ID unlock just passed: while the scene isn't active yet (iOS
+    /// keeps it inactive for a moment after its prompt), the privacy shield
+    /// stays down. The phases counted before any was handled count too, so
+    /// an unlock in a scene already active arms nothing.
+    func noteBiometricUnlockPassed() {
+        let phase = mergedScenePhase ?? Self.mergedScenePhase(Array(windowScenePhases.values))
+        if phase != .active { biometricUnlockAwaitsActive = true }
     }
 
     /// The most active of `phases`: active, then inactive, then background.

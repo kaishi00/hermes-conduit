@@ -2007,6 +2007,22 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertFalse(appState.biometricUnlockAwaitsActive, "leaving to the background ends it too")
     }
 
+    /// An unlock in a scene whose first frame was already active, before
+    /// any phase was handled, arms no hold, and a first frame counted
+    /// active ends one already armed.
+    func testAFaceIDUnlockInAnActiveFirstFrameHoldsNothing() {
+        let (appState, _, _) = makeAppState()
+        appState.countScenePhaseBeforeAnyHeard(.active, scene: AppState.mainWindowScene)
+        appState.noteBiometricUnlockPassed()
+        XCTAssertFalse(appState.biometricUnlockAwaitsActive, "already active: nothing to wait out")
+
+        let (launching, _, _) = makeAppState()
+        launching.noteBiometricUnlockPassed()
+        XCTAssertTrue(launching.biometricUnlockAwaitsActive, "no phase yet: the launch's inactive stretch is ahead")
+        launching.countScenePhaseBeforeAnyHeard(.active, scene: AppState.mainWindowScene)
+        XCTAssertFalse(launching.biometricUnlockAwaitsActive, "a first frame counted active ends it")
+    }
+
     func testOneFaceIDUnlockHoldsWhileTheServerCantBeReached() async {
         useInMemoryKeychain()
         // Loopback port 1: nothing listens, so the restore fails as
