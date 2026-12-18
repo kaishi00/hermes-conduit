@@ -37,6 +37,13 @@ extension AppState {
             await self?.readNeedsYou()
         }
         await others.value
+        // The widget counts what the list shows, so it waits for the other
+        // combined dashboards' reads too; the generation keeps a switch or
+        // sign-out in the meantime off it.
+        if let pass = needsYouWidgetPendingPass {
+            needsYouWidgetPendingPass = nil
+            publishNeedsYouWidget(dashboardID: pass.dashboardID, generation: pass.generation)
+        }
     }
 
     /// The other combined dashboards' waits, chats (less often, stage 4b),
@@ -232,6 +239,9 @@ extension AppState {
 
     private func readNeedsYou() async {
         guard servesNeedsYou else {
+            // Not before the plugin's status is known: a count still in its
+            // 15 minutes stays until a dashboard without the list says so.
+            if notifierPlugin.state != .unknown { clearNeedsYouWidget() }
             // Another combined dashboard's banner stays for its time.
             if !needsYou.items.isEmpty || (needsYou.banner != nil && needsYou.banner?.dashboardID == nil) {
                 needsYou.reset(dashboardID: activeDashboardID)
@@ -241,15 +251,27 @@ extension AppState {
         guard isConnected, let bridge = dashboardTicketBridge else { return }
         let dashboard = activeDashboardID
         let profiles = needsYouProfiles
+        // A dashboard switch or sign-out while the pass is out keeps it
+        // off the widget, even across A → B → A.
+        let widgetGeneration = needsYouWidgetGeneration
+        // A failed read keeps that profile's old waits listed: the widget
+        // takes only a pass that read them all, so old counts still expire.
+        var readEveryProfile = true
         for profile in profiles {
             // Off screen: keep what shows and stop before the next profile.
             guard isSceneActive else { return }
             let path = DashboardPath.withProfile(NeedsYouStore.path, profile: profile)
-            guard let response = try? await bridge.requestJSON(path: path, timeoutMilliseconds: 6_000) else { continue }
+            guard let response = try? await bridge.requestJSON(path: path, timeoutMilliseconds: 6_000) else {
+                readEveryProfile = false
+                continue
+            }
             // A dashboard switch while the read was out: not this one's.
             guard dashboard == activeDashboardID else { return }
             // An answer with no list (an error body) is a failed read.
-            guard let read = NeedsYouItem.items(listed: response, profile: profile, installationID: PushNotificationService.shared.installationID) else { continue }
+            guard let read = NeedsYouItem.items(listed: response, profile: profile, installationID: PushNotificationService.shared.installationID) else {
+                readEveryProfile = false
+                continue
+            }
             needsYou.apply(read, profile: profile, dashboardID: dashboard) { [weak self] item in
                 self?.isOpenChat(item) ?? false
             }
@@ -257,6 +279,11 @@ extension AppState {
         }
         needsYou.forget(profilesOtherThan: Set(needsYouProfiles))
         showWaitingQuestionCards()
+        // The widget takes the pass once the other combined dashboards'
+        // reads beside it end (refreshNeedsYou).
+        if readEveryProfile, dashboardTicketBridge === bridge {
+            needsYouWidgetPendingPass = (dashboard, widgetGeneration)
+        }
     }
 
     /// Draws a listed question's card in the chat on screen when it has
