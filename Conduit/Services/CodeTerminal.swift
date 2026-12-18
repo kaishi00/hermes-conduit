@@ -21,6 +21,19 @@ struct CodeWorkspace: Hashable {
     var createPath: String {
         DashboardPath.withExplicitProfile(Self.path, profile: profile, parameter: DashboardPath.conduitProfileParameter)
     }
+    var renamePath: String {
+        DashboardPath.withExplicitProfile(Self.path + "/rename", profile: profile, parameter: DashboardPath.conduitProfileParameter)
+    }
+
+    func endPath(id: String) throws -> String {
+        guard !id.isEmpty, let value = DashboardPath.encodedQueryComponent(id) else { throw CodeFailure.invalid }
+        return createPath + "&id=" + value
+    }
+
+    var defaultTitle: String {
+        String(String(folder.split(separator: "/").last ?? "/").unicodeScalars.prefix(80))
+    }
+
     func listPath() throws -> String {
         guard let root = DashboardPath.encodedQueryComponent(folder) else { throw CodeFailure.invalid }
         return createPath + "&root=" + root
@@ -39,6 +52,13 @@ struct CodeShell: Decodable, Equatable, Identifiable {
     let root: String
     let title: String
     let exited: Bool
+
+    static func validTitle(_ raw: String) -> String? {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.unicodeScalars.count <= 80,
+              text.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+        return text
+    }
 
     func matches(_ workspace: CodeWorkspace) -> Bool {
         !id.isEmpty && root.utf8.elementsEqual(workspace.folder.utf8)
@@ -60,6 +80,7 @@ struct CodeCursor {
     private(set) var ready = false
     private(set) var exited = false
 
+    mutating func finish() { exited = true }
     mutating func reconnect() { ready = false }
 
     mutating func consume(_ frame: CodeFrame, shell: CodeShell, workspace: CodeWorkspace) throws -> Data? {
@@ -118,5 +139,7 @@ protocol CodeHost: AnyObject {
     var current: Bool { get }
     func list() async throws -> [CodeShell]
     func create() async throws -> CodeShell
+    func rename(_ shell: CodeShell, title: String) async throws -> CodeShell
+    func end(_ shell: CodeShell) async throws
     func open(id: String, since: Int) async throws -> CodeSocket
 }

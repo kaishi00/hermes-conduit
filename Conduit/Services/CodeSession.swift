@@ -14,6 +14,18 @@ final class CodeSession: ObservableObject {
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var shells: [CodeShell] = []
     @Published private(set) var selected: CodeShell?
+    @Published private(set) var tabs: [CodeShell] = []
+    @Published private(set) var updating = false
+    enum ActionError: String, Identifiable {
+        case rename, end
+        var id: String { rawValue }
+    }
+    @Published var actionError: ActionError?
+    private var action: Task<Void, Never>?
+    private var parked: [String: CodeCursor] = [:]
+    // Move the renderer together with its cursor, before opening the new socket.
+    var showBuffer: ((String?) -> Void)?
+    var discardBuffer: ((String) -> Void)?
     private var generation = 0
     private var visible = false
     private var socket: CodeSocket?
@@ -38,18 +50,91 @@ final class CodeSession: ObservableObject {
     }
 
     func detach() {
+        guard let id = selected?.id else { return }
+        park()
+        tabs.removeAll { $0.id == id }
+        parked[id] = nil
+        discardBuffer?(id)
+        resume()
+    }
+
+    private func park() {
         stop()
+        if let selected { parked[selected.id] = cursor }
         cursor = CodeCursor()
         selected = nil
         size = nil
+        showBuffer?(nil)
+    }
+
+    func showPicker() {
+        guard visible, host.current, selected != nil else { return }
+        park()
         resume()
+    }
+
+    func switchTab(_ id: String) {
+        guard visible, host.current, selected?.id != id, !updating,
+              let row = tabs.first(where: { $0.id == id }) else { return }
+        park()
+        select(row)
+        if cursor.exited { phase = .ended } else { resume() }
+    }
+
+    private func select(_ row: CodeShell) {
+        if let index = tabs.firstIndex(where: { $0.id == row.id }) { tabs[index] = row }
+        else { tabs.append(row) }
+        selected = row
+        cursor = parked.removeValue(forKey: row.id) ?? CodeCursor()
+        showBuffer?(row.id)
+    }
+
+    func moveTab(_ id: String, by offset: Int) {
+        guard let i = tabs.firstIndex(where: { $0.id == id }), tabs.indices.contains(i + offset) else { return }
+        tabs.swapAt(i, i + offset)
+    }
+
+    func rename(_ id: String, to raw: String) {
+        guard let title = CodeShell.validTitle(raw) else { return }
+        update(id, title: title)
+    }
+
+    func end(_ id: String) { update(id, title: nil) }
+
+    private func update(_ id: String, title: String?) {
+        guard visible, host.current, !updating, phase == .live,
+              let row = selected, row.id == id, row.matches(host.workspace) else { return }
+        let visit = generation
+        updating = true
+        action = Task { [weak self, host] in
+            defer { if self?.generation == visit { self?.updating = false } }
+            do {
+                guard !Task.isCancelled, host.current else { throw CodeFailure.changed }
+                if let title {
+                    let result = try await host.rename(row, title: title)
+                    guard let self, self.generation == visit, host.current else { return }
+                    guard result.id == id, result.matches(host.workspace),
+                          let i = self.tabs.firstIndex(where: { $0.id == id }) else { throw CodeFailure.invalid }
+                    self.tabs[i] = result
+                    self.selected = result
+                } else {
+                    try await host.end(row)
+                    guard let self, self.generation == visit, host.current else { return }
+                    self.stop()
+                    self.cursor.finish()
+                    self.phase = .ended
+                }
+            } catch {
+                if self?.generation == visit { self?.actionError = title == nil ? .end : .rename }
+            }
+        }
     }
 
     func choose(_ shell: CodeShell) {
         guard visible, host.current, phase == .choosing, shells.contains(shell),
               shell.matches(host.workspace), !shell.exited else { return }
-        selected = shell
-        resume()
+        select(shell)
+        if cursor.exited { phase = .ended } else { resume() }
     }
 
     func newTerminal() {
@@ -74,13 +159,16 @@ final class CodeSession: ObservableObject {
                     let row = try await host.create()
                     guard self?.generation == visit else { return }
                     guard host.current, row.matches(host.workspace), !row.exited else { throw CodeFailure.invalid }
-                    self?.selected = row
+                    self?.select(row)
                 }
                 guard let shell = self?.selected else {
                     let rows = try await host.list()
                     guard self?.generation == visit else { return }
                     guard host.current else { throw CodeFailure.changed }
                     self?.shells = rows
+                    if let self {
+                        self.tabs = self.tabs.map { tab in rows.first { $0.id == tab.id } ?? tab }
+                    }
                     self?.phase = .choosing
                     return
                 }
@@ -118,6 +206,10 @@ final class CodeSession: ObservableObject {
 
     private func stop() {
         generation &+= 1
+        action?.cancel()
+        action = nil
+        updating = false
+        actionError = nil
         reader?.cancel()
         reader = nil
         writer?.cancel()

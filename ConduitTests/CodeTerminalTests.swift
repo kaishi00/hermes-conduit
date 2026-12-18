@@ -44,21 +44,35 @@ private final class ScratchHost: CodeHost {
     var offsets: [Int] = []
     var sockets: [ScratchSocket] = []
     var refuse = false
+    var rows = [row]
+    var renamed: [String] = []
+    var ended: [String] = []
+
+    func rename(_ shell: CodeShell, title: String) async throws -> CodeShell {
+        if refuse { throw CodeFailure.unavailable }
+        renamed.append(title)
+        return CodeShell(id: shell.id, root: shell.root, title: title, exited: false)
+    }
+
+    func end(_ shell: CodeShell) async throws {
+        if refuse { throw CodeFailure.unavailable }
+        ended.append(shell.id)
+    }
 
     func list() async throws -> [CodeShell] {
         if refuse { throw CodeFailure.unavailable }
-        return [row]
+        return rows
     }
     func create() async throws -> CodeShell {
         creations += 1
         return row
     }
     func open(id: String, since: Int) async throws -> CodeSocket {
-        XCTAssertEqual(id, row.id)
+        XCTAssertTrue(rows.contains { $0.id == id })
         offsets.append(since)
         let socket = ScratchSocket()
         let text = Array("ok".utf8)
-        socket.frames = [frame("hello", 2), frame("output", 2, text)]
+        socket.frames = [frame("hello", 2, shell: id), frame("output", 2, text, shell: id)]
         sockets.append(socket)
         return socket
     }
@@ -293,6 +307,105 @@ final class CodeTerminalTests: XCTestCase {
         model.input("blocked")
         await Task.yield()
         XCTAssertTrue(host.sockets[0].sent.isEmpty)
+        model.activate(false)
+    }
+
+    func testTabNamesAndScopedMutationRoutes() throws {
+        XCTAssertEqual(folder.renamePath, "/api/plugins/conduit_push/terminals/rename?conduit_profile=A%20%26%20B")
+        XCTAssertEqual(try folder.endPath(id: "x&other=y"), folder.createPath + "&id=x%26other%3Dy")
+        XCTAssertThrowsError(try folder.endPath(id: ""))
+        XCTAssertEqual(folder.defaultTitle, "Docs + CLI")
+        XCTAssertEqual(CodeShell.validTitle("  Build 🛠  "), "Build 🛠")
+        XCTAssertNil(CodeShell.validTitle("  "))
+        XCTAssertNil(CodeShell.validTitle("x\u{1b}y"))
+        XCTAssertNil(CodeShell.validTitle(String(repeating: "a", count: 81)))
+        XCTAssertNotNil(CodeShell.validTitle(String(repeating: "🧱", count: 80)))
+    }
+
+    func testTranscriptSearchUsesUnicodeOffsetsAndIgnoresCase() {
+        let search = CodeSearch(data: Data("🧱Log\nlog".utf8))
+        XCTAssertEqual(search.matches("LOG"), [NSRange(location: 2, length: 3), NSRange(location: 6, length: 3)])
+        XCTAssertTrue(search.matches("").isEmpty)
+        XCTAssertTrue(search.matches("other").isEmpty)
+    }
+
+    @MainActor
+    func testSwitchRestoresBufferAndOffsetWithoutAnotherShell() async throws {
+        let host = ScratchHost()
+        let other = CodeShell(id: "t2", root: folder.folder, title: "Other", exited: false)
+        host.rows.append(other)
+        let model = CodeSession(host: host)
+        let display = CodeDisplay()
+        display.bind(model)
+        model.activate(true)
+        await settle { model.phase == .choosing }
+        model.choose(row)
+        await settle { model.phase == .live }
+        let first = display.view
+        first.acceptsInput = true
+        display.requestPaste("blocked\nsecond")
+        XCTAssertTrue(display.confirmPaste)
+        model.showPicker()
+        await settle { model.phase == .choosing }
+        XCTAssertFalse(display.confirmPaste)
+        XCTAssertFalse(first.acceptsInput)
+        XCTAssertTrue(host.sockets[0].cancelled)
+        model.choose(other)
+        await settle { model.phase == .live }
+        XCTAssertFalse(display.view === first)
+        display.sendPaste()
+        model.moveTab(other.id, by: -1)
+        XCTAssertEqual(model.tabs.map(\.id), [other.id, row.id])
+        model.switchTab(row.id)
+        await settle { model.phase == .live }
+        XCTAssertTrue(display.view === first)
+        XCTAssertEqual(host.offsets, [0, 0, 2])
+        XCTAssertTrue(host.sockets[1].cancelled)
+        XCTAssertFalse(host.sockets[1].sent.contains { $0.contains("blocked") })
+        XCTAssertEqual(host.creations, 0)
+        model.detach()
+        XCTAssertEqual(model.tabs, [other])
+        XCTAssertTrue(host.ended.isEmpty)
+        model.activate(false)
+    }
+
+    @MainActor
+    func testRenameResetAndEndRequireCurrentLiveTab() async throws {
+        let host = ScratchHost()
+        let model = CodeSession(host: host)
+        model.activate(true)
+        await settle { model.phase == .choosing }
+        model.choose(row)
+        await settle { model.phase == .live }
+        model.rename("wrong", to: "Ignore")
+        model.end("wrong")
+        model.rename(row.id, to: "  Build  ")
+        await settle { !model.updating }
+        XCTAssertEqual(model.tabs.first?.title, "Build")
+        XCTAssertEqual(model.selected?.title, "Build")
+        host.refuse = true
+        model.rename(row.id, to: "Rejected")
+        await settle { !model.updating }
+        XCTAssertEqual(model.actionError, .rename)
+        XCTAssertEqual(model.selected?.title, "Build")
+        host.refuse = false
+        model.rename(row.id, to: folder.defaultTitle)
+        await settle { !model.updating }
+        XCTAssertEqual(host.renamed, ["Build", folder.defaultTitle])
+        host.current = false
+        model.end(row.id)
+        XCTAssertFalse(model.updating)
+        host.current = true
+        XCTAssertTrue(host.ended.isEmpty)
+        model.end(row.id)
+        model.end(row.id)
+        await settle { model.phase == .ended }
+        XCTAssertEqual(host.ended, [row.id])
+        XCTAssertTrue(host.sockets[0].cancelled)
+        model.activate(false)
+        model.activate(true)
+        XCTAssertEqual(model.phase, .ended)
+        XCTAssertEqual(host.offsets, [0])
         model.activate(false)
     }
 }

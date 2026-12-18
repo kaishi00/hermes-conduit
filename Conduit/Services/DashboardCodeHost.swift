@@ -33,11 +33,11 @@ final class DashboardCodeHost: CodeHost {
     }
     var current: Bool { bridge != nil }
 
-    private func request<T: Decodable>(_ path: String, body: [String: Any]? = nil) async throws -> T {
+    private func request<T: Decodable>(_ path: String, method: String = "GET", body: [String: Any]? = nil) async throws -> T {
         guard let owner = bridge else { throw CodeFailure.changed }
-        let result = try await owner.requestJSON(path: path, method: body == nil ? "GET" : "POST",
+        let result = try await owner.requestJSON(path: path, method: method,
                                                  body: body, timeoutMilliseconds: 20_000,
-                                                 readsOnly: body == nil, beforeSend: { [weak self, weak owner] in
+                                                 readsOnly: method == "GET", beforeSend: { [weak self, weak owner] in
             guard let owner, self?.bridge === owner, !Task.isCancelled else { throw CodeFailure.changed }
         })
         guard bridge === owner, !Task.isCancelled, result["ok"] as? Bool == true else { throw CodeFailure.changed }
@@ -56,9 +56,24 @@ final class DashboardCodeHost: CodeHost {
 
     func create() async throws -> CodeShell {
         struct Created: Decodable { let terminal: CodeShell }
-        let created: Created = try await request(workspace.createPath, body: ["root": workspace.folder])
+        let created: Created = try await request(workspace.createPath, method: "POST", body: ["root": workspace.folder])
         guard created.terminal.matches(workspace) else { throw CodeFailure.invalid }
         return created.terminal
+    }
+
+    func rename(_ shell: CodeShell, title: String) async throws -> CodeShell {
+        struct Renamed: Decodable { let terminal: CodeShell }
+        guard shell.matches(workspace), let name = CodeShell.validTitle(title) else { throw CodeFailure.invalid }
+        let result: Renamed = try await request(workspace.renamePath, method: "POST",
+                                                body: ["id": shell.id, "title": name])
+        guard result.terminal.id == shell.id, result.terminal.matches(workspace) else { throw CodeFailure.invalid }
+        return result.terminal
+    }
+
+    func end(_ shell: CodeShell) async throws {
+        struct Ended: Decodable {}
+        guard shell.matches(workspace) else { throw CodeFailure.invalid }
+        let _: Ended = try await request(workspace.endPath(id: shell.id), method: "DELETE")
     }
 
     func open(id: String, since: Int) async throws -> CodeSocket {
