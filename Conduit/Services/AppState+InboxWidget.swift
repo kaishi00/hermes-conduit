@@ -51,7 +51,24 @@ extension AppState {
                 others.append(InboxWidgetOtherDashboard(dashboardID: id, sources: sources, pass: held.pass))
             }
         }
-        return others
+        return others + inboxWidgetOthersHeldWhileAway(kept, listed: others)
+    }
+
+    /// The passes held for other combined dashboards the Inbox doesn't list
+    /// now only because their connection was let go (a dropped socket, the
+    /// background grace): still in the group, so the widget keeps reading
+    /// them with the stores it had; left out of the group, removed or
+    /// signed out of, they go (DeepSeek on #4844).
+    private func inboxWidgetOthersHeldWhileAway(
+        _ kept: InboxWidgetAccess?, listed: [InboxWidgetOtherDashboard]
+    ) -> [InboxWidgetOtherDashboard] {
+        (kept?.others ?? []).filter { held in
+            !listed.contains { $0.dashboardID == held.dashboardID }
+                && held.dashboardID != activeDashboardID
+                && keptDashboardRuntimes[held.dashboardID] == nil
+                && isInCombinedGroup(held.dashboardID)
+                && isInCombinedGroup(activeDashboardID)
+        }
     }
 
     /// Keeps what the widget reads with current: the dashboard in use, its
@@ -106,11 +123,12 @@ extension AppState {
         }
         // Another dashboard's stores keep the pass held for that dashboard;
         // one newly listed waits for the next save to have a pass made.
-        let others = inboxWidgetOtherSources.compactMap { id, sources in
+        let listed = inboxWidgetOtherSources.compactMap { id, sources in
             kept.others.first { $0.dashboardID == id }.map {
                 InboxWidgetOtherDashboard(dashboardID: id, sources: sources, pass: $0.pass)
             }
         }
+        let others = listed + inboxWidgetOthersHeldWhileAway(kept, listed: listed)
         let access = InboxWidgetAccess(dashboardID: kept.dashboardID, sources: inboxWidgetSources, pass: kept.pass,
                                        others: others)
         // A pass for a newly listed one is made through its kept

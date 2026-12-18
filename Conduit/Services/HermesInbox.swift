@@ -140,11 +140,7 @@ extension HermesInboxListResponse {
         kept: [HermesInboxItem] = []
     ) -> HermesInboxListResponse {
         guard !lists.isEmpty || !kept.isEmpty else { return self }
-        // A run the screen's list holds stands once: a twin address's kept
-        // copy of it goes too (GLM on #4844).
-        let own = Set(self.items.map(\.sessionID))
-        let keptShown = kept.filter { !own.contains($0.sessionID) }
-        var items = self.items + keptShown
+        var items = self.items
         var unread = unreadCount
         func add(_ count: Int) {
             let (total, overflow) = unread.addingReportingOverflow(count)
@@ -168,6 +164,11 @@ extension HermesInboxListResponse {
             }
             add(max(0, list.response.unreadCount - droppedUnread))
         }
+        // A kept run stands only where no list read now has it: the screen's
+        // and a live far list's copy win over a down twin's last one (GLM
+        // and DeepSeek on #4844).
+        let keptShown = kept.filter { listed.insert($0.sessionID).inserted }
+        items += keptShown
         add(keptShown.filter(\.unread).count)
         items.sort {
             if $0.deliveredAt != $1.deliveredAt { return $0.deliveredAt > $1.deliveredAt }

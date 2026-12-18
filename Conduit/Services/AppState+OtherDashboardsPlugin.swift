@@ -97,6 +97,8 @@ extension AppState {
         clearSettledOtherDashboardPluginOutcome(id)
         if id != dashboardIDOnScreen, let kept = keptDashboardRuntimes[id] {
             keepPluginReport(response, of: kept, for: id)
+            // Its feeds may reach the Inbox widget now (DeepSeek on #4844).
+            act(onRuntime: runtimeOnScreen) { syncInboxWidgetSources() }
         }
     }
 

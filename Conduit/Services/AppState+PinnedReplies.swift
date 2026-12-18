@@ -43,7 +43,8 @@ extension AppState {
     /// of them before its profiles are read), kept or not, since a tap
     /// opens it as a chat link would.
     var farPinnedReplyOwners: [(dashboard: UUID, owner: PinnedReplyOwner)] {
-        guard actingOnRuntimeOnScreen else { return [] }
+        // Only with the screen in the group: one outside it lists its own.
+        guard actingOnRuntimeOnScreen, isInCombinedGroup(dashboardIDOnScreen) else { return [] }
         return savedDashboardRegistry.dashboards.flatMap { dashboard -> [(dashboard: UUID, owner: PinnedReplyOwner)] in
             guard dashboard.id != dashboardIDOnScreen, isInCombinedGroup(dashboard.id) else { return [] }
             let bucket = Self.dashboardPreferenceBucket(dashboard.id)
