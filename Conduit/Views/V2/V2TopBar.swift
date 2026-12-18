@@ -370,7 +370,7 @@ struct V2ProfileStrip: View {
                 editBotWarning = pendingEditBotWarning
                 pendingEditBotWarning = nil
             }) { mode in
-                BotEditorSheet(mode: mode) { _, warning, _ in pendingEditBotWarning = warning }
+                BotEditorSheet(mode: mode) { _, warning, _, _ in pendingEditBotWarning = warning }
                     .environmentObject(appState)
             }
             .alert(AppLocalization.string("Edit Bot"), isPresented: Binding(
