@@ -8,6 +8,7 @@
 //  app comes out the same.
 //
 
+import UIKit
 import XCTest
 @testable import Conduit
 
@@ -99,5 +100,43 @@ final class MarkdownFormattingTests: XCTestCase {
         let bold = format(text, 3, 7, .bold)
         XCTAssertEqual(bold.text, "😀 **word**")
         XCTAssertEqual(bold.selected, "word")
+    }
+}
+
+/// The editor's side: a button's edit reaches the draft through the text
+/// view's delegate, and a format that changes nothing leaves the selection.
+@MainActor
+final class MarkdownEditingControllerTests: XCTestCase {
+    private final class DraftProbe: NSObject, UITextViewDelegate {
+        var text: String?
+        func textViewDidChange(_ textView: UITextView) { text = textView.text }
+    }
+
+    func testABoldEditReachesTheDraftAndSelectsTheWords() {
+        let view = UITextView()
+        let probe = DraftProbe()
+        view.delegate = probe
+        view.text = "a word"
+        view.selectedRange = NSRange(location: 2, length: 4)
+        let controller = MarkdownEditingController()
+        controller.textView = view
+        controller.apply(.bold)
+        XCTAssertEqual(view.text, "a **word**")
+        XCTAssertEqual(probe.text, "a **word**")
+        XCTAssertEqual(view.selectedRange, NSRange(location: 4, length: 4))
+    }
+
+    func testAFormatThatChangesNothingKeepsTheSelection() {
+        let view = UITextView()
+        let probe = DraftProbe()
+        view.delegate = probe
+        view.text = "- item"
+        view.selectedRange = NSRange(location: 6, length: 0)
+        let controller = MarkdownEditingController()
+        controller.textView = view
+        controller.apply(.list)
+        XCTAssertEqual(view.text, "- item")
+        XCTAssertNil(probe.text)
+        XCTAssertEqual(view.selectedRange, NSRange(location: 6, length: 0))
     }
 }
