@@ -274,9 +274,11 @@ struct V2ScheduledList: View {
         let zoneLabel: String?
     }
 
-    /// Runs `body` on the profile Tasks shows (`actingOnTasksRuntime`).
+    /// Runs `body` on the profile Tasks shows as it's tapped, or nowhere
+    /// if that far profile has left Tasks before it runs: a far job's id
+    /// never goes to the dashboard on screen.
     private func onShown(_ body: @escaping @MainActor () async -> Void) {
-        Task { @MainActor in await appState.actingOnTasksRuntime(body) }
+        appState.onTasksRuntime(openedOn: appState.tasksFarProfileInEffect, body)
     }
 
     private var list: some View {

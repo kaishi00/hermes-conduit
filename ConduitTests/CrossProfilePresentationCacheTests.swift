@@ -3981,6 +3981,13 @@ extension CrossProfilePresentationCacheTests {
                        "its far profile gone, nothing saved to the one on screen")
         XCTAssertTrue(appState.onTasksRuntime(openedOn: nil) {})
 
+        // A switch to another dashboard ends it.
+        XCTAssertTrue(appState.focusTasksOnFarProfile("atlas", in: mac.id))
+        await appState.switchDashboard(to: mac.id)
+        XCTAssertNil(appState.tasksFarProfile, "the one switched to shows its own Tasks")
+        await appState.switchDashboard(to: vps.id)
+        try XCTUnwrap(appState.runtime(for: mac.id), "Mac is kept again").isConnected = true
+
         // The dashboard let go ends it.
         XCTAssertTrue(appState.focusTasksOnFarProfile("atlas", in: mac.id))
         appState.letGoCombinedDashboard(mac.id)
