@@ -2051,6 +2051,15 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertTrue(appState.biometricUnlockAwaitsActive)
         await waitUntil { !appState.biometricUnlockAwaitsActive }
         XCTAssertFalse(appState.biometricUnlockAwaitsActive, "still inactive past the limit: shielded")
+
+        // A newer unlock's hold isn't ended by an older one's limit.
+        appState.biometricUnlockHoldLimit = 0.05
+        appState.noteBiometricUnlockPassed()
+        appState.biometricUnlockHoldLimit = 30
+        appState.noteBiometricUnlockPassed()
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertTrue(appState.biometricUnlockAwaitsActive, "the first hold's limit passed, the newer one stands")
+        appState.noteScenePhase(.active, scene: AppState.mainWindowScene)
         XCTAssertTrue(RootView.shouldShowPrivacyShield(
             scenePhase: .inactive, showLogin: false, showingContent: true, requiresBiometricLock: true,
             unlockAwaitsActive: appState.biometricUnlockAwaitsActive
