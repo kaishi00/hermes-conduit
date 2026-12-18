@@ -521,7 +521,8 @@ final class HermesCloudPortal: ObservableObject {
         guard epoch == self.epoch else { return .cancelled }
         var current = state()
         // Another request renewed past the refused token: the sign-in
-        // stands, and this request is tried again with the kept one.
+        // stands, and this request ends as cancelled; the next one uses
+        // the kept token.
         if let kept = current.tokens?.accessToken, kept != token { return .cancelled }
         // The refused token is the kept one, or a refused renewal already
         // dropped it: the sign-in is over, and so are its addresses and
