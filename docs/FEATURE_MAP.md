@@ -4976,7 +4976,10 @@ Settings page)
 and Recent Events, and the event card in the transcript (BotEvents.tsx,
 state/connectorEvents.ts, Transcript.tsx's ConnectorEventCard; desktop#2011);
 webhook rules with the route picker and event types, and the card's event
-type and link (desktop#2021).
+type and link (desktop#2021). Desktop Test Rule checks a typed sample against the unsaved
+rule and first-match order (desktop#2070, notifier#1715); no event is sent,
+no rule is saved, and no recent-event entry is written. iOS doesn't expose
+this preview yet.
 
 **Code**
 - Models, client and the event's parse: `Conduit/Services/ConnectorEvents.swift` (ConnectorEventRule, ConnectorEventLogEntry, ConnectorEventRules, ConnectorWebhookRoute, ConnectorEventSource, ConnectorEventsClient, ConnectorEvent.parse and webLink); `Conduit/Services/AppState+ConnectorEvents.swift` (servesConnectorEvents, connectorEventsClient)
