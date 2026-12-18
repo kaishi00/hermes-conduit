@@ -58,16 +58,27 @@ extension AppState {
     /// now only because their connection was let go (a dropped socket, the
     /// background grace): still in the group, so the widget keeps reading
     /// them with the stores it had; left out of the group, removed or
-    /// signed out of, they go (DeepSeek on #4844).
+    /// signed out of, they go (DeepSeek on #4844). A profile a connected
+    /// copy of the same Hermes now reads (the screen's or a listed one) is
+    /// left out of the held pass, so the widget doesn't show and count it
+    /// twice; the held copy's other profiles stay (CodeRabbit on #4844).
     private func inboxWidgetOthersHeldWhileAway(
         _ kept: InboxWidgetAccess?, listed: [InboxWidgetOtherDashboard]
     ) -> [InboxWidgetOtherDashboard] {
-        (kept?.others ?? []).filter { held in
-            !listed.contains { $0.dashboardID == held.dashboardID }
-                && held.dashboardID != activeDashboardID
-                && keptDashboardRuntimes[held.dashboardID] == nil
-                && isInCombinedGroup(held.dashboardID)
-                && isInCombinedGroup(activeDashboardID)
+        (kept?.others ?? []).compactMap { held in
+            guard !listed.contains(where: { $0.dashboardID == held.dashboardID }),
+                  held.dashboardID != activeDashboardID,
+                  keptDashboardRuntimes[held.dashboardID] == nil,
+                  isInCombinedGroup(held.dashboardID),
+                  isInCombinedGroup(activeDashboardID) else { return nil }
+            let twins = combinedHermesTwins(of: held.dashboardID)
+            var covered = Set(listed.filter { twins.contains($0.dashboardID) }.flatMap { $0.sources.map(\.profile) })
+            if let active = activeDashboardID, twins.contains(active) {
+                covered.formUnion(inboxWidgetSources.map(\.profile))
+            }
+            let sources = held.sources.filter { !covered.contains($0.profile) }
+            guard !sources.isEmpty else { return nil }
+            return InboxWidgetOtherDashboard(dashboardID: held.dashboardID, sources: sources, pass: held.pass)
         }
     }
 
