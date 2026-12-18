@@ -397,11 +397,7 @@ final class DictationVocabularyStore: ObservableObject {
         }
         guard current == generation, var kept = DictationVocabulary.parse(answer) else { return }
         let key = dashboardID.uuidString
-        // Another Hermes' copy with changes it hasn't taken waits for it.
-        if let owner = defaults.string(forKey: Self.ownerKey), owner != key, defaults.bool(forKey: Self.unsentKey) {
-            stash(words, corrections, for: owner)
-            defaults.removeObject(forKey: Self.unsentKey)
-        }
+        stashOutgoing(for: key)
         // What this Hermes hasn't seen goes to it before the list counts as
         // shared, an edit made here while that was on its way included.
         var rounds = 0
@@ -428,6 +424,8 @@ final class DictationVocabularyStore: ObservableObject {
             rounds += 1
             guard rounds < 3 else { return }
         }
+        // An edit to the outgoing list made while the merge was on its way.
+        stashOutgoing(for: key)
         keepLocally(kept.words, kept.corrections)
         defaults.set(key, forKey: Self.ownerKey)
         defaults.removeObject(forKey: Self.unsentKey)
@@ -435,6 +433,15 @@ final class DictationVocabularyStore: ObservableObject {
         self.bridge = bridge
         self.profile = profile
         hostDashboardID = dashboardID
+    }
+
+    /// Another Hermes' copy with changes it hasn't taken waits for it, before
+    /// the list of dashboard `key` takes its place here.
+    private func stashOutgoing(for key: String) {
+        guard let owner = defaults.string(forKey: Self.ownerKey), owner != key,
+              defaults.bool(forKey: Self.unsentKey) else { return }
+        stash(words, corrections, for: owner)
+        defaults.removeObject(forKey: Self.unsentKey)
     }
 
     /// What the Hermes on dashboard `key` merges in: this device's own list,
@@ -507,27 +514,25 @@ final class DictationVocabularyStore: ObservableObject {
             defaults.set(true, forKey: Self.unsentKey)
             return
         }
+        // Unsent until its Hermes answers, so a switch meanwhile keeps it aside.
+        defaults.set(true, forKey: Self.unsentKey)
         let (profile, current, edit, previous) = (self.profile, generation, edits, writes)
         writes = Task { @MainActor [weak self] in
             await previous?.value
             guard let self else { return }
-            // Signed out first: the change waits for its Hermes. (Once another
-            // Hermes connected, its list took this one's place.)
-            guard current == self.generation else {
-                if self.hostDashboardID == nil { self.defaults.set(true, forKey: Self.unsentKey) }
-                return
-            }
+            // Another connect first: the change waits for its Hermes, here or
+            // kept aside.
+            guard current == self.generation else { return }
             do {
                 let saved = try await bridge.requestJSON(
                     path: DashboardPath.withProfile(path, profile: profile), method: method, body: body)
-                guard current == self.generation, edit == self.edits, let host = DictationVocabulary.parse(saved) else { return }
-                self.keepLocally(host.words, host.corrections)
+                guard current == self.generation, edit == self.edits else { return }
+                // Taken, and no newer edit is on its way.
+                self.defaults.removeObject(forKey: Self.unsentKey)
+                if let host = DictationVocabulary.parse(saved) { self.keepLocally(host.words, host.corrections) }
             } catch {
+                // The Hermes didn't take it: still unsent, it merges in next time.
                 vocabularyLog.notice("\(failure, privacy: .public): \(LogRedaction.describing(error), privacy: .public)")
-                // The Hermes didn't take it: it merges it in next time.
-                if current == self.generation || self.hostDashboardID == nil {
-                    self.defaults.set(true, forKey: Self.unsentKey)
-                }
             }
         }
     }
