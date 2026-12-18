@@ -423,6 +423,73 @@ extension DashboardTicketBridgeTests {
         }
     }
 
+    /// A page bridge ready for a read through the page, its answers held in
+    /// `requests` for the test to give.
+    private func readyPageBridge(_ requests: DashboardTicketBridgePendingRequests) async -> DashboardTicketBridge {
+        let bridge = DashboardTicketBridge(
+            baseURL: "http://127.0.0.1:1",
+            pendingRequests: requests,
+            readinessPollAttempts: 0,
+            readinessPollInterval: .milliseconds(1)
+        )
+        bridge.webViewCanRun = { true }
+        for _ in 0..<80 where !bridge.isLoadFailed {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        bridge.simulateLandingForTesting(.ready)
+        return bridge
+    }
+
+    /// The page's request `id`, once it is waiting for its answer.
+    private func pageRequest(_ requests: DashboardTicketBridgePendingRequests, id: Int) async throws
+        -> DashboardTicketBridgePendingRequests.Continuation {
+        var answer: DashboardTicketBridgePendingRequests.Continuation?
+        for _ in 0..<400 where answer == nil {
+            answer = requests.removeValue(for: id)
+            if answer == nil { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        return try XCTUnwrap(answer, "page request \(id) was never sent")
+    }
+
+    /// A read the page's fetch drops with "TypeError: Load failed" (issue
+    /// 4845's status 0) goes through the page a second time, and that
+    /// answer reaches the caller (issue 4857).
+    func testAReadThePageDropsIsAskedAgainThroughThePage() async throws {
+        let requests = DashboardTicketBridgePendingRequests()
+        let bridge = await readyPageBridge(requests)
+        let result = Task { try await bridge.requestJSON(path: "/api/sessions") }
+
+        try await pageRequest(requests, id: 1)
+            .resume(throwing: DashboardTicketBridgeError.http(status: 0, detail: "TypeError: Load failed"))
+        try await pageRequest(requests, id: 2).resume(returning: ["sessions": ["again"]])
+
+        let answer = try await result.value
+        XCTAssertEqual(answer["sessions"] as? [String], ["again"], "the second page answer is the caller's")
+        XCTAssertNil(requests.removeValue(for: 3), "asked twice, no more")
+    }
+
+    /// A read dropped twice tells its caller the second failure, in the
+    /// page's own words, after two page requests only.
+    func testAReadThePageDropsTwiceHearsTheSecondFailure() async throws {
+        let requests = DashboardTicketBridgePendingRequests()
+        let bridge = await readyPageBridge(requests)
+        let result = Task { try await bridge.requestJSON(path: "/api/sessions") }
+
+        try await pageRequest(requests, id: 1)
+            .resume(throwing: DashboardTicketBridgeError.http(status: 0, detail: "TypeError: Load failed"))
+        try await pageRequest(requests, id: 2)
+            .resume(throwing: DashboardTicketBridgeError.http(status: 0, detail: "TypeError: Load failed again"))
+
+        do {
+            _ = try await result.value
+            XCTFail("a read dropped twice must fail")
+        } catch DashboardTicketBridgeError.http(let status, let detail) {
+            XCTAssertEqual(status, 0)
+            XCTAssertEqual(detail, "TypeError: Load failed again", "the second failure reaches the caller")
+        }
+        XCTAssertNil(requests.removeValue(for: 3), "asked twice, no more")
+    }
+
     /// A change the page sent before a switch keeps waiting for its answer:
     /// the caller learns the old dashboard accepted it. A read waiting at
     /// the switch hears unreadiness at once.
