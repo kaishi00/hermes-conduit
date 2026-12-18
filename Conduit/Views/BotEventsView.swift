@@ -218,6 +218,9 @@ struct ConnectorEventRuleEditor: View {
     @State private var typesSource = false
     @State private var sample = ConnectorEventSample()
     @State private var isTesting = false
+    /// Set while the editor is on screen: a test that answers after it was left
+    /// (Back, another dashboard) isn't spoken over the screen that replaced it.
+    @State private var isOnScreen = false
     /// The last test's answer, with the rule and sample it was asked for: an
     /// edit to either hides it until the rule is tested again.
     @State private var tested: (asked: PreviewAsked, outcome: ConnectorEventPreviewOutcome?)?
@@ -378,6 +381,8 @@ struct ConnectorEventRuleEditor: View {
         }
         .disabled(isSaving)
         .onChange(of: appState.activeDashboardID) { _, _ in dismiss() }
+        .onAppear { isOnScreen = true }
+        .onDisappear { isOnScreen = false }
         .navigationTitle(isNew ? AppLocalization.string("New Rule", table: .bots) : rule.shownName)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -518,8 +523,8 @@ struct ConnectorEventRuleEditor: View {
         isTesting = false
         tested = (asked, outcome)
         // The answer appears beside the button: say it, so VoiceOver needn't look for it,
-        // unless the rule was edited meanwhile and the page hides it.
-        if asked == previewAsked {
+        // unless the rule was edited meanwhile and the page hides it, or the editor was left.
+        if isOnScreen, asked == previewAsked {
             UIAccessibility.post(notification: .announcement, argument: Self.previewWords(outcome))
         }
     }
