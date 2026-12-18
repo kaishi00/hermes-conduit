@@ -1507,8 +1507,15 @@ struct ComposerBar: View {
     private var stateNotice: some View {
         VStack(alignment: .leading, spacing: 4) {
             if showsSyncingLine {
+                // With no network nothing is synchronizing: it says so,
+                // with no spinner.
+                let offline = !appState.networkPathUsable && chat.turnState != .unsupportedGateway
                 HStack(spacing: 8) {
-                if chat.turnState != .unsupportedGateway {
+                if offline {
+                    Image(systemName: "wifi.slash")
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                } else if chat.turnState != .unsupportedGateway {
                     ProgressView()
                         .controlSize(.small)
                 } else {
@@ -1517,7 +1524,9 @@ struct ComposerBar: View {
                 }
                 Text(chat.turnState == .unsupportedGateway
                      ? AppLocalization.string("Update this Hermes gateway to recover active turns safely.", table: .chat)
-                     : AppLocalization.string("Synchronizing with Hermes before enabling chat controls", table: .chat))
+                     : offline
+                        ? AppLocalization.string("No network connection")
+                        : AppLocalization.string("Synchronizing with Hermes before enabling chat controls", table: .chat))
                     .scaledFont(.footnote)
                     .foregroundStyle(.secondary)
                     Spacer(minLength: 0)

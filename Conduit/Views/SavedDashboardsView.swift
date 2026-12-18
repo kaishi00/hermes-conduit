@@ -332,7 +332,7 @@ struct SavedDashboardRowLabel: View {
         if row.isActive {
             // Connected once the socket is up: the switch itself still
             // reads the chat list after that.
-            if Self.showsConnecting(isConnecting: appState.isConnecting, isSwitching: isSwitching, isConnected: appState.isConnected) {
+            if Self.showsConnecting(isConnecting: appState.isConnecting && appState.networkPathUsable, isSwitching: isSwitching, isConnected: appState.isConnected) {
                 return AppLocalization.string("Connecting…")
             }
             return appState.isConnected
@@ -361,7 +361,7 @@ struct SavedDashboardRowLabel: View {
 
     private var statusColor: Color {
         if row.isActive {
-            if Self.showsConnecting(isConnecting: appState.isConnecting, isSwitching: isSwitching, isConnected: appState.isConnected) {
+            if Self.showsConnecting(isConnecting: appState.isConnecting && appState.networkPathUsable, isSwitching: isSwitching, isConnected: appState.isConnected) {
                 return .orange
             }
             return appState.isConnected ? .green : .red

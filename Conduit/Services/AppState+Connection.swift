@@ -28,6 +28,14 @@ extension AppState {
                 && turnState == .reconnecting && reconnectAttempts < Self.quietReconnectAttempts)
     }
 
+    /// `isRecoveringConnection` for the status words and dots: with no
+    /// network they say so and keep saying it, so an attempt made anyway
+    /// (the timer stands in for a path report that never comes) doesn't
+    /// flip them to Reconnecting… and back.
+    var showsRecoveringConnection: Bool {
+        networkPathUsable && isRecoveringConnection
+    }
+
     /// The retries after a drop that still read as reconnecting, before
     /// the status says the gateway is likely down and a failed sign-in
     /// refresh shows its banner.

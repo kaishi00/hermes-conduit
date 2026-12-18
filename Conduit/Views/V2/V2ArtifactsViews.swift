@@ -635,7 +635,7 @@ private struct ArtifactsList: View {
                 symbol: "arrow.down.circle"
             )
         } else if items.isEmpty, loadedKey != currentKey, !hostServes, !hostIsConnected,
-                  !appState.isRecoveringConnection {
+                  !appState.showsRecoveringConnection {
             // Nothing kept or loaded: a list kept empty says so below.
             unavailable(
                 title: Text("Artifacts couldn't load"),
@@ -730,7 +730,7 @@ private struct ArtifactsList: View {
             }
             .frame(maxWidth: .infinity, minHeight: 280)
         } else if items.isEmpty, savedKey == nil, !appState.supportsArtifactPins, !appState.isConnected,
-                  !appState.isRecoveringConnection {
+                  !appState.showsRecoveringConnection {
             // Nothing kept, and nothing can be read until Conduit connects.
             unavailable(
                 title: Text("Saved artifacts couldn't load"),

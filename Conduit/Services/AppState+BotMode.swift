@@ -512,8 +512,9 @@ extension AppState {
                 : AppLocalization.string("Message…")
         }
         // A saved copy reads as the chat while Hermes is on its way, as a
-        // New Chat does; only a real offline state says it is a copy.
-        let savedCopyWaits = offlineChatPresentation != nil && (isConnected || isRecoveringConnection)
+        // New Chat does; only a real offline state (no network included,
+        // whatever attempt runs anyway) says it is a copy.
+        let savedCopyWaits = offlineChatPresentation != nil && (isConnected || showsRecoveringConnection)
         if showsPendingNewChat || savedCopyWaits {
             return isConnected
                 ? AppLocalization.string("Checking agent activity…")

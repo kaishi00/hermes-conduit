@@ -1113,7 +1113,7 @@ struct ConnectionStatusIndicator: View {
             return .green
         } else if appState.hidesBriefReconnect {
             return .secondary
-        } else if appState.isRecoveringConnection {
+        } else if appState.showsRecoveringConnection {
             return .orange
         } else {
             return .red
@@ -1139,7 +1139,7 @@ struct ConnectionStatusIndicator: View {
         .animation(ConduitMotion.response, value: appState.isConnected)
         .accessibilityLabel(appState.isConnected
             ? AppLocalization.string("Gateway connected")
-            : (appState.isRecoveringConnection ? AppLocalization.string("Reconnecting…") : AppLocalization.string("Gateway disconnected")))
+            : (appState.showsRecoveringConnection ? AppLocalization.string("Reconnecting…") : AppLocalization.string("Gateway disconnected")))
     }
 }
 
