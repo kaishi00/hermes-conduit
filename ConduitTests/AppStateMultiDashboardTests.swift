@@ -4634,10 +4634,13 @@ extension AppStateMultiDashboardTests {
     func testDeleteSavedChatsTakesTheRingsKeptQuota() throws {
         let (appState, _, _) = heldSwitchFixture()
         let owner = PlanLimitsOwner(dashboardID: try XCTUnwrap(appState.activeDashboardID), profile: appState.activeProfile)
-        appState.planLimits[owner] = PlanLimitsRead(quotas: [], askedAt: .distantPast)
+        let quotas = ProviderQuota.list(from: ["providers": [["slug": "openai", "name": "OpenAI", "usage": ["windows": [["label": "5h", "used_percent": 90]]]]]])
+        let asked = Date()
+        appState.planLimits[owner] = PlanLimitsRead(quotas: quotas, askedAt: asked)
 
         appState.deleteSavedChats()
-        XCTAssertNil(appState.planLimits[owner], "Deleted with the saved chats")
+        XCTAssertNil(appState.planLimits[owner]?.quotas, "Deleted with the saved chats")
+        XCTAssertEqual(appState.planLimits[owner]?.askedAt, asked, "when it was asked stays, so reads keep their pace")
     }
 
     /// Delegation's pause holds every profile on a Hermes, so every

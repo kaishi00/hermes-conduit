@@ -778,8 +778,10 @@ extension AppState {
         // the messages currently loaded in memory.
         offlineChatCache.removeSavedChats()
         keptBotChatCopies.removeAll()
-        // The ring's quota copied from them goes too (a live read puts it back).
-        planLimits.removeAll()
+        // The ring's quota copied from them goes too; when each was asked
+        // stays, so a read still on its way and the next one keep their
+        // order and pace (a live read puts the quota back).
+        planLimits = planLimits.mapValues { PlanLimitsRead(quotas: nil, askedAt: $0.askedAt) }
         // Chats followed after they were left stop being followed, so their
         // reply's end saves no copy, and none of their notes, again.
         forgetLeftBackfilledTranscripts(dashboardID: nil)
