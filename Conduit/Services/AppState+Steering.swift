@@ -310,12 +310,14 @@ extension AppState {
                 return
             }
             // A receipt come again for a message already joined into its
-            // batch's first bubble: its words are there. Only that one: an
-            // admission mapped to a row by position (an edited prompt's
-            // replacement) still puts its words in.
+            // batch's first bubble: its words are there. Only when these very
+            // words were joined for it: an admission mapped to a row by
+            // position (an edited prompt's replacement) still puts its own in.
             if let joinedInto = shownChat.startedAdmissionRowIDs[admissionID], joinedInto != row.id,
                messages.contains(where: { $0.id == joinedInto }),
-               shownChat.batchJoinedParts[joinedInto]?.contains(where: { $0.admissionID == admissionID }) == true { return }
+               shownChat.batchJoinedParts[joinedInto]?.contains(where: {
+                   $0.admissionID == admissionID && $0.content == row.content
+               }) == true { return }
             if !messages.contains(where: { $0.id == row.id }) {
                 // Above the rows its turn has already streamed: they follow
                 // the row that was last when it started.
