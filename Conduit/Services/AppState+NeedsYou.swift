@@ -99,9 +99,9 @@ extension AppState {
         // `now` is the pass's start; an attempt's clock runs from when it is
         // made, after the reads before it (#3143).
         let passStarted = Date()
-        // Only this pass's failures hold the widget's stamp: an earlier
-        // pass's, read again here, don't outlive it.
-        needsYouWidgetFarReadFailed = false
+        // Only a pass that ran to its end says the far waits read clean: one
+        // left early (off screen) keeps an earlier failure held.
+        var failedThisPass = false
         let kept = keptDashboardRuntimes.filter { isInCombinedGroup($0.key) && $0.key != activeDashboardID }
         needsYou.forgetOtherDashboards(otherThan: Set(kept.keys))
         keptDashboardProfiles = keptDashboardProfiles.filter { id, read in
@@ -156,6 +156,7 @@ extension AppState {
                 // count stale: a dashboard without the route lists none.
                 if listed == nil, needsYou.otherDashboards[id]?.contains(where: { profilesMatch($0.profile, profile) }) == true {
                     needsYouWidgetFarReadFailed = true
+                    failedThisPass = true
                 }
                 if listed == nil, combinedDashboardWaitsReadAt[readKey]?.bridge == bridgeID,
                    combinedDashboardWaitsReadAt[readKey]?.at == readAt {
@@ -183,6 +184,7 @@ extension AppState {
             }
             if farChatDashboardID == id { showWaitingQuestionCards() }
         }
+        needsYouWidgetFarReadFailed = failedThisPass
     }
 
     /// Whether another combined dashboard's wait is the chat on screen's, so

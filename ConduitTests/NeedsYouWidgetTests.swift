@@ -233,7 +233,8 @@ final class NeedsYouWidgetAppStateTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let app = AppState(defaults: defaults, loadSavedConnection: false)
-        // An earlier pass failed; this one, with nothing kept, reads clean.
+        // An earlier pass failed; this one ran to its end with nothing kept,
+        // so it reads clean.
         app.needsYouWidgetFarReadFailed = true
         await app.readOtherCombinedDashboardsNeedsYou()
         XCTAssertFalse(app.needsYouWidgetFarReadFailed)

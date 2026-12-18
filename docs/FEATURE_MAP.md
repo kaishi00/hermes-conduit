@@ -3389,7 +3389,7 @@ Live Activity (its approval phase shows it)
 - A dashboard whose plugin doesn't serve Needs you shows no count, even when
   another combined dashboard's waits are listed.
 
-**Checked:** 2026-12-18, #4936 (each far waits pass starts with no failure held, so an earlier pass's doesn't drop a later good one; ruling names the failed reads that keep the stamp); **Checked:** 2026-12-18, #4932 (a refresh that joined passes already out leaves the publish to the one that owns them; a failed far read renews nothing; badge wording); 2026-12-18, #4918 (carries #4876: counts every profile's waits and the combined dashboards', as the list and badge do; counts on by default).
+**Checked:** 2026-12-18, #4936 (a far waits pass that runs to its end replaces any failure held, so an earlier pass's doesn't drop a later good one, and one left early keeps it; ruling names the failed reads that keep the stamp); **Checked:** 2026-12-18, #4932 (a refresh that joined passes already out leaves the publish to the one that owns them; a failed far read renews nothing; badge wording); 2026-12-18, #4918 (carries #4876: counts every profile's waits and the combined dashboards', as the list and badge do; counts on by default).
 
 ## Launcher widgets
 
