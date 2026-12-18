@@ -176,7 +176,7 @@ private struct HeldMenuButtonRepresentable: UIViewRepresentable {
 
 final class HeldMenuUIButton: UIButton {
     var items: (@escaping HeldMenu.Refresh) -> [UIMenuElement] = { _ in [] }
-    /// Whether the menu is up. Tests read it.
+    /// Whether the menu is up, from UIKit's own open and close.
     private(set) var isMenuOpen = false
 
     override init(frame: CGRect) {
