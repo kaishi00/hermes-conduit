@@ -47,6 +47,9 @@ private final class ScratchHost: CodeHost {
     var rows = [row]
     var renamed: [String] = []
     var ended: [String] = []
+    var failOpen = false
+    var holdEnd = false
+    var endReply: CheckedContinuation<Void, Error>?
 
     func rename(_ shell: CodeShell, title: String) async throws -> CodeShell {
         if refuse { throw CodeFailure.unavailable }
@@ -55,8 +58,9 @@ private final class ScratchHost: CodeHost {
     }
 
     func end(_ shell: CodeShell) async throws {
-        if refuse { throw CodeFailure.unavailable }
+        if refuse { throw CodeFailure.refused }
         ended.append(shell.id)
+        if holdEnd { try await withCheckedThrowingContinuation { endReply = $0 } }
     }
 
     func list() async throws -> [CodeShell] {
@@ -68,6 +72,7 @@ private final class ScratchHost: CodeHost {
         return row
     }
     func open(id: String, since: Int) async throws -> CodeSocket {
+        if failOpen { throw CodeFailure.disconnected }
         let shell = try XCTUnwrap(rows.first { $0.id == id })
         offsets.append(since)
         let socket = ScratchSocket()
@@ -427,6 +432,8 @@ final class CodeTerminalTests: XCTestCase {
         XCTAssertTrue(host.ended.isEmpty)
         model.end(row.id)
         model.end(row.id)
+        await settle { model.endState == .draining }
+        host.sockets[0].deliver(frame("exit", 2))
         await settle { model.phase == .ended }
         XCTAssertEqual(host.ended, [row.id])
         XCTAssertTrue(host.sockets[0].cancelled)
@@ -435,5 +442,167 @@ final class CodeTerminalTests: XCTestCase {
         XCTAssertEqual(model.phase, .ended)
         XCTAssertEqual(host.offsets, [0])
         model.activate(false)
+    }
+
+    @MainActor
+    func testEndAcknowledgmentWaitsForFinalOutput() async throws {
+        let host = ScratchHost()
+        let model = await attached(host)
+        let socket = host.sockets[0]
+        var tail = Data()
+        model.draw = { tail.append($0) }
+        model.end(row.id)
+        await settle { model.endState == .draining }
+        XCTAssertFalse(socket.cancelled)
+        XCTAssertFalse(model.acceptsInput)
+        model.input("not sent")
+        model.paste("ignored", bracketed: true)
+        socket.deliver(frame("output", 6, Array("tail".utf8)))
+        socket.deliver(frame("exit", 6))
+        await settle { model.phase == .ended }
+        XCTAssertNil(model.endState)
+        XCTAssertEqual(tail, Data("tail".utf8))
+        XCTAssertTrue(socket.sent.isEmpty)
+        XCTAssertTrue(socket.cancelled)
+    }
+
+    @MainActor
+    func testEndDistinguishesOffsetGapFromCompleteExit() async {
+        let host = ScratchHost()
+        let model = await attached(host)
+        model.end(row.id)
+        await settle { model.endState == .draining }
+        host.sockets[0].deliver(frame("exit", 9))
+        await settle { model.phase == .ended }
+        XCTAssertEqual(model.endState, .incomplete)
+        model.activate(false)
+        model.activate(true)
+        XCTAssertEqual(model.endState, .incomplete)
+        XCTAssertEqual(host.offsets, [0])
+    }
+
+    @MainActor
+    func testSocketLossDuringDrainKeepsIncompleteTranscriptReadOnly() async {
+        let host = ScratchHost()
+        let model = await attached(host)
+        model.end(row.id)
+        await settle { model.endState == .draining }
+        host.sockets[0].cancel()
+        await settle { model.phase == .ended }
+        XCTAssertEqual(model.endState, .incomplete)
+        XCTAssertFalse(model.acceptsInput)
+        model.resume()
+        XCTAssertEqual(host.offsets, [0])
+    }
+
+    @MainActor
+    func testLeavingBeforeEndReplyDoesNotLoseConfirmedStop() async {
+        let host = ScratchHost()
+        host.holdEnd = true
+        let model = await attached(host)
+        model.end(row.id)
+        await settle { host.endReply != nil }
+        model.activate(false)
+        model.activate(true)
+        model.end(row.id)
+        XCTAssertFalse(model.acceptsInput)
+        host.endReply?.resume()
+        await settle { model.phase == .ended }
+        XCTAssertEqual(model.endState, .incomplete)
+        XCTAssertEqual(host.ended, [row.id])
+        XCTAssertEqual(host.offsets, [0])
+    }
+
+    @MainActor
+    func testExitBeforeLostReplyRemainsAuthoritative() async {
+        let host = ScratchHost()
+        host.holdEnd = true
+        let model = await attached(host)
+        model.end(row.id)
+        await settle { host.endReply != nil }
+        host.sockets[0].deliver(frame("exit", 2))
+        await settle { model.phase == .ended }
+        host.endReply?.resume(throwing: CodeFailure.disconnected)
+        await Task.yield()
+        XCTAssertEqual(model.phase, .ended)
+        XCTAssertNil(model.endState)
+        XCTAssertNil(model.actionError)
+    }
+
+    @MainActor
+    func testUnknownStopSurvivesStreamLossAndFailedReattachUntilVerifiedHello() async {
+        let host = ScratchHost()
+        host.holdEnd = true
+        let model = await attached(host)
+        model.end(row.id)
+        await settle { host.endReply != nil }
+        host.sockets[0].cancel()
+        await settle { model.phase == .disconnected }
+        host.failOpen = true
+        host.endReply?.resume(throwing: CodeFailure.disconnected)
+        await settle { model.endState == .uncertain && model.phase == .disconnected }
+        host.rows = []
+        model.showPicker()
+        await settle { model.phase == .choosing }
+        XCTAssertTrue(model.shells.isEmpty)
+        model.switchTab(row.id)
+        await settle { model.phase == .disconnected }
+        XCTAssertEqual(model.endState, .uncertain)
+        XCTAssertFalse(model.acceptsInput)
+        host.failOpen = false
+        host.rows = [row]
+        model.resume()
+        await settle { model.acceptsInput }
+        XCTAssertNil(model.endState)
+        XCTAssertEqual(host.ended, [row.id])
+        XCTAssertEqual(host.offsets, [0, 2])
+        model.activate(false)
+    }
+
+    @MainActor
+    func testRefusedEndAndAmbiguousEndAreDifferent() async {
+        let host = ScratchHost()
+        let model = await attached(host)
+        host.refuse = true
+        model.end(row.id)
+        await settle { !model.updating }
+        XCTAssertEqual(model.actionError, .end)
+        XCTAssertTrue(model.acceptsInput)
+        model.actionError = nil
+        host.refuse = false
+        host.holdEnd = true
+        model.end(row.id)
+        await settle { host.endReply != nil }
+        host.endReply?.resume(throwing: CodeFailure.disconnected)
+        await settle { model.endState == .uncertain }
+        XCTAssertNil(model.actionError)
+        XCTAssertFalse(model.acceptsInput)
+        model.end(row.id)
+        XCTAssertEqual(host.ended, [row.id])
+        host.sockets[0].deliver(frame("exit", 2))
+        await settle { model.phase == .ended }
+        XCTAssertNil(model.endState)
+    }
+
+    @MainActor
+    private func attached(_ host: ScratchHost) async -> CodeSession {
+        let model = CodeSession(host: host)
+        model.activate(true)
+        await settle { model.phase == .choosing }
+        model.choose(row)
+        await settle { model.phase == .live }
+        return model
+    }
+
+    @MainActor
+    func testSearchJoinsSoftWrapsButPreservesHardBreaksAndLastRow() {
+        let display = CodeDisplay()
+        let terminal = display.view.getTerminal()
+        terminal.resize(cols: 12, rows: 4)
+        display.view.feed(text: "0123456789ne" + "edle\r\nne\r\nedle")
+        let snapshot = CodeSearch(terminal: terminal)
+        XCTAssertEqual(snapshot.matches("needle").count, 1)
+        XCTAssertEqual(snapshot.matches("ne\nedle").count, 1)
+        XCTAssertTrue(snapshot.text.hasSuffix("edle"))
     }
 }

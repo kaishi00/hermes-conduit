@@ -54,7 +54,7 @@ struct CodeTerminalPage: View {
     }
 
     private var watching: Bool { active && connected && supported && scene == .active }
-    private var typing: Bool { watching && session.phase == .live }
+    private var typing: Bool { watching && session.acceptsInput }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -75,12 +75,28 @@ struct CodeTerminalPage: View {
                     .background(Color.black)
                     .clipped()
                 if typing && keyboardShown { navigationKeys }
-                if !connected {
-                    Text(AppLocalization.string("Disconnected")).padding(8)
-                } else if session.phase == .disconnected {
-                    retry
+                switch session.endState {
+                case .requesting:
+                    Text(AppLocalization.string("Ending terminal…")).padding(8)
+                case .draining:
+                    Text(AppLocalization.string("Waiting for final output…")).padding(8)
+                case .uncertain:
+                    Text(AppLocalization.string("Couldn’t confirm whether the terminal ended. Check the host before trying again."))
+                        .padding(8)
+                    if watching && session.phase != .connecting {
+                        Button(AppLocalization.string("Reconnect")) { session.resume() }.buttonStyle(.bordered)
+                    }
+                case .incomplete:
+                    Text(AppLocalization.string("Terminal ended. Some output may be missing.")).padding(8)
+                case nil:
+                    if session.phase == .ended {
+                        Text(AppLocalization.string("Terminal ended")).padding(8)
+                    } else if !connected {
+                        Text(AppLocalization.string("Disconnected")).padding(8)
+                    } else if session.phase == .disconnected {
+                        retry
+                    }
                 }
-                if session.phase == .ended { Text(AppLocalization.string("Terminal ended")).padding(8) }
             } else if session.phase == .disconnected {
                 Spacer()
                 retry
@@ -274,7 +290,7 @@ struct CodeTerminalPage: View {
             Section {
                 Button {
                     resign()
-                    search = CodeSearch(data: display.view.getTerminal().getBufferAsData())
+                    search = CodeSearch(terminal: display.view.getTerminal())
                 } label: { Label(AppLocalization.string("Find in scrollback"), systemImage: "magnifyingglass") }
                 .accessibilityIdentifier("code.find")
                 Button { display.view.scrollDown(lines: 1_000_000) } label: {
@@ -569,6 +585,13 @@ struct CodeSearch: Identifiable {
     let text: String
 
     init(data: Data) { text = String(decoding: data, as: UTF8.self) }
+
+    init(terminal: Terminal) {
+        // SwiftTerm clamps the final position to the active buffer. Its
+        // selection exporter preserves hard breaks and joins soft wraps.
+        text = terminal.getText(start: Position(col: 0, row: 0),
+                                end: Position(col: terminal.cols, row: Int.max))
+    }
 
     func matches(_ query: String) -> [NSRange] {
         guard !query.isEmpty else { return [] }

@@ -45,7 +45,7 @@ struct CodeWorkspace: Hashable {
     }
 }
 
-enum CodeFailure: Error { case invalid, unavailable, changed, disconnected }
+enum CodeFailure: Error { case invalid, unavailable, changed, disconnected, refused }
 
 struct CodeShell: Decodable, Equatable, Identifiable {
     let id: String

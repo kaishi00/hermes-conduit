@@ -15,14 +15,21 @@ final class CodeSession: ObservableObject {
     @Published private(set) var shells: [CodeShell] = []
     @Published private(set) var selected: CodeShell?
     @Published private(set) var tabs: [CodeShell] = []
-    @Published private(set) var updating = false
+    enum EndState {
+        case requesting, draining, uncertain, incomplete
+    }
+
+    @Published private(set) var endState: EndState?
+    @Published private var renaming = false
+    var updating: Bool { renaming || endState == .requesting || endState == .draining }
+    var acceptsInput: Bool { phase == .live && endState == nil }
     enum ActionError: String, Identifiable {
         case rename, end
         var id: String { rawValue }
     }
     @Published var actionError: ActionError?
     private var action: Task<Void, Never>?
-    private var parked: [String: CodeCursor] = [:]
+    private var parked: [String: (cursor: CodeCursor, endState: EndState?)] = [:]
     // Move the renderer together with its cursor, before opening the new socket.
     var showBuffer: ((String?) -> Void)?
     var discardBuffer: ((String) -> Void)?
@@ -50,7 +57,7 @@ final class CodeSession: ObservableObject {
     }
 
     func detach() {
-        guard let id = selected?.id else { return }
+        guard !updating, let id = selected?.id else { return }
         park()
         tabs.removeAll { $0.id == id }
         parked[id] = nil
@@ -60,7 +67,8 @@ final class CodeSession: ObservableObject {
 
     private func park() {
         stop()
-        if let selected { parked[selected.id] = cursor }
+        if let selected { parked[selected.id] = (cursor, endState) }
+        endState = nil
         cursor = CodeCursor()
         selected = nil
         size = nil
@@ -68,7 +76,7 @@ final class CodeSession: ObservableObject {
     }
 
     func showPicker() {
-        guard visible, host.current, selected != nil else { return }
+        guard visible, host.current, selected != nil, !updating else { return }
         park()
         resume()
     }
@@ -85,7 +93,9 @@ final class CodeSession: ObservableObject {
         if let index = tabs.firstIndex(where: { $0.id == row.id }) { tabs[index] = row }
         else { tabs.append(row) }
         selected = row
-        cursor = parked.removeValue(forKey: row.id) ?? CodeCursor()
+        let saved = parked.removeValue(forKey: row.id)
+        cursor = saved?.cursor ?? CodeCursor()
+        endState = saved?.endState
         showBuffer?(row.id)
     }
 
@@ -95,39 +105,75 @@ final class CodeSession: ObservableObject {
     }
 
     func rename(_ id: String, to raw: String) {
-        guard let title = CodeShell.validTitle(raw) else { return }
-        update(id, title: title)
-    }
-
-    func end(_ id: String) { update(id, title: nil) }
-
-    private func update(_ id: String, title: String?) {
-        guard visible, host.current, !updating, phase == .live,
+        guard visible, host.current, !updating, acceptsInput, let title = CodeShell.validTitle(raw),
               let row = selected, row.id == id, row.matches(host.workspace) else { return }
         let visit = generation
-        updating = true
+        renaming = true
         action = Task { [weak self, host] in
-            defer { if self?.generation == visit { self?.updating = false } }
+            defer { if self?.generation == visit { self?.renaming = false } }
             do {
                 guard !Task.isCancelled, host.current else { throw CodeFailure.changed }
-                if let title {
-                    let result = try await host.rename(row, title: title)
-                    guard let self, self.generation == visit, host.current else { return }
-                    guard result.id == id, result.matches(host.workspace),
-                          let i = self.tabs.firstIndex(where: { $0.id == id }) else { throw CodeFailure.invalid }
-                    self.tabs[i] = result
-                    self.selected = result
-                } else {
-                    try await host.end(row)
-                    guard let self, self.generation == visit, host.current else { return }
-                    self.stop()
-                    self.cursor.finish()
-                    self.phase = .ended
-                }
+                let result = try await host.rename(row, title: title)
+                guard let self, self.generation == visit, host.current else { return }
+                guard result.id == id, result.matches(host.workspace),
+                      let i = self.tabs.firstIndex(where: { $0.id == id }) else { throw CodeFailure.invalid }
+                self.tabs[i] = result
+                self.selected = result
             } catch {
-                if self?.generation == visit { self?.actionError = title == nil ? .end : .rename }
+                if self?.generation == visit { self?.actionError = .rename }
             }
         }
+    }
+
+    // A confirmed End belongs to this shell even if the viewer disappears.
+    // Keep the read side open. The host removes the shell from its registry
+    // before sending the last bytes, so reattaching cannot recover them.
+    func end(_ id: String) {
+        guard visible, host.current, !updating, acceptsInput,
+              let row = selected, row.id == id, row.matches(host.workspace) else { return }
+        let visit = generation
+        endState = .requesting
+        queue.removeAll()
+        Task { [weak self, host] in
+            guard self?.generation == visit, host.current else {
+                self?.endFailed(id, refused: true)
+                return
+            }
+            do {
+                try await host.end(row)
+            } catch {
+                self?.endFailed(id, refused: error as? CodeFailure == .refused)
+                return
+            }
+            // An ordered exit can arrive before the HTTP response.
+            guard let self, self.selected?.id == id, self.endState == .requesting else { return }
+            guard self.socket != nil else { self.finish(incomplete: true); return }
+            self.endState = .draining
+            self.waitForExit()
+        }
+    }
+
+    private func endFailed(_ id: String, refused: Bool) {
+        guard selected?.id == id, endState == .requesting else { return }
+        endState = refused ? nil : .uncertain
+        if socket == nil && visible && host.current { resume() }
+        if refused { actionError = .end }
+    }
+
+    private func waitForExit() {
+        let visit = generation
+        action = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(10)) } catch { return }
+            guard let self, self.generation == visit, self.endState == .draining else { return }
+            self.finish(incomplete: true)
+        }
+    }
+
+    private func finish(incomplete: Bool) {
+        endState = incomplete ? .incomplete : nil
+        cursor.finish()
+        stop()
+        phase = .ended
     }
 
     func choose(_ shell: CodeShell) {
@@ -143,7 +189,7 @@ final class CodeSession: ObservableObject {
     }
 
     func resume() {
-        guard visible, !cursor.exited else { return }
+        guard visible, !cursor.exited, !updating else { return }
         run(create: false)
     }
 
@@ -187,8 +233,7 @@ final class CodeSession: ObservableObject {
                         self.draw?(output)
                     }
                     if self.cursor.exited {
-                        self.stop()
-                        self.phase = .ended
+                        self.finish(incomplete: frame.end != self.cursor.end)
                         return
                     }
                     if frame.type == "hello" {
@@ -199,23 +244,42 @@ final class CodeSession: ObservableObject {
                             self.tabs[index] = current
                             self.selected = current
                         }
+                        // Only a new verified hello can settle a lost HTTP reply.
+                        // An absent listing or a failed attach proves nothing.
+                        if frame.terminal?.exited == true {
+                            self.endState = .draining
+                            self.waitForExit()
+                            continue
+                        }
+                        self.endState = nil
                         self.phase = .live
                         if let size = self.size { self.resize(columns: size.columns, rows: size.rows) }
                     }
                 }
             } catch {
                 guard self?.generation == visit else { return }
-                self?.stop()
-                self?.phase = error as? CodeFailure == .unavailable ? .unavailable : .disconnected
+                self?.connectionLost(error)
             }
         }
     }
 
+    private func connectionLost(_ error: Error) {
+        stop()
+        if !cursor.exited {
+            phase = endState == nil && error as? CodeFailure == .unavailable ? .unavailable : .disconnected
+        }
+    }
+
     private func stop() {
+        if endState == .draining {
+            endState = .incomplete
+            cursor.finish()
+            phase = .ended
+        }
         generation &+= 1
         action?.cancel()
         action = nil
-        updating = false
+        renaming = false
         actionError = nil
         reader?.cancel()
         reader = nil
@@ -247,7 +311,7 @@ final class CodeSession: ObservableObject {
 
     /// One ordered sender. Never replay pending input across an interruption.
     private func enqueue(_ frame: [String: Any]) {
-        guard visible, phase == .live, let socket, host.current,
+        guard visible, acceptsInput, let socket, host.current,
               let data = try? JSONSerialization.data(withJSONObject: frame) else { return }
         guard queue.count < 256 else {
             stop()
@@ -265,8 +329,7 @@ final class CodeSession: ObservableObject {
                     try await socket.send(self.queue.removeFirst())
                 } catch {
                     guard visit == self.generation else { return }
-                    self.stop()
-                    self.phase = .disconnected
+                    self.connectionLost(error)
                     return
                 }
             }

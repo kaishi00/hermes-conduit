@@ -73,7 +73,15 @@ final class DashboardCodeHost: CodeHost {
     func end(_ shell: CodeShell) async throws {
         struct Ended: Decodable {}
         guard shell.matches(workspace) else { throw CodeFailure.invalid }
-        let _: Ended = try await request(workspace.endPath(id: shell.id), method: "DELETE")
+        do {
+            let _: Ended = try await request(workspace.endPath(id: shell.id), method: "DELETE")
+        } catch DashboardTicketBridgeError.http(let status, _) where [400, 401, 403, 405, 422, 429].contains(status) {
+            // Missing shell, server errors and transport failures do not say
+            // whether a stop already took effect.
+            throw CodeFailure.refused
+        } catch DashboardTicketBridgeError.signInRequired {
+            throw CodeFailure.refused
+        }
     }
 
     func open(id: String, since: Int) async throws -> CodeSocket {
