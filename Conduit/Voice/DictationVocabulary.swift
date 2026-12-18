@@ -368,6 +368,8 @@ final class DictationVocabularyStore: ObservableObject {
     private var edits: UInt64 = 0
     /// Writes go one at a time, in the order they were made.
     private var writes: Task<Void, Never>?
+    /// A write to the Hermes connected failed since its list was last taken.
+    private var writeFailed = false
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -429,6 +431,7 @@ final class DictationVocabularyStore: ObservableObject {
         keepLocally(kept.words, kept.corrections)
         defaults.set(key, forKey: Self.ownerKey)
         defaults.removeObject(forKey: Self.unsentKey)
+        writeFailed = false
         stash(nil, nil, for: key)
         self.bridge = bridge
         self.profile = profile
@@ -514,9 +517,6 @@ final class DictationVocabularyStore: ObservableObject {
             defaults.set(true, forKey: Self.unsentKey)
             return
         }
-        // A correction learned sends that pair alone: an earlier change that
-        // failed stays unsent after it, and the list here keeps it.
-        let partial = method != "PUT" && defaults.bool(forKey: Self.unsentKey)
         // Unsent until its Hermes answers, so a switch meanwhile keeps it aside.
         defaults.set(true, forKey: Self.unsentKey)
         let (profile, current, edit, previous) = (self.profile, generation, edits, writes)
@@ -526,15 +526,20 @@ final class DictationVocabularyStore: ObservableObject {
             // Another connect first: the change waits for its Hermes, here or
             // kept aside.
             guard current == self.generation else { return }
+            // A correction learned sends that pair alone: after a change that
+            // failed, it stays unsent, and the list here keeps it.
+            let partial = method != "PUT" && self.writeFailed
             do {
                 let saved = try await bridge.requestJSON(
                     path: DashboardPath.withProfile(path, profile: profile), method: method, body: body)
                 guard current == self.generation, edit == self.edits, !partial else { return }
                 // Taken, and no newer edit is on its way.
+                self.writeFailed = false
                 self.defaults.removeObject(forKey: Self.unsentKey)
                 if let host = DictationVocabulary.parse(saved) { self.keepLocally(host.words, host.corrections) }
             } catch {
                 // The Hermes didn't take it: still unsent, it merges in next time.
+                if current == self.generation { self.writeFailed = true }
                 vocabularyLog.notice("\(failure, privacy: .public): \(LogRedaction.describing(error), privacy: .public)")
             }
         }
