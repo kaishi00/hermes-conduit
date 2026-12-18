@@ -162,6 +162,7 @@ final class GeminiLiveConversationController: ObservableObject {
         onWatch: Bool = false,
         acknowledgesOnceStarted: Bool = false,
         language: String? = LiveVoiceLanguage.current,
+        vocabulary: String = DictationVocabulary.liveCallNote(),
         followedBy tail: String = ""
     ) -> String {
         // A Watch call has no read-backs (#451) and no screen to show
@@ -194,7 +195,9 @@ final class GeminiLiveConversationController: ObservableObject {
     """ + personalityInstructions(personality) + memoryInstructions(memory) + speechRule(personality)
         // The call's own blocks, then its language, last of all: a rule
         // stated only before English text loses (issue 1868).
-        + tail + LiveVoiceLanguage.rule(language: language)
+        // The user's own names and terms, and what a transcript of them
+        // often gets wrong (issue 4858).
+        + tail + vocabulary + LiveVoiceLanguage.rule(language: language)
     }
 
     static let showOnScreenParagraph = "Use show_on_screen for anything better seen than heard: charts, tables, forecasts, recipes and other steps, comparisons, images and links, and places as map or place cards. Put the full detail there; once it's shown, say in a sentence that it's on their screen and give the gist: the screen takes the place of a long spoken answer. If it says the screen isn't available, just tell the user."
@@ -634,6 +637,9 @@ final class GeminiLiveConversationController: ObservableObject {
         // The new call's host says again whether it takes photos.
         takesPhotos = true
         transcript = []
+        // Settings may have changed the corrections since the last call.
+        userCorrections = DictationCorrections.load()
+        rawUserText = [:]
         finishedTurn = nil
         hasSentOpening = false
         hasUserSpoken = false
@@ -2083,16 +2089,30 @@ final class GeminiLiveConversationController: ObservableObject {
     private func appendTranscript(_ text: String, speaker: VoiceConversationTranscriptEntry.Speaker) {
         let openID = speaker == .user ? openUserEntry : openAssistantEntry
         if let openID, let index = transcript.firstIndex(where: { $0.id == openID }) {
-            transcript[index].text = speaker == .assistant && restoresDroppedSpaces
+            if speaker == .user {
+                // The user's line with their dictation corrections made,
+                // from the words as heard so far, so a correction made early
+                // never stops a longer one matching later (issue 4858).
+                let heard = (rawUserText[openID] ?? transcript[index].text) + text
+                rawUserText[openID] = heard
+                transcript[index].text = DictationCorrections.apply(heard, corrections: userCorrections)
+                return
+            }
+            transcript[index].text = restoresDroppedSpaces
                 ? Self.joinTranscriptChunk(transcript[index].text, text)
                 : transcript[index].text + text
             return
         }
         // A new line from one side finishes the other side's open line.
         publishFinished(speaker == .user ? openAssistantEntry : openUserEntry)
-        let entry = VoiceConversationTranscriptEntry(speaker: speaker, text: text.trimmingCharacters(in: .whitespaces))
+        let opening = text.trimmingCharacters(in: .whitespaces)
+        let entry = VoiceConversationTranscriptEntry(
+            speaker: speaker,
+            text: speaker == .user ? DictationCorrections.apply(opening, corrections: userCorrections) : opening
+        )
         transcript.append(entry)
         if speaker == .user {
+            rawUserText[entry.id] = opening
             openUserEntry = entry.id
             exchangeUserEntry = entry.id
             // The user speaking starts a new exchange.
@@ -2137,6 +2157,11 @@ final class GeminiLiveConversationController: ObservableObject {
             return true
         }
     }
+
+    /// The person's dictation corrections, read again as each call starts.
+    private var userCorrections = DictationCorrections.load()
+    /// Each user line as heard, before its corrections.
+    private var rawUserText: [UUID: String] = [:]
 
     private func publishFinished(_ entryID: UUID?) {
         guard let entryID,

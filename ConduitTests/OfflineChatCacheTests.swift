@@ -1340,6 +1340,15 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(appState.composerPlaceholder, AppLocalization.string("Read-only saved copy"))
         XCTAssertFalse(appState.composerWaitsForChat)
         XCTAssertFalse(appState.composerTakesText)
+        // With no network an attempt made anyway doesn't make it read as
+        // the chat again: it stays a copy.
+        appState.networkPathUsable = false
+        appState.isConnecting = true
+        XCTAssertEqual(appState.composerPlaceholder, AppLocalization.string("Read-only saved copy"))
+        XCTAssertFalse(appState.composerWaitsForChat)
+        XCTAssertFalse(appState.composerTakesText)
+        appState.isConnecting = false
+        appState.networkPathUsable = true
     }
 
     /// A chat tapped in the saved list shows at once (its saved copy, or its
@@ -1767,7 +1776,7 @@ final class OfflineChatCacheTests: XCTestCase {
     /// A PDF, video, or picture that couldn't render is remembered by key and
     /// size, so its row doesn't read it again; a replaced file gets another
     /// try and Sign Out's purge clears it (issue 4135).
-    func testAFailedPreviewIsRememberedUntilTheFileChangesOrTheCacheIsPurged() {
+    func testAFailedPreviewIsRememberedUntilTheFileChangesOrTheCacheIsPurged() async {
         let key = ArtifactsListKey.thumbnailCacheKey(
             dashboard: nil, profile: "default", path: "/root/out/broken.pdf"
         )
@@ -1775,15 +1784,81 @@ final class OfflineChatCacheTests: XCTestCase {
         let failedAtAnother = ArtifactThumbnailCache.unrenderableKey(for: key, size: 2048)
         XCTAssertFalse(ArtifactThumbnailCache.isUnrenderable(forKey: failedAtOneSize))
 
-        ArtifactThumbnailCache.markUnrenderable(forKey: failedAtOneSize)
+        let started = ArtifactThumbnailCache.currentGeneration
+        ArtifactThumbnailCache.markUnrenderable(forKey: failedAtOneSize, generation: started)
         XCTAssertTrue(ArtifactThumbnailCache.isUnrenderable(forKey: failedAtOneSize))
         XCTAssertFalse(
             ArtifactThumbnailCache.isUnrenderable(forKey: failedAtAnother),
             "A file replaced at the same path gets another try"
         )
 
-        ArtifactThumbnailCache.purge()
+        await ArtifactThumbnailCache.purge().value
         XCTAssertFalse(ArtifactThumbnailCache.isUnrenderable(forKey: failedAtOneSize))
+
+        // A render that fails after the purge, from a load begun before it,
+        // leaves the file its promised try.
+        ArtifactThumbnailCache.markUnrenderable(forKey: failedAtOneSize, generation: started)
+        XCTAssertFalse(ArtifactThumbnailCache.isUnrenderable(forKey: failedAtOneSize))
+    }
+
+    /// A thumbnail is kept on the phone for the next launch, by key and
+    /// size (a file replaced at the same path draws anew), and a purge takes
+    /// the kept files too, and what a load begun before it finds.
+    func testAnArtifactThumbnailIsKeptOnThePhoneUntilThePurge() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ArtifactThumbnails-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let key = ArtifactsListKey.thumbnailCacheKey(dashboard: nil, profile: "default", path: "/root/out/kept.png")
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        }
+        ArtifactThumbnailCache.store(image, forKey: key, size: 1024, generation: ArtifactThumbnailCache.currentGeneration, in: directory)
+        let file = ArtifactThumbnailCache.diskFile(forKey: key, size: 1024, in: directory)
+        for _ in 0..<100 where !FileManager.default.fileExists(atPath: file.path) {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        // The next launch: nothing in memory, the kept file draws.
+        ArtifactThumbnailCache.shared.removeAllObjects()
+        let kept = await ArtifactThumbnailCache.keptImage(forKey: key, size: 1024, generation: ArtifactThumbnailCache.currentGeneration, in: directory)
+        XCTAssertNotNil(kept)
+        XCTAssertNotNil(ArtifactThumbnailCache.shared.object(forKey: key), "held in memory once read")
+        let replaced = await ArtifactThumbnailCache.keptImage(forKey: key, size: 2048, generation: ArtifactThumbnailCache.currentGeneration, in: directory)
+        XCTAssertNil(replaced, "a file replaced at the same path draws anew")
+
+        await ArtifactThumbnailCache.purge(in: directory).value
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertNil(ArtifactThumbnailCache.shared.object(forKey: key))
+
+        // A load that began before the purge keeps nothing, in memory or on
+        // disk: its render lands after the folder went.
+        let before = ArtifactThumbnailCache.currentGeneration
+        await ArtifactThumbnailCache.purge(in: directory).value
+        ArtifactThumbnailCache.store(image, forKey: key, size: 1024, generation: before, in: directory)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(ArtifactThumbnailCache.shared.object(forKey: key))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    /// A thumbnail with transparency is kept as PNG, so its clear parts
+    /// stay clear; an opaque one as JPEG.
+    func testAnArtifactThumbnailWithTransparencyIsKeptAsPNG() throws {
+        let opaqueFormat = UIGraphicsImageRendererFormat()
+        opaqueFormat.opaque = true
+        let opaque = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4), format: opaqueFormat).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+        }
+        let clearFormat = UIGraphicsImageRendererFormat()
+        clearFormat.opaque = false
+        let clear = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4), format: clearFormat).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
+        }
+        let jpeg = try XCTUnwrap(ArtifactThumbnailCache.encoded(opaque))
+        let png = try XCTUnwrap(ArtifactThumbnailCache.encoded(clear))
+        XCTAssertEqual(Array(jpeg.prefix(2)), [0xFF, 0xD8], "opaque is JPEG")
+        XCTAssertEqual(Array(png.prefix(4)), [0x89, 0x50, 0x4E, 0x47], "transparent is PNG")
     }
 
     func testSignOutWipesTheCopy() {
@@ -1860,6 +1935,8 @@ final class OfflineChatCacheTests: XCTestCase {
     }
 
     func testRemovingAnInactiveDashboardWipesOnlyItsCopy() {
+        // Removal saves the list first (issue 4710): the unsigned test host can't write the system Keychain.
+        useInMemoryKeychain()
         let active = SavedDashboard(id: UUID(), label: "One", normalizedURL: "https://one.example")
         let other = SavedDashboard(id: UUID(), label: "Two", normalizedURL: "https://two.example")
         let (appState, store, _) = makeAppState(
@@ -1978,6 +2055,94 @@ final class OfflineChatCacheTests: XCTestCase {
     /// Conduit active again, which retries the restore. One unlock holds,
     /// so the retries don't bring the sheet back in a loop; a newly saved
     /// password or signing out of the dashboard asks again.
+    /// Face ID passing while the scene is inactive (its prompt up) holds the
+    /// privacy shield down until the scene is active again; leaving to the
+    /// background ends the hold, so the switcher's snapshot is shielded.
+    func testAFaceIDUnlockHoldsThePrivacyShieldDownUntilTheSceneIsActive() async {
+        useInMemoryKeychain()
+        let loopback = SavedDashboard(id: UUID(), label: "Local", normalizedURL: "http://127.0.0.1:1")
+        let (appState, store, dashboard) = makeAppState(
+            registry: SavedDashboardRegistry(activeDashboardID: loopback.id, dashboards: [loopback])
+        )
+        seedCopy(store, dashboard: dashboard)
+        KeychainHelper.saveCredentials(
+            DashboardCredentials(baseURL: loopback.normalizedURL, username: "hermes", password: "unused", requiresFaceID: true),
+            dashboardID: dashboard
+        )
+        appState.noteScenePhase(.inactive, scene: AppState.mainWindowScene)
+        appState.unlockWithFaceID = { true }
+
+        appState.loadSavedConnection()
+        await waitUntil { appState.faceIDUnlockedThisLaunch }
+        XCTAssertTrue(appState.biometricUnlockAwaitsActive, "the prompt's inactive stretch holds the shield down")
+
+        appState.noteScenePhase(.active, scene: AppState.mainWindowScene)
+        XCTAssertFalse(appState.biometricUnlockAwaitsActive, "an active scene ends the hold")
+
+        appState.biometricUnlockAwaitsActive = true
+        appState.noteScenePhase(.background, scene: AppState.mainWindowScene)
+        XCTAssertFalse(appState.biometricUnlockAwaitsActive, "leaving to the background ends it too")
+    }
+
+    /// An unlock in a scene whose first frame was already active, before
+    /// any phase was handled, arms no hold, and a first frame counted
+    /// active ends one already armed.
+    func testAFaceIDUnlockInAnActiveFirstFrameHoldsNothing() {
+        let (appState, _, _) = makeAppState()
+        appState.countScenePhaseBeforeAnyHeard(.active, scene: AppState.mainWindowScene)
+        appState.noteBiometricUnlockPassed()
+        XCTAssertFalse(appState.biometricUnlockAwaitsActive, "already active: nothing to wait out")
+
+        let (launching, _, _) = makeAppState()
+        launching.noteBiometricUnlockPassed()
+        XCTAssertTrue(launching.biometricUnlockAwaitsActive, "no phase yet: the launch's inactive stretch is ahead")
+        launching.countScenePhaseBeforeAnyHeard(.active, scene: AppState.mainWindowScene)
+        XCTAssertFalse(launching.biometricUnlockAwaitsActive, "a first frame counted active ends it")
+
+        // A chat window still inactive keeps the merged phase inactive while
+        // the main window goes to the background: the hold ends all the same.
+        let windows = makeAppState().0
+        windows.noteScenePhase(.inactive, scene: AppState.mainWindowScene)
+        windows.noteScenePhase(.inactive, scene: "chat-window:a")
+        windows.noteBiometricUnlockPassed()
+        XCTAssertTrue(windows.biometricUnlockAwaitsActive)
+        windows.noteScenePhase(.background, scene: AppState.mainWindowScene)
+        XCTAssertFalse(windows.biometricUnlockAwaitsActive, "the main window left the prompt's stretch")
+        windows.noteScenePhase(.inactive, scene: AppState.mainWindowScene)
+        XCTAssertFalse(windows.biometricUnlockAwaitsActive, "a later inactive stretch shields again")
+
+        // An unlock that lands while away holds nothing for the return.
+        windows.noteScenePhase(.background, scene: AppState.mainWindowScene)
+        windows.noteScenePhase(.background, scene: "chat-window:a")
+        windows.noteBiometricUnlockPassed()
+        XCTAssertFalse(windows.biometricUnlockAwaitsActive, "unlocked in the background: the return shields")
+    }
+
+    /// An inactive stretch past the prompt's own (the app switcher opened
+    /// before the scene came back) is shielded again: the hold has a limit.
+    func testAFaceIDUnlocksHoldEndsAtItsLimit() async {
+        let (appState, _, _) = makeAppState()
+        appState.biometricUnlockHoldLimit = 0.05
+        appState.noteScenePhase(.inactive, scene: AppState.mainWindowScene)
+        appState.noteBiometricUnlockPassed()
+        XCTAssertTrue(appState.biometricUnlockAwaitsActive)
+        await waitUntil { !appState.biometricUnlockAwaitsActive }
+        XCTAssertFalse(appState.biometricUnlockAwaitsActive, "still inactive past the limit: shielded")
+
+        // A newer unlock's hold isn't ended by an older one's limit.
+        appState.biometricUnlockHoldLimit = 0.05
+        appState.noteBiometricUnlockPassed()
+        appState.biometricUnlockHoldLimit = 30
+        appState.noteBiometricUnlockPassed()
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertTrue(appState.biometricUnlockAwaitsActive, "the first hold's limit passed, the newer one stands")
+        appState.noteScenePhase(.active, scene: AppState.mainWindowScene)
+        XCTAssertTrue(RootView.shouldShowPrivacyShield(
+            scenePhase: .inactive, showLogin: false, showingContent: true, requiresBiometricLock: true,
+            unlockAwaitsActive: appState.biometricUnlockAwaitsActive
+        ))
+    }
+
     func testOneFaceIDUnlockHoldsWhileTheServerCantBeReached() async {
         useInMemoryKeychain()
         // Loopback port 1: nothing listens, so the restore fails as
@@ -4021,6 +4186,30 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertTrue(appState.isOnScreen(pending))
     }
 
+    /// With no network, an attempt the reconnect timer makes anyway leaves a
+    /// pending New Chat saying Connecting…, not flipping to take text.
+    func testAPendingNewChatStaysConnectingThroughAnAttemptWithNoNetwork() {
+        let (appState, store, dashboard) = makeAppState()
+        appState.networkPathUsable = true
+        seedCopy(store, dashboard: dashboard)
+        appState.presentOfflineChatIfAvailable(dashboardID: dashboard)
+        appState.showLogin = false
+        appState.isConnecting = true
+        appState.startNewChat()
+        XCTAssertTrue(appState.showsPendingNewChat)
+        XCTAssertEqual(appState.composerChatOnScreen, .newChat)
+        XCTAssertTrue(appState.composerWaitsForChat, "With a network an attempt takes the message")
+
+        appState.networkPathUsable = false
+        XCTAssertEqual(appState.composerPlaceholder, AppLocalization.string("Connecting…"))
+        XCTAssertFalse(appState.composerWaitsForChat)
+        XCTAssertFalse(appState.composerTakesText)
+        appState.isConnecting = false
+        XCTAssertEqual(appState.composerPlaceholder, AppLocalization.string("Connecting…"))
+        XCTAssertFalse(appState.composerTakesText)
+        appState.networkPathUsable = true
+    }
+
     func testTypingInAPendingNewChatDoesNotPickTheHiddenSavedCopy() {
         let (appState, store, dashboard) = makeAppState()
         seedCopy(store, dashboard: dashboard)
@@ -6004,6 +6193,76 @@ final class OfflineChatCacheTests: XCTestCase {
         state.handleStreamEvent(.sessionInfo(sessionId: "a", snapshot: SessionRuntimeSnapshot(object: ["pending": late])))
         XCTAssertTrue(kept.state.messages.contains { $0.id == "q2" }, "its bubble stays in its rows")
         XCTAssertNil(kept.state.queuedSendRows["adm-2"])
+    }
+
+    /// Hermes 1.0.7 runs a kept chat's waiting messages as one turn, begun
+    /// by a message it doesn't hold (another client's): it still learns
+    /// the turn, and its own later message comes back in its rows at the
+    /// push that lists it started, never in the chat on screen's.
+    func testAKeptChatsBatchedTurnBringsItsLaterMessageBack() throws {
+        let (state, _, _) = makeAppState()
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.isConnected = true
+        state.sessions = [session("a"), session("b")]
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.turnState = .running
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+        // Its own message, waiting in its dock.
+        kept.state.queuedSendRows["adm-2"] = ChatMessage(id: "q1", role: .user, content: "Mine", timestamp: "2")
+        kept.state.queuedSendOrder = ["adm-2"]
+
+        state.noteQueuedTurnStarted(sessionID: "a", admissionID: "adm-1")
+        XCTAssertEqual(kept.state.turnAdmissionID, "adm-1", "the kept chat learns the turn")
+        XCTAssertNil(state.shownChat.turnAdmissionID, "never the chat on screen's")
+
+        let pending: AnyCodable = .array([
+            .object(["admission_id": .string("adm-1"), "status": .string("started"), "text": .string("Theirs"),
+                     "sequence": .number(1), "execution_generation": .number(4)]),
+            .object(["admission_id": .string("adm-2"), "status": .string("started"), "text": .string("Mine"),
+                     "sequence": .number(2), "execution_generation": .number(4)])
+        ])
+        state.handleStreamEvent(.sessionInfo(sessionId: "a", snapshot: SessionRuntimeSnapshot(object: ["pending": pending, "running": .bool(true)])))
+        XCTAssertEqual(kept.state.messages.map(\.id), ["u1", "q1"])
+        XCTAssertNil(kept.state.queuedSendRows["adm-2"])
+        XCTAssertFalse(state.messages.contains { $0.id == "q1" })
+    }
+
+    /// The same with the kept chat's waiting messages read back as stored
+    /// queued rows: the turn's start takes the first, and the batch's
+    /// later one joins it, so none stays behind looking queued.
+    func testAKeptChatsStoredQueuedRowsJoinTheirBatchedTurn() throws {
+        let (state, _, _) = makeAppState()
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.isConnected = true
+        state.sessions = [session("a"), session("b")]
+        state.setActiveSessionState(id: "a")
+        var first = ChatMessage(id: "s1", role: .user, content: "First", timestamp: "2")
+        first.isQueuedPrompt = true
+        var second = ChatMessage(id: "s2", role: .user, content: "Second", timestamp: "3")
+        second.isQueuedPrompt = true
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1"), first, second]
+        state.turnState = .running
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+
+        state.noteQueuedTurnStarted(sessionID: "a", admissionID: "adm-1")
+        let pending: AnyCodable = .array([
+            .object(["admission_id": .string("adm-1"), "status": .string("started"), "text": .string("First"),
+                     "sequence": .number(1), "execution_generation": .number(4)]),
+            .object(["admission_id": .string("adm-2"), "status": .string("started"), "text": .string("Second"),
+                     "sequence": .number(2), "execution_generation": .number(4)])
+        ])
+        state.handleStreamEvent(.sessionInfo(sessionId: "a", snapshot: SessionRuntimeSnapshot(object: ["pending": pending, "running": .bool(true)])))
+        XCTAssertEqual(kept.state.messages.map(\.id), ["u1", "s1"])
+        XCTAssertEqual(kept.state.messages.last?.content, "First\n\nSecond")
     }
 
     func testAKeptChatsComposerTagsItsOwnBotsAndDictatesIntoItsOwnField() async throws {

@@ -712,13 +712,18 @@ extension AppState {
     /// Completes the bootstrap an interrupted connect abandoned (see
     /// `owedPostConnectBootstrap`), on the retained healthy client: the same
     /// profiles + roster evidence, then the connect's own catalog sync and
-    /// resume decision, then the ancillary loads.
+    /// resume decision, then the ancillary loads. The rest of a combined
+    /// group signs in once the open chat has opened, as on a connect (a
+    /// Face ID launch's first connect is cut short by the unlock's inactive
+    /// stretch and lands here); returns whether that pass ran, so the
+    /// caller's own pass after it leaves a dashboard waiting on its retry.
+    @discardableResult
     func runOwedPostConnectBootstrap(
         _ owed: OwedPostConnectBootstrap,
         reconciliationToken token: UUID,
         automaticWorkToken: ChatResumeAutomaticWorkToken?,
         isCurrent: @MainActor () -> Bool
-    ) async {
+    ) async -> Bool {
         let client = owed.client
         let profile = activeProfile
         func stillOwns() -> Bool {
@@ -733,6 +738,10 @@ extension AppState {
             async let profilesLoad: Void = self.loadChatResumeProfiles()
             async let rosterLoad: Void = self.loadChatResumeBotRoster()
             _ = await (profilesLoad, rosterLoad)
+        }
+        botEvidence.onChatOpened = { [weak self] in
+            guard let self, self.client === client else { return }
+            self.connectOtherCombinedDashboards()
         }
         let viewportTransitionGeneration = chatViewportTransitionGeneration
         let ownedAutomaticWorkToken = owed.purpose == .automaticReturn ? automaticWorkToken : nil
@@ -759,7 +768,7 @@ extension AppState {
             publishedCatalog: publishedCatalog,
             automaticWorkToken: ownedAutomaticWorkToken
         )
-        guard stillOwns() else { return }
+        guard stillOwns() else { return botEvidence.ranChatOpenedHook }
         // Mirror `synchronizeTransportContinuation`: an automatic return the
         // user overrode still repairs around the visible conversation.
         if outcome == .automaticIntentInvalidated,
@@ -778,7 +787,7 @@ extension AppState {
                 publishedCatalog: preservedPublishedCatalog,
                 automaticWorkToken: nil
             )
-            guard stillOwns() else { return }
+            guard stillOwns() else { return botEvidence.ranChatOpenedHook }
         }
         // Two independent reads, each guarding its own answer against a switch
         // while it was out: sent together, so the tail waits one round trip for
@@ -786,9 +795,10 @@ extension AppState {
         async let busyInputModeRead: Void = loadChatResumeBusyInputMode(using: client)
         async let displayPreferencesRead: Void = loadChatResumeProfileDisplayPreferences()
         _ = await (busyInputModeRead, displayPreferencesRead)
-        guard stillOwns() else { return }
+        guard stillOwns() else { return botEvidence.ranChatOpenedHook }
         Task { await loadChatResumeSlashCommands() }
         Task { await refreshNotifierPluginStatus() }
+        return botEvidence.ranChatOpenedHook
     }
 
     /// A healthy foreground transition must be observational, not a session

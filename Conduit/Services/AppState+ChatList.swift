@@ -712,6 +712,9 @@ extension AppState {
             offlineChatCache.removeAll()
             keptBotChatCopies.removeAll()
         }
+        // Another combined dashboard's bots drawn from the copies just
+        // removed go with them; ones read this run stay.
+        dropKeptCopyCombinedDashboardBots(dashboardID: dashboardID)
         forgetLeftBackfilledTranscripts(dashboardID: dashboardID)
         // The ring's quota read for it goes too, with when it was asked: the
         // next sign-in may be another account, so its first ring reads anew.
@@ -771,6 +774,15 @@ extension AppState {
         message.role == .system && message.id.hasPrefix("slash-")
     }
 
+    /// Drops other combined dashboards' bots that were drawn from kept
+    /// copies (one dashboard's, or every one's when `dashboardID` is nil);
+    /// ones read this run stay.
+    func dropKeptCopyCombinedDashboardBots(dashboardID: UUID?) {
+        combinedDashboardBots = combinedDashboardBots.filter {
+            (dashboardID != nil && $0.key != dashboardID) || !combinedDashboardBotsAreKeptCopy($0.key)
+        }
+    }
+
     /// Settings' Delete Saved Chats: every dashboard's saved Chats lists,
     /// conversation copies, kept pictures, the chats' command notes and the
     /// answers its screens last showed, on this phone. The chat in use and its picture reads carry
@@ -781,6 +793,9 @@ extension AppState {
         // the messages currently loaded in memory.
         offlineChatCache.removeSavedChats()
         keptBotChatCopies.removeAll()
+        // Other combined dashboards' bots drawn from the rosters just removed
+        // go with them; ones read this run stay.
+        dropKeptCopyCombinedDashboardBots(dashboardID: nil)
         // The ring's quota copied from them goes too; when each was asked
         // stays, so a read still on its way and the next one keep their
         // order and pace (a live read puts the quota back).
@@ -790,6 +805,8 @@ extension AppState {
         forgetLeftBackfilledTranscripts(dashboardID: nil)
         TranscriptImageCache.purge()
         TranscriptPictureMemory.forgetAll()
+        // The Artifacts page's thumbnails kept on the phone too.
+        ArtifactThumbnailCache.purge()
         HTMLPreviewDocuments.shared.removeAll()
         // The summaries describing runs of steps go with the chats.
         forgetStepSummaries(scopePrefix: nil)

@@ -23,6 +23,17 @@ final class WatchVoiceLink: ObservableObject {
     @Published private(set) var isWatchAppInstalled = false
     @Published private(set) var isReachable = false
 
+    /// The Watch session's state read from WatchConnectivity now, not the
+    /// copies above, which a change reaches only once its delegate call
+    /// hops to the main actor: a call deciding whether a Watch may have
+    /// answered reads this.
+    var liveSessionState: (activated: Bool, paired: Bool) {
+        guard WCSession.isSupported() else { return (true, false) }
+        let session = WCSession.default
+        let activated = session.activationState == .activated
+        return (activated, activated && session.isPaired)
+    }
+
     let log = WatchPhoneCallLog.shared
     /// Sets up and serves the Watch's calls.
     private(set) lazy var direct = WatchDirectBroker(link: self)

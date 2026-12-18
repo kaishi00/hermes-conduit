@@ -59,6 +59,9 @@ final class GPTLiveSession {
     /// What of the briefing the host couldn't fit, sent after the start (see
     /// `GPTLiveSessionAnswer.briefingRest`).
     private(set) var briefingRest: String?
+    /// The profile's voice instructions, sent with the briefing after the
+    /// start (see `GPTLiveSessionAnswer.voiceInstructions`).
+    private(set) var voiceInstructions: String?
     /// True when the host made the model speak first: a greeting, or a call
     /// Hermes placed (#544).
     private(set) var greetingApplied = false
@@ -314,6 +317,7 @@ final class GPTLiveSession {
             // starts (issue 2236).
             briefingApplied = answer.briefingApplied && !Self.dropsRequestBriefing(answer)
             briefingRest = briefingApplied ? answer.briefingRest : nil
+            voiceInstructions = briefingApplied ? nil : answer.voiceInstructions
             greetingApplied = answer.greetingApplied
             voiceNote = Self.voiceNote(requested: voice, applied: answer.voice)
             try await peer.acceptAnswer(answer.sdp)

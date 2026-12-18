@@ -70,6 +70,8 @@ final class AppleOnDeviceSpeechTranscriber: DeviceSpeechTranscriptionService {
         request.shouldReportPartialResults = false
         request.taskHint = .dictation
         request.addsPunctuation = true
+        // The person's names and terms, as dictation expects them (issue 4858).
+        request.contextualStrings = DictationVocabulary.hints()
 
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in

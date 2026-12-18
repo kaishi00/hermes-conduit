@@ -47,7 +47,7 @@ enum WatchBridgeDelegation {
     static func statusContext(_ jobs: [(number: Int, title: String, status: String)]) -> String {
         guard !jobs.isEmpty else { return "[Background jobs: none running.]" }
         let lines = jobs.map { "Job \($0.number) (\($0.title)): \(statusName($0.status))" }
-        return "[Background jobs on Hermes: " + lines.joined(separator: "; ") + ".]"
+        return "[Background jobs: " + lines.joined(separator: "; ") + ".]"
     }
 
     /// The host's job status, in GeminiLiveToolBridge.statusName's words.
@@ -225,20 +225,20 @@ enum WatchBridgeDelegation {
     static func followUpReply(_ outcome: WatchJobAnswer.FollowUp) -> (text: String, speakable: Bool) {
         switch outcome {
         case .interrupted(let title):
-            return ("Conduit put the user's words into \(WatchJobAnswer.quoted(title)) at once; Hermes keeps its work so far and changes course now. Its result still follows on the earlier delegation; don't guess it.", false)
+            return ("Conduit put the user's words into \(WatchJobAnswer.quoted(title)) at once; the job keeps its work so far and changes course now. Its result still follows on the earlier delegation; don't guess it.", false)
         case .queued(let title):
-            return ("Conduit passed the user's words to \(WatchJobAnswer.quoted(title)); Hermes takes them right after the step it is finishing. Its result still follows on the earlier delegation; don't guess it.", false)
+            return ("Conduit passed the user's words to \(WatchJobAnswer.quoted(title)); the job takes them right after the step it is finishing. Its result still follows on the earlier delegation; don't guess it.", false)
         case .finished(let title):
-            return (relay("\(WatchJobAnswer.quoted(title)) had already finished, so Hermes didn't get this. Ask the user what they want instead."), true)
+            return (relay("\(WatchJobAnswer.quoted(title)) had already finished, so this didn't reach it. Ask the user what they want instead."), true)
         case .failed(let message):
-            return (relay("Hermes didn't get that (\(message))."), true)
+            return (relay("That didn't go through (\(message))."), true)
         case .unknownJob:
-            return (relay("Hermes didn't get that (that job isn't one this call started)."), true)
+            return (relay("That didn't go through (that job isn't one this call started)."), true)
         }
     }
 
     /// The host's plugin predates follow-ups from the Watch.
-    static let followUpsUnavailable = relay("Hermes didn't get that (\(WatchJobAnswer.followUpsNeedNewerPlugin)).")
+    static let followUpsUnavailable = relay("That didn't go through (\(WatchJobAnswer.followUpsNeedNewerPlugin)).")
 
     /// GeminiLiveToolBridge.relayPrompt, as GPTLiveDelegationBridge.relay.
     static func relay(_ notice: String) -> String {
@@ -248,9 +248,9 @@ enum WatchBridgeDelegation {
     /// Leads a delegation's result when the user kept talking after asking
     /// for it (#379): what they said since comes first. The phone's
     /// GPT-Live call sends the same. Not UI copy.
-    static let resultAfterUserNote = "[The user kept talking after asking for this, so this result waited until they finished. If anything they said since hasn't been answered or passed on to Hermes yet, deal with that first (delegate it if Hermes is needed). Then say that you have the answer to the earlier request and give what follows, as it asks.]\n\n"
+    static let resultAfterUserNote = "[The user kept talking after asking for this, so this result waited until they finished. If anything they said since hasn't been answered or passed on yet, deal with that first (delegate it if it needs work done). Then say that you have the answer to the earlier request and give what follows, as it asks.]\n\n"
 
-    static let noRequest = relay("Hermes didn't get a request to work on. Ask the user what they want done.")
+    static let noRequest = relay("No request came through to work on. Ask the user what they want done.")
 
     /// The call's grant is spent or about to end: a Watch call's access
     /// to Hermes lasts up to half an hour.

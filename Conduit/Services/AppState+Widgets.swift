@@ -286,10 +286,11 @@ extension AppState {
             do { try publisher.updateLanguage(AppLanguageStore.shared.selection.rawValue) }
             catch { /* Retain the last valid snapshot if the cache cannot be written. */ }
         }
-        // The Pulse, Plan limits and Inbox widgets word what they show in the app's language.
+        // The Pulse, Plan limits, Inbox and Needs you widgets word what they show in the app's language.
         reloadPulseWidget()
         reloadUsageWidget()
         reloadInboxWidget()
+        reloadNeedsYouWidget()
     }
 
     func publishWidgetCurrentWorkspace(dashboardID: UUID?, profile: String) {

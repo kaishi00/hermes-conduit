@@ -171,6 +171,27 @@ extension AppState {
         keepWrittenAnswer(answer, for: route, profile: profile, owner: owner, removals: offlineChatCache.removals)
     }
 
+    /// What `keepingRead` kept for the route on another dashboard than the
+    /// one open, or nil: another combined dashboard's copy, which Bots Home
+    /// draws before its kept connection is back.
+    func keptRead<Kept: Decodable>(_ type: Kept.Type, _ route: String, profile: String, dashboardID: UUID) -> Kept? {
+        offlineChatCache.keptAnswer(route, dashboardID: dashboardID, profile: profile).flatMap { Self.decodeKept(type, from: $0) }
+    }
+
+    /// Keeps what another combined dashboard's kept connection read, for
+    /// that dashboard, as its own visit would have: so the next launch
+    /// draws it at once. Not after a wipe since it was asked (`removals`),
+    /// nor over an answer kept since (`turn`, from `nextKeptAnswerTurn`
+    /// as the read was asked).
+    func keepFarRead<Kept: Encodable>(_ value: Kept, as route: String, profile: String, dashboardID: UUID,
+                                      removals: Int, turn: Int) {
+        let scope = Self.keptAnswerScope(dashboardID, profile, route)
+        guard turn > keptAnswerTurnsKept[scope, default: 0], offlineChatCache.removals == removals,
+              let answer = Self.keptJSON(value) else { return }
+        keptAnswerTurnsKept[scope] = turn
+        offlineChatCache.recordAnswer(answer, route: route, dashboardID: dashboardID, profile: profile)
+    }
+
     private static func keptJSON<Kept: Encodable>(_ value: Kept) -> [String: Any]? {
         (try? JSONEncoder().encode(value)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
     }

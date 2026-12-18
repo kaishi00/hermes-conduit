@@ -441,6 +441,9 @@ final class PulseFeedTests: XCTestCase {
     }
 
     func testARemovedDashboardTakesItsRememberedPulseChatWithIt() throws {
+        // Removal saves the list first (issue 4710): the unsigned test host can't write the system Keychain.
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
         let suite = "PulseFeedTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
@@ -1583,6 +1586,9 @@ final class PulseFeedTests: XCTestCase {
     /// out of it, only the newest folds are kept besides the one just made,
     /// and a removed dashboard's go with it.
     func testFoldedBriefsAreKeptPerDashboardAcrossLaunches() throws {
+        // Removal saves the list first (issue 4710): the unsigned test host can't write the system Keychain.
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
         let suite = "PulseFeedTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }

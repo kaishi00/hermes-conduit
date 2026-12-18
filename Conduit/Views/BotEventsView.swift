@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Edit Bot > Events: rules that bring an email, a Slack message, a
 /// message on any other platform the bot's gateway serves, or a webhook
@@ -70,7 +71,8 @@ struct BotEventsView: View {
             ForEach(rules.rules) { rule in
                 NavigationLink {
                     ConnectorEventRuleEditor(rule: rule, sources: rules.sources, webhookRoutes: rules.webhookRoutes,
-                                             botName: botName, isNew: false, save: save, remove: remove)
+                                             botName: botName, isNew: false, save: save, remove: remove,
+                                             preview: rules.supportsPreview ? preview : nil)
                 } label: {
                     SettingsLinkRow(title: rule.shownName, value: Self.summary(rule))
                 }
@@ -80,7 +82,7 @@ struct BotEventsView: View {
             NavigationLink {
                 ConnectorEventRuleEditor(rule: .new(source: rules.sources.first ?? "email"), sources: rules.sources,
                                          webhookRoutes: rules.webhookRoutes, botName: botName, isNew: true,
-                                         save: save, remove: nil)
+                                         save: save, remove: nil, preview: rules.supportsPreview ? preview : nil)
             } label: {
                 SettingsLinkRow(title: AppLocalization.string("Add Rule", table: .bots))
             }
@@ -174,6 +176,11 @@ struct BotEventsView: View {
         return true
     }
 
+    /// Test Rule: this bot's own rules, on the dashboard the editor opened on.
+    private func preview(_ rule: ConnectorEventRule, _ sample: ConnectorEventSample) async throws -> ConnectorEventPreviewOutcome {
+        try await appState.connectorEventsClient(profile: profile).preview(rule, sample: sample)
+    }
+
     private func remove(_ rule: ConnectorEventRule) async -> Bool {
         guard let answer = try? await appState.connectorEventsClient(profile: profile).remove(rule.id) else {
             await load()
@@ -194,6 +201,8 @@ struct ConnectorEventRuleEditor: View {
     let isNew: Bool
     let save: (ConnectorEventRule) async -> Bool
     let remove: ((ConnectorEventRule) async -> Bool)?
+    /// Tests the unsaved rule on a made-up sample; nil when the plugin can't.
+    let preview: ((ConnectorEventRule, ConnectorEventSample) async throws -> ConnectorEventPreviewOutcome)?
 
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
@@ -207,17 +216,31 @@ struct ConnectorEventRuleEditor: View {
     @State private var confirmsDelete = false
     /// Other was picked: the platform is typed.
     @State private var typesSource = false
+    @State private var sample = ConnectorEventSample()
+    @State private var isTesting = false
+    /// Set while the editor is on screen: a test that answers after it was left
+    /// (Back, another dashboard) isn't spoken over the screen that replaced it.
+    @State private var isOnScreen = false
+    /// The last test's answer, with the rule and sample it was asked for: an
+    /// edit to either hides it until the rule is tested again.
+    @State private var tested: (asked: PreviewAsked, outcome: ConnectorEventPreviewOutcome?)?
+    private struct PreviewAsked: Equatable {
+        let rule: ConnectorEventRule
+        let sample: [String: String]
+    }
     private static let other = "\u{0}other"
 
     init(rule: ConnectorEventRule, sources: [String], webhookRoutes: [ConnectorWebhookRoute] = [], botName: String,
          isNew: Bool, save: @escaping (ConnectorEventRule) async -> Bool,
-         remove: ((ConnectorEventRule) async -> Bool)?) {
+         remove: ((ConnectorEventRule) async -> Bool)?,
+         preview: ((ConnectorEventRule, ConnectorEventSample) async throws -> ConnectorEventPreviewOutcome)? = nil) {
         self.sources = sources.contains(rule.source) ? sources : sources + [rule.source]
         self.webhookRoutes = ConnectorWebhookRoute.rows(listed: webhookRoutes, ruleRoutes: rule.routes)
         self.botName = botName
         self.isNew = isNew
         self.save = save
         self.remove = remove
+        self.preview = preview
         _rule = State(initialValue: rule)
         _senders = State(initialValue: rule.senders.joined(separator: ", "))
         _chats = State(initialValue: rule.chats.joined(separator: ", "))
@@ -333,6 +356,9 @@ struct ConnectorEventRuleEditor: View {
                 Toggle(AppLocalization.string("On"), isOn: $rule.enabled)
                     .tint(.conduitAccent)
             }
+            if preview != nil, !draft.source.isEmpty {
+                testSection
+            }
             if let remove, !isNew {
                 SettingsCard {
                     Button(AppLocalization.string("Delete Rule", table: .bots), role: .destructive) {
@@ -355,6 +381,8 @@ struct ConnectorEventRuleEditor: View {
         }
         .disabled(isSaving)
         .onChange(of: appState.activeDashboardID) { _, _ in dismiss() }
+        .onAppear { isOnScreen = true }
+        .onDisappear { isOnScreen = false }
         .navigationTitle(isNew ? AppLocalization.string("New Rule", table: .bots) : rule.shownName)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -403,13 +431,106 @@ struct ConnectorEventRuleEditor: View {
         caption(AppLocalization.string("An event matches when it has any one of these words. Leave both empty to bring every event from the routes you picked.", table: .bots))
     }
 
+    /// The rule as Save would send it: typed lists split, the platform trimmed.
+    private var draft: ConnectorEventRule {
+        var draft = rule
+        draft.senders = ConnectorEventRule.list(senders)
+        draft.chats = ConnectorEventRule.list(chats)
+        draft.words = ConnectorEventRule.list(words)
+        draft.events = ConnectorEventRule.list(events)
+        draft.source = draft.source.trimmingCharacters(in: .whitespaces).lowercased()
+        return draft
+    }
+
+    private var previewAsked: PreviewAsked {
+        let draft = draft
+        return PreviewAsked(rule: draft, sample: sample.fields(isWebhook: draft.isWebhook))
+    }
+
+    /// Test Rule: a made-up event checked against the unsaved rule, in the
+    /// saved rules' order. The sample's fields follow the platform's shape,
+    /// and what's typed stays while the platform is changed.
+    @ViewBuilder
+    private var testSection: some View {
+        ConduitSettingsSection(title: AppLocalization.string("Test Rule", table: .bots), symbol: "checkmark.seal", tint: .green) {
+            caption(AppLocalization.string("Use a sample. No event is sent and no rule is saved.", table: .bots))
+            if draft.isWebhook {
+                TextField(AppLocalization.string("Webhook or MCP Event", table: .bots), text: $sample.route)
+                    .disabled(isTesting)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                TextField(AppLocalization.string("Event types", table: .bots), text: $sample.eventType)
+                    .disabled(isTesting)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                TextField(AppLocalization.string("Event action", table: .bots), text: $sample.action)
+                    .disabled(isTesting)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            } else {
+                TextField(AppLocalization.string("Senders", table: .bots), text: $sample.sender)
+                    .disabled(isTesting)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                TextField(AppLocalization.string("Chats or channels", table: .bots), text: $sample.place)
+                    .disabled(isTesting)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+            TextField(AppLocalization.string("Sample headline", table: .bots), text: $sample.headline)
+                .disabled(isTesting)
+            TextField(AppLocalization.string("Sample message", table: .bots), text: $sample.text, axis: .vertical)
+                .lineLimit(2...6)
+                .disabled(isTesting)
+            HStack {
+                Button(AppLocalization.string("Run Test", table: .bots)) {
+                    Task { await runTest() }
+                }
+                .disabled(isTesting || previewAsked.sample.isEmpty)
+                .accessibilityIdentifier("bot.events.test")
+                Spacer()
+                if isTesting {
+                    ProgressView()
+                } else if let tested, tested.asked == previewAsked {
+                    Text(verbatim: Self.previewWords(tested.outcome))
+                        .scaledFont(.footnote)
+                        .foregroundStyle(tested.outcome == .match ? Color.green : Color.secondary)
+                        .multilineTextAlignment(.trailing)
+                        .accessibilityIdentifier("bot.events.test.result")
+                }
+            }
+        }
+    }
+
+    /// What a test answered; nil is a test that couldn't run.
+    static func previewWords(_ outcome: ConnectorEventPreviewOutcome?) -> String {
+        switch outcome {
+        case .match: return AppLocalization.string("This rule matches.", table: .bots)
+        case .noMatch: return AppLocalization.string("This rule does not match.", table: .bots)
+        case .shadowed: return AppLocalization.string("An earlier rule matches first.", table: .bots)
+        case .off: return AppLocalization.string("This rule is off.", table: .bots)
+        case nil: return AppLocalization.string("Couldn’t test the rule.", table: .bots)
+        }
+    }
+
+    private func runTest() async {
+        guard let preview, !isTesting else { return }
+        let asked = previewAsked
+        let typed = sample
+        isTesting = true
+        tested = nil
+        let outcome = try? await preview(asked.rule, typed)
+        isTesting = false
+        tested = (asked, outcome)
+        // The answer appears beside the button: say it, so VoiceOver needn't look for it,
+        // unless the rule was edited meanwhile and the page hides it, or the editor was left.
+        if isOnScreen, asked == previewAsked {
+            UIAccessibility.post(notification: .announcement, argument: Self.previewWords(outcome))
+        }
+    }
+
     private func commit() async {
-        var saved = rule
-        saved.senders = ConnectorEventRule.list(senders)
-        saved.chats = ConnectorEventRule.list(chats)
-        saved.words = ConnectorEventRule.list(words)
-        saved.events = ConnectorEventRule.list(events)
-        saved.source = saved.source.trimmingCharacters(in: .whitespaces).lowercased()
+        let saved = draft
         isSaving = true
         let done = await save(saved)
         isSaving = false

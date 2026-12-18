@@ -8,6 +8,62 @@
 import SwiftUI
 import UIKit
 
+private enum ScenePrivacyShield {
+    static func isRequired(
+        scenePhase: ScenePhase,
+        showLogin: Bool,
+        showingContent: Bool,
+        requiresBiometricLock: Bool,
+        unlockAwaitsActive: Bool
+    ) -> Bool {
+        // The stretch iOS keeps the scene inactive after Conduit's own Face
+        // ID prompt passed isn't the app switcher: the unlocked app shows,
+        // for that stretch at most (`biometricUnlockHoldLimit`).
+        if scenePhase == .inactive, unlockAwaitsActive { return false }
+        return scenePhase != .active && !showLogin && showingContent && requiresBiometricLock
+    }
+}
+
+/// A sheet is above RootView's shield. Observe the phase inside the sheet:
+/// sheetAboveAll can keep its original content in a separate hosting controller.
+struct NeedsYouWidgetSheet: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @EnvironmentObject private var appState: AppState
+    let requestID: UUID
+
+    static func showsContent(
+        requestID: UUID, presented: NeedsYouWidgetRequest?, scenePhase: ScenePhase,
+        requiresBiometricLock: Bool, unlockAwaitsActive: Bool
+    ) -> Bool {
+        // The binding goes nil on sign-out, even before the sheet finishes dismissing.
+        guard presented?.id == requestID else { return false }
+        return !ScenePrivacyShield.isRequired(
+            scenePhase: scenePhase, showLogin: false, showingContent: true,
+            requiresBiometricLock: requiresBiometricLock, unlockAwaitsActive: unlockAwaitsActive
+        )
+    }
+
+    var body: some View {
+        let visible = Self.showsContent(
+            requestID: requestID, presented: appState.presentedNeedsYouWidgetRequest, scenePhase: scenePhase,
+            requiresBiometricLock: appState.activeDashboardRequiresBiometricLock
+                || appState.floatingCardDashboardRequiresBiometricLock,
+            unlockAwaitsActive: appState.biometricUnlockAwaitsActive
+        )
+        Group {
+            if visible {
+                NeedsYouSheet(store: appState.needsYou)
+            } else {
+                Color(.systemBackground)
+                    .ignoresSafeArea()
+                    .overlay(Image(systemName: "lock.fill").scaledFont(.largeTitle).foregroundStyle(.secondary))
+                    .accessibilityHidden(true)
+            }
+        }
+        .animation(nil, value: visible)
+    }
+}
+
 struct RootView: View {
     @EnvironmentObject var appState: AppState
     @Environment(\.scenePhase) private var scenePhase
@@ -21,9 +77,13 @@ struct RootView: View {
         scenePhase: ScenePhase,
         showLogin: Bool,
         showingContent: Bool,
-        requiresBiometricLock: Bool
+        requiresBiometricLock: Bool,
+        unlockAwaitsActive: Bool = false
     ) -> Bool {
-        scenePhase != .active && !showLogin && showingContent && requiresBiometricLock
+        ScenePrivacyShield.isRequired(
+            scenePhase: scenePhase, showLogin: showLogin, showingContent: showingContent,
+            requiresBiometricLock: requiresBiometricLock, unlockAwaitsActive: unlockAwaitsActive
+        )
     }
 
     static func deferredUntilUnlocked<Value>(_ value: Value?, showLogin: Bool) -> Value? {
@@ -37,7 +97,8 @@ struct RootView: View {
             showLogin: appState.showLogin,
             showingContent: showingContent,
             requiresBiometricLock: appState.activeDashboardRequiresBiometricLock
-                || appState.floatingCardDashboardRequiresBiometricLock
+                || appState.floatingCardDashboardRequiresBiometricLock,
+            unlockAwaitsActive: appState.biometricUnlockAwaitsActive
         )
         if showPrivacyShield != shouldShield {
             showPrivacyShield = shouldShield
@@ -92,6 +153,17 @@ struct RootView: View {
         // unseen until it closes.
         .sheetAboveAll(item: $appState.pendingConnectLink, preferredColorScheme: appState.themePreference.colorScheme) { link in
             ConnectLinkSheet(link: link)
+                .environmentObject(appState)
+        }
+        // A widget tap opens the list, not an approval. Keep the intent
+        // until the primary window is connected and past sign-in; a drop
+        // that takes the sheet down brings it back on reconnect, and only
+        // the user's own dismissal (or sign-out) ends it.
+        .sheetAboveAll(item: Binding(
+            get: { isPrimaryWindow ? appState.presentedNeedsYouWidgetRequest : nil },
+            set: { if $0 == nil, appState.isConnected, !appState.showLogin { appState.needsYouWidgetRequest = nil } }
+        ), preferredColorScheme: appState.themePreference.colorScheme) { request in
+            NeedsYouWidgetSheet(requestID: request.id)
                 .environmentObject(appState)
         }
         // A Link invite, deferred while the sign-in screen is up so saved
@@ -232,6 +304,9 @@ struct RootView: View {
             updatePrivacyShield(for: scenePhase)
         }
         .onChange(of: appState.activeDashboardID) { _, _ in
+            updatePrivacyShield(for: scenePhase)
+        }
+        .onChange(of: appState.biometricUnlockAwaitsActive) { _, _ in
             updatePrivacyShield(for: scenePhase)
         }
         .onAppear {
@@ -1105,7 +1180,7 @@ struct ConnectionStatusIndicator: View {
             return .green
         } else if appState.hidesBriefReconnect {
             return .secondary
-        } else if appState.isRecoveringConnection {
+        } else if appState.showsRecoveringConnection {
             return .orange
         } else {
             return .red
@@ -1131,7 +1206,7 @@ struct ConnectionStatusIndicator: View {
         .animation(ConduitMotion.response, value: appState.isConnected)
         .accessibilityLabel(appState.isConnected
             ? AppLocalization.string("Gateway connected")
-            : (appState.isRecoveringConnection ? AppLocalization.string("Reconnecting…") : AppLocalization.string("Gateway disconnected")))
+            : (appState.showsRecoveringConnection ? AppLocalization.string("Reconnecting…") : AppLocalization.string("Gateway disconnected")))
     }
 }
 

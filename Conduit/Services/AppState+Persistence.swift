@@ -857,11 +857,21 @@ extension AppState {
     /// live one lands. A no-op once any real transcript is on screen.
     func presentOfflineChatIfAvailable(dashboardID: UUID) {
         presentSavedChatListIfAvailable(dashboardID: dashboardID)
+        // A notification tapped to launch Conduit shows its chat over the
+        // one the launch shows, now that the saved list can name it.
+        defer {
+            let notifications = PushNotificationService.shared
+            if let target = notifications.pendingTarget, !notifications.pendingRouteAwaitsCall {
+                showNotificationChatWhileItOpens(target)
+            }
+        }
         // A message an earlier run, or an earlier visit here, left waiting
         // comes back as a draft, once the chat it goes to shows.
         defer { restorePendingSendsLeftBehind(dashboardID: dashboardID) }
         // The dashboard's Bot Chat copies, for the Bot Chats opened from here.
         defer { readKeptBotChatCopies(dashboardID: dashboardID) }
+        // The other combined dashboards' bots, for Bots Home's first frame.
+        defer { seedOtherCombinedDashboardsBotsFromKept() }
         guard offlineChatPresentation == nil, messages.isEmpty else { return }
         let snapshot = offlineChatCache.load(dashboardID: dashboardID, profile: activeProfile)
         // A launch resuming a Bot Chat shows its bot's copy, never the

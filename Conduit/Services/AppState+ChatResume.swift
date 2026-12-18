@@ -327,6 +327,22 @@ extension AppState {
         }
     }
 
+    /// The chat on its way is already drawn, from the saved copy put up
+    /// for it (a tapped notification's, shown as the tap came in): the rows
+    /// on screen aren't the chat being left's, so they needn't hide.
+    var chatOnItsWayShowsItsCopy: Bool {
+        guard showsOfflineChatCopy, let picked = offlineChatPresentation?.picked,
+              let opening = chatScreenOpening, case .chat(let ids) = opening.target else { return false }
+        return !picked.sessionIDs.isDisjoint(with: ids)
+    }
+
+    /// A message now would go to the chat hidden under another on its way
+    /// (issue 4354). Not while that chat's own saved copy is drawn: the
+    /// composer writes to the copy's chat then, and a send waits for it.
+    var chatScreenHoldsSends: Bool {
+        chatScreenAwaitsAnotherChat && !chatOnItsWayShowsItsCopy
+    }
+
     /// The ids a far chat open in place goes by, from its own dashboard's
     /// rows. Two far chats can share a runtime id (AppState+AppLinks.swift),
     /// and the screen holds only that id, so where rows of more than one
@@ -989,9 +1005,30 @@ final class ConnectionBotsRead {
     private let read: @MainActor () async -> Void
     private var task: Task<Void, Never>?
     private var cancelled = false
+    /// Runs once, when the sync says the chat on screen has opened (or
+    /// there was none to open): never from a `value()` that waits for the
+    /// bots ahead of that chat.
+    var onChatOpened: (@MainActor () -> Void)?
+    /// The hook ran: a sync that stopped before its chat opened (a
+    /// notification tap waiting, superseded work) leaves it false, so the
+    /// pass after the sync is the group's first and tries one waiting on a
+    /// retry at once.
+    private(set) var ranChatOpenedHook = false
 
     init(_ read: @escaping @MainActor () async -> Void) {
         self.read = read
+    }
+
+    /// The chat on screen has opened, or there was none to open: the
+    /// hook runs, and the read starts if nothing has started it yet.
+    func chatOpened() {
+        let hook = onChatOpened
+        onChatOpened = nil
+        if !cancelled, let hook {
+            ranChatOpenedHook = true
+            hook()
+        }
+        start()
     }
 
     func start() {

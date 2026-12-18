@@ -40,6 +40,9 @@ protocol GPTLiveSessionControlling: AnyObject {
     /// What of the briefing the host's session couldn't take (with
     /// `briefingApplied`), sent after the start.
     var briefingRest: String? { get }
+    /// The profile's voice instructions, sent with the briefing when the
+    /// host didn't give the model the briefing (issue 4846).
+    var voiceInstructions: String? { get }
     /// True when the host already made the model greet first.
     var greetingApplied: Bool { get }
     /// The path the host confirmed it billed the call on.
@@ -179,7 +182,7 @@ final class GPTLiveConversationController: ObservableObject {
     /// then the call's language, last of all. Kept under
     /// `maxBriefingCharacters`: what Hermes remembers is cut first, then the
     /// persona, so the rules always go out whole.
-    static func briefing(memory: GeminiLiveMemoryContext? = nil, personality: String? = nil, answerLength: LiveVoiceAnswerLength = .standard, onWatch: Bool = false, watchChats: Bool = false, language: String? = LiveVoiceLanguage.current, followedBy tail: String = "") -> String {
+    static func briefing(memory: GeminiLiveMemoryContext? = nil, personality: String? = nil, answerLength: LiveVoiceAnswerLength = .standard, onWatch: Bool = false, watchChats: Bool = false, language: String? = LiveVoiceLanguage.current, vocabulary: String = DictationVocabulary.liveCallNote(), followedBy tail: String = "") -> String {
         let rules = briefingRules(answerLength: answerLength, onWatch: onWatch, watchChats: watchChats)
         // Escaped before counting, so the count is what goes out.
         var persona = (personality ?? "").replacingOccurrences(of: "</hermes_persona>", with: "</ hermes_persona>", options: .caseInsensitive)
@@ -188,7 +191,8 @@ final class GPTLiveConversationController: ObservableObject {
             // The language last, after the persona, the memory and the
             // call's own blocks, which may be in another one: a rule stated
             // only before them loses (issue 1868).
-            rules + personaBlock(persona) + memoryBlock(memoryText) + tail + LiveVoiceLanguage.rule(language: language)
+            // The user's own words (issue 4858) go whole, with the rules.
+            rules + personaBlock(persona) + memoryBlock(memoryText) + tail + vocabulary + LiveVoiceLanguage.rule(language: language)
         }
         var text = assembled()
         var excess = text.unicodeScalars.count - maxBriefingCharacters
@@ -694,6 +698,9 @@ final class GPTLiveConversationController: ObservableObject {
         startAttempt &+= 1
         let attempt = startAttempt
         transcript = []
+        // Settings may have changed the corrections since the last call.
+        userCorrections = DictationCorrections.load()
+        rawUserText = [:]
         voiceNote = nil
         billing = nil
         limitNote = nil
@@ -1260,7 +1267,7 @@ final class GPTLiveConversationController: ObservableObject {
             // may answer each piece out loud.
             if session?.briefingApplied != true {
                 let dialect = session?.dialect ?? .frameless
-                let text = briefingForDialect?(dialect) ?? briefing()
+                let text = GPTLiveProtocol.briefing(briefingForDialect?(dialect) ?? briefing(), withVoiceInstructions: session?.voiceInstructions)
                 let pieces = GPTLiveProtocol.contextAppendMessages(text, channel: .instructions, delegationID: nil, dialect: dialect).count
                 let wireChannel = Self.wireChannelName(for: .instructions, dialect: dialect)
                 let sent = appendContext(text, channel: .instructions, delegationID: nil)
@@ -2717,15 +2724,28 @@ final class GPTLiveConversationController: ObservableObject {
         if let openID, let index = transcript.firstIndex(where: { $0.id == openID }) {
             // GPT-Live's fragments carry their own spaces, and may split a
             // word: joined as they come (Gemini's space repair would add
-            // spaces inside words).
+            // spaces inside words). The user's line gets their dictation
+            // corrections, made from the words as heard so far, so a word
+            // split across fragments or a longer correction still matches
+            // (issue 4858).
+            if speaker == .user {
+                let heard = (rawUserText[openID] ?? transcript[index].text) + text
+                rawUserText[openID] = heard
+                transcript[index].text = DictationCorrections.apply(heard, corrections: userCorrections)
+                return
+            }
             transcript[index].text += text
             return
         }
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
-        let entry = VoiceConversationTranscriptEntry(speaker: speaker, text: trimmed)
+        let entry = VoiceConversationTranscriptEntry(
+            speaker: speaker,
+            text: speaker == .user ? DictationCorrections.apply(trimmed, corrections: userCorrections) : trimmed
+        )
         transcript.append(entry)
         if speaker == .user {
+            rawUserText[entry.id] = trimmed
             numberUserEntry(entry.id)
             openUserEntry = entry.id
             userTurnEntries.append(entry.id)
@@ -2737,11 +2757,17 @@ final class GPTLiveConversationController: ObservableObject {
         }
     }
 
+    /// The person's dictation corrections, read again as each call starts.
+    private var userCorrections = DictationCorrections.load()
+    /// Each user line as heard, before its corrections.
+    private var rawUserText: [UUID: String] = [:]
+
     /// `turn.done` carries the whole turn: it becomes the turn's first entry
     /// and replaces the fragments streamed into any later ones (or adds the
     /// turn when none arrived). Returns its text.
     private func finishTurn(_ entries: [UUID], speaker: VoiceConversationTranscriptEntry.Speaker, text: String) -> String? {
-        let final = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let final = speaker == .user ? DictationCorrections.apply(trimmed, corrections: userCorrections) : trimmed
         guard let first = entries.first, let index = transcript.firstIndex(where: { $0.id == first }) else {
             guard !final.isEmpty else { return nil }
             let entry = VoiceConversationTranscriptEntry(speaker: speaker, text: final)
@@ -2751,8 +2777,12 @@ final class GPTLiveConversationController: ObservableObject {
         }
         guard !final.isEmpty else { return transcript[index].text }
         transcript[index].text = final
+        if speaker == .user { rawUserText[first] = trimmed }
         let later = Set(entries.dropFirst())
-        if !later.isEmpty { transcript.removeAll { later.contains($0.id) } }
+        if !later.isEmpty {
+            transcript.removeAll { later.contains($0.id) }
+            for id in later { rawUserText[id] = nil }
+        }
         return final
     }
 

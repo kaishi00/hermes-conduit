@@ -77,6 +77,12 @@ struct GPTLiveSessionAnswer: Equatable {
     /// for Codex's budget, with its language rule (notifier, issues 4342 and
     /// 4445). Only with `briefingApplied`; nil when it took all of it.
     var briefingRest: String? = nil
+    /// The profile's own voice instructions (`voice.gpt_live.instructions`)
+    /// for Conduit to send with its briefing after the start: the host sends
+    /// them when the session didn't take the briefing it seeded them in, as
+    /// on Codex's GA endpoint, where nothing the request carried reaches the
+    /// model (notifier, issue 4846). Nil from an older plugin.
+    var voiceInstructions: String? = nil
     /// True when the host made the model speak first: a greeting (#290) or
     /// the opening of a call Hermes placed (`call_opening`, #544). An older
     /// plugin keeps it silent and the opening is asked for after the call
@@ -320,6 +326,7 @@ final class GPTLiveClient: GPTLiveSessionProviding {
             briefingRest: response["briefing_applied"] as? Bool == true
                 ? (response["briefing_rest"] as? String).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
                 : nil,
+            voiceInstructions: (response["voice_instructions"] as? String).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 },
             greetingApplied: response["greeting_applied"] as? Bool == true,
             billing: billing,
             gaEvents: response["events"] as? String == "ga",

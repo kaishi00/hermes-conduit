@@ -1375,8 +1375,14 @@ struct WorkspaceFileSheet: View {
                                 .padding(.vertical, 8)
                                 .background(.bar)
                         }
-                        WorkspaceCodeEditor(text: draft, language: explorer.preview?.language ?? "text", findRequest: findRequest)
-                            .id(shown.path)
+                        Group {
+                            if WorkspaceFileKind(name: shown.name) == .markdown {
+                                MarkdownDocumentEditor(text: draft, findRequest: findRequest)
+                            } else {
+                                WorkspaceCodeEditor(text: draft, language: explorer.preview?.language ?? "text", findRequest: findRequest)
+                            }
+                        }
+                        .id(shown.path)
                     }
                 } else {
                     reader

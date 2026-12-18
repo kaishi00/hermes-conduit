@@ -123,7 +123,8 @@ final class LiveCallGapOnDeviceTranscriber: LiveCallGapTranscribing {
         guard case .ready = AppleOnDeviceSpeechTranscriber.currentAvailability() else { return nil }
         do {
             let words = try await transcriber.transcribe(audio).trimmingCharacters(in: .whitespacesAndNewlines)
-            return words.isEmpty ? nil : words
+            // With the person's dictation corrections made (issue 4858).
+            return words.isEmpty ? nil : DictationCorrections.apply(words)
         } catch {
             liveCallGapLogger.notice("A call's gap wasn't transcribed: \(String(describing: type(of: error)), privacy: .public)")
             return nil

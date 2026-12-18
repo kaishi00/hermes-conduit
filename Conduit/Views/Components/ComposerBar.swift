@@ -148,6 +148,13 @@ struct ComposerBar: View {
     /// The draft as dictation last wrote it, so the full editor, which
     /// reports every change the same way, can tell it from typing.
     @State private var dictatedDraft: String?
+    /// The whole draft as dictation last wrote it, typed words around it
+    /// included, read against the sent message for the corrections the
+    /// person made (issue 4858). An emptied draft forgets it.
+    @State private var draftAsDictated: String?
+    /// Corrections the last sent message made to its dictation, offered to
+    /// remember; nothing is kept without the person's yes.
+    @State private var correctionOffer: [DictationCorrection] = []
     /// The full-screen editor for long drafts (#335).
     @State private var isShowingFullEditor = false
     /// A send or Stop from the full editor kept focus: the field takes it
@@ -668,6 +675,7 @@ struct ComposerBar: View {
             if mentionsDismissedFor != newValue { mentionsDismissedFor = nil }
             composerErrorMessage = nil
             if newValue.isEmpty {
+                draftAsDictated = nil
                 composerTextHeight = restingTextHeight
             }
             // Show suggestions when actively typing a slash command prefix
@@ -937,6 +945,10 @@ struct ComposerBar: View {
 
             if let composerErrorMessage, !composerErrorMessage.isEmpty {
                 pasteErrorNotice(composerErrorMessage)
+            }
+
+            if !correctionOffer.isEmpty {
+                DictationCorrectionOfferNotice(offer: $correctionOffer)
             }
 
             if let replyReference {
@@ -1263,7 +1275,7 @@ struct ComposerBar: View {
         let turnControl = Self.turnControlExpandsComposer(action: action, restsWhenIdle: restsWhenIdle)
         let hasNotice = showsStateNotice || chat.composerNotice != nil || chat.isCompressingActiveSession
             || updates.inputs.isCheckingSend
-            || shownTakeover != nil || composerErrorMessage != nil
+            || shownTakeover != nil || composerErrorMessage != nil || !correctionOffer.isEmpty
             || !dictationClips.offered(for: dictationClipIdentity, delivering: chat.dictationClipsOnTheirWay).isEmpty
         let pickerUp = showAttachmentMenu || showDocumentPicker || showCamera
         let sheetUp = appState.showModelPicker || appState.showContextSheet || appState.showAgentsSheet
@@ -1495,8 +1507,15 @@ struct ComposerBar: View {
     private var stateNotice: some View {
         VStack(alignment: .leading, spacing: 4) {
             if showsSyncingLine {
+                // With no network nothing is synchronizing: it says so,
+                // with no spinner.
+                let offline = !appState.networkPathUsable && chat.turnState != .unsupportedGateway
                 HStack(spacing: 8) {
-                if chat.turnState != .unsupportedGateway {
+                if offline {
+                    Image(systemName: "wifi.slash")
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                } else if chat.turnState != .unsupportedGateway {
                     ProgressView()
                         .controlSize(.small)
                 } else {
@@ -1505,7 +1524,9 @@ struct ComposerBar: View {
                 }
                 Text(chat.turnState == .unsupportedGateway
                      ? AppLocalization.string("Update this Hermes gateway to recover active turns safely.", table: .chat)
-                     : AppLocalization.string("Synchronizing with Hermes before enabling chat controls", table: .chat))
+                     : offline
+                        ? AppLocalization.string("No network connection")
+                        : AppLocalization.string("Synchronizing with Hermes before enabling chat controls", table: .chat))
                     .scaledFont(.footnote)
                     .foregroundStyle(.secondary)
                     Spacer(minLength: 0)
@@ -2158,7 +2179,7 @@ struct ComposerBar: View {
         // a turn later, so check the live state too, and take the key.
         guard appState.botChatComingOverAnother == nil else { return true }
         // So does another chat on its way over a hidden one (issue 4354).
-        guard !(writesToChatOnScreen && appState.chatScreenAwaitsAnotherChat) else { return true }
+        guard !(writesToChatOnScreen && appState.chatScreenHoldsSends) else { return true }
         // Return stands for Send, which is dictation's Stop while it runs.
         if dictationHoldsSendSlot {
             dictation.tapSlot()
@@ -2186,7 +2207,7 @@ struct ComposerBar: View {
         }
         // Another chat on its way over a hidden one: nothing goes to the
         // hidden chat (issue 4354); the words stay in the field.
-        guard !(writesToChatOnScreen && appState.chatScreenAwaitsAnotherChat) else {
+        guard !(writesToChatOnScreen && appState.chatScreenHoldsSends) else {
             SendTrace.shared.note("Held: another chat is on its way over this one")
             return
         }
@@ -2213,6 +2234,9 @@ struct ComposerBar: View {
         let wasTyping = isFocused || fromFullEditor
         isShowingFullEditor = false
         let submittedText = text
+        // Words typed over the dictation's: offered to remember (issue 4858).
+        correctionOffer = draftAsDictated.map { DictationCorrectionLearner.candidates(dictated: $0, sent: submittedText) } ?? []
+        draftAsDictated = nil
         let submittedAttachments = attachments
         // A slash command leaves the reply attached for the next message.
         let submittedReply = ComposerReplyReference.appliesToDraft(
@@ -2669,6 +2693,7 @@ struct ComposerBar: View {
             }
             let draft = ComposerDictation.draft(before: prefix, dictated: transcript)
             dictatedDraft = draft
+            draftAsDictated = draft
             // The cursor follows the words, so the next dictation or typing
             // carries on after them.
             replaceComposerText(draft, cursorAtEnd: true)
@@ -2709,7 +2734,8 @@ struct ComposerBar: View {
         composerErrorMessage = nil
         Task {
             do {
-                let words = try await dictationClips.retry(clip, transcribe: gateway.transcribe)
+                // With the person's corrections made, as a dictation's are (issue 4858).
+                let words = try await DictationCorrections.apply(dictationClips.retry(clip, transcribe: gateway.transcribe))
                 // The same rule as the send path's, tested there.
                 guard let key = Self.draftKeyToKeep(loaded: key, loadedClearCount: clearCount,
                                                     storeClearCount: draftStore.clearCount(for: key.dashboard)) else { return }
@@ -3299,6 +3325,10 @@ struct ComposerBar: View {
         // A send from the sheet kept focus for the chat it was in, not the
         // one loading now.
         focusesAfterFullEditor = false
+        // What dictation wrote here, and the corrections it offered, are
+        // this chat's draft: they aren't read against the next one.
+        draftAsDictated = nil
+        correctionOffer = []
         if let loadedDraftKey = keptKey {
             saveDraft(for: loadedDraftKey)
             if Self.draftKeysAreEquivalent(

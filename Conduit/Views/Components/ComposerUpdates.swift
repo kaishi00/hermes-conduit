@@ -27,6 +27,8 @@ struct ComposerInputs: Equatable {
     let errorMessage: String?
     let isConnected: Bool
     let hasConnection: Bool
+    /// The notice says No network connection while the phone has no path.
+    let networkPathUsable: Bool
     let lastConnectionFailure: ConnectionFailure?
     let showsConnectionRepair: Bool
     let isCompressing: Bool
@@ -88,6 +90,7 @@ struct ComposerInputs: Equatable {
         errorMessage = appState.errorMessage
         isConnected = chat.chatIsConnected
         hasConnection = appState.connection != nil
+        networkPathUsable = appState.networkPathUsable
         lastConnectionFailure = appState.lastConnectionFailure
         showsConnectionRepair = appState.showsConnectionRepair
         isCompressing = chat.isCompressingActiveSession

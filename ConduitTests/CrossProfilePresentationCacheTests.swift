@@ -1910,6 +1910,38 @@ extension CrossProfilePresentationCacheTests {
     /// screen isn't connected: one with nothing to sign in with waits for a
     /// tap; one whose server didn't answer is down and tried again until
     /// it connects; a kept one whose socket drops is down again.
+    /// A connect's second pass, after its sync, leaves a dashboard the
+    /// first pass left waiting on a retry: no second try at once, no
+    /// doubled backoff. A pass of its own (a return, a switch) still tries it.
+    func testTheSecondPassOfAConnectLeavesADashboardWaitingOnItsRetry() async throws {
+        final class Mints { var count = 0 }
+        let mints = Mints()
+        var operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        operations.mintTicket = { _ in
+            mints.count += 1
+            throw DashboardTicketBridgeError.http(status: 503, detail: "")
+        }
+        let (appState, _, vps, _, _) = try await combinedDashboards(operations: operations)
+        appState.isConnected = true
+        appState.combinedDashboardRetryBaseDelay = 60
+        KeychainHelper.saveConnection(HermesConnection(baseUrl: vps.normalizedURL, ticket: "spent"), dashboardID: vps.id)
+
+        appState.connectOtherCombinedDashboards()
+        await waitUntil { appState.combinedDashboardRetries[vps.id]?.task != nil }
+        XCTAssertEqual(mints.count, 1)
+        XCTAssertEqual(appState.combinedDashboardRetries[vps.id]?.attempt, 1)
+
+        appState.connectOtherCombinedDashboards(leavingWaitingRetries: true)
+        XCTAssertFalse(appState.combinedSignInsUnderWay.contains(vps.id), "its retry waits on")
+        XCTAssertNotNil(appState.combinedDashboardRetries[vps.id]?.task)
+        XCTAssertEqual(mints.count, 1)
+
+        appState.connectOtherCombinedDashboards()
+        XCTAssertTrue(appState.combinedSignInsUnderWay.contains(vps.id), "a pass of its own tries it at once")
+        await waitUntil { !appState.combinedSignInsUnderWay.contains(vps.id) }
+        XCTAssertEqual(mints.count, 2)
+    }
+
     func testACombinedDashboardSaysWhyItIsntConnectedAndOneDownIsTriedAgain() async throws {
         final class Mints {
             var failures = 1; var count = 0; var status = 503
@@ -4024,6 +4056,8 @@ extension CrossProfilePresentationCacheTests {
     func testAFarFaceOnTheChatsStripNarrowsAllInPlace() async throws {
         let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
         let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations)
+        // Mac's Hermes lists the far profile: the switch carries its list.
+        appState.profiles = ["default", "atlas"]
         await appState.switchDashboard(to: vps.id)
         let kept = try XCTUnwrap(appState.runtime(for: mac.id), "Mac is kept")
         kept.isConnected = true
@@ -4081,6 +4115,8 @@ extension CrossProfilePresentationCacheTests {
     func testAFarFaceOnTheTasksStripShowsItsTasksInPlace() async throws {
         let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
         let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations)
+        // Mac's Hermes lists the far profile: the switch carries its list.
+        appState.profiles = ["default", "atlas"]
         await appState.switchDashboard(to: vps.id)
         let kept = try XCTUnwrap(appState.runtime(for: mac.id), "Mac is kept")
         kept.isConnected = true
@@ -4139,6 +4175,8 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertNil(appState.tasksFarProfile, "the one switched to shows its own Tasks")
         await appState.switchDashboard(to: vps.id)
         try XCTUnwrap(appState.runtime(for: mac.id), "Mac is kept again").isConnected = true
+        // A switch retires the screen's jobs (retireCronJobsForDashboardSwitch); VPS's read lands again.
+        appState.cronJobs = [CronJob(enabled: true, id: "here", scheduleDisplay: "every 1h")]
 
         // The dashboard let go ends it.
         XCTAssertTrue(appState.focusTasksOnFarProfile("atlas", in: mac.id))
@@ -4846,6 +4884,112 @@ extension CrossProfilePresentationCacheTests {
         )
         appState.letGoCombinedDashboard(vps.id)
         XCTAssertNil(appState.combinedDashboardBots[vps.id])
+    }
+
+    /// Another combined dashboard's roster read through its kept client is
+    /// kept on the phone for that dashboard, so a launch draws its bots on
+    /// Bots Home's grid from the first frame, as kept copies, before its
+    /// kept connection is back; its first read there still runs, and a
+    /// wipe since the read asked keeps nothing.
+    func testAKeptDashboardsBotsAreKeptOnThePhoneForTheNextLaunch() async throws {
+        final class Counts { var reads = 0 }
+        let counts = Counts()
+        var operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        operations.persistedTranscript = { _, _, _ in .unavailable }
+        let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations)
+        await appState.switchDashboard(to: vps.id)
+        func bot(_ name: String, hidden: Bool = false) -> BotProfile {
+            BotProfile(name: name, botTitle: nil, displayName: name.capitalized, profileDescription: "", model: nil,
+                       provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: hidden,
+                       appearanceColor: nil, canonicalSession: nil, lastActive: nil)
+        }
+        appState.keptDashboardBotRosterReader = { _ in
+            counts.reads += 1
+            return BotRosterSnapshot(bots: [bot("raiden"), bot("nahida", hidden: true)], supportsBotProtocol: true)
+        }
+        await appState.readOtherCombinedDashboardsBots()
+        XCTAssertEqual(counts.reads, 1)
+        appState.offlineChatCache.waitForPendingWrites()
+        let kept = try XCTUnwrap(appState.keptRead(KeptBotRoster.self, AppState.KeptRoute.botRoster,
+                                                   profile: AppState.KeptRoute.everyProfile, dashboardID: mac.id))
+        XCTAssertEqual(kept.bots.map(\.name), ["raiden", "nahida"], "the whole roster, a hidden bot included")
+
+        // The next launch: nothing read this run yet, the kept copy draws.
+        appState.combinedDashboardBots.removeAll()
+        XCTAssertTrue(appState.otherCombinedDashboardsBots.isEmpty)
+        appState.presentOfflineChatIfAvailable(dashboardID: vps.id)
+        let section = try XCTUnwrap(appState.otherCombinedDashboardsBots.first)
+        XCTAssertEqual(section.dashboardID, mac.id)
+        XCTAssertEqual(section.bots.map(\.name), ["raiden"], "a hidden bot stays hidden")
+        XCTAssertTrue(section.bots.allSatisfy(\.isKeptCopy), "nothing writes a kept copy")
+        XCTAssertEqual(appState.combinedDashboardBots[mac.id]?.hiddenBots.map(\.name), ["nahida"])
+        XCTAssertTrue(appState.combinedBotsHomeRostersIn, "the group's order holds from the first frame")
+        // Its kept client still reads, at once, and replaces it.
+        await appState.readOtherCombinedDashboardsBots()
+        XCTAssertEqual(counts.reads, 2, "the kept copy never stands in for a read")
+        XCTAssertFalse(appState.otherCombinedDashboardsBots.first?.bots.first?.isKeptCopy ?? true)
+
+        // A copy already drawn this run isn't put back over a read.
+        appState.presentOfflineChatIfAvailable(dashboardID: vps.id)
+        XCTAssertFalse(appState.otherCombinedDashboardsBots.first?.bots.first?.isKeptCopy ?? true)
+
+        // A Face ID-protected dashboard's copy waits for this launch's Face ID.
+        KeychainHelper.saveCredentials(
+            DashboardCredentials(baseURL: mac.normalizedURL, username: "eric", password: "pw", requiresFaceID: true),
+            dashboardID: mac.id
+        )
+        appState.combinedDashboardBots.removeAll()
+        appState.presentOfflineChatIfAvailable(dashboardID: vps.id)
+        XCTAssertTrue(appState.otherCombinedDashboardsBots.isEmpty, "locked: its bots wait for Face ID")
+        appState.faceIDUnlockedThisLaunch = true
+        appState.presentOfflineChatIfAvailable(dashboardID: vps.id)
+        XCTAssertEqual(appState.otherCombinedDashboardsBots.first?.bots.map(\.name), ["raiden"], "unlocked: drawn")
+        KeychainHelper.clearCredentials(dashboardID: mac.id)
+
+        // An address edited and not taken up yet draws none of the old host's.
+        let macIndex = try XCTUnwrap(appState.savedDashboardRegistry.dashboards.firstIndex { $0.id == mac.id })
+        appState.savedDashboardRegistry.dashboards[macIndex].pendingURL = "https://127.0.0.9:1"
+        appState.combinedDashboardBots.removeAll()
+        appState.presentOfflineChatIfAvailable(dashboardID: vps.id)
+        XCTAssertTrue(appState.otherCombinedDashboardsBots.isEmpty, "a pending address keeps nothing")
+        appState.savedDashboardRegistry.dashboards[macIndex].pendingURL = nil
+
+        // An empty answer (a Hermes still starting) keeps the copy, on the
+        // phone and on the grid drawn from it.
+        appState.combinedDashboardBots.removeAll()
+        appState.presentOfflineChatIfAvailable(dashboardID: vps.id)
+        appState.keptDashboardBotRosterReader = { _ in BotRosterSnapshot(bots: [], supportsBotProtocol: true) }
+        await appState.readOtherCombinedDashboardsBots(force: true)
+        XCTAssertEqual(appState.otherCombinedDashboardsBots.first?.bots.map(\.name), ["raiden"], "the grid keeps it too")
+        // Delete Saved Chats (Settings) takes the grid's copy with the phone's.
+        appState.deleteSavedChats()
+        XCTAssertTrue(appState.otherCombinedDashboardsBots.isEmpty, "wiped with the copies it came from")
+        // The copy back on the phone for the next check.
+        appState.keptDashboardBotRosterReader = { _ in
+            BotRosterSnapshot(bots: [bot("raiden"), bot("nahida", hidden: true)], supportsBotProtocol: true)
+        }
+        await appState.readOtherCombinedDashboardsBots(force: true)
+        appState.keptDashboardBotRosterReader = { _ in BotRosterSnapshot(bots: [], supportsBotProtocol: true) }
+        await appState.readOtherCombinedDashboardsBots(force: true)
+        appState.offlineChatCache.waitForPendingWrites()
+        XCTAssertEqual(appState.keptRead(KeptBotRoster.self, AppState.KeptRoute.botRoster,
+                                         profile: AppState.KeptRoute.everyProfile, dashboardID: mac.id)?.bots.map(\.name),
+                       ["raiden", "nahida"])
+
+        // A wipe while a read is out keeps nothing from it.
+        appState.wipeOfflineChatCache(dashboardID: mac.id)
+        appState.keptDashboardBotRosterReader = { _ in
+            counts.reads += 1
+            await MainActor.run { appState.wipeOfflineChatCache(dashboardID: mac.id) }
+            return BotRosterSnapshot(bots: [bot("raiden")], supportsBotProtocol: true)
+        }
+        await appState.readOtherCombinedDashboardsBots(force: true)
+        appState.offlineChatCache.waitForPendingWrites()
+        XCTAssertNil(appState.keptRead(KeptBotRoster.self, AppState.KeptRoute.botRoster,
+                                       profile: AppState.KeptRoute.everyProfile, dashboardID: mac.id))
+        appState.combinedDashboardBots.removeAll()
+        appState.presentOfflineChatIfAvailable(dashboardID: vps.id)
+        XCTAssertTrue(appState.otherCombinedDashboardsBots.isEmpty, "nothing kept, nothing drawn")
     }
 
     /// Bots Home's mixed order across a combined group: the saved keys
@@ -6989,11 +7133,32 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertFalse(appState.chatNeedsSignIn)
         appState.combinedSignInsUnderWay.insert(mac.id)
 
-        // Without network, the far chat does not claim to be reconnecting.
+        // Without network, the far chat does not claim to be reconnecting,
+        // and says what's wrong.
         appState.networkPathUsable = false
         XCTAssertFalse(appState.chatIsRecoveringConnection)
         XCTAssertFalse(appState.chatHidesBriefReconnect)
+        XCTAssertEqual(appState.chatDisconnectedWord, AppLocalization.string("No network connection"))
         appState.combinedSignInsUnderWay.remove(mac.id)
+
+        // Nor does the screen dashboard, even while an attempt made anyway
+        // runs: the words stay put instead of flipping to Reconnecting… and back.
+        appState.farChat = nil
+        appState.isConnected = false
+        appState.isConnecting = true
+        XCTAssertTrue(appState.isRecoveringConnection, "the attempt itself still counts for what waits on it")
+        XCTAssertFalse(appState.showsRecoveringConnection)
+        XCTAssertFalse(appState.chatIsRecoveringConnection, "so the saved copy's banner stays up")
+        XCTAssertEqual(appState.chatDisconnectedWord, AppLocalization.string("No network connection"))
+        appState.isConnecting = false
+        XCTAssertEqual(appState.chatDisconnectedWord, AppLocalization.string("No network connection"))
+        // The composer redraws on the path alone, so its notice follows it.
+        let offline = ComposerInputs(appState, chat: appState)
+        appState.networkPathUsable = true
+        XCTAssertNotEqual(ComposerInputs(appState, chat: appState), offline, "a path-only change redraws the composer")
+        appState.networkPathUsable = false
+        appState.isConnected = true
+        appState.farChat = FarChatOwner(dashboardID: mac.id, profile: "default")
 
         // Leaving the far chat falls back to the screen dashboard's recovery state.
         appState.networkPathUsable = true

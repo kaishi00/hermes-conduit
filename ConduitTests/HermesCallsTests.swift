@@ -2356,3 +2356,16 @@ private final class HermesRingSettleStubProtocol: URLProtocol {
     }
     override func stopLoading() {}
 }
+
+/// Issue 4822: a phone-answered call's voice waits for its ring's settle only
+/// when a Watch may have answered first.
+final class HermesRingSettleWaitTests: XCTestCase {
+    func testVoiceWaitsOnlyWhenAWatchCouldHaveAnsweredFirst() {
+        XCTAssertFalse(HermesRingSettleWait.awaitsSettle(watchSessionActivated: true, watchPaired: false),
+                       "no Watch paired: nothing answers first")
+        XCTAssertTrue(HermesRingSettleWait.awaitsSettle(watchSessionActivated: true, watchPaired: true))
+        XCTAssertTrue(HermesRingSettleWait.awaitsSettle(watchSessionActivated: false, watchPaired: false),
+                      "a cold launch's session isn't up yet: maybe paired")
+        XCTAssertTrue(HermesRingSettleWait.awaitsSettle(watchSessionActivated: false, watchPaired: true))
+    }
+}

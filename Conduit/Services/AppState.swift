@@ -364,6 +364,7 @@ final class AppState: ObservableObject {
                 PlainHTTPApprovals.shared.revokeOrigins(leftBy: oldValue.dashboards, keeping: savedDashboardRegistry.dashboards)
             }
             if oldValue.activeDashboardID != savedDashboardRegistry.activeDashboardID {
+                clearNeedsYouWidget()
                 // A switch makes the chat on screen this dashboard's until
                 // it clears it, as before.
                 farChat = nil
@@ -472,6 +473,8 @@ final class AppState: ObservableObject {
             shownRuntime.dashboardTicketBridge = newValue
             // A new sign-in: the next forced one asks this bridge.
             if newValue != nil, let dashboardID = activeDashboardID { forcedSignInWasNative[dashboardID] = nil }
+            // Signed out: dictation words stop going to that Hermes.
+            if newValue == nil { DictationVocabularyStore.shared.disconnect() }
         }
     }
     /// Combined dashboards left while connected, each still holding its
@@ -1323,6 +1326,16 @@ final class AppState: ObservableObject {
     /// Every chat Hermes waits on the user in, every profile's (issue 1705;
     /// AppState+NeedsYou). Its own observable, as `chatCards`.
     let needsYou = NeedsYouStore()
+    var needsYouWidgetGeneration: UInt64 = 0
+    /// A finished pass of this dashboard's waits, published once the other
+    /// combined dashboards' reads beside it end.
+    var needsYouWidgetPendingPass: (dashboardID: UUID?, generation: UInt64)?
+    /// An other combined dashboard's waits failed to read since the last
+    /// publish: the widget keeps its stamp (and lets it expire).
+    var needsYouWidgetFarReadFailed = false
+    var needsYouWidgetStoreOverride: NeedsYouWidgetStore?
+    var needsYouWidgetReloadOverride: (() -> Void)?
+    @Published var needsYouWidgetRequest: NeedsYouWidgetRequest?
     /// The other combined dashboards' reads, coalesced apart from this one's.
     let otherCombinedReads = ReadCoalescer()
     /// A chat opened from the Needs you list or banner, to scroll to its
@@ -1343,8 +1356,13 @@ final class AppState: ObservableObject {
             advanceChatViewportExpectedTranscriptRevisionIfNeeded()
             // Hermes' rows take over from the saved copy's in the same
             // update: the chat view draws one or the other, never a mix, and
-            // rows with the same id stay where they are (#1533).
-            if !messages.isEmpty, offlineChatPresentation != nil {
+            // rows with the same id stay where they are (#1533). A picked
+            // chat's copy over another live chat (a tapped notification's,
+            // shown before its open) stays: those rows are the other chat's,
+            // still answering under it, and the picked chat's own open
+            // replaces the copy.
+            if !messages.isEmpty, let copy = offlineChatPresentation,
+               !(copy.isPickedChat && !copy.chatSessionIDs.contains(activeSessionId ?? "")) {
                 offlineChatPresentation = nil
             }
         }
@@ -1531,6 +1549,9 @@ final class AppState: ObservableObject {
     /// The same while a far dashboard's chat opens in place for a tapped
     /// reply push, which begins no open attempt here.
     var farNotificationReplyLandingIDs: Set<String> = []
+    /// A tapped notification's chat put up as the tap came in, before its
+    /// route could run (`showNotificationChatWhileItOpens`).
+    var notificationChatShownEarly: NotificationChatShownEarly?
 
     /// Bumped on every write to `sessions`.
     var sessionsRevision = 0
@@ -2096,6 +2117,7 @@ final class AppState: ObservableObject {
             // authentication failure it must not reappear on the next sign-in.
             // (The files stay until sign-out/removal/switch wipes them.)
             if showLogin {
+                clearNeedsYouWidget()
                 dismissOfflineChatPresentation()
                 dismissSavedChatList()
             }
@@ -5068,6 +5090,20 @@ final class AppState: ObservableObject {
     /// rest of the launch: a switch to another Face ID dashboard doesn't ask
     /// again. Set by the first successful unlock; a cold launch asks.
     var faceIDUnlockedThisLaunch = false
+
+    /// Face ID or Touch ID just passed in Conduit's own prompt, and the
+    /// scene hasn't come back to active yet: iOS keeps it inactive for about
+    /// 2 s while its animation ends (Gridania, 2026-12-18), which isn't the
+    /// app switcher, so the privacy shield stays down. Cleared once the scene
+    /// is active or goes to the background, and past
+    /// `biometricUnlockHoldLimit` in any case: an inactive stretch that long
+    /// is the app switcher or another interruption, which is shielded.
+    @Published var biometricUnlockAwaitsActive = false
+    /// How long an unlock's hold may last: the prompt's own inactive
+    /// stretch was 2.3 s on Gridania (2026-12-18).
+    var biometricUnlockHoldLimit: TimeInterval = 4
+    /// Counts each unlock's hold, so only the newest one's limit ends it.
+    var biometricUnlockHolds = 0
 
     /// Dashboards that ask again despite the launch's unlock: their saved
     /// password was cleared (sign-out, removal, a switch to browser sign-in)

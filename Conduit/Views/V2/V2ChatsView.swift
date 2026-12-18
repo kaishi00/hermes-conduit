@@ -13,6 +13,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 /// One filter in the Chats menu. Starred and the status filters flatten the
 /// list to matching rows; Voice, Scheduled and the other sources keep it
@@ -1194,211 +1195,205 @@ struct V2ChatsView: View {
         )
     }
 
-    /// The filter menu behind `button`.
+    /// The filter menu behind `button`: UIKit's own menu, held still while
+    /// it's open, as SwiftUI's `Menu` scrolled back to the top on every
+    /// redraw of this busy list (HeldMenuButton, issue 4891).
     private func filterMenu<MenuButton: View>(waitingApprovalCount: Int, @ViewBuilder button: () -> MenuButton) -> some View {
-        Menu {
-            if showingProjects {
-                Button {
+        HeldMenuButton(
+            // With Projects showing, the menu only makes projects.
+            accessibilityLabel: showingProjects ? AppLocalization.string("Projects") : AppLocalization.string("Filter", table: .chat),
+            accessibilityValue: [
+                showingProjects ? nil : spokenSelection,
+                waitingApprovalCount > 0 ? AppLocalization.string("\(waitingApprovalCount) waiting for approval", table: .chat) : nil
+            ].compactMap { $0 }.joined(separator: ", "),
+            items: { refresh in filterMenuItems(refresh: refresh) },
+            label: button
+        )
+    }
+
+    /// The filter menu's items, read as it opens.
+    private func filterMenuItems(refresh: @escaping HeldMenu.Refresh) -> [UIMenuElement] {
+        if showingProjects {
+            return [
+                HeldMenu.button(
+                    title: AppLocalization.string("New project"),
+                    systemImage: "folder.badge.plus",
+                    disabled: !canCreateProject
+                ) {
                     Haptics.selection()
                     showProjectCreator = true
-                } label: {
-                    Label("New project", systemImage: "folder.badge.plus")
                 }
-                .disabled(!canCreateProject)
-            } else {
-                // Every profile's waiting chats, beside the filters that
-                // narrow this list to its own.
-                NeedsYouMenuEntry(store: appState.needsYou) { showNeedsYou = true }
-                filterToggle(.all)
-                filterToggle(.starred)
-
-                Section(AppLocalization.string("Status")) {
-                    ForEach(statusFilters, id: \.self) { option in
-                        filterToggle(option)
-                    }
-                }
-
-                if appState.chatDoneFilterAvailable {
-                    Section {
-                        filterToggle(.inProgress)
-                        filterToggle(.done)
-                    }
-                }
-
-                // In All with combined dashboards: one, several or all of
-                // them (issue 3899).
-                if appState.isShowingChatListDashboards {
-                    Section(AppLocalization.string("Dashboards", table: .chat)) {
-                        ForEach(appState.chatListDashboardChoices, id: \.self) { id in
-                            filterToggle(.dashboard(id))
-                        }
-                    }
-                }
-
-                Section(AppLocalization.string("Sources", table: .chat)) {
-                    ForEach(sourceFilters, id: \.self) { option in
-                        filterToggle(option)
-                    }
-                    if sourceChoiceProfile != nil, !hideableSources.isEmpty {
-                        sourcesShownMenu
-                    }
-                }
-
-                if filtersProjects, !filterProjects.isEmpty {
-                    Section {
-                        projectsFilterMenu
-                    }
-                }
-
-                if appState.isAllProfilesChatsOn {
-                    Section {
-                        Toggle(isOn: Binding(
-                            get: { appState.allProfilesGroupsByProfile },
-                            set: { grouped in
-                                Haptics.selection()
-                                appState.setAllProfilesGroupsByProfile(grouped)
-                            }
-                        )) {
-                            Label(AppLocalization.string("Group by profile", table: .chat), systemImage: "rectangle.stack")
-                        }
-                        .menuActionDismissBehavior(.disabled)
-                    }
-                }
-
-                Section {
-                    Button {
-                        Haptics.selection()
-                        showArchivedSessions = true
-                    } label: {
-                        Label("Archived", systemImage: "archivebox")
-                    }
-                    Button {
-                        Haptics.selection()
-                        showPinnedReplies = true
-                    } label: {
-                        Label(AppLocalization.string("Pinned replies", table: .chat), systemImage: "pin")
-                    }
-                    Button {
-                        Haptics.light()
-                        appState.markAllSessionsRead()
-                    } label: {
-                        Label("Mark all as read", systemImage: "envelope.open")
-                    }
-                    // The saved rows aren't the live list it marks.
-                    .disabled(appState.isShowingSavedChatList || !sourceRows(nil).contains { appState.isSessionUnread($0) })
-                }
-            }
-        } label: {
-            button()
+            ]
         }
-        .menuOrder(.fixed)
-        // With Projects showing, the menu only makes projects.
-        .accessibilityLabel(showingProjects ? AppLocalization.string("Projects") : AppLocalization.string("Filter", table: .chat))
-        .macTooltip(showingProjects ? AppLocalization.string("Projects") : AppLocalization.string("Filter", table: .chat))
-        .accessibilityValue([
-            showingProjects ? nil : spokenSelection,
-            waitingApprovalCount > 0 ? AppLocalization.string("\(waitingApprovalCount) waiting for approval", table: .chat) : nil
-        ].compactMap { $0 }.joined(separator: ", "))
+        var items: [UIMenuElement] = []
+        // Every profile's waiting chats, beside the filters that narrow
+        // this list to its own.
+        if appState.offersNeedsYouList {
+            items.append(HeldMenu.button(title: AppLocalization.string("Needs you"), systemImage: "exclamationmark.bubble") {
+                Haptics.selection()
+                showNeedsYou = true
+            })
+        }
+        items.append(filterToggle(.all, refresh: refresh))
+        items.append(filterToggle(.starred, refresh: refresh))
+
+        items.append(HeldMenu.section(AppLocalization.string("Status"), statusFilters.map { filterToggle($0, refresh: refresh) }))
+
+        if appState.chatDoneFilterAvailable {
+            items.append(HeldMenu.section(nil, [filterToggle(.inProgress, refresh: refresh), filterToggle(.done, refresh: refresh)]))
+        }
+
+        // In All with combined dashboards: one, several or all of them
+        // (issue 3899).
+        if appState.isShowingChatListDashboards {
+            items.append(HeldMenu.section(
+                AppLocalization.string("Dashboards", table: .chat),
+                appState.chatListDashboardChoices.map { filterToggle(.dashboard($0), refresh: refresh) }
+            ))
+        }
+
+        var sources: [UIMenuElement] = sourceFilters.map { filterToggle($0, refresh: refresh) }
+        if sourceChoiceProfile != nil, !hideableSources.isEmpty {
+            sources.append(sourcesShownMenu(refresh: refresh))
+        }
+        items.append(HeldMenu.section(AppLocalization.string("Sources", table: .chat), sources))
+
+        if filtersProjects, !filterProjects.isEmpty {
+            items.append(HeldMenu.section(nil, [projectsFilterMenu(refresh: refresh)]))
+        }
+
+        if appState.isAllProfilesChatsOn {
+            items.append(HeldMenu.section(nil, [
+                HeldMenu.toggle(
+                    id: "chats.filter.groupByProfile",
+                    title: AppLocalization.string("Group by profile", table: .chat),
+                    systemImage: "rectangle.stack",
+                    isOn: appState.allProfilesGroupsByProfile,
+                    refresh: refresh
+                ) { grouped in
+                    Haptics.selection()
+                    appState.setAllProfilesGroupsByProfile(grouped)
+                }
+            ]))
+        }
+
+        items.append(HeldMenu.section(nil, [
+            HeldMenu.button(title: AppLocalization.string("Archived"), systemImage: "archivebox") {
+                Haptics.selection()
+                showArchivedSessions = true
+            },
+            HeldMenu.button(title: AppLocalization.string("Pinned replies", table: .chat), systemImage: "pin") {
+                Haptics.selection()
+                showPinnedReplies = true
+            },
+            HeldMenu.button(
+                title: AppLocalization.string("Mark all as read"),
+                systemImage: "envelope.open",
+                // The saved rows aren't the live list it marks.
+                disabled: appState.isShowingSavedChatList || !sourceRows(nil).contains { appState.isSessionUnread($0) }
+            ) {
+                Haptics.light()
+                appState.markAllSessionsRead()
+            }
+        ]))
+        return items
     }
 
     /// One filter as a checkable menu item, with the rows it would list
     /// beside what's already chosen. Filters combine, so the menu stays open
     /// while picking; All, which clears them, closes it.
-    private func filterToggle(_ option: V2SessionFilter) -> some View {
-        Toggle(isOn: Binding(
-            get: { selection.contains(option) },
-            set: { on in
-                // All can't be turned off; pick another filter instead.
-                guard on || option != .all else { return }
-                select(savedSelection.setting(option, on: on))
-            }
-        )) {
-            Label("\(filterTitle(option)) \(String(filterRows(selection.facet(option), searching: false).count))", systemImage: option.symbol)
+    private func filterToggle(_ option: V2SessionFilter, refresh: @escaping HeldMenu.Refresh) -> UIMenuElement {
+        HeldMenu.toggle(
+            id: "chats.filter.\(option)",
+            title: "\(filterTitle(option)) \(String(filterRows(selection.facet(option), searching: false).count))",
+            systemImage: option.symbol,
+            isOn: selection.contains(option),
+            keepsOpen: option != .all,
+            refresh: refresh
+        ) { on in
+            // All can't be turned off; pick another filter instead.
+            guard on || option != .all else { return }
+            select(savedSelection.setting(option, on: on))
         }
-        .menuActionDismissBehavior(option == .all ? .automatic : .disabled)
     }
 
     /// Filter ▸ Projects: every project ticked to start, one tick each, and
     /// the menu stays open while picking. All leaves it as it is, so a
     /// project hidden here stays hidden until it's ticked again.
-    private var projectsFilterMenu: some View {
-        let hidden = hiddenProjects
-        let home = appState.projects.first(where: \.isHome)?.title
-        return Menu {
-            Button {
-                Haptics.selection()
-                setHiddenProjects([])
-            } label: {
-                Label(AppLocalization.string("Show all projects", table: .chat), systemImage: "eye")
+    private func projectsFilterMenu(refresh: @escaping HeldMenu.Refresh) -> UIMenuElement {
+        HeldMenu.submenu(AppLocalization.string("Projects"), systemImage: "folder") {
+            let hidden = hiddenProjects
+            let home = appState.projects.first(where: \.isHome)?.title
+            let toggles = [projectToggle(
+                HiddenChatProjects.noProject,
+                title: home ?? AppLocalization.string("Not in a project", table: .chat),
+                symbol: home == nil ? "tray" : "house",
+                hidden: hidden,
+                refresh: refresh
+            )] + filterProjects.map { project in
+                projectToggle(project.id, title: project.title, symbol: "folder", hidden: hidden, refresh: refresh)
             }
-            .disabled(hiddenProjectCount == 0)
-
-            Section {
-                projectToggle(
-                    HiddenChatProjects.noProject,
-                    title: home ?? AppLocalization.string("Not in a project", table: .chat),
-                    symbol: home == nil ? "tray" : "house",
-                    hidden: hidden
-                )
-                ForEach(filterProjects) { project in
-                    projectToggle(project.id, title: project.title, symbol: "folder", hidden: hidden)
-                }
-            }
-        } label: {
-            Label(AppLocalization.string("Projects"), systemImage: "folder")
+            return [
+                HeldMenu.button(
+                    title: AppLocalization.string("Show all projects", table: .chat),
+                    systemImage: "eye",
+                    disabled: hiddenProjectCount == 0
+                ) {
+                    Haptics.selection()
+                    setHiddenProjects([])
+                },
+                HeldMenu.section(nil, toggles)
+            ]
         }
-        .menuActionDismissBehavior(.disabled)
     }
 
-    private func projectToggle(_ id: String, title: String, symbol: String, hidden: Set<String>) -> some View {
-        Toggle(isOn: Binding(
-            get: { !hidden.contains(id) },
-            set: { shown in
-                var changed = hiddenProjects
-                if shown { changed.remove(id) } else { changed.insert(id) }
-                Haptics.selection()
-                setHiddenProjects(changed)
-            }
-        )) {
-            Label(title, systemImage: symbol)
+    private func projectToggle(_ id: String, title: String, symbol: String, hidden: Set<String>, refresh: @escaping HeldMenu.Refresh) -> UIMenuElement {
+        HeldMenu.toggle(
+            id: "chats.filter.project.\(id)",
+            title: title,
+            systemImage: symbol,
+            isOn: !hidden.contains(id),
+            refresh: refresh
+        ) { shown in
+            var changed = hiddenProjects
+            if shown { changed.remove(id) } else { changed.insert(id) }
+            Haptics.selection()
+            setHiddenProjects(changed)
         }
-        .menuActionDismissBehavior(.disabled)
     }
 
     /// Filter ▸ Sources ▸ Show in Chats: every source ticked to start, and
     /// the ones unticked leave the list, for this profile on this dashboard
     /// (issue 3483). Their own filter above still lists them.
-    private var sourcesShownMenu: some View {
-        let hidden = hiddenSources
-        return Menu {
-            Button {
-                Haptics.selection()
-                setHiddenSources([])
-            } label: {
-                Label(AppLocalization.string("Show all sources", table: .chat), systemImage: "eye")
-            }
-            .disabled(hidden.isEmpty)
-
-            Section {
-                ForEach(hideableSources, id: \.self) { source in
-                    Toggle(isOn: Binding(
-                        get: { !hidden.contains(source) },
-                        set: { shown in
-                            var changed = hiddenSources
-                            if shown { changed.remove(source) } else { changed.insert(source) }
-                            Haptics.selection()
-                            setHiddenSources(changed)
-                        }
-                    )) {
-                        Label(source.label, systemImage: V2SessionFilter.source(source).symbol)
-                    }
-                    .menuActionDismissBehavior(.disabled)
+    private func sourcesShownMenu(refresh: @escaping HeldMenu.Refresh) -> UIMenuElement {
+        HeldMenu.submenu(AppLocalization.string("Show in Chats", table: .chat), systemImage: "eye") {
+            let hidden = hiddenSources
+            let toggles = hideableSources.map { source in
+                HeldMenu.toggle(
+                    id: "chats.filter.shown.\(source.rawValue)",
+                    title: source.label,
+                    systemImage: V2SessionFilter.source(source).symbol,
+                    isOn: !hidden.contains(source),
+                    refresh: refresh
+                ) { shown in
+                    var changed = hiddenSources
+                    if shown { changed.remove(source) } else { changed.insert(source) }
+                    Haptics.selection()
+                    setHiddenSources(changed)
                 }
             }
-        } label: {
-            Label(AppLocalization.string("Show in Chats", table: .chat), systemImage: "eye")
+            return [
+                HeldMenu.button(
+                    title: AppLocalization.string("Show all sources", table: .chat),
+                    systemImage: "eye",
+                    disabled: hidden.isEmpty
+                ) {
+                    Haptics.selection()
+                    setHiddenSources([])
+                },
+                HeldMenu.section(nil, toggles)
+            ]
         }
-        .menuActionDismissBehavior(.disabled)
     }
 
     /// The sources Show in Chats offers: the other apps' that have chats

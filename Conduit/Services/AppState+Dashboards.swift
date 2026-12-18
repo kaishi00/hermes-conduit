@@ -15,6 +15,8 @@ import OSLog
 import UIKit
 import WebKit
 
+private let dashboardsLogger = Logger(subsystem: "com.milim.relay", category: "Dashboards")
+
 extension AppState {
     // MARK: - Dashboard-scoped presentation (#148)
 
@@ -608,9 +610,14 @@ extension AppState {
         // Its kept connection is to the old address, and so is a quiet
         // sign-in still out.
         letGoCombinedDashboard(id)
-        if let previous = savedDashboardRegistry.dashboards[index].pendingURL, previous != url,
+        // Another spelling of the same server is no other address (issue
+        // 4851): a password saved for it still answers there, and for the
+        // server the dashboard is on now.
+        let current = savedDashboardRegistry.dashboards[index].normalizedURL
+        if let previous = savedDashboardRegistry.dashboards[index].pendingURL,
+           !Self.isSameAddress(previous, url), !Self.isSameAddress(previous, current),
            let credentials = KeychainHelper.loadCredentials(dashboardID: id),
-           Self.normalizedDashboardURL(credentials.baseURL) == previous {
+           Self.isSameAddress(Self.normalizedDashboardURL(credentials.baseURL), previous) {
             clearSavedPassword(dashboardID: id)
         }
         var registry = savedDashboardRegistry
@@ -651,28 +658,53 @@ extension AppState {
         // The same host on the other scheme is the same Hermes: what its
         // chats kept stays, and a move to https takes its saved password.
         let sameHermes = sameListener || SavedDashboardAddress.differsOnlyByScheme(newURL, oldURL)
-        KeychainHelper.clearSavedSession(dashboardID: id)
-        if !sameOrigin {
-            KeychainHelper.clearNativeOAuthTokens(dashboardID: id)
-        }
         if let credentials = KeychainHelper.loadCredentials(dashboardID: id),
            Self.normalizedDashboardURL(credentials.baseURL) != newURL {
-            let savedForOld = Self.normalizedDashboardURL(credentials.baseURL) == oldURL
-                || SavedDashboardAddress.isSameListener(Self.normalizedDashboardURL(credentials.baseURL), oldURL)
-            if sameHermes, sameListener || SavedDashboardAddress.isSecure(newURL), savedForOld {
-                KeychainHelper.saveCredentials(
+            // A password Settings saved for the move, under another spelling
+            // of the address it settles on, is the new address's: it takes
+            // that spelling, and a refused write keeps the move waiting.
+            if Self.isSameAddress(Self.normalizedDashboardURL(credentials.baseURL), newURL) {
+                let respelled = KeychainHelper.saveCredentials(
                     DashboardCredentials(baseURL: newURL, username: credentials.username,
                                          password: credentials.password, requiresFaceID: credentials.requiresFaceID),
                     dashboardID: id
                 )
-                // A password that didn't move would still be sent to the old
-                // address, over http after a move to https: it goes instead.
-                if KeychainHelper.loadCredentials(dashboardID: id).map({ Self.normalizedDashboardURL($0.baseURL) }) != newURL {
-                    clearSavedPassword(dashboardID: id)
+                if !respelled {
+                    dashboardsLogger.error("Dashboard move waits: the Keychain refused the saved password at the new address")
+                    return savedDashboardRegistry.dashboard(with: id)
                 }
             } else {
-                clearSavedPassword(dashboardID: id)
+                let savedForOld = Self.normalizedDashboardURL(credentials.baseURL) == oldURL
+                    || SavedDashboardAddress.isSameListener(Self.normalizedDashboardURL(credentials.baseURL), oldURL)
+                if sameHermes, sameListener || SavedDashboardAddress.isSecure(newURL), savedForOld {
+                    let carried = KeychainHelper.saveCredentials(
+                        DashboardCredentials(baseURL: newURL, username: credentials.username,
+                                             password: credentials.password, requiresFaceID: credentials.requiresFaceID),
+                        dashboardID: id
+                    )
+                    // A write the Keychain refused changes nothing (issue 4852):
+                    // within one server the move waits, still staged, for the
+                    // next sign-in to try again, and the password stays where it
+                    // was. A move to https goes on without it, below, so it
+                    // isn't left to be sent over http.
+                    if !carried, sameListener {
+                        dashboardsLogger.error("Dashboard move waits: the Keychain refused the saved password at the new address")
+                        return savedDashboardRegistry.dashboard(with: id)
+                    }
+                    // A password that didn't move would still be sent to the old
+                    // address, over http after a move to https: it goes instead.
+                    if KeychainHelper.loadCredentials(dashboardID: id).map({ Self.normalizedDashboardURL($0.baseURL) }) != newURL {
+                        clearSavedPassword(dashboardID: id)
+                    }
+                } else {
+                    clearSavedPassword(dashboardID: id)
+                }
             }
+        }
+        // After the password, so a move that waits keeps the sign-in it has.
+        KeychainHelper.clearSavedSession(dashboardID: id)
+        if !sameOrigin {
+            KeychainHelper.clearNativeOAuthTokens(dashboardID: id)
         }
         if sameOrigin,
            let access = KeychainHelper.loadCloudflareAccess(dashboardID: id, for: oldURL), access.isConfigured {
@@ -739,16 +771,27 @@ extension AppState {
     /// move would send that dashboard's next sign-in here: it goes too.
     private func dropPendingDashboardMoves(toNormalizedURL url: String) {
         var registry = savedDashboardRegistry
-        for index in registry.dashboards.indices where registry.dashboards[index].pendingURL == url {
+        // Spelled another way, it's the same address (issue 4851).
+        // The dashboard already at the address keeps its own respelling, and
+        // its password.
+        for index in registry.dashboards.indices
+        where registry.dashboards[index].pendingURL.map({ Self.isSameAddress($0, url) }) == true
+            && !Self.isSameAddress(registry.dashboards[index].normalizedURL, url) {
             let id = registry.dashboards[index].id
             if let credentials = KeychainHelper.loadCredentials(dashboardID: id),
-               Self.normalizedDashboardURL(credentials.baseURL) == url {
+               Self.isSameAddress(Self.normalizedDashboardURL(credentials.baseURL), url) {
                 clearSavedPassword(dashboardID: id)
             }
             registry.dashboards[index].pendingURL = nil
         }
         guard registry != savedDashboardRegistry else { return }
         commitDashboardRegistry(registry)
+    }
+
+    /// One server however it's spelled: host case and the scheme's own
+    /// port, as the conflict lookups compare (`isSameListener`).
+    static func isSameAddress(_ a: String, _ b: String) -> Bool {
+        a == b || SavedDashboardAddress.isSameListener(a, b)
     }
 
     private static func normalizedDashboardURL(_ url: String) -> String {
@@ -932,6 +975,10 @@ extension AppState {
         // the boundary below clears them: their last read bookkeeping goes to
         // its ledger, and the target's loads once they're gone.
         readStateWaitsForOutgoingRows = true
+        if let previousDashboardID, previousDashboardID != id {
+            // Fence outstanding widget reads while the outgoing owner is still active.
+            removeLivePagesWidget(dashboardID: previousDashboardID)
+        }
         selectDashboardTarget(id)
         // Pulse's badge, marks and chat are the outgoing dashboard's.
         pulseUnseen = 0
@@ -944,7 +991,6 @@ extension AppState {
             removePulseWidget(dashboardID: previousDashboardID)
             removeUsageWidget(dashboardID: previousDashboardID)
             removeInboxWidget(dashboardID: previousDashboardID)
-            removeLivePagesWidget(dashboardID: previousDashboardID)
         }
         rememberDashboardURL(dashboard.normalizedURL)
         let crossedServer = prepareChatResumeForConnection(to: dashboard.normalizedURL, dashboardID: id, keepingLiveCall: keepsCall)

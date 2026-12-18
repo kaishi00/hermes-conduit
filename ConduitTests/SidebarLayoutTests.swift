@@ -888,6 +888,35 @@ final class SidebarLayoutTests: XCTestCase {
         ]))
     }
 
+    /// The Chats filter menu, held still while open (issue 4891): a pick
+    /// redraws only its own menu's checkmarks, as copies with the titles it
+    /// opened with, and never the submenus, which build their own items as
+    /// they open.
+    @MainActor
+    func testAHeldMenuPickRedrawsOnlyItsOwnMenusCheckmarks() {
+        var picks: [(String, Bool)] = []
+        let refresh: HeldMenu.Refresh = { id, on in picks.append((id, on)) }
+        let starred = HeldMenu.toggle(id: "starred", title: "Starred 3", systemImage: nil, isOn: false, refresh: refresh) { _ in }
+        let all = HeldMenu.toggle(id: "all", title: "All 9", systemImage: nil, isOn: true, keepsOpen: false, refresh: refresh) { _ in }
+        let submenu = HeldMenu.submenu("Show in Chats", systemImage: nil) {
+            [HeldMenu.toggle(id: "shown.telegram", title: "Telegram", systemImage: nil, isOn: true, refresh: refresh) { _ in }]
+        }
+        let menu = UIMenu(children: [all, HeldMenu.section("Sources", [starred, submenu])])
+
+        XCTAssertEqual(HeldMenu.states(in: menu.children), ["all": .on, "starred": .off], "a submenu's items aren't read with its menu's")
+        XCTAssertTrue(HeldMenu.holds("starred", in: menu), "a section's items are its menu's own")
+        XCTAssertFalse(HeldMenu.holds("shown.telegram", in: menu), "a submenu's aren't")
+
+        let redrawn = HeldMenu.restated(menu, ["all": .off, "starred": .on])
+        let section = redrawn.children[1] as? UIMenu
+        let redrawnStarred = section?.children[0] as? UIAction
+        XCTAssertEqual((redrawn.children[0] as? UIAction)?.state, .off)
+        XCTAssertEqual(redrawnStarred?.state, .on)
+        XCTAssertEqual(redrawnStarred?.title, "Starred 3", "the title stays as it opened")
+        XCTAssertFalse(redrawnStarred === starred, "UIKit redraws only new items")
+        XCTAssertTrue(section?.children[1] === submenu, "a submenu is left as it is")
+    }
+
     /// The Chats and drawer menus' Needs you entry watches the store: on a
     /// dashboard whose plugin keeps no list, another combined dashboard's
     /// first wait brings it with nothing else redrawing, and its last one
