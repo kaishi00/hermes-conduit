@@ -530,9 +530,10 @@ extension AppState {
             persistKnownProfiles(nextProfiles)
             // A bot that went takes its confirmations with it; a list of
             // only blank names says nothing about which went.
-            // The confirmations, glow picks and pinned replies below are the
-            // dashboard on screen's: another dashboard's list read in its
-            // scope (New Bot made there in place) leaves them alone.
+            // The confirmations are the dashboard on screen's: another
+            // dashboard's list read in its scope (New Bot made there in
+            // place) leaves them alone. The glow picks and pinned replies
+            // below are the dashboard in scope's, so they go with its list.
             if actingOnRuntimeOnScreen, names.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
                 presentedScreens.forget(profilesOtherThan: nextProfiles)
             }
@@ -541,7 +542,7 @@ extension AppState {
             }
             // A deleted profile's glow pick goes with it, so a new profile
             // given the same name later starts from its photo's color.
-            if !names.isEmpty, actingOnRuntimeOnScreen {
+            if !names.isEmpty {
                 let stale = profileGlowPicks.keys.filter { !nextProfiles.contains($0) }
                 for profile in stale {
                     setProfileGlowColor(nil, for: profile)
