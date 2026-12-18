@@ -7120,6 +7120,11 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(appState.chatDisconnectedWord, AppLocalization.string("No network connection"))
         appState.isConnecting = false
         XCTAssertEqual(appState.chatDisconnectedWord, AppLocalization.string("No network connection"))
+        // The composer redraws on the path alone, so its notice follows it.
+        let offline = ComposerInputs(appState, chat: appState)
+        appState.networkPathUsable = true
+        XCTAssertNotEqual(ComposerInputs(appState, chat: appState), offline, "a path-only change redraws the composer")
+        appState.networkPathUsable = false
         appState.isConnected = true
         appState.farChat = FarChatOwner(dashboardID: mac.id, profile: "default")
 
