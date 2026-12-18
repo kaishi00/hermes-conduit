@@ -83,7 +83,7 @@ final class ClientCertificatesTests: XCTestCase {
         XCTAssertNil(store.credential(for: challenge(host: "hermes.example", port: 443)))
         XCTAssertNil(store.credential(for: challenge(host: "relay.example", port: 8443)))
         XCTAssertNil(store.credential(for: challenge(host: "hermes.example", port: 8443, method: NSURLAuthenticationMethodServerTrust)))
-        XCTAssertEqual(store.summary(forServerURL: "hermes.example:8443")?.subject, "Conduit Test Client")
+        XCTAssertEqual(store.summary(forServerURL: "https://HERMES.example:8443/dashboard")?.subject, "Conduit Test Client")
     }
 
     func testPlainHTTPHasNoCertificateAndRemovingOneTakesItOff() {
