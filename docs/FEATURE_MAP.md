@@ -3608,7 +3608,7 @@ lists the pages whose title matches under In messages (desktop#1499,
 `desktop/src/renderer/src/components/ChatList.tsx`). A card in a chat docked
 from another combined dashboard reads that chat's own dashboard: its page's
 calls go through its own connection. Not applicable: the row on a bot's
-overview (the desktop has no bot overview). Present slides in the full screen view for a marked deck and Create presentation in the Live Pages header (desktop#1971, `desktop/src/shared/livePresentation.ts`, the same controls).
+overview (the desktop has no bot overview). Present slides in the full screen view for a marked deck and Create presentation in the Live Pages header (desktop#1971, `desktop/src/shared/livePresentation.ts`, the same controls). A desktop-only local Presentation editor edits and downloads canonical text slides without changing a host version (desktop#2068, `desktop/src/renderer/src/components/EditablePresentation.tsx` and `desktop/docs/EDITABLE_PRESENTATIONS.md`); the iPhone and iPad can present the same HTML once Hermes publishes it.
 
 **Code**
 - Presentations: `Conduit/Services/LivePresentation.swift` (HTML contract and navigation), `Conduit/Views/V2/V2PagesViews.swift` (draft and viewer; PresentationDeck frames the version at the tap, theme and control size included), `Conduit/Views/Components/HTMLPreviewBlock.swift` (framed's headAddition carries the controls), `ConduitTests/LivePresentationTests.swift`, `docs/LIVE_PRESENTATIONS.md` `docs/examples/live-presentation.html` and README.md (Features)
