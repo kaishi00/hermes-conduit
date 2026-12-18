@@ -274,6 +274,21 @@ extension AppState {
         return configuredLiveVoiceEngine(profile: Self.farCallProfile(profile), gateway: gateway) != nil
     }
 
+    /// Whether a call from Hermes pushed by another combined dashboard, for
+    /// its chat on `profile` there, is answered in place: its chat opens
+    /// on that dashboard's runtime with no switch, and its voice starts
+    /// there (`answerHermesCall`). Kept connected, and in a live mode there
+    /// that says the call's news itself (`hermesCallOpensLive`, read by the
+    /// dashboard's address, so asking hands nothing over). Classic voice
+    /// talks through the voice of the dashboard on screen, so such a call
+    /// switches first, as before.
+    func hermesCallAnswersOnFarDashboard(_ dashboardID: UUID, profile: String) -> Bool {
+        guard let gateway = farCallGateway(dashboardID) else { return false }
+        let profile = Self.farCallProfile(profile)
+        guard let engine = configuredLiveVoiceEngine(profile: profile, gateway: gateway) else { return false }
+        return engine != .localLive || loadVoiceProfilePreferences(profile: profile, gateway: gateway).localLiveAgent
+    }
+
     /// The voice mode `profile` is set to on another combined dashboard,
     /// read by its address as its Settings > Voice shows it, so asking
     /// hands nothing over; nil where a far start can't run there (not

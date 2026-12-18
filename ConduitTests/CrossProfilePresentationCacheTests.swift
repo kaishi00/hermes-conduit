@@ -1340,6 +1340,26 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertFalse(appState.openLiveCallOnFarDashboard(mac.id, profile: "work"))
         XCTAssertTrue(appState.keptDashboardRuntimes[mac.id]?.client === macClient, "nothing handed over")
 
+        // A call from Hermes pushed by Mac is answered there in place only
+        // in a live mode that says its news itself; Classic voice switches.
+        let macRuntimeBefore = try XCTUnwrap(appState.runtime(for: mac.id))
+        XCTAssertFalse(appState.hermesCallAnswersOnFarDashboard(mac.id, profile: "work"), "classic voice there")
+        var workLive = VoiceProfilePreferences()
+        workLive.gptLiveEnabled = true
+        appState.act(onRuntime: macRuntimeBefore) { appState.saveVoiceProfilePreferences(workLive, profile: "work") }
+        XCTAssertTrue(appState.hermesCallAnswersOnFarDashboard(mac.id, profile: "work"), "GPT-Live there")
+        XCTAssertFalse(appState.hermesCallAnswersOnFarDashboard(mac.id, profile: "default"), "read by profile")
+        XCTAssertFalse(appState.hermesCallAnswersOnFarDashboard(vps.id, profile: "work"), "the dashboard on screen's answers as usual")
+        XCTAssertFalse(appState.hermesCallAnswersOnFarDashboard(solo.id, profile: "work"), "one not kept switches")
+        var workLocal = VoiceProfilePreferences()
+        workLocal.localLiveEnabled = true
+        appState.act(onRuntime: macRuntimeBefore) { appState.saveVoiceProfilePreferences(workLocal, profile: "work") }
+        XCTAssertFalse(appState.hermesCallAnswersOnFarDashboard(mac.id, profile: "work"), "Local Live hands the news to classic voice")
+        workLocal.localLiveAgent = true
+        appState.act(onRuntime: macRuntimeBefore) { appState.saveVoiceProfilePreferences(workLocal, profile: "work") }
+        XCTAssertTrue(appState.hermesCallAnswersOnFarDashboard(mac.id, profile: "work"), "its agent mode says it")
+        XCTAssertTrue(appState.keptDashboardRuntimes[mac.id]?.client === macClient, "asking hands nothing over")
+
         // A start on Mac reads Mac's settings and begins a call holding Mac.
         var macPreferences = VoiceProfilePreferences()
         macPreferences.outputMuted = true
@@ -3260,6 +3280,8 @@ extension CrossProfilePresentationCacheTests {
                                              type: HermesCallRequest.type,
                                              call: HermesCallRequest(id: "", kind: .done, title: nil, sessionIDs: ["atlas-chat"]))
         XCTAssertNil(appState.farBotChatPushed(call, in: mac.id), "a call's push switches, as a call does")
+        XCTAssertEqual(appState.farBotChatPushed(call, in: mac.id, callsInPlace: true)?.name, "atlas",
+                       "unless its voice can start there, which the caller checks")
         let tip = ConduitNotificationTarget(profile: "atlas", sessionId: "atlas-tip", dashboardID: mac.id, type: "reply")
         XCTAssertNil(appState.farBotChatPushed(tip, in: mac.id), "an id nothing of that dashboard's names")
         kept.runtime.botChatSessionProfiles["atlas-tip"] = "atlas"
