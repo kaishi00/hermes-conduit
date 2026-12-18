@@ -132,6 +132,20 @@ struct HermesCloudStorage {
     let load: () -> HermesCloudState?
     /// Whether the state was written.
     let save: (HermesCloudState) -> Bool
+    /// Deletes the kept state: a sign-out whose write the Keychain refused
+    /// leaves no sign-in for the next launch to read back (issue 4848).
+    /// Whether none is kept now.
+    let clear: () -> Bool
+
+    init(
+        load: @escaping () -> HermesCloudState?,
+        save: @escaping (HermesCloudState) -> Bool,
+        clear: @escaping () -> Bool = { false }
+    ) {
+        self.load = load
+        self.save = save
+        self.clear = clear
+    }
 
     static let keychain = HermesCloudStorage(
         load: {
@@ -140,6 +154,10 @@ struct HermesCloudStorage {
         save: { state in
             guard let data = try? JSONEncoder().encode(state) else { return false }
             return KeychainHelper.saveHermesCloudState(data)
+        },
+        clear: {
+            KeychainHelper.clearHermesCloudState()
+            return KeychainHelper.loadHermesCloudState() == nil
         }
     )
 }
@@ -231,10 +249,22 @@ final class HermesCloudPortal: ObservableObject {
         return HermesCloudState(portal: portal)
     }
 
-    private func write(_ state: HermesCloudState) {
+    /// Keeps `state` for this run and writes it. `durable`: a state that
+    /// must outlive the run even when the Keychain refuses the write (a
+    /// sign-out), so the kept record is deleted instead and the next launch
+    /// reads no sign-in back (issue 4848).
+    private func write(_ state: HermesCloudState, durable: Bool = false) {
         current = state
         if !storage.save(state) {
-            hermesCloudLogger.error("Hermes Cloud: sign-in not saved; kept for this run")
+            if durable {
+                if storage.clear() {
+                    hermesCloudLogger.error("Hermes Cloud: signed-out state not saved; the kept sign-in was deleted")
+                } else {
+                    hermesCloudLogger.fault("Hermes Cloud: signed-out state not saved and the kept sign-in not deleted; signed out for this run only")
+                }
+            } else {
+                hermesCloudLogger.error("Hermes Cloud: sign-in not saved; kept for this run")
+            }
         }
         signedIn = Self.hasSignIn(state, at: now())
     }
@@ -282,6 +312,8 @@ final class HermesCloudPortal: ObservableObject {
     func finishSignIn(code: String, verifier: String, redirectURI: String) async throws -> HermesCloudListing {
         epoch += 1
         let epoch = self.epoch
+        // The code goes to the same token endpoint: a wait it asked for holds it.
+        try waitOutPortalLimit()
         let tokens: HermesCloudState.Tokens
         do {
             tokens = try portalTokens(await post([
@@ -291,8 +323,10 @@ final class HermesCloudPortal: ObservableObject {
                 "code_verifier": verifier,
                 "redirect_uri": redirectURI,
             ]))
+        } catch let error as PortalHTTPError where error.status == 429 || error.code == "slow_down" {
+            throw portalLimited(error, since: epoch)
         } catch {
-            throw failure(error)
+            throw failure(error, since: epoch)
         }
         guard epoch == self.epoch else { throw HermesCloudError.cancelled }
         // Another team's sign-in lists other agents: what the last one
@@ -308,7 +342,7 @@ final class HermesCloudPortal: ObservableObject {
         epoch += 1
         refreshing?.cancel()
         refreshing = nil
-        write(HermesCloudState(portal: portal))
+        write(HermesCloudState(portal: portal), durable: true)
     }
 
     // MARK: Portal token
@@ -328,6 +362,9 @@ final class HermesCloudPortal: ObservableObject {
             return nil
         }
         if let refreshing { return try await refreshing.value }
+        // The portal's token endpoint is one: a wait it asked for holds
+        // the refresh too (issue 4849).
+        try waitOutPortalLimit()
         let epoch = self.epoch
         let spent = tokens.refreshToken
         let task = Task { @MainActor () throws -> String? in
@@ -355,8 +392,10 @@ final class HermesCloudPortal: ObservableObject {
                     self.write(current)
                 }
                 return nil
+            } catch let error as PortalHTTPError where error.status == 429 || error.code == "slow_down" {
+                throw self.portalLimited(error, since: epoch)
             } catch {
-                throw self.failure(error)
+                throw self.failure(error, since: epoch)
             }
         }
         refreshing = task
@@ -388,10 +427,10 @@ final class HermesCloudPortal: ObservableObject {
             } catch let retry as PortalHTTPError where retry.status == 401 {
                 throw endSignIn(refused: token, epoch: epoch)
             } catch {
-                throw failure(error)
+                throw failure(error, since: epoch)
             }
         } catch {
-            throw failure(error)
+            throw failure(error, since: epoch)
         }
         guard epoch == self.epoch else { throw HermesCloudError.cancelled }
         let rows = body["agents"] as? [Any] ?? []
@@ -450,13 +489,14 @@ final class HermesCloudPortal: ObservableObject {
     /// it gets one renewed token; past that, the agent is out of reach.
     func agentGrant(agent: String, dashboardURL: String) async throws -> NativeOAuthTokenSet {
         guard let address = Self.agentAddress(dashboardURL) else { throw HermesCloudError.insecureAddress }
-        let wait = Int(exchangeNotBefore.timeIntervalSince(now()).rounded(.up))
-        if wait > 0 { throw HermesCloudError.wait(seconds: wait) }
+        try waitOutPortalLimit()
         let epoch = self.epoch
         guard try await boundAgent(at: address) == agent else { throw HermesCloudError.notListed }
         guard var subject = try await accessToken() else { throw ended(since: epoch) }
         // A sign-in meanwhile: another account's token never asks for this agent.
         guard epoch == self.epoch else { throw HermesCloudError.cancelled }
+        // A wait another request took while this one read the list holds it too.
+        try waitOutPortalLimit()
         var attempt = 0
         while true {
             do {
@@ -480,9 +520,7 @@ final class HermesCloudPortal: ObservableObject {
                 )
             } catch let error as PortalHTTPError {
                 if error.status == 429 || error.code == "slow_down" {
-                    let seconds = Self.retrySeconds(error.retryAfter, now: now())
-                    exchangeNotBefore = now().addingTimeInterval(TimeInterval(seconds))
-                    throw HermesCloudError.wait(seconds: seconds)
+                    throw portalLimited(error, since: epoch)
                 }
                 if error.code == "invalid_target" { throw HermesCloudError.accessLost }
                 if error.code == "invalid_grant" || error.status == 401, attempt == 0 {
@@ -498,11 +536,27 @@ final class HermesCloudPortal: ObservableObject {
                 }
                 if error.code == "invalid_grant" || error.status == 403 { throw HermesCloudError.accessLost }
                 if error.status == 401 { throw endSignIn(refused: subject, epoch: epoch) }
-                throw failure(error)
+                throw failure(error, since: epoch)
             } catch {
-                throw failure(error)
+                throw failure(error, since: epoch)
             }
         }
+    }
+
+    /// A wait the portal asked for that hasn't run out yet.
+    private func waitOutPortalLimit() throws {
+        let wait = Int(exchangeNotBefore.timeIntervalSince(now()).rounded(.up))
+        if wait > 0 { throw HermesCloudError.wait(seconds: wait) }
+    }
+
+    /// A 429 or `slow_down` from the token endpoint, on any exchange: its
+    /// Retry-After is kept for all of them. One for a request sent before a
+    /// sign-out or sign-in is nobody's: cancelled, and no wait is kept.
+    private func portalLimited(_ error: PortalHTTPError, since epoch: Int) -> HermesCloudError {
+        guard epoch == self.epoch else { return .cancelled }
+        let seconds = Self.retrySeconds(error.retryAfter, now: now())
+        exchangeNotBefore = now().addingTimeInterval(TimeInterval(seconds))
+        return .wait(seconds: seconds)
     }
 
     /// No portal token left to exchange: the sign-in ended, unless a
@@ -535,6 +589,14 @@ final class HermesCloudPortal: ObservableObject {
     }
 
     // MARK: Requests
+
+    /// A failure of a request sent under sign-in `epoch`: one that lands
+    /// after a sign-out or sign-in is nobody's, so it ends as cancelled and
+    /// shows nothing (issue 4850).
+    private func failure(_ error: Error, since epoch: Int) -> HermesCloudError {
+        guard epoch == self.epoch else { return .cancelled }
+        return failure(error)
+    }
 
     private func failure(_ error: Error) -> HermesCloudError {
         if let error = error as? HermesCloudError { return error }

@@ -451,6 +451,179 @@ final class HermesCloudTests: XCTestCase {
         XCTAssertNil(listed)
     }
 
+    /// Issue 4848: a sign-out the Keychain refuses to write deletes the kept
+    /// sign-in, so the next launch reads none back.
+    func testASignOutTheKeychainRefusesLeavesNoSignInForTheNextLaunch() async throws {
+        kept = HermesCloudState(
+            portal: "https://portal.test",
+            tokens: .init(accessToken: "portal-access", refreshToken: "portal-refresh", expiresAt: clock.timeIntervalSince1970 + 3600)
+        )
+        var refusesWrites = false
+        func launch() -> HermesCloudPortal {
+            HermesCloudPortal(
+                portal: "https://portal.test",
+                storage: HermesCloudStorage(
+                    load: { [unowned self] in kept },
+                    save: { [unowned self] state in
+                        if refusesWrites { return false }
+                        kept = state
+                        return true
+                    },
+                    clear: { [unowned self] in kept = nil; return true }
+                ),
+                sessionConfiguration: configuration(),
+                now: { [unowned self] in clock }
+            )
+        }
+        let portal = launch()
+        XCTAssertTrue(portal.signedIn)
+        refusesWrites = true
+        portal.signOut()
+        XCTAssertFalse(portal.signedIn)
+        XCTAssertNil(kept, "the kept sign-in was deleted")
+        XCTAssertFalse(launch().signedIn, "the next launch isn't signed in again")
+    }
+
+    /// Issue 4849: a 429 on the portal's refresh waits out its Retry-After
+    /// and keeps it, as the agent exchange does: no refresh goes out during
+    /// the wait, and neither does an exchange.
+    func testARefreshThePortalRateLimitsWaitsAndKeepsTheWait() async throws {
+        let portal = portal(tokens: .init(accessToken: "portal-access", refreshToken: "portal-refresh", expiresAt: clock.timeIntervalSince1970 - 10))
+        HermesCloudURLProtocolStub.handler = { request in
+            XCTAssertEqual(hermesCloudBody(request)["grant_type"] as? String, "refresh_token")
+            return (429, ["error": "slow_down"], ["Retry-After": "30"])
+        }
+        do {
+            _ = try await portal.listAgents()
+            XCTFail("A rate-limited refresh listed agents")
+        } catch let error as HermesCloudError {
+            XCTAssertEqual(error, .wait(seconds: 30))
+            XCTAssertFalse(error.endsSignIn)
+        }
+        XCTAssertTrue(portal.signedIn, "a wait keeps the sign-in")
+        HermesCloudURLProtocolStub.requests = []
+        clock = clock.addingTimeInterval(10)
+        do {
+            _ = try await portal.listAgents()
+            XCTFail("A refresh went out during the wait")
+        } catch let error as HermesCloudError {
+            XCTAssertEqual(error, .wait(seconds: 20))
+        }
+        do {
+            _ = try await portal.agentGrant(agent: "agent-1", dashboardURL: "https://furina.agents.test")
+            XCTFail("An exchange went out during the wait")
+        } catch let error as HermesCloudError {
+            XCTAssertEqual(error, .wait(seconds: 20))
+        }
+        XCTAssertTrue(HermesCloudURLProtocolStub.requests.isEmpty)
+    }
+
+    /// Issue 4850: a list that fails after a sign-out is nobody's: it ends
+    /// as cancelled, so the signed-out sheet shows no error for it.
+    func testAListThatFailsAcrossASignOutIsCancelled() async throws {
+        for status in [500, 429] {
+            let portal = portal()
+            HermesCloudURLProtocolStub.handler = { _ in
+                DispatchQueue.main.sync { MainActor.assumeIsolated { portal.signOut() } }
+                return (status, ["error": "busy"], [:])
+            }
+            do {
+                _ = try await portal.listAgents()
+                XCTFail("A list failed across a sign-out listed agents")
+            } catch let error as HermesCloudError {
+                XCTAssertEqual(error, .cancelled, "HTTP \(status)")
+            }
+        }
+        let portal = portal()
+        HermesCloudURLProtocolStub.handler = { _ in
+            DispatchQueue.main.sync { MainActor.assumeIsolated { portal.signOut() } }
+            throw URLError(.timedOut)
+        }
+        do {
+            _ = try await portal.listAgents()
+            XCTFail("A list that timed out across a sign-out listed agents")
+        } catch let error as HermesCloudError {
+            XCTAssertEqual(error, .cancelled)
+        }
+    }
+
+    /// Issue 4850: a 429 that lands after a sign-out is nobody's too: the
+    /// refresh and the exchange end as cancelled, and no wait is kept for
+    /// the next sign-in.
+    func testARateLimitThatLandsAcrossASignOutIsCancelledAndKeepsNoWait() async throws {
+        let refreshing = portal(tokens: .init(accessToken: "portal-access", refreshToken: "portal-refresh", expiresAt: clock.timeIntervalSince1970 - 10))
+        HermesCloudURLProtocolStub.handler = { _ in
+            DispatchQueue.main.sync { MainActor.assumeIsolated { refreshing.signOut() } }
+            return (429, ["error": "slow_down"], ["Retry-After": "30"])
+        }
+        do {
+            _ = try await refreshing.listAgents()
+            XCTFail("A refresh rate-limited across a sign-out listed agents")
+        } catch let error as HermesCloudError {
+            XCTAssertEqual(error, .cancelled)
+        }
+
+        let exchanging = portal()
+        HermesCloudURLProtocolStub.handler = { request in
+            if request.url?.path == "/api/agents" { return (200, hermesCloudAgents, [:]) }
+            DispatchQueue.main.sync { MainActor.assumeIsolated { exchanging.signOut() } }
+            return (429, ["error": "slow_down"], ["Retry-After": "30"])
+        }
+        do {
+            _ = try await exchanging.agentGrant(agent: "agent-1", dashboardURL: "https://furina.agents.test")
+            XCTFail("An exchange rate-limited across a sign-out gave a grant")
+        } catch let error as HermesCloudError {
+            XCTAssertEqual(error, .cancelled)
+        }
+        // No wait was kept: the next sign-in's code goes out.
+        HermesCloudURLProtocolStub.requests = []
+        HermesCloudURLProtocolStub.handler = { request in
+            if request.url?.path == "/api/agents" { return (200, hermesCloudAgents, [:]) }
+            return (200, ["access_token": "new-access", "refresh_token": "new-refresh", "expires_in": 3600], [:])
+        }
+        _ = try await exchanging.finishSignIn(code: "code", verifier: "verifier", redirectURI: "http://127.0.0.1:1/callback")
+        XCTAssertTrue(exchanging.signedIn)
+    }
+
+    /// Issue 4849: the sign-in's code goes to the same token endpoint, so a
+    /// wait the portal asked for holds it, and its own 429 keeps one.
+    func testASignInsCodeWaitsOutThePortalsWait() async throws {
+        let portal = portal(signedIn: false)
+        HermesCloudURLProtocolStub.handler = { _ in (429, ["error": "slow_down"], ["Retry-After": "30"]) }
+        do {
+            _ = try await portal.finishSignIn(code: "code", verifier: "verifier", redirectURI: "http://127.0.0.1:1/callback")
+            XCTFail("A rate-limited code signed in")
+        } catch let error as HermesCloudError {
+            XCTAssertEqual(error, .wait(seconds: 30))
+        }
+        HermesCloudURLProtocolStub.requests = []
+        clock = clock.addingTimeInterval(10)
+        do {
+            _ = try await portal.finishSignIn(code: "code", verifier: "verifier", redirectURI: "http://127.0.0.1:1/callback")
+            XCTFail("A code went out during the wait")
+        } catch let error as HermesCloudError {
+            XCTAssertEqual(error, .wait(seconds: 20))
+        }
+        XCTAssertTrue(HermesCloudURLProtocolStub.requests.isEmpty)
+    }
+
+    /// Issue 4850: an agent exchange that fails after a sign-out is
+    /// cancelled too.
+    func testAnExchangeThatFailsAcrossASignOutIsCancelled() async throws {
+        let portal = portal()
+        HermesCloudURLProtocolStub.handler = { request in
+            if request.url?.path == "/api/agents" { return (200, hermesCloudAgents, [:]) }
+            DispatchQueue.main.sync { MainActor.assumeIsolated { portal.signOut() } }
+            return (503, ["error": "busy"], [:])
+        }
+        do {
+            _ = try await portal.agentGrant(agent: "agent-1", dashboardURL: "https://furina.agents.test")
+            XCTFail("An exchange failed across a sign-out gave a grant")
+        } catch let error as HermesCloudError {
+            XCTAssertEqual(error, .cancelled)
+        }
+    }
+
     /// Only Conduit says which Cloud agent a grant belongs to: a dashboard's
     /// token answer naming one is read without it.
     func testADashboardsTokenAnswerNeverNamesACloudAgent() async throws {
