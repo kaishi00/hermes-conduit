@@ -4024,6 +4024,8 @@ extension CrossProfilePresentationCacheTests {
     func testAFarFaceOnTheChatsStripNarrowsAllInPlace() async throws {
         let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
         let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations)
+        // Mac's Hermes lists the far profile: the switch carries its list.
+        appState.profiles = ["default", "atlas"]
         await appState.switchDashboard(to: vps.id)
         let kept = try XCTUnwrap(appState.runtime(for: mac.id), "Mac is kept")
         kept.isConnected = true
@@ -4081,6 +4083,8 @@ extension CrossProfilePresentationCacheTests {
     func testAFarFaceOnTheTasksStripShowsItsTasksInPlace() async throws {
         let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
         let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations)
+        // Mac's Hermes lists the far profile: the switch carries its list.
+        appState.profiles = ["default", "atlas"]
         await appState.switchDashboard(to: vps.id)
         let kept = try XCTUnwrap(appState.runtime(for: mac.id), "Mac is kept")
         kept.isConnected = true
@@ -4139,6 +4143,8 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertNil(appState.tasksFarProfile, "the one switched to shows its own Tasks")
         await appState.switchDashboard(to: vps.id)
         try XCTUnwrap(appState.runtime(for: mac.id), "Mac is kept again").isConnected = true
+        // A switch retires the screen's jobs (retireCronJobsForDashboardSwitch); VPS's read lands again.
+        appState.cronJobs = [CronJob(enabled: true, id: "here", scheduleDisplay: "every 1h")]
 
         // The dashboard let go ends it.
         XCTAssertTrue(appState.focusTasksOnFarProfile("atlas", in: mac.id))
