@@ -327,6 +327,15 @@ extension AppState {
         }
     }
 
+    /// The chat on its way is already drawn, from the saved copy put up
+    /// for it (a tapped notification's, shown as the tap came in): the rows
+    /// on screen aren't the chat being left's, so they needn't hide.
+    var chatOnItsWayShowsItsCopy: Bool {
+        guard showsOfflineChatCopy, let picked = offlineChatPresentation?.picked,
+              let opening = chatScreenOpening, case .chat(let ids) = opening.target else { return false }
+        return !picked.sessionIDs.isDisjoint(with: ids)
+    }
+
     /// The ids a far chat open in place goes by, from its own dashboard's
     /// rows. Two far chats can share a runtime id (AppState+AppLinks.swift),
     /// and the screen holds only that id, so where rows of more than one

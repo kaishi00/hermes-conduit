@@ -1530,6 +1530,9 @@ final class AppState: ObservableObject {
     /// The same while a far dashboard's chat opens in place for a tapped
     /// reply push, which begins no open attempt here.
     var farNotificationReplyLandingIDs: Set<String> = []
+    /// A tapped notification's chat put up as the tap came in, before its
+    /// route could run (`showNotificationChatWhileItOpens`).
+    var notificationChatShownEarly: NotificationChatShownEarly?
 
     /// Bumped on every write to `sessions`.
     var sessionsRevision = 0

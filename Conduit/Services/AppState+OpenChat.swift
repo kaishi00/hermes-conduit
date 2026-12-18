@@ -2011,7 +2011,12 @@ extension AppState {
         }
         if let notified = target.profile, let targetProfile,
            targetProfile == activeProfile,
-           botModePhase != .gatewayUnsupported {
+           botModePhase != .gatewayUnsupported,
+           // The list on hand shows the push's chat as an ordinary chat: a
+           // compacted Bot Chat's tip is hidden from it, so the lookup has
+           // nothing to find, and it held every tap a round trip on the
+           // gateway's serial lane before the chat screen moved.
+           !listOnHandShowsOrdinaryChat(for: target) {
             // Same lookup for a push on the profile already on screen: a Bot
             // Chat that compacted since the roster was read is hidden from
             // the session catalog, so only the canonical lookup can name its
@@ -2609,6 +2614,136 @@ extension AppState {
         return !ids.isDisjoint(with: landing)
     }
 
+    /// A tapped notification's chat shows as the tap comes in: its saved
+    /// copy (or its title while it opens) over the chat that was on screen,
+    /// and the chat screen pushed over the list, as a tap on its Chats row
+    /// shows it. The route still waits for Hermes, then checks where the
+    /// push goes and opens it (`openNotificationTargetOutcome`), and that
+    /// open keeps this copy up until the chat's own rows land. Before, the
+    /// chat on screen (or the list) stayed up through the reconnect and the
+    /// route's checks, a second or more after a return and the whole sign-in
+    /// on a cold launch, which showed the last chat's copy meanwhile.
+    /// Only a push for this dashboard and profile whose chat the list on
+    /// hand shows as one ordinary chat: a Bot Chat, a room, Pulse, a call,
+    /// another profile's or dashboard's chat go the route's way alone.
+    func showNotificationChatWhileItOpens(_ target: ConduitNotificationTarget) {
+        guard notificationChatShownEarly?.target != target,
+              target.roomID == nil, target.call == nil, !target.isChatLink,
+              !isVoiceCallInProgress, !isModalSheetPresented, activeRoomSurface == nil,
+              let dashboardID = activeDashboardID else { return }
+        guard case .route = NotificationDashboardOwnership.resolve(
+            targetDashboardID: target.dashboardID,
+            hasMalformedDashboardID: target.hasMalformedDashboardID,
+            activeDashboardID: activeDashboardID,
+            savedDashboardIDs: savedDashboardRegistry.dashboards.map(\.id),
+            targetGatewayID: target.relayGatewayID,
+            activeDashboardGatewayIDs: activeDashboardRelayGatewayIDs
+        ) else { return }
+        if let notified = target.profile, notificationProfileID(notified) != activeProfile { return }
+        guard !notificationTargetIsBotChat(target),
+              listOnHandShowsOrdinaryChat(for: target, savedList: true) else { return }
+        let rows = listedRowsOnHand(for: target, savedList: true)
+        guard Set(rows.map(\.durableKey)).count == 1, let row = rows.first else { return }
+        var ids = Set(rows.flatMap(\.nestingIDs))
+        ids.formUnion([target.sessionId, target.durableSessionID].compactMap { $0 }.filter { !$0.isEmpty })
+        // Pulse's chat opens its screen instead.
+        if let home = pulseHomeChat, ids.contains(home) { return }
+        // The open chat (on screen or under the list): its own rows are up,
+        // and the route lands it where it is.
+        if let open = activeSessionId, ids.contains(open) { return }
+        let profile = activeProfile
+        let durableID = row.durableKey
+        notificationChatShownEarly = NotificationChatShownEarly(target: target, sessionIDs: ids)
+        let snapshot = offlineChatPresentation.flatMap { $0.dashboardID == dashboardID && $0.profile == profile ? $0.snapshot : nil }
+            ?? OfflineChatSnapshot(lastSessionID: nil, sessions: [], transcripts: [])
+        let picked = OfflineChatPresentation.PickedChat(title: row.title, sessionIDs: ids, durableSessionID: durableID)
+        offlineChatPresentation = OfflineChatPresentation(
+            dashboardID: dashboardID,
+            profile: profile,
+            snapshot: snapshot,
+            displayedTranscript: nil,
+            picked: picked
+        )
+        dismissSidebarDrawer(opening: true)
+        // Read off the main thread unless it's in memory; shown if the copy
+        // put up for this tap is still the one on screen.
+        offlineChatCache.readTranscript(durableID, dashboardID: dashboardID, profile: profile) { [weak self] saved in
+            guard let self, let saved,
+                  self.notificationChatShownEarly?.target == target,
+                  let shown = self.offlineChatPresentation, shown.picked == picked, shown.displayedTranscript == nil,
+                  shown.dashboardID == dashboardID, shown.profile == profile else { return }
+            self.offlineChatPresentation = OfflineChatPresentation(
+                dashboardID: dashboardID,
+                profile: profile,
+                snapshot: shown.snapshot,
+                displayedTranscript: saved,
+                picked: shown.picked
+            )
+            ResponsivenessSignposts.signposter.emitEvent("Saved rows shown")
+        }
+    }
+
+    /// The tap whose chat showed early is no longer waiting (opened, given
+    /// up, replaced by a newer tap): unless that chat is the one open now,
+    /// its copy comes down, and the chat under it shows again.
+    func releaseNotificationChatShownEarly(keeping target: ConduitNotificationTarget?) {
+        guard let shown = notificationChatShownEarly, shown.target != target else { return }
+        notificationChatShownEarly = nil
+        guard let picked = offlineChatPresentation?.picked, picked.sessionIDs == shown.sessionIDs else { return }
+        // Its open landed, or is still taking its copy's place: the open
+        // takes the copy down once the chat's rows are in.
+        if let open = activeSessionId, shown.sessionIDs.contains(open) { return }
+        dismissOfflineChatPresentation()
+    }
+
+    /// Back from a tapped notification's chat shown early, its route not
+    /// done: the tap is done with, as a route the user left is (issue
+    /// 3587), rather than push the chat back once Hermes answers, and a
+    /// Reply's words wait in that chat's draft.
+    func standDownNotificationChatShownEarly() {
+        guard let shown = notificationChatShownEarly else { return }
+        let notifications = PushNotificationService.shared
+        if notifications.pendingTarget == shown.target {
+            if let reply = shown.target.reply { keepNotificationReply(reply, for: shown.target) }
+            notifications.clearPendingTarget(shown.target)
+        }
+        releaseNotificationChatShownEarly(keeping: nil)
+    }
+
+    /// The rows of this profile's list on hand that are the push's chat, by
+    /// any of their ids. Empty when the list doesn't show it. With
+    /// `savedList`, the saved list's rows too while it stands in for the
+    /// live one (a launch, a return before the list is read).
+    func listedRowsOnHand(for target: ConduitNotificationTarget, savedList: Bool = false) -> [SessionSummary] {
+        let pushIDs = Set([target.sessionId, target.durableSessionID].compactMap {
+            ChatScrollIdentityNormalization.sessionID($0)
+        })
+        guard !pushIDs.isEmpty else { return [] }
+        var rows = (sessions + cronSessions).filter { sessionBelongsToProfile($0, profile: activeProfile) }
+        if savedList, rows.isEmpty, let saved = savedChatListForActiveScope {
+            rows = saved.list.sessions + saved.list.cronSessions
+        }
+        return rows.filter { row in
+            !Set(([row.id, row.storedSessionId].compactMap { $0 } + row.alternateIds).compactMap {
+                ChatScrollIdentityNormalization.sessionID($0)
+            }).isDisjoint(with: pushIDs)
+        }
+    }
+
+    /// Whether the list on hand shows the push's chat, and only as an
+    /// ordinary chat: no row of it is a Bot Chat by the roster, the bot
+    /// registry or the reserved title.
+    func listOnHandShowsOrdinaryChat(for target: ConduitNotificationTarget, savedList: Bool = false) -> Bool {
+        let rows = listedRowsOnHand(for: target, savedList: savedList)
+        guard !rows.isEmpty else { return false }
+        let botOwned = botOwnedSessionIDs
+        return !rows.contains { row in
+            BotChatHygiene.isCanonicalBotChatRow(row, roster: botRoster)
+                || BotChatHygiene.isBotOwnedRow(row, botOwnedSessionIDs: botOwned)
+                || BotChatHygiene.isReservedCanonicalTitleRow(row)
+        }
+    }
+
     func notificationProfileID(_ notifiedProfile: String?, defaultName: String? = nil) -> String? {
         guard let notifiedProfile else { return nil }
         // Another combined dashboard names its default profile itself:
@@ -2622,6 +2757,13 @@ extension AppState {
         }
         return profiles.first { $0.caseInsensitiveCompare(normalized) == .orderedSame } ?? normalized
     }
+}
+
+/// A tapped notification's chat put up before its route ran: the tap it
+/// came from and every id its chat answers to.
+struct NotificationChatShownEarly: Equatable {
+    let target: ConduitNotificationTarget
+    let sessionIDs: Set<String>
 }
 
 /// Set while a tap's route runs (`openNotificationTargetOutcome`), and in
