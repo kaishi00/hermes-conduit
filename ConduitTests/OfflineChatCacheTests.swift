@@ -1775,7 +1775,8 @@ final class OfflineChatCacheTests: XCTestCase {
         let failedAtAnother = ArtifactThumbnailCache.unrenderableKey(for: key, size: 2048)
         XCTAssertFalse(ArtifactThumbnailCache.isUnrenderable(forKey: failedAtOneSize))
 
-        ArtifactThumbnailCache.markUnrenderable(forKey: failedAtOneSize)
+        let started = ArtifactThumbnailCache.currentGeneration
+        ArtifactThumbnailCache.markUnrenderable(forKey: failedAtOneSize, generation: started)
         XCTAssertTrue(ArtifactThumbnailCache.isUnrenderable(forKey: failedAtOneSize))
         XCTAssertFalse(
             ArtifactThumbnailCache.isUnrenderable(forKey: failedAtAnother),
@@ -1783,6 +1784,11 @@ final class OfflineChatCacheTests: XCTestCase {
         )
 
         await ArtifactThumbnailCache.purge().value
+        XCTAssertFalse(ArtifactThumbnailCache.isUnrenderable(forKey: failedAtOneSize))
+
+        // A render that fails after the purge, from a load begun before it,
+        // leaves the file its promised try.
+        ArtifactThumbnailCache.markUnrenderable(forKey: failedAtOneSize, generation: started)
         XCTAssertFalse(ArtifactThumbnailCache.isUnrenderable(forKey: failedAtOneSize))
     }
 
