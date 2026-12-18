@@ -61025,6 +61025,176 @@
           }
         }
       }
+    },
+    "Shows this profile's chats" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeigt die Chats dieses Profils"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows this profile's chats"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muestra los chats de este perfil"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affiche les discussions de ce profil"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menampilkan obrolan profil ini"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra le chat di questo profilo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプロファイルのチャットを表示します"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 프로필의 채팅을 표시합니다"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokazuje czaty tego profilu"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra as conversas deste perfil"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показывает чаты этого профиля"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu profilin sohbetlerini gösterir"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示此配置文件的聊天"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示此設定檔的聊天"
+          }
+        }
+      }
+    },
+    "This profile's chats are hidden in its Filter > Sources > Show in Chats. Switch to its dashboard to tick them again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Chats dieses Profils sind in seinem Filter > Quellen > In Chats anzeigen ausgeblendet. Wechsle zu seinem Dashboard, um sie wieder anzuhaken."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los chats de este perfil están ocultos en su Filtro > Fuentes > Mostrar en Chats. Cambia a su panel para volver a marcarlos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les discussions de ce profil sont masquées dans son Filtre > Sources > Afficher dans Discussions. Passez à son tableau de bord pour les recocher."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obrolan profil ini disembunyikan di Filter > Sumber > Tampilkan di Obrolan miliknya. Beralih ke dasbornya untuk mencentangnya lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le chat di questo profilo sono nascoste nel suo Filtro > Fonti > Mostra in Chat. Passa alla sua dashboard per spuntarle di nuovo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプロファイルのチャットは、そのフィルタ > ソース > チャットに表示 で非表示になっています。そのダッシュボードに切り替えて、もう一度チェックしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 프로필의 채팅은 해당 필터 > 소스 > 채팅에 표시에서 숨겨져 있습니다. 해당 대시보드로 전환해 다시 체크하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Czaty tego profilu są ukryte w jego Filtr > Źródła > Pokaż w czatach. Przełącz się na jego pulpit, aby znów je zaznaczyć."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os chats deste perfil estão ocultos em Filtro > Fontes > Mostrar em Chats dele. Mude para o painel dele para marcá-los de novo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чаты этого профиля скрыты в его Фильтр > Источники > Показывать в чатах. Переключитесь на его панель, чтобы снова отметить их."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu profilin sohbetleri kendi Filtre > Kaynaklar > Sohbetlerde göster ayarında gizli. Yeniden işaretlemek için onun paneline geçin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此配置文件的聊天在其“筛选 > 来源 > 在聊天中显示”中被隐藏。切换到它的仪表板以重新勾选。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此設定檔的聊天在其「篩選 > 來源 > 在聊天中顯示」中被隱藏。切換到它的儀表板以重新勾選。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

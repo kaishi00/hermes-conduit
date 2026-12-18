@@ -582,6 +582,10 @@ final class AppState: ObservableObject {
     /// Each other combined dashboard's count of new Pulse cards (all-live
     /// stage 4d), read through its kept connection.
     @Published var combinedDashboardPulse: [UUID: CombinedDashboardPulse] = [:]
+    /// Another combined dashboard's profile picked on Chats' strip: All
+    /// narrowed to its chats, in place, with no switch
+    /// (`chatsFarProfileInEffect`).
+    @Published var chatsFarProfile: ChatsFarProfileFocus?
     /// The other combined dashboard whose Pulse the page shows (its chip),
     /// nil for the one on screen's (`pulseDashboardID`).
     @Published var pulseShownDashboardID: UUID? {

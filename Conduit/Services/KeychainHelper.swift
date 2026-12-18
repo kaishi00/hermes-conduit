@@ -124,6 +124,7 @@ enum KeychainHelper {
     private static let healthSyncKeyAccount = "hermes-conduit.health-sync-key.v1"
     private static let phoneSyncKeyAccount = "hermes-conduit.phone-sync-key.v1"
     private static let shortcutInboxKeyAccount = "hermes-conduit.shortcut-inbox-key.v1"
+    private static let hermesCloudAccount = "hermes-conduit.hermes-cloud.v1"
     private static let service = "com.milim.conduit"
 
     static func saveConnection(_ conn: HermesConnection) {
@@ -314,6 +315,24 @@ enum KeychainHelper {
 
     static func clearShortcutInboxKey(scope: String) {
         delete(account: "\(shortcutInboxKeyAccount).\(scope)")
+    }
+
+    // MARK: Hermes Cloud
+
+    /// The Nous Portal sign-in and the agent addresses it last listed
+    /// (HermesCloudPortal). This device only, readable after first unlock:
+    /// a background reconnect renews an agent's grant with it.
+    @discardableResult
+    static func saveHermesCloudState(_ data: Data) -> Bool {
+        save(data, account: hermesCloudAccount)
+    }
+
+    static func loadHermesCloudState() -> Data? {
+        load(account: hermesCloudAccount)
+    }
+
+    static func clearHermesCloudState() {
+        delete(account: hermesCloudAccount)
     }
 
     // MARK: Dashboard registry (multi-server, #148)

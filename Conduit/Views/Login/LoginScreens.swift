@@ -150,10 +150,22 @@ struct LoginAddressStep: View {
                         .fixedSize(horizontal: true, vertical: false)
                     addressScanCodeButton
                         .fixedSize(horizontal: true, vertical: false)
+                    addressHermesCloudButton
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 10) {
+                        addressPasteButton
+                            .fixedSize(horizontal: true, vertical: false)
+                        addressScanCodeButton
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    addressHermesCloudButton
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     addressPasteButton
                     addressScanCodeButton
+                    addressHermesCloudButton
                 }
             }
             .padding(.top, 2)
@@ -192,6 +204,23 @@ struct LoginAddressStep: View {
         .tint(.conduitAccent)
         .disabled(flow.isWorking)
         .accessibilityIdentifier("\(prefix).scan")
+    }
+
+    private var addressHermesCloudButton: some View {
+        // The agents Nous runs for this account, with no address to type.
+        Button {
+            Haptics.selection()
+            focusedField = nil
+            flow.showsHermesCloud = true
+        } label: {
+            Label(AppLocalization.string("Hermes Cloud", table: .connection), systemImage: "cloud")
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+        .tint(.conduitAccent)
+        .disabled(flow.isWorking)
+        .accessibilityIdentifier("\(prefix).hermes-cloud")
     }
 
     private var addressLabel: String {
@@ -1446,6 +1475,11 @@ struct LoginFlowPresentations: ViewModifier {
             .sheet(isPresented: $flow.showsDiagnostics) {
                 GatewayDiagnosticsSheet(placement: .signIn)
                     .environmentObject(appState)
+            }
+            .sheet(isPresented: $flow.showsHermesCloud, onDismiss: { flow.hermesCloudDismissed() }) {
+                HermesCloudSheet { url in
+                    flow.pickedHermesCloudAgent(at: url)
+                }
             }
             .sheet(isPresented: $flow.showsScanner, onDismiss: { flow.scannerDismissed() }) {
                 DashboardCodeScannerSheet { text in

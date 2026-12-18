@@ -330,6 +330,17 @@ extension AppState {
     /// own line, a chat made there that couldn't then be opened (its
     /// connection dropped meanwhile) included: a switch would make a second one.
     func startFarPulseNewChat(profile: String, in id: UUID) async -> FarPulseNewChat {
+        await startFarNewChat(profile: profile, in: id) { [weak self] in self?.pulseDashboardID == id }
+    }
+
+    /// A new chat made on another combined dashboard's Hermes in `profile`
+    /// through its kept connection and opened in place there, with no
+    /// switch: Do it's (`startFarPulseNewChat`) and Chats' New Chat while
+    /// the list is narrowed to a far profile (`chatsFarProfileInEffect`).
+    /// `stillWanted` says the surface that asked still shows that
+    /// dashboard once Hermes has made it.
+    func startFarNewChat(profile: String, in id: UUID,
+                         stillWanted: @escaping () -> Bool) async -> FarPulseNewChat {
         guard id != dashboardIDOnScreen, keptRuntime(id, on: profile) != nil,
               let client = keptDashboardRuntimes[id]?.client else { return .notInPlace }
         let created: (sessionId: String, storedSessionId: String?, profile: String?)
@@ -343,8 +354,9 @@ extension AppState {
         } catch {
             return .failed(UserFacingError.message(for: error))
         }
-        // The page left that Pulse meanwhile: nothing opens over what's there now.
-        guard !Task.isCancelled, pulseDashboardID == id else { return .failed(nil) }
+        // The surface left that dashboard meanwhile: nothing opens over
+        // what's there now.
+        guard !Task.isCancelled, stillWanted() else { return .failed(nil) }
         if let returned = created.profile, !profilesMatch(returned, profile) {
             return .failed(AppLocalization.string("Hermes created this conversation in \(returned), not \(profile). It was not opened."))
         }

@@ -1431,7 +1431,7 @@ struct V2Shell: View {
     /// call) sits by the composer: two gold buttons read as a duplicate.
     @ViewBuilder private func voiceButton(chatVoiceBeside: Bool) -> some View {
         if mainButtonNewChat, appState.minimisedLiveVoice == nil {
-            V2NewChatButton(context: voiceContext)
+            V2NewChatButton(context: voiceContext, onChatsList: selectedTab == .chats)
         } else if !chatVoiceBeside {
             V2VoiceButton(context: voiceContext)
         }
@@ -2609,7 +2609,13 @@ private struct V2SplitPlaceholder: View {
                 if offersNewChat {
                     Button {
                         Haptics.medium()
-                        appState.startNewChat()
+                        // Chats narrowed to another dashboard's profile: its
+                        // new chat, as the Chats bar's New Chat makes it.
+                        if let focus = appState.chatsFarProfileInEffect {
+                            appState.startNewChatInFarProfile(focus)
+                        } else {
+                            appState.startNewChat()
+                        }
                     } label: {
                         Label(AppLocalization.string("Start a new conversation"), systemImage: "square.and.pencil")
                             .scaledFont(.subheadline.weight(.semibold))
