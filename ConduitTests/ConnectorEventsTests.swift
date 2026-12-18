@@ -194,7 +194,8 @@ final class ConnectorEventsTests: XCTestCase {
 
         rule = try XCTUnwrap(ConnectorEventRule(json: ["id": "er_1", "source": "slack"]))
         answer = ["ok": true, "outcome": "no_match"]
-        XCTAssertEqual(try await client.preview(rule, sample: sample), .noMatch)
+        let savedOutcome = try await client.preview(rule, sample: sample)
+        XCTAssertEqual(savedOutcome, .noMatch)
         // A saved rule is tested in its own place.
         XCTAssertEqual(sent[1].body?["rule_id"] as? String, "er_1")
 
