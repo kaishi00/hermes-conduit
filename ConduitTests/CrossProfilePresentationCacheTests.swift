@@ -4916,7 +4916,21 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertTrue(appState.otherCombinedDashboardsBots.isEmpty, "a pending address keeps nothing")
         appState.savedDashboardRegistry.dashboards[macIndex].pendingURL = nil
 
-        // An empty answer (a Hermes still starting) keeps the copy.
+        // An empty answer (a Hermes still starting) keeps the copy, on the
+        // phone and on the grid drawn from it.
+        appState.combinedDashboardBots.removeAll()
+        appState.presentOfflineChatIfAvailable(dashboardID: vps.id)
+        appState.keptDashboardBotRosterReader = { _ in BotRosterSnapshot(bots: [], supportsBotProtocol: true) }
+        await appState.readOtherCombinedDashboardsBots(force: true)
+        XCTAssertEqual(appState.otherCombinedDashboardsBots.first?.bots.map(\.name), ["raiden"], "the grid keeps it too")
+        // Delete Saved Chats (Settings) takes the grid's copy with the phone's.
+        appState.deleteSavedChats()
+        XCTAssertTrue(appState.otherCombinedDashboardsBots.isEmpty, "wiped with the copies it came from")
+        // The copy back on the phone for the next check.
+        appState.keptDashboardBotRosterReader = { _ in
+            BotRosterSnapshot(bots: [bot("raiden"), bot("nahida", hidden: true)], supportsBotProtocol: true)
+        }
+        await appState.readOtherCombinedDashboardsBots(force: true)
         appState.keptDashboardBotRosterReader = { _ in BotRosterSnapshot(bots: [], supportsBotProtocol: true) }
         await appState.readOtherCombinedDashboardsBots(force: true)
         appState.offlineChatCache.waitForPendingWrites()
