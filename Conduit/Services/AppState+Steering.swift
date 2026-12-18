@@ -542,7 +542,16 @@ extension AppState {
             act(on: kept) {
                 shownChat.startedAdmissionIDs.insert(admissionID)
                 shownChat.startedAdmissionAnchors[admissionID] = .some(messages.last?.id)
-                noteTurnAdmission(admissionID, rowID: nil)
+                // A stored queued row starts it, as in the chat on screen:
+                // the first still waiting moves below the turn it waited in.
+                var rowID: String?
+                if let waiting = messages.firstIndex(where: { $0.isQueuedPrompt && !$0.queuedTurnStarted }) {
+                    var started = messages.remove(at: waiting)
+                    started.queuedTurnStarted = true
+                    messages.append(started)
+                    rowID = started.id
+                }
+                noteTurnAdmission(admissionID, rowID: rowID)
             }
             besideChatLive.moved(kept)
             return
