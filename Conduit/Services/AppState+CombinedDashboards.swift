@@ -377,6 +377,7 @@ extension AppState {
     /// taking it up points its events back at the screen.
     func keep(_ kept: KeptDashboardRuntime, for id: UUID) {
         keptDashboardRuntimes[id] = kept
+        resumeContextUploadsPaused(on: id)
         // A live call going on through this dashboard (signed in again
         // quietly after its socket dropped): the client names the call's
         // profile for its sessions, as a reconnect's does.

@@ -16,7 +16,19 @@ extension AppState {
     /// when neither is up (the pass then waits, or pauses until it's back).
     func contextUploadBridge(for dashboardID: UUID) -> DashboardTicketBridge? {
         if dashboardID == dashboardIDOnScreen { return runtimeOnScreen.dashboardTicketBridge }
-        guard let kept = keptDashboardRuntimes[dashboardID], runtime(for: dashboardID)?.isConnected == true else { return nil }
+        guard let kept = keptDashboardRuntimes[dashboardID], kept.runtime.isConnected else { return nil }
         return kept.bridge
+    }
+
+    /// A dashboard kept connected (signed in quietly, or back after a
+    /// drop): a phone or health pass that paused because it wasn't up yet
+    /// runs again, so sharing doesn't wait for the next unrelated pass.
+    func resumeContextUploadsPaused(on dashboardID: UUID) {
+        if phoneSync.state.pause == .otherDashboard, phoneSync.preferences.destination?.dashboardID == dashboardID {
+            Task { [weak self] in _ = await self?.runPhoneSync(reason: .connected) }
+        }
+        if healthSync.state.pause == .otherDashboard, healthSyncPreferences.destination?.dashboardID == dashboardID {
+            Task { [weak self] in _ = await self?.runHealthSync(reason: .connected) }
+        }
     }
 }

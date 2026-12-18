@@ -138,7 +138,12 @@ extension AppState {
             return true
         }
         guard tasksFarProfileInEffect == focus else { return false }
-        onTasksRuntime(if: true, body)
+        Task { @MainActor [weak self] in
+            // Checked again where it runs: a profile gone before the Task
+            // started runs nothing rather than the one on screen's.
+            guard let self, self.tasksFarProfileInEffect == focus else { return }
+            await self.actingOnTasksRuntime(body)
+        }
         return true
     }
 
