@@ -2642,13 +2642,16 @@ extension AppState {
         if let notified = target.profile, notificationProfileID(notified) != activeProfile { return }
         guard !notificationTargetIsBotChat(target),
               listOnHandShowsOrdinaryChat(for: target, savedList: true) else { return }
+        // A far chat on screen sends as its own dashboard's: the copy would
+        // take its words under that owner.
+        guard farChat == nil else { return }
         let rows = listedRowsOnHand(for: target, savedList: true)
         guard Set(rows.map(\.durableKey)).count == 1, let row = rows.first else { return }
-        // A push naming its stored chat shows only a row of that chat: a
-        // runtime id Hermes reused can list another chat, which the route
-        // wouldn't open.
-        if let durable = ChatScrollIdentityNormalization.sessionID(target.durableSessionID),
-           !row.nestingIDs.compactMap({ ChatScrollIdentityNormalization.sessionID($0) }).contains(durable) { return }
+        // A runtime id alone could be one Hermes reused for another chat:
+        // the route reads the list before trusting it, so only a row stored
+        // under the push's id shows early (catalogListsStoredSession).
+        if target.durableSessionID == nil,
+           !Self.catalogListsStoredSession(target.sessionId, in: [row]) { return }
         var ids = Set(rows.flatMap(\.nestingIDs))
         ids.formUnion([target.sessionId, target.durableSessionID].compactMap { $0 }.filter { !$0.isEmpty })
         // Pulse's chat opens its screen instead.
@@ -2659,6 +2662,10 @@ extension AppState {
         let profile = activeProfile
         let durableID = row.durableKey
         notificationChatShownEarly = NotificationChatShownEarly(target: target, sessionIDs: ids)
+        // A chat still waiting in the saved list to open gives way to the
+        // tap's, so the route's viewport transition finds no pick of its own
+        // to clear and takes the tap's copy down with it.
+        chatPickedFromSavedList = nil
         let snapshot = offlineChatPresentation.flatMap { $0.dashboardID == dashboardID && $0.profile == profile ? $0.snapshot : nil }
             ?? OfflineChatSnapshot(lastSessionID: nil, sessions: [], transcripts: [])
         let picked = OfflineChatPresentation.PickedChat(title: row.title, sessionIDs: ids, durableSessionID: durableID)
@@ -2716,9 +2723,10 @@ extension AppState {
     }
 
     /// The rows of this profile's list on hand that are the push's chat, by
-    /// any of their ids. Empty when the list doesn't show it. With
-    /// `savedList`, the saved list's rows too while it stands in for the
-    /// live one (a launch, a return before the list is read).
+    /// any of their ids (the stored id, when the push names one). Empty
+    /// when the list doesn't show it. With `savedList`, the saved list's
+    /// rows too while it stands in for the live one (a launch, a return
+    /// before the list is read).
     func listedRowsOnHand(for target: ConduitNotificationTarget, savedList: Bool = false) -> [SessionSummary] {
         let pushIDs = Set([target.sessionId, target.durableSessionID].compactMap {
             ChatScrollIdentityNormalization.sessionID($0)
@@ -2728,10 +2736,14 @@ extension AppState {
         if savedList, rows.isEmpty, let saved = savedChatListForActiveScope {
             rows = saved.list.sessions + saved.list.cronSessions
         }
+        // A push naming its stored chat matches only rows of that chat: the
+        // route opens that one, and a runtime id Hermes reused can list
+        // another.
+        let durable = ChatScrollIdentityNormalization.sessionID(target.durableSessionID)
         return rows.filter { row in
-            !Set(([row.id, row.storedSessionId].compactMap { $0 } + row.alternateIds).compactMap {
-                ChatScrollIdentityNormalization.sessionID($0)
-            }).isDisjoint(with: pushIDs)
+            let rowIDs = Set(row.nestingIDs.compactMap { ChatScrollIdentityNormalization.sessionID($0) })
+            if let durable { return rowIDs.contains(durable) }
+            return !rowIDs.isDisjoint(with: pushIDs)
         }
     }
 

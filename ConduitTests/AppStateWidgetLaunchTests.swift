@@ -436,6 +436,7 @@ final class AppStateWidgetLaunchTests: XCTestCase {
             ("a Bot Chat", ConduitNotificationTarget(profile: "default", sessionId: "bot-chat", dashboardID: current.id, type: "response.ready")),
             ("a chat the list doesn't show", ConduitNotificationTarget(profile: "default", sessionId: "chat-z", dashboardID: current.id, type: "response.ready")),
             ("a reused runtime id listing another chat", ConduitNotificationTarget(profile: "default", sessionId: "chat-b", durableSessionID: "stored-z", dashboardID: current.id, type: "response.ready")),
+            ("a runtime id alone, not the row's stored id", ConduitNotificationTarget(profile: "default", sessionId: "chat-b", dashboardID: current.id, type: "response.ready")),
             ("a room's", ConduitNotificationTarget(profile: "default", sessionId: "chat-b", dashboardID: current.id, type: "response.ready", roomID: "room-1")),
             ("the open chat", ConduitNotificationTarget(profile: "default", sessionId: "chat-a", dashboardID: current.id, type: "response.ready"))
         ]

@@ -5169,7 +5169,10 @@ final class BotModeTests: XCTestCase {
         harness.appState.client = HermesClient(connection: connection, profile: "default")
         harness.appState.connection = connection
         await harness.appState.refreshBotRoster()
-        harness.appState.sessions = [self.makeSessionSummary(id: "ordinary-1", title: "Design review")]
+        harness.appState.sessions = [
+            self.makeSessionSummary(id: "ordinary-1", title: "Design review"),
+            self.makeSessionSummary(id: "ordinary-2", title: "Budget")
+        ]
 
         let opened = await harness.appState.openNotificationTarget(
             ConduitNotificationTarget(profile: "default", sessionId: "ordinary-1", type: "response.ready")
@@ -5182,6 +5185,14 @@ final class BotModeTests: XCTestCase {
             ConduitNotificationTarget(profile: "default", sessionId: "unlisted-1", type: "response.ready")
         )
         XCTAssertEqual(lookups, 1, "a chat the list doesn't show is looked up")
+
+        // A push naming a stored chat its listed row doesn't list: the
+        // route opens that stored chat, which the row doesn't vouch for.
+        _ = await harness.appState.openNotificationTarget(
+            ConduitNotificationTarget(profile: "default", sessionId: "ordinary-2", durableSessionID: "stored-elsewhere",
+                                      type: "response.ready")
+        )
+        XCTAssertEqual(lookups, 2, "a row without the push's stored id doesn't vouch for it")
     }
 
     /// The same compaction gap on the profile already on screen: the Bot
