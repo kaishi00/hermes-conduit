@@ -88,6 +88,11 @@ final class MarkdownFormattingTests: XCTestCase {
         }
     }
 
+    func testATableAfterAParagraphKeepsTheOneBlankLineThere() {
+        let table = format("line1\n\nline2", 0, 5, .table)
+        XCTAssertEqual(table.text, "line1\n\n" + MarkdownFormatting.tableTemplate + "\n\nline2")
+    }
+
     func testRangesCountUTF16AsTheTextViewDoes() {
         // An emoji is two UTF-16 units: the selection after it still lands on the word.
         let text = "😀 word"
