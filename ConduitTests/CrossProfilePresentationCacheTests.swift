@@ -4895,6 +4895,35 @@ extension CrossProfilePresentationCacheTests {
         appState.presentOfflineChatIfAvailable(dashboardID: vps.id)
         XCTAssertFalse(appState.otherCombinedDashboardsBots.first?.bots.first?.isKeptCopy ?? true)
 
+        // A Face ID-protected dashboard's copy waits for this launch's Face ID.
+        KeychainHelper.saveCredentials(
+            DashboardCredentials(baseURL: mac.normalizedURL, username: "eric", password: "pw", requiresFaceID: true),
+            dashboardID: mac.id
+        )
+        appState.combinedDashboardBots.removeAll()
+        appState.presentOfflineChatIfAvailable(dashboardID: vps.id)
+        XCTAssertTrue(appState.otherCombinedDashboardsBots.isEmpty, "locked: its bots wait for Face ID")
+        appState.faceIDUnlockedThisLaunch = true
+        appState.presentOfflineChatIfAvailable(dashboardID: vps.id)
+        XCTAssertEqual(appState.otherCombinedDashboardsBots.first?.bots.map(\.name), ["raiden"], "unlocked: drawn")
+        KeychainHelper.clearCredentials(dashboardID: mac.id)
+
+        // An address edited and not taken up yet draws none of the old host's.
+        let macIndex = try XCTUnwrap(appState.savedDashboardRegistry.dashboards.firstIndex { $0.id == mac.id })
+        appState.savedDashboardRegistry.dashboards[macIndex].pendingURL = "https://127.0.0.9:1"
+        appState.combinedDashboardBots.removeAll()
+        appState.presentOfflineChatIfAvailable(dashboardID: vps.id)
+        XCTAssertTrue(appState.otherCombinedDashboardsBots.isEmpty, "a pending address keeps nothing")
+        appState.savedDashboardRegistry.dashboards[macIndex].pendingURL = nil
+
+        // An empty answer (a Hermes still starting) keeps the copy.
+        appState.keptDashboardBotRosterReader = { _ in BotRosterSnapshot(bots: [], supportsBotProtocol: true) }
+        await appState.readOtherCombinedDashboardsBots(force: true)
+        appState.offlineChatCache.waitForPendingWrites()
+        XCTAssertEqual(appState.keptRead(KeptBotRoster.self, AppState.KeptRoute.botRoster,
+                                         profile: AppState.KeptRoute.everyProfile, dashboardID: mac.id)?.bots.map(\.name),
+                       ["raiden", "nahida"])
+
         // A wipe while a read is out keeps nothing from it.
         appState.wipeOfflineChatCache(dashboardID: mac.id)
         appState.keptDashboardBotRosterReader = { _ in

@@ -484,9 +484,12 @@ extension AppState {
             if let stored = combinedDashboardBots[id], stored.at > now { continue }
             // Kept on the phone for that dashboard, as its own visit keeps
             // it, so the next launch's grid has its bots from the first frame.
-            keepFarRead(KeptBotRoster(bots: BotProfile.displayOrder(snapshot.bots), desktopGroups: snapshot.desktopGroups)
-                .cappingPictures(), as: KeptRoute.botRoster, profile: KeptRoute.everyProfile, dashboardID: id,
-                removals: removals, turn: asked)
+            // An empty answer (a Hermes still starting) keeps the copy it had.
+            if !snapshot.bots.isEmpty {
+                keepFarRead(KeptBotRoster(bots: BotProfile.displayOrder(snapshot.bots), desktopGroups: snapshot.desktopGroups)
+                    .cappingPictures(), as: KeptRoute.botRoster, profile: KeptRoute.everyProfile, dashboardID: id,
+                    removals: removals, turn: asked)
+            }
             let bots = BotProfile.displayOrder(snapshot.bots.filter { !$0.isHiddenByMeta })
             let avatars = profileAppearanceStore.loadAvatarURLs(dashboardID: id)
             combinedDashboardBots[id] = CombinedDashboardBots(
@@ -518,7 +521,14 @@ extension AppState {
     func seedOtherCombinedDashboardsBotsFromKept() {
         guard isInCombinedGroup(activeDashboardID) else { return }
         for dashboard in savedDashboardRegistry.dashboards
-        where dashboard.id != activeDashboardID && isInCombinedGroup(dashboard.id) && combinedDashboardBots[dashboard.id] == nil {
+        where dashboard.id != activeDashboardID && isInCombinedGroup(dashboard.id) && combinedDashboardBots[dashboard.id] == nil
+            // An address edited and not taken up yet keeps no connection to
+            // replace the old host's copy.
+            && dashboard.pendingURL == nil {
+            // A Face ID-protected dashboard's copy shows only once this
+            // launch's Face ID holds for it, as its own saved copy does.
+            if let credentials = savedSignInCredentials(dashboardID: dashboard.id), credentials.requiresFaceID,
+               !faceIDUnlockHolds(for: dashboard.id, credentials) { continue }
             guard let roster = keptRead(KeptBotRoster.self, KeptRoute.botRoster, profile: KeptRoute.everyProfile,
                                         dashboardID: dashboard.id) else { continue }
             let kept = StarterFaces.assign(roster.bots).map { bot in
