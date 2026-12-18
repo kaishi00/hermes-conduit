@@ -699,8 +699,12 @@ extension AppState {
             Task { await refreshNotifierPluginStatus() }
             // The dashboard on screen first, then the rest of the group:
             // most started once its chat opened (onChatOpened above); this
-            // catches any that pass left, such as one past the cap.
-            connectOtherCombinedDashboards(leavingWaitingRetries: true)
+            // catches any that pass left, such as one past the cap. A sync
+            // that stopped before its chat opened never ran that pass, so
+            // this one is the first and tries a waiting retry at once.
+            connectOtherCombinedDashboards(
+                leavingWaitingRetries: botEvidence.ranChatOpenedHook
+            )
         } catch {
             guard let continuation = transportContinuation(
                     purpose: syncPurpose,
@@ -1860,8 +1864,11 @@ extension AppState {
             Task { await refreshNotifierPluginStatus() }
             // The rest of the combined group connects beside it, as after a
             // sign-in (the background grace may have let them go); most
-            // started once its chat opened (onChatOpened above).
-            connectOtherCombinedDashboards(leavingWaitingRetries: true)
+            // started once its chat opened (onChatOpened above), and when
+            // that pass never ran this one tries a waiting retry at once.
+            connectOtherCombinedDashboards(
+                leavingWaitingRetries: botEvidence.ranChatOpenedHook
+            )
         } catch {
             guard refreshTransportContinuation(),
                   let activeClient = self.client, activeClient === client else { return }
