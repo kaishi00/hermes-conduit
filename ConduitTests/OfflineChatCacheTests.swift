@@ -1978,6 +1978,85 @@ final class OfflineChatCacheTests: XCTestCase {
     /// Conduit active again, which retries the restore. One unlock holds,
     /// so the retries don't bring the sheet back in a loop; a newly saved
     /// password or signing out of the dashboard asks again.
+    /// Face ID passing while the scene is inactive (its prompt up) holds the
+    /// privacy shield down until the scene is active again; leaving to the
+    /// background ends the hold, so the switcher's snapshot is shielded.
+    func testAFaceIDUnlockHoldsThePrivacyShieldDownUntilTheSceneIsActive() async {
+        useInMemoryKeychain()
+        let loopback = SavedDashboard(id: UUID(), label: "Local", normalizedURL: "http://127.0.0.1:1")
+        let (appState, store, dashboard) = makeAppState(
+            registry: SavedDashboardRegistry(activeDashboardID: loopback.id, dashboards: [loopback])
+        )
+        seedCopy(store, dashboard: dashboard)
+        KeychainHelper.saveCredentials(
+            DashboardCredentials(baseURL: loopback.normalizedURL, username: "hermes", password: "unused", requiresFaceID: true),
+            dashboardID: dashboard
+        )
+        appState.noteScenePhase(.inactive, scene: AppState.mainWindowScene)
+        appState.unlockWithFaceID = { true }
+
+        appState.loadSavedConnection()
+        await waitUntil { appState.faceIDUnlockedThisLaunch }
+        XCTAssertTrue(appState.biometricUnlockAwaitsActive, "the prompt's inactive stretch holds the shield down")
+
+        appState.noteScenePhase(.active, scene: AppState.mainWindowScene)
+        XCTAssertFalse(appState.biometricUnlockAwaitsActive, "an active scene ends the hold")
+
+        appState.biometricUnlockAwaitsActive = true
+        appState.noteScenePhase(.background, scene: AppState.mainWindowScene)
+        XCTAssertFalse(appState.biometricUnlockAwaitsActive, "leaving to the background ends it too")
+    }
+
+    /// An unlock in a scene whose first frame was already active, before
+    /// any phase was handled, arms no hold, and a first frame counted
+    /// active ends one already armed.
+    func testAFaceIDUnlockInAnActiveFirstFrameHoldsNothing() {
+        let (appState, _, _) = makeAppState()
+        appState.countScenePhaseBeforeAnyHeard(.active, scene: AppState.mainWindowScene)
+        appState.noteBiometricUnlockPassed()
+        XCTAssertFalse(appState.biometricUnlockAwaitsActive, "already active: nothing to wait out")
+
+        let (launching, _, _) = makeAppState()
+        launching.noteBiometricUnlockPassed()
+        XCTAssertTrue(launching.biometricUnlockAwaitsActive, "no phase yet: the launch's inactive stretch is ahead")
+        launching.countScenePhaseBeforeAnyHeard(.active, scene: AppState.mainWindowScene)
+        XCTAssertFalse(launching.biometricUnlockAwaitsActive, "a first frame counted active ends it")
+
+        // A chat window still inactive keeps the merged phase inactive while
+        // the main window goes to the background: the hold ends all the same.
+        let windows = makeAppState().0
+        windows.noteScenePhase(.inactive, scene: AppState.mainWindowScene)
+        windows.noteScenePhase(.inactive, scene: "chat-window:a")
+        windows.noteBiometricUnlockPassed()
+        XCTAssertTrue(windows.biometricUnlockAwaitsActive)
+        windows.noteScenePhase(.background, scene: AppState.mainWindowScene)
+        XCTAssertFalse(windows.biometricUnlockAwaitsActive, "the main window left the prompt's stretch")
+        windows.noteScenePhase(.inactive, scene: AppState.mainWindowScene)
+        XCTAssertFalse(windows.biometricUnlockAwaitsActive, "a later inactive stretch shields again")
+
+        // An unlock that lands while away holds nothing for the return.
+        windows.noteScenePhase(.background, scene: AppState.mainWindowScene)
+        windows.noteScenePhase(.background, scene: "chat-window:a")
+        windows.noteBiometricUnlockPassed()
+        XCTAssertFalse(windows.biometricUnlockAwaitsActive, "unlocked in the background: the return shields")
+    }
+
+    /// An inactive stretch past the prompt's own (the app switcher opened
+    /// before the scene came back) is shielded again: the hold has a limit.
+    func testAFaceIDUnlocksHoldEndsAtItsLimit() async {
+        let (appState, _, _) = makeAppState()
+        appState.biometricUnlockHoldLimit = 0.05
+        appState.noteScenePhase(.inactive, scene: AppState.mainWindowScene)
+        appState.noteBiometricUnlockPassed()
+        XCTAssertTrue(appState.biometricUnlockAwaitsActive)
+        await waitUntil { !appState.biometricUnlockAwaitsActive }
+        XCTAssertFalse(appState.biometricUnlockAwaitsActive, "still inactive past the limit: shielded")
+        XCTAssertTrue(RootView.shouldShowPrivacyShield(
+            scenePhase: .inactive, showLogin: false, showingContent: true, requiresBiometricLock: true,
+            unlockAwaitsActive: appState.biometricUnlockAwaitsActive
+        ))
+    }
+
     func testOneFaceIDUnlockHoldsWhileTheServerCantBeReached() async {
         useInMemoryKeychain()
         // Loopback port 1: nothing listens, so the restore fails as

@@ -198,6 +198,7 @@ extension AppState {
                 return
             }
             faceIDUnlockedThisLaunch = true
+            noteBiometricUnlockPassed()
             if let scopedDashboardID {
                 faceIDUnlockedDashboards[scopedDashboardID] = Self.faceIDUnlockFingerprint(credentials)
                 faceIDRelockedDashboards.remove(scopedDashboardID)
@@ -281,6 +282,7 @@ extension AppState {
     func unlockCombinedDashboardWithFaceID(_ dashboardID: UUID) async -> Bool {
         guard let credentials = savedSignInCredentials(dashboardID: dashboardID),
               credentials.requiresFaceID, isSceneActive, await unlockWithFaceID() else { return false }
+        noteBiometricUnlockPassed()
         faceIDUnlockedDashboards[dashboardID] = Self.faceIDUnlockFingerprint(credentials)
         faceIDRelockedDashboards.remove(dashboardID)
         return true

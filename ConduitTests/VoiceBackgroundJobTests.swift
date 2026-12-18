@@ -2646,7 +2646,7 @@ extension VoiceConversationControllerTests {
         guard case .submit(let prompt, _)? = supervisor.takePendingNotice() else {
             return XCTFail("the reply goes back to the call")
         }
-        XCTAssertTrue(prompt.contains("Hermes replied in the chat"))
+        XCTAssertTrue(prompt.contains("The reply came in the chat"))
         XCTAssertTrue(prompt.contains("Build is green."))
     }
 
@@ -4048,7 +4048,7 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(GPTLiveConversationController.briefing(onWatch: false).contains("open it in Conduit."))
         XCTAssertEqual(WatchBridgeDelegation.statusContext([(number: 1, title: "Book a table", status: "running"),
                                                             (number: 3, title: "Clean", status: "needs_approval")]),
-                       "[Background jobs on Hermes: Job 1 (Book a table): running; Job 3 (Clean): needs_approval_on_the_watch.]")
+                       "[Background jobs: Job 1 (Book a table): running; Job 3 (Clean): needs_approval_on_the_watch.]")
         XCTAssertEqual(WatchBridgeDelegation.statusContext([]), "[Background jobs: none running.]")
         for request in ["Quick: what's on my calendar", "quickly, check the build", "Quick question, what time is it?", "quick"] {
             XCTAssertEqual(WatchBridgeDelegation.removingQuickMarker(request), VoiceThreadRouting.removingQuickMarker(request), request)

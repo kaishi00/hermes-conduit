@@ -134,6 +134,16 @@ extension HermesVoiceGatewayTimeoutTests {
             return XCTFail("A GA start reads as started")
         }
         XCTAssertTrue(ga.gaEvents)
+        // Issue 4846: what the Watch sends after the start, the profile's voice instructions in it.
+        guard case .started(let handed)? = WatchAudioBridgeWire.control(Data(#"{"type":"started","engine":"gpt_live","input_rate":16000,"output_rate":24000,"briefing_applied":false,"greeting_applied":false,"events":"ga","voice_instructions":"<voice_instructions>\nX\n</voice_instructions>","briefing_rest":"[ignored]"}"#.utf8)) else {
+            return XCTFail("a GA start with voice instructions")
+        }
+        XCTAssertEqual(handed.voiceInstructions, "<voice_instructions>\nX\n</voice_instructions>")
+        XCTAssertNil(handed.briefingRest, "a rest only with a briefing the host took")
+        guard case .started(let seeded)? = WatchAudioBridgeWire.control(Data(#"{"type":"started","engine":"gpt_live","input_rate":16000,"output_rate":24000,"briefing_applied":true,"greeting_applied":false,"briefing_rest":"[rest]"}"#.utf8)) else {
+            return XCTFail("a seeded start with a rest")
+        }
+        XCTAssertEqual(seeded.briefingRest, "[rest]")
         XCTAssertEqual(ga.gptLiveDialect, .ga)
         XCTAssertEqual(olderHostOpened.gptLiveDialect, .frameless)
         XCTAssertEqual(WatchAudioBridgeWire.control(Data(#"{"type":"ended","reason":"ended"}"#.utf8)), .ended(reason: "ended"))
