@@ -1052,6 +1052,8 @@ final class AppStateMultiDashboardTests: XCTestCase {
         let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac]))
         let password = DashboardCredentials(baseURL: "https://mac.lan", username: "hermes", password: "s3cret", requiresFaceID: false)
         KeychainHelper.saveCredentials(password, dashboardID: mac.id)
+        let session = HermesConnection(baseUrl: "https://mac.lan", ticket: "ticket")
+        KeychainHelper.saveConnection(session, dashboardID: mac.id)
         appState.stageDashboardMove(mac.id, toNormalizedURL: "https://mac.lan:443")
         backend.failingAccounts = [KeychainHelper.scopedAccount("hermes-conduit.credentials.v1", dashboardID: mac.id)]
 
@@ -1061,6 +1063,7 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertEqual(waiting?.normalizedURL, "https://mac.lan")
         XCTAssertEqual(waiting?.pendingURL, "https://mac.lan:443", "still staged")
         XCTAssertEqual(KeychainHelper.loadCredentials(dashboardID: mac.id), password, "the password stays")
+        XCTAssertEqual(KeychainHelper.loadConnection(dashboardID: mac.id)?.ticket, "ticket", "and so does its sign-in")
 
         backend.failingAccounts = []
         appState.settlePendingDashboardMove(mac.id)
@@ -1112,6 +1115,24 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertNil(appState.savedDashboardRegistry.dashboard(with: lab.id)?.pendingURL)
         XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: lab.id)?.normalizedURL, "https://lab.lan")
         XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: lab.id), "saved for the move called off")
+    }
+
+    /// Greptile on #4886: the dashboard already at a taken address keeps its
+    /// own respelling and its password when another's move there is called off.
+    func testTheDashboardAtATakenAddressKeepsItsOwnRespelling() {
+        let mac = dashboard("Mac", "https://mac.lan")
+        let vps = dashboard("VPS", "https://vps.example")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps]))
+        appState.stageDashboardMove(vps.id, toNormalizedURL: "https://VPS.example:443")
+        let password = DashboardCredentials(baseURL: "https://VPS.example:443", username: "hermes", password: "s3cret", requiresFaceID: false)
+        KeychainHelper.saveCredentials(password, dashboardID: vps.id)
+        appState.stageDashboardMove(mac.id, toNormalizedURL: "https://vps.example")
+
+        appState.settlePendingDashboardMove(mac.id)
+
+        XCTAssertNil(appState.savedDashboardRegistry.dashboard(with: mac.id)?.pendingURL)
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: vps.id)?.pendingURL, "https://VPS.example:443")
+        XCTAssertEqual(KeychainHelper.loadCredentials(dashboardID: vps.id), password)
     }
 
     /// Issue 4710: a removal the list can't save removes nothing, and says so.

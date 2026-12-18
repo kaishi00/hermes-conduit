@@ -658,10 +658,6 @@ extension AppState {
         // The same host on the other scheme is the same Hermes: what its
         // chats kept stays, and a move to https takes its saved password.
         let sameHermes = sameListener || SavedDashboardAddress.differsOnlyByScheme(newURL, oldURL)
-        KeychainHelper.clearSavedSession(dashboardID: id)
-        if !sameOrigin {
-            KeychainHelper.clearNativeOAuthTokens(dashboardID: id)
-        }
         if let credentials = KeychainHelper.loadCredentials(dashboardID: id),
            Self.normalizedDashboardURL(credentials.baseURL) != newURL {
             let savedForOld = Self.normalizedDashboardURL(credentials.baseURL) == oldURL
@@ -689,6 +685,11 @@ extension AppState {
             } else {
                 clearSavedPassword(dashboardID: id)
             }
+        }
+        // After the password, so a move that waits keeps the sign-in it has.
+        KeychainHelper.clearSavedSession(dashboardID: id)
+        if !sameOrigin {
+            KeychainHelper.clearNativeOAuthTokens(dashboardID: id)
         }
         if sameOrigin,
            let access = KeychainHelper.loadCloudflareAccess(dashboardID: id, for: oldURL), access.isConfigured {
@@ -756,8 +757,11 @@ extension AppState {
     private func dropPendingDashboardMoves(toNormalizedURL url: String) {
         var registry = savedDashboardRegistry
         // Spelled another way, it's the same address (issue 4851).
+        // The dashboard already at the address keeps its own respelling, and
+        // its password.
         for index in registry.dashboards.indices
-        where registry.dashboards[index].pendingURL.map({ Self.isSameAddress($0, url) }) == true {
+        where registry.dashboards[index].pendingURL.map({ Self.isSameAddress($0, url) }) == true
+            && !Self.isSameAddress(registry.dashboards[index].normalizedURL, url) {
             let id = registry.dashboards[index].id
             if let credentials = KeychainHelper.loadCredentials(dashboardID: id),
                Self.isSameAddress(Self.normalizedDashboardURL(credentials.baseURL), url) {
