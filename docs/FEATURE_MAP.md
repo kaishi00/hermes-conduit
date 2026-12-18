@@ -9637,7 +9637,7 @@ kept and uploaded when the live words don't come.
 **Open gaps**
 - None known on the phone.
 
-**Checked:** 2026-12-18, #PRNUM (new entry: the phone's live dictation written down, the desktop's every dictation streaming, desktop#2091).
+**Checked:** 2026-12-18, #4921 (new entry: the phone's live dictation written down, the desktop's every dictation streaming, desktop#2091).
 
 ## Voice message kept until sent
 
