@@ -37,13 +37,24 @@ extension AppState {
             await self?.readNeedsYou()
         }
         await others.value
-        // The widget counts what the list shows, so it waits for the other
-        // combined dashboards' reads too; the generation keeps a switch or
-        // sign-out in the meantime off it.
-        if let pass = needsYouWidgetPendingPass {
-            needsYouWidgetPendingPass = nil
-            publishNeedsYouWidget(dashboardID: pass.dashboardID, generation: pass.generation)
-        }
+        publishPendingNeedsYouWidgetPass()
+    }
+
+    /// The widget counts what the list shows, so a finished pass of this
+    /// dashboard's waits waits for the other combined dashboards' reads
+    /// too. A refresh whose asks joined passes already out leaves it to the
+    /// refresh that owns them, which ends after them; the generation keeps
+    /// a switch or sign-out in the meantime off it. A failed far read
+    /// keeps that dashboard's old waits listed, so it renews nothing, as a
+    /// failed read here doesn't.
+    func publishPendingNeedsYouWidgetPass() {
+        guard !needsYou.isReading, !otherCombinedReads.isReading else { return }
+        let farReadFailed = needsYouWidgetFarReadFailed
+        needsYouWidgetFarReadFailed = false
+        guard let pass = needsYouWidgetPendingPass else { return }
+        needsYouWidgetPendingPass = nil
+        guard !farReadFailed else { return }
+        publishNeedsYouWidget(dashboardID: pass.dashboardID, generation: pass.generation)
     }
 
     /// The other combined dashboards' waits, chats (less often, stage 4b),
@@ -138,6 +149,7 @@ extension AppState {
                 // A read that failed, timed out or brought no list back
                 // doesn't hold the gate: the next pass asks again, as the
                 // chats and profile reads do.
+                if listed == nil { needsYouWidgetFarReadFailed = true }
                 if listed == nil, combinedDashboardWaitsReadAt[readKey]?.bridge == bridgeID,
                    combinedDashboardWaitsReadAt[readKey]?.at == readAt {
                     combinedDashboardWaitsReadAt[readKey] = nil

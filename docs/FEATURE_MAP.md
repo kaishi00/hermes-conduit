@@ -3352,7 +3352,7 @@ stephenlthorn's #4876).
 
 **Siblings:** Needs you (see Hermes is waiting on you: the widget counts
 what its list shows, every profile's waits and the other combined
-dashboards', the same waits the app icon badge counts, see App icon badge) ·
+dashboards', the waits the app icon badge's waiting chats come from, see App icon badge) ·
 the launch dashboard choice and sign-in (a tap waits for both) · the
 launcher widget bundle and the widget URL router · the app language the
 widgets word themselves in · `docs/WIDGETS.md` and README.md · not needed: the notifier
@@ -3364,7 +3364,7 @@ Live Activity (its approval phase shows it)
 **Code**
 - Widget: `ConduitWidgets/NeedsYouWidget.swift` (NeedsYouWidgetConfiguration, NeedsYouWidgetProvider, NeedsYouWidgetView), in the bundle in `ConduitWidgets/LauncherWidgets.swift`
 - Snapshot: `Shared/Widgets/NeedsYouWidgetSnapshot.swift` (NeedsYouWidgetSnapshot, NeedsYouWidgetStore, openURL), kind in `Shared/Widgets/WidgetSnapshot.swift`
-- The app: `Conduit/Services/AppState+NeedsYouWidget.swift` (publishNeedsYouWidget, clearNeedsYouWidget), `Conduit/Services/AppState+NeedsYou.swift` (readNeedsYou publishes once a pass ends), `Conduit/Services/AppState.swift` and `Conduit/Services/AppState+Connection.swift` (a dashboard switch, sign-in screen or sign-out clears it), `Conduit/Services/AppState+Widgets.swift` (language reload)
+- The app: `Conduit/Services/AppState+NeedsYouWidget.swift` (publishNeedsYouWidget, clearNeedsYouWidget), `Conduit/Services/AppState+NeedsYou.swift` (readNeedsYou stages a finished pass; refreshNeedsYou's publishPendingNeedsYouWidgetPass publishes it once the other combined dashboards' reads end, unless one failed), `Conduit/Services/AppState.swift` and `Conduit/Services/AppState+Connection.swift` (a dashboard switch, sign-in screen or sign-out clears it), `Conduit/Services/AppState+Widgets.swift` (language reload)
 - Opening: `Conduit/Services/AppState+WidgetLaunch.swift` (routeWidgetLaunchURL), `Conduit/Views/RootView.swift` (NeedsYouWidgetSheet, behind the Face ID shield)
 - Docs: `docs/WIDGETS.md`, `README.md` (the widgets line)
 - Tests: `ConduitTests/NeedsYouWidgetTests.swift`, `ConduitTests/WidgetSnapshotAppStateTests.swift`
@@ -3372,12 +3372,14 @@ Live Activity (its approval phase shows it)
 **Rulings**
 - A tap only opens the list: it never approves or answers, and a link with
   anything past `conduit://widget/needs-you` opens nothing. A connection drop while the list is open brings it back on reconnect; only the user's dismissal or sign-out ends it.
-- The count is what the Needs you list shows, from the same waits as the
-  app icon badge, so the three never disagree. It holds counts and a time
-  only, no chat names, text or credentials, and is redacted on a locked
-  screen. Counts show by default (the app icon badge already shows the
-  number); Edit Widget's Show waiting counts turns them off.
-- The count is the last foreground pass that read every profile, published once the other combined dashboards' reads beside it end, gone 15 minutes after it (a pass with a failed read doesn't renew it), and cleared
+- The count is the waits the Needs you list shows, so it matches the list
+  it opens. The app icon badge counts chats from the same waits (a chat with
+  two waits is one, and Unread chats adds unread ones), so the two can
+  differ. It holds counts and a time only, no chat names, text or
+  credentials, and is redacted on a locked screen. Counts show by default
+  (the app icon badge already puts a number on the Home Screen); Edit
+  Widget's Show waiting counts turns them off.
+- The count is the last foreground pass that read every profile, published once the other combined dashboards' reads beside it end, gone within 15 minutes of it (an unchanged count is written again only after 5 minutes, and a pass with a failed read, here or on another combined dashboard, doesn't renew it), and cleared
   on a dashboard switch, the sign-in screen or sign-out, so a stale or other
   dashboard's number never shows.
 
@@ -3387,7 +3389,7 @@ Live Activity (its approval phase shows it)
 - A dashboard whose plugin doesn't serve Needs you shows no count, even when
   another combined dashboard's waits are listed.
 
-**Checked:** 2026-12-18, #4918 (carries #4876: counts every profile's waits and the combined dashboards', as the list and badge do; counts on by default).
+**Checked:** 2026-12-18, #PRNUM (a refresh that joined passes already out leaves the publish to the one that owns them; a failed far read renews nothing; badge wording); 2026-12-18, #4918 (carries #4876: counts every profile's waits and the combined dashboards', as the list and badge do; counts on by default).
 
 ## Launcher widgets
 

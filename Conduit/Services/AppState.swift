@@ -1327,6 +1327,9 @@ final class AppState: ObservableObject {
     /// A finished pass of this dashboard's waits, published once the other
     /// combined dashboards' reads beside it end.
     var needsYouWidgetPendingPass: (dashboardID: UUID?, generation: UInt64)?
+    /// An other combined dashboard's waits failed to read since the last
+    /// publish: the widget keeps its stamp (and lets it expire).
+    var needsYouWidgetFarReadFailed = false
     var needsYouWidgetStoreOverride: NeedsYouWidgetStore?
     var needsYouWidgetReloadOverride: (() -> Void)?
     @Published var needsYouWidgetRequest: NeedsYouWidgetRequest?

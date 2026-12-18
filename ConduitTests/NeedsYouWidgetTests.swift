@@ -190,6 +190,44 @@ final class NeedsYouWidgetAppStateTests: XCTestCase {
         XCTAssertEqual(snapshot.total, 2)
     }
 
+    func testPendingPassPublishesOnlyWithoutAFailedFarRead() throws {
+        let here = SavedDashboard(id: UUID(), label: "Here", normalizedURL: "https://here.example")
+        let suite = "NeedsYouWidget.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let app = AppState(
+            defaults: defaults, loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: here.id, dashboards: [here]),
+            clearSessionPresentationCache: {}
+        )
+        let store = NeedsYouWidgetStore(directory: root)
+        app.needsYouWidgetStoreOverride = store
+        app.showLogin = false
+        app.isConnected = true
+        let wait = try XCTUnwrap(NeedsYouItem(host: [
+            "id": "own", "kind": "question", "session_ids": ["own"]
+        ], profile: "default"))
+        app.needsYou.apply([wait], profile: "default", dashboardID: here.id) { _ in false }
+
+        // A far read failed: the pass renews nothing, and the flag goes with it.
+        app.needsYouWidgetFarReadFailed = true
+        app.needsYouWidgetPendingPass = (here.id, app.needsYouWidgetGeneration)
+        app.publishPendingNeedsYouWidgetPass()
+        XCTAssertNil(store.read())
+        XCTAssertNil(app.needsYouWidgetPendingPass)
+        XCTAssertFalse(app.needsYouWidgetFarReadFailed)
+
+        app.needsYouWidgetPendingPass = (here.id, app.needsYouWidgetGeneration)
+        app.publishPendingNeedsYouWidgetPass()
+        XCTAssertEqual(store.read()?.questions, 1)
+        XCTAssertNil(app.needsYouWidgetPendingPass)
+    }
+
     func testDropWhileOpenKeepsTheRequestForReconnect() throws {
         let suite = "NeedsYouWidget.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
