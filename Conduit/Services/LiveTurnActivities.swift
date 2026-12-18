@@ -116,12 +116,16 @@ enum LiveTurnProgress {
         profile: String,
         dashboardID: String?,
         now: Date,
-        grace: TimeInterval
+        grace: TimeInterval,
+        namedOnly: Bool = false
     ) -> RegistryVerdict {
         guard !state.turnPhase.isFinished else { return .unknown }
         // A card the relay started names them in its sealed details (#3605).
         let card = attributes.card
         if let own = card.dashboardID, own != dashboardID { return .unknown }
+        // Another combined dashboard's registry settles only the cards that
+        // name it: one naming no dashboard is the screen's to settle.
+        if namedOnly, card.dashboardID == nil { return .unknown }
         if case .session(_, let own?, _)? = ConduitAppLink(url: card.link), own != profile { return .unknown }
         guard Set(attributes.sessionIDs).isDisjoint(with: liveSessionIDs) else { return .running }
         return now.timeIntervalSince(attributes.startedAt) >= grace ? .absent : .unknown
@@ -523,7 +527,7 @@ final class LiveTurnActivities {
     /// so another snapshot `registryAbsenceSpan` from now is needed to
     /// settle it.
     @discardableResult
-    func reconcile(liveSessionIDs: Set<String>, profile: String, dashboardID: String?, now: Date = Date()) -> Bool {
+    func reconcile(liveSessionIDs: Set<String>, profile: String, dashboardID: String?, namedOnly: Bool = false, now: Date = Date()) -> Bool {
         guard !running.isEmpty else { return false }
         var over: [String] = []
         var confirmationNeeded = false
@@ -535,7 +539,8 @@ final class LiveTurnActivities {
                 profile: profile,
                 dashboardID: dashboardID,
                 now: now,
-                grace: Self.registryGrace
+                grace: Self.registryGrace,
+                namedOnly: namedOnly
             )
             switch registryAbsences.record(verdict, for: id, at: now, span: Self.registryAbsenceSpan) {
             case .none: break

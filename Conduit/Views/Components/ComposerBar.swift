@@ -271,14 +271,18 @@ struct ComposerBar: View {
         return identity.areEquivalent(lhs.sessionID, rhs.sessionID)
     }
 
+    /// `sameChat`: the chat's draft under another id still takes it (a
+    /// read back can bind the chat a new runtime id while a file stages;
+    /// the field stays then, `handoffComposer`).
     static func shouldAcceptAsyncAttachmentCompletion(
         startedIn origin: AsyncAttachmentContext,
         currentEditorIdentity: UUID,
         currentDraftKey: ComposerDraftKey,
-        currentAttachmentGeneration: UInt64
+        currentAttachmentGeneration: UInt64,
+        sameChat: (ComposerDraftKey, ComposerDraftKey) -> Bool = (==)
     ) -> Bool {
         origin.editorIdentity == currentEditorIdentity
-            && origin.draftKey == currentDraftKey
+            && sameChat(origin.draftKey, currentDraftKey)
             && origin.attachmentGeneration == currentAttachmentGeneration
     }
 
@@ -298,14 +302,16 @@ struct ComposerBar: View {
         openedIn origin: AsyncAttachmentContext?,
         currentEditorIdentity: UUID,
         currentDraftKey: ComposerDraftKey,
-        currentAttachmentGeneration: UInt64
+        currentAttachmentGeneration: UInt64,
+        sameChat: (ComposerDraftKey, ComposerDraftKey) -> Bool = (==)
     ) -> Bool {
         guard let origin else { return false }
         return shouldAcceptAsyncAttachmentCompletion(
             startedIn: origin,
             currentEditorIdentity: currentEditorIdentity,
             currentDraftKey: currentDraftKey,
-            currentAttachmentGeneration: currentAttachmentGeneration
+            currentAttachmentGeneration: currentAttachmentGeneration,
+            sameChat: sameChat
         )
     }
 
@@ -847,7 +853,7 @@ struct ComposerBar: View {
         )) {
             // The ring's dot is the chat on screen's.
             guard writesToChatOnScreen else { return }
-            await appState.refreshPlanLimits(maxAge: AppState.planLimitsRingMaxAge)
+            await appState.refreshPlanLimits(maxAge: AppState.planLimitsRingMaxAge, afterChatOnScreen: true)
         }
         .task(id: updates.inputs.draftKeyOnScreen) {
             // A voice message Conduit stopped before it went is offered
@@ -884,6 +890,19 @@ struct ComposerBar: View {
                 }
             )
             .ignoresSafeArea()
+        }
+    }
+
+    /// The chat on screen's Predictive strip, or a kept chat's own (stage 4c,
+    /// asked by KeptChatPredictiveWatcher outside this composer); it grows in
+    /// and folds away on its own short ease (PredictiveRow).
+    @ViewBuilder private var predictiveStrip: some View {
+        if let kept = chat as? KeptComposerChat {
+            PredictiveRow(store: kept.chat.state.predictive, appState: appState, keptChat: kept.chat)
+                .padding(.top, 2)
+        } else if writesToChatOnScreen {
+            PredictiveRow(store: appState.predictive, appState: appState)
+                .padding(.top, 2)
         }
     }
 
@@ -949,6 +968,10 @@ struct ComposerBar: View {
                 .padding(.top, 8)
                 .transition(.conduitSlide(edge: .bottom, reduceMotion: reduceMotion))
             }
+
+            // Predictive's guesses, in the top of the box, over the field
+            // (Eric 2026-12-16, mockup F; off unless turned on in Settings > Chat).
+            predictiveStrip
 
             // A voice message being recorded or previewed takes the field's
             // place; the draft waits underneath. The mic that holds it stays
@@ -1088,8 +1111,9 @@ struct ComposerBar: View {
                     handlePastedImageError(message, editorIdentity: currentEditorIdentity)
                 },
                 editorIdentity: editorIdentity,
-                // A locked composer takes no drop, as its Attach menu is
-                // off then (the chat around it doesn't either).
+                // A composer locked for anything but a read back takes no
+                // drop, as its Attach menu is off then (the chat around it
+                // doesn't either).
                 onDroppedFiles: takesAttachments ? { providers in
                     guard currentEditorIdentity == editorIdentity else { return }
                     handleDroppedFiles(providers)
@@ -1454,7 +1478,15 @@ struct ComposerBar: View {
     /// The app's error line and a takeover are the chat on screen's.
     /// Files come in (drop, image paste, a long paste as a file) while the
     /// composer takes a message: a pane's goes to its own chat too.
-    private var takesAttachments: Bool { chat.composerIsEnabled }
+    /// Files are staged on the phone, so they're taken while the chat is
+    /// read back too; Send waits for the chat as for any message then.
+    private var takesAttachments: Bool {
+        Self.takesAttachments(composerIsEnabled: chat.composerIsEnabled, composerWaitsForResync: chat.composerWaitsForResync)
+    }
+
+    static func takesAttachments(composerIsEnabled: Bool, composerWaitsForResync: Bool) -> Bool {
+        composerIsEnabled || composerWaitsForResync
+    }
 
     private var shownError: String? { writesToChatOnScreen ? appState.errorMessage : nil }
     private var shownTakeover: ChatTakeoverState? { writesToChatOnScreen ? appState.activeChatTakeover : nil }
@@ -1707,7 +1739,8 @@ struct ComposerBar: View {
                 ForEach(attachments) { attachment in
                     ComposerAttachmentChip(
                         attachment: attachment,
-                        canRemove: chat.composerIsEnabled,
+                        // A file staged while the chat is read back can go again.
+                        canRemove: takesAttachments,
                         pastedText: chat.composerIsEnabled ? pastedTextActions(for: attachment.id) : nil
                     ) {
                         attachments.removeAll { $0.id == attachment.id }
@@ -1780,10 +1813,9 @@ struct ComposerBar: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(Text("Attach"))
-        // Open while Hermes replies: the files go as Queue (#1146). Through
-        // a short resync it keeps its look but takes no tap.
-        .disabled(!attachLooksAvailable)
-        .allowsHitTesting(chat.composerIsEnabled)
+        // Open while Hermes replies: the files go as Queue (#1146), and
+        // while the chat is read back: they wait in the draft.
+        .disabled(!takesAttachments)
         .accessibilityShowsLargeContentViewer {
             Label("Attach", systemImage: "plus")
         }
@@ -1851,10 +1883,10 @@ struct ComposerBar: View {
                 composerActionFace
             }
             .buttonStyle(.plain)
-            // Through a short resync it keeps its look but takes no tap; nor
-            // while a dropped file stages, Stop aside (issue 3637).
+            // Through a short resync it keeps its look and takes the tap only
+            // to say it sends nothing yet (performComposerAction); nor while
+            // a dropped file stages, Stop aside (issue 3637).
             .disabled(lookAction == .unavailable || (isStagingDrop && !stopOnly))
-            .allowsHitTesting(action != .unavailable)
             .accessibilityShowsLargeContentViewer {
                 Label {
                     Text(actionTitle ?? accessibilityLabel)
@@ -1897,8 +1929,20 @@ struct ComposerBar: View {
 
     private func performComposerAction() {
         // Only Send's look is held through a short resync (VoiceOver can
-        // still reach it): it does nothing until the chat has been read back.
-        guard action != .unavailable else { return }
+        // still reach it): it sends nothing until the chat has been read
+        // back. The tap is traced, and with files, which wait for the chat
+        // itself, it warns as a drop still staging does, rather than
+        // nothing happening (issue 4716).
+        guard action != .unavailable else {
+            SendTrace.shared.begin(SendTrace.tapLabel(
+                hasText: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                attachments: attachments.count, screenshot: pendingScreenshot != nil,
+                waitsForChat: chat.composerWaitsForChat, stagingDrop: isStagingDrop
+            ))
+            SendTrace.shared.note("Held: the chat is being read back, and its button only keeps its look")
+            if !attachments.isEmpty || pendingScreenshot != nil { Haptics.warning() }
+            return
+        }
         if stopOnly {
             endInput(keepingFocus: isFocused || isShowingFullEditor, fromFullEditor: isShowingFullEditor)
             isShowingFullEditor = false
@@ -2128,17 +2172,28 @@ struct ComposerBar: View {
     /// `choice` is a long-press pick for this message only; nil keeps the
     /// action the button shows.
     private func submit(_ choice: ComposerSendChoice? = nil) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tap = SendTrace.shared.begin(SendTrace.tapLabel(
+            hasText: !trimmed.isEmpty, attachments: attachments.count, screenshot: pendingScreenshot != nil,
+            waitsForChat: chat.composerWaitsForChat, stagingDrop: isStagingDrop
+        ))
         // A dropped file still staging would be left out (issue 3637):
         // Send waits for it; typing doesn't.
         guard !isStagingDrop else {
+            SendTrace.shared.note("Held: a dropped file is still staging")
             Haptics.warning()
             return
         }
         // Another chat on its way over a hidden one: nothing goes to the
         // hidden chat (issue 4354); the words stay in the field.
-        guard !(writesToChatOnScreen && appState.chatScreenAwaitsAnotherChat) else { return }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty || !attachments.isEmpty || pendingScreenshot != nil || hasQuoteComment else { return }
+        guard !(writesToChatOnScreen && appState.chatScreenAwaitsAnotherChat) else {
+            SendTrace.shared.note("Held: another chat is on its way over this one")
+            return
+        }
+        guard !trimmed.isEmpty || !attachments.isEmpty || pendingScreenshot != nil || hasQuoteComment else {
+            SendTrace.shared.note("Held: nothing to send")
+            return
+        }
         if chat.composerWaitsForChat {
             queueUntilChatIsReady(trimmed)
             return
@@ -2194,16 +2249,20 @@ struct ComposerBar: View {
         }
 
         Task {
-            let didSubmit = await chat.submitComposer(
-                text: outboundText,
-                attachments: submittedAttachments,
-                context: submissionContext,
-                onBusy: nil,
-                busyMode: choice?.busyInputMode,
-                runsSlashCommands: true,
-                voiceTurn: false,
-                turnSurface: nil
-            )
+            let didSubmit = await SendTrace.$sending.withValue(tap) {
+                let didSubmit = await chat.submitComposer(
+                    text: outboundText,
+                    attachments: submittedAttachments,
+                    context: submissionContext,
+                    onBusy: nil,
+                    busyMode: choice?.busyInputMode,
+                    runsSlashCommands: true,
+                    voiceTurn: false,
+                    turnSurface: nil
+                )
+                SendTrace.shared.note(didSubmit ? "Left the composer" : "Didn't leave the composer (Hermes may still have it, see above)")
+                return didSubmit
+            }
             guard didSubmit else {
                 restoreSubmittedDraftIfNeeded(
                     text: submittedText,
@@ -2232,14 +2291,28 @@ struct ComposerBar: View {
     /// "Sends when connected" and goes once the chat is ready
     /// (AppState+PendingSend.swift). Text only.
     private func queueUntilChatIsReady(_ trimmed: String) {
-        guard action == .send, attachments.isEmpty, pendingScreenshot == nil else { return }
+        // Files wait for the chat itself: Send isn't offered for them until
+        // it's ready, so a tap that lands as Send goes away says so with a
+        // warning, as a drop still staging does, rather than nothing (issue
+        // 4716). The files stay in the composer.
+        guard attachments.isEmpty, pendingScreenshot == nil else {
+            SendTrace.shared.note("Held: files wait until the chat is ready")
+            Haptics.warning()
+            return
+        }
+        guard action == .send else {
+            SendTrace.shared.note("Held: the chat isn't ready and Send isn't offered")
+            return
+        }
         let submittedReply = ComposerReplyReference.appliesToDraft(trimmed, hasAttachments: false)
             ? replyReference : nil
         let submittedDraftKey = loadedDraftKey ?? activeDraftKey
         guard chat.sendWhenConnected(trimmed, replyReference: submittedReply) else {
+            SendTrace.shared.note("Held: the message couldn't wait for the chat")
             Haptics.error()
             return
         }
+        SendTrace.shared.note("Waits to send once the chat is ready")
         if !dictation.isTranscribing {
             dictation.onFinish = nil
             dictation.cancel()
@@ -2515,14 +2588,6 @@ struct ComposerBar: View {
         )
     }
 
-    private var attachLooksAvailable: Bool {
-        Self.attachLooksAvailable(
-            composerIsEnabled: chat.composerIsEnabled,
-            composerWaitsForResync: chat.composerWaitsForResync,
-            resyncOutlastedGrace: resyncOutlastedGrace
-        )
-    }
-
     /// The dictate button keeps its look through a resync shorter than
     /// `ResyncGrace.duration`, as the round voice button does.
     static func dictateLooksAvailable(
@@ -2534,18 +2599,6 @@ struct ComposerBar: View {
         ResyncGrace.looksAvailable(
             canAct: composerIsEnabled && !isVoiceInUse,
             canActOnceSynced: (composerIsEnabled || composerWaitsForResync) && !isVoiceInUse,
-            outlastedGrace: resyncOutlastedGrace
-        )
-    }
-
-    static func attachLooksAvailable(
-        composerIsEnabled: Bool,
-        composerWaitsForResync: Bool,
-        resyncOutlastedGrace: Bool
-    ) -> Bool {
-        ResyncGrace.looksAvailable(
-            canAct: composerIsEnabled,
-            canActOnceSynced: composerIsEnabled || composerWaitsForResync,
             outlastedGrace: resyncOutlastedGrace
         )
     }
@@ -3096,7 +3149,8 @@ struct ComposerBar: View {
             startedIn: origin,
             currentEditorIdentity: editorIdentity,
             currentDraftKey: activeDraftKey,
-            currentAttachmentGeneration: attachmentGeneration
+            currentAttachmentGeneration: attachmentGeneration,
+            sameChat: { chat.composerDraftKeysAreSameChat($0, $1) }
         )
     }
 
@@ -3105,7 +3159,8 @@ struct ComposerBar: View {
             openedIn: origin,
             currentEditorIdentity: editorIdentity,
             currentDraftKey: activeDraftKey,
-            currentAttachmentGeneration: attachmentGeneration
+            currentAttachmentGeneration: attachmentGeneration,
+            sameChat: { chat.composerDraftKeysAreSameChat($0, $1) }
         )
     }
 
@@ -3603,11 +3658,12 @@ struct ComposerBar: View {
     }
 
     /// Files dropped on the chat or its text field (#1408), staged one by
-    /// one like picked documents. A locked composer takes none, as its
-    /// Attach menu is off then. A folder isn't attached; the notice names
-    /// it and says to drop the files inside.
+    /// one like picked documents. A composer locked for anything but a
+    /// read back takes none, as its Attach menu is off then. A folder
+    /// isn't attached; the notice names it and says to drop the files
+    /// inside.
     private func handleDroppedFiles(_ dropped: [NSItemProvider]) {
-        guard chat.composerIsEnabled, !dropped.isEmpty else { return }
+        guard takesAttachments, !dropped.isEmpty else { return }
         composerErrorMessage = nil
         let origin = asyncAttachmentContext
         // Dragged from the Folder: their paths go in the draft (issue 1438).

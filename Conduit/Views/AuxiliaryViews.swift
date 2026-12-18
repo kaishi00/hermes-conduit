@@ -3872,6 +3872,8 @@ private struct GatewaySettingsDetail: View {
     let saveCustomHeaders: ([CustomHeader]) -> Void
     @State private var customHeaders: [CustomHeader]
     @State private var showCustomHeaders = false
+    @State private var showClientCertificate = false
+    @State private var clientCertificate: ClientCertificateSummary?
     @State private var reconnecting = false
     @State private var cloudflareEnabled: Bool
     @State private var clientID: String
@@ -3975,6 +3977,16 @@ private struct GatewaySettingsDetail: View {
                 Text(AppLocalization.string("Reconnect after changing them.", table: .settings))
                     .scaledFont(.footnote).foregroundStyle(.secondary)
             }
+            ConduitSettingsSection(title: AppLocalization.string("Client certificate"), symbol: "person.badge.key", tint: .conduitAccent) {
+                Text(AppLocalization.string("For a proxy that asks for a client certificate (mTLS). Conduit presents it only to this address, over HTTPS, and keeps it in Keychain."))
+                    .scaledFont(.footnote).foregroundStyle(.secondary)
+                if let clientCertificate {
+                    ClientCertificateSummaryView(summary: clientCertificate)
+                }
+                Button(clientCertificate == nil ? AppLocalization.string("Choose Certificate…") : AppLocalization.string("Change certificate")) { showClientCertificate = true }
+                    .disabled(snapshot.server == nil)
+                    .accessibilityIdentifier("gateway.client-certificate")
+            }
             Button(role: .destructive) { disconnect(); close() } label: { Label(AppLocalization.string("Sign Out of This Dashboard"), systemImage: "rectangle.portrait.and.arrow.right").frame(maxWidth: .infinity).padding(.vertical, 6).frame(minHeight: 48) }
                 .conduitGlassControl(cornerRadius: 18, tint: .red.opacity(0.18))
         }
@@ -3983,6 +3995,12 @@ private struct GatewaySettingsDetail: View {
         .sheet(isPresented: $pairingComputer) {
             PairComputerSheet()
                 .environmentObject(appState)
+        }
+        .onAppear { clientCertificate = ClientCertificateStore.shared.summary(forServerURL: snapshot.server ?? "") }
+        .sheet(isPresented: $showClientCertificate) {
+            ClientCertificateSheet(serverURL: snapshot.server ?? "") {
+                clientCertificate = ClientCertificateStore.shared.summary(forServerURL: snapshot.server ?? "")
+            }
         }
         .sheet(isPresented: $showCustomHeaders) {
             CustomHeadersEditorSheet(serverURL: snapshot.server ?? "", headers: customHeaders) { headers in
@@ -4142,7 +4160,7 @@ private struct AppearanceSettingsDetail: View {
                 // The bar's order, the tabs it leaves out, the pages added
                 // as tabs and so the tab Conduit opens on (issue 2084).
                 ConduitSettingsSection(title: AppLocalization.string("Tabs", table: .settings), symbol: "dock.rectangle", tint: .conduitAccent) {
-                    Text(AppLocalization.string("Choose the order of the tabs, hide the ones you don't use, and add Pulse, Artifacts or Live Pages as tabs. Conduit opens on the first tab. Applies on iPhone, iPad and Mac.", table: .settings))
+                    Text(AppLocalization.string("Choose the order of the tabs, hide the ones you don't use, and add Pulse, Artifacts, Live Pages or Code as tabs. Conduit opens on the first tab. Applies on iPhone, iPad and Mac.", table: .settings))
                         .scaledFont(.footnote)
                         .foregroundStyle(.secondary)
                     Button {

@@ -2621,6 +2621,32 @@ final class AppStateSessionCompressTests: XCTestCase {
         XCTAssertEqual(harness.appState.messages.last?.content, "/retry can only send a text message again.")
     }
 
+    /// A turn whose stored words hold a clip line rewinds with no text, so
+    /// Edit and resend refuses before taking anything back (#4762's review).
+    func testEditOfATurnWithNoTextTakesNothingBack() async throws {
+        var rewinds: [Int] = []
+        var operations = ChatResumeLifecycleOperations()
+        operations.rewindSnapshot = { _, _ in
+            SessionRewindSnapshot(turns: [.init(rowID: 11, text: "first ask"), .init(rowID: 14, text: nil)], revision: 1, generation: 1)
+        }
+        operations.rewindSession = { _, _, target, _ in
+            rewinds.append(target)
+            return SessionRewindReceipt(rewoundCount: 1, text: nil)
+        }
+        let harness = makeHarness(lifecycleOperations: operations)
+        installComposerClient(in: harness)
+        let origin = session("composer-origin")
+        harness.appState.sessions = [origin]
+        harness.appState.activeSessionId = origin.id
+        let clipTurn = ChatMessage(id: "u2", role: .user, content: "Look", timestamp: "", rowId: 14)
+        harness.appState.messages = [clipTurn]
+
+        await harness.appState.editAndResend(clipTurn, confirmedLaterTurns: true)
+
+        XCTAssertEqual(rewinds, [], "Refused before anything is taken back")
+        XCTAssertEqual(harness.appState.messages.last?.content, "Only a typed message can be edited and sent again.")
+    }
+
     func testSteerSendsASlashMessageAsTyped() async throws {
         let recorder = SlashCallRecorder()
         var sent: [String] = []

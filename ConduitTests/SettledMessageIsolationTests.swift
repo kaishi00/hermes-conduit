@@ -214,16 +214,18 @@ final class SettledMessageIsolationTests: XCTestCase {
     func testAppStatePublishRedrawsARowOnlyWhenWhatItShowsChanges() throws {
         let appState = try makeAppState()
         let host = mountRow(message: markdownMessage(), appState: appState, resolver: nil)
-        drainUntil(0.5) { false }
+        XCTAssertTrue(PerformanceFixtureWait.settleUntilCountersQuiet(quietFor: 1.0), "the mount never settled")
 
-        TranscriptPerf.reset()
-        appState.objectWillChange.send()
-        host.view.setNeedsLayout()
-        host.view.layoutIfNeeded()
-        drainUntil(0.5) { false }
+        let redrawsPerWindow = cleanPublishWindows {
+            appState.objectWillChange.send()
+            host.view.setNeedsLayout()
+            host.view.layoutIfNeeded()
+            drainUntil(0.5) { false }
+            return TranscriptPerf.settledMessageBubbleBodyEvaluations
+        }
         XCTAssertEqual(
-            TranscriptPerf.settledMessageBubbleBodyEvaluations, 0,
-            "a publish that changes nothing the row shows must not redraw it"
+            redrawsPerWindow.last, 0,
+            "a publish that changes nothing the row shows must not redraw it (redraws per window: \(redrawsPerWindow))"
         )
 
         appState.messages = [markdownMessage(id: "newest")]
@@ -251,17 +253,10 @@ final class SettledMessageIsolationTests: XCTestCase {
         // language state) can still land in a window after the mount
         // settles (seen twice in Nightly), which a single window cannot tell
         // apart from a regression: one clean window out of three passes.
-        var redrawsPerWindow: [Int] = []
-        while redrawsPerWindow.count < 3, redrawsPerWindow.last != 0 {
-            if !redrawsPerWindow.isEmpty {
-                // An unsettled result is fine here: the next window is
-                // measured the same way.
-                PerformanceFixtureWait.settleUntilCountersQuiet(quietFor: 1.0)
-            }
-            TranscriptPerf.reset()
+        let redrawsPerWindow = cleanPublishWindows {
             appState.objectWillChange.send()
             drainUntil(0.5) { false }
-            redrawsPerWindow.append(TranscriptPerf.composerBarBodyEvaluations)
+            return TranscriptPerf.composerBarBodyEvaluations
         }
         XCTAssertEqual(
             redrawsPerWindow.last, 0,
@@ -284,13 +279,17 @@ final class SettledMessageIsolationTests: XCTestCase {
         testWindow = window
         XCTAssertTrue(PerformanceFixtureWait.settleUntilCountersQuiet(quietFor: 1.0), "the mount never settled")
 
-        TranscriptPerf.reset()
-        appState.objectWillChange.send()
-        drainUntil(0.5) { false }
+        let rebuildsPerWindow = cleanPublishWindows {
+            appState.objectWillChange.send()
+            drainUntil(0.5) { false }
+            return TranscriptPerf.settledMessageBubbleBodyEvaluations
+        }
         XCTAssertEqual(
-            TranscriptPerf.settledMessageBubbleBodyEvaluations, 0,
+            rebuildsPerWindow.last, 0,
             "the transcript redrawing on a publish must not rebuild rows whose message is unchanged"
+                + " (rebuilds per window: \(rebuildsPerWindow))"
         )
+        TranscriptPerf.reset()
 
         // Same messages, but a newer reply changes what each row shows
         // (`ChatRowState.latestAssistantMessageID`): the row state reaches
@@ -641,6 +640,26 @@ final class SettledMessageIsolationTests: XCTestCase {
         )
     }
 
+    /// Measures up to three publish windows, each opened on reset counters,
+    /// until one counts nothing; returns each window's count. A regression
+    /// counts in every window. On a loaded runner a mount's own late work
+    /// can still land in a window after the mount settles (seen in Nightly,
+    /// all three publish tests in one Timing families repeat on
+    /// 2026-12-16), which one window can't tell apart from a regression.
+    private func cleanPublishWindows(_ measure: () -> Int) -> [Int] {
+        var counts: [Int] = []
+        while counts.count < 3, counts.last != 0 {
+            if !counts.isEmpty {
+                // An unsettled result is fine here: the next window is
+                // measured the same way.
+                PerformanceFixtureWait.settleUntilCountersQuiet(quietFor: 1.0)
+            }
+            TranscriptPerf.reset()
+            counts.append(measure())
+        }
+        return counts
+    }
+
     /// Drains the run loop in short real intervals until `condition` holds or
     /// the bounded deadline passes. Display-link-driven SwiftUI commits need
     /// elapsed time to fire, so draining until the observable state is
@@ -754,29 +773,42 @@ final class SettledMessageIsolationTests: XCTestCase {
             return
         }
 
-        TranscriptPerf.reset()
-
         // The churn: ambient environment above the pin changes; the pin
-        // itself is re-applied unchanged below it.
-        host.rootView = ChurnableRoot(ambient: .extraExtraExtraLarge, canary: canary, row: row)
-        host.view.setNeedsLayout()
-        host.view.layoutIfNeeded()
-        // Give any (incorrect) re-evaluation time to surface before
-        // asserting, so the zero assertions measure reality.
-        drainUntil(1.0) { TranscriptPerf.settledMarkdownTextBodyEvaluations > 0 }
+        // itself is re-applied unchanged below it. Up to three churns, each
+        // to a new category, until one touches nothing: a regression
+        // touches the row on every one, while on a loaded runner the
+        // mount's late work can land in one window (Nightly, 2026-12-16).
+        var touchesPerChurn: [Int] = []
+        for ambient in [ContentSizeCategory.extraExtraExtraLarge, .extraLarge, .accessibilityMedium] {
+            if !touchesPerChurn.isEmpty {
+                // An unsettled result is fine here: the next churn is
+                // measured the same way, and a regression touches it too.
+                PerformanceFixtureWait.settleUntilCountersQuiet(quietFor: 1.2)
+            }
+            TranscriptPerf.reset()
+            host.rootView = ChurnableRoot(ambient: ambient, canary: canary, row: row)
+            host.view.setNeedsLayout()
+            host.view.layoutIfNeeded()
+            // Give any (incorrect) re-evaluation time to surface before
+            // asserting, so the zero assertions measure reality.
+            drainUntil(1.0) { TranscriptPerf.settledMarkdownTextBodyEvaluations > 0 }
 
-        // Vacuity guard: the churn MUST have reached the hierarchy — the
-        // canary sits OUTSIDE the pinned subtree, so it observes whatever
-        // the ambient ancestor pushed down (here: the churned category).
-        // Without this, a churn that no-op'd would make the zero
-        // assertions below pass without testing anything.
-        guard canary.observed.last == .extraExtraExtraLarge else {
-            XCTFail(
-                "ambient churn never reached the hosted hierarchy " +
-                "(canary saw \(canary.observed.last.map(String.init(describing:)) ?? "nothing")); " +
-                "test measures nothing"
-            )
-            return
+            // Vacuity guard: the churn MUST have reached the hierarchy — the
+            // canary sits OUTSIDE the pinned subtree, so it observes whatever
+            // the ambient ancestor pushed down (here: the churned category).
+            // Without this, a churn that no-op'd would make the zero
+            // assertions below pass without testing anything.
+            guard canary.observed.last == ambient else {
+                XCTFail(
+                    "ambient churn never reached the hosted hierarchy " +
+                    "(canary saw \(canary.observed.last.map(String.init(describing:)) ?? "nothing")); " +
+                    "test measures nothing"
+                )
+                return
+            }
+            let touches = TranscriptPerf.settledMarkdownTextBodyEvaluations + TranscriptPerf.selectableTextViewUpdateCalls
+            touchesPerChurn.append(touches)
+            if touches == 0 { break }
         }
 
         // Anti-vacuity, part 2 of 2 — carried by the MUTATION CYCLE, not a
@@ -796,13 +828,13 @@ final class SettledMessageIsolationTests: XCTestCase {
         let reopenSuffix = TranscriptPerf.recentGateReopenReports.isEmpty
             ? ""
             : " (gate reopens: \(TranscriptPerf.recentGateReopenReports.joined(separator: "; ")))"
+        let spans: String = TranscriptPerf.windowEvaluationSpans.isEmpty
+            ? ")"
+            : "; spans: \(TranscriptPerf.windowEvaluationSpans.joined(separator: " | ")))"
         XCTAssertEqual(
             evaluations, 0,
             "ancestry environment churn must not re-evaluate pinned settled Markdown"
-                + " (evaluations: \(evaluations)\(reopenSuffix)"
-                + (TranscriptPerf.windowEvaluationSpans.isEmpty
-                    ? ")"
-                    : "; spans: \(TranscriptPerf.windowEvaluationSpans.joined(separator: " | "))")
+                + " (evaluations: \(evaluations)\(reopenSuffix)\(spans); touches per churn: \(touchesPerChurn)"
         )
         XCTAssertEqual(
             TranscriptPerf.selectableTextViewUpdateCalls, 0,

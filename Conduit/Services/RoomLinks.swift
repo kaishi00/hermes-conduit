@@ -67,6 +67,19 @@ struct RoomLinkURL: Identifiable, Equatable, CustomStringConvertible, CustomDebu
 
 /// A Link as the plugin shows it: who's on the other side, whether their
 /// Hermes has confirmed it, and their four fingerprint words.
+/// A Hermes peer (Hermes' own peering, not a Link) in rooms this Hermes
+/// hosts: the handles its bots go by there, the rooms' names, and whether
+/// it's marked as your own on this Hermes.
+struct RoomOwnPeer: Identifiable, Equatable {
+    let id: String
+    let handles: [String]
+    let rooms: [String]
+    var own: Bool
+
+    /// The bots' handles, or the peer id when no room names it now.
+    var name: String { handles.isEmpty ? id : handles.map { "@\($0)" }.joined(separator: ", ") }
+}
+
 struct RoomLink: Identifiable, Equatable {
     let id: String
     let name: String
@@ -191,6 +204,9 @@ struct RoomLinksClient {
     static let ownCapability = "room-own-links"
     /// `GET /rooms/own-bots` and a draft's `bring`: your other Hermes' bots.
     static let ownBotsCapability = "room-own-bots"
+    /// `GET/PUT /rooms/own-peers`: Hermes peers in rooms this Hermes hosts,
+    /// marked as your own on this Hermes alone (notifier#1644, Eric 2026-12-17).
+    static let ownPeersCapability = "room-own-peers"
     static let path = "/api/plugins/conduit_push/rooms"
     /// Past the plugin's own 50 s for a call that waits on the mailbox.
     static let mailboxTimeoutMilliseconds = 55_000
@@ -287,6 +303,38 @@ struct RoomLinksClient {
         guard response["ok"] as? Bool == true, let object = response["link"] as? [String: Any],
               let link = Self.link(object) else { throw HermesError.invalidResponse }
         return link
+    }
+
+    /// The Hermes peers in the rooms this Hermes hosts, and the marked ones
+    /// no room names now.
+    func ownPeers() async throws -> [RoomOwnPeer] {
+        try Self.parseOwnPeers(try await request("\(Self.path)/own-peers", "GET", nil, nil))
+    }
+
+    /// Marks a Hermes peer as your own on this Hermes, or not. Only this
+    /// Hermes' room rules change: each Hermes keeps its own marks.
+    func setOwnPeer(_ peerID: String, own: Bool) async throws -> Bool {
+        let response = try await request("\(Self.path)/own-peers", "PUT", ["peer_id": peerID, "own": own], nil)
+        guard response["ok"] as? Bool == true, let peer = response["peer"] as? [String: Any],
+              peer["peer_id"] as? String == peerID, let marked = peer["own"] as? Bool else {
+            throw HermesError.invalidResponse
+        }
+        return marked
+    }
+
+    static func parseOwnPeers(_ response: [String: Any]) throws -> [RoomOwnPeer] {
+        guard response["ok"] as? Bool == true, let rows = response["peers"] as? [[String: Any]] else {
+            throw HermesError.invalidResponse
+        }
+        return rows.compactMap { row in
+            guard let id = row["peer_id"] as? String, !id.isEmpty, let own = row["own"] as? Bool else { return nil }
+            let handles = (row["handles"] as? [Any] ?? []).compactMap { $0 as? String }.filter { !$0.isEmpty }
+            let rooms = (row["rooms"] as? [[String: Any]] ?? []).compactMap { room -> String? in
+                let name = (room["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                return name.isEmpty ? nil : name
+            }
+            return RoomOwnPeer(id: id, handles: handles, rooms: rooms, own: own)
+        }
     }
 
     static func parseInvite(_ response: [String: Any]) throws -> RoomLinkInviteMade {
@@ -389,6 +437,12 @@ extension AppState {
     /// holds (multi-instance plan).
     var canMarkOwnLinks: Bool {
         canLinkRooms && notifierPlugin.reports(RoomLinksClient.ownCapability)
+    }
+
+    /// Whether the host's plugin marks Hermes peers as your own
+    /// (notifier#1644): Settings > Multiplayer's Your other Hermes.
+    var canMarkOwnPeers: Bool {
+        notifierPlugin.reports(RoomLinksClient.ownPeersCapability)
     }
 
     /// Whether the host's plugin lists your other Hermes' bots and brings

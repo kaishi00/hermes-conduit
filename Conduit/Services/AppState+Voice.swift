@@ -539,7 +539,9 @@ extension AppState {
                 chatProfile: thread.flatMap { Self.voiceCallChatProfile(for: $0, profile: profile) },
                 lastDashboard: last.dashboard, dashboard: callDashboard.id,
                 sameHermes: UUID(uuidString: last.dashboard).map { lastID in
-                    combinedHermesTwins(of: lastID).contains { $0.uuidString == callDashboard.id }
+                    // Twins by shared records only: a transcript never follows a
+                    // Hermes id a host reports of itself (CodeRabbit on #4844).
+                    combinedHermesTwins(of: lastID, byRecordsOnly: true).contains { $0.uuidString == callDashboard.id }
                 } ?? false
             ) ? last : nil
         }
@@ -1183,9 +1185,10 @@ extension AppState {
         Task { [weak self] in
             guard let self else { return }
             let calls: [VoiceChatCall]
+            let fetchProfile = link.chatProfile ?? link.profile
             do {
                 // A Bot Chat's calls are kept in its bot's profile.
-                calls = try await self.voiceHistoryClient.chatCalls(chatID: chatID, callID: link.callID, profile: link.chatProfile ?? link.profile)
+                calls = try await self.voiceHistoryClient.chatCalls(chatID: chatID, callID: link.callID, profile: fetchProfile)
             } catch VoiceHistoryError.pluginMissing, VoiceHistoryError.rowUnavailable, VoiceHistoryError.unsupported {
                 guard self.chatCallTranscriptRequest == request else { return }
                 self.errorMessage = unavailable
@@ -1209,6 +1212,7 @@ extension AppState {
                 self.errorMessage = unavailable
                 return
             }
+            self.chatCallTranscriptProfile = fetchProfile
             self.chatCallTranscript = call
         }
     }

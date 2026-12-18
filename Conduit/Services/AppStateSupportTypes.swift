@@ -52,6 +52,8 @@ struct GroupChatLifecycleOperations {
     var roomRoute: RoomLinksClient.Request?
     /// Room, event id, settings, whether routing goes along.
     var context: (@MainActor (HermesClient, String, String, GroupRoomContext, Bool) async throws -> GroupRoomContext)?
+    /// Room, event id, expected revision, the roster after the change.
+    var membersUpdate: (@MainActor (HermesClient, String, String, Int, [[String: Any]]) async throws -> GroupRoom)?
     /// Room, discussion event id.
     var continueDiscussion: (@MainActor (HermesClient, String, String) async throws -> Void)?
 

@@ -14,13 +14,75 @@
 
 import Foundation
 
+/// Where a card picture comes from: a direct https link, or a gateway-local
+/// `MEDIA:<path>` image served through the authenticated gateway.
+enum RichCardImageSource: Equatable, Hashable {
+    case remote(URL)
+    case gateway(path: String, mtime: Int64?)
+
+    var displayName: String {
+        switch self {
+        case .remote(let url): return url.lastPathComponent
+        case .gateway(let path, _): return (path as NSString).lastPathComponent
+        }
+    }
+
+    init?(urlValue: Any?, mtimeValue: Any? = nil) {
+        if let url = RichJSON.webURL(urlValue), url.scheme?.lowercased() == "https" {
+            self = .remote(url)
+            return
+        }
+        if let raw = urlValue as? String, let path = RichCardSchema.localMediaPath(raw) {
+            let mtime = (mtimeValue as? NSNumber).map(\.int64Value).flatMap { $0 >= 0 ? $0 : nil }
+            self = .gateway(path: path, mtime: mtime)
+            return
+        }
+        return nil
+    }
+}
+
+/// One historical screenshot frame in a live card's host-maintained ring
+/// (hermes-conduit#4701 optional follow-up, `live-card-frames`).
+struct RichCardFrame: Equatable, Hashable, Identifiable {
+    let source: RichCardImageSource
+    let label: String?
+    let at: TimeInterval?
+
+    var id: String {
+        let base: String
+        switch source {
+        case .remote(let url):
+            base = url.absoluteString
+        case .gateway(let path, let mtime):
+            base = mtime.map { "MEDIA:\(path)#\($0)" } ?? "MEDIA:\(path)"
+        }
+        if let at {
+            return "\(base)@\(Int64(at))"
+        }
+        return base
+    }
+
+    init?(json: [String: Any]) {
+        guard let source = RichCardImageSource(urlValue: json["url"], mtimeValue: json["mtime"]),
+              case .gateway = source else { return nil }
+        self.source = source
+        self.label = (json["label"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        self.at = (json["at"] as? NSNumber).map(\.doubleValue).flatMap { $0 >= 0 ? $0 : nil }
+    }
+}
+
 struct RichMedia: Equatable, Hashable {
     enum Kind: String {
         case image, video, audio
     }
 
     let kind: Kind
-    let url: URL
+    /// Remote https URL (always set for video/audio, and for remote images).
+    let url: URL?
+    /// Gateway-local path for `MEDIA:<path>` images, nil for remote items.
+    let gatewayPath: String?
+    /// Host modification time (ms) stamped on gateway-local images for cache invalidation.
+    let mtime: Int64?
     let title: String?
     let by: String?
     let caption: String?
@@ -30,11 +92,81 @@ struct RichMedia: Equatable, Hashable {
     let artwork: URL?
     let page: URL?
 
-    init?(json: [String: Any]) {
-        guard let kind = (json["kind"] as? String).flatMap(Kind.init(rawValue:)),
-              let url = RichJSON.webURL(json["url"]) else { return nil }
+    /// Image source for `image` items (or video artwork).
+    var imageSource: RichCardImageSource? {
+        if kind == .image {
+            if let gatewayPath { return .gateway(path: gatewayPath, mtime: mtime) }
+            if let url { return .remote(url) }
+            return nil
+        }
+        return artwork.map { .remote($0) }
+    }
+
+    /// Stable identifier covering both remote URLs and gateway-local paths.
+    var mediaID: String {
+        if let gatewayPath {
+            return mtime.map { "MEDIA:\(gatewayPath)#\($0)" } ?? "MEDIA:\(gatewayPath)"
+        }
+        return url?.absoluteString ?? ""
+    }
+
+    var displayFilename: String {
+        if let gatewayPath { return (gatewayPath as NSString).lastPathComponent }
+        return url?.lastPathComponent ?? ""
+    }
+
+    /// Returns a copy presenting `source` (used when scrubbing historical
+    /// frames on a live media card so full-screen preview opens that frame).
+    /// Replaces `caption` unconditionally so a historical frame without a
+    /// label never inherits the newest frame's caption.
+    func replacingImageSource(_ source: RichCardImageSource, caption: String?) -> RichMedia {
+        switch source {
+        case .remote(let remoteURL):
+            return RichMedia(
+                kind: kind, url: remoteURL, gatewayPath: nil, mtime: nil,
+                title: title, by: by, caption: caption,
+                duration: duration, artwork: artwork, page: page
+            )
+        case .gateway(let path, let frameMtime):
+            return RichMedia(
+                kind: kind, url: nil, gatewayPath: path, mtime: frameMtime,
+                title: title, by: by, caption: caption,
+                duration: duration, artwork: artwork, page: page
+            )
+        }
+    }
+
+    init(
+        kind: Kind, url: URL?, gatewayPath: String?, mtime: Int64?,
+        title: String?, by: String?, caption: String?,
+        duration: Int?, artwork: URL?, page: URL?
+    ) {
         self.kind = kind
         self.url = url
+        self.gatewayPath = gatewayPath
+        self.mtime = mtime
+        self.title = title
+        self.by = by
+        self.caption = caption
+        self.duration = duration
+        self.artwork = artwork
+        self.page = page
+    }
+
+    init?(json: [String: Any]) {
+        guard let kind = (json["kind"] as? String).flatMap(Kind.init(rawValue:)) else { return nil }
+        if let url = RichJSON.webURL(json["url"]), url.scheme?.lowercased() == "https" {
+            self.url = url
+            self.gatewayPath = nil
+            self.mtime = nil
+        } else if kind == .image, let raw = json["url"] as? String, let path = RichCardSchema.localMediaPath(raw) {
+            self.url = nil
+            self.gatewayPath = path
+            self.mtime = (json["mtime"] as? NSNumber).map(\.int64Value).flatMap { $0 >= 0 ? $0 : nil }
+        } else {
+            return nil
+        }
+        self.kind = kind
         title = json["title"] as? String
         by = json["by"] as? String
         caption = json["caption"] as? String

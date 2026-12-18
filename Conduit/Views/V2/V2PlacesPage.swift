@@ -52,12 +52,14 @@ enum PlacesPreview {
         film.needs.count + film.shelf.filter { !$0.approved && !$0.declined && !$0.mine }.count
     }
 
-    /// Pulse's cards still open, as its screen lists them (a brief's open
-    /// cards after the cards of their own), the first two.
+    /// Pulse's cards still open (the cards of their own and a brief's open
+    /// ones), the two newest.
     static func pulseCards(_ cards: [PulseCard]) -> [PulseCard] {
         let layout = PulseLayout(cards: cards)
         let briefs = layout.briefs.flatMap { $0.items.filter { !$0.isCleared } }
-        return Array((layout.open.filter { !$0.isHeld } + briefs).prefix(2))
+        let open = (layout.open.filter { !$0.isHeld } + briefs)
+            .sorted { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) }
+        return Array(open.prefix(2))
     }
 
     /// Pictures first, newest first, then files to fill the row: a list of
@@ -150,6 +152,8 @@ final class PlacesModel: ObservableObject {
                 all += ArtifactFeed.tagged(page.items, from: source)
             }
         }
+        // a read a reset outdated (its last request failing past the checks above) publishes nothing
+        guard reading == generation else { return }
         artifacts = PlacesPreview.artifacts(images: images, all: all)
     }
 
@@ -296,6 +300,8 @@ struct V2PlacesPage: View {
             }
             .refreshable { await read() }
         }
+        // Pulse's every-minute read while Places shows, as on Chats and Bots, so its badge lights here
+        .background(PulseFeedReader())
         .navigationTitle(Text(AppLocalization.string("Places")))
         .navigationBarTitleDisplayMode(.large)
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -382,7 +388,7 @@ struct V2PlacesPage: View {
         case .studio: return model.films == nil ? nil : AppLocalization.string("No films yet")
         case .pulse: return model.pulseCards == nil ? nil : AppLocalization.string("All caught up")
         case .artifacts: return model.artifacts == nil ? nil : AppLocalization.string("No Artifacts Yet")
-        case .inbox: return badge(.inbox) > 0 ? nil : AppLocalization.string("All caught up")
+        case .inbox: return !appState.inboxLoaded || badge(.inbox) > 0 ? nil : AppLocalization.string("All caught up")
         case .pages: return pages.phase == .loaded ? AppLocalization.string("No Live Pages Yet", table: .chat) : nil
         }
     }
@@ -723,6 +729,12 @@ struct V2PlacesPage: View {
                                 .scaledFont(.subheadline.weight(.semibold))
                                 .foregroundStyle(Color.primary)
                                 .lineLimit(1)
+                            if let profile = appState.hermesInboxProfileLabel(item) {
+                                Text(verbatim: profile)
+                                    .scaledFont(.caption.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
                             if !item.trimmedPreview.isEmpty {
                                 Text(verbatim: item.trimmedPreview)
                                     .scaledFont(.caption)

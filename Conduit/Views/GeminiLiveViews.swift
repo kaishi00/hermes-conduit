@@ -114,7 +114,7 @@ struct GeminiLiveSettingsSection: View {
                     }
                 ))
             }
-            Text(model.provider == .qwenLive ? AppLocalization.string("Qwen Live talks with you while Hermes runs jobs. The permanent API key stays on your server. Your iPhone or Watch connects directly to the provider using a short-lived credential.", table: .voice) : AppLocalization.string("Talk with Gemini Live instead of the Hermes speech pipeline. Hermes still does the work: Gemini starts background jobs on this profile and tells you their results. The API key stays on your Hermes server. Gemini answers what Hermes asks you only with what you say, and approves a command only on your yes.", table: .voice))
+            Text(model.provider == .qwenLive ? AppLocalization.string("Qwen Live talks with you while Hermes runs jobs. Your iPhone or Watch connects directly to the provider with a short-lived credential, and the API key stays on your server; a Bailian Token Plan key is the one exception.", table: .voice) : AppLocalization.string("Talk with Gemini Live instead of the Hermes speech pipeline. Hermes still does the work: Gemini starts background jobs on this profile and tells you their results. The API key stays on your Hermes server. Gemini answers what Hermes asks you only with what you say, and approves a command only on your yes.", table: .voice))
                 .scaledFont(.caption)
                 .foregroundStyle(.secondary)
             LiveVoiceSetupLink(mode: model.provider == .qwenLive ? .qwen : .gemini)
@@ -174,7 +174,7 @@ struct GeminiLiveSettingsSection: View {
                         Text("Voice").foregroundStyle(.secondary)
                     }
                 }
-                Text(model.provider == .qwenLive ? AppLocalization.string("The voice Qwen speaks with. Applies to the next conversation.", table: .voice) : AppLocalization.string("The voice Gemini speaks with. Applies to the next conversation.", table: .voice))
+                Text(model.provider == .qwenLive ? AppLocalization.string("The voice Qwen speaks with. Applies to the next conversation.", table: .voice) + " " + AppLocalization.string("On a Bailian (百炼) Token Plan, Qwen speaks the plan's own voices (longanqian unless your Hermes server sets another) and takes no photos. If the plan can't give a short-lived credential, your iPhone or Watch uses the plan key for the call.", table: .voice) : AppLocalization.string("The voice Gemini speaks with. Applies to the next conversation.", table: .voice))
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
                 if model.provider == .geminiLive {
@@ -333,8 +333,9 @@ struct GeminiLiveVoiceSheet: View {
             onToggleMute: { controller.setMicrophoneMuted(!controller.isMicrophoneMuted) },
             onToggleSpeaker: { controller.setSpeakerMuted(!controller.isSpeakerMuted) },
             onInterrupt: { controller.interruptSpeaking() },
-            // A call still waiting on Hermes has no chat to add a photo to.
-            showsCamera: !isWaiting,
+            // A call still waiting on Hermes has no chat to add a photo to,
+            // and the Token Plan's qwen-audio takes voice only.
+            showsCamera: !isWaiting && controller.takesPhotos,
             onEnd: onClose,
             onRetry: onRetry,
             // A call still waiting on Hermes has no mode to move yet; one on

@@ -365,7 +365,9 @@ struct V2ChatsView: View {
     /// The one-time Conduit for desktop card under the last chat (OtherAppOffer).
     @State private var offersDesktop = false
     /// A computer paired from Settings, beside Chats on iPad too, takes the card away at once.
-    @AppStorage(OtherAppOffer.pairedComputerKey) private var pairedComputer = false
+    /// Read through `updates`, not `@AppStorage`, which would redraw the
+    /// list on every write to the defaults while it is covered.
+    private var pairedComputer: Bool { updates.defaults.bool(forKey: OtherAppOffer.pairedComputerKey) }
     @State private var searchText = ""
     /// New chat in as a searching sheet, with more bots than its menu holds.
     @State private var showsNewChatInPicker = false
@@ -577,12 +579,16 @@ struct V2ChatsView: View {
 
     init(appState: AppState) {
         self.appState = appState
-        _updates = StateObject(wrappedValue: V2ShownUpdates(appState, defaultsKeys: [
-            Self.presentationKey, Self.filterKey, Self.expandedNestsKey, V2MainButtonPreference.key,
-            ProjectChatsInChats.key, HiddenChatProjects.key, HiddenChatSources.key,
-            V2SessionsBarPreferences.Profiles.key, V2SessionsBarPreferences.showsProjectsKey,
-        ]))
+        _updates = StateObject(wrappedValue: V2ShownUpdates(appState, defaultsKeys: Self.defaultsKeys))
     }
+
+    /// The saved settings the list and its top bar read through `updates`.
+    static let defaultsKeys = [
+        presentationKey, filterKey, expandedNestsKey, V2MainButtonPreference.key,
+        ProjectChatsInChats.key, HiddenChatProjects.key, HiddenChatSources.key,
+        V2SessionsBarPreferences.Profiles.key, V2SessionsBarPreferences.showsProjectsKey,
+        OtherAppOffer.pairedComputerKey,
+    ]
 
     /// Nothing pushed over the list, on the selected tab.
     private var isShown: Bool { visibility.isShown }
@@ -739,8 +745,8 @@ struct V2ChatsView: View {
             V2ListCallBar()
         }
         .environmentObject(updates)
-        // The feed's every-minute read, drawn by the tab so hiding the bar's
-        // Pulse button doesn't stop it (Sessions bar, #2020).
+        // The feed's every-minute read, drawn by the tab (#2020): Pulse opens
+        // from Places now, and its dot still follows new cards.
         .background(PulseFeedReader())
         // Shown and empty, not hidden: a chat pushed over the list finds
         // its bar already in place (`V2ListNavigationBar`). Hidden on a Mac
@@ -943,6 +949,19 @@ struct V2ChatsView: View {
                 if !shell.hasChatVoiceBeside {
                     V2VoiceButton(context: .home, style: .capsule)
                 }
+            } else if let focus = appState.chatsFarProfileInEffect {
+                // Narrowed to another dashboard's profile: its new chat,
+                // made and opened there in place.
+                Button {
+                    Haptics.medium()
+                    appState.startNewChatInFarProfile(focus)
+                } label: {
+                    V2CapsuleIcon(systemImage: "square.and.pencil")
+                }
+                .buttonStyle(PressableButtonStyle())
+                .disabled(!appState.canTapNewChat)
+                .accessibilityLabel(AppLocalization.string("New Chat"))
+                .macTooltip(AppLocalization.string("New Chat"))
             } else if appState.isAllProfilesChatsOn && appState.allProfilesIncluded.count > 1 {
                 newChatInProfileMenu
             } else {
@@ -1490,7 +1509,8 @@ struct V2ChatsView: View {
     }
 
     private func filterRows(_ selection: V2FilterSelection, searching: Bool) -> [SessionSummary] {
-        renderMemo.filterRows(selection.rawValue, searching: searching) {
+        let farKey = appState.chatsFarProfileInEffect.map { "|far:" + $0.chipID } ?? ""
+        return renderMemo.filterRows(selection.rawValue + farKey, searching: searching) {
             uncachedFilterRows(selection, searching: searching)
         }
     }
@@ -1502,6 +1522,13 @@ struct V2ChatsView: View {
         return rows.filter { session in
             (session.combinedDashboardID ?? screen).map { dashboards.contains($0) } ?? false
         }
+    }
+
+    /// The rows of the far profile the strip narrowed All to; none keeps
+    /// every row.
+    static func rows(_ rows: [SessionSummary], onFarProfile focus: ChatsFarProfileFocus?) -> [SessionSummary] {
+        guard let focus else { return rows }
+        return rows.filter(focus.lists)
     }
 
     private func uncachedFilterRows(_ chosen: V2FilterSelection, searching: Bool, hiding: Bool = true) -> [SessionSummary] {
@@ -1528,6 +1555,9 @@ struct V2ChatsView: View {
             )
         }
         rows = Self.rows(rows, onDashboards: dashboards, screen: appState.activeDashboardID)
+        // Another dashboard's face picked on the strip: its profile's chats
+        // alone, in place (`chatsFarProfileInEffect`).
+        rows = Self.rows(rows, onFarProfile: appState.chatsFarProfileInEffect)
         // A search looks through every chat, a hidden project's or
         // source's too, and Needs approval lists every wait, as the amber
         // dot counts them. A source the filter chose lists its chats.
@@ -1681,7 +1711,8 @@ struct V2ChatsView: View {
             hits: contentSearch.hits,
             listed: displayed,
             known: known,
-            allowed: selection.isEmpty ? nil : filterRows(selection, searching: true),
+            // Narrowed to a far profile, only its chats, as the list above.
+            allowed: selection.isEmpty && appState.chatsFarProfileInEffect == nil ? nil : filterRows(selection, searching: true),
             activeProfile: appState.isAllProfilesChatsOn ? appState.activeProfile : "",
             owner: { session in
                 guard appState.isAllProfilesChatsOn else { return "" }
@@ -1839,6 +1870,10 @@ struct V2ChatsView: View {
                             ? AppLocalization.string("The chats here are hidden in Filter > Projects. Tick them again to show them.", table: .chat)
                             // The menu here hides nothing: another
                             // profile's or dashboard's choice did it.
+                            // Another dashboard's profile shown in place:
+                            // its Sources are changed on its own dashboard.
+                            : appState.chatsFarProfileInEffect != nil
+                                ? AppLocalization.string("This profile's chats are hidden in its Filter > Sources > Show in Chats. Switch to its dashboard to tick them again.", table: .chat)
                             : sourceChoiceProfile == nil || hiddenSources.isEmpty
                                 ? AppLocalization.string("The chats here are hidden in their profile's Filter > Sources > Show in Chats. Pick the profile to tick them again.", table: .chat)
                                 : AppLocalization.string("The chats here are hidden in Filter > Sources > Show in Chats. Tick them again to show them.", table: .chat))
@@ -2661,8 +2696,7 @@ struct V2ChatsView: View {
                     appState: appState,
                     session: session,
                     nest: nil,
-                    // Another combined dashboard's chat only opens, as its row does.
-                    isSavedRow: session.combinedDashboardID != nil,
+                    // Another combined dashboard's chat: its row's actions.
                     onRename: { sessionPendingRename = session },
                     onDelete: { sessionPendingDeletion = session }
                 )
@@ -3423,12 +3457,9 @@ struct V2ChatsRow: View {
                             liveStatus: appState.sessionLiveStatus
                         ).isUnread
                     ),
-                    // Previously far rows carried `isSavedRow: true` (no row
-                    // actions in the Chats list). Top-level far rows now gain
-                    // Pin/Unpin and Reorder pinned chats on their owning host
-                    // (desktop#1427); other actions stay in the open chat menu.
+                    // Far rows carry their open chat's menu and this
+                    // dashboard's swipes, run on their own dashboard.
                     isSavedRow: appState.isSavedChatRow(session),
-                    isCombinedOther: session.combinedDashboardID != nil,
                     onRename: { onRename(session) },
                     onDelete: { onDelete(session) },
                     onReorderPinned: { onReorderPinned(session) }
@@ -3443,7 +3474,7 @@ struct V2ChatsRow: View {
                     appState: appState,
                     session: session,
                     nest: nil,
-                    isSavedRow: appState.isSavedChatRow(session) || session.combinedDashboardID != nil,
+                    isSavedRow: appState.isSavedChatRow(session),
                     onRename: { onRename(session) },
                     onDelete: { onDelete(session) }
                 )
@@ -3689,7 +3720,6 @@ extension View {
         nest: @autoclosure @escaping () -> NestReadToggle?,
         excludingProjectID: String? = nil,
         isSavedRow: Bool = false,
-        isCombinedOther: Bool = false,
         onRename: @escaping () -> Void,
         onDelete: @escaping () -> Void,
         onChanged: @escaping () -> Void = {},
@@ -3701,7 +3731,6 @@ extension View {
             nest: nest,
             excludingProjectID: excludingProjectID,
             isSavedRow: isSavedRow,
-            isCombinedOther: isCombinedOther,
             onRename: onRename,
             onDelete: onDelete,
             onChanged: onChanged,
@@ -3724,7 +3753,6 @@ private struct V2SessionActions: ViewModifier {
     let nest: () -> NestReadToggle?
     let excludingProjectID: String?
     let isSavedRow: Bool
-    let isCombinedOther: Bool
     let onRename: () -> Void
     let onDelete: () -> Void
     let onChanged: () -> Void
@@ -3747,26 +3775,10 @@ private struct V2SessionActions: ViewModifier {
                         Label(AppLocalization.string("Open Beside", table: .chat), systemImage: "rectangle.split.2x1")
                     }
                 }
-                if !isSavedRow && isCombinedOther {
-                    let pinned = appState.isSessionPinned(session)
-                    Button {
-                        Haptics.light()
-                        appState.toggleSessionPinned(session)
-                    } label: {
-                        Label(
-                            pinned ? AppLocalization.string("Unpin") : AppLocalization.string("Pin"),
-                            systemImage: pinned ? "pin.slash" : "pin"
-                        )
-                    }
-                    if let onReorderPinned, pinned {
-                        Button {
-                            Haptics.selection()
-                            DispatchQueue.main.async { onReorderPinned() }
-                        } label: {
-                            Label(AppLocalization.string("Reorder pinned chats", table: .chat), systemImage: "arrow.up.arrow.down")
-                        }
-                    }
-                } else if !isSavedRow {
+                // Another combined dashboard's row: the menu its open
+                // chat's title has (SessionActionMenuItems' far items),
+                // each running on that dashboard or keeping its own state.
+                if !isSavedRow {
                     V2SessionMenuItems(
                         session: session,
                         excludingProjectID: excludingProjectID,
@@ -3778,25 +3790,17 @@ private struct V2SessionActions: ViewModifier {
                     )
                 }
             }
+            // Far rows swipe as this dashboard's do: Pin, Star, Done and
+            // the read toggle, Archive and Delete all run on (or keep the
+            // state of) the row's own dashboard (Eric 2026-12-17 "remove
+            // the remaining dashboard switches").
             .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                if !isSavedRow && isCombinedOther {
-                    let pinned = appState.isSessionPinned(session)
-                    Button {
-                        Haptics.light()
-                        appState.toggleSessionPinned(session)
-                    } label: {
-                        Label(
-                            pinned ? AppLocalization.string("Unpin (swipe)", table: .chat) : AppLocalization.string("Pin"),
-                            systemImage: pinned ? "pin.slash" : "pin"
-                        )
-                    }
-                    .tint(.conduitAccent)
-                } else if !isSavedRow {
+                if !isSavedRow {
                     V2SessionLeadingSwipes(appState: appState, session: session, nest: nest)
                 }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                if !isSavedRow && !isCombinedOther {
+                if !isSavedRow {
                     V2SessionTrailingSwipes(appState: appState, session: session, onDelete: onDelete, onChanged: onChanged)
                 }
             }

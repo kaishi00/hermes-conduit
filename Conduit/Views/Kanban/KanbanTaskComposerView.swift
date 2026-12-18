@@ -19,6 +19,7 @@ struct KanbanTaskComposerView: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @Environment(KanbanStore.self) private var store
     @EnvironmentObject private var appState: AppState
+    @Environment(\.readsFarTasks) private var readsFarTasks
     @Environment(\.dismiss) private var dismiss
 
     let initialStatus: String
@@ -102,6 +103,7 @@ struct KanbanTaskComposerView: View {
             }
             .sheet(isPresented: $showSkillsSheet) {
                 KanbanSkillsPickerSheet(selected: skillsBinding)
+                    .environment(\.readsFarTasks, readsFarTasks)
                     .environmentObject(appState)
                     .foldAwareDetents([.medium, .large])
             }
@@ -635,6 +637,8 @@ struct KanbanSkillsPickerSheet: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
+    /// On Tasks' Board: the board Tasks shows may be another dashboard's.
+    @Environment(\.readsFarTasks) private var readsFarTasks
     @Binding var selected: [String]
 
     @State private var query = ""
@@ -643,9 +647,15 @@ struct KanbanSkillsPickerSheet: View {
     /// The skills Capabilities last read, while they're this dashboard's
     /// and profile's: another dashboard's names are no suggestion here.
     /// Kept on the phone, so they're here before Capabilities opens (#1533).
+    /// Tasks showing another dashboard's board reads that one's (none
+    /// kept here: only names typed in).
     private var availableSkills: [CapabilitySkill] {
-        appState.capabilitiesAreCurrent ? appState.skills : []
+        let read = { appState.capabilitiesAreCurrent ? appState.skills : [] }
+        return readsFarTasks ? appState.readingTasksRuntime(read) : read()
     }
+
+    /// Showing another dashboard's board, the screen's kept skills aren't shown.
+    private var showsFarBoard: Bool { readsFarTasks && appState.tasksScope != nil }
 
     var body: some View {
         NavigationStack {
@@ -704,7 +714,7 @@ struct KanbanSkillsPickerSheet: View {
                 }
             }
         }
-        .onAppear { appState.showKeptCapabilities() }
+        .onAppear { if !showsFarBoard { appState.showKeptCapabilities() } }
     }
 
     private func isSelected(_ name: String) -> Bool {

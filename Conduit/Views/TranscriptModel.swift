@@ -527,12 +527,15 @@ enum GroupRoomTranscript {
             guard ids.insert(id).inserted else { return }
             rows.append(TranscriptRow(id: id, kind: .room(row)))
         }
+        // A member taken out keeps its name on what it said before (issue 4704).
+        let former = GroupRoomTurns.formerMembers(in: events, besides: members)
+        let named = former.isEmpty ? members : members + former
         for (index, event) in events.enumerated() {
             // A member's run of replies shows its picture and name once,
             // like a group thread in Messages.
             let continuesRun = index > 0
                 && GroupEventRow.sameSpeaker(events[index - 1], event, attribution: byline.attribution)
-            add(event.id, .event(event, members: members, continuesRun: continuesRun, boards: boards[event.id] ?? [],
+            add(event.id, .event(event, members: named, continuesRun: continuesRun, boards: boards[event.id] ?? [],
                                  byline: byline))
         }
         if let pending {

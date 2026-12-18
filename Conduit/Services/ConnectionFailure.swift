@@ -172,9 +172,20 @@ enum ConnectionFailureClassifier {
         switch bridgeError {
         case .signInRequired:
             return .loginRequired
+        case .http(let status, _) where status == 0:
+            // No answer at all: the request failed on the way (a stalled
+            // link, a host down or restarting), as the page's fetch and the
+            // native read both report it. A server that never answered
+            // didn't answer unexpectedly, and the offline copy and the
+            // combined group's others are for exactly this (issue 4705).
+            return .unreachable
         case .http(let status, _):
             return classifyHTTPStatus(status, stage: .ticketMint)
-        case .notReady, .answeredAfterSwitch, .requestFailed, .oversizedResponse:
+        case .notReady:
+            // The dashboard's page never loaded (a page parked on sign-in
+            // is `.signInRequired`): the host isn't answering yet.
+            return .unreachable
+        case .answeredAfterSwitch, .requestFailed, .oversizedResponse:
             return .unexpectedServerResponse
         }
     }

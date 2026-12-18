@@ -18,6 +18,8 @@ import SwiftUI
 struct RichBoardLayout: View {
     let cards: [RichCard]
     var tabs = false
+    var floatingController: FloatingLiveCardController? = nil
+    var onFloatLiveCard: ((RichCard) -> Void)? = nil
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var selected = 0
@@ -30,8 +32,13 @@ struct RichBoardLayout: View {
                 }, selected: $selected)
                 // Keyed by the card, so a card's own state (a table's sort)
                 // never carries over to another in its place.
-                RichCardView(card: cards[min(selected, cards.count - 1)])
-                    .id(cards[min(selected, cards.count - 1)])
+                let shownCard = cards[min(selected, cards.count - 1)]
+                RichCardView(
+                    card: shownCard,
+                    floatingController: floatingController,
+                    onFloatLiveCard: onFloatLiveCard
+                )
+                .id(shownCard)
             }
             // A live update with fewer cards leaves the last one picked.
             .onChange(of: cards.count) { _, count in
@@ -42,11 +49,11 @@ struct RichBoardLayout: View {
                 ForEach(Array(Self.rows(cards, wide: sizeClass == .regular).enumerated()), id: \.offset) { _, row in
                     if row.count == 2 {
                         HStack(alignment: .top, spacing: 12) {
-                            RichCardView(card: row[0]).id(row[0])
-                            RichCardView(card: row[1]).id(row[1])
+                            RichCardView(card: row[0], floatingController: floatingController, onFloatLiveCard: onFloatLiveCard).id(row[0])
+                            RichCardView(card: row[1], floatingController: floatingController, onFloatLiveCard: onFloatLiveCard).id(row[1])
                         }
                     } else if let card = row.first {
-                        RichCardView(card: card).id(card)
+                        RichCardView(card: card, floatingController: floatingController, onFloatLiveCard: onFloatLiveCard).id(card)
                     }
                 }
             }

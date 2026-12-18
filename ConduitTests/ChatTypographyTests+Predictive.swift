@@ -963,4 +963,55 @@ extension ChatTypographyTests {
         }
         XCTAssertTrue(condition(), "timed out", file: file, line: line)
     }
+
+    /// The strip inside the composer grows and folds on a short ease, so the
+    /// composer doesn't jump, and just changes under Reduce Motion (mockup F).
+    func testPredictiveStripEasesShortAndNotUnderReduceMotion() {
+        XCTAssertNotNil(PredictiveRow.motion(reduceMotion: false))
+        XCTAssertNil(PredictiveRow.motion(reduceMotion: true))
+    }
+
+    /// The strip's whole message wraps at 250 pt too, never cut short.
+    func testPredictiveStripReplyWrapsPast250() {
+        let host = UIHostingController(rootView: PredictiveStripReply(text: "Vérifie s'il reste des billets pour le Can Can de 6 PM samedi soir", send: { _ in }, edit: { _ in }).fixedSize())
+        let size = host.sizeThatFits(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
+        XCTAssertLessThan(size.width, 280, "250 pt of text plus padding")
+        XCTAssertGreaterThan(size.height, 44, "taller than the one-line 44 pt target")
+    }
+
+    /// The strip follows the two switches and steps aside for a staged
+    /// attachment with no draft (#1990), as the row did.
+    @MainActor
+    func testTheStripFollowsItsSwitchesAndStepsAsideForAStagedAttachment() {
+        let store = PredictiveStore()
+        let anchor = PredictiveStore.Anchor(sessionID: "s1", messageID: "a1")
+        store.setScreen(anchor)
+        store.showReplies([.init(text: "Thanks!", p: 0.8)], for: anchor)
+
+        // An empty composer's replies: Suggested replies only.
+        XCTAssertEqual(PredictiveRow.shown(store, repliesOn: true, pauseOn: false)?.replies.map(\.text), ["Thanks!"])
+        XCTAssertNil(PredictiveRow.shown(store, repliesOn: false, pauseOn: true))
+
+        // Something staged and no draft: a tap would send it along.
+        store.stagedAttachmentsChanged(true)
+        XCTAssertNil(PredictiveRow.shown(store, repliesOn: true, pauseOn: true))
+        store.stagedAttachmentsChanged(false)
+
+        // A paused draft's guesses: While I pause only.
+        store.draftChanged("Can you delete")
+        XCTAssertNil(PredictiveRow.shown(store, repliesOn: true, pauseOn: true), "typing folds it away")
+        store.showDraftGuesses(next: [.init(text: " the share", p: 0.6)],
+                               replies: [.init(text: "Can you delete old snapshots?", p: 0.5)],
+                               for: "Can you delete")
+        let shown = PredictiveRow.shown(store, repliesOn: false, pauseOn: true)
+        XCTAssertEqual(shown?.next.map(\.text), [" the share"])
+        XCTAssertEqual(shown?.replies.map(\.text), ["Can you delete old snapshots?"])
+        XCTAssertNil(PredictiveRow.shown(store, repliesOn: true, pauseOn: false))
+
+        // A repeated guess shows once: the strip keys its chips by their words.
+        store.draftChanged("")
+        store.setScreen(.init(sessionID: "s1", messageID: "a2"))
+        store.showReplies([.init(text: "Okay", p: 0.6), .init(text: "Okay", p: 0.4)], for: .init(sessionID: "s1", messageID: "a2"))
+        XCTAssertEqual(PredictiveRow.shown(store, repliesOn: true, pauseOn: false)?.replies.map(\.text), ["Okay"])
+    }
 }

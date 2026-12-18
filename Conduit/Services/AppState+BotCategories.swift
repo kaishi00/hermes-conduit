@@ -138,6 +138,10 @@ extension AppState {
         guard let new = BotCategories.clean(new), new != old else { return nil }
         setBotCategoryOrder(BotCategories.renaming(botCategoryOrder, old, to: new))
         setGroupRoomCategories(BotCategories.refiling(groupRoomCategories, old, to: new))
+        changeOtherDashboardsBotCategories(
+            order: { BotCategories.renaming($0, old, to: new) },
+            rooms: { BotCategories.refiling($0, old, to: new) }
+        )
         return await refile(items.filter { BotCategories.same($0.bot.category?.name, old) }, under: new)
     }
 
@@ -146,7 +150,57 @@ extension AppState {
     @discardableResult
     func deleteBotCategory(_ name: String, items: [CombinedBotsHomeItem]) async -> String? {
         setGroupRoomCategories(BotCategories.refiling(groupRoomCategories, name, to: nil))
+        changeOtherDashboardsBotCategories(order: { $0 }, rooms: { BotCategories.refiling($0, name, to: nil) })
         return await refile(items.filter { BotCategories.same($0.bot.category?.name, name) }, under: nil)
+    }
+
+    /// A rename or delete from a combined Bots Home reaches the other
+    /// combined dashboards' own headings' order and group chat filings, as
+    /// kept on this phone for each: what each shows once it's on screen,
+    /// and what its own sync sends its host then, as a change made here.
+    func changeOtherDashboardsBotCategories(order: (BotOrder) -> BotOrder, rooms: ([String: String]) -> [String: String]) {
+        let screen = dashboardIDOnScreen
+        guard isInCombinedGroup(screen) else { return }
+        for dashboard in savedDashboardRegistry.dashboards where dashboard.id != screen && isInCombinedGroup(dashboard.id) {
+            let scope = Self.dashboardPreferenceBucket(dashboard.id)
+            let orderKey = BotCategories.storageKey(scope: scope)
+            let savedOrder = BotOrder(defaults: defaults, key: orderKey)
+            let changedOrder = order(savedOrder)
+            if changedOrder != savedOrder {
+                changedOrder.save(to: defaults, key: orderKey)
+                markSyncedKeysOwed([BotCategories.syncKey], dashboardID: dashboard.id)
+            }
+            let roomsKey = BotCategories.roomStorageKey(scope: scope)
+            let savedRooms = BotCategories.roomCategories(defaults.dictionary(forKey: roomsKey))
+            let changedRooms = rooms(savedRooms)
+            guard changedRooms != savedRooms else { continue }
+            if changedRooms.isEmpty { defaults.removeObject(forKey: roomsKey) } else { defaults.set(changedRooms, forKey: roomsKey) }
+            markSyncedKeysOwed([BotCategories.roomSyncKey], dashboardID: dashboard.id)
+        }
+    }
+
+    /// Sync keys changed here for a dashboard while it was off screen. Its
+    /// next sync sends them even when it's that dashboard's first, which
+    /// would otherwise take the host's copy over them and undo the change
+    /// (Greptile on #4844).
+    static func owedSyncedKeysStorageKey(_ dashboardID: UUID?) -> String {
+        "conduit.syncedPreferences.owedHere.\(dashboardPreferenceBucket(dashboardID))"
+    }
+
+    func owedSyncedKeys(_ dashboardID: UUID?) -> Set<String> {
+        Set(defaults.stringArray(forKey: Self.owedSyncedKeysStorageKey(dashboardID)) ?? [])
+    }
+
+    func markSyncedKeysOwed(_ keys: Set<String>, dashboardID: UUID?) {
+        let owed = owedSyncedKeys(dashboardID).union(keys)
+        defaults.set(owed.sorted(), forKey: Self.owedSyncedKeysStorageKey(dashboardID))
+    }
+
+    func clearSyncedKeysOwed(_ keys: Set<String>, dashboardID: UUID?) {
+        guard !keys.isEmpty else { return }
+        let owed = owedSyncedKeys(dashboardID).subtracting(keys)
+        let key = Self.owedSyncedKeysStorageKey(dashboardID)
+        if owed.isEmpty { defaults.removeObject(forKey: key) } else { defaults.set(owed.sorted(), forKey: key) }
     }
 
     /// One write per bot, in turn, then one read of each roster that

@@ -107,7 +107,7 @@ struct LiveVoiceSetupSheet: View {
                     Text(AppLocalization.string("Add a Qwen API key", table: .voice))
                         .scaledFont(.subheadline.weight(.semibold))
                 }
-                Text(AppLocalization.string("Set DASHSCOPE_API_KEY and CONDUIT_QWEN_LIVE_WORKSPACE on your Hermes profile. The permanent key stays on your server.", table: .voice))
+                Text(AppLocalization.string("Set DASHSCOPE_API_KEY and CONDUIT_QWEN_LIVE_WORKSPACE on your Hermes profile. The permanent key stays on your server.", table: .voice) + " " + AppLocalization.string("On a Bailian (百炼) Token Plan, DASHSCOPE_API_KEY is the plan's sk-sp- key, the one Hermes' Alibaba models use, and no workspace is needed. If the plan can't give a short-lived credential, your iPhone or Watch gets the plan key for the call.", table: .voice))
                     .scaledFont(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

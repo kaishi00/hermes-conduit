@@ -50,7 +50,8 @@ extension AppState {
         let engine = healthSync
         // "Switch back to it" holds only while another dashboard is in use.
         if engine.state.pause == .otherDashboard,
-           activeDashboardID == nil || activeDashboardID == destination.dashboardID {
+           activeDashboardID == nil || activeDashboardID == destination.dashboardID
+            || contextUploadBridge(for: destination.dashboardID) != nil {
             engine.note(nil)
         }
         // A Conduit update that reads more of a shared category (issue
@@ -82,18 +83,23 @@ extension AppState {
         let options = ContextUploadPolicy.healthPass(for: reason, conditions: conditions)
         let inBackground = !PhoneScenePresence.isInForeground
         // A background launch connects on its own; give it a moment.
-        if dashboardTicketBridge == nil, inBackground {
+        if destination.dashboardID == dashboardIDOnScreen, dashboardTicketBridge == nil, inBackground {
             for _ in 0..<10 where dashboardTicketBridge == nil {
                 try? await Task.sleep(for: .seconds(1))
             }
         }
         // No dashboard in use yet: nothing to switch back to, try later.
-        guard let activeDashboardID else { return .unfinished }
-        guard activeDashboardID == destination.dashboardID else {
-            engine.note(.otherDashboard)
-            return .paused(.otherDashboard)
+        guard dashboardIDOnScreen != nil else { return .unfinished }
+        // Its dashboard's connection: the one on screen's, or its kept one
+        // beside it in a combined group, so no switch is needed. Neither:
+        // paused until it's in use again (or kept), or not connected yet.
+        guard let bridge = contextUploadBridge(for: destination.dashboardID) else {
+            guard destination.dashboardID == dashboardIDOnScreen else {
+                engine.note(.otherDashboard)
+                return .paused(.otherDashboard)
+            }
+            return .unfinished
         }
-        guard let bridge = dashboardTicketBridge else { return .unfinished }
         // About half a minute in the background in all, waiting for the
         // connection included, as iOS allows; longer on screen so a first
         // sync can bring in a good part of the history.
@@ -108,7 +114,7 @@ extension AppState {
         let outcome = await engine.sync(preferences: current, latest: { [weak self] in self?.healthSyncPreferences ?? HealthSyncPreferences() },
                                         deadline: deadline, options: options) { [weak self] path, method, body in
             // A dashboard swapped mid-pass belongs to someone else's data.
-            guard let self, bridge === self.dashboardTicketBridge, self.activeDashboardID == destination.dashboardID else {
+            guard let self, bridge === self.contextUploadBridge(for: destination.dashboardID) else {
                 throw DashboardTicketBridgeError.notReady
             }
             return try await bridge.requestJSON(

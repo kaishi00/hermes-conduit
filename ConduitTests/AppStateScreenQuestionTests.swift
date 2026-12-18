@@ -179,6 +179,89 @@ final class AppStateScreenQuestionTests: XCTestCase {
         )
     }
 
+    func testAudioAndVideoGoAsClipsNotFiles() async throws {
+        let recorder = ScreenQuestionCallRecorder()
+        let harness = makeRoutingHarness(recorder: recorder)
+        openChat("composer-origin", in: harness)
+        let song = try stagedFile(named: "song.mp3", mimeType: "audio/mpeg")
+        let video = try stagedFile(named: "video.mov", mimeType: "video/quicktime", kind: .video)
+
+        let sent = await harness.appState.submitComposer(text: "What do you hear and see?", attachments: [song, video])
+
+        XCTAssertTrue(sent)
+        XCTAssertEqual(recorder.mediaUploads, ["song.mp3", "video.mov"])
+        XCTAssertTrue(recorder.fileUploads.isEmpty, "Hermes 1.0.4 holds a clip for the prompt, as a picture")
+        XCTAssertEqual(recorder.prompts.map { $0.text }, ["What do you hear and see?"])
+    }
+
+    func testVoiceMessageFromTheOpenChatStaysAFile() async throws {
+        // The open chat's voice message goes through submitComposer, as a
+        // typed send does: its recording still goes as a file.
+        let recorder = ScreenQuestionCallRecorder()
+        let harness = makeRoutingHarness(recorder: recorder)
+        openChat("composer-origin", in: harness)
+        let voice = try stagedFile(named: "voice-message-2026-12-15-1200.m4a", mimeType: "audio/mp4")
+
+        let sent = await harness.appState.submitComposer(text: "Call me back", attachments: [voice])
+
+        XCTAssertTrue(sent)
+        XCTAssertTrue(recorder.mediaUploads.isEmpty, "Hermes keeps a voice note on speech to text")
+        XCTAssertEqual(recorder.fileUploads.map(\.name), ["voice-message-2026-12-15-1200.m4a"])
+        XCTAssertEqual(
+            recorder.prompts.map { $0.text },
+            ["@file:/root/.hermes/attachments/voice-message-2026-12-15-1200.m4a\n\nCall me back"]
+        )
+    }
+
+    func testClipGoesAsAFileOnAHermesWithoutClips() async throws {
+        let recorder = ScreenQuestionCallRecorder()
+        let harness = makeRoutingHarness(
+            recorder: recorder,
+            mediaError: RpcError(code: -32601, message: "unknown method: media.attach_bytes")
+        )
+        openChat("composer-origin", in: harness)
+        let song = try stagedFile(named: "song.mp3", mimeType: "audio/mpeg")
+
+        let sent = await harness.appState.submitComposer(text: "Listen", attachments: [song])
+
+        XCTAssertTrue(sent)
+        XCTAssertEqual(recorder.mediaUploads, ["song.mp3"])
+        XCTAssertEqual(recorder.fileUploads.map(\.name), ["song.mp3"])
+        XCTAssertEqual(recorder.prompts.map { $0.text }, ["@file:/root/.hermes/attachments/song.mp3\n\nListen"])
+    }
+
+    func testClipUploadThatFailsStillReturnsTheDraft() async throws {
+        let recorder = ScreenQuestionCallRecorder()
+        let harness = makeRoutingHarness(
+            recorder: recorder,
+            mediaError: RpcError(code: 5027, message: "write failed: disk full")
+        )
+        openChat("composer-origin", in: harness)
+        let song = try stagedFile(named: "song.mp3", mimeType: "audio/mpeg")
+
+        let sent = await harness.appState.submitComposer(text: "Listen", attachments: [song])
+
+        XCTAssertFalse(sent, "Only a refusal to take it as a clip falls back")
+        XCTAssertTrue(recorder.fileUploads.isEmpty)
+        XCTAssertTrue(recorder.prompts.isEmpty)
+    }
+
+    func testOnlyAMissingMethodOrAClipRefusalFallsBackToAFile() {
+        XCTAssertTrue(HermesClient.isNativeClipRefusal(RpcError(code: -32601, message: "unknown method")))
+        XCTAssertTrue(HermesClient.isNativeClipRefusal(RpcError(code: 4016, message: "unsupported media: .mp3")))
+        XCTAssertTrue(HermesClient.isNativeClipRefusal(RpcError(code: 4001, message: "invalid params", reason: "invalid_params")))
+        XCTAssertTrue(HermesClient.isNativeClipRefusal(RpcError(code: 4018, message: "clip too large")))
+        XCTAssertFalse(HermesClient.isNativeClipRefusal(RpcError(code: 4001, message: "session not found")))
+        XCTAssertFalse(
+            HermesClient.isNativeClipRefusal(RpcError(code: 4001, message: "resume required", reason: "permission_denied")),
+            "Only the authority's contract check refuses a clip; a file wouldn't go either"
+        )
+        XCTAssertFalse(HermesClient.isNativeClipRefusal(RpcError(code: 5027, message: "write failed")))
+        XCTAssertTrue(HermesClient.isNativeClip(filename: "Memo.M4A"))
+        XCTAssertTrue(HermesClient.isNativeClip(filename: "video.mov"))
+        XCTAssertFalse(HermesClient.isNativeClip(filename: "report.pdf"))
+    }
+
     func testImageUploadThatFailsStillReturnsTheDraft() async throws {
         let recorder = ScreenQuestionCallRecorder()
         let harness = makeRoutingHarness(
@@ -1758,7 +1841,9 @@ final class AppStateScreenQuestionTests: XCTestCase {
     /// The production upload routing, with the two upload RPCs recorded:
     /// files come back with a reference, images throw `imageError` if set.
     /// A failed upload's recovery resumes the chat through the seams.
-    private func makeRoutingHarness(recorder: ScreenQuestionCallRecorder, imageError: RpcError? = nil) -> Harness {
+    private func makeRoutingHarness(
+        recorder: ScreenQuestionCallRecorder, imageError: RpcError? = nil, mediaError: RpcError? = nil
+    ) -> Harness {
         let origin = session("composer-origin")
         var operations = ChatResumeLifecycleOperations(
             loadCatalog: { _, _ in [origin] },
@@ -1783,6 +1868,11 @@ final class AppStateScreenQuestionTests: XCTestCase {
         operations.attachFileData = { _, _, dataUrl, name in
             recorder.fileUploads.append((dataUrl, name))
             return "@file:/root/.hermes/attachments/\(name)"
+        }
+        operations.attachMediaBytes = { _, _, _, filename in
+            recorder.mediaUploads.append(filename)
+            if let mediaError { throw mediaError }
+            return "/root/.hermes/cache/images/clip_\(filename)"
         }
         return makeHarness(lifecycleOperations: operations)
     }
@@ -1921,6 +2011,7 @@ private final class ScreenQuestionCallRecorder {
     var uploads: [(sessionID: String, attachment: Attachment)] = []
     var imageUploads: [String] = []
     var fileUploads: [(dataUrl: String, name: String)] = []
+    var mediaUploads: [String] = []
     var prompts: [(sessionID: String, text: String)] = []
     var steers: [(sessionID: String, text: String)] = []
     var compressions = 0

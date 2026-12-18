@@ -230,7 +230,8 @@ struct GroupChatView: View {
         // The closure is kept by the gallery, so it holds the events, roster and
         // app state, never the view.
         let galleryEvents = replay.events.filter(GroupRoomTurns.isVisible)
-        let roster = members
+        // Former members' pictures too, as their rows draw them (issue 4704).
+        let roster = members + GroupRoomTurns.formerMembers(in: replay.events, besides: members)
         let galleryAppState = appState
         let roomPictures = appState.roomFilePicturesResolver
         imageGallery.update {
@@ -344,8 +345,9 @@ struct GroupChatView: View {
     }
 
     /// Where a member's `MEDIA:` files are read: its own profile on the
-    /// connected Hermes, where Hermes saved them. Another gateway's bot, or
-    /// a member the room no longer lists, gets none, so its tags stay text.
+    /// connected Hermes, where Hermes saved them. Another gateway's bot gets
+    /// none, so its tags stay text; a member taken out is read through the
+    /// transcript's roster, which keeps former members (issue 4704).
     private func mediaResolver(for member: GroupMember?) -> GatewayMediaDataURLResolver? {
         GroupRoomTurns.localProfile(of: member).map { appState.roomGatewayMediaResolver(for: $0) }
     }
@@ -1177,7 +1179,11 @@ struct GroupMemberBubble: View {
 
     /// The member's tag, when the room can be addressed to it.
     private var handle: String? {
-        guard roomEventID != nil,
+        // A member taken out, or out of the room over Links, keeps its name,
+        // not a mention or a Reply to it: the room can't be addressed to it
+        // (GroupRoomRecipients.pickable). Quoting what it said still works
+        // (it quotes the message).
+        guard roomEventID != nil, member?.isAddressable != false,
               let handle = member?.handle?.trimmingCharacters(in: .whitespacesAndNewlines),
               !handle.isEmpty else { return nil }
         return handle
@@ -1311,7 +1317,9 @@ struct GroupRoomStatusStrip: View {
     @ViewBuilder
     private func pill(_ member: GroupMember) -> some View {
         let name = GroupRoomTurns.displayName(of: member)
-        let handle = member.handle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        // One the room can't be addressed to (out over Links, or taken out)
+        // isn't a button that would pick it in the To row.
+        let handle = member.isAddressable ? member.handle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" : ""
         let status = statuses[member.identityKey]
         let isLead = member.identityKey == leadKey
         let label = GroupRoomStatusPill(
@@ -1453,7 +1461,14 @@ struct GroupSystemEventCaption: View {
         let name = GroupRoomTurns.member(for: event, members: members).map { GroupRoomTurns.displayName(of: $0) } ?? ""
         switch event.kind {
         case "room.renamed": return AppLocalization.string("The room was renamed.", table: .rooms)
-        case "room.members_changed": return AppLocalization.string("The room's members changed.", table: .rooms)
+        case "room.members_changed":
+            // Who joined and who left, as Hermes Desktop says it (issue 4704).
+            guard let change = GroupRoomTurns.membersChange(event), !(change.joined.isEmpty && change.left.isEmpty) else {
+                return AppLocalization.string("The room's members changed.", table: .rooms)
+            }
+            let joined = change.joined.isEmpty ? nil : AppLocalization.string("\(names(change.joined)) joined.", table: .rooms)
+            let left = change.left.isEmpty ? nil : AppLocalization.string("\(names(change.left)) left.", table: .rooms)
+            return [joined, left].compactMap { $0 }.joined(separator: " ")
         case "room.disbanded": return AppLocalization.string("This room was disbanded.", table: .rooms)
         case "room.stop_requested": return AppLocalization.string("Stop requested.", table: .rooms)
         case "room.context_set": return AppLocalization.string("The room's settings changed.", table: .rooms)
@@ -2690,6 +2705,13 @@ struct GroupRoomSettingsSheet: View {
     @State private var failure: String?
     /// The room the draft was read from.
     @State private var roomID: String?
+    /// A change to the room's members on its way (issue 4704): one at a
+    /// time, applied as it's picked, apart from Save.
+    @State private var changingMembers = false
+    @State private var membersFailure: String?
+    @State private var memberToRemove: GroupMember?
+    /// The member change's retry key, kept while it is the same change.
+    @State private var memberChange: (key: String, eventID: String)?
 
     private var members: [GroupMember] {
         GroupRoomTurns.members(appState.activeRoomSurface?.room.members ?? [],
@@ -2710,7 +2732,7 @@ struct GroupRoomSettingsSheet: View {
     }
 
     private var canSave: Bool {
-        loaded && !isSaving && !purposeTooLong && !notesTooLong
+        loaded && !isSaving && !changingMembers && !purposeTooLong && !notesTooLong
             && (draft.routing != .lead || GroupRoomTurns.member(withID: draft.leadMemberID, in: members) != nil)
             && normalized(draft) != original
     }
@@ -2723,6 +2745,9 @@ struct GroupRoomSettingsSheet: View {
                     Text(failure)
                         .scaledFont(.footnote)
                         .foregroundStyle(.red)
+                }
+                if appState.activeRoomEditsMembers {
+                    membersSection
                 }
                 ConduitSettingsSection(title: AppLocalization.string("Purpose", table: .rooms), symbol: "scope", tint: .conduitAccent) {
                     TextField(AppLocalization.string("What this room is for, in one line", table: .rooms), text: $draft.purpose)
@@ -2788,7 +2813,7 @@ struct GroupRoomSettingsSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(AppLocalization.string("Cancel")) { dismiss() }
-                        .disabled(isSaving)
+                        .disabled(isSaving || changingMembers)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if isSaving {
@@ -2800,9 +2825,9 @@ struct GroupRoomSettingsSheet: View {
                 }
             }
         }
-        // A save in flight finishes in the sheet, so its failure is seen
-        // and a retry keeps its event id.
-        .interactiveDismissDisabled(isSaving)
+        // A save or a member change in flight finishes in the sheet, so
+        // its failure is seen and a retry keeps its event id.
+        .interactiveDismissDisabled(isSaving || changingMembers)
         .onAppear {
             guard !loaded, let context = appState.activeRoomContext else { return }
             draft = context
@@ -2813,6 +2838,108 @@ struct GroupRoomSettingsSheet: View {
         // The room closed, or another opened, under the sheet.
         .onChange(of: appState.activeRoomSurface?.room.roomID) { _, current in
             if current != roomID { dismiss() }
+        }
+    }
+
+    /// The room's members, each with Remove where it can go, and Add Bot
+    /// with this Hermes' bots that aren't in it (issue 4704).
+    private var membersSection: some View {
+        ConduitSettingsSection(title: AppLocalization.string("Members", table: .rooms), symbol: "person.2", tint: .teal) {
+            ForEach(members, id: \.identityKey) { member in
+                memberRow(member)
+            }
+            let toAdd = appState.activeRoomBotsToAdd
+            if !toAdd.isEmpty {
+                Menu {
+                    ForEach(toAdd, id: \.name) { bot in
+                        Button(bot.displayLabel) { changeMembers(adding: bot) }
+                    }
+                } label: {
+                    Label(AppLocalization.string("Add Bot", table: .rooms), systemImage: "person.badge.plus")
+                        .frame(minHeight: 44)
+                }
+                .disabled(changingMembers || isSaving)
+            }
+            if changingMembers {
+                ProgressView()
+                    .frame(maxWidth: .infinity, alignment: .center)
+            }
+            if let membersFailure {
+                Text(membersFailure)
+                    .scaledFont(.caption)
+                    .foregroundStyle(.red)
+            }
+            Text(AppLocalization.string(
+                "A bot that joins reads the purpose, notes and recent messages on its first turn. The room shows who joined or left.",
+                table: .rooms
+            ))
+            .settingsCaption()
+        }
+        .confirmationDialog(
+            memberToRemove.map {
+                AppLocalization.string("Remove \(GroupRoomTurns.displayName(of: $0)) from this group chat?", table: .rooms)
+            } ?? "",
+            isPresented: Binding(get: { memberToRemove != nil }, set: { if !$0 { memberToRemove = nil } }),
+            titleVisibility: .visible
+        ) {
+            if let member = memberToRemove {
+                Button(AppLocalization.string("Remove"), role: .destructive) {
+                    changeMembers(removing: member)
+                }
+            }
+        } message: {
+            Text(AppLocalization.string("It stops taking turns here. What it said stays in the room.", table: .rooms))
+        }
+    }
+
+    private func memberRow(_ member: GroupMember) -> some View {
+        let name = GroupRoomTurns.displayName(of: member)
+        return HStack(spacing: 12) {
+            GroupMemberAvatar(member: member, name: name, size: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                    .scaledFont(.body)
+                    .foregroundStyle(.primary)
+                if let handle = member.handle, !handle.isEmpty {
+                    Text(verbatim: "@\(handle)")
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+            if appState.activeRoomCanRemove(member) {
+                Button {
+                    Haptics.light()
+                    memberToRemove = member
+                } label: {
+                    Image(systemName: "minus.circle.fill")
+                        .foregroundStyle(.red)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .disabled(changingMembers || isSaving)
+                .accessibilityLabel(AppLocalization.string("Remove \(name)"))
+            }
+        }
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func changeMembers(adding bot: BotProfile? = nil, removing member: GroupMember? = nil) {
+        guard !changingMembers, !isSaving, let roomID = appState.activeRoomSurface?.room.roomID else { return }
+        let key = "\(roomID)|+\(bot?.name ?? "")|-\(member?.identityKey ?? "")"
+        let eventID = memberChange?.key == key ? memberChange!.eventID : "members-\(UUID().uuidString.lowercased())"
+        memberChange = (key, eventID)
+        changingMembers = true
+        membersFailure = nil
+        Task {
+            let error = await appState.changeActiveRoomMembers(adding: bot, removing: member, eventID: eventID, roomID: roomID)
+            changingMembers = false
+            membersFailure = error
+            if error == nil {
+                Haptics.success()
+                memberChange = nil
+            }
         }
     }
 

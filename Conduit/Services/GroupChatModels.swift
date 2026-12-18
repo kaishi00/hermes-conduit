@@ -40,6 +40,9 @@ struct GroupCapabilities: Equatable {
     let features: [String]
     let methods: Set<String>
     let maxLogLimit: Int
+    /// The profiles this gateway can seat in a room (`seatable_profiles`),
+    /// for adding a bot to one (issue 4704). Nil when the host doesn't say.
+    var seatableProfiles: [String]? = nil
 
     func supports(_ method: String) -> Bool { methods.contains(method) }
     var foundationSupported: Bool { GroupWire.requiredMethods.isSubset(of: methods) }
@@ -58,7 +61,8 @@ enum GroupCapabilitiesDecoder {
             authorityGatewayID: object["authority_gateway_id"]?.stringValue ?? "",
             features: (object["features"]?.arrayValue ?? []).compactMap { $0.stringValue },
             methods: methods,
-            maxLogLimit: HermesClient.exactIntValue(object["max_log_limit"]) ?? 500
+            maxLogLimit: HermesClient.exactIntValue(object["max_log_limit"]) ?? 500,
+            seatableProfiles: object["seatable_profiles"]?.arrayValue.map { $0.compactMap { $0.stringValue } }
         )
     }
 }
@@ -87,10 +91,36 @@ struct GroupMember: Equatable, Codable {
     var isYours = false
     /// How it's out of a room over Links: left, or taken out.
     var out: RoomMemberOut? = nil
+    /// Taken out of the room it's read in (`room.members_changed`): it
+    /// keeps its name and picture on what it said before, but isn't one the
+    /// room can be addressed to (issue 4704).
+    var isFormer = false
+    /// Whether the room can be addressed to it, so a Mention or a Reply to
+    /// it is offered: not taken out, and not out of the room over Links
+    /// (GroupRoomRecipients.pickable leaves those out; a former member
+    /// isn't on the roster it picks from).
+    var isAddressable: Bool { out == nil && !isFormer }
+
+    /// What a kept room list saves: everything but `isFormer`, which the
+    /// room's replay works out again, so a list saved before it decodes.
+    private enum CodingKeys: String, CodingKey {
+        case memberID, profile, handle, displayName, target, extra, previousNames, owner, isYours, out
+    }
 
     /// A member on another installation (target kind `peer`): its turns run
     /// on someone else's Hermes, over the room's link.
     var isPeer: Bool { target?["kind"]?.stringValue == "peer" }
+
+    /// The row `groups.members.update` takes back for a member kept in the
+    /// room: exactly the fields the host's roster holds, nothing this app
+    /// added (issue 4704). Nil for a member without an id, profile and handle.
+    var rosterRow: [String: Any]? {
+        guard let memberID, !memberID.isEmpty, let profile, !profile.isEmpty, let handle, !handle.isEmpty else { return nil }
+        var row: [String: Any] = ["member_id": memberID, "profile": profile, "handle": handle]
+        if let name = displayName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty { row["display_name"] = name }
+        if let target { row["target"] = target.mapValues(\.anyValue) }
+        return row
+    }
 
     /// Stable display identity: the member id when present, else the
     /// profile, else the handle. Display names are NEVER identity — two
@@ -1328,11 +1358,23 @@ enum GroupRoomTurns {
         let id = event.actor.id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !id.isEmpty else { return nil }
         let byID = members.filter { $0.memberID?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == id }
-        if !byID.isEmpty { return byID.count == 1 ? byID[0] : nil }
+        if !byID.isEmpty { return only(byID) }
         let byProfile = members.filter {
             $0.profile?.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(id) == .orderedSame
         }
-        return byProfile.count == 1 ? byProfile[0] : nil
+        return only(byProfile)
+    }
+
+    /// The one member a match names; a member in the room now goes before
+    /// one taken out who shares its profile (#4733's review), so a profile
+    /// that left and came back still names its speaker. Only when every match
+    /// is this gateway's own: a former peer's message must never read its
+    /// files through a local member's profile (#4762's review).
+    private static func only(_ matches: [GroupMember]) -> GroupMember? {
+        if matches.count == 1 { return matches[0] }
+        guard matches.allSatisfy({ localProfile(of: $0) != nil }) else { return nil }
+        let current = matches.filter { !$0.isFormer }
+        return current.count == 1 ? current[0] : nil
     }
 
     /// The profile on the connected Hermes a member's files live under: a
@@ -1375,6 +1417,7 @@ enum GroupRoomTurns {
             renamed.previousNames = member.previousNames
             renamed.owner = member.owner
             renamed.isYours = member.isYours
+            renamed.isFormer = member.isFormer
             renamed.out = member.out
             for name in [old] + bot.previousNames where !name.isEmpty && !renamed.previousNames.contains(name) {
                 renamed.previousNames.append(name)
@@ -1462,6 +1505,37 @@ enum GroupRoomTurns {
                !trimmed.isEmpty { return trimmed }
         }
         return AppLocalization.string("A member", table: .rooms)
+    }
+
+    /// Who a `room.members_changed` event brought in and took out, by
+    /// member id (issue 4704): its `members` against its
+    /// `previous_members`. Nil for a payload without both lists.
+    static func membersChange(_ event: GroupEvent) -> (joined: [GroupMember], left: [GroupMember])? {
+        guard event.kind == "room.members_changed",
+              let after = event.payload["members"]?.arrayValue,
+              let before = event.payload["previous_members"]?.arrayValue else { return nil }
+        let now = after.compactMap(GroupDecoders.member)
+        let was = before.compactMap(GroupDecoders.member)
+        func key(_ member: GroupMember) -> String { member.identityKey.lowercased() }
+        let nowKeys = Set(now.map(key))
+        let wasKeys = Set(was.map(key))
+        return (now.filter { !wasKeys.contains(key($0)) }, was.filter { !nowKeys.contains(key($0)) })
+    }
+
+    /// Members a room's log names as taken out who aren't in it now, so
+    /// what they said before they left keeps their names (issue 4704).
+    static func formerMembers(in events: [GroupEvent], besides members: [GroupMember]) -> [GroupMember] {
+        var seen = Set(members.map { $0.identityKey.lowercased() })
+        var former: [GroupMember] = []
+        for event in events {
+            guard let change = membersChange(event) else { continue }
+            for member in change.left where seen.insert(member.identityKey.lowercased()).inserted {
+                var gone = member
+                gone.isFormer = true
+                former.append(gone)
+            }
+        }
+        return former
     }
 
     /// The member whose turn the driver is running (or will run next) for

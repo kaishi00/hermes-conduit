@@ -2618,6 +2618,7 @@ extension AppState {
             // stayed over a chat that came back on the next try).
             if settled {
                 chatErrorBehindRoom = nil
+                readSlashCatalogIfItIsAnotherProfiles()
                 // Hermes' own error for the chat (a model that can't
                 // start) comes after the resume and stays (issue 2801).
                 if let failed = shownChat.chatErrorShown, failed.isRestoreFailure {

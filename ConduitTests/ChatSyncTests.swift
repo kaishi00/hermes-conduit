@@ -603,6 +603,51 @@ final class ChatSyncTests: XCTestCase {
         await appState.leaveCatalogRefreshTask?.value
     }
 
+    /// A sync's older pages whose read failed go again once, a little
+    /// later: right after a launch a page can get no answer in its 12 s,
+    /// and the full list then waited for the next list load (Gridania,
+    /// 2026-12-16).
+    func testAFailedReadOfTheOlderPagesGoesAgainOnce() async throws {
+        let box = Box()
+        let appState = makeAppState(box)
+        let profile = appState.activeProfile
+        appState.deferredCatalogRetryDelay = .milliseconds(10)
+        box.catalog = [row("a", profile: profile)]
+        box.fails = true
+        box.onLoad = { if box.loads == 2 { box.fails = false } }
+        let client = try XCTUnwrap(appState.client)
+        appState.loadDeferredCatalogPages(after: client, profile: profile, dashboardID: appState.activeDashboardID)
+        for _ in 0..<300 where appState.sessions.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(box.loads, 2)
+        XCTAssertEqual(appState.sessions.map(\.id), ["a"])
+
+        // Failing again, it gives up: no third read.
+        box.loads = 0
+        box.fails = true
+        box.onLoad = nil
+        appState.loadDeferredCatalogPages(after: client, profile: profile, dashboardID: appState.activeDashboardID)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(box.loads, 2)
+    }
+
+    /// A list read started after the failed one owns the list: the older
+    /// pages' read doesn't go again over it.
+    func testTheOlderPagesReadLeavesAListReadStartedSinceAlone() async throws {
+        let box = Box()
+        let appState = makeAppState(box)
+        let profile = appState.activeProfile
+        appState.deferredCatalogRetryDelay = .milliseconds(10)
+        box.fails = true
+        // The newer read starts while the first one is still out, so no
+        // timer decides which comes first.
+        box.onLoad = { [weak appState] in _ = appState?.takeSessionListReadTicket() }
+        let client = try XCTUnwrap(appState.client)
+        appState.loadDeferredCatalogPages(after: client, profile: profile, dashboardID: appState.activeDashboardID)
+        for _ in 0..<100 where box.loads == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(box.loads, 1, "the newer read's, not a second try")
+    }
+
     /// Hermes says a stored session moved (`sessions.changed`): the list
     /// reads the catalog without a pull, at most every 5 s; one that came
     /// sooner is read at the next poll.

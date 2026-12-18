@@ -475,6 +475,61 @@ extension AppState {
         }
     }
 
+    /// A bot New Bot just made on another combined dashboard in place: its
+    /// Bot Chat opens there in place, and the bot introduces itself as a
+    /// new bot on screen does (`openNewBotChat`) when it can reach a model.
+    func openNewFarBotChat(named name: String, in dashboardID: UUID, introduces: Bool) {
+        guard let runtime = farBotChatRuntime(in: dashboardID),
+              let bot = runtime.botRoster.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
+            // Made, but its dashboard's roster doesn't list it here (the
+            // kept connection dropped, or the read after the write failed):
+            // Bots Home says so rather than staying silent.
+            botsListNotice = AppLocalization.string("Could not open \(name)'s Bot Chat.")
+            return
+        }
+        beginOpeningBotChat(bot.name, label: bot.displayLabel)
+        ensureKeptPluginReport(for: dashboardID)
+        widgetLaunchCoordinator.supersede()
+        let writes = errorMessageWrites
+        let epoch = botRosterEpoch
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let outcome = await self.actAcrossAwaits(onRuntime: runtime) { await self.openBotChatOutcome(for: bot) }
+            // A server switch retired the list's marks with the rest of Bot
+            // Mode's state: this open has no mark left to end, and a newer
+            // open may have one under the same name (`openBotChatFromList`).
+            guard epoch == self.botRosterEpoch else { return }
+            let pushed = self.botChatMarks[bot.name]?.pushed ?? false
+            if outcome == .failed {
+                // The bot is made; Bots Home comes back and says why its
+                // chat didn't open, as a far portrait's tap does
+                // (`openCombinedBotInPlace`), before the open's hold ends,
+                // so the chat under the list isn't marked seen meanwhile.
+                // The list it was opened from comes back, as `openBotChatFromList`'s does.
+                if pushed || self.showSidebar { self.showSidebar = true }
+                if let error = self.errorMessage, self.errorMessageWrites != writes {
+                    self.botsListNotice = error
+                    self.errorMessage = nil
+                } else {
+                    self.botsListNotice = AppLocalization.string("Could not open \(bot.displayLabel)'s Bot Chat.")
+                }
+            }
+            // The open's done, landed or not: the list's hold on it ends.
+            self.endOpeningBotChat(bot.name)
+            // Back or another chat took over, or it failed: nothing more.
+            guard outcome == .opened else { return }
+            guard introduces, self.farChat?.dashboardID == dashboardID else { return }
+            // Still its new chat, empty and idle, read on its own dashboard.
+            let fresh = self.act(onRuntime: runtime) {
+                guard let sessionId = self.activeSessionId else { return false }
+                return self.botChatSessionProfiles[sessionId]?.caseInsensitiveCompare(bot.name) == .orderedSame
+                    && self.messages.isEmpty && !self.turnState.isRunning
+            }
+            guard fresh else { return }
+            _ = await self.submitComposer(text: AppLocalization.string("Hey, tell me about yourself!"))
+        }
+    }
+
     /// Another combined dashboard's kept runtime a Bot Chat of its opens on
     /// in place: kept connected, not the dashboard on screen.
     func farBotChatRuntime(in dashboardID: UUID) -> DashboardRuntime? {

@@ -40,12 +40,18 @@ extension AppState {
             scope: scope,
             sessionIDs: sessionIDs,
             read: { [weak self] in
-                guard let bridge = try self?.richChecklistBridge(for: dashboardID) else { throw DashboardTicketBridgeError.notReady }
+                guard let bridge = try self?.richChecklistBridge(
+                    for: dashboardID,
+                    floatingChecklist: (profile: profile, sessionIDs: sessionIDs)
+                ) else { throw DashboardTicketBridgeError.notReady }
                 return RichChecklistContext.ticks(try await bridge.requestJSON(
                     path: RichChecklistContext.readPath(profile: profile, sessionIDs: sessionIDs)))
             },
             save: { [weak self] body in
-                guard let bridge = try self?.richChecklistBridge(for: dashboardID) else { throw DashboardTicketBridgeError.notReady }
+                guard let bridge = try self?.richChecklistBridge(
+                    for: dashboardID,
+                    floatingChecklist: (profile: profile, sessionIDs: sessionIDs)
+                ) else { throw DashboardTicketBridgeError.notReady }
                 return RichChecklistContext.ticks(try await bridge.requestJSON(
                     path: RichChecklistContext.savePath(profile: profile), method: "POST", body: body))
             })
@@ -109,6 +115,7 @@ extension AppState {
                                             send: { [weak self] text in self?.requestBoardFollowUp(.send, text: text) },
                                             tap: tap)
         context.sameChat = { [weak self] old, new in self?.richCardChatsAreSame(old, new) ?? (old == new) }
+        context.storeProfile = profile
         return context
     }
 
@@ -133,11 +140,40 @@ extension AppState {
     /// tick stays unsent here and goes when the chat is drawn on its own
     /// dashboard again (#1745). A request already on its way when the
     /// switch lands is refused by the old bridge (answeredAfterSwitch).
-    func richChecklistBridge(for dashboardID: UUID?) throws -> DashboardTicketBridge {
+    func richChecklistBridge(
+        for dashboardID: UUID?,
+        floatingChecklist: (profile: String, sessionIDs: [String])? = nil
+    ) throws -> DashboardTicketBridge {
         if activeDashboardID == dashboardID, let bridge = dashboardTicketBridge { return bridge }
         // A far chat open in place (another combined dashboard's): its own
         // dashboard's kept connection, while the chat is still on screen.
-        if let dashboardID, dashboardID == farChatDashboardID, let runtime = runtime(for: dashboardID),
+        // For the active floating live card's own checklist (not generic board
+        // taps or other chats on that dashboard), also serve its kept bridge.
+        let allowedForFloat: Bool = {
+            guard let floatingChecklist,
+                  isFloatingLiveCardActive,
+                  let active = floatingLiveCard.active,
+                  active.dashboardID == dashboardID,
+                  Self.profilesMatch(active.profile, floatingChecklist.profile) else { return false }
+            if let durable = active.durableSessionID, !durable.isEmpty,
+               floatingChecklist.sessionIDs.contains(durable) {
+                return true
+            }
+            let runtimeForDash = dashboardID.flatMap { runtime(for: $0) }
+            return floatingChecklist.sessionIDs.contains { id in
+                guard active.sessionIDs.contains(id) else { return false }
+                if let durable = active.durableSessionID, !durable.isEmpty,
+                   let runtimeForDash,
+                   let owner = runtimeForDash.conversationIdentityIndex.durableID(forRuntime: id, profile: active.profile),
+                   !owner.isEmpty, owner != durable {
+                    return false
+                }
+                return true
+            }
+        }()
+        if let dashboardID,
+           (dashboardID == farChatDashboardID || allowedForFloat),
+           let runtime = runtime(for: dashboardID),
            let bridge = act(onRuntime: runtime, { dashboardTicketBridge }) {
             return bridge
         }
@@ -215,6 +251,116 @@ extension AppState {
                 throw RichReviewLoader.LoadError.notConnected
             }
             return try await bridge.requestJSON(path: path)
+        }
+    }
+
+    // MARK: - Floating live cards (#4702)
+
+    /// Pops a `live` card out of the open chat into the floating overlay (or
+    /// closes it if the same live card is already floating). Runs on the open
+    /// chat's own runtime so far combined-dashboard chats keep their own
+    /// dashboard, profile, session IDs, media resolver and checklist context.
+    func toggleFloatLiveCard(_ card: RichCard) {
+        guard chatOnScreenIsInScope else {
+            onChatRuntimeNow { toggleFloatLiveCard(card) }
+            return
+        }
+        guard offlineChatPresentation == nil, card.live != nil else { return }
+        let sessionIDs = activeChatArtifactSessionIDs
+        let primaryID = activeSessionId ?? sessionIDs.first ?? ""
+        guard !primaryID.isEmpty else { return }
+        let profile = activeChatStoreProfile
+        let workspace = activeProfile
+        let dashboard = activeDashboardID
+        let matchingRow = sessions.first(where: {
+            sessionIDs.contains($0.id) || ($0.storedSessionId.map { sessionIDs.contains($0) } ?? false)
+        })
+        let durableID = conversationIdentityIndex.durableID(forRuntime: primaryID, profile: profile)
+            ?? sessionIDs.compactMap { conversationIdentityIndex.durableID(forRuntime: $0, profile: profile) }.first
+            ?? matchingRow?.storedSessionId
+            ?? matchingRow?.id
+        let title = matchingRow?.title
+        floatingLiveCard.toggleFloat(
+            card,
+            dashboardID: dashboard,
+            profile: profile,
+            workspaceProfile: workspace,
+            sessionID: primaryID,
+            sessionIDs: sessionIDs,
+            durableSessionID: durableID,
+            chatTitle: title,
+            gatewayResolver: gatewayMediaResolver(for: profile),
+            checklistContext: richChecklistContext,
+            sameChat: { [weak self] known, incoming in
+                guard let self else { return known == incoming }
+                return self.composerDraftKeysAreSameChat(
+                    ComposerDraftKey(dashboard: dashboard, profile: profile, sessionID: known),
+                    ComposerDraftKey(dashboard: dashboard, profile: profile, sessionID: incoming)
+                )
+            }
+        )
+    }
+
+    /// Switches back to the dashboard and workspace profile that own `state`
+    /// (aborting if either switch fails) and returns the best retained session
+    /// ID to open, preferring `state.durableSessionID` and rejecting any
+    /// retained runtime alias that has since been rebound to a different chat.
+    func resolveFloatingLiveCardJumpTarget(_ state: FloatingLiveCardState) async -> String? {
+        var orderedCandidates: [String] = []
+        if let durable = state.durableSessionID, !durable.isEmpty {
+            orderedCandidates.append(durable)
+        }
+        if !state.primarySessionID.isEmpty, !orderedCandidates.contains(state.primarySessionID) {
+            orderedCandidates.append(state.primarySessionID)
+        }
+        for id in state.sessionIDs.sorted() where !id.isEmpty && !orderedCandidates.contains(id) {
+            orderedCandidates.append(id)
+        }
+        guard !orderedCandidates.isEmpty else { return nil }
+        if let targetDashboard = state.dashboardID,
+           targetDashboard != dashboardIDOnScreen,
+           savedDashboardRegistry.dashboard(with: targetDashboard) != nil {
+            await switchDashboard(to: targetDashboard)
+            guard dashboardIDOnScreen == targetDashboard else { return nil }
+        }
+        if !state.workspaceProfile.isEmpty, state.workspaceProfile != activeProfile {
+            let switched = await switchProfile(to: state.workspaceProfile, reusing: nil)
+            guard switched, activeProfile == state.workspaceProfile else { return nil }
+        }
+        // Reject any runtime alias that Hermes has since rebound to a different durable chat.
+        let validCandidates = orderedCandidates.filter { candidate in
+            guard let activeDurable = state.durableSessionID, !activeDurable.isEmpty,
+                  let owner = conversationIdentityIndex.durableID(forRuntime: candidate, profile: state.profile),
+                  !owner.isEmpty else {
+                return true
+            }
+            return owner == activeDurable
+        }
+        if let durable = state.durableSessionID, !durable.isEmpty,
+           sessions.contains(where: { $0.id == durable || $0.storedSessionId == durable }) {
+            return durable
+        }
+        if let listed = validCandidates.first(where: { candidate in
+            sessions.contains(where: { $0.id == candidate || $0.storedSessionId == candidate })
+        }) {
+            return listed
+        }
+        if let durable = state.durableSessionID, !durable.isEmpty {
+            return durable
+        }
+        return validCandidates.first ?? state.primarySessionID
+    }
+
+    /// Jumps back to the chat that owns `state` when the user taps the
+    /// floating card or restores from system Picture in Picture, restoring
+    /// its dashboard and workspace profile first when the user has switched away.
+    func openFloatingLiveCardChat(_ state: FloatingLiveCardState) {
+        Task { @MainActor [weak self] in
+            guard let self, let targetID = await self.resolveFloatingLiveCardJumpTarget(state) else { return }
+            self.openLinkedSession(
+                targetID,
+                unavailable: AppLocalization.string("That chat is no longer available.")
+            )
         }
     }
 }

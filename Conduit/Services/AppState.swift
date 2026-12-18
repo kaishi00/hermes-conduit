@@ -311,7 +311,7 @@ final class AppState: ObservableObject {
     /// that dashboard's own (`DashboardRuntime.activeProfile`). What reacts
     /// to a change on screen runs only for the one on screen.
     var activeProfile: String {
-        get { shownRuntime.activeProfile }
+        get { farBotScope?.focus.profile ?? shownRuntime.activeProfile }
         set {
             let oldValue = shownRuntime.activeProfile
             shownRuntime.activeProfile = newValue
@@ -339,6 +339,17 @@ final class AppState: ObservableObject {
             }
         }
     }
+    /// The saved dashboards on screen weren't written: the store refused the
+    /// write while it couldn't set aside a record this build can't read
+    /// (issue 4710). Saved Dashboards says so, and the next change or the
+    /// next foreground writes them again.
+    @Published var savedDashboardsUnsaved = false
+    /// Removed dashboards whose copy set aside couldn't be taken out after
+    /// the list without them was saved: the next foreground tries again,
+    /// and Saved Dashboards says the list isn't saved until it lands.
+    /// `aside`: the rows set aside it takes out, which the sweep for removed
+    /// dashboards doesn't count as saved meanwhile.
+    var pendingSetAsideForgets: [(id: UUID, normalizedURL: String, aside: Set<UUID>)] = []
     /// The saved multi-dashboard registry (#148). `activeDashboardID` is the
     /// dashboard the user last chose — set at switch intent, kept on failed
     /// switches, so a selected target never silently falls back to another
@@ -561,9 +572,27 @@ final class AppState: ObservableObject {
     /// dashboards as the user arranged them (Eric, 2026-11-16), kept on
     /// this phone (CombinedBotsHomeOrder).
     @Published var combinedBotsHomeOrder: [String] = []
+    /// The last combined Bots Home grid and the evidence it was built from,
+    /// with what each was read from: every Bots and Chats view reads them
+    /// several times a redraw, hidden tabs' included (CombinedBotsMemo).
+    var combinedBotsMemo = CombinedBotsMemo()
+    /// How long a sync's older pages wait before their failed read goes
+    /// again (loadDeferredCatalogPages). Test seam.
+    var deferredCatalogRetryDelay: Duration = .seconds(2)
     /// Each other combined dashboard's count of new Pulse cards (all-live
     /// stage 4d), read through its kept connection.
     @Published var combinedDashboardPulse: [UUID: CombinedDashboardPulse] = [:]
+    /// Another combined dashboard's profile picked on Chats' strip: All
+    /// narrowed to its chats, in place, with no switch
+    /// (`chatsFarProfileInEffect`).
+    @Published var chatsFarProfile: ChatsFarProfileFocus?
+    /// Another dashboard's profile the Tasks tab shows in place (its chip on
+    /// Tasks' strip), read and acted on through its kept connection with no
+    /// switch (AppState+CombinedTasks.swift). Nil for the one on screen's.
+    @Published var tasksFarProfile: ChatsFarProfileFocus?
+    /// The bot state that profile's Tasks read and act on, with its runtime.
+    var farTasksScope: FarBotScope?
+    var farTasksBotChanges: AnyCancellable?
     /// The other combined dashboard whose Pulse the page shows (its chip),
     /// nil for the one on screen's (`pulseDashboardID`).
     @Published var pulseShownDashboardID: UUID? {
@@ -673,6 +702,8 @@ final class AppState: ObservableObject {
     var widgetAwaitingInteractiveAuthenticationDashboardID: UUID?
     /// Refresh tokens a sign-out handed to Hermes' logout, until revoked.
     var serverSignOutQueue: ServerSignOutQueue = .shared
+    /// Client certificates (mTLS); tests give their own.
+    var clientCertificateStore: ClientCertificateStore = .shared
     lazy var widgetLaunchCoordinator: WidgetLaunchCoordinator = {
         let clock = ContinuousClock()
         let origin = clock.now
@@ -951,6 +982,11 @@ final class AppState: ObservableObject {
     /// another read is needed to settle it.
     var liveTurnActivitiesRegistrySnapshot: @MainActor (Set<String>, String, String?) -> Bool = { ids, profile, dashboardID in
         LiveTurnActivities.shared?.reconcile(liveSessionIDs: ids, profile: profile, dashboardID: dashboardID) ?? false
+    }
+    /// Another combined dashboard's registry snapshot, read through its
+    /// kept connection: it settles only the cards that name that dashboard.
+    var farLiveTurnActivitiesRegistrySnapshot: @MainActor (Set<String>, String, String) -> Bool = { ids, profile, dashboardID in
+        LiveTurnActivities.shared?.reconcile(liveSessionIDs: ids, profile: profile, dashboardID: dashboardID, namedOnly: true) ?? false
     }
     /// The one `session.active_list` read that settles a turn whose chat
     /// was just seen absent, whether or not the chat list (and its poll) is
@@ -1233,7 +1269,11 @@ final class AppState: ObservableObject {
     var shownChatEdges: AnyCancellable?
     /// The bot on screen: its scheduled jobs so far (BotState, stage 1 of
     /// the all-live rework). Its changes publish as AppState's.
-    let shownBot = BotState()
+    let screenBot = BotState()
+    /// The bot work acts on: the one on screen's, or, while a surface shows
+    /// another dashboard's profile in place (Tasks, `FarBotScope`), that
+    /// one's own, kept apart so its jobs never land on the screen's.
+    var shownBot: BotState { farBotScope?.bot ?? screenBot }
     var shownBotChanges: AnyCancellable?
     /// Keeps BotFaceDirectory in step with the bots shown, on screen and on
     /// the other combined dashboards.
@@ -1916,7 +1956,16 @@ final class AppState: ObservableObject {
     @Published var settingsLinkRequest: ConduitAppLink.SettingsLink?
     /// A Kanban task to show (a Pulse card from its worker): the shell
     /// opens Tasks › Board, and the board opens the task and clears it.
-    @Published var kanbanTaskOpenRequest: KanbanTaskOpenRequest?
+    /// Tasks showing another dashboard's profile in place goes back to
+    /// the one the request names, so the board holding the task shows.
+    @Published var kanbanTaskOpenRequest: KanbanTaskOpenRequest? {
+        didSet {
+            if let request = kanbanTaskOpenRequest, let focus = tasksFarProfile,
+               focus.dashboardID != request.dashboardID {
+                clearTasksFarProfile()
+            }
+        }
+    }
     /// Bumped when something that opens a chat needs Settings out of the
     /// way (a widget's New Chat or Talk); MainView owns the sheet.
     @Published var settingsDismissRequest: UInt64 = 0
@@ -2253,6 +2302,15 @@ final class AppState: ObservableObject {
     lazy var connectionHistory: ConnectionTimelineHistory = connectionHistoryStore?.load() ?? ConnectionTimelineHistory()
     var connectionHistoryStore: ConnectionTimelineHistoryStore? =
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil ? .shared : nil
+    /// When this process started, for the cold launch's timeline: it counts
+    /// from there, so its chat ready time is the launch's whole wait. Taken
+    /// once (takeLaunchStartForTimeline); tests and a prewarmed process
+    /// start none, and a launch in the background clears it (AppDelegate).
+    /// Test seam.
+    var launchStartForTimeline: Date? = ProcessLaunch.countsForTimeline(ProcessInfo.processInfo.environment)
+        ? ProcessLaunch.startedAt : nil
+    /// The launch's timeline waits for its first screen ("Screen up").
+    var launchTimelineAwaitsScreen = false
     /// The chat socket's drops since launch, under the timeline in
     /// Diagnostics & logs. Not @Published, like the timeline.
     var connectionDrops = ConnectionDropHistory()
@@ -2568,7 +2626,8 @@ final class AppState: ObservableObject {
                 }
                 let client = GeminiLiveTokenClient(profile: { binding.speakerProfile }) { path, method, body, timeout in
                     try await bridge.requestJSON(path: path, method: method, body: body,
-                                                 timeoutMilliseconds: timeout, readsOnly: true) {
+                                                 timeoutMilliseconds: timeout, readsOnly: true,
+                                                 retriesDroppedRead: false) {
                         guard allowed() else { throw CancellationError() }
                     }
                 }
@@ -4200,7 +4259,7 @@ final class AppState: ObservableObject {
         // The bot on screen's too: the held screens read its projects and
         // scheduled jobs, so they stay behind the hold until it's rebuilt
         // for observed reads.
-        shownBotChanges = shownBot.objectWillChange.sink { [weak self] _ in
+        shownBotChanges = screenBot.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
         // The runtime on screen's changes publish as AppState's, whichever
@@ -4347,6 +4406,9 @@ final class AppState: ObservableObject {
     var voiceCallStarts = 0
     /// The call kept with its chat whose transcript is open (#556).
     @Published var chatCallTranscript: VoiceChatCall?
+    /// Profile under which `chatCallTranscript` was fetched, so media in its
+    /// cards resolves against the call's profile rather than `activeProfile`.
+    var chatCallTranscriptProfile: String?
     /// The call card tap whose fetch may still set the transcript.
     var chatCallTranscriptRequest: UUID?
     /// A call Hermes made (#449) that the live call now connecting answers.
@@ -4489,6 +4551,12 @@ final class AppState: ObservableObject {
     /// or engine says so yet (`isLiveCallUp`). That dashboard's connection
     /// is held as a running call's is (issue 3164).
     var farCallStartsInFlight: [UUID: Int] = [:]
+    /// CarPlay's Chats reads holding another combined dashboard's quiet
+    /// sign-in open (`readFarCallDashboardChats`): kept connected through
+    /// the read, as a call's start keeps it, but its socket can still be
+    /// handed to another profile, so a call or chat started meanwhile goes
+    /// in place.
+    var farChatReadsInFlight: [UUID: Int] = [:]
     /// The dashboard whose far chat's resume after a quiet sign-in waits
     /// for its socket to be free for the chat's profile: a call start
     /// there to end, or a frame to finish going out
@@ -4684,6 +4752,18 @@ final class AppState: ObservableObject {
             }
         }
     }
+    /// How many of Bots Home's sections show now (BotsTalkingRoomsReader):
+    /// while any does, a change to the chats reads the roster again for its
+    /// unread dots (issue 4349). Nothing redraws on it.
+    var botsHomeShowings = 0
+    var botsHomeShowing: Bool { botsHomeShowings > 0 }
+    /// That read, a change's burst coalesced into one.
+    var botsHomeRosterReread: Task<Void, Never>?
+    /// When Bots Home last read what its unread dots need beyond the
+    /// talking rooms' read (issue 4349).
+    var botsHomeUnreadReadAt: Date?
+    /// The dashboard that read was for.
+    var botsHomeUnreadReadFor: UUID?
     /// The open hosted room once Hermes has given its messages since it
     /// opened: until then it shows a kept or empty transcript, so its
     /// notifications haven't been read (issue 2064). Nothing redraws on it.
@@ -4695,6 +4775,8 @@ final class AppState: ObservableObject {
         didSet {
             roomReplayRevision &+= 1
             roomReplayChanged(from: oldValue)
+            // New messages in the room on screen are read (issue 4349).
+            noteShownRoomSeen()
         }
     }
     /// Counts every change to `activeRoomReplay`, so the header's kept
@@ -5146,6 +5228,62 @@ final class AppState: ObservableObject {
         sync.onCards = { [weak self] cards in self?.showPresentedCards(cards) }
         return sync
     }()
+    /// Lightweight mirror flags for the lazy `floatingLiveCard` controller so
+    /// transport recovery, sign-out and privacy-shield checks never initialize
+    /// `AVSampleBufferDisplayLayer` unless a card was actually floated.
+    var isFloatingLiveCardActive = false
+    var isFloatingLiveCardPiPActive = false
+    var floatingLiveCardDashboardID: UUID?
+
+    /// Floating live card popped out of a chat into an in-app overlay and
+    /// system Picture in Picture (FloatingLiveCardController.swift, issue 4702).
+    lazy var floatingLiveCard: FloatingLiveCardController = {
+        let controller = FloatingLiveCardController()
+        controller.onActiveChanged = { [weak self] state in
+            self?.isFloatingLiveCardActive = state != nil
+            self?.floatingLiveCardDashboardID = state?.dashboardID
+        }
+        controller.onPiPActiveChanged = { [weak self] active in
+            guard let self else { return }
+            let wasActive = self.isFloatingLiveCardPiPActive
+            self.isFloatingLiveCardPiPActive = active
+            if wasActive, !active, !self.isSceneActive, !self.keptDashboardRuntimes.isEmpty {
+                self.dropKeptDashboardRuntimesAfterGrace()
+            }
+        }
+        controller.onRestoreFromPiP = { [weak self] state in
+            self?.openFloatingLiveCardChat(state)
+        }
+        controller.isBiometricLockRequired = { [weak self] in
+            self?.floatingCardDashboardRequiresBiometricLock ?? false
+        }
+        controller.canonicalDurableID = { [weak self] sessionID, dashboardID, profile in
+            guard let self else { return nil }
+            if let dashboardID, dashboardID != self.dashboardIDOnScreen,
+               let kept = self.keptDashboardRuntimes[dashboardID] {
+                return kept.runtime.conversationIdentityIndex.durableID(forRuntime: sessionID, profile: profile)
+            }
+            return self.conversationIdentityIndex.durableID(forRuntime: sessionID, profile: profile)
+        }
+        controller.catalogDurableOwner = { [weak self] sessionID, dashboardID, profile in
+            guard let self else { return nil }
+            let rows: [SessionSummary]
+            if let dashboardID, dashboardID != self.dashboardIDOnScreen,
+               let kept = self.keptDashboardRuntimes[dashboardID] {
+                rows = kept.runtime.sessions
+            } else {
+                rows = self.sessions
+            }
+            if let row = rows.first(where: {
+                ($0.profile.map { Self.profilesMatch($0, profile) } ?? true) &&
+                ($0.id == sessionID || $0.storedSessionId == sessionID || $0.alternateIds.contains(sessionID))
+            }) {
+                return row.storedSessionId ?? row.id
+            }
+            return nil
+        }
+        return controller
+    }()
     /// A card Hermes showed during a Classic voice conversation, open over it.
     @Published var classicVoiceCard: PresentedCard?
     /// The cards `classicVoiceCard` holds, so ones arriving while it's open
@@ -5193,6 +5331,22 @@ final class AppState: ObservableObject {
     var lastSlashCatalogPayload: AnyCodable? {
         get { shownRuntime.lastSlashCatalogPayload }
         set { shownRuntime.lastSlashCatalogPayload = newValue }
+    }
+    var slashCatalogOwner: String? {
+        get { shownRuntime.slashCatalogOwner }
+        set { shownRuntime.slashCatalogOwner = newValue }
+    }
+    var slashCatalogAskedOwner: String? {
+        get { shownRuntime.slashCatalogAskedOwner }
+        set { shownRuntime.slashCatalogAskedOwner = newValue }
+    }
+    var slashCatalogPayloads: [String: AnyCodable] {
+        get { shownRuntime.slashCatalogPayloads }
+        set { shownRuntime.slashCatalogPayloads = newValue }
+    }
+    var slashCommandsByOwner: [String: [SlashCommand]] {
+        get { shownRuntime.slashCommandsByOwner }
+        set { shownRuntime.slashCommandsByOwner = newValue }
     }
 
     // MARK: - Profiles and preferences (AppState+SessionCatalog.swift, AppState+TranscriptHistory.swift, AppState+Profiles.swift, AppState+Clarify.swift, AppState+Projects.swift)

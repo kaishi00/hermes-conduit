@@ -145,7 +145,18 @@ extension AppState {
         // Right after a switch to another dashboard its plugin hasn't
         // reported yet: wait for that read rather than skip the step.
         if notifierPlugin.state == .unknown {
-            await refreshNotifierPluginStatusOnce()
+            if actingOnRuntimeOnScreen {
+                await refreshNotifierPluginStatusOnce()
+            } else if let id = activeDashboardID, let kept = keptDashboardRuntimes[id] {
+                // Made on another combined dashboard in place: its plugin
+                // read through its kept connection, with none of the
+                // screen's follow-on syncs (widgets, Watch, sharing), which
+                // would take that dashboard for the one on screen.
+                if let response = try? await readKeptDashboardJSON(kept.bridge, path: NotifierPluginStatus.path),
+                   keptDashboardRuntimes[id]?.bridge === kept.bridge {
+                    keepPluginReport(response, of: kept, for: id)
+                }
+            }
             guard isCurrent() else { return BotPlugin.leftAsMadeWarning(startsFresh: startsFresh) }
             if notifierPlugin.state == .unknown { return BotPlugin.leftAsMadeWarning(startsFresh: startsFresh) }
         }

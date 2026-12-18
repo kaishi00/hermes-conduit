@@ -378,8 +378,6 @@ struct ChatView: View {
                     .transition(.conduitSlide(edge: .bottom, reduceMotion: composerReduceMotion))
             }
             planDock
-            // Predictive guesses (off unless turned on in Settings > Chat).
-            PredictiveRow(store: appState.predictive, appState: appState)
             // What the chat still runs in the background: its Kanban tasks
             // (desktop issue 553) and background processes, on one line
             // (desktop issue 779). Not under a saved copy of another chat,
@@ -659,7 +657,7 @@ struct ChatView: View {
         // Files dragged onto the chat (Finder on a Mac, Files on an iPad)
         // are staged in the composer for the user to send (#1408); a file
         // or folder from the Folder puts its path in the draft (issue 1438).
-        .attachmentDropTarget(isEnabled: appState.composerIsEnabled && !appState.chatScreenAwaitsAnotherChat, takesWorkspaceEntries: true) { providers in
+        .attachmentDropTarget(isEnabled: ComposerBar.takesAttachments(composerIsEnabled: appState.composerIsEnabled, composerWaitsForResync: appState.composerWaitsForResync) && !appState.chatScreenAwaitsAnotherChat, takesWorkspaceEntries: true) { providers in
             appState.dropIntoComposer(providers)
         }
         .overlay(alignment: .top) {
@@ -1809,6 +1807,10 @@ struct MessageBubble: View, Equatable {
                 // A cron job's report the bot wasn't asked to act on: the
                 // report itself, not a system line (cron_bot_chat).
                 CronReportCard(report: report, timestamp: message.timestamp, gatewayResolver: gatewayResolver, disclosureID: message.id)
+            } else if let event = ConnectorEvent.parse(message.content) {
+                // An email or chat message one of the bot's event rules
+                // brought here (Edit Bot > Events), notice or turn.
+                ConnectorEventCard(event: event, timestamp: message.timestamp, disclosureID: message.id)
             } else if let review = message.review ?? MessageNormalizer.reviewActivity(fromText: message.content) {
                 if let reviewRun, reviewRun.run.count >= 2, reviewRun.index == 0, let disclosure = rowDisclosure {
                     ReviewRunCard(run: reviewRun.run, disclosure: disclosure, toggles: disclosure.groupToggles) {
@@ -2100,7 +2102,11 @@ struct UserMessageMoreMenu: View {
     init(message: ChatMessage) {
         self.message = message
         hasText = UserMessageCopyButton.copyText(for: message).contains(where: { !$0.isWhitespace })
+        // A clip line left without its path (a lone `[Video frames from …]`)
+        // is no typed word either: the rewind would bring back nothing (#4698's review). The
+        // stored text is asked, since the shown one has the line lifted.
         canEdit = hasText && (message.attachments ?? []).isEmpty && VoiceMessage.parse(message.content) == nil
+            && !MessageNormalizer.holdsClipLines(message.rawContent ?? message.content)
     }
 
     var body: some View {
@@ -3019,6 +3025,13 @@ struct UserDocumentAttachmentChip: View {
         openTask = Task {
             var presented = false
             var hitSizeLimit = false
+            // A video or a sound plays as it arrives, never downloaded whole first.
+            if await gatewayResolver.openStreamed(attachment.uri, title: AttachmentTypePolicy.displayName(for: attachment)) {
+                guard !Task.isCancelled else { return }
+                loading = false
+                return
+            }
+            guard !Task.isCancelled else { return }
             switch await gatewayResolver.file(for: attachment.uri) {
             case .downloaded(let download):
                 if !Task.isCancelled {
@@ -3180,7 +3193,13 @@ struct ChatBoardView: View {
             } else if current.isEmpty {
                 RichLiveUpdatedLine(title: board.cards.first?.title)
             } else {
-                RichCardsView(cards: current, tabs: board.tabs && current.count > 1)
+                let canFloat = appState.offlineChatPresentation == nil && !rowState.isOffline
+                RichCardsView(
+                    cards: current,
+                    tabs: board.tabs && current.count > 1,
+                    floatingController: canFloat ? appState.floatingLiveCard : nil,
+                    onFloatLiveCard: canFloat ? { card in appState.toggleFloatLiveCard(card) } : nil
+                )
             }
             if followUps, rowID == rowState.followUpBoardRowID, !board.followUps.isEmpty {
                 RichBoardFollowUps(followUps: board.followUps, composer: appState.predictive,

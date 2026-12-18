@@ -311,8 +311,8 @@ final class ComposerEmptiness: ObservableObject {
     }
 }
 
-/// What the suggestion row above the composer shows. Kept apart from
-/// AppState so a new guess redraws the row, not the chat.
+/// What the suggestion strip inside the composer's top shows. Kept apart
+/// from AppState so a new guess redraws the strip, not the chat.
 @MainActor
 final class PredictiveStore: ObservableObject {
     /// The chat and the reply the guesses belong to.
@@ -357,7 +357,7 @@ final class PredictiveStore: ObservableObject {
         // tap meant for what was there doesn't send one.
         if !staged { shownAt = Date() }
     }
-    /// Typing since the last guesses: the row folds to its ✦ button.
+    /// Typing since the last guesses: the strip folds away.
     @Published private(set) var isFolded = false
     /// The row hidden in these chats with "Hide for this chat".
     @Published private(set) var hiddenSessions: Set<String> = []
@@ -409,13 +409,13 @@ final class PredictiveStore: ObservableObject {
         draftNext = next
         draftReplies = guesses
         // Shown while the user is still paused on it; typing on meanwhile
-        // keeps them behind the ✦ button.
+        // keeps the strip folded away.
         guard self.draft == draft else { return }
         isFolded = false
         shownAt = Date()
     }
 
-    /// The composer's text changed. Typing folds the row; an emptied
+    /// The composer's text changed. Typing folds the strip away; an emptied
     /// composer brings back the suggested replies.
     func draftChanged(_ text: String) {
         guard text != draft else { return }
@@ -428,11 +428,6 @@ final class PredictiveStore: ObservableObject {
         } else {
             isFolded = true
         }
-    }
-
-    func unfold() {
-        isFolded = false
-        shownAt = Date()
     }
 
     /// Suggested replies made under instructions since edited.

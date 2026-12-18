@@ -21,6 +21,7 @@ extension AppState {
     /// a reconnect begins; every step after it lands in this one.
     func beginConnectionTimeline(_ trigger: String) {
         keepConnectionTimelineInHistory()
+        launchTimelineAwaitsScreen = false
         connectionTimeline = ConnectionTimeline(trigger: trigger)
         // A call from Hermes races these (#449).
         HermesCallTrace.shared.note("Connection: \(trigger)")
@@ -31,6 +32,47 @@ extension AppState {
     func keepConnectionTimelineInHistory() {
         guard let connectionTimeline, connectionHistory.keep(connectionTimeline) else { return }
         connectionHistoryStore?.save(connectionHistory)
+    }
+
+    /// The process start a cold launch's timeline counts from, once per
+    /// launch: nil after the first take, under tests, or when the first
+    /// screen came up too long after the process started.
+    func takeLaunchStartForTimeline(now: Date = Date()) -> Date? {
+        defer { launchStartForTimeline = nil }
+        return ProcessLaunch.timelineStart(processStartedAt: launchStartForTimeline, now: now)
+    }
+
+    /// How UIKit launched this process. One begun in the background (a
+    /// push, the Watch, a place or Health data) keeps its sign-in's own
+    /// start, also when it is opened within the launch's 20 s.
+    func noteLaunchState(_ state: UIApplication.State) {
+        if state == .background {
+            launchStartForTimeline = nil
+            launchTimelineAwaitsScreen = false
+        }
+    }
+
+    /// A sign-in's timeline. A cold launch's waits for the app's first
+    /// screen (noteLaunchScreenUp), which decides whether it was a launch
+    /// someone waited through.
+    func beginSignInTimeline(_ trigger: String, coldLaunch: Bool) {
+        beginConnectionTimeline(trigger)
+        launchTimelineAwaitsScreen = coldLaunch && launchStartForTimeline != nil
+    }
+
+    /// The app's first screen is up. A cold launch whose screen came up
+    /// soon after the process started is one someone waited through: its
+    /// timeline then counts from the process start, so its chat ready time
+    /// is the whole launch, and it notes when the screen came up. A launch
+    /// in the background, which draws no screen, or one opened later stays
+    /// timed from its sign-in.
+    func noteLaunchScreenUp(now: Date = Date()) {
+        guard launchTimelineAwaitsScreen else { return }
+        launchTimelineAwaitsScreen = false
+        guard let launchStart = takeLaunchStartForTimeline(now: now),
+              connectionTimeline?.isRecording(at: now) == true else { return }
+        connectionTimeline?.countFromLaunch(launchStart)
+        noteConnectionStep("Screen up")
     }
 
     /// Starts a timeline only when none is still recording, so a reconnect
@@ -46,6 +88,7 @@ extension AppState {
     func noteConnectionStep(_ label: String, since startedAt: Date? = nil, error: Error? = nil) {
         connectionTimeline?.record(label, since: startedAt, error: error)
         HermesCallTrace.shared.note("Connection: \(label)", since: startedAt, error: error)
+        SendTrace.shared.note("Connection: \(label)", since: startedAt, error: error)
         // In the device console too, so a switch's steps and how long each
         // took can be timed from a log stream.
         let took = startedAt.map { " (\(Int(Date().timeIntervalSince($0) * 1_000)) ms)" } ?? ""
@@ -216,6 +259,8 @@ extension AppState {
         // the extension set the number since: set it again even if unchanged.
         appIconBadgeShown = nil
         scheduleAppIconBadgeRefresh()
+        // A dashboards list the store refused earlier is written again (issue 4710).
+        if phase == .active { retryUnsavedDashboardRegistry() }
         if phase != .active {
             responseHapticConclusionTask?.cancel()
             responseHapticConclusionTask = nil

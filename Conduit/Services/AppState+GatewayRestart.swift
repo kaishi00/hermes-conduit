@@ -98,6 +98,40 @@ extension AppState {
         return GatewayWork(json: json)
     }
 
+    /// Whether a dashboard's plugin names the work: the one on screen's, or
+    /// another combined dashboard's from its own plugin report, while it's
+    /// kept connected.
+    func namesGatewayWork(onDashboard id: UUID?) -> Bool {
+        guard let id, id != dashboardIDOnScreen else { return namesGatewayWork }
+        return otherDashboardBridge(id) != nil && otherDashboardPluginStatus(id).reports(GatewayWork.capability)
+    }
+
+    /// What a dashboard's gateway restart waits on: the one on screen's, or
+    /// another combined dashboard's through its kept connection (its plugin
+    /// update's drain, on Settings > Conduit plugin).
+    func gatewayWork(onDashboard id: UUID?) async -> GatewayWork? {
+        guard let id, id != dashboardIDOnScreen else { return await gatewayWork() }
+        guard namesGatewayWork(onDashboard: id), let bridge = otherDashboardBridge(id) else { return nil }
+        return await Self.gatewayWork(from: bridge)
+    }
+
+    /// Restart now on a dashboard: another combined dashboard's runs on its
+    /// own runtime, through its kept connection, stopping its chats as its
+    /// profiles there, with no switch.
+    func restartGatewayNow(onDashboard id: UUID?) async {
+        guard let id, id != dashboardIDOnScreen else { return await restartGatewayNow() }
+        guard let runtime = runtime(for: id) else {
+            gatewayRestartNowFailure = .init(
+                message: AppLocalization.string("Connect to this dashboard first."), dashboardID: id, at: Date())
+            return
+        }
+        if gatewayRestartNowFailure?.dashboardID == id { gatewayRestartNowFailure = nil }
+        await actAcrossAwaits(onRuntime: runtime) { await restartGatewayNow() }
+        // The wait view reads the screen's runtime: the far run's failure
+        // shows there too, named by its dashboard (CodeRabbit on #4844).
+        if let failure = runtime.gatewayRestartNowFailure, failure.dashboardID == id { gatewayRestartNowFailure = failure }
+    }
+
     /// Restart now (GatewayRestartNow), on the dashboard it started on even
     /// if another becomes active meanwhile. Why it couldn't lands in
     /// gatewayRestartNowFailure.

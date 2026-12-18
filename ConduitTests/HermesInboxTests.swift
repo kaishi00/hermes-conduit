@@ -94,6 +94,23 @@ final class HermesInboxTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(state.items.first(where: { $0.sessionID == "s1" })).unread)
     }
 
+    func testAListUnderAPendingUnreadStepsASaturatedCountWithoutTrapping() throws {
+        let scope = HermesInboxState.scopeKey(dashboardID: UUID(), profile: "default")
+        var state = HermesInboxState()
+        state.enterScope(scope)
+        let item = HermesInboxItem(
+            sessionID: "s1", jobID: "j1", jobName: "Brief",
+            deliveredAt: Date(timeIntervalSince1970: 100),
+            preview: "Summary", unread: false, running: false
+        )
+        state.applyList(HermesInboxListResponse(items: [item], unreadCount: .max), inScope: scope)
+        _ = try XCTUnwrap(state.beginOptimisticRead(sessionID: "s1", read: false, inScope: scope))
+        // a list that still has s1 read steps the merged count through the shared helper
+        state.applyList(HermesInboxListResponse(items: [item], unreadCount: .max), inScope: scope)
+        XCTAssertEqual(state.unreadCount, .max)
+        XCTAssertTrue(try XCTUnwrap(state.items.first).unread)
+    }
+
     func testOverlappingTogglesRestoreTheServersUnreadState() throws {
         let scope = HermesInboxState.scopeKey(dashboardID: UUID(), profile: "default")
         var state = HermesInboxState()
@@ -386,5 +403,108 @@ final class HermesInboxTests: XCTestCase {
             V2ReopenedConversation.launch(stored: room, lastChat: .dashboard, hasSavedCopy: false, projects: [], showsPulse: false, showsInbox: false),
             V2ReopenedConversation.Launch(tab: .chats, path: [], roomID: "room-1")
         )
+    }
+
+    // MARK: - All profiles (issue 4615)
+
+    func testAllProfilesReadsOneScopeWhateverTheOrder() {
+        let id = UUID()
+        XCTAssertEqual(HermesInboxState.scopeKey(dashboardID: id, profiles: ["default", "rei"]),
+                       HermesInboxState.scopeKey(dashboardID: id, profiles: ["Rei", "default"]),
+                       "A switch between two profiles All lists keeps the rows")
+        XCTAssertNotEqual(HermesInboxState.scopeKey(dashboardID: id, profiles: ["default", "rei"]),
+                          HermesInboxState.scopeKey(dashboardID: id, profiles: ["default"]))
+        XCTAssertEqual(HermesInboxState.scopeKey(dashboardID: id, profile: "  "),
+                       HermesInboxState.scopeKey(dashboardID: id, profile: "default"))
+    }
+
+    func testSeveralProfilesListsMergeNewestFirstWithTheirProfiles() {
+        let brief = HermesInboxItem(sessionID: "s1", jobID: "j1", jobName: "Brief",
+                                    deliveredAt: Date(timeIntervalSince1970: 100), preview: "", unread: true, running: false)
+        let build = HermesInboxItem(sessionID: "s2", jobID: "j2", jobName: "Build",
+                                    deliveredAt: Date(timeIntervalSince1970: 300), preview: "", unread: false, running: false)
+        let mail = HermesInboxItem(sessionID: "s3", jobID: "j3", jobName: "Mail",
+                                   deliveredAt: Date(timeIntervalSince1970: 200), preview: "", unread: true, running: false)
+        let merged = HermesInboxListResponse.merging([
+            (profile: "default", response: HermesInboxListResponse(items: [brief], unreadCount: 1)),
+            (profile: "rei", response: HermesInboxListResponse(items: [build, mail], unreadCount: 4)),
+        ])
+        XCTAssertEqual(merged.items.map(\.sessionID), ["s2", "s3", "s1"])
+        XCTAssertEqual(merged.items.map(\.profile), ["rei", "rei", "default"])
+        XCTAssertEqual(merged.unreadCount, 5)
+    }
+
+    func testSameSecondRunsKeepOneOrderWhicheverProfileAnsweredFirst() {
+        let at = Date(timeIntervalSince1970: 100)
+        let a = HermesInboxItem(sessionID: "a", jobID: "j1", jobName: "A", deliveredAt: at, preview: "", unread: false, running: false)
+        let b = HermesInboxItem(sessionID: "b", jobID: "j2", jobName: "B", deliveredAt: at, preview: "", unread: false, running: false)
+        let one = HermesInboxListResponse.merging([
+            (profile: "rei", response: HermesInboxListResponse(items: [b], unreadCount: 0)),
+            (profile: "default", response: HermesInboxListResponse(items: [a], unreadCount: 0)),
+        ])
+        let other = HermesInboxListResponse.merging([
+            (profile: "default", response: HermesInboxListResponse(items: [a], unreadCount: 0)),
+            (profile: "rei", response: HermesInboxListResponse(items: [b], unreadCount: 0)),
+        ])
+        XCTAssertEqual(one.items.map(\.sessionID), ["a", "b"])
+        XCTAssertEqual(other.items.map(\.sessionID), ["a", "b"])
+    }
+
+    @MainActor
+    func testAnotherProfilesRunIsReadInItsOwnProfile() {
+        XCTAssertNil(AppState.hermesInboxRPCProfile(nil, client: "rei"))
+        XCTAssertNil(AppState.hermesInboxRPCProfile("Rei", client: "rei"))
+        XCTAssertNil(AppState.hermesInboxRPCProfile("default", client: nil))
+        XCTAssertEqual(AppState.hermesInboxRPCProfile("rei", client: nil), "rei")
+        XCTAssertEqual(AppState.hermesInboxRPCProfile("default", client: "rei"), "default")
+    }
+
+    /// Only the profile in use answering -32601 hides the Inbox: another
+    /// profile's wrapped answer reads as a failed refresh (#4738's reviews).
+    @MainActor
+    func testAnotherProfilesMissingMethodIsAFailedRefreshNotUnsupported() {
+        let missing = RpcError(code: -32601, message: "Method not found: inbox.list")
+        XCTAssertTrue(HermesClient.isMissingRPCMethod(missing))
+        XCTAssertFalse(HermesClient.isMissingRPCMethod(AppState.HermesInboxOtherProfileFailure(underlying: missing)))
+    }
+
+    /// Another combined dashboard's runs list beside the screen's, tagged
+    /// with their dashboard and profile, newest first, their unread added;
+    /// a dashboard that couldn't be read keeps the runs it showed last; a
+    /// run already listed (one Hermes read through two addresses) is listed
+    /// once, its unread counted once, so a read or open reaches one dashboard.
+    func testOtherCombinedDashboardsRunsListBesideTheScreens() {
+        let far = UUID(), down = UUID()
+        func run(_ id: String, at: TimeInterval, unread: Bool) -> HermesInboxItem {
+            HermesInboxItem(sessionID: id, jobID: "j", jobName: id, deliveredAt: Date(timeIntervalSince1970: at),
+                            preview: "", unread: unread, running: false)
+        }
+        let own = HermesInboxListResponse(items: [run("s1", at: 100, unread: true)], unreadCount: 1)
+        var shownBefore = run("s9", at: 50, unread: true)
+        shownBefore.dashboardID = down
+        shownBefore.profile = "default"
+        let merged = own.addingFar(
+            [(dashboard: far, profile: "atlas", response: HermesInboxListResponse(
+                items: [run("s1", at: 300, unread: true), run("s2", at: 200, unread: true)], unreadCount: 3))],
+            kept: [shownBefore]
+        )
+        XCTAssertEqual(merged.items.map(\.sessionID), ["s2", "s1", "s9"], "s1 is the screen's, listed once")
+        XCTAssertEqual(merged.items.map(\.dashboardID), [far, nil, down])
+        XCTAssertEqual(merged.items.map(\.profile), ["atlas", nil, "default"])
+        XCTAssertEqual(merged.unreadCount, 4, "1 here, 3 there less its copy of s1, the kept one's 1")
+        XCTAssertEqual(own.addingFar([]), own, "none beside it: the screen's list as it was")
+        var keptTwin = run("s1", at: 300, unread: true)
+        keptTwin.dashboardID = down
+        let twinKept = own.addingFar([], kept: [keptTwin])
+        XCTAssertEqual(twinKept.items.map(\.dashboardID), [nil], "a twin's kept copy of a run listed here goes")
+        XCTAssertEqual(twinKept.unreadCount, 1)
+    }
+
+    /// Unread counts that add past Int.max saturate instead of trapping.
+    func testMergedUnreadCountsSaturate() {
+        let big = HermesInboxListResponse(items: [], unreadCount: Int.max)
+        let one = HermesInboxListResponse(items: [], unreadCount: 1)
+        XCTAssertEqual(HermesInboxListResponse.merging([(profile: "a", response: big), (profile: "b", response: one)]).unreadCount, Int.max)
+        XCTAssertEqual(HermesInboxListResponse.merging([(profile: "a", response: one), (profile: "b", response: one)]).unreadCount, 2)
     }
 }

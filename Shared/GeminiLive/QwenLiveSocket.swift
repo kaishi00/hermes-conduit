@@ -6,6 +6,10 @@ import Foundation
 final class QwenLiveSocket: GeminiLiveSocket {
     private let upstream: GeminiLiveSocket
     private let voice: String
+    /// A call on the Bailian (百炼) Token Plan's `qwen-audio` model: its
+    /// session settings are the plan's flat ones, it takes no photos, and
+    /// its voice and turn detection are set once, at setup.
+    private let tokenPlan: Bool
     private var activeResponse = false
     private var wantsResponse = false
     private var pendingTools: Set<String> = []
@@ -42,22 +46,28 @@ final class QwenLiveSocket: GeminiLiveSocket {
     /// turn it off and call `keepAliveIfQuiet()` on their own clock.
     private let keepsAliveOnItsOwn: Bool
 
-    init(upstream: GeminiLiveSocket, voice: String = "Tina", onTrace: (@MainActor (String) -> Void)? = nil,
+    init(upstream: GeminiLiveSocket, voice: String = "Tina", tokenPlan: Bool = false, onTrace: (@MainActor (String) -> Void)? = nil,
          now: @escaping @MainActor () -> ContinuousClock.Instant = { .now }, keepsAliveOnItsOwn: Bool = true) {
         self.upstream = upstream
         self.keepsAliveOnItsOwn = keepsAliveOnItsOwn
         self.voice = voice
+        self.tokenPlan = tokenPlan
         self.onTrace = onTrace
         self.now = now
         lastActivity = now()
     }
 
+    /// The upgrade request, with the credential in its header. A temporary
+    /// key (`st-`) on either region's host; on the Token Plan's host, when
+    /// the plan can't mint one, the plan key itself (`sk-sp-`), which the
+    /// host hands only for that host (Eric's ruling, 2026-12-16).
     static func request(token: GeminiLiveToken) throws -> URLRequest {
         guard let host = token.webSocketURL.host?.lowercased(),
               token.webSocketURL.scheme == "wss",
               host.hasSuffix(".cn-beijing.maas.aliyuncs.com") || host.hasSuffix(".ap-southeast-1.maas.aliyuncs.com"),
               token.webSocketURL.path == "/api-ws/v1/realtime",
-              token.token.hasPrefix("st-") else { throw QwenLiveError.invalidCredential }
+              token.token.hasPrefix("st-") || (token.token.hasPrefix("sk-sp-") && host == GeminiLiveToken.qwenTokenPlanHost)
+        else { throw QwenLiveError.invalidCredential }
         var request = URLRequest(url: token.webSocketURL)
         request.setValue("Bearer " + token.token, forHTTPHeaderField: "Authorization")
         return request
@@ -99,7 +109,7 @@ final class QwenLiveSocket: GeminiLiveSocket {
         // already known as the keepalive's.
         keepaliveAcks += 1
         do {
-            try await emit(settings)
+            try await emit(tokenPlan ? Self.keepaliveUpdate(settings) : settings)
         } catch {
             keepaliveAcks = max(0, keepaliveAcks - 1)
             if lastActivity == instant { lastActivity = before }
@@ -107,6 +117,15 @@ final class QwenLiveSocket: GeminiLiveSocket {
         }
         onTrace?("Settings sent again to keep the quiet call open")
         return true
+    }
+
+    /// The Token Plan's keepalive: the setup's settings without the voice
+    /// and turn detection, which qwen-audio takes only at setup.
+    static func keepaliveUpdate(_ settings: [String: Any]) -> [String: Any] {
+        var session = settings["session"] as? [String: Any] ?? [:]
+        session.removeValue(forKey: "voice")
+        session.removeValue(forKey: "turn_detection")
+        return ["type": "session.update", "session": session]
     }
 
     private func startKeepalive() {
@@ -126,7 +145,8 @@ final class QwenLiveSocket: GeminiLiveSocket {
             throw QwenLiveError.invalidFrame
         }
         if let setup = frame["setup"] as? [String: Any] {
-            let update = Self.sessionUpdate(setup: setup, voice: voice)
+            let update = tokenPlan ? Self.tokenPlanSessionUpdate(setup: setup, voice: voice)
+                : Self.sessionUpdate(setup: setup, voice: voice)
             settings = update
             lastActivity = now()
             try await emit(update)
@@ -138,7 +158,9 @@ final class QwenLiveSocket: GeminiLiveSocket {
                 try await emit(["type": "input_audio_buffer.append", "audio": bytes])
                 if let onTrace, let pcm16 = Data(base64Encoded: bytes), let step = turnTrace.add(pcm16) { onTrace(step) }
             }
-            if let video = input["video"] as? [String: Any], let image = video["data"] as? String {
+            // The Token Plan's qwen-audio takes no picture; its call screen
+            // shows no Camera, so this is only a frame built whole.
+            if !tokenPlan, let video = input["video"] as? [String: Any], let image = video["data"] as? String {
                 // A still photo (the call screen's Camera). It rides with the
                 // user's next words, committed with the audio buffer; a
                 // moment of silence first if no audio went yet, since Qwen
@@ -197,6 +219,24 @@ final class QwenLiveSocket: GeminiLiveSocket {
             ])
         }
         if let onTrace, let step = turnTrace.add(pcm16) { onTrace(step) }
+    }
+
+    /// The Token Plan's qwen-audio settings: its flat audio formats, its
+    /// `longan` voice, the plan page's own server VAD, and the same function
+    /// tools (documented for Qwen-Audio realtime). No transcription model:
+    /// qwen-audio transcribes the user's words itself.
+    /// https://help.aliyun.com/zh/model-studio/qwen-audio-realtime-user-guides
+    static func tokenPlanSessionUpdate(setup: [String: Any], voice: String) -> [String: Any] {
+        let omni = sessionUpdate(setup: setup, voice: voice)["session"] as? [String: Any] ?? [:]
+        return ["type": "session.update", "session": [
+            "modalities": ["audio", "text"],
+            "voice": voice,
+            "instructions": omni["instructions"] as? String ?? "",
+            "input_audio_format": "pcm",
+            "output_audio_format": "pcm",
+            "turn_detection": ["type": "server_vad", "threshold": 0.5, "silence_duration_ms": 800],
+            "tools": omni["tools"] as? [[String: Any]] ?? [],
+        ]]
     }
 
     static func sessionUpdate(setup: [String: Any], voice: String) -> [String: Any] {

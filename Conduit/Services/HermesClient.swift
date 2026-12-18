@@ -805,6 +805,10 @@ struct SessionRewindSnapshot: Equatable {
         switch content {
         case .string(let text)?:
             let typed = MessageNormalizer.removingTurnContext(text, stored: true)
+            // A clip went with it (any of Hermes' clip lines: a hint, a
+            // video's frame group, a soundtrack or text-mode note): more
+            // than text, as a picture is.
+            guard !MessageNormalizer.holdsClipLines(typed) else { return nil }
             return MessageNormalizer.trailingInlineImageMarkers(typed).count > 0 ? nil : typed
         case .array(let parts)? where !parts.isEmpty:
             var words: [String] = []
@@ -814,7 +818,9 @@ struct SessionRewindSnapshot: Equatable {
                       let text = object["text"]?.stringValue else { return nil }
                 words.append(text)
             }
-            return words.joined(separator: "\n")
+            let joined = words.joined(separator: "\n")
+            // Clip lines in a text part are more than text too, as in a string (#4698's review).
+            return MessageNormalizer.holdsClipLines(joined) ? nil : joined
         default:
             return nil
         }
@@ -912,7 +918,8 @@ struct SessionRewindReceipt: Equatable {
         }
         rewoundCount = counted ?? 1
         let words = object["message"]?.stringValue ?? ""
-        text = words.isEmpty ? nil : words
+        // A clip turn's prefill is Hermes' lines, not the person's words.
+        text = words.isEmpty || MessageNormalizer.holdsClipLines(words) ? nil : words
         let rest = lines.dropFirst().joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         filesLine = rest.isEmpty ? nil : rest
     }
@@ -1001,6 +1008,80 @@ struct SubagentTail: Equatable {
     var available: Bool
     var text: String
     var truncated: Bool
+    /// The stored transcript's rows as the sheet draws them, what the agent
+    /// said and each tool call as a row of its own (issue 4544); empty for
+    /// the live tail, which is text alone.
+    var entries: [Entry] = []
+
+    /// One row of an agent's stored transcript.
+    enum Entry: Equatable, Identifiable {
+        case said(id: String, text: String)
+        /// A tool call: Hermes' name for it, and the display-safe preview
+        /// Hermes keeps with the row (`context`) and its arguments, when it
+        /// has them. `id` is the call's own (`tool_call_id`), or the row's.
+        case tool(id: String, name: String, preview: String?, arguments: String?)
+
+        var id: String {
+            switch self {
+            case .said(let id, _), .tool(let id, _, _, _): return id
+            }
+        }
+    }
+
+    /// The tool rows still open after a poll. An id that left the window
+    /// lets go; so does an `index-` id (a row Hermes kept without one)
+    /// once the rows up to it changed, since that index may now name a
+    /// neighbour (#4739's review).
+    static func keptOpen(_ opened: Set<String>, was old: [Entry], now new: [Entry]) -> Set<String> {
+        var kept = Set<String>()
+        for (position, entry) in new.enumerated() where opened.contains(entry.id) {
+            if entry.id.hasPrefix("index-") {
+                guard old.count > position, Array(old[...position]) == Array(new[...position]) else { continue }
+            }
+            kept.insert(entry.id)
+        }
+        return kept
+    }
+
+    /// The rows as entries, by the same rules as `text`.
+    static func entries(fromTranscriptRows rows: [[String: AnyCodable]], startsAtGoal: Bool) -> [Entry] {
+        var entries: [Entry] = []
+        var skippedGoal = !startsAtGoal
+        for (index, row) in rows.enumerated() {
+            guard row["row_kind"]?.stringValue ?? "message" == "message" else { continue }
+            let text = (row["text"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            // Hermes' durable row id (`row_id`, or a numeric `id`) keeps a row's id across polls.
+            let rowID = MessageNormalizer.durableRowId(in: row).map { "row-\($0)" } ?? "index-\(index)"
+            switch row["role"]?.stringValue {
+            case "user":
+                if !skippedGoal { skippedGoal = true; continue }
+                if !text.isEmpty { entries.append(.said(id: rowID, text: text)) }
+            case "assistant":
+                if !text.isEmpty { entries.append(.said(id: rowID, text: text)) }
+            case "tool":
+                let name = (row["name"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !name.isEmpty else { continue }
+                let callID = (row["tool_call_id"]?.stringValue).flatMap { $0.isEmpty ? nil : "call-\($0)" }
+                let preview = (row["context"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                entries.append(.tool(id: callID ?? rowID, name: name,
+                                     preview: preview.isEmpty ? nil : String(preview.prefix(2_000)),
+                                     arguments: arguments(row["args"])))
+            default:
+                continue
+            }
+        }
+        return entries
+    }
+
+    /// A tool row's arguments as JSON, only small enough to name what the
+    /// call was about (ChatStepLabel's subject), never shown raw.
+    private static func arguments(_ value: AnyCodable?) -> String? {
+        guard let object = value?.anyValue as? [String: Any], !object.isEmpty,
+              JSONSerialization.isValidJSONObject(object),
+              let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
+              data.count <= 4_096 else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
 
     /// A delegate agent's stored transcript rows (oldest first) as the
     /// live tail reads: what it said, and each tool it ran on a `›` line.
@@ -1406,6 +1487,11 @@ final class HermesClient: ObservableObject {
     /// profile and came back `not_found`. A socket handoff and a fresh
     /// client on the same dashboard (`inheritSessionProfiles`) keep it.
     private var sessionProfiles: [String: String] = [:]
+    /// The chats this socket has resumed (`session.resume` answered on
+    /// it). A resume of one of them is a read on a chat the socket
+    /// already holds, so it never sends the reconnect's replay first.
+    /// A socket handed on keeps them.
+    private var resumedOnThisSocket = Set<String>()
     /// An open approval or clarify prompt's id → its session and the turn
     /// that asked, which the authority's answers name.
     private var authorityPrompts: [String: (sessionId: String, generation: Int)] = [:]
@@ -1680,6 +1766,8 @@ final class HermesClient: ObservableObject {
         modelConfirmTokens = [:]
         authorityRunningSessions = []
         authorityLostTurnSessions = []
+        authorityAliases = [:]
+        resumedOnThisSocket = []
 
         closedIntentionally = false
         socketHasOpened = false
@@ -1790,12 +1878,14 @@ final class HermesClient: ObservableObject {
         executionGenerations.merge(predecessor.executionGenerations) { mine, _ in mine }
         sessionRevisions.merge(predecessor.sessionRevisions) { mine, _ in mine }
         sessionProfiles.merge(predecessor.sessionProfiles) { mine, _ in mine }
+        resumedOnThisSocket.formUnion(predecessor.resumedOnThisSocket)
         authorityPrompts.merge(predecessor.authorityPrompts) { mine, _ in mine }
         authorityPromptSessions.merge(predecessor.authorityPromptSessions) { mine, _ in mine }
         // A confirm token belongs to the socket, which stays the same.
         modelConfirmTokens.merge(predecessor.modelConfirmTokens) { mine, _ in mine }
         authorityRunningSessions.formUnion(predecessor.authorityRunningSessions)
         authorityLostTurnSessions.formUnion(predecessor.authorityLostTurnSessions)
+        for group in Set(predecessor.authorityAliases.values) { noteAuthorityAliases(group) }
         // Server requests still open on the socket come here, so a later
         // request.cancel still withdraws their cards.
         openServerRequestIDs.formUnion(predecessor.openServerRequestIDs)
@@ -2275,6 +2365,7 @@ final class HermesClient: ObservableObject {
         if json.method == "event", let params = json.params {
             let eventObject = params.objectValue
             noteAuthorityFences(fromEvent: eventObject)
+            noteReplaySequence(fromEvent: eventObject)
             switch eventObject?["type"]?.stringValue {
             case "gateway.ready":
                 let ready = eventObject?["payload"]?.objectValue
@@ -2861,26 +2952,64 @@ final class HermesClient: ObservableObject {
     private func noteAuthorityFences(fromEvent event: [String: AnyCodable]?) {
         guard speaksSessionAuthority, let event,
               let sessionId = event["session_id"]?.stringValue else { return }
-        noteAuthorityFences(
-            sessionId: sessionId,
-            generation: Self.exactIntValue(event["execution_generation"]),
-            revision: nil
-        )
+        // An event names the runtime id alone: its fences reach every name
+        // a snapshot gave the chat, so a send by its stored id reads them.
+        let ids = authorityIDs(of: sessionId)
+        for id in ids {
+            noteAuthorityFences(
+                sessionId: id,
+                generation: Self.exactIntValue(event["execution_generation"]),
+                revision: nil
+            )
+        }
         switch event["type"]?.stringValue {
         case "approval.request", "clarify.request":
             notePrompt(event["payload"]?.objectValue, sessionId: sessionId,
                        askingGeneration: Self.exactIntValue(event["execution_generation"]))
         case "message.start":
-            authorityRunningSessions.insert(sessionId)
+            authorityRunningSessions.formUnion(ids)
         case "message.complete":
             // The authority ends every turn with it, a failed one included
             // (its error card rides on it, run_turn_runner); it sends no
             // turn-ending `error` event.
-            authorityRunningSessions.remove(sessionId)
+            authorityRunningSessions.subtract(ids)
         case "session.info":
-            noteLostTurn(event["payload"]?.objectValue?["pending"], sessionIds: [sessionId])
+            noteLostTurn(event["payload"]?.objectValue?["pending"], sessionIds: Array(ids))
         default:
             break
+        }
+    }
+
+    /// The names a snapshot gave each chat (the id asked for, its runtime
+    /// id and its stored id's spellings, `snapshotSessionIDs`), so a fence
+    /// an event or a control moves under one moves under all of them.
+    private var authorityAliases: [String: Set<String>] = [:]
+
+    /// A socket's worth of chats; past it the names start over, and a
+    /// fence moves under the one id it's named by until the next snapshot.
+    private static let authorityAliasCapacity = 1_024
+
+    private func noteAuthorityAliases(_ ids: Set<String>) {
+        guard ids.count > 1 else { return }
+        // A chat's names noted again take no new room.
+        let added = ids.filter { authorityAliases[$0] == nil }.count
+        if authorityAliases.count + added > Self.authorityAliasCapacity { authorityAliases = [:] }
+        let group = ids.reduce(into: ids) { group, id in group.formUnion(authorityAliases[id] ?? []) }
+        for id in group { authorityAliases[id] = group }
+    }
+
+    /// `sessionId` and every other name a snapshot gave its chat.
+    private func authorityIDs(of sessionId: String) -> Set<String> {
+        authorityAliases[sessionId] ?? [sessionId]
+    }
+
+    /// The turn up to `generation` no longer runs, under every name of the
+    /// chat: a name whose newer turn's start came meanwhile still runs.
+    /// Nil ends whatever runs.
+    private func endRunningTurn(of sessionId: String, through generation: Int?) {
+        for id in authorityIDs(of: sessionId) {
+            if let generation, let newest = executionGenerations[id], newest > generation { continue }
+            authorityRunningSessions.remove(id)
         }
     }
 
@@ -2945,8 +3074,8 @@ final class HermesClient: ObservableObject {
     /// carries both fences, and a resume the prompts still open.
     private func noteAuthorityFences(fromSnapshot object: [String: AnyCodable], sessionId: String) {
         guard speaksSessionAuthority else { return }
-        let ids = Set([sessionId, object["session_id"]?.stringValue, object["stored_session_id"]?.stringValue]
-            .compactMap { $0 }.filter { !$0.isEmpty })
+        let ids = Self.snapshotSessionIDs(object, asked: sessionId)
+        noteAuthorityAliases(ids)
         let running = object["running"]?.boolValue
         let snapshotTurn = Self.exactIntValue(object["execution_generation"])
         for id in ids {
@@ -3035,10 +3164,12 @@ final class HermesClient: ObservableObject {
 
     /// A control of the running turn (steer, redirect, interrupt) on the
     /// authority, which names the turn by its generation.
-    private func authorityControl(_ method: String, sessionId: String, text: String? = nil) -> GatewayRequest {
+    private func authorityControl(
+        _ method: String, sessionId: String, text: String? = nil, generation: Int? = nil
+    ) -> GatewayRequest {
         var params: [String: Any] = [
             "session_id": sessionId,
-            "execution_generation": executionGenerations[sessionId] ?? 0
+            "execution_generation": generation ?? executionGenerations[sessionId] ?? 0
         ]
         if let text { params["text"] = text }
         return GatewayRequest(method: method, params: params)
@@ -3543,6 +3674,75 @@ final class HermesClient: ObservableObject {
         return resumeResult(from: object, sessionId: sessionId)
     }
 
+    /// Hermes' live reconnect (what Hermes Desktop's `client.hello` does):
+    /// a socket that says which of a chat's events it already has, with
+    /// `session.events.since`, before it resumes that chat is taken for the
+    /// same viewer coming back. Its resume then skips re-reading the chat's
+    /// settings from the profile and reuses the tool inventory for five
+    /// minutes, where a plain resume after 30 s away rebuilt both: on
+    /// Eric's host that was most of a 0.5 to 3.4 s resume (resume_trace,
+    /// 2026-12-16).
+    ///
+    /// It costs no round trip: the frame goes out just ahead of the
+    /// resume's, and Hermes answers a socket's session requests one at a
+    /// time in the order they came (`tui_gateway/ws.py`'s serial lane), so
+    /// the replay is in place when the resume reads it. Its answer is never
+    /// waited for and lands as an unmatched reply: the replayed events are
+    /// left alone, as a plain reconnect leaves them, since the chat's rows
+    /// are read again anyway, and Hermes sends whatever lands between the
+    /// two with the resume. A refusal (an older gateway, a gateway restart's
+    /// new epoch, a ring that dropped what came after the cursor) leaves the
+    /// resume a plain open, as before.
+    ///
+    /// Only on the session authority, for a chat this socket hasn't resumed
+    /// yet, with a cursor an earlier socket kept.
+    private func sendReconnectReplay(for sessionId: String, profile: String?) {
+        guard speaksSessionAuthority, !resumedOnThisSocket.contains(sessionId),
+              let cursor = ReplayCursors.shared.cursor(dashboard: connection.baseUrl, session: sessionId),
+              let socket, socket.closeCode == .invalid, isConnected else { return }
+        // The resume's own profile wins, as it does for the resume.
+        var replay: [String: Any] = [
+            "session_id": sessionId,
+            "last_seen": cursor.sequence,
+            "replay_epoch": cursor.epoch
+        ]
+        if let profile { replay["profile"] = profile }
+        let params = scopeParams(replay)?.mapValues { AnyCodable.from($0) }
+        let request = JsonRpcRequest(id: incrementRequestId(), method: "session.events.since", params: params)
+        guard let body = try? JSONEncoder().encode(request) else { return }
+        logger.notice("Sending the reconnect replay ahead of a resume")
+        socket.send(.string(String(decoding: body, as: UTF8.self))) { [logger] error in
+            if let error { logger.notice("The reconnect replay wasn't sent: \(LogRedaction.message(error), privacy: .public)") }
+        }
+    }
+
+    /// The resume's replay cursor (`replay_epoch`, `last_sequence`), under
+    /// every id it answered for, and the chat counted as held by this socket.
+    private func noteReplayCursor(fromSnapshot object: [String: AnyCodable], sessionId: String) {
+        let ids = Self.snapshotSessionIDs(object, asked: sessionId)
+        resumedOnThisSocket.formUnion(ids)
+        guard speaksSessionAuthority, let epoch = object["replay_epoch"]?.stringValue, !epoch.isEmpty,
+              let sequence = Self.exactIntValue(object["last_sequence"]), sequence >= 0 else { return }
+        ReplayCursors.shared.note(ReplayCursor(epoch: epoch, sequence: sequence),
+                                  dashboard: connection.baseUrl, sessions: ids)
+    }
+
+    /// An event's `seq` moves its chat's cursor on, within the epoch its
+    /// resume named (events don't carry one).
+    private func noteReplaySequence(fromEvent event: [String: AnyCodable]?) {
+        guard speaksSessionAuthority, let event, let sessionId = event["session_id"]?.stringValue,
+              !sessionId.isEmpty, let sequence = Self.exactIntValue(event["seq"]) else { return }
+        ReplayCursors.shared.advance(to: sequence, dashboard: connection.baseUrl, session: sessionId)
+    }
+
+    /// The ids a snapshot answered for: the one asked, its runtime id and
+    /// its stored id, under any of the names a resume gives it.
+    static func snapshotSessionIDs(_ object: [String: AnyCodable], asked sessionId: String) -> Set<String> {
+        Set([sessionId, object["session_id"]?.stringValue, object["stored_session_id"]?.stringValue,
+             object["storedSessionId"]?.stringValue, object["session_key"]?.stringValue]
+            .compactMap { $0 }.filter { !$0.isEmpty })
+    }
+
     /// The `session.resume` response, with its open requests taken in.
     private func resumeSessionObject(
         _ sessionId: String,
@@ -3564,6 +3764,7 @@ final class HermesClient: ObservableObject {
         if let profile, !profile.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             params["profile"] = profile
         }
+        sendReconnectReplay(for: sessionId, profile: params["profile"] as? String)
         let result = try await shapedRPC(timeout: Self.resumeTimeout(omitMessages: omitMessages)) { authority in
             var shaped = params
             if !omitMessages && !authority {
@@ -3576,6 +3777,11 @@ final class HermesClient: ObservableObject {
         }
         let object = result.objectValue ?? [:]
         noteAuthorityFences(fromSnapshot: object, sessionId: sessionId)
+        // A resume carried over a hand-off is answered after the socket
+        // went on: the client holding it now reads the chat's events.
+        let holder = socketHolder
+        if holder !== self { holder.noteAuthorityFences(fromSnapshot: object, sessionId: sessionId) }
+        noteReplayCursor(fromSnapshot: object, sessionId: sessionId)
         // The profile the resume went to: the one named, else the one
         // `scopeParams` named for this chat. Only a named profile changes it.
         let named = profile?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? profile : nil
@@ -4427,7 +4633,10 @@ final class HermesClient: ObservableObject {
         if let stopped = control.generation, let newest = executionGenerations[sessionId], newest > stopped {
             return stopped
         }
-        authorityRunningSessions.remove(sessionId)
+        // Nothing went through: the session read already ended the turn it
+        // found idle, and a newer one may have started under another name.
+        guard control.result != nil else { return nil }
+        endRunningTurn(of: sessionId, through: control.generation)
         return control.generation
     }
 
@@ -4459,7 +4668,7 @@ final class HermesClient: ObservableObject {
             // A bot chat is only found under its own profile.
             let snapshot = try await resumeSessionObject(sessionId, omitMessages: true, profile: profile)
             guard snapshot["running"]?.boolValue == true else {
-                authorityRunningSessions.remove(sessionId)
+                endRunningTurn(of: sessionId, through: Self.exactIntValue(snapshot["execution_generation"]))
                 return (nil, nil)
             }
             // The authority's word on the running turn, even below what this
@@ -4470,13 +4679,15 @@ final class HermesClient: ObservableObject {
                 // refusal stands, and the chat still reads as running.
                 throw error
             }
-            executionGenerations[sessionId] = generation
+            // The control names it; the chat's own numbers stay, so a turn
+            // whose start came while the read was out still reads as running
+            // under every name, and a refusal below ends only this one.
             do {
-                let request = authorityControl(method, sessionId: sessionId, text: text)
+                let request = authorityControl(method, sessionId: sessionId, text: text, generation: generation)
                 return (try await rpc(request.method, params: request.params), generation)
             } catch let error as RpcError where error.reason == "stale_generation" {
                 // No turn runs after all: a send there starts one, not held.
-                authorityRunningSessions.remove(sessionId)
+                endRunningTurn(of: sessionId, through: generation)
                 return (nil, nil)
             }
         }
@@ -4998,7 +5209,8 @@ final class HermesClient: ObservableObject {
         // Latest order: a null cursor means these rows reach the first one.
         let older = object["next_cursor"]?.stringValue != nil
         let text = SubagentTail.text(fromTranscriptRows: rows, startsAtGoal: !older)
-        return SubagentTail(available: (object["available"]?.boolValue ?? false) && !text.isEmpty, text: text, truncated: older)
+        return SubagentTail(available: (object["available"]?.boolValue ?? false) && !text.isEmpty, text: text, truncated: older,
+                            entries: SubagentTail.entries(fromTranscriptRows: rows, startsAtGoal: !older))
     }
 
     /// Whether Hermes is holding new delegate agents (`delegation.status`).
@@ -5408,9 +5620,17 @@ final class HermesClient: ObservableObject {
 
     // MARK: - Slash Commands
 
-    func commandsCatalog(sessionId: String? = nil) async throws -> AnyCodable {
+    /// The commands a chat takes. `profile` names the profile that owns the
+    /// chat (a Bot Chat's bot): a gateway serving several profiles on one
+    /// socket finds another profile's chat only by it, and answers
+    /// `not_found` without it (issue 4808). Unnamed, `scopeParams` names the
+    /// one the chat was opened under, else the client's own.
+    func commandsCatalog(sessionId: String? = nil, profile: String? = nil) async throws -> AnyCodable {
         var params: [String: Any] = [:]
         if let sessionId { params["session_id"] = sessionId }
+        if let profile = profile?.trimmingCharacters(in: .whitespacesAndNewlines), !profile.isEmpty {
+            params["profile"] = profile
+        }
         return try await rpc("commands.catalog", params: params.isEmpty ? nil : params)
     }
 
@@ -5716,6 +5936,52 @@ final class HermesClient: ObservableObject {
         return path
     }
 
+    /// Stages an audio file or video for the chat's next prompt
+    /// (`media.attach_bytes`, Hermes 1.0.4+), as Hermes Desktop sends one:
+    /// Hermes hands it to a model that takes audio or video natively (GPT-6.3
+    /// Astra) as the clip itself, and to any other as a note naming its path.
+    /// Held for the next prompt like a picture, and on the authority named in
+    /// its `attachments`, so `detachImage` takes it back. Returns the staged
+    /// path. A Hermes without the method throws -32601
+    /// (`isNativeClipRefusal`), and the clip goes as a file instead.
+    func attachMedia(_ sessionId: String, base64: String, filename: String) async throws -> String? {
+        let result = try await rpc("media.attach_bytes", params: [
+            "session_id": sessionId,
+            "content_base64": base64,
+            "filename": filename
+        ], timeout: Self.uploadTimeout(forPayloadCharacters: base64.utf8.count))
+        let path = result.objectValue?["path"]?.stringValue
+        if speaksSessionAuthority, let path, !path.isEmpty,
+           let mime = result.objectValue?["mime"]?.stringValue, !mime.isEmpty {
+            Self.authorityStagedImages[sessionId, default: []].append(["path": path, "mime": mime])
+        }
+        return path
+    }
+
+    /// Hermes' own audio and video extensions (`agent/media_input.py`
+    /// AUDIO_EXTENSIONS, VIDEO_EXTENSIONS): the files `media.attach_bytes`
+    /// takes. Hermes decides per model whether one goes in natively.
+    nonisolated static let nativeClipExtensions: Set<String> = [
+        "wav", "mp3", "m4a", "aac", "ogg", "oga", "opus", "flac", "weba", "aiff", "aif", "amr",
+        "mp4", "mov", "m4v", "mkv", "avi", "mpeg", "mpg", "3gp", "wmv", "flv", "webm"
+    ]
+
+    static func isNativeClip(filename: String) -> Bool {
+        nativeClipExtensions.contains(URL(fileURLWithPath: filename).pathExtension.lowercased())
+    }
+
+    /// `media.attach_bytes` refused the clip or doesn't exist (a Hermes
+    /// before 1.0.4: -32601; a file Hermes doesn't read as audio or video:
+    /// 4016 or 4018, or the authority's contract check, a 4001
+    /// `invalid_params`): it still goes up, as a file. Any other 4001
+    /// would refuse a file too, so the send fails.
+    static func isNativeClipRefusal(_ error: Error) -> Bool {
+        if isMissingRPCMethod(error) { return true }
+        guard let rpcError = error as? RpcError else { return false }
+        return rpcError.code == 4016 || rpcError.code == 4018
+            || (rpcError.code == 4001 && rpcError.reason == "invalid_params")
+    }
+
     /// Images staged on the authority for each chat's next prompt, as
     /// `prompt.submit`'s `attachments` names them. Shared by every client,
     /// like the dashboard's own list, so a reconnect between staging and
@@ -5806,9 +6072,13 @@ final class HermesClient: ObservableObject {
 
     /// Profile-scoped scheduled-job Inbox (`gateway/session_inbox.py`: `inbox.list`).
     /// Older servers without Inbox answer JSON-RPC `-32601` (`isMissingRPCMethod`).
-    func inboxList(limit: Int = HermesInboxListResponse.defaultLimit) async throws -> HermesInboxListResponse {
+    /// `profile`: another profile's store on this gateway (All profiles,
+    /// issue 4615); nil reads the client's own.
+    func inboxList(limit: Int = HermesInboxListResponse.defaultLimit, profile: String? = nil) async throws -> HermesInboxListResponse {
         let bounded = max(1, min(HermesInboxListResponse.defaultLimit, limit))
-        let result = try await rpc("inbox.list", params: ["limit": bounded])
+        var params: [String: Any] = ["limit": bounded]
+        if let profile { params["profile"] = profile }
+        let result = try await rpc("inbox.list", params: params)
         return HermesInboxListResponse.decode(from: result)
     }
 
@@ -5816,11 +6086,10 @@ final class HermesClient: ObservableObject {
     /// via Hermes' `inbox.read` RPC, updating the backend `last_read_at` watermark.
     /// Returns the resulting `unread` flag reported by the server.
     @discardableResult
-    func inboxMarkRead(sessionID: String, read: Bool = true) async throws -> Bool {
-        let result = try await rpc("inbox.read", params: [
-            "session_id": sessionID,
-            "read": read
-        ])
+    func inboxMarkRead(sessionID: String, read: Bool = true, profile: String? = nil) async throws -> Bool {
+        var params: [String: Any] = ["session_id": sessionID, "read": read]
+        if let profile { params["profile"] = profile }
+        let result = try await rpc("inbox.read", params: params)
         return result.objectValue?["unread"]?.boolValue ?? !read
     }
 
@@ -5915,6 +6184,23 @@ final class HermesClient: ObservableObject {
         let result = try await rpc("groups.context", params: params, scoped: false)
         guard let saved = result.objectValue?["context"]?.objectValue else { throw HermesError.invalidResponse }
         return GroupRoomContext(object: saved)
+    }
+
+    /// Edit an idle room's roster (`groups.members.update`, Hermes 1.0):
+    /// `members` is the whole roster after the change, the kept members'
+    /// rows as the host gave them. IDEMPOTENT by `eventID`, and refused when
+    /// the room changed since `expectedRevision` or is mid-turn. The room
+    /// log gets a `room.members_changed` event; a member added catches up
+    /// from the room's purpose, notes and recent messages on its first turn.
+    func groupsMembersUpdate(roomID: String, eventID: String, expectedRevision: Int, members: [[String: Any]])
+        async throws -> GroupRoom {
+        let result = try await rpc(
+            "groups.members.update",
+            params: ["room_id": roomID, "event_id": eventID, "expected_revision": expectedRevision, "members": members],
+            scoped: false
+        )
+        guard let room = GroupDecoders.room(result.objectValue?["room"]) else { throw HermesError.invalidResponse }
+        return room
     }
 
     /// Give a discussion paused at its cap one more budget of rounds and
@@ -7188,7 +7474,9 @@ enum MessageNormalizer {
             return true
         }
         guard let text else { return false }
-        return CronBotChatReport.parse(text.trimmingCharacters(in: .whitespacesAndNewlines)) != nil
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Or an event a bot's rule brought (the plugin's event_routes headers).
+        return CronBotChatReport.parse(trimmed) != nil || ConnectorEvent.parse(trimmed) != nil
     }
 
     /// The one-line title Hermes stamps on a background completion's
@@ -7689,8 +7977,9 @@ enum MessageNormalizer {
         stored: Bool = false
     ) -> (content: String, rawContent: String?, attachments: [Attachment]?) {
         let typed = removingTurnContext(source, stored: stored)
+        let clips = liftClipHints(typed, messageId: messageId)
         let images = splitUserImageReferences(
-            typed,
+            clips.content,
             messageId: messageId,
             rowId: rowId,
             imageScope: imageScope
@@ -7699,10 +7988,96 @@ enum MessageNormalizer {
             removingContextFooter(images.content),
             messageId: messageId
         )
-        guard files.content != images.content else { return images }
-        let attachments = files.attachments + (images.attachments ?? [])
+        guard files.content != images.content || !clips.attachments.isEmpty else { return images }
+        let attachments = files.attachments + clips.attachments + (images.attachments ?? [])
         // Without Hermes' picture stand-ins, which a branch must not replay.
         return (files.content, images.rawContent ?? typed, attachments.isEmpty ? nil : attachments)
+    }
+
+    /// The lines Hermes 1.0.4 writes in a user turn for an audio file or
+    /// video sent as a clip (`agent/media_input.py`, and the history's
+    /// projection of them in `tui_gateway/session_history.py`): one hint per
+    /// clip naming its path, a video's frame group (its label, then its
+    /// frames' `[screenshot]` lines), the soundtrack's marker in a saved
+    /// row, and the notes naming the path when the model took it as text.
+    /// None of it is the person's words.
+    private static let clipHintLine = try? NSRegularExpression(
+        pattern: #"^\[(?:Audio|Video) attached at: (.+?)(?: \| [^\]|]*)?\]$"#
+    )
+    private static let clipNoteLine = try? NSRegularExpression(
+        pattern: #"^\[The user attached (?:an audio file|a video) at: (.+)\]$"#
+    )
+    private static let inboundClipNoteLine = try? NSRegularExpression(
+        pattern: #"^\[The user sent (?:an audio file|a video) attachment: '.*?'\. It is saved at: (.+?)\. Its content is not inlined here\..*\]$"#
+    )
+
+    private static func clipPath(_ line: String) -> String? {
+        let range = NSRange(line.startIndex..<line.endIndex, in: line)
+        for expression in [clipHintLine, clipNoteLine, inboundClipNoteLine] {
+            if let match = expression?.firstMatch(in: line, range: range),
+               let path = Range(match.range(at: 1), in: line) {
+                let value = line[path].trimmingCharacters(in: .whitespaces)
+                if !value.isEmpty { return value }
+            }
+        }
+        return nil
+    }
+
+    /// A user turn's clips as attachments (a sent file's chip, which plays
+    /// them), and its text without the lines above, as Hermes Desktop lifts
+    /// them (`liftMediaHints`). Text without clips comes back as it is.
+    /// Whether a stored turn holds any of Hermes' clip lines (a hint, a
+    /// video's frame group, the soundtrack's marker, a text-mode note):
+    /// more than the person's words.
+    static func holdsClipLines(_ text: String) -> Bool {
+        liftClipHints(text, messageId: "").content != text
+    }
+
+    static func liftClipHints(
+        _ text: String,
+        messageId: String
+    ) -> (content: String, attachments: [Attachment]) {
+        guard text.contains(" attached at: ") || text.contains("[Video frames from ")
+                || text.contains("[The user attached a") || text.contains("[The user sent a")
+                || text.contains("[audio omitted: ") else {
+            return (text, [])
+        }
+        var paths: [String] = []
+        var kept: [String] = []
+        var inFrameGroup = false
+        let lines = text.components(separatedBy: "\n")
+        for line in lines {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let path = clipPath(trimmed) {
+                paths.append(path)
+                continue
+            }
+            if trimmed.hasPrefix("[Video frames from "), trimmed.hasSuffix("]") {
+                inFrameGroup = true
+                continue
+            }
+            if trimmed == "[audio omitted: not kept in saved history]" { continue }
+            if inFrameGroup, isStoredPictureLine(trimmed) || trimmed == inlineImageMarker { continue }
+            inFrameGroup = false
+            kept.append(line)
+        }
+        guard !paths.isEmpty || kept.count != lines.count else { return (text, []) }
+        var content = kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        // A clip sent without words gets Hermes' own caption.
+        if !paths.isEmpty, content == "What's in this attachment?" { content = "" }
+        let attachments = paths.enumerated().map { index, path in
+            let url = URL(fileURLWithPath: path)
+            let type = url.pathExtension.isEmpty ? nil : UTType(filenameExtension: url.pathExtension)
+            return Attachment(
+                id: "\(messageId)-gateway-clip-\(index)",
+                name: url.lastPathComponent.isEmpty
+                    ? AppLocalization.string("Attached file", table: .connection) : url.lastPathComponent,
+                uri: path,
+                mimeType: AttachmentTypePolicy.mimeType(for: type),
+                kind: AttachmentTypePolicy.kind(for: type)
+            )
+        }
+        return (content, attachments)
     }
 
     /// A prompt kept as parts (text, then its pictures) without the text
@@ -8333,4 +8708,110 @@ extension Notification.Name {
     static let hermesDisplaySudo = Notification.Name("ConduitHermesDisplaySudo")
     /// The gateway withdrew a server request (`request_id`).
     static let hermesDisplaySudoCancelled = Notification.Name("ConduitHermesDisplaySudoCancelled")
+}
+
+/// Where a chat's events stood when Conduit last saw them on a dashboard:
+/// Hermes' event epoch (one per gateway process) and the newest `seq`.
+struct ReplayCursor: Equatable {
+    var epoch: String
+    var sequence: Int
+}
+
+/// The replay cursors of every dashboard's chats, for the next socket's
+/// reconnect replay (`HermesClient.sendReconnectReplay`). In memory: a
+/// relaunch opens its chats as new, and a gateway restart changes the
+/// epoch, which Hermes answers with a full open.
+@MainActor
+final class ReplayCursors {
+    static let shared = ReplayCursors()
+    /// Enough for every chat a person opens in a day; past it the oldest go.
+    static let capacity = 256
+
+    /// One cursor per chat, shared by every id the chat answered to (the
+    /// id asked for, the runtime id its events carry, the stored id a later
+    /// return resumes by), so an event moves it for all of them.
+    private var cursors: [Int: ReplayCursor] = [:]
+    private var members: [Int: Set<String>] = [:]
+    private var groupOf: [String: Int] = [:]
+    private var order: [Int] = []
+    private var nextGroup = 0
+
+    private static func key(_ dashboard: String, _ session: String) -> String { dashboard + "\n" + session }
+
+    func cursor(dashboard: String, session: String) -> ReplayCursor? {
+        groupOf[Self.key(dashboard, session)].flatMap { cursors[$0] }
+    }
+
+    func note(_ cursor: ReplayCursor, dashboard: String, session: String) {
+        note(cursor, dashboard: dashboard, sessions: [session])
+    }
+
+    /// A resume's cursor replaces what was kept: it is the server's own
+    /// word, for every id it answered for, unless an event of the same
+    /// epoch already moved it further.
+    func note(_ cursor: ReplayCursor, dashboard: String, sessions: Set<String>) {
+        let keys = Set(sessions.filter { !$0.isEmpty }.map { Self.key(dashboard, $0) })
+        guard !keys.isEmpty else { return }
+        let group: Int
+        if let kept = keys.compactMap({ groupOf[$0] }).first {
+            group = kept
+        } else {
+            group = nextGroup
+            nextGroup += 1
+            order.append(group)
+        }
+        for key in keys {
+            if let other = groupOf[key], other != group { leave(key, group: other) }
+            groupOf[key] = group
+        }
+        members[group, default: []].formUnion(keys)
+        // Within one epoch an event read while the resume's answer waited
+        // to be taken in may already have moved it past the snapshot.
+        if let kept = cursors[group], kept.epoch == cursor.epoch, kept.sequence > cursor.sequence {
+            // Keeps the newer sequence.
+        } else {
+            cursors[group] = cursor
+        }
+        touch(group)
+        while order.count > Self.capacity { drop(order.removeFirst()) }
+    }
+
+    /// An event moves a kept cursor forward, never back.
+    func advance(to sequence: Int, dashboard: String, session: String) {
+        guard let group = groupOf[Self.key(dashboard, session)], var cursor = cursors[group],
+              sequence > cursor.sequence else { return }
+        cursor.sequence = sequence
+        cursors[group] = cursor
+        touch(group)
+    }
+
+    /// The chat used last goes last, so the one past the capacity is the
+    /// one used longest ago.
+    private func touch(_ group: Int) {
+        guard order.last != group, let index = order.firstIndex(of: group) else { return }
+        order.remove(at: index)
+        order.append(group)
+    }
+
+    private func leave(_ key: String, group: Int) {
+        members[group]?.remove(key)
+        if members[group]?.isEmpty == true {
+            order.removeAll { $0 == group }
+            drop(group)
+        }
+    }
+
+    private func drop(_ group: Int) {
+        for key in members.removeValue(forKey: group) ?? [] where groupOf[key] == group {
+            groupOf.removeValue(forKey: key)
+        }
+        cursors.removeValue(forKey: group)
+    }
+
+    func removeAll() {
+        cursors.removeAll()
+        members.removeAll()
+        groupOf.removeAll()
+        order.removeAll()
+    }
 }

@@ -946,8 +946,10 @@ final class GeminiLiveToolBridge {
                     ?? (RichCardSchema.looksLikeCardJSON(raw) ? raw : nil)
             }
             // Read however the model wrapped them; what it sent decides the refusal below.
+            // Strip host-only `frames` at the live-model input boundary so a model
+            // cannot fabricate historical frames via `show_on_screen`.
             let unwrapped = RichCardSchema.unwrappedCards(givenCards) { brokenJSON.append($0) }
-            let cards = RichCardSchema.bundled?.normalizeCards(unwrapped) ?? []
+            let cards = RichCardSchema.bundled?.normalizeCards(unwrapped, allowFrames: false) ?? []
             let noMarkdown = markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             if noMarkdown, cards.isEmpty, !brokenJSON.isEmpty {
                 // As conduit_show's cards_not_json: say where it broke, so

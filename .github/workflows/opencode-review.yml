@@ -84,8 +84,7 @@ jobs:
           # until one finishes a review (the review steps' REVIEW_CHAIN_SH).
           # A key names a secret, which the review step passes in.
           ALL_REVIEWERS: >-
-            [{"reviewer": "Muse Ember, then DeepSeek or Beam", "chain": [
-               {"name": "Muse Ember 1.1 Free", "model": "go-custom/muse-ember-1.1-free", "key": "OPENCODE_GO_API_KEY"},
+            [{"reviewer": "DeepSeek, then Beam", "chain": [
                {"name": "DeepSeek V4.1 Flash", "model": "go-custom/deepseek-v4.1-flash", "key": "OPENCODE_GO_API_KEY"},
                {"name": "DeepSeek V4.1 Flash", "model": "commandcode/deepseek/deepseek-v4.1-flash", "key": "COMMANDCODE_API_KEY"},
                {"name": "Beam", "model": "go-custom/beam-contributor", "key": "OPENCODE_GO_API_KEY"}]},
@@ -566,13 +565,17 @@ jobs:
             set -uo pipefail
             say() { echo "$*" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
             # 0 when the key can call the model now; otherwise prints what
-            # the provider answered.
+            # the provider answered. Command Code refuses a request with no
+            # session ID from 2026-12-23 (400 session_id_required), so the
+            # test request names its own; opencode's requests carry its
+            # session's X-Session-Id, which Command Code accepts too.
             probe() {
               local code body
               body=$(jq -nc --arg m "$3" '{model: $m, max_tokens: 16, messages: [{role: "user", content: "Reply with OK."}]}')
               code=$(curl -sS -o "$RUNNER_TEMP/probe.json" -w '%{http_code}' --max-time 90 \
                 -H "Authorization: Bearer $2" -H 'Content-Type: application/json' \
                 -H "x-opencode-session: conduit-review-${GITHUB_RUN_ID:-0}" \
+                -H "CommandCode-Session-Id: conduit-review-${GITHUB_RUN_ID:-0}-probe-$i" \
                 -d "$body" "$1/chat/completions" 2>/dev/null) || code=000
               case "$code" in 2??) return 0 ;; esac
               echo "HTTP $code $(head -c 300 "$RUNNER_TEMP/probe.json" 2>/dev/null | tr '\n' ' ')"

@@ -135,6 +135,8 @@ struct BotsHomeListRow<Face: View, Menu: View>: View {
     let subtitle: String
     let lastActive: Date?
     let isPinned: Bool
+    /// Its Bot Chat has a reply the user hasn't seen (issue 4349).
+    var isUnread = false
     var room: BotPortraitRoom = .off
     var selection: V2RowSelection = .none
     /// Spoken after the name and status: a combined dashboard's name.
@@ -155,6 +157,9 @@ struct BotsHomeListRow<Face: View, Menu: View>: View {
                         if case .needsYou(let count) = status {
                             BotNeedsYouBadge(count: count, size: 18)
                                 .offset(x: 3, y: -3)
+                        } else if isUnread {
+                            BotsHomeUnreadDot(size: 12)
+                                .offset(x: 1, y: -1)
                         }
                     }
                     .overlay(alignment: .bottomTrailing) {
@@ -247,6 +252,7 @@ struct BotsHomeListRow<Face: View, Menu: View>: View {
             isPinned ? AppLocalization.string("Pinned") : "",
             accessibilityExtra ?? "",
             room.valuePart ?? "",
+            isUnread ? AppLocalization.string("Unread") : "",
             status == .idle ? subtitle : status.title,
             time ?? "",
         ].filter { !$0.isEmpty }.joined(separator: ", ")

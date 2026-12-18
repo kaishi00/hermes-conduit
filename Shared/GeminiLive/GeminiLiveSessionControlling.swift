@@ -37,6 +37,9 @@ protocol GeminiLiveSessionControlling: AnyObject {
     /// answered once a job runs, a fast one holds the call. nil for
     /// sessions that leave the bridge as it was set up (Grok, Local).
     var connectionThinks: Bool? { get }
+    /// Whether the connected model takes a photo from the call screen's
+    /// Camera: every one but the Bailian Token Plan's voice-only qwen-audio.
+    var takesPhotos: Bool { get }
     func start()
     func stop()
     /// `onSent` runs once the socket took the message; `onFailure` when it
@@ -58,6 +61,7 @@ extension GeminiLiveSessionControlling {
     var stateDescription: String { "" }
     var transcribesWholeUtterances: Bool { false }
     var connectionThinks: Bool? { nil }
+    var takesPhotos: Bool { true }
     /// Only Local Live has a mode of its own; every other session here is
     /// the live model itself.
     var runsAgentTurns: Bool { false }

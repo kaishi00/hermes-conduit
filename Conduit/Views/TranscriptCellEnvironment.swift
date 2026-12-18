@@ -74,6 +74,9 @@ struct TranscriptCellEnvironment: Equatable {
     var botPortraitSize: CGFloat
     var botChatZoomed: Bool
     var rosterRowsInScroll: Bool
+    /// A board in a row reads the far profile Tasks shows (never in a
+    /// chat's transcript, where it stays false).
+    var readsFarTasks: Bool
     var v2TabBarClearance: CGFloat
     /// The side safe area the chat's column takes (#1900); no row reads it yet.
     var windowSideInsets: WindowSideInsets?
@@ -133,6 +136,7 @@ struct TranscriptCellEnvironment: Equatable {
         botPortraitSize = values.botPortraitSize
         botChatZoomed = values.botChatZoomed
         rosterRowsInScroll = values.rosterRowsInScroll
+        readsFarTasks = values.readsFarTasks
         v2TabBarClearance = values.v2TabBarClearance
         windowSideInsets = values.windowSideInsets
         v2ComposerRests = values.v2ComposerRests
@@ -306,6 +310,7 @@ private struct TranscriptCellConduitEnvironmentMore: ViewModifier {
             .environment(\.botPortraitSize, values.botPortraitSize)
             .environment(\.botChatZoomed, values.botChatZoomed)
             .environment(\.rosterRowsInScroll, values.rosterRowsInScroll)
+            .environment(\.readsFarTasks, values.readsFarTasks)
             .environment(\.v2TabBarClearance, values.v2TabBarClearance)
             .environment(\.windowSideInsets, values.windowSideInsets)
             .environment(\.v2ComposerRests, values.v2ComposerRests)

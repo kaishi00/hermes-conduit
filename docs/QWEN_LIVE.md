@@ -19,6 +19,27 @@ CONDUIT_QWEN_LIVE_MODEL=qwen3.8-omni-flash-realtime
 CONDUIT_QWEN_LIVE_VOICE=Tina
 ```
 
+### On a Bailian (百炼) Token Plan
+
+One Token Plan key can serve Hermes' main model and Qwen Live. Put the plan's
+`sk-sp-` key in `DASHSCOPE_API_KEY` (the key Hermes' `alibaba` provider reads,
+with `DASHSCOPE_BASE_URL` set to the plan's `/compatible-mode/v1` address). No
+workspace or region is needed, and `CONDUIT_QWEN_LIVE_MODEL` and
+`CONDUIT_QWEN_LIVE_VOICE` are best left unset (an omni model such as the one
+above is refused on a plan, and an omni voice such as Tina isn't one the plan
+speaks). Calls go to
+`wss://token-plan.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime` on
+`qwen-audio-3.0-realtime-plus` (`CONDUIT_QWEN_LIVE_MODEL` may name another
+`qwen-audio` realtime model). That model speaks the plan's own voices
+(`longanqian` by default; `longanlingxin`, `longanlingxi`, `longanxiaoxin`,
+`longanlufeng`, or a cloned voice id in `CONDUIT_QWEN_LIVE_VOICE`), so a voice
+typed in Conduit that isn't a `longan` one gives way to the host's. It takes
+voice only: the call screen shows no Camera.
+
+The host asks the plan for a temporary key first. Alibaba documents those for
+pay-as-you-go keys only, so when the plan refuses, the device gets the plan
+key for the call, for the plan's host alone (Eric's ruling, 2026-12-16).
+
 Use the same region for the workspace and key; Singapore is
 `ap-southeast-1`. The host voice is a default. In Conduit's Qwen Live
 settings, enter another supported voice to override it on this device.
@@ -30,7 +51,9 @@ There is no server-side provider selector.
 
 - Gemini uses `/gemini-live/status` and `/gemini-live/token`.
 - Qwen uses `/qwen-live/status` and `/qwen-live/token`.
-- The host returns a temporary Qwen credential, never the permanent key.
+- The host returns a temporary Qwen credential, never a pay-as-you-go key.
+  On a Bailian Token Plan that can't mint one, it returns the plan key for
+  the plan's host alone (see On a Bailian Token Plan above).
 - Phone and Watch connect directly to Alibaba Cloud for audio. Credentials
   and tools can use the existing encrypted Watch grant; audio does not.
 - Watch reconnects request `qwen_live_token` for Qwen and `live_token` for
@@ -63,6 +86,11 @@ latency or background behavior. Build iOS/watchOS and run XCTest on macOS;
 then test temporary-key acceptance/expiry, voice selection, interruptions,
 tools, reconnects, incoming calls and Watch operation with the wrist down,
 on Wi-Fi/cellular and without the phone.
+
+The Token Plan path is built from Alibaba's documentation
+([Token Plan realtime voice](https://help.aliyun.com/zh/model-studio/token-plan-realtime-voice),
+[Qwen-Audio realtime](https://help.aliyun.com/zh/model-studio/qwen-audio-realtime-user-guides))
+and tested against mock sockets; a plan holder's call is its first live test.
 
 References: [Realtime](https://help.aliyun.com/zh/model-studio/realtime),
 [events](https://help.aliyun.com/zh/model-studio/client-events),

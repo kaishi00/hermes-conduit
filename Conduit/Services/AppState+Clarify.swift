@@ -823,7 +823,9 @@ extension AppState {
         // plugin-minted), so one logical clarify never renders two
         // answerable cards. A copy whose relay answer failed (.error) goes
         // too: it is still answerable, and Hermes' card is the answer path
-        // now. Resolved history stays visible, and a
+        // now. So does one settled with no answer from this device (the
+        // plugin released it as Hermes' card won): Hermes' card holds the
+        // record (issue 4683). A copy this device answered stays, and a
         // .submitting card is left alone: its relay answer may already
         // be in flight and will settle it by request id.
         //
@@ -832,17 +834,42 @@ extension AppState {
         // trustworthy shared identifier exists — question text is the only
         // compatibility signal, and a full batch push must match the whole
         // question set, never just its first question.
+        //
+        // A settled copy goes only when it belongs to this ask of the
+        // question: it sits in Hermes' card's turn, between the user's
+        // messages (or Hermes' other cards) either side of it. One from
+        // another turn that asked the same words is a question of its own
+        // and keeps its record. With no message from the user before the
+        // card (scheduled or call turns), nothing tells this ask from an
+        // earlier one, so settled copies stay.
+        let liveIndex = messages.firstIndex { $0.clarify?.requestId == activity.requestId } ?? messages.endIndex
+        let userAsked = messages[..<liveIndex].contains { $0.role == .user }
+        func boundary(_ message: ChatMessage) -> Bool {
+            if message.role == .user { return true }
+            guard let clarify = message.clarify else { return false }
+            return clarify.requestId != activity.requestId
+                && !clarify.requestId.hasPrefix(PendingDecisionPayload.relayRequestPrefix)
+        }
+        let turnStart = messages[..<liveIndex].lastIndex(where: boundary) ?? -1
+        let turnEnd = messages[liveIndex...].firstIndex(where: boundary) ?? messages.endIndex
         var supersededRequestIds: [String] = []
-        messages.removeAll { message in
+        var supersededIndices = IndexSet()
+        for (offset, message) in messages.enumerated() {
             guard let clarify = message.clarify,
                   clarify.requestId.hasPrefix(PendingDecisionPayload.relayRequestPrefix),
-                  clarify.presentationStatus == .pending || clarify.presentationStatus == .error,
+                  Self.pushCopyGivesWayToHermesCard(clarify),
                   Self.pushCardSupersededBy(clarify, live: activity) else {
-                return false
+                continue
             }
+            let settled = clarify.presentationStatus == .answered || clarify.presentationStatus == .expired
+            if settled && (!userAsked || offset < turnStart || offset >= turnEnd) { continue }
+            // An answer from here still on its way settles the copy by its
+            // request id, even once a sibling's release marked it expired.
+            if liveClarifySubmissions[clarify.requestId] != nil { continue }
             supersededRequestIds.append(clarify.requestId)
-            return true
+            supersededIndices.insert(offset)
         }
+        messages.remove(atOffsets: supersededIndices)
         // The superseded card must also leave the presentation cache —
         // the ordinary flush re-appends still-pending stored cards, so
         // an in-memory-only removal would resurface as a duplicate
@@ -860,6 +887,24 @@ extension AppState {
                 profile: presentationProfile(for: activeSessionId),
                 sessionIDs: cacheSessionIDs
             )
+        }
+    }
+
+    /// Whether a relay copy of a question leaves the chat for Hermes' own
+    /// card of it: still answerable, its relay answer failed, or settled
+    /// with no answer from this device (answered elsewhere, released or run
+    /// out), whose record Hermes' card already holds (issue 4683). A copy
+    /// whose answer is on its way, or that this device answered, stays.
+    static func pushCopyGivesWayToHermesCard(_ clarify: ClarifyActivity) -> Bool {
+        switch clarify.presentationStatus {
+        case .pending, .error:
+            return true
+        case .submitting:
+            return false
+        case .answered, .expired:
+            return !clarify.questions.contains { question in
+                question.status == .submitting || (question.status == .answered && question.answer != nil)
+            }
         }
     }
 
@@ -886,6 +931,12 @@ extension AppState {
             if activity.questions.allSatisfy({ $0.status == .answered }) { return }
         }
         settleClarifyCard(at: index, activity, reason: reason)
+        // Answered elsewhere: as a send told so, the question's relay copy
+        // and its Needs you row are this card's (issue 4683). Not a timeout:
+        // the plugin forgets that wait, and its copy goes with the row.
+        guard reason == "resolved", let settled = messages[index].clarify else { return }
+        keepQuestionCopiesOut(answeredOn: settled)
+        cacheMessagePresentation()
     }
 
     /// A request Hermes reported `resolved` while this device's answer was
@@ -899,6 +950,8 @@ extension AppState {
         // As a send told it was answered elsewhere: the question's copy on
         // the Needs you list is this card's (notifier#965).
         if let settled = messages[index].clarify { keepQuestionCopiesOut(answeredOn: settled) }
+        // The copies it took out leave the saved chat too, as an answer's do.
+        cacheMessagePresentation()
     }
 
     private func settleClarifyCard(at index: Int, _ activity: ClarifyActivity, reason: String?) {

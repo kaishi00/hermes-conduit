@@ -68,7 +68,8 @@ extension AppState {
         let preferences = engine.preferences
         guard preferences.isOn, let destination = preferences.destination else { return .off }
         if engine.state.pause == .otherDashboard,
-           activeDashboardID == nil || activeDashboardID == destination.dashboardID {
+           activeDashboardID == nil || activeDashboardID == destination.dashboardID
+            || contextUploadBridge(for: destination.dashboardID) != nil {
             engine.note(nil)
         }
         // Frequent moments that are rarely news: a pass at most every half
@@ -78,23 +79,28 @@ extension AppState {
             return .unfinished
         }
         let inBackground = !PhoneScenePresence.isInForeground
-        if dashboardTicketBridge == nil, inBackground {
+        if destination.dashboardID == dashboardIDOnScreen, dashboardTicketBridge == nil, inBackground {
             for _ in 0..<10 where dashboardTicketBridge == nil {
                 try? await Task.sleep(for: .seconds(1))
             }
         }
-        guard let activeDashboardID else { return .unfinished }
-        guard activeDashboardID == destination.dashboardID else {
-            engine.note(.otherDashboard)
-            return .paused(.otherDashboard)
+        guard dashboardIDOnScreen != nil else { return .unfinished }
+        // Its dashboard's connection: the one on screen's, or its kept one
+        // beside it in a combined group, so no switch is needed. Neither:
+        // paused until it's in use again (or kept), or not connected yet.
+        guard let bridge = contextUploadBridge(for: destination.dashboardID) else {
+            guard destination.dashboardID == dashboardIDOnScreen else {
+                engine.note(.otherDashboard)
+                return .paused(.otherDashboard)
+            }
+            return .unfinished
         }
-        guard let bridge = dashboardTicketBridge else { return .unfinished }
         let deadline = inBackground ? started.addingTimeInterval(25) : Date().addingTimeInterval(60)
         guard engine.preferences.isOn, engine.preferences.destination == destination else { return .off }
         let profile = destination.profile
         let keepalive = ContextUploadPolicy.phoneKeepalive(for: reason)
         let outcome = await engine.sync(deadline: deadline, keepalive: keepalive) { [weak self] path, method, body in
-            guard let self, bridge === self.dashboardTicketBridge, self.activeDashboardID == destination.dashboardID else {
+            guard let self, bridge === self.contextUploadBridge(for: destination.dashboardID) else {
                 throw DashboardTicketBridgeError.notReady
             }
             return try await bridge.requestJSON(
@@ -328,7 +334,10 @@ extension AppState {
     func pulseApprovalRuntime(for dashboard: UUID, sharingWith destination: UUID?) -> DashboardRuntime? {
         guard let destination else { return nil }
         if destination == dashboard { return runtime(for: dashboard) }
-        guard destination == dashboardIDOnScreen, combinedHermesTwins(of: dashboard).contains(destination) else {
+        // Twins by what the lists share, not by a Hermes id a host reports
+        // of itself: one host's word never applies another's phone change.
+        guard destination == dashboardIDOnScreen,
+              combinedHermesTwins(of: dashboard, byRecordsOnly: true).contains(destination) else {
             return nil
         }
         return runtimeOnScreen

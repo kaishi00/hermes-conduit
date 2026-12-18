@@ -57,6 +57,8 @@ extension PetPose {
 /// otherwise, so the place it sits in keeps its own look.
 struct BotPetMark: View {
     let profile: String
+    /// A far combined dashboard's bot: its pet is read from that dashboard.
+    var dashboard: UUID? = nil
     var pose: PetPose = .idle
     var height: CGFloat = 22
     var moving = true
@@ -65,20 +67,57 @@ struct BotPetMark: View {
     /// On beside a bot's face: the mark steps aside while the pet is the
     /// face itself (BotPets.picturesKey).
     var besideFace = false
+    /// Inside a tab that holds its updates back (Bots Home), the Pets
+    /// settings are read through them, which list the keys
+    /// (`BotRosterHost.defaultsKeys`); elsewhere (a chat's working line)
+    /// through `@AppStorage`, which redraws on every write to the defaults.
+    @Environment(\.v2ShownUpdates) private var held
+
+    var body: some View {
+        if let held {
+            BotPetMarkHeld(mark: self, updates: held)
+        } else {
+            BotPetMarkLive(mark: self)
+        }
+    }
+
+    fileprivate func drawn(shown: Bool, pictures: Bool, pets: BotPets) -> some View {
+        Group {
+            if shown, !(besideFace && pictures), let sheet = pets.pet(for: profile, on: dashboard) {
+                PetSpriteView(sheet: sheet, pose: pose, height: height, moving: moving && pose != .idle)
+            }
+        }
+        .task(id: "\(dashboard?.uuidString ?? "")\u{1F}\(pets.place(dashboard).dashboard)\u{1F}\(profile)\u{1F}\(shown)\u{1F}\(follows)") {
+            guard shown, follows else { return }
+            await pets.follow(profile, on: dashboard)
+        }
+    }
+}
+
+/// BotPetMark following a tab's held updates.
+private struct BotPetMarkHeld: View {
+    let mark: BotPetMark
+    @ObservedObject var updates: V2ShownUpdates
+    @ObservedObject private var pets = BotPets.shared
+
+    var body: some View {
+        mark.drawn(
+            shown: updates.defaults.object(forKey: BotPets.shownKey) as? Bool ?? true,
+            pictures: updates.defaults.bool(forKey: BotPets.picturesKey),
+            pets: pets
+        )
+    }
+}
+
+/// BotPetMark outside a held tab.
+private struct BotPetMarkLive: View {
+    let mark: BotPetMark
     @ObservedObject private var pets = BotPets.shared
     @AppStorage(BotPets.shownKey) private var shown = true
     @AppStorage(BotPets.picturesKey) private var pictures = false
 
     var body: some View {
-        Group {
-            if shown, !(besideFace && pictures), let sheet = pets.pet(for: profile) {
-                PetSpriteView(sheet: sheet, pose: pose, height: height, moving: moving && pose != .idle)
-            }
-        }
-        .task(id: "\(profile)\u{1F}\(shown)\u{1F}\(follows)") {
-            guard shown, follows else { return }
-            await pets.follow(profile)
-        }
+        mark.drawn(shown: shown, pictures: pictures, pets: pets)
     }
 }
 
@@ -88,17 +127,27 @@ struct BotPetMark: View {
 /// picture plays.
 struct BotPetPicture<Face: View>: View {
     let profile: String
+    /// A far combined dashboard's bot: its pet is read from that dashboard.
+    var dashboard: UUID? = nil
     let size: CGFloat
     let moving: Bool
     let background: Color
     @ViewBuilder let face: () -> Face
-    @ObservedObject private var pets = BotPets.shared
-    @AppStorage(BotPets.shownKey) private var shown = true
-    @AppStorage(BotPets.picturesKey) private var pictures = false
+    /// Inside a tab that holds its updates back (Bots Home's portraits),
+    /// the Pets settings are read through them, as `BotPetMark` does.
+    @Environment(\.v2ShownUpdates) private var held
 
     var body: some View {
+        if let held {
+            BotPetPictureHeld(picture: self, updates: held)
+        } else {
+            BotPetPictureLive(picture: self)
+        }
+    }
+
+    fileprivate func drawn(shown: Bool, pictures: Bool, pets: BotPets) -> some View {
         Group {
-            if shown, pictures, let sheet = pets.pet(for: profile) {
+            if shown, pictures, let sheet = pets.pet(for: profile, on: dashboard) {
                 ZStack {
                     background.opacity(0.35)
                     PetSpriteView(sheet: sheet, pose: .idle, height: size * 0.92, moving: moving)
@@ -107,10 +156,37 @@ struct BotPetPicture<Face: View>: View {
                 face()
             }
         }
-        .task(id: "\(pets.current().dashboard)\u{1F}\(profile)\u{1F}\(shown && pictures)") {
+        .task(id: "\(pets.place(dashboard).dashboard)\u{1F}\(profile)\u{1F}\(shown && pictures)") {
             guard shown, pictures else { return }
-            await pets.follow(profile)
+            await pets.follow(profile, on: dashboard)
         }
+    }
+}
+
+/// BotPetPicture following a tab's held updates.
+private struct BotPetPictureHeld<Face: View>: View {
+    let picture: BotPetPicture<Face>
+    @ObservedObject var updates: V2ShownUpdates
+    @ObservedObject private var pets = BotPets.shared
+
+    var body: some View {
+        picture.drawn(
+            shown: updates.defaults.object(forKey: BotPets.shownKey) as? Bool ?? true,
+            pictures: updates.defaults.bool(forKey: BotPets.picturesKey),
+            pets: pets
+        )
+    }
+}
+
+/// BotPetPicture outside a held tab.
+private struct BotPetPictureLive<Face: View>: View {
+    let picture: BotPetPicture<Face>
+    @ObservedObject private var pets = BotPets.shared
+    @AppStorage(BotPets.shownKey) private var shown = true
+    @AppStorage(BotPets.picturesKey) private var pictures = false
+
+    var body: some View {
+        picture.drawn(shown: shown, pictures: pictures, pets: pets)
     }
 }
 

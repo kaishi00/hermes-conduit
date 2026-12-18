@@ -181,6 +181,10 @@ struct GroupRoomPortrait: View {
                     // Other people's agents as their own Conduits draw them.
                     .environment(\.groupRoomLooks, appState.homeRoomLooks(roomID: room.roomID))
                     .modifier(RoomTileBadge(systemImage: RoomTileBadge.linked, shown: room.isLinked))
+                    // Messages since the user last looked (issue 4349).
+                    .overlay(alignment: .topTrailing) {
+                        if appState.isGroupRoomUnread(room) { BotsHomeUnreadDot().offset(x: 2, y: -2) }
+                    }
             }
         }
         .buttonStyle(PressableButtonStyle())
@@ -247,6 +251,7 @@ struct GroupRoomPortrait: View {
     private var accessibilityValue: String {
         var parts = [AppLocalization.string("\(room.members.count) members")]
         if room.isLinked { parts.insert(AppLocalization.string("With linked people"), at: 0) }
+        if appState.isGroupRoomUnread(room) { parts.insert(AppLocalization.string("Unread"), at: 0) }
         if talking { parts.insert(AppLocalization.string("Talking now", table: .bots), at: 0) }
         return parts.joined(separator: ", ")
     }
@@ -635,11 +640,20 @@ struct BotsTalkingRoomsReader: ViewModifier {
         let shown = shell.isTabActive && !shell.isRootCovered && scenePhase == .active
         content.task(id: "\(shown)\u{1F}\(appState.isConnected)\u{1F}\(appState.groupRoomsListed)") {
             guard shown else { return }
+            // A chat changing meanwhile reads the bots' unread dots again (issue 4349).
+            appState.botsHomeShowings += 1
+            defer {
+                appState.botsHomeShowings -= 1
+                // Shown again, it catches up at once.
+                appState.botsHomeUnreadReadAt = nil
+            }
             await updates.settled()
             while !Task.isCancelled {
                 await appState.refreshTalkingRoomsIfDue(every: Self.every)
                 // The other combined dashboards' rooms, on their own runtimes.
                 await appState.refreshCombinedRoomTilesIfDue(every: Self.every)
+                // Rooms past the talking read and other dashboards' bots, for the dots.
+                await appState.refreshBotsHomeUnreadIfDue()
                 try? await Task.sleep(for: Self.every)
             }
         }
@@ -1641,7 +1655,7 @@ struct BotPortraitCell<MenuContent: View>: View {
         // 72 at the default Text Size (larger with one or two bots); the
         // monogram scales it once, up to accessibility1 (about 115 from 72),
         // so a two-column cell still holds it.
-        return BotMonogramView(bot: bot, size: portraitSize, animates: animates)
+        return BotMonogramView(bot: bot, size: portraitSize, animates: animates, dashboard: dashboardBadge)
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             // Where its face flies from when it joins a room being started.
             .anchorPreference(key: BotsHomeAnchorKey.self, value: .bounds) { [BotsHomeAnchorKey.bot(bot.name): $0] }
@@ -1663,12 +1677,11 @@ struct BotPortraitCell<MenuContent: View>: View {
                 // the one place nothing else sits (the pin, the Needs you
                 // badge, the check and the dashboard badge hold the corners;
                 // the status pill the lower edge), moving only while the
-                // bot works. A far dashboard's bot in a combined grid has
-                // none yet: its pets are read from the dashboard on screen.
-                if dashboardBadge == nil || dashboardBadge == appState.activeDashboardID {
-                    BotPetMark(profile: bot.name, pose: PetPose(status), height: max(22, portraitSize * 0.38), moving: animates, besideFace: true)
-                        .offset(x: -8)
-                }
+                // bot works. A far dashboard's bot in a combined grid reads
+                // its pet from its own dashboard.
+                BotPetMark(profile: bot.name, dashboard: dashboardBadge, pose: PetPose(status), height: max(22, portraitSize * 0.38),
+                           moving: animates, besideFace: true)
+                    .offset(x: -8)
             }
             .overlay(alignment: .topLeading) {
                 // Pinned: first among the bots, as in Hermes Desktop.
@@ -1727,6 +1740,15 @@ struct BotPortraitCell<MenuContent: View>: View {
                 }
             }
             .overlay(alignment: .topTrailing) {
+                // A reply not seen yet (issue 4349), where nothing else
+                // takes the corner.
+                if isUnread, finishedAt == nil, !isNeedsYou(status), !wearsWaitedOnFace(status) {
+                    BotsHomeUnreadDot()
+                        .offset(x: -2, y: 2)
+                        .transition(reduceMotion ? .opacity : .scale.combined(with: .opacity))
+                }
+            }
+            .overlay(alignment: .topTrailing) {
                 if case .needsYou(let count) = status {
                     // How many things wait on the person (issue 3845).
                     BotNeedsYouBadge(count: count)
@@ -1752,6 +1774,12 @@ struct BotPortraitCell<MenuContent: View>: View {
 
     private func isNeedsYou(_ status: BotPortraitStatus) -> Bool {
         if case .needsYou = status { return true }
+        return false
+    }
+
+    /// Waiting on another bot, whose face takes the corner.
+    private func wearsWaitedOnFace(_ status: BotPortraitStatus) -> Bool {
+        if case .waitingOn = status { return status.otherBot(in: appState.shownBotRoster) != nil }
         return false
     }
 
@@ -1798,11 +1826,15 @@ struct BotPortraitCell<MenuContent: View>: View {
         }
     }
 
+    /// Its Bot Chat has a reply the user hasn't seen (issue 4349).
+    private var isUnread: Bool { appState.isBotChatUnread(bot) }
+
     private func accessibilityValue(_ status: BotPortraitStatus) -> String {
         let parts = [
             bot.isPinned ? AppLocalization.string("Pinned") : "",
             room.valuePart ?? "",
             status == .idle ? "" : status.title,
+            isUnread ? AppLocalization.string("Unread") : "",
         ]
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
@@ -1895,6 +1927,21 @@ struct WidestWordLayout: Layout {
         subviews[0].place(at: CGPoint(x: bounds.midX, y: bounds.minY), anchor: .top, proposal: .zero)
         subviews[1].place(at: CGPoint(x: bounds.midX, y: bounds.minY), anchor: .top,
                           proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+    }
+}
+
+/// A reply the user hasn't seen, on a bot's or a room's face on Bots Home
+/// (issue 4349): the gold dot a Chats row and a project's tile wear.
+/// What needs the user outranks it, so a face shows one or the other.
+struct BotsHomeUnreadDot: View {
+    var size: CGFloat = 14
+
+    var body: some View {
+        Circle()
+            .fill(Color.conduitAccent)
+            .frame(width: size, height: size)
+            .overlay(Circle().strokeBorder(Color(.systemBackground), lineWidth: 2))
+            .accessibilityHidden(true)
     }
 }
 
@@ -2149,7 +2196,10 @@ struct BotOverviewSheet: View {
                             image: url.flatMap { ProfileAvatarImageCache.image(at: $0) },
                             size: 52,
                             playback: playback,
-                            face: bot.faceLook
+                            face: bot.faceLook,
+                            petProfile: bot.name,
+                            petDashboard: farDashboardID,
+                            petMoves: animates
                         )
                         .modifier(BotPortraitMotion(
                             status: headerStatus,
@@ -2610,8 +2660,18 @@ struct BotPortraitMotion: ViewModifier {
     private var isNeedsYou: Bool { if case .needsYou = status { return true } else { return false } }
     private var isWaiting: Bool { if case .waitingOn = status { return true } else { return false } }
 
+    /// The working comet's turn. It runs as one repeating rotation, which
+    /// SwiftUI animates without building the portrait again each frame: a
+    /// grid of working bots drawn from a 30 fps clock kept the main thread
+    /// about 40% busy while nothing else moved (Gridania, 2026-12-16).
+    @State private var cometTurned = false
+
+    private var spins: Bool { animates && isWorking && !highlighted && !isNeedsYou }
+
     func body(content: Content) -> some View {
-        let moving = animates && (isWorking || isNeedsYou || isWaiting || finishedAt != nil)
+        // The comet turns by itself; only the breath, the creeping dashes
+        // and the ripple still read the clock.
+        let moving = animates && (isNeedsYou || isWaiting || finishedAt != nil)
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !moving)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             // 0 to 1 and back, once a breath.
@@ -2622,6 +2682,14 @@ struct BotPortraitMotion: ViewModifier {
                 .shadow(color: glowColor.opacity(glowOpacity(breath)), radius: isNeedsYou ? 14 + 6 * breath : 14)
                 .scaleEffect(1 + 0.04 * breath)
                 .overlay { ripple(now: context.date) }
+        }
+        .task(id: spins) {
+            // Back to the start at once, then round and round while it works.
+            var still = Transaction()
+            still.disablesAnimations = true
+            withTransaction(still) { cometTurned = false }
+            guard spins else { return }
+            withAnimation(.linear(duration: Self.lap).repeatForever(autoreverses: false)) { cometTurned = true }
         }
     }
 
@@ -2645,16 +2713,12 @@ struct BotPortraitMotion: ViewModifier {
         } else if isWorking && animates {
             ZStack {
                 BotFaceShape().strokeBorder(color.opacity(0.35), lineWidth: 2)
-                BotFaceShape()
-                    .strokeBorder(
-                        AngularGradient(
-                            gradient: Gradient(stops: cometStops),
-                            center: .center,
-                            startAngle: .degrees(0) + lap,
-                            endAngle: .degrees(360) + lap
-                        ),
-                        lineWidth: 3
-                    )
+                // The gradient turns under the ring's stroke; scaled past the
+                // frame so its corners stay covered as it turns.
+                AngularGradient(gradient: Gradient(stops: cometStops), center: .center)
+                    .scaleEffect(1.5)
+                    .rotationEffect(.degrees(cometTurned ? 360 : 0))
+                    .mask(BotFaceShape().strokeBorder(Color.white, lineWidth: 3))
                     .shadow(color: color.opacity(0.8), radius: 4)
             }
         } else if isWorking {
@@ -2693,5 +2757,14 @@ struct BotPortraitMotion: ViewModifier {
                 .opacity(0.9 * (1 - progress))
                 .allowsHitTesting(false)
         }
+    }
+}
+
+extension BotPortraitStatus {
+    /// Something waits on the user: its count takes the face's corner,
+    /// where the unread dot would go (issue 4349).
+    var isNeedsYouForDot: Bool {
+        if case .needsYou = self { return true }
+        return false
     }
 }

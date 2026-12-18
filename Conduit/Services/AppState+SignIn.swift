@@ -279,7 +279,7 @@ extension AppState {
     /// as a switch's does. False when it has none behind Face ID, or Face
     /// ID didn't pass.
     func unlockCombinedDashboardWithFaceID(_ dashboardID: UUID) async -> Bool {
-        guard let credentials = KeychainHelper.loadCredentials(dashboardID: dashboardID),
+        guard let credentials = savedSignInCredentials(dashboardID: dashboardID),
               credentials.requiresFaceID, isSceneActive, await unlockWithFaceID() else { return false }
         faceIDUnlockedDashboards[dashboardID] = Self.faceIDUnlockFingerprint(credentials)
         faceIDRelockedDashboards.remove(dashboardID)
@@ -296,7 +296,19 @@ extension AppState {
     /// Whether the active dashboard is protected with Face ID / biometric lock,
     /// so Conduit shields chat content in iOS app-switcher snapshots.
     var activeDashboardRequiresBiometricLock: Bool {
-        guard let dashboardID = activeDashboardID else { return false }
+        dashboardRequiresBiometricLock(activeDashboardID)
+    }
+
+    /// Whether the visible floating live card belongs to a biometric-protected
+    /// dashboard, so app-switcher snapshots shield it even after switching to
+    /// an unprotected dashboard.
+    var floatingCardDashboardRequiresBiometricLock: Bool {
+        guard isFloatingLiveCardActive else { return false }
+        return dashboardRequiresBiometricLock(floatingLiveCardDashboardID)
+    }
+
+    private func dashboardRequiresBiometricLock(_ dashboardID: UUID?) -> Bool {
+        guard let dashboardID else { return false }
         if faceIDUnlockedDashboards[dashboardID] != nil { return true }
         return KeychainHelper.loadCredentials(dashboardID: dashboardID)?.requiresFaceID == true
     }
@@ -354,7 +366,7 @@ extension AppState {
                 profiles = orderedProfiles(profiles)
             }
         } else {
-            SavedDashboardMigrator.adoptLeftoverCredentials(into: savedDashboardRegistry)
+            SavedDashboardMigrator.adoptLeftoverCredentials(into: savedDashboardRegistry, keepingUnmatched: SavedDashboardMigrator.legacyMayBelongElsewhere())
         }
         // Nothing saved to sign in with (an off-screen switch to a dashboard
         // with no reusable auth): the sign-in card keeps its explanation.
@@ -372,7 +384,7 @@ extension AppState {
     /// with: an OAuth grant, a saved password or a saved session.
     func hasSavedSignIn(dashboardID: UUID) -> Bool {
         KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID) != nil
-            || KeychainHelper.loadCredentials(dashboardID: dashboardID) != nil
+            || savedSignInCredentials(dashboardID: dashboardID) != nil
             || KeychainHelper.loadConnection(dashboardID: dashboardID) != nil
     }
 
@@ -692,6 +704,7 @@ extension AppState {
         }
         showVoiceSheet = false
         clearClassicVoiceCards()
+        floatingLiveCard.clearForDashboard(dashboardID)
         projects = []
         supportsProjects = false
         projectsLoading = false

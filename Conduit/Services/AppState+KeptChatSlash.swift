@@ -17,9 +17,31 @@ extension AppState {
         "reload-mcp", "reload_mcp", "reload-skills", "reload_skills", "restart",
     ]
 
-    /// The commands a kept chat's composer suggests: its own dashboard's.
+    /// The commands a kept chat's composer suggests: its own profile's on
+    /// its own dashboard (a Bot Chat's bot's), as last read there, else the
+    /// built-in ones; never the open chat's when that is another profile's
+    /// (issue 4808).
     func keptChatSlashCommands(_ chat: BackgroundChat) -> [SlashCommand] {
-        keptChatRuntime(for: chat)?.slashCommands ?? []
+        guard let runtime = keptChatRuntime(for: chat) else { return [] }
+        // The bot the catalog read names for this chat when it is open
+        // (`slashCatalogScope`), read on the chat's own dashboard.
+        let owner = readingKeptChatRuntime(chat) {
+            chat.sessionIDs.sorted().lazy.compactMap { self.botChatStoreProfile(forSessionID: $0) }.first
+        } ?? chat.profile
+        return Self.slashCommands(for: owner, shownOwner: runtime.slashCatalogOwner,
+                                  shown: runtime.slashCommands, byOwner: runtime.slashCommandsByOwner)
+    }
+
+    /// `owner`'s commands on a runtime that shows `shownOwner`'s: those on
+    /// screen when they are its, else its last read, else the built-in ones.
+    static func slashCommands(
+        for owner: String,
+        shownOwner: String?,
+        shown: [SlashCommand],
+        byOwner: [String: [SlashCommand]]
+    ) -> [SlashCommand] {
+        if shownOwner == owner { return shown }
+        return byOwner[owner] ?? builtInSlashCommands
     }
 
     /// Runs `text`, a slash command, in `chat`. False when it didn't go

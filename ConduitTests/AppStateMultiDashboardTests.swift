@@ -299,14 +299,14 @@ final class AppStateMultiDashboardTests: XCTestCase {
         let lan = dashboard("192.168.1.5", "http://192.168.1.5:9119")
         let web = dashboard("Furina", "https://furina.milim.dev")
         let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: lan.id, dashboards: [lan, web]))
-        appState.noteDashboardHermesName(lan.id, "Studio")
-        appState.noteDashboardHermesName(web.id, "Raiden")
+        appState.noteDashboardHermesName(lan.id, "Studio", hermesID: nil)
+        appState.noteDashboardHermesName(web.id, "Raiden", hermesID: nil)
         XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: lan.id)?.label, "Studio")
         XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: web.id)?.label, "Furina", "a DNS name keeps its own")
         XCTAssertEqual(SavedDashboardRegistryStore.load()?.dashboard(with: lan.id)?.label, "Studio", "saved")
 
         appState.renameDashboard(lan.id, to: "  Lab box  ")
-        appState.noteDashboardHermesName(lan.id, "Cortana")
+        appState.noteDashboardHermesName(lan.id, "Cortana", hermesID: nil)
         XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: lan.id)?.label, "Lab box", "a name the person gave stays")
         appState.renameDashboard(web.id, to: "Lab box")
         XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: web.id)?.label, "Lab box", "the person may reuse a name")
@@ -989,6 +989,214 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: foo.id)?.normalizedURL, "http://127.0.0.1:9119")
     }
 
+    func testRespellingADashboardsOwnAddressMovesItThere() {
+        let mac = dashboard("Mac", "https://mac.lan")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac]))
+        appState.noteDashboardHermesName(mac.id, "Studio", hermesID: nil)
+        KeychainHelper.saveCredentials(
+            DashboardCredentials(baseURL: "https://Mac.lan", username: "hermes", password: "s3cret", requiresFaceID: false),
+            dashboardID: mac.id
+        )
+
+        // Its own address, spelled another way, isn't another dashboard's,
+        // and a password saved under a third spelling goes with it.
+        appState.stageDashboardMove(mac.id, toNormalizedURL: "https://mac.lan:443")
+        appState.settlePendingDashboardMove(mac.id)
+
+        let moved = appState.savedDashboardRegistry.dashboard(with: mac.id)
+        XCTAssertEqual(moved?.normalizedURL, "https://mac.lan:443")
+        XCTAssertNil(moved?.pendingURL)
+        XCTAssertEqual(moved?.hermesName, "Studio", "the same Hermes")
+        XCTAssertEqual(KeychainHelper.loadCredentials(dashboardID: mac.id)?.password, "s3cret")
+        XCTAssertEqual(KeychainHelper.loadCredentials(dashboardID: mac.id)?.baseURL, "https://mac.lan:443")
+    }
+
+    func testAThirdSpellingsPasswordMovesToHTTPS() {
+        let lan = dashboard("Lab", "http://192.168.1.10")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: lan.id, dashboards: [lan]))
+        KeychainHelper.saveCredentials(
+            DashboardCredentials(baseURL: "http://192.168.1.10:80", username: "hermes", password: "s3cret", requiresFaceID: false),
+            dashboardID: lan.id
+        )
+
+        appState.stageDashboardMove(lan.id, toNormalizedURL: "https://192.168.1.10")
+        appState.settlePendingDashboardMove(lan.id)
+
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: lan.id)?.normalizedURL, "https://192.168.1.10")
+        XCTAssertEqual(KeychainHelper.loadCredentials(dashboardID: lan.id)?.password, "s3cret")
+        XCTAssertEqual(KeychainHelper.loadCredentials(dashboardID: lan.id)?.baseURL, "https://192.168.1.10")
+    }
+
+    func testAPasswordThatCantMoveToHTTPSIsntLeftOnHTTP() {
+        let lan = dashboard("Lab", "http://192.168.1.10")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: lan.id, dashboards: [lan]))
+        KeychainHelper.saveCredentials(
+            DashboardCredentials(baseURL: "http://192.168.1.10:80", username: "hermes", password: "s3cret", requiresFaceID: false),
+            dashboardID: lan.id
+        )
+        backend.failingAccounts = [KeychainHelper.scopedAccount("hermes-conduit.credentials.v1", dashboardID: lan.id)]
+        defer { backend.failingAccounts = [] }
+
+        appState.stageDashboardMove(lan.id, toNormalizedURL: "https://192.168.1.10")
+        appState.settlePendingDashboardMove(lan.id)
+
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: lan.id)?.normalizedURL, "https://192.168.1.10")
+        XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: lan.id), "Not sent to the old address over http")
+    }
+
+    /// Issue 4710: a removal the list can't save removes nothing, and says so.
+    func testARemovalTheListCantSaveRemovesNothing() {
+        let mac = dashboard("Mac", "https://mac.tailnet.ts.net")
+        let vps = dashboard("VPS", "https://hermes.example.com")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps]))
+        let password = DashboardCredentials(baseURL: vps.normalizedURL, username: "hermes", password: "s3cret", requiresFaceID: false)
+        KeychainHelper.saveCredentials(password, dashboardID: vps.id)
+        // A record this build can't read, which can't be set aside.
+        KeychainHelper.saveDashboardRegistryData(Data("not a registry".utf8))
+        backend.failingAccounts = [KeychainHelper.setAsideDashboardRegistryAccount]
+
+        XCTAssertFalse(appState.removeDashboard(vps.id))
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboards.map(\.id), [mac.id, vps.id])
+        XCTAssertEqual(KeychainHelper.loadCredentials(dashboardID: vps.id), password, "Nothing torn down")
+        XCTAssertTrue(appState.savedDashboardsUnsaved)
+
+        // A change the store refuses stays on screen and is written again later.
+        appState.renameDashboard(mac.id, to: "Studio")
+        XCTAssertTrue(appState.savedDashboardsUnsaved)
+        backend.failingAccounts = []
+        appState.retryUnsavedDashboardRegistry()
+        XCTAssertFalse(appState.savedDashboardsUnsaved)
+        XCTAssertEqual(SavedDashboardRegistryStore.load()?.dashboard(with: mac.id)?.label, "Studio")
+
+        XCTAssertTrue(appState.removeDashboard(vps.id))
+        XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: vps.id))
+    }
+
+    /// Issue 4710: a removed dashboard leaves what's set aside too, by id and
+    /// by address, so no restore brings it back; another id at its address
+    /// takes its records with it.
+    func testARemovedDashboardDoesntComeBackFromWhatsSetAside() throws {
+        let mac = dashboard("Mac", "https://mac.tailnet.ts.net")
+        let vps = dashboard("VPS", "https://hermes.example.com")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps]))
+        let olderVPS = SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://Hermes.example.com")
+        let pi = dashboard("Pi", "https://pi.example.com")
+        SavedDashboardRegistryStore.setAside(try JSONEncoder().encode(SavedDashboardRegistry(dashboards: [vps, olderVPS, pi])))
+        SavedDashboardRegistryStore.setAside(Data("damaged".utf8))
+        KeychainHelper.saveCredentials(
+            DashboardCredentials(baseURL: olderVPS.normalizedURL, username: "hermes", password: "old", requiresFaceID: false),
+            dashboardID: olderVPS.id
+        )
+        defer {
+            KeychainHelper.clearSetAsideDashboardRegistry()
+            KeychainHelper.clearCredentials(dashboardID: olderVPS.id)
+        }
+
+        XCTAssertTrue(appState.removeDashboard(vps.id))
+
+        let records = SavedDashboardRegistryStore.setAsideRecords()
+        XCTAssertEqual(records.count, 2)
+        XCTAssertEqual(records.last, Data("damaged".utf8))
+        let left = try JSONDecoder().decode(SavedDashboardRegistry.self, from: try XCTUnwrap(records.first))
+        XCTAssertEqual(left.dashboards.map(\.id), [pi.id])
+        XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: olderVPS.id))
+    }
+
+    /// Issue 4710: a copy at a removed dashboard's address that the list's
+    /// own save set aside, and that couldn't then be taken out, is taken out
+    /// at the next foreground, and the list reads as unsaved until it is.
+    func testARefusedTrimAfterTheRemovalsSaveIsTriedAgain() throws {
+        let mac = dashboard("Mac", "https://mac.tailnet.ts.net")
+        let vps = dashboard("VPS", "https://hermes.example.com")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps]))
+        // The main record also holds an entry at the VPS's address this
+        // build can't read: the removal's save sets it aside.
+        let older = UUID()
+        let entries = [mac, vps].map { #"{"id":"\#($0.id.uuidString)","label":"\#($0.label)","normalizedURL":"\#($0.normalizedURL)"}"# }
+        let saved = #"{"schemaVersion":1,"dashboards":[\#(entries.joined(separator: ",")),{"id":"\#(older.uuidString)","label":7,"normalizedURL":"https://hermes.example.com"}]}"#
+        KeychainHelper.saveDashboardRegistryData(Data(saved.utf8))
+        KeychainHelper.saveCredentials(
+            DashboardCredentials(baseURL: vps.normalizedURL, username: "hermes", password: "old", requiresFaceID: false),
+            dashboardID: older
+        )
+        // Setting it aside lands; taking it out again doesn't.
+        let aside = KeychainHelper.setAsideDashboardRegistryAccount
+        let keychain: InMemoryKeychainBackend = backend
+        keychain.afterWrite = { [weak keychain] account in
+            // Taking its only row out deletes the record: refuse that too.
+            if account == aside {
+                keychain?.failingAccounts = [aside]
+                keychain?.failingDeletes = [aside]
+            }
+        }
+        defer {
+            backend.afterWrite = nil
+            backend.failingAccounts = []
+            backend.failingDeletes = []
+            KeychainHelper.clearSetAsideDashboardRegistry()
+            KeychainHelper.clearCredentials(dashboardID: older)
+        }
+
+        XCTAssertTrue(appState.removeDashboard(vps.id))
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboards.map(\.id), [mac.id])
+        XCTAssertTrue(appState.savedDashboardsUnsaved, "What's aside still holds it")
+        XCTAssertEqual(SavedDashboardRegistryStore.unreadableDashboardIDs(), [older])
+        XCTAssertEqual(appState.pendingSetAsideForgets.first?.aside, [older], "Not counted as saved meanwhile")
+
+        XCTAssertEqual(appState.pendingSetAsideForgets.map(\.id), [vps.id])
+        backend.afterWrite = nil
+        backend.failingAccounts = []
+        backend.failingDeletes = []
+        appState.retryUnsavedDashboardRegistry()
+
+        XCTAssertFalse(appState.savedDashboardsUnsaved)
+        XCTAssertTrue(appState.pendingSetAsideForgets.isEmpty)
+        XCTAssertEqual(SavedDashboardRegistryStore.unreadableDashboardIDs(), [])
+        XCTAssertNil(KeychainHelper.loadCredentials(dashboardID: older), "Its records go with it")
+    }
+
+    /// Issue 4710: a saved password is sent only to its dashboard's own
+    /// address, so one left on http after a move to https never is.
+    func testASavedPasswordIsOnlySentToItsDashboardsAddress() {
+        let lan = dashboard("Lab", "https://192.168.1.10")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: lan.id, dashboards: [lan]))
+        KeychainHelper.saveCredentials(
+            DashboardCredentials(baseURL: "http://192.168.1.10", username: "hermes", password: "s3cret", requiresFaceID: false),
+            dashboardID: lan.id
+        )
+        XCTAssertNil(appState.savedSignInCredentials(dashboardID: lan.id))
+        XCTAssertFalse(appState.hasSavedSignIn(dashboardID: lan.id))
+
+        KeychainHelper.saveCredentials(
+            DashboardCredentials(baseURL: "https://192.168.1.10:443", username: "hermes", password: "s3cret", requiresFaceID: false),
+            dashboardID: lan.id
+        )
+        XCTAssertEqual(appState.savedSignInCredentials(dashboardID: lan.id)?.password, "s3cret", "Another spelling of the same listener")
+    }
+
+    func testAnotherSpellingOfASavedAddressIsThatDashboard() {
+        let mac = dashboard("Mac", "https://mac.tailnet.ts.net")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac]))
+
+        // The host as the iPhone capitalizes it while it's typed, and the
+        // scheme's own port written out: one Hermes, one row (issue 4708).
+        for spelling in ["https://Mac.tailnet.ts.net", "https://mac.tailnet.ts.net:443", "https://MAC.tailnet.ts.net:443/"] {
+            XCTAssertEqual(appState.resolveDashboardID(forURL: spelling, registerIfMissing: true), mac.id, spelling)
+        }
+        XCTAssertEqual(appState.adoptDashboard(forNormalizedURL: "https://Mac.tailnet.ts.net"), mac.id)
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboards.map(\.id), [mac.id])
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: mac.id)?.normalizedURL, "https://mac.tailnet.ts.net")
+
+        // Another port or path on the host may be another Hermes.
+        let otherPort = appState.resolveDashboardID(forURL: "https://mac.tailnet.ts.net:8443", registerIfMissing: true)
+        let otherPath = appState.resolveDashboardID(forURL: "https://mac.tailnet.ts.net/hermes", registerIfMissing: true)
+        XCTAssertNotNil(otherPort)
+        XCTAssertNotNil(otherPath)
+        XCTAssertNotEqual(otherPort, mac.id)
+        XCTAssertNotEqual(otherPath, mac.id)
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboards.count, 3)
+    }
+
     func testAReconnectToTheOldSchemeNeverMovesTheDashboardBack() async {
         let foo = dashboard("Foo", "http://127.0.0.1:9119")
         let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: foo.id, dashboards: [foo]))
@@ -1327,6 +1535,71 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertTrue(CustomHeaderStore.shared.headers(forServerURL: solo.normalizedURL).isEmpty)
     }
 
+    func testRemovingADashboardForgetsItsClientCertificateOnlyWhenNothingUsesTheOrigin() async {
+        let active = dashboard("Active", "https://shared.example/two")
+        let sibling = dashboard("Sibling", "https://shared.example/one")
+        let solo = dashboard("Solo", "https://solo.example")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: active.id, dashboards: [active, sibling, solo]))
+        appState.serverSignOutQueue = ServerSignOutQueue(send: { _ in nil }, load: { [] }, save: { _ in })
+        let store = ClientCertificateStore(load: { [:] }, persist: { _ in true })
+        appState.clientCertificateStore = store
+        guard case .success(let stored) = ClientCertificateReader.read(pkcs12: ClientCertificatesTests.pkcs12, password: "conduit") else { return XCTFail() }
+        store.setCertificate(stored, forServerURL: sibling.normalizedURL)
+        store.setCertificate(stored, forServerURL: solo.normalizedURL)
+
+        appState.removeDashboard(sibling.id)
+        appState.removeDashboard(solo.id)
+        await appState.forgetUnusedClientCertificatesAfterSignOuts().value
+
+        // The active dashboard still reaches the shared origin, so its
+        // certificate stays; nothing else uses the solo origin, so it goes.
+        XCTAssertNotNil(store.summary(forServerURL: active.normalizedURL))
+        XCTAssertNil(store.summary(forServerURL: solo.normalizedURL))
+    }
+
+    func testMovingADashboardOffAnOriginRetiresItsClientCertificate() async {
+        let active = dashboard("Active", "https://active.example")
+        let moving = dashboard("Moving", "https://old.example")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: active.id, dashboards: [active, moving]))
+        appState.serverSignOutQueue = ServerSignOutQueue(send: { _ in nil }, load: { [] }, save: { _ in })
+        let store = ClientCertificateStore(load: { [:] }, persist: { _ in true })
+        appState.clientCertificateStore = store
+        guard case .success(let stored) = ClientCertificateReader.read(pkcs12: ClientCertificatesTests.pkcs12, password: "conduit") else { return XCTFail() }
+        store.setCertificate(stored, forServerURL: moving.normalizedURL)
+        store.setCertificate(stored, forServerURL: "https://new.example")
+
+        appState.stageDashboardMove(moving.id, toNormalizedURL: "https://new.example")
+        await appState.forgetUnusedClientCertificatesAfterSignOuts().value
+        XCTAssertNotNil(store.summary(forServerURL: "https://old.example"), "kept while the move is only staged")
+
+        appState.settlePendingDashboardMove(moving.id)
+        await appState.forgetUnusedClientCertificatesAfterSignOuts().value
+        XCTAssertNil(store.summary(forServerURL: "https://old.example"))
+        XCTAssertNotNil(store.summary(forServerURL: "https://new.example"))
+    }
+
+    func testAnOriginADashboardIsMovingOntoKeepsItsClientCertificateUntilTheMoveIsCalledOff() async {
+        let active = dashboard("Active", "https://active.example")
+        let leaving = dashboard("Leaving", "https://target.example")
+        let arriving = dashboard("Arriving", "https://elsewhere.example")
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: active.id, dashboards: [active, leaving, arriving]))
+        appState.serverSignOutQueue = ServerSignOutQueue(send: { _ in nil }, load: { [] }, save: { _ in })
+        let store = ClientCertificateStore(load: { [:] }, persist: { _ in true })
+        appState.clientCertificateStore = store
+        guard case .success(let stored) = ClientCertificateReader.read(pkcs12: ClientCertificatesTests.pkcs12, password: "conduit") else { return XCTFail() }
+        store.setCertificate(stored, forServerURL: leaving.normalizedURL)
+
+        appState.stageDashboardMove(arriving.id, toNormalizedURL: "https://target.example")
+        appState.removeDashboard(leaving.id)
+        await appState.forgetUnusedClientCertificatesAfterSignOuts().value
+        // Retired, but the staged move still needs the origin.
+        XCTAssertNotNil(store.summary(forServerURL: "https://target.example"))
+
+        appState.stageDashboardMove(arriving.id, toNormalizedURL: arriving.normalizedURL)
+        await appState.forgetUnusedClientCertificatesAfterSignOuts().value
+        XCTAssertNil(store.summary(forServerURL: "https://target.example"), "the move called off, nothing uses it")
+    }
+
     func testRemoveInactiveDashboardNeverTouchesActiveOrOthers() throws {
         let mac = dashboard("Mac", "https://mac.tailnet.ts.net")
         let vps = dashboard("VPS", "https://hermes.example.com")
@@ -1346,6 +1619,47 @@ final class AppStateMultiDashboardTests: XCTestCase {
         XCTAssertEqual(appState.savedDashboardRegistry.dashboards.count, 2)
     }
 
+    func testRemovingOneOfAGroupOfTwoTakesTheOtherOutOfIt() {
+        var mac = dashboard("Mac", "https://mac.tailnet.ts.net")
+        var vps = dashboard("VPS", "https://hermes.example.com")
+        let desktop = dashboard("Desktop", "https://192.168.1.5:8080")
+        mac.combined = true
+        vps.combined = true
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps, desktop]))
+
+        appState.removeDashboard(vps.id)
+
+        // The one left is in no group, and its switch says so (issue 4707).
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: mac.id)?.isCombined, false)
+        XCTAssertEqual(SavedDashboardRegistryStore.load()?.dashboard(with: mac.id)?.isCombined, false)
+        // Combining another later makes no group with it behind the person's back.
+        appState.setDashboardCombined(desktop.id, true)
+        XCTAssertTrue(appState.savedDashboardRegistry.combinedGroupIDs.isEmpty)
+    }
+
+    func testRemovingOneOfALargerGroupOrALoneSwitchKeepsTheRest() {
+        var mac = dashboard("Mac", "https://mac.tailnet.ts.net")
+        var vps = dashboard("VPS", "https://hermes.example.com")
+        var desktop = dashboard("Desktop", "https://192.168.1.5:8080")
+        mac.combined = true
+        vps.combined = true
+        desktop.combined = true
+        let appState = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps, desktop]))
+
+        // Three less one is still a group.
+        appState.removeDashboard(vps.id)
+        XCTAssertEqual(appState.savedDashboardRegistry.combinedGroupIDs, [mac.id, desktop.id])
+
+        // A switch turned on alone, the first step of a group, stays on when
+        // a dashboard outside it goes.
+        var lone = dashboard("Lone", "https://lone.example.com")
+        lone.combined = true
+        let other = dashboard("Other", "https://other.example.com")
+        let second = makeAppState(registry: SavedDashboardRegistry(activeDashboardID: lone.id, dashboards: [lone, other]))
+        second.removeDashboard(other.id)
+        XCTAssertEqual(second.savedDashboardRegistry.dashboard(with: lone.id)?.isCombined, true)
+    }
+
     // MARK: - Selection persistence
 
     func testSelectDashboardTargetPersistsAcrossRegistryReloads() {
@@ -1356,6 +1670,33 @@ final class AppStateMultiDashboardTests: XCTestCase {
         appState.selectDashboardTarget(vps.id)
 
         XCTAssertEqual(SavedDashboardRegistryStore.load()?.activeDashboardID, vps.id)
+    }
+
+    /// One Hermes saved at two addresses is one from the start when its
+    /// plugin names the install (plugin 0.297+), with no chat both lists
+    /// share (issues 2741, 2761); two installs stay two; an id from an
+    /// older plugin's answer, or a malformed one, counts for nothing.
+    func testOneHermesIDMakesTwoAddressesOneHermesFromTheStart() {
+        let lan = UUID(), web = UUID(), other = UUID(), outside = UUID()
+        func saved(_ id: UUID, _ hermes: String?) -> SavedDashboard {
+            var dashboard = SavedDashboard(id: id, label: "x", normalizedURL: "https://\(id.uuidString).example")
+            dashboard.hermesID = hermes
+            return dashboard
+        }
+        let one = String(repeating: "a", count: 32), two = String(repeating: "b", count: 32)
+        let evidence = AppState.addingHermesIDs(
+            [lan: [], web: [], other: ["chat-9"]],
+            registry: [saved(lan, one), saved(web, one), saved(other, two), saved(outside, one)]
+        )
+        XCTAssertNil(evidence[outside], "a dashboard outside the group gives none")
+        let groups = AppState.oneHermesGroups(evidence)
+        XCTAssertNotNil(groups[lan])
+        XCTAssertEqual(groups[lan], groups[web])
+        XCTAssertNotEqual(groups[lan], groups[other])
+        XCTAssertEqual(NotifierPluginStatus.hermesID(from: ["ok": true, "hermes_id": one]), one)
+        XCTAssertNil(NotifierPluginStatus.hermesID(from: ["ok": true]))
+        XCTAssertNil(NotifierPluginStatus.hermesID(from: ["ok": true, "hermes_id": "not-an-id"]))
+        XCTAssertNil(NotifierPluginStatus.hermesID(from: ["ok": false, "hermes_id": one]))
     }
 }
 
@@ -4380,6 +4721,41 @@ extension AppStateMultiDashboardTests {
         XCTAssertNil(appState.keptProfileSettings(keys: ["display.skin"]), "but a read the delete overtook keeps nothing")
     }
 
+    /// Delete Saved Chats takes the ring's quota copied from the kept
+    /// answer too, so the dot it drew doesn't outlive the delete.
+    func testDeleteSavedChatsTakesTheRingsKeptQuota() throws {
+        let (appState, _, _) = heldSwitchFixture()
+        let owner = PlanLimitsOwner(dashboardID: try XCTUnwrap(appState.activeDashboardID), profile: appState.activeProfile)
+        let quotas = ProviderQuota.list(from: ["providers": [["slug": "openai", "name": "OpenAI", "usage": ["windows": [["label": "5h", "used_percent": 90]]]]]])
+        let asked = Date()
+        let far = PlanLimitsOwner(dashboardID: UUID(), profile: "work")
+        appState.planLimits[owner] = PlanLimitsRead(quotas: quotas, askedAt: asked)
+        appState.planLimits[far] = PlanLimitsRead(quotas: quotas, askedAt: asked)
+
+        appState.deleteSavedChats()
+        XCTAssertNil(appState.planLimits[owner]?.quotas, "Deleted with the saved chats")
+        XCTAssertNil(appState.planLimits[far]?.quotas, "every dashboard's and profile's")
+        XCTAssertEqual(appState.planLimits[owner]?.askedAt, asked, "when it was asked stays, so reads keep their pace")
+    }
+
+    /// A sign-out's wipe takes that dashboard's ring quota with when it was
+    /// asked, so the next sign-in reads anew; another dashboard's stays.
+    func testASignOutsWipeTakesTheDashboardsRingQuota() throws {
+        let (appState, _, vps) = heldSwitchFixture()
+        let mac = PlanLimitsOwner(dashboardID: try XCTUnwrap(appState.activeDashboardID), profile: "default")
+        let macWork = PlanLimitsOwner(dashboardID: mac.dashboardID, profile: "work")
+        let far = PlanLimitsOwner(dashboardID: vps.id, profile: "default")
+        for owner in [mac, macWork, far] { appState.planLimits[owner] = PlanLimitsRead(quotas: [], askedAt: Date()) }
+
+        appState.wipeOfflineChatCache(dashboardID: mac.dashboardID)
+        XCTAssertNil(appState.planLimits[mac], "the wiped dashboard's quota goes")
+        XCTAssertNil(appState.planLimits[macWork], "every profile's on it")
+        XCTAssertNotNil(appState.planLimits[far], "another dashboard's stays")
+
+        appState.wipeOfflineChatCache(dashboardID: nil)
+        XCTAssertTrue(appState.planLimits.isEmpty, "a wipe of every dashboard takes them all")
+    }
+
     /// Delegation's pause holds every profile on a Hermes, so every
     /// profile's page opens on the value any of them last read; another
     /// dashboard's doesn't.
@@ -4840,6 +5216,63 @@ extension AppStateMultiDashboardTests {
         appState.setActiveProfileForTesting("work")
         XCTAssertNil(appState.keptUsageReport(days: 30), "Another profile")
         XCTAssertNil(appState.keptProviderQuotas())
+    }
+
+    /// While the ring's read waits for the chat on screen to be read back,
+    /// the kept quota stands in, never counted as asked (#4820 review).
+    func testTheKeptDotShowsWhileTheRingsReadWaits() async throws {
+        let (appState, _, _) = heldSwitchFixture()
+        let mac = try XCTUnwrap(appState.activeDashboardID)
+        appState.offlineChatCacheForTesting.recordAnswer(
+            ["providers": [["slug": "openai", "name": "OpenAI", "usage": ["windows": [["label": "5h", "used_percent": 40]]]]]],
+            route: AppState.KeptRoute.providerQuotas, dashboardID: mac, profile: "default"
+        )
+        appState.isConnected = true
+        appState.turnState = .reconnecting
+        let owner = PlanLimitsOwner(dashboardID: mac, profile: "default")
+
+        let read = Task { await appState.refreshPlanLimits(maxAge: AppState.planLimitsRingMaxAge, afterChatOnScreen: true) }
+        for _ in 0..<40 where appState.planLimits[owner] == nil {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertEqual((appState.planLimits[owner]?.quotas ?? []).map(\.slug), ["openai"], "the kept quota shows while it waits")
+        XCTAssertEqual(appState.planLimits[owner]?.askedAt, .distantPast, "not counted as asked")
+
+        // Once the chat is read back, the read goes (its answer is held, so
+        // the test doesn't wait for it).
+        appState.turnState = .idle
+        for _ in 0..<40 where appState.planLimits[owner]?.askedAt == .distantPast {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertGreaterThan(appState.planLimits[owner]?.askedAt ?? .distantPast, .distantPast, "asked once the chat was read back")
+        XCTAssertEqual((appState.planLimits[owner]?.quotas ?? []).map(\.slug), ["openai"], "the kept quota stays up while asked")
+        read.cancel()
+    }
+
+    /// A chat opened in place from another combined dashboard shows its own
+    /// dashboard's kept quota while the ring's read waits (#4820 review).
+    func testAFarChatsKeptDotShowsWhileTheRingsReadWaits() async throws {
+        let (appState, _, vps) = heldSwitchFixture()
+        appState.offlineChatCacheForTesting.recordAnswer(
+            ["providers": [["slug": "anthropic", "name": "Anthropic", "usage": ["windows": [["label": "5h", "used_percent": 90]]]]]],
+            route: AppState.KeptRoute.providerQuotas, dashboardID: vps.id, profile: "work"
+        )
+        appState.farChat = FarChatOwner(dashboardID: vps.id, profile: "work")
+        appState.isConnected = true
+        appState.turnState = .reconnecting
+        let far = PlanLimitsOwner(dashboardID: vps.id, profile: "work")
+
+        let read = Task { await appState.refreshPlanLimits(maxAge: AppState.planLimitsRingMaxAge, afterChatOnScreen: true) }
+        for _ in 0..<40 where appState.planLimits[far] == nil {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertEqual((appState.planLimits[far]?.quotas ?? []).map(\.slug), ["anthropic"], "the far chat's kept quota shows while it waits")
+        XCTAssertEqual(appState.planLimits[far]?.askedAt, .distantPast, "not counted as asked")
+        XCTAssertNil(appState.planLimits[PlanLimitsOwner(dashboardID: appState.activeDashboardID, profile: appState.activeProfile)], "the dashboard on screen's kept quota isn't put up for it")
+
+        appState.turnState = .idle
+        read.cancel()
+        appState.farChat = nil
     }
 }
 

@@ -4677,6 +4677,155 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["gateway-rid-1"])
     }
 
+    /// The plugin releases its parked copy as soon as Hermes' card wins, so
+    /// the copy can read "answered elsewhere" before Hermes' card settles:
+    /// it goes then too, and one question shows one card (issue 4683). A
+    /// copy this device answered keeps its answer.
+    func testAPushCopyReleasedAsAnsweredElsewhereGoesWhenHermesCardIsAnswered() async {
+        let harness = makeHarness()
+        let appState = harness.appState
+        appState.activeSessionId = "stored-a"
+        let question = ClarifyQuestion(id: "q0", question: "Which color?",
+                                       choices: [ClarifyChoice(label: "Red", value: "Red")])
+        var released = ClarifyActivity(requestId: "conduit-push-abc123", questions: [question])
+        released.questions[0].status = .expired
+        released.isExpired = true
+        released.error = "This question was already answered elsewhere."
+        var answeredHere = ClarifyActivity(requestId: "conduit-push-def456", questions: [question])
+        answeredHere.questions[0].status = .answered
+        answeredHere.questions[0].answer = "Red"
+        appState.messages = [
+            ChatMessage(id: "user-0", role: .user, content: "Paint it", timestamp: "0"),
+            ChatMessage(id: "clarify-gateway-rid-1", role: .clarify, content: "Which color?", timestamp: "1",
+                        clarify: ClarifyActivity(requestId: "gateway-rid-1", questions: [question])),
+            ChatMessage(id: "clarify-conduit-push-abc123", role: .clarify, content: "Which color?",
+                        timestamp: "2", clarify: released)
+        ]
+        var hermesCard = ClarifyActivity(requestId: "gateway-rid-1", questions: [question])
+        hermesCard.questions[0].status = .answered
+        hermesCard.questions[0].answer = "Red"
+
+        appState.keepQuestionCopiesOut(answeredOn: hermesCard)
+        XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["gateway-rid-1"])
+
+        XCTAssertTrue(AppState.pushCopyGivesWayToHermesCard(released))
+        XCTAssertFalse(AppState.pushCopyGivesWayToHermesCard(answeredHere), "an answer given here stays")
+    }
+
+    func testAPushCopyGoesWhenHermesCardIsWithdrawnAsAnsweredElsewhere() async {
+        // Answered on another device: the plugin releases its copy and
+        // Hermes withdraws its card with clarify.expire "resolved".
+        let harness = makeHarness()
+        let appState = harness.appState
+        appState.activeSessionId = "stored-a"
+        let question = ClarifyQuestion(id: "q0", question: "Which color?",
+                                       choices: [ClarifyChoice(label: "Red", value: "Red")])
+        var released = ClarifyActivity(requestId: "conduit-push-abc123", questions: [question])
+        released.questions[0].status = .expired
+        released.isExpired = true
+        released.error = "This question was already answered elsewhere."
+        appState.messages = [
+            ChatMessage(id: "user-0", role: .user, content: "Paint it", timestamp: "0"),
+            ChatMessage(id: "clarify-conduit-push-abc123", role: .clarify, content: "Which color?",
+                        timestamp: "1", clarify: released),
+            ChatMessage(id: "clarify-gateway-rid-1", role: .clarify, content: "Which color?", timestamp: "2",
+                        clarify: ClarifyActivity(requestId: "gateway-rid-1", questions: [question]))
+        ]
+
+        appState.expireClarifyRequest(requestId: "gateway-rid-1", reason: "resolved")
+        XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["gateway-rid-1"])
+        XCTAssertEqual(appState.messages.last?.clarify?.isExpired, true)
+
+        // A timeout leaves the copy to its Needs you row, which the plugin forgets.
+        appState.messages = [
+            ChatMessage(id: "user-0", role: .user, content: "Paint it", timestamp: "0"),
+            ChatMessage(id: "clarify-conduit-push-abc123", role: .clarify, content: "Which color?",
+                        timestamp: "1", clarify: released),
+            ChatMessage(id: "clarify-gateway-rid-2", role: .clarify, content: "Which color?", timestamp: "2",
+                        clarify: ClarifyActivity(requestId: "gateway-rid-2", questions: [question]))
+        ]
+        appState.expireClarifyRequest(requestId: "gateway-rid-2", reason: "timeout")
+        XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["conduit-push-abc123", "gateway-rid-2"])
+    }
+
+    func testASettledPushCopyFromAnEarlierAskOfTheSameWordsStays() async {
+        // The same words asked again in a later turn are a question of their
+        // own: Hermes' new card takes only the copies of this ask.
+        let harness = makeHarness()
+        let appState = harness.appState
+        appState.activeSessionId = "stored-a"
+        let question = ClarifyQuestion(id: "q0", question: "Which environment?",
+                                       choices: [ClarifyChoice(label: "Staging", value: "Staging")])
+        var earlier = ClarifyActivity(requestId: "conduit-push-old111", questions: [question])
+        earlier.questions[0].status = .expired
+        earlier.isExpired = true
+        earlier.error = "This question ran out of time."
+        var thisAsk = ClarifyActivity(requestId: "conduit-push-new222", questions: [question])
+        thisAsk.questions[0].status = .expired
+        thisAsk.isExpired = true
+        thisAsk.error = "This question was already answered elsewhere."
+        appState.messages = [
+            ChatMessage(id: "clarify-conduit-push-old111", role: .clarify, content: "Which environment?",
+                        timestamp: "1", clarify: earlier),
+            ChatMessage(id: "user-2", role: .user, content: "Try again", timestamp: "2"),
+            ChatMessage(id: "clarify-conduit-push-new222", role: .clarify, content: "Which environment?",
+                        timestamp: "3", clarify: thisAsk)
+        ]
+
+        appState.removePushCardsSuperseded(by: ClarifyActivity(requestId: "gateway-rid-2", questions: [question]))
+        XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["conduit-push-old111"],
+                       "the earlier ask keeps its card; this ask's settled copy gives way")
+
+        // Nor does an earlier turn's Hermes card take a later turn's copy.
+        appState.messages = [
+            ChatMessage(id: "user-1", role: .user, content: "Deploy", timestamp: "1"),
+            ChatMessage(id: "clarify-gateway-rid-1", role: .clarify, content: "Which environment?", timestamp: "2",
+                        clarify: ClarifyActivity(requestId: "gateway-rid-1", questions: [question])),
+            ChatMessage(id: "user-3", role: .user, content: "Again", timestamp: "3"),
+            ChatMessage(id: "clarify-conduit-push-new222", role: .clarify, content: "Which environment?",
+                        timestamp: "4", clarify: thisAsk)
+        ]
+        appState.removePushCardsSuperseded(by: ClarifyActivity(requestId: "gateway-rid-1", questions: [question]))
+        XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["gateway-rid-1", "conduit-push-new222"])
+
+        // A scheduled turn leaves no message from the user, so nothing tells
+        // an earlier ask's settled copy from this one's: it stays.
+        appState.messages = [
+            ChatMessage(id: "clarify-gateway-rid-0", role: .clarify, content: "Which environment?", timestamp: "1",
+                        clarify: ClarifyActivity(requestId: "gateway-rid-0", questions: [question])),
+            ChatMessage(id: "clarify-conduit-push-old111", role: .clarify, content: "Which environment?",
+                        timestamp: "2", clarify: earlier)
+        ]
+        appState.removePushCardsSuperseded(by: ClarifyActivity(requestId: "gateway-rid-2", questions: [question]))
+        XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["gateway-rid-0", "conduit-push-old111"])
+    }
+
+    func testASettledPushCopyWithAnAnswerStillOnItsWayStays() async {
+        // A sibling's release marked it expired while this device's answer
+        // was in flight: the copy waits for that answer to settle it.
+        let harness = makeHarness()
+        let appState = harness.appState
+        appState.activeSessionId = "stored-a"
+        let question = ClarifyQuestion(id: "q0", question: "Which color?",
+                                       choices: [ClarifyChoice(label: "Red", value: "Red")])
+        var released = ClarifyActivity(requestId: "conduit-push-abc123", questions: [question])
+        released.questions[0].status = .expired
+        released.isExpired = true
+        appState.messages = [
+            ChatMessage(id: "user-0", role: .user, content: "Paint it", timestamp: "0"),
+            ChatMessage(id: "clarify-conduit-push-abc123", role: .clarify, content: "Which color?",
+                        timestamp: "1", clarify: released)
+        ]
+        appState.liveClarifySubmissions["conduit-push-abc123"] = 1
+
+        appState.removePushCardsSuperseded(by: ClarifyActivity(requestId: "gateway-rid-1", questions: [question]))
+        XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["conduit-push-abc123"])
+
+        appState.liveClarifySubmissions.removeValue(forKey: "conduit-push-abc123")
+        appState.removePushCardsSuperseded(by: ClarifyActivity(requestId: "gateway-rid-1", questions: [question]))
+        XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), [], "once its answer settles, it gives way")
+    }
+
     func testAResumeDropsACachedPushCopyOfHermesCard() async {
         // The reported case: the notification's copy is cached, and a resume
         // brings it back beside Hermes' own card for the same question.
@@ -8622,6 +8771,87 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertNil(appState.errorMessage, "the open's list read recovered: no failure shows")
     }
 
+    /// A tap on another profile's chat in All: once the route has switched
+    /// to that profile, the open takes the row All read from Hermes, and
+    /// the profile's list is read after it. Reading that list first held
+    /// the tap 1.3-2.8 s on Gridania (2026-12-17). A row of a profile other
+    /// than the one in use isn't taken: its open reads the list as before.
+    func testATapInAllOpensItsRowWithoutReadingItsProfilesListFirst() async throws {
+        let harness = makeHarness(configureDefaults: { $0.set("work", forKey: "conduit.activeProfile") })
+        let appState = harness.appState
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+        defer { held.shutdown() }
+        appState.client = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "t"), profile: "work")
+        appState.dashboardTicketBridge = held.bridge
+        XCTAssertEqual(appState.activeProfile, "work")
+        func tap(_ row: SessionSummary) -> ConduitNotificationTarget {
+            var link = ConduitNotificationTarget(
+                profile: row.profile, sessionId: row.id, durableSessionID: row.storedSessionId, type: nil, isChatLink: true
+            )
+            link.listedRow = row
+            return link
+        }
+
+        let tapped = session("work-runtime", storedID: "work-chat", profile: "work")
+        let read = await appState.notificationOpenListRead(
+            tap(tapped), transitionGeneration: appState.chatViewportTransitionGeneration
+        )
+        XCTAssertEqual(read, .listedByTap)
+        XCTAssertTrue(held.sent.isEmpty, "nothing is read before the open")
+        XCTAssertEqual(appState.sessions.map(\.id), ["work-runtime"], "the tapped row stands in until the list is read after")
+
+        // A row Hermes listed with no stored id is taken too.
+        appState.sessions = []
+        let bare = session("work-bare", profile: "work")
+        let bareRead = await appState.notificationOpenListRead(
+            tap(bare), transitionGeneration: appState.chatViewportTransitionGeneration
+        )
+        XCTAssertEqual(bareRead, .listedByTap)
+        XCTAssertTrue(held.sent.isEmpty)
+
+        // An older row on hand under the same runtime id names another
+        // stored chat (Hermes reused the id): All's row stands in for it.
+        appState.sessions = [session("work-bare", storedID: "older-chat", profile: "work")]
+        let reusedRead = await appState.notificationOpenListRead(
+            tap(bare), transitionGeneration: appState.chatViewportTransitionGeneration
+        )
+        XCTAssertEqual(reusedRead, .listedByTap)
+        XCTAssertEqual(appState.sessions.map(\.id), ["work-bare"])
+        XCTAssertNil(appState.sessions.first?.storedSessionId, "the older chat's row gave way to the tapped one")
+        XCTAssertTrue(held.sent.isEmpty)
+
+        // The cron rows already hold the tapped chat: the older twin still
+        // leaves the list, which the route reads first.
+        appState.sessions = [session("work-bare", storedID: "older-chat", profile: "work")]
+        appState.cronSessions = [bare]
+        let cronRead = await appState.notificationOpenListRead(
+            tap(bare), transitionGeneration: appState.chatViewportTransitionGeneration
+        )
+        XCTAssertEqual(cronRead, .listedByTap)
+        XCTAssertTrue(appState.sessions.isEmpty, "the older chat's row is gone; the cron row stands")
+        appState.cronSessions = []
+
+        // Another profile's row: the list is read, and the row isn't taken.
+        appState.sessions = []
+        let server = Task { @MainActor in
+            while !Task.isCancelled {
+                if !held.waitingQueries.isEmpty {
+                    try await held.answer(["sessions": [Any](), "total": 0])
+                } else {
+                    try await Task.sleep(for: .milliseconds(5))
+                }
+            }
+        }
+        defer { server.cancel() }
+        let elsewhere = session("research-runtime", storedID: "research-chat", profile: "research")
+        let readElsewhere = await appState.notificationOpenListRead(
+            tap(elsewhere), transitionGeneration: appState.chatViewportTransitionGeneration
+        )
+        XCTAssertNotEqual(readElsewhere, .listedByTap)
+        XCTAssertFalse(held.sent.isEmpty, "the profile's list is read")
+        XCTAssertFalse(appState.sessions.contains { $0.id == "research-runtime" })
+    }
+
     /// A dashboard read that fails after the dashboard listed this profile
     /// keeps the rows it listed. The gateway's own list, which holds its
     /// newest chats alone, stood in for it before, so on a host whose reads
@@ -8866,6 +9096,15 @@ final class AppStateChatResumeTests: XCTestCase {
             )
         }
         try await held.waitForRequests(6)
+        func sentCount(_ fragment: String) -> Int {
+            held.sent.filter { ($0.query ?? "").contains(fragment) }.count
+        }
+        // Six requests can be out before the Cron list's own cron read is
+        // (Nightly 2026-12-16): wait for it, so the count below is the joiner's.
+        for _ in 0..<500 where sentCount("source=cron") < 2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(sentCount("source=cron"), 2, "the Cron list reads cron itself")
         // A list read meanwhile takes that page and reuses cached cron.
         let joiner = Task { @MainActor in
             await appState.loadSessions(
@@ -8886,9 +9125,6 @@ final class AppStateChatResumeTests: XCTestCase {
             _ = await joiner.value
             _ = await cronList.value
             return
-        }
-        func sentCount(_ fragment: String) -> Int {
-            held.sent.filter { ($0.query ?? "").contains(fragment) }.count
         }
         XCTAssertEqual(sentCount("archived=only"), 2, "the later read sent no page of its own")
         XCTAssertEqual(sentCount("source=cron"), 2, "nor a cron read: it reused the cached one")

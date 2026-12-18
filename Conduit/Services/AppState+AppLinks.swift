@@ -95,7 +95,9 @@ extension AppState {
     /// keeps the switch's own sync from opening a different chat. Another
     /// app can send the link, so it only switches to a profile this
     /// dashboard lists, and never while a call would end with the switch.
-    func routeLinkedSession(_ id: String, toProfile profile: String) async {
+    /// `listedRow`: the row a tap in All's list names, which the open
+    /// takes as listed once the switch is done.
+    func routeLinkedSession(_ id: String, toProfile profile: String, listedRow: SessionSummary? = nil) async {
         // A bot's own chat opens through the bot that owns it, whatever
         // profile the link names. That switches nothing, so a call goes on.
         if let owner = botOwnership.botProfileName(owningAny: [id]) {
@@ -128,11 +130,16 @@ extension AppState {
             showChatOpenFailure(AppLocalization.string("That chat is no longer available."))
             return
         }
-        PushNotificationService.shared.routeChatLink(
-            ConduitNotificationTarget(
-                profile: target, sessionId: id, dashboardID: activeDashboardID, type: nil, isChatLink: true
-            )
+        var link = ConduitNotificationTarget(
+            profile: target,
+            sessionId: id,
+            durableSessionID: listedRow?.storedSessionId,
+            dashboardID: activeDashboardID,
+            type: nil,
+            isChatLink: true
         )
+        link.listedRow = listedRow
+        PushNotificationService.shared.routeChatLink(link)
     }
 
     /// Opens a bot's chat from a link or card Conduit wrote, or from one of

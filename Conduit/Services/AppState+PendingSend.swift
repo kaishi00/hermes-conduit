@@ -190,6 +190,7 @@ extension AppState {
             returnPendingComposerSendToDraft(other)
         }
         pendingComposerSend = pending
+        SendTrace.shared.noteWaiting(pending.id)
         // A message that waits says why: a reconnect kept quiet after
         // coming back to the app shows from now (#1624).
         endQuietReturn()
@@ -232,6 +233,7 @@ extension AppState {
     func editPendingComposerSend() {
         guard let pending = pendingComposerSendOnScreen else { return }
         cancelPendingComposerSendRecheck()
+        SendTrace.shared.forgetWaiting(pending.id)
         pendingComposerSend = nil
         composerNotice = nil
         composerRestoreRequests.append(restoreRequest(for: pending, key: durableComposerDraftKeyOnScreen, focuses: true))
@@ -354,9 +356,15 @@ extension AppState {
         shownChat.deliveringPendingComposerSendIDs.insert(pending.id)
         let context = composerSubmissionContext()
         let key = durableComposerDraftKeyOnScreen
+        let tap = SendTrace.shared.tap(waiting: pending.id)
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let sent = await self.submitComposer(text: pending.outboundText, context: context)
+            let sent = await SendTrace.$sending.withValue(tap) {
+                SendTrace.shared.note("The waiting message goes now the chat is ready")
+                let sent = await self.submitComposer(text: pending.outboundText, context: context)
+                SendTrace.shared.note(sent ? "Left the composer" : "Didn't leave the composer (Hermes may still have it, see above)")
+                return sent
+            }
             self.shownChat.deliveringPendingComposerSendIDs.remove(pending.id)
             if sent {
                 self.removePendingComposerSendFile(pending)
@@ -422,6 +430,7 @@ extension AppState {
     /// so its words go into the composer on screen instead, unsent (see
     /// `goneChatDraftKey(for:)`).
     func returnPendingComposerSendToDraft(_ pending: PendingComposerSend, saysWhy: Bool = true) {
+        SendTrace.shared.forgetWaiting(pending.id)
         let onScreen = isOnScreen(pending)
         let chatIsGone = !onScreen && pendingComposerSendChatIsGone(pending)
         if pendingComposerSend?.id == pending.id {

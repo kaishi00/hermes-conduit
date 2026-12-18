@@ -498,6 +498,11 @@ private struct OtherDashboardPluginRow: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // What its restart waits on, and Restart now, on that
+                // dashboard through its kept connection, as the screen's.
+                if case .updating(.restartingGateway(.draining)) = update {
+                    GatewayWaitView(dashboard: id).padding(.leading, 28)
+                }
             }
         }
         .padding(.vertical, 4)
@@ -705,10 +710,11 @@ struct NotifierPluginUpdateStatusView: View {
             return nil
         case .updating(let step):
             return Row(title: title(for: step))
-        case .updated(let version):
+        case .updated(let version, let stashedEdits):
             return Row(
                 title: version.map { AppLocalization.string("Conduit plugin \($0) is ready", table: .notifications) }
                     ?? AppLocalization.string("The Conduit plugin is up to date", table: .notifications),
+                detail: stashedEdits ? NotifierPluginUpdater.stashedEditsNote : nil,
                 symbol: "checkmark.circle.fill",
                 tint: .green
             )

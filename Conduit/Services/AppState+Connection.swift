@@ -120,6 +120,16 @@ extension AppState {
         return resolver
     }
 
+    /// A stable media resolver for a specific dashboard (such as a live call
+    /// or Pulse screen showing another combined dashboard) and profile.
+    func gatewayMediaResolver(forDashboard dashboardID: UUID?, profile: String? = nil) -> GatewayMediaDataURLResolver {
+        let resolvedProfile = (profile?.isEmpty == false ? profile : nil) ?? activeProfile
+        if let dashboardID, dashboardID != activeDashboardID {
+            return keptGatewayMediaResolver(dashboardID: dashboardID, profile: resolvedProfile)
+        }
+        return gatewayMediaResolver(for: resolvedProfile)
+    }
+
     /// The dashboard the app acts on: the one in scope while another
     /// dashboard's work runs on its own runtime (`act(onRuntime:)`), so a
     /// fence or key read there is that dashboard's; else the one on screen.
@@ -202,7 +212,7 @@ extension AppState {
             return
         }
         lifecycleLog.notice("Launch waits for a dashboard to be picked (Ask Which Dashboard at Launch)")
-        serverSignOutQueue.retryPending()
+        forgetUnusedClientCertificatesAfterSignOuts()
         launchAwaitsDashboardChoice = true
         // Opened in the background (the Watch, a call from Hermes, a place
         // or Health data woke it), no phone screen comes: what woke Conduit
@@ -287,7 +297,9 @@ extension AppState {
 
     /// `trigger` names what started the restore in the connection
     /// timeline and the call trace.
-    func loadSavedConnection(trigger: String = "cold launch") {
+    static let coldLaunchTrigger = "cold launch"
+
+    func loadSavedConnection(trigger: String = AppState.coldLaunchTrigger) {
         #if DEBUG
         if let stub = Self.uiTestFailedConnectionStub() {
             let failureKind = Self.uiTestFailureKind()
@@ -314,8 +326,9 @@ extension AppState {
             return
         }
         #endif
-        // A sign-out that couldn't reach Hermes tries again.
-        serverSignOutQueue.retryPending()
+        // A sign-out that couldn't reach Hermes tries again, then a client
+        // certificate nothing uses any more is forgotten.
+        forgetUnusedClientCertificatesAfterSignOuts()
         guard let activeID = savedDashboardRegistry.activeDashboardID,
               let dashboard = dashboardForSignIn(activeID) else {
             // No saved dashboards (clean install) or none selected: present
@@ -328,8 +341,10 @@ extension AppState {
         // retried on screen, then the user picked another dashboard) owns
         // the flow.
         let switchGeneration = dashboardSwitchGeneration
+        // A cold launch's timeline may count from the process start.
+        let coldLaunch = trigger == Self.coldLaunchTrigger
         if KeychainHelper.loadNativeOAuthTokens(dashboardID: activeID) != nil {
-            beginConnectionTimeline("\(trigger), browser sign-in (OAuth)")
+            beginSignInTimeline("\(trigger), browser sign-in (OAuth)", coldLaunch: coldLaunch)
             presentOfflineChatIfAvailable(dashboardID: activeID)
             showLogin = false
             isConnecting = true
@@ -341,11 +356,12 @@ extension AppState {
                     switchGeneration: switchGeneration
                 )
             }
-        } else if let credentials = KeychainHelper.loadCredentials(dashboardID: activeID) {
-            beginConnectionTimeline(
+        } else if let credentials = savedSignInCredentials(dashboardID: activeID) {
+            beginSignInTimeline(
                 credentials.requiresFaceID
                     ? "\(trigger), password sign-in with Face ID"
-                    : "\(trigger), password sign-in"
+                    : "\(trigger), password sign-in",
+                coldLaunch: coldLaunch
             )
             // A Face ID-protected dashboard reveals its saved copy only after
             // this launch's Face ID succeeds (restoreSavedCredentials).
@@ -366,7 +382,7 @@ extension AppState {
                 )
             }
         } else if let saved = KeychainHelper.loadConnection(dashboardID: activeID) {
-            beginConnectionTimeline("\(trigger), browser sign-in (saved ticket)")
+            beginSignInTimeline("\(trigger), browser sign-in (saved ticket)", coldLaunch: coldLaunch)
             presentOfflineChatIfAvailable(dashboardID: activeID)
             // Keep the authenticated app shell in place while WebKit restores
             // its cookie process. A cold WebKit launch is not evidence that the
@@ -529,8 +545,7 @@ extension AppState {
             sessions = []
             cronSessions = []
             archivedSessions = []
-            slashCommands = Self.builtInSlashCommands
-            slashSubcommands = Self.conduitSlashSubcommands
+            resetSlashCatalog()
         }
         // Fence deferred presentation-cache writes created under the
         // previous profile before transcripts change over.
@@ -1109,6 +1124,8 @@ extension AppState {
         gatewayRestartNowFailure = nil
         // Its turns' Lock Screen progress has nothing left to follow.
         liveTurnActivitiesEndDashboard(activeDashboardID?.uuidString, false)
+        // A floated live card from this dashboard has nothing left to follow.
+        floatingLiveCard.clearForDashboard(activeDashboardID)
         // Drafts shared for this dashboard belong to the signed-out user,
         // including one whose chat was opening. Whatever this run was
         // opening is left cleanly, so a draft kept for another dashboard
@@ -1633,7 +1650,7 @@ extension AppState {
             guard refreshTransportContinuation() else { return }
             if let bridgeError = error as? DashboardTicketBridgeError, case .signInRequired = bridgeError {
                 var silentRenewalReauthError: Error?
-                let scopedCredentials = activeDashboardID.flatMap { KeychainHelper.loadCredentials(dashboardID: $0) }
+                let scopedCredentials = activeDashboardID.flatMap { savedSignInCredentials(dashboardID: $0) }
                 if let credentials = scopedCredentials,
                    credentials.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")) == savedConnection.baseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/")) {
                     do {
@@ -1680,6 +1697,9 @@ extension AppState {
                         return
                     } catch {
                         guard refreshTransportContinuation() else { return }
+                        // Another dashboard's now: this one's re-auth says
+                        // nothing about it.
+                        guard switchGenerationIsCurrent(renewalSwitchGeneration) else { return }
                         // A re-auth the network cut off (a slow link just
                         // after a resume) says nothing about the sign-in:
                         // retry quietly, as a failed ticket does (#1624).
@@ -1698,6 +1718,8 @@ extension AppState {
                     }
                 }
                 guard refreshTransportContinuation() else { return }
+                // Nor does its sign-in, once another dashboard is on screen.
+                guard switchGenerationIsCurrent(renewalSwitchGeneration) else { return }
                 // The dashboard's session is gone (sign-in required): the
                 // typed classification routes Repair toward browser sign-in.
                 // This connection worked before, so without a re-auth error
@@ -1713,6 +1735,10 @@ extension AppState {
                 )
             } else {
                 guard refreshTransportContinuation() else { return }
+                // A failure of the dashboard switched away from (or
+                // disconnected) says nothing about the one on screen now:
+                // it would start the combined group's fail-over there.
+                guard switchGenerationIsCurrent(renewalSwitchGeneration) else { return }
                 retryQuietlyAfterFailedRenewal(error)
             }
             return

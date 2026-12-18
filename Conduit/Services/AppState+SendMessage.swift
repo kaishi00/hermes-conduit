@@ -116,11 +116,20 @@ extension AppState {
             )
         }) { return done }
         let submissionContext = context ?? composerSubmissionContext()
-        guard isCurrentComposerSubmission(submissionContext) else { return false }
-        guard let client, let sessionId = activeSessionId else { return false }
+        guard isCurrentComposerSubmission(submissionContext) else {
+            SendTrace.shared.noteSend("Held: another chat is on screen now")
+            return false
+        }
+        guard let client, let sessionId = activeSessionId else {
+            SendTrace.shared.noteSend(client == nil ? "Held: no connection" : "Held: no chat open")
+            return false
+        }
         // A rewind counting this chat's turns (rewindLastTurns): a message
         // now would be the turn it takes back.
-        guard !isRewindingTurns else { return false }
+        guard !isRewindingTurns else {
+            SendTrace.shared.noteSend("Held: the chat is rewinding turns")
+            return false
+        }
         // A scheduled-job Inbox run still executing is read-only on Hermes
         // (`cron_session_read_only`) until it finishes and can be continued.
         // The cached list can be behind a finish whose `sessions.changed` or
@@ -223,11 +232,16 @@ extension AppState {
         // Images this send staged, taken back if it fails (stageAttachments).
         var stagedImagePaths: [String] = []
         var fileReferences: [String] = []
+        let stagingStartedAt = Date()
         do {
             (fileReferences, stagedImagePaths) = try await stageAttachments(
                 attachments, client: client, sessionId: sessionId
             ) { isCurrentComposerSubmission(submissionContext) }
+            if !attachments.isEmpty {
+                SendTrace.shared.noteSend(attachments.count == 1 ? "1 file sent up" : "\(attachments.count) files sent up", since: stagingStartedAt)
+            }
         } catch {
+            SendTrace.shared.noteSend("Files", since: stagingStartedAt, error: error)
             guard isCurrentComposerSubmission(submissionContext) else { return false }
             if sendsIntoEmptyNewChat, HermesClient.isSessionNotFoundError(error) {
                 return await resendInPlaceOfLostEmptyChat(
@@ -271,6 +285,7 @@ extension AppState {
         // Taken before the send waits: a lifecycle edge that lands while
         // it's in flight is newer than anything the receipt says.
         let preSendRevision = shownChat.turnLifecycleEvidence.revision
+        let promptSentAt = Date()
         do {
             let outcome: PromptSubmissionOutcome
             if queued, let sendQueuedPrompt = chatResumeLifecycleOperations.sendQueuedPrompt {
@@ -294,6 +309,7 @@ extension AppState {
             lifecycleLog.notice(
                 "prompt.submit outcome=\(Self.promptOutcomeLogValue(outcome), privacy: .public) session=\(sessionId, privacy: .private(mask: .hash))"
             )
+            SendTrace.shared.noteSend("Hermes took the message: \(Self.promptOutcomeLogValue(outcome))", since: promptSentAt)
             if chatTakeoverMatches(sessionId) {
                 dismissChatTakeover()
             }
@@ -434,6 +450,7 @@ extension AppState {
             }
             return true
         } catch {
+            SendTrace.shared.noteSend("Message", since: promptSentAt, error: error)
             // No turn of it is coming: the same words sent from another
             // client there mustn't take its line.
             if surfaceReport != nil {
@@ -1195,6 +1212,12 @@ extension AppState {
     /// staged (left staged, they would ride on the chat's next message: a
     /// Queue's, or on the session authority any send's); a
     /// CancellationError once `isCurrent` says the send was superseded.
+    /// An audio file or video goes as a clip (`attachMedia`), held for the
+    /// prompt as a picture is, so a model that hears or watches it (GPT-6.3
+    /// Astra, Hermes 1.0.4) gets the clip itself. A recorded voice message
+    /// (`VoiceMessage.isVoiceMessageFile`), whose words the prompt already
+    /// carries, goes as a file from every path, as Hermes keeps a voice note
+    /// on speech to text.
     func stageAttachments(
         _ attachments: [Attachment], client: HermesClient, sessionId: String,
         isCurrent: () -> Bool
@@ -1217,6 +1240,10 @@ extension AppState {
         let attachFile: @MainActor (HermesClient, String, String, String) async throws -> String? =
             chatResumeLifecycleOperations.attachFileData ?? { client, session, dataUrl, name in
                 try await client.attachFile(session, dataUrl: dataUrl, name: name)
+            }
+        let attachMedia: @MainActor (HermesClient, String, String, String) async throws -> String? =
+            chatResumeLifecycleOperations.attachMediaBytes ?? { client, session, base64, filename in
+                try await client.attachMedia(session, base64: base64, filename: filename)
             }
         var fileReferences: [String] = []
         do {
@@ -1252,8 +1279,28 @@ extension AppState {
                     let dataUrl = await AttachmentHelper.toDataUrl(attachment)
                     guard isCurrent() else { throw CancellationError() }
                     guard !dataUrl.isEmpty else { throw AttachmentError.unreadableFile(attachment.name) }
-                    stagedAsFile = true
-                    fileReference = try await attachFile(client, sessionId, dataUrl, attachment.name)
+                    var stagedClip = false
+                    if !VoiceMessage.isVoiceMessageFile(attachment.name),
+                       HermesClient.isNativeClip(filename: attachment.name),
+                       let comma = dataUrl.firstIndex(of: ",") {
+                        do {
+                            let base64 = String(dataUrl[dataUrl.index(after: comma)...])
+                            if let stagedPath = try await attachMedia(client, sessionId, base64, attachment.name) {
+                                stagedImagePaths.append(stagedPath)
+                            }
+                            stagedClip = true
+                        } catch let error where HermesClient.isNativeClipRefusal(error) {
+                            // A Hermes before 1.0.4, or a file it doesn't
+                            // read as audio or video: it goes as a file.
+                            guard isCurrent() else { throw CancellationError() }
+                        }
+                    }
+                    if stagedClip {
+                        fileReference = nil
+                    } else {
+                        stagedAsFile = true
+                        fileReference = try await attachFile(client, sessionId, dataUrl, attachment.name)
+                    }
                 }
                 guard isCurrent() else { throw CancellationError() }
                 if let fileReference {

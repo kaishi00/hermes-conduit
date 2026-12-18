@@ -7,6 +7,7 @@
 //  film's inbox, over a request stub that records what it was asked.
 //
 
+import AVFoundation
 import Combine
 import ImageIO
 import UIKit
@@ -551,6 +552,7 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertTrue(sent)
         XCTAssertNil(model.actionFailure)
         XCTAssertTrue(model.sentUnread)
+        XCTAssertFalse(model.sentUnreadWasWithdraw)
         // a read that works says no more of it
         stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
         await model.reload(stub.client())
@@ -563,6 +565,19 @@ final class StudioFilmsTests: XCTestCase {
         await model.withdraw(entry, stub.client())
         XCTAssertNil(model.actionFailure)
         XCTAssertTrue(model.sentUnread)
+        XCTAssertTrue(model.sentUnreadWasWithdraw, "a withdraw is said as taken back, not as sent")
+        XCTAssertEqual(model.sentUnreadNote, AppLocalization.string("Taken back. It leaves here once your Hermes answers again."))
+        // a read that works clears the withdraw with the note
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
+        await model.reload(stub.client())
+        XCTAssertFalse(model.sentUnread)
+        XCTAssertFalse(model.sentUnreadWasWithdraw)
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .failure(DashboardTicketBridgeError.notReady)
+        // the next act that goes in is said as sent again
+        _ = await model.send(["op": "submit"], stub.client())
+        XCTAssertTrue(model.sentUnread)
+        XCTAssertFalse(model.sentUnreadWasWithdraw)
+        XCTAssertEqual(model.sentUnreadNote, AppLocalization.string("Sent to the film. It shows here once your Hermes answers again."))
     }
 
     func testAFileGoesUpUnderItsNameForTheAskItFills() async throws {
@@ -688,6 +703,75 @@ final class StudioFilmsTests: XCTestCase {
         let plain = try XCTUnwrap(StudioNeed(["id": "n2", "prompt": "Poster"]))
         XCTAssertTrue(plain.pickable)
         XCTAssertEqual(StudioWords.needKind(plain.kind), AppLocalization.string("A still"))
+    }
+
+    /// A host film's file with no preview listed streams from the engine;
+    /// how that fails decides what Watch and the Shelf show: gone reads as
+    /// missing, anything else as failed (Try again), and each try starts clean.
+    func testAHostFilesStreamMarksItMissingOrFailedAndATryStartsClean() async throws {
+        let stub = StudioStub()
+        var record = filmRecord()
+        record["computer"] = "hermes-host"
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": record])
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        await model.reload(stub.client())
+        let file = "shelf/old.mp4"
+        XCTAssertTrue(model.playable(file))
+        XCTAssertFalse(model.hasPreview(file))
+        var client = stub.client()
+        var answer: Error? = DashboardTicketBridgeError.http(status: 404, detail: "gone")
+        var asked: [String] = []
+        client.stream = { path, _ in
+            asked.append(path)
+            if let answer { throw answer }
+            return AVURLAsset(url: URL(fileURLWithPath: "/dev/null"))
+        }
+        let gone = await model.stream(file, client)
+        XCTAssertNil(gone)
+        XCTAssertEqual(model.missingPreviews, [file])
+        XCTAssertTrue(model.failedPreviews.isEmpty)
+        XCTAssertEqual(asked, ["\(base)/a1b2c3d4e5/file?f=shelf%2Fold.mp4"])
+        answer = DashboardTicketBridgeError.http(status: 0, detail: "offline")
+        let offline = await model.stream(file, client)
+        XCTAssertNil(offline)
+        XCTAssertEqual(model.failedPreviews, [file], "a transport error offers Try again")
+        XCTAssertTrue(model.missingPreviews.isEmpty)
+        // the preview's download path keeps a host file's marks: they are its stream's
+        let preview = await model.preview(file, client)
+        XCTAssertNil(preview)
+        XCTAssertEqual(model.failedPreviews, [file])
+        answer = nil
+        let played = await model.stream(file, client)
+        XCTAssertNotNil(played)
+        XCTAssertTrue(model.failedPreviews.isEmpty && model.missingPreviews.isEmpty)
+        // it broke while playing: with no preview, Try again shows and streams it afresh
+        model.streamBroke(file)
+        XCTAssertEqual(model.failedPreviews, [file])
+        let again = await model.stream(file, client)
+        XCTAssertNotNil(again)
+        XCTAssertTrue(model.failedPreviews.isEmpty)
+    }
+
+    /// A listed preview whose stream broke while playing downloads instead.
+    func testAPreviewWhoseStreamBrokeDownloadsInstead() async throws {
+        let stub = StudioStub()
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        await model.reload(stub.client())
+        let file = "cuts/working-3f.mp4"
+        var client = stub.client()
+        var asked = 0
+        client.stream = { _, _ in
+            asked += 1
+            return AVURLAsset(url: URL(fileURLWithPath: "/dev/null"))
+        }
+        let first = await model.stream(file, client)
+        XCTAssertNotNil(first)
+        model.streamBroke(file)
+        XCTAssertTrue(model.failedPreviews.isEmpty, "the preview is still there to download")
+        let next = await model.stream(file, client)
+        XCTAssertNil(next)
+        XCTAssertEqual(asked, 1)
     }
 
     func testAPreviewTheFilmStopsListingLosesItsMarkAndIsNotFetched() async throws {
@@ -844,5 +928,83 @@ final class StudioFilmsTests: XCTestCase {
         let fresh = await again.value
         XCTAssertEqual(fresh, late.file)
         try? FileManager.default.removeItem(at: late.file)
+    }
+
+    // MARK: - Streaming (Eric 2026-12-16: videos stream everywhere)
+
+    func testAVideoStreamsFromThePreviewOrForAHostFilmFromTheFileItself() async throws {
+        let stub = StudioStub()
+        var host = filmRecord()
+        host["computer"] = StudioFilmsClient.hostComputer
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": host])
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        await model.reload(stub.client())
+        var asked: [String] = []
+        var client = stub.client()
+        client.stream = { path, filename in
+            asked.append("\(path) \(filename)")
+            return AVURLAsset(url: URL(fileURLWithPath: "/tmp/\(filename)"))
+        }
+        // listed: the host's preview, played as it arrives
+        let cut = await model.stream("cuts/working-3f.mp4", client)
+        XCTAssertNotNil(cut)
+        // a clip with no preview yet on a film on the host: the file itself, from Studio's engine
+        let clip = await model.stream("shelf/old.mp4", client)
+        XCTAssertNotNil(clip)
+        XCTAssertTrue(model.playable("shelf/old.mp4"))
+        XCTAssertEqual(asked, ["\(base)/a1b2c3d4e5/preview?f=cuts%2Fworking-3f.mp4 working-3f.mp4",
+                               "\(base)/a1b2c3d4e5/file?f=shelf%2Fold.mp4 old.mp4"])
+        // a master the phone can't open, or a path outside the engine's folders, isn't asked for
+        let webm = await model.stream("shelf/take.webm", client)
+        XCTAssertNil(webm)
+        XCTAssertFalse(model.playable("shelf/take.webm"))
+        let outside = await model.stream("film.json", client)
+        XCTAssertNil(outside)
+        XCTAssertEqual(asked.count, 2)
+        // nothing was downloaded whole
+        XCTAssertTrue(stub.downloads.isEmpty)
+    }
+
+    func testAComputersFilmStreamsOnlyWhatTheHostKeepsAPreviewOf() async throws {
+        let stub = StudioStub()
+        stub.answers["GET \(base)/a1b2c3d4e5"] = .success(["ok": true, "film": filmRecord()])
+        let model = StudioFilmModel(id: "a1b2c3d4e5")
+        await model.reload(stub.client())
+        var asked = 0
+        var client = stub.client()
+        client.stream = { _, _ in
+            asked += 1
+            return nil
+        }
+        // the host sends files only whole: nil, so the caller downloads it as before
+        let whole = await model.stream("cuts/working-3f.mp4", client)
+        XCTAssertNil(whole)
+        XCTAssertEqual(asked, 1)
+        // no preview of the clip, and the film lives on a computer: nothing to stream
+        let clip = await model.stream("shelf/old.mp4", client)
+        XCTAssertNil(clip)
+        XCTAssertFalse(model.playable("shelf/old.mp4"))
+        XCTAssertEqual(asked, 1)
+    }
+
+    func testAStreamTheHostNoLongerHasIsGone() async throws {
+        var client = StudioStub().client()
+        client.stream = { _, _ in throw DashboardTicketBridgeError.http(status: 404, detail: "No such preview") }
+        do {
+            _ = try await client.stream("a1b2c3d4e5", file: "cuts/working-3f.mp4", preview: true)
+            XCTFail("expected gone")
+        } catch StudioFilmsClient.Failure.gone {
+            // expected
+        }
+    }
+
+    func testTheEngineServesOnlyItsOwnFolders() {
+        XCTAssertTrue(StudioFilmsClient.isHostFile("shelf/a.mp4"))
+        XCTAssertTrue(StudioFilmsClient.isHostFile("cuts/working-3f.mp4"))
+        XCTAssertTrue(StudioFilmsClient.isHostFile("renders/s1/v2.mov"))
+        XCTAssertFalse(StudioFilmsClient.isHostFile("film.json"))
+        XCTAssertFalse(StudioFilmsClient.isHostFile("shelf/../film.json"))
+        XCTAssertFalse(StudioFilmsClient.isHostFile("shelf//a.mp4"))
+        XCTAssertFalse(StudioFilmsClient.isHostFile("inbox/a.mp4"))
     }
 }

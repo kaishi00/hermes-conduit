@@ -37,6 +37,7 @@ struct RootView: View {
             showLogin: appState.showLogin,
             showingContent: showingContent,
             requiresBiometricLock: appState.activeDashboardRequiresBiometricLock
+                || appState.floatingCardDashboardRequiresBiometricLock
         )
         if showPrivacyShield != shouldShield {
             showPrivacyShield = shouldShield
@@ -62,6 +63,12 @@ struct RootView: View {
                     .opacity(0.01)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
+            }
+
+            if !appState.showLogin && (appState.connection != nil || appState.offlineChatPresentation != nil) {
+                FloatingLiveCardOverlay(controller: appState.floatingLiveCard) { state in
+                    appState.openFloatingLiveCardChat(state)
+                }
             }
 
             if showPrivacyShield {
@@ -217,6 +224,7 @@ struct RootView: View {
             // conversation the primary window still presents. A chat
             // window's phase counts too (AppState.noteScenePhase).
             if isPrimaryWindow {
+                appState.floatingLiveCard.noteSceneActive(newPhase == .active)
                 appState.noteScenePhase(newPhase, scene: AppState.mainWindowScene)
             }
         }
@@ -416,6 +424,10 @@ struct MainView: View {
             VoiceChatCallTranscriptSheet(call: call)
                 // A saved call's cards were kept by its chat's dashboard.
                 .environment(\.richCardHostDashboard, appState.richCardHostDashboard)
+                .environment(\.gatewayMediaFiles, appState.gatewayMediaResolver(
+                    forDashboard: appState.richCardHostDashboard,
+                    profile: appState.chatCallTranscriptProfile
+                ))
                 .foldAwareDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }

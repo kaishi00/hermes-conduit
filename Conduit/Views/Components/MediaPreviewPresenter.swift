@@ -489,7 +489,7 @@ final class MediaPreviewPresenter {
         return presented
     }
 
-    private static func topViewController() -> UIViewController? {
+    static func topViewController() -> UIViewController? {
         let scenes = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .filter { $0.session.role == .windowApplication }
@@ -550,7 +550,8 @@ final class MediaPreviewPresenter {
     /// fetch.
     nonisolated static func boundedDownloadResult(_ url: URL, limit: Int = DataURLLimits.maxDecodedBytes) async -> BoundedDownloadResult {
         do {
-            let (bytes, response) = try await URLSession.shared.bytes(from: url)
+            // A link on a dashboard behind a client-certificate proxy passes it too.
+            let (bytes, response) = try await URLSession.dashboardShared.bytes(from: url)
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return .failed }
             if response.expectedContentLength > Int64(limit) { return .tooLarge }
             var data = Data()

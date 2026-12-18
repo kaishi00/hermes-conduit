@@ -48,6 +48,17 @@ struct V2PagesPage: View {
         }
         .navigationTitle(Text(AppLocalization.string("Live Pages")))
         .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            if appState.supportsPages {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        appState.startNewChatFromLink(NewChatLink(text: LivePresentation.prompt, sends: false))
+                    } label: {
+                        Label("Create presentation", systemImage: "rectangle.stack.badge.plus")
+                    }
+                }
+            }
+        }
         .pageSearchable(text: $query, prompt: Text(AppLocalization.string("Search Live Pages", table: .chat)))
         .safeAreaInset(edge: .bottom, spacing: 0) {
             V2ListCallBar()
@@ -253,6 +264,7 @@ struct PageViewerSheet: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @ScaledMetric(relativeTo: .body) private var slideControlFontSize: CGFloat = 16
 
     let id: String
     let client: PagesClient
@@ -271,6 +283,7 @@ struct PageViewerSheet: View {
     @State private var reloads = 0
     @State private var storages = PageStorageCache()
     @State private var shareFailed = false
+    @State private var presentation: PresentationDeck?
     /// Counts loads, so only the newest one's answer is shown: another
     /// version picked, or Reload tapped again, while one is read.
     @State private var loads = 0
@@ -344,6 +357,12 @@ struct PageViewerSheet: View {
                             Label(AppLocalization.string("All Live Pages", table: .chat), systemImage: "square.stack")
                         }
                     }
+                    if let html, LivePresentation.recognizes(html) {
+                        Button { preparePresentation(html) } label: {
+                            Label("Present slides", systemImage: "play.rectangle")
+                        }
+                        .accessibilityIdentifier("livePages.presentSlides")
+                    }
                     versionMenu
                     Button {
                         share()
@@ -368,6 +387,9 @@ struct PageViewerSheet: View {
                         .background(.bar)
                 }
             }
+        }
+        .fullScreenCover(item: $presentation) { deck in
+            PresentedLivePage(deck: deck)
         }
         .task { await load(reloading: html != nil) }
         .alert(Text("Couldn't open the share sheet. Try again."), isPresented: $shareFailed) {
@@ -443,6 +465,21 @@ struct PageViewerSheet: View {
         }
     }
 
+    private func preparePresentation(_ html: String) {
+        let framedHTML = HTMLPreviewPage.framed(
+            html, theme: HTMLPreviewTheme(light: colorScheme == .light),
+            presentation: .fullScreen,
+            headAddition: LivePresentation.prelude(
+                previous: AppLocalization.string("Previous slide", table: .chat),
+                next: AppLocalization.string("Next slide", table: .chat),
+                countLabel: AppLocalization.string("Slide", table: .chat),
+                navigationLabel: AppLocalization.string("Slide navigation", table: .chat),
+                controlFontSize: Double(slideControlFontSize)
+            )
+        )
+        presentation = PresentationDeck(title: title, framedHTML: framedHTML)
+    }
+
     /// The page's HTML as a file, for the share sheet.
     private func share() {
         guard let html else { return }
@@ -451,6 +488,39 @@ struct PageViewerSheet: View {
               MediaPreviewPresenter.shared.presentShare(stagedFile: staged.file, in: staged.directory) else {
             shareFailed = true
             return
+        }
+    }
+}
+
+/// Keep the selected version and its framed theme fixed for the whole
+/// presentation. Environment changes must not reload the web view mid-deck.
+private struct PresentationDeck: Identifiable {
+    let id = UUID()
+    let title: String
+    let framedHTML: String
+}
+
+/// Presentation can use the existing isolated HTML renderer, but does
+/// not expose the Live Page's host storage bridge or persist slide state.
+private struct PresentedLivePage: View {
+    @Environment(\.dismiss) private var dismiss
+    let deck: PresentationDeck
+
+    var body: some View {
+        NavigationStack {
+            HTMLPreviewWebView(
+                html: deck.framedHTML,
+                interactive: true,
+                onFailed: { dismiss() }
+            )
+            // Under the home indicator, so the controls bar's
+            // env(safe-area-inset-bottom) padding lifts its buttons clear.
+            .ignoresSafeArea(edges: .bottom)
+            .navigationTitle(Text(verbatim: deck.title))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+            }
         }
     }
 }

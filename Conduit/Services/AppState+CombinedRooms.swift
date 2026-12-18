@@ -161,6 +161,8 @@ extension AppState {
             if let stored = combinedDashboardRooms[id], stored.at > now { continue }
             let read = CombinedDashboardRooms(client: client, rooms: rooms ?? [], copies: copies ?? [], at: now)
             if read != combinedDashboardRooms[id] { combinedDashboardRooms[id] = read }
+            // A room first seen there starts read (issue 4349).
+            seedBotsHomeReadBaselines(bots: [], rooms: read.rooms, dashboardID: id)
         }
     }
 

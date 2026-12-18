@@ -1036,6 +1036,17 @@ final class LocationSharingController: ObservableObject {
         return await requestProvider?(binding)
     }
 
+    /// Sharing ends as `endSharing(unlessBoundTo:)` ends it, only where it's
+    /// bound to `removed`: a dashboard just removed, while which others are
+    /// saved isn't known (issue 4710).
+    func endSharing(boundTo removed: UUID) {
+        var others = Set<UUID>()
+        if let pass = LocationKeychain.loadHostPass() { others.insert(pass.dashboardID) }
+        if readConfigIfNeeded(), let binding = config.binding { others.insert(binding.dashboardID) }
+        others.remove(removed)
+        endSharing(unlessBoundTo: others)
+    }
+
     /// The dashboard sharing is bound to is no longer saved in Conduit, so
     /// nothing can reconnect to it: sharing with it ends here, as turning
     /// both layers off would, and is unbound, so turning a layer on binds to

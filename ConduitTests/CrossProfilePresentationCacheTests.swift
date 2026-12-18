@@ -1340,6 +1340,26 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertFalse(appState.openLiveCallOnFarDashboard(mac.id, profile: "work"))
         XCTAssertTrue(appState.keptDashboardRuntimes[mac.id]?.client === macClient, "nothing handed over")
 
+        // A call from Hermes pushed by Mac is answered there in place only
+        // in a live mode that says its news itself; Classic voice switches.
+        let macRuntimeBefore = try XCTUnwrap(appState.runtime(for: mac.id))
+        XCTAssertFalse(appState.hermesCallAnswersOnFarDashboard(mac.id, profile: "work"), "classic voice there")
+        var workLive = VoiceProfilePreferences()
+        workLive.gptLiveEnabled = true
+        appState.act(onRuntime: macRuntimeBefore) { appState.saveVoiceProfilePreferences(workLive, profile: "work") }
+        XCTAssertTrue(appState.hermesCallAnswersOnFarDashboard(mac.id, profile: "work"), "GPT-Live there")
+        XCTAssertFalse(appState.hermesCallAnswersOnFarDashboard(mac.id, profile: "default"), "read by profile")
+        XCTAssertFalse(appState.hermesCallAnswersOnFarDashboard(vps.id, profile: "work"), "the dashboard on screen's answers as usual")
+        XCTAssertFalse(appState.hermesCallAnswersOnFarDashboard(solo.id, profile: "work"), "one not kept switches")
+        var workLocal = VoiceProfilePreferences()
+        workLocal.localLiveEnabled = true
+        appState.act(onRuntime: macRuntimeBefore) { appState.saveVoiceProfilePreferences(workLocal, profile: "work") }
+        XCTAssertFalse(appState.hermesCallAnswersOnFarDashboard(mac.id, profile: "work"), "Local Live hands the news to classic voice")
+        workLocal.localLiveAgent = true
+        appState.act(onRuntime: macRuntimeBefore) { appState.saveVoiceProfilePreferences(workLocal, profile: "work") }
+        XCTAssertTrue(appState.hermesCallAnswersOnFarDashboard(mac.id, profile: "work"), "its agent mode says it")
+        XCTAssertTrue(appState.keptDashboardRuntimes[mac.id]?.client === macClient, "asking hands nothing over")
+
         // A start on Mac reads Mac's settings and begins a call holding Mac.
         var macPreferences = VoiceProfilePreferences()
         macPreferences.outputMuted = true
@@ -1381,6 +1401,125 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertTrue(appState.onCallRuntime { appState.notifierPlugin.servesLocationVoice })
         XCTAssertEqual(appState.notifierPlugin, screensPlugin, "the screen's plugin untouched")
         appState.minimisedLiveVoice = nil
+    }
+
+    /// CarPlay's Chats read keeps a far dashboard connected (off screen,
+    /// and past the cap) without a start's hold: a call or chat on another
+    /// profile of it takes the socket in place meanwhile. A dashboard that
+    /// signs in with a browser grant alone, no saved connection, is reached
+    /// by its saved address; a read that can't sign in holds nothing after.
+    func testCarPlaysChatsReadKeepsAFarDashboardWithoutHoldingItsSocket() async throws {
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+        let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        let appState = makeHarness(lifecycleOperations: operations) { _ in }.appState
+        let mac = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://127.0.0.1:1", combined: true)
+        let vps = SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://127.0.0.2:1", combined: true)
+        appState.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: vps.id, dashboards: [mac, vps])
+        addTeardownBlock { @MainActor in appState.dropAllKeptDashboardRuntimes() }
+        let macClient = try await openClient(mac.normalizedURL)
+        let macBridge = DashboardTicketBridge(baseURL: mac.normalizedURL, dashboardID: mac.id)
+        appState.keep(KeptDashboardRuntime(client: macClient, bridge: macBridge, connection: macClient.connection, keptAt: Date()), for: mac.id)
+
+        appState.farChatReadsInFlight[mac.id] = 1
+        XCTAssertTrue(appState.farChatReadHolds(dashboard: mac.id))
+        XCTAssertFalse(appState.farCallStartHolds(dashboard: mac.id), "no start's hold")
+        XCTAssertNotNil(appState.keptRuntime(mac.id, on: "work"), "another profile takes the socket in place")
+        appState.isSceneActive = false
+        appState.dropUnheldKeptDashboardRuntimesForBackground()
+        XCTAssertNotNil(appState.keptDashboardRuntimes[mac.id], "kept through the read off screen")
+        appState.farChatReadsInFlight[mac.id] = nil
+        appState.dropUnheldKeptDashboardRuntimesForBackground()
+        XCTAssertNil(appState.keptDashboardRuntimes[mac.id], "let go once the read ends")
+        appState.isSceneActive = true
+
+        // A browser grant and no saved connection: reached by its address.
+        var workLive = VoiceProfilePreferences()
+        workLive.gptLiveEnabled = true
+        appState.keep(KeptDashboardRuntime(client: macClient, bridge: macBridge, connection: macClient.connection, keptAt: Date()), for: mac.id)
+        let macRuntime = try XCTUnwrap(appState.runtime(for: mac.id))
+        appState.act(onRuntime: macRuntime) { appState.saveVoiceProfilePreferences(workLive, profile: "work") }
+        appState.keptDashboardRuntimes[mac.id] = nil
+        XCTAssertFalse(appState.canStartLiveCallOnFarDashboard(mac.id, profile: "work", reaching: true), "nothing to sign in with")
+        KeychainHelper.saveNativeOAuthTokens(
+            NativeOAuthTokenSet(accessToken: "access", refreshToken: "refresh", expiresAt: 4_000_000_000, provider: "self-hosted", userID: "user"),
+            dashboardID: mac.id
+        )
+        XCTAssertNil(KeychainHelper.loadConnection(dashboardID: mac.id))
+        XCTAssertTrue(appState.canStartLiveCallOnFarDashboard(mac.id, profile: "work", reaching: true), "its grant signs it in")
+
+        // Refused: the read signs nothing in and holds nothing after.
+        appState.combinedSignInsRefused.insert(mac.id)
+        await appState.readFarCallDashboardChats(mac.id, timeout: .milliseconds(200))
+        XCTAssertEqual(appState.farChatReadsInFlight[mac.id] ?? 0, 0)
+        XCTAssertEqual(appState.farCallStartsInFlight[mac.id] ?? 0, 0)
+    }
+
+    /// CarPlay and Siri call another combined dashboard's bot that isn't
+    /// kept now (Conduit in the pocket let it go) in place too: it can sign
+    /// in quietly and its profile is in a live mode there, read by its
+    /// saved address. One that can't sign in with nobody there, or whose
+    /// sign-in was refused, still switches (calls never switch, 2026-12-17).
+    func testACallReachesAnotherCombinedDashboardThatIsntKeptNow() async throws {
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+        let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        let appState = makeHarness(lifecycleOperations: operations) { _ in }.appState
+        let mac = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://127.0.0.1:1", combined: true)
+        let vps = SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://127.0.0.2:1", combined: true)
+        appState.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: vps.id, dashboards: [mac, vps])
+        addTeardownBlock { @MainActor in appState.dropAllKeptDashboardRuntimes() }
+        let macClient = try await openClient(mac.normalizedURL)
+        let macBridge = DashboardTicketBridge(baseURL: mac.normalizedURL, dashboardID: mac.id)
+        let macKept = KeptDashboardRuntime(client: macClient, bridge: macBridge, connection: macClient.connection, keptAt: Date())
+        appState.keep(macKept, for: mac.id)
+        let onScreen = try await openClient(vps.normalizedURL)
+        appState.client = onScreen
+        appState.connection = onScreen.connection
+        appState.installDashboardTicketBridgeForTesting(DashboardTicketBridge(baseURL: vps.normalizedURL, dashboardID: vps.id))
+        appState.isConnected = true
+        var workLive = VoiceProfilePreferences()
+        workLive.gptLiveEnabled = true
+        let macRuntime = try XCTUnwrap(appState.runtime(for: mac.id))
+        appState.act(onRuntime: macRuntime) { appState.saveVoiceProfilePreferences(workLive, profile: "work") }
+
+        // Let go: only a start that signs it in can reach it, and only with
+        // a saved connection to sign in with.
+        appState.keptDashboardRuntimes[mac.id] = nil
+        XCTAssertFalse(appState.canStartLiveCallOnFarDashboard(mac.id, profile: "work"))
+        XCTAssertFalse(appState.canStartLiveCallOnFarDashboard(mac.id, profile: "work", reaching: true), "nothing to sign in with")
+        KeychainHelper.saveConnection(HermesConnection(baseUrl: mac.normalizedURL, ticket: "spent"), dashboardID: mac.id)
+        XCTAssertTrue(appState.canStartLiveCallOnFarDashboard(mac.id, profile: "work", reaching: true), "GPT-Live there, read by its saved address")
+        XCTAssertNotNil(appState.voiceModeOnFarDashboard(mac.id, profile: "work", reaching: true))
+        XCTAssertNil(appState.voiceModeOnFarDashboard(mac.id, profile: "work"), "not kept: no far start without reaching")
+        XCTAssertFalse(appState.canStartLiveCallOnFarDashboard(mac.id, profile: "default", reaching: true), "Classic voice there switches")
+        XCTAssertFalse(appState.canStartLiveCallOnFarDashboard(vps.id, profile: "work", reaching: true), "the dashboard on screen's starts as usual")
+
+        // A refused sign-in can't be reached: the start leaves it to the
+        // switch, running nothing and holding nothing.
+        appState.combinedSignInsRefused.insert(mac.id)
+        XCTAssertFalse(appState.canStartLiveCallOnFarDashboard(mac.id, profile: "work", reaching: true))
+        var ran = false
+        let refused: Bool? = await appState.onFarCallDashboardReaching(mac.id, profile: "work", timeout: .milliseconds(200)) {
+            ran = true
+            return true
+        }
+        XCTAssertNil(refused)
+        XCTAssertFalse(ran)
+        XCTAssertEqual(appState.farCallStartsInFlight[mac.id] ?? 0, 0)
+        appState.combinedSignInsRefused.remove(mac.id)
+
+        // Kept again (the quiet sign-in landed): the start runs there, in
+        // that dashboard's scope, with no switch.
+        appState.keep(macKept, for: mac.id)
+        let started: Bool? = await appState.onFarCallDashboardReaching(mac.id, profile: "default") {
+            XCTAssertEqual(appState.activeDashboardID, mac.id)
+            XCTAssertEqual(appState.activeProfile, "default")
+            return true
+        }
+        XCTAssertEqual(started, true)
+        XCTAssertEqual(appState.dashboardIDOnScreen, vps.id, "nothing switched")
+        XCTAssertEqual(appState.farCallStartsInFlight[mac.id] ?? 0, 0, "the start's hold ends with it")
     }
 }
 
@@ -3260,6 +3399,8 @@ extension CrossProfilePresentationCacheTests {
                                              type: HermesCallRequest.type,
                                              call: HermesCallRequest(id: "", kind: .done, title: nil, sessionIDs: ["atlas-chat"]))
         XCTAssertNil(appState.farBotChatPushed(call, in: mac.id), "a call's push switches, as a call does")
+        XCTAssertEqual(appState.farBotChatPushed(call, in: mac.id, callsInPlace: true)?.name, "atlas",
+                       "unless its voice can start there, which the caller checks")
         let tip = ConduitNotificationTarget(profile: "atlas", sessionId: "atlas-tip", dashboardID: mac.id, type: "reply")
         XCTAssertNil(appState.farBotChatPushed(tip, in: mac.id), "an id nothing of that dashboard's names")
         kept.runtime.botChatSessionProfiles["atlas-tip"] = "atlas"
@@ -3577,8 +3718,16 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertNil(appState.sessionLiveStatus(atlasRow), "not read yet")
         counts.farClient = ObjectIdentifier(kept.client)
         kept.runtime.isConnected = true
+        // Each read settles that dashboard's Lock Screen cards too.
+        final class Snapshots { var taken: [String] = [] }
+        let snapshots = Snapshots()
+        appState.farLiveTurnActivitiesRegistrySnapshot = { _, profile, dashboard in
+            snapshots.taken.append("\(dashboard)|\(profile)")
+            return false
+        }
         await appState.refreshFarLiveSessionStatusesIfDue()
         XCTAssertEqual(Set(counts.statusReads), ["default", "atlas"], "each listed profile, by name")
+        XCTAssertEqual(Set(snapshots.taken), ["\(mac.id.uuidString)|default", "\(mac.id.uuidString)|atlas"])
         XCTAssertEqual(appState.sessionLiveStatus(atlasRow), .working)
         XCTAssertEqual(appState.v2RowStatus(for: atlasRow), .running)
         XCTAssertEqual(appState.sessionLiveStatus(macRow), .needsInput)
@@ -3586,8 +3735,11 @@ extension CrossProfilePresentationCacheTests {
         // Read again only after its interval.
         await appState.refreshFarLiveSessionStatusesIfDue()
         XCTAssertEqual(counts.statusReads.count, 2)
+        // A chat at work there: read again at the list's own pace.
+        await appState.refreshFarLiveSessionStatusesIfDue(now: Date().addingTimeInterval(AppState.farLiveStatusWorkingInterval))
+        XCTAssertEqual(counts.statusReads.count, 4, "a working dashboard's read at the screen's pace")
         await appState.refreshFarLiveSessionStatusesIfDue(now: Date().addingTimeInterval(AppState.farLiveStatusInterval + 1))
-        XCTAssertEqual(counts.statusReads.count, 4)
+        XCTAssertEqual(counts.statusReads.count, 6)
         // Its connection down: nothing it read last stands.
         kept.runtime.isConnected = false
         XCTAssertNil(appState.sessionLiveStatus(atlasRow))
@@ -3863,6 +4015,193 @@ extension CrossProfilePresentationCacheTests {
         appState.letGoCombinedDashboard(vps.id)
         XCTAssertNil(appState.combinedDashboardChats[vps.id])
         XCTAssertTrue(appState.otherCombinedDashboardsChats(excluding: []).isEmpty)
+    }
+
+    /// Another combined dashboard's face on Chats' strip narrows All to
+    /// that profile's chats there, in place: no switch, All on, only its
+    /// rows listed. Leaving All, a switch, or that dashboard let go ends it;
+    /// one not kept connected leaves the tap to switch as before.
+    func testAFarFaceOnTheChatsStripNarrowsAllInPlace() async throws {
+        let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations)
+        await appState.switchDashboard(to: vps.id)
+        let kept = try XCTUnwrap(appState.runtime(for: mac.id), "Mac is kept")
+        kept.isConnected = true
+        appState.allProfilesChatsSettings[dashboard: vps.id].isOn = false
+
+        XCTAssertTrue(appState.focusChatsOnFarProfile("atlas", in: mac.id))
+        XCTAssertEqual(appState.activeDashboardID, vps.id, "no switch")
+        XCTAssertTrue(appState.isAllProfilesChatsOn, "All carries the far rows")
+        let focus = try XCTUnwrap(appState.chatsFarProfileInEffect)
+        XCTAssertEqual(focus, ChatsFarProfileFocus(dashboardID: mac.id, profile: "atlas"))
+
+        func row(_ id: String, _ profile: String, on dashboard: UUID?) -> SessionSummary {
+            var row = SessionSummary(id: id, alternateIds: [], title: id, model: "Hermes", updatedLabel: "now",
+                                     profile: profile, source: .chat, isActive: false, isArchived: false, lineageRootId: nil)
+            row.combinedDashboardID = dashboard
+            return row
+        }
+        let rows = [
+            row("here", "atlas", on: nil),
+            row("mac-atlas", "Atlas", on: mac.id),
+            row("mac-default", "default", on: mac.id),
+        ]
+        XCTAssertEqual(V2ChatsView.rows(rows, onFarProfile: focus).map(\.id), ["mac-atlas"],
+                       "its profile's chats there, under any spelling, and none of this dashboard's")
+        XCTAssertEqual(V2ChatsView.rows(rows, onFarProfile: nil).map(\.id), rows.map(\.id))
+
+        // All left: the far profile goes with it, and doesn't come back
+        // with All.
+        appState.setAllProfilesChatsOn(false)
+        XCTAssertNil(appState.chatsFarProfile)
+        appState.setAllProfilesChatsOn(true)
+        XCTAssertNil(appState.chatsFarProfileInEffect)
+
+        // A profile its Hermes no longer lists narrows nothing.
+        XCTAssertTrue(appState.focusChatsOnFarProfile("atlas", in: mac.id))
+        let listed = appState.combinedDashboardChats[mac.id]
+        appState.combinedDashboardChats[mac.id] = CombinedDashboardChats(
+            bridge: ObjectIdentifier(appState), profiles: ["default"], sessions: [], at: Date())
+        XCTAssertNil(appState.chatsFarProfileInEffect, "a deleted far profile doesn't hide every chat")
+        appState.combinedDashboardChats[mac.id] = listed
+
+        // Its dashboard let go: gone, and it doesn't come back with it.
+        XCTAssertTrue(appState.focusChatsOnFarProfile("atlas", in: mac.id))
+        appState.letGoCombinedDashboard(mac.id)
+        XCTAssertNil(appState.chatsFarProfile, "a dashboard no longer kept narrows nothing")
+        XCTAssertFalse(appState.focusChatsOnFarProfile("atlas", in: mac.id), "not kept: the tap switches")
+        XCTAssertFalse(appState.focusChatsOnFarProfile("default", in: vps.id), "the one on screen is a profile pick")
+    }
+
+    /// A far face on Tasks' strip shows that dashboard's profile in place:
+    /// what Tasks reads and does runs on its kept runtime, its profile and
+    /// a bot state of its own, so its jobs never land on the screen's bot,
+    /// and a Task made inside carries the scope on. The dashboard let go
+    /// ends it.
+    func testAFarFaceOnTheTasksStripShowsItsTasksInPlace() async throws {
+        let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations)
+        await appState.switchDashboard(to: vps.id)
+        let kept = try XCTUnwrap(appState.runtime(for: mac.id), "Mac is kept")
+        kept.isConnected = true
+        let screenProfile = appState.activeProfile
+        appState.cronJobs = [CronJob(enabled: true, id: "here", scheduleDisplay: "every 1h")]
+
+        XCTAssertNil(appState.tasksScope)
+        XCTAssertTrue(appState.focusTasksOnFarProfile("atlas", in: mac.id))
+        XCTAssertEqual(appState.activeDashboardID, vps.id, "no switch")
+        XCTAssertEqual(appState.tasksFarProfileInEffect, ChatsFarProfileFocus(dashboardID: mac.id, profile: "atlas"))
+        XCTAssertEqual(appState.tasksDashboardID, mac.id)
+
+        // Read on its runtime, its profile and its own jobs.
+        let (dashboard, profile, jobs) = appState.readingTasksRuntime {
+            (appState.activeDashboardID, appState.activeProfile, appState.cronJobs.map(\.id))
+        }
+        XCTAssertEqual(dashboard, mac.id)
+        XCTAssertEqual(profile, "atlas")
+        XCTAssertEqual(jobs, [], "the screen's jobs aren't the far profile's")
+        appState.readingTasksRuntime {
+            appState.cronJobs = [CronJob(enabled: true, id: "there", scheduleDisplay: "every 2h")]
+        }
+        XCTAssertEqual(appState.cronJobs.map(\.id), ["here"], "the far profile's jobs never land on the screen's bot")
+        XCTAssertEqual(appState.activeProfile, screenProfile)
+        XCTAssertEqual(appState.readingTasksRuntime { appState.cronJobs.map(\.id) }, ["there"])
+
+        // Across awaits, and in a Task made inside.
+        let (farProfile, spawned) = await appState.actingOnTasksRuntime {
+            let profile = appState.activeProfile
+            let spawned = await Task { @MainActor in appState.cronJobs.map(\.id) }.value
+            return (profile, spawned)
+        }
+        XCTAssertEqual(farProfile, "atlas")
+        XCTAssertEqual(spawned, ["there"])
+        // Off Tasks (the drawer's sheets), the one on screen's.
+        XCTAssertEqual(appState.readingTasksRuntime(if: false) { appState.cronJobs.map(\.id) }, ["here"])
+
+        // A task opened for the one on screen (a Pulse card) shows its board.
+        appState.kanbanTaskOpenRequest = KanbanTaskOpenRequest(taskID: "t1", dashboardID: vps.id)
+        XCTAssertNil(appState.tasksFarProfile, "the request's dashboard's board shows")
+        appState.kanbanTaskOpenRequest = nil
+
+        // A sheet opened on the far profile saves there or nowhere.
+        XCTAssertTrue(appState.focusTasksOnFarProfile("atlas", in: mac.id))
+        let openedOn = appState.tasksFocus(ifReads: true)
+        XCTAssertEqual(openedOn, ChatsFarProfileFocus(dashboardID: mac.id, profile: "atlas"))
+        XCTAssertNil(appState.tasksFocus(ifReads: false), "a sheet from elsewhere is the one on screen's")
+        appState.clearTasksFarProfile()
+        XCTAssertFalse(appState.onTasksRuntime(openedOn: openedOn) { XCTFail("never runs on the one on screen") },
+                       "its far profile gone, nothing saved to the one on screen")
+        XCTAssertTrue(appState.onTasksRuntime(openedOn: nil) {})
+
+        // A switch to another dashboard ends it.
+        XCTAssertTrue(appState.focusTasksOnFarProfile("atlas", in: mac.id))
+        await appState.switchDashboard(to: mac.id)
+        XCTAssertNil(appState.tasksFarProfile, "the one switched to shows its own Tasks")
+        await appState.switchDashboard(to: vps.id)
+        try XCTUnwrap(appState.runtime(for: mac.id), "Mac is kept again").isConnected = true
+
+        // The dashboard let go ends it.
+        XCTAssertTrue(appState.focusTasksOnFarProfile("atlas", in: mac.id))
+        appState.letGoCombinedDashboard(mac.id)
+        XCTAssertNil(appState.tasksFarProfile)
+        XCTAssertNil(appState.tasksScope)
+        XCTAssertEqual(appState.readingTasksRuntime { appState.cronJobs.map(\.id) }, ["here"])
+        XCTAssertFalse(appState.focusTasksOnFarProfile("atlas", in: mac.id), "not kept: the tap switches")
+        XCTAssertFalse(appState.focusTasksOnFarProfile("default", in: vps.id), "the one on screen is a profile pick")
+    }
+
+    /// A read whose profile list no longer has the far profile Chats or
+    /// Tasks shows ends both for good, so the profile made again later
+    /// under the same name doesn't bring them back untapped.
+    func testAFarProfileItsHermesNoLongerListsEndsBothFocuses() async throws {
+        let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations)
+        await appState.switchDashboard(to: vps.id)
+        let kept = try XCTUnwrap(appState.runtime(for: mac.id), "Mac is kept")
+        kept.isConnected = true
+        XCTAssertTrue(appState.focusChatsOnFarProfile("atlas", in: mac.id))
+        XCTAssertTrue(appState.focusTasksOnFarProfile("atlas", in: mac.id))
+
+        // Still listed (any spelling): both stand.
+        appState.combinedDashboardChats[mac.id] = CombinedDashboardChats(
+            bridge: ObjectIdentifier(appState), profiles: ["default", "Atlas"], sessions: [], at: Date())
+        appState.endFarFocusesNoLongerListed(on: mac.id)
+        XCTAssertNotNil(appState.chatsFarProfile)
+        XCTAssertNotNil(appState.tasksFarProfile)
+
+        // Another dashboard's read leaves them alone.
+        appState.endFarFocusesNoLongerListed(on: vps.id)
+        XCTAssertNotNil(appState.chatsFarProfile)
+
+        // Gone from its Hermes: both end, and stay ended once it's back.
+        appState.combinedDashboardChats[mac.id] = CombinedDashboardChats(
+            bridge: ObjectIdentifier(appState), profiles: ["default"], sessions: [], at: Date())
+        appState.endFarFocusesNoLongerListed(on: mac.id)
+        XCTAssertNil(appState.chatsFarProfile)
+        XCTAssertNil(appState.tasksFarProfile)
+        appState.combinedDashboardChats[mac.id] = CombinedDashboardChats(
+            bridge: ObjectIdentifier(appState), profiles: ["default", "atlas"], sessions: [], at: Date())
+        XCTAssertNil(appState.chatsFarProfileInEffect)
+        XCTAssertNil(appState.tasksFarProfileInEffect)
+    }
+
+    /// What the phone shares goes to the dashboard it was turned on for
+    /// through that one's kept connection while another combined one is on
+    /// screen, and through none once it's let go (the pass then pauses).
+    func testSharedPhoneDataGoesThroughAKeptDashboardsConnection() async throws {
+        let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        let (appState, mac, vps, _, _) = try await combinedDashboards(operations: operations)
+        await appState.switchDashboard(to: vps.id)
+        XCTAssertTrue(appState.contextUploadBridge(for: vps.id) === appState.dashboardTicketBridge, "the one on screen's")
+        let kept = try XCTUnwrap(appState.keptDashboardRuntimes[mac.id], "Mac is kept")
+        let runtime = try XCTUnwrap(appState.runtime(for: mac.id))
+        runtime.isConnected = false
+        XCTAssertNil(appState.contextUploadBridge(for: mac.id), "a kept connection that's down takes nothing")
+        runtime.isConnected = true
+        XCTAssertTrue(appState.contextUploadBridge(for: mac.id) === kept.bridge, "its kept connection, no switch")
+        XCTAssertEqual(appState.activeDashboardID, vps.id, "no switch")
+        appState.letGoCombinedDashboard(mac.id)
+        XCTAssertNil(appState.contextUploadBridge(for: mac.id), "let go: nothing to send through")
     }
 
     /// A strip chip whose profile its Hermes deleted since the last read
@@ -4359,6 +4698,16 @@ extension CrossProfilePresentationCacheTests {
             counts.reads += 1
             return BotRosterSnapshot(bots: [bot("raiden"), bot("nahida", hidden: true)], supportsBotProtocol: true)
         }
+
+        // No other dashboard's bots read yet: the grid is this dashboard's
+        // own, in the roster's order, whatever the group's saved order says.
+        appState.botRoster = [bot("furina"), bot("zhongli")]
+        appState.combinedBotsHomeOrder = [CombinedBotsHomeOrder.key(vps.id, "zhongli"), CombinedBotsHomeOrder.key(vps.id, "furina")]
+        XCTAssertTrue(appState.otherCombinedDashboardsBots.isEmpty)
+        let alone = appState.combinedBotsHomeItems(own: appState.shownBotRoster)
+        XCTAssertEqual(alone.map(\.bot.name), ["furina", "zhongli"])
+        XCTAssertEqual(alone.map(\.dashboardID), [vps.id, vps.id])
+        appState.combinedBotsHomeOrder = []
 
         await appState.readOtherCombinedDashboardsBots()
         let section = try XCTUnwrap(appState.otherCombinedDashboardsBots.first)

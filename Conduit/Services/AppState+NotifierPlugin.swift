@@ -81,12 +81,14 @@ extension AppState {
         var runtime: NotifierPluginStatus.Runtime?
         var managedBy: String?
         var hermesName: String?
+        var hermesID: String?
         do {
             let response = try await bridge.requestJSON(path: NotifierPluginStatus.path)
             state = NotifierPluginStatus.state(from: response)
             runtime = NotifierPluginStatus.runtime(from: response)
             managedBy = NotifierPluginStatus.managedBy(from: response)
             hermesName = NotifierPluginStatus.hermesName(from: response)
+            hermesID = NotifierPluginStatus.hermesID(from: response)
         } catch {
             state = NotifierPluginStatus.state(from: error)
         }
@@ -133,7 +135,7 @@ extension AppState {
         NotifierPluginStatus.Remembered.remember(notifierPlugin.managedBy, for: activeDashboardID, in: defaults)
         NotifierPluginStatus.Remembered.remember(state, for: activeDashboardID, in: defaults)
         // Its Hermes' own name, for a dashboard whose address names nothing.
-        if case .reported = state { noteDashboardHermesName(activeDashboardID, hermesName) }
+        if case .reported = state { noteDashboardHermesName(activeDashboardID, hermesName, hermesID: hermesID) }
         linkedRoomInvitesReported(before: couldInviteLinkedPeople, approvals: couldAnswerRoomApprovals)
         Task { await refreshLatestNotifierPluginVersion() }
         clearSettledNotifierPluginUpdateOutcome()
@@ -192,7 +194,8 @@ extension AppState {
         NotifierPluginStatus.Remembered.remember(notifierPlugin.managedBy, for: activeDashboardID, in: defaults)
         NotifierPluginStatus.Remembered.remember(state, for: activeDashboardID, in: defaults)
         // An update that brings the name lands it with the report.
-        noteDashboardHermesName(activeDashboardID, NotifierPluginStatus.hermesName(from: json))
+        noteDashboardHermesName(activeDashboardID, NotifierPluginStatus.hermesName(from: json),
+                                hermesID: NotifierPluginStatus.hermesID(from: json))
         linkedRoomInvitesReported(before: couldInviteLinkedPeople, approvals: couldAnswerRoomApprovals)
         clearSettledNotifierPluginUpdateOutcome()
         // An update that stops (or starts) keeping feeds.

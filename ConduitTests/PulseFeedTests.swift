@@ -1646,6 +1646,45 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertEqual(PulseClient.quietCapability, "pulse_quiet")
     }
 
+    /// Eric, 2026-12-17: a calendar entry's card says what to know before
+    /// it, each line naming where it came from (plugin `pulse-prep`).
+    func testAPrepDecodesItsSourcedLinesAndDrawsPlainWithoutThem() throws {
+        func look(_ text: String) throws -> PulseLook {
+            try XCTUnwrap(PulseLook(json: try JSONSerialization.jsonObject(with: Data(text.utf8))))
+        }
+        let prep = try look("""
+        {"shape": "prep", "line": "Get ready for the lease renewal at 14:00", "facts": {"event": "Lease renewal", "at": "2026-10-14T14:00",
+         "lines": [{"text": "Dana still owes you the quote.", "from": "memory", "item_id": 41, "title": "Dana owes a quote"},
+                   {"text": "You want a two-year term.", "from": "chat", "chat_id": "s1", "title": "Lease"},
+                   {"text": "", "from": "chat"}, {"text": "From nowhere.", "from": "web"}]},
+         "actions": [{"label": "Get ready", "does": "ask", "say": "Help me get ready."}]}
+        """)
+        guard case let .prep(lines) = prep.body else { return XCTFail("not prep") }
+        XCTAssertEqual(lines.map(\.text), ["Dana still owes you the quote.", "You want a two-year term."])
+        XCTAssertEqual(lines.map(\.source), [.memory, .chat])
+        XCTAssertEqual(lines.map(\.title), ["Dana owes a quote", "Lease"])
+        XCTAssertEqual(prep.ask?.value, "Help me get ready.")
+        XCTAssertEqual(PulseLookStyle(prep.body).place, .under)
+        XCTAssertEqual(try look(#"{"shape": "prep", "facts": {"lines": []}}"#).body, .plain)
+        XCTAssertEqual(PulseCardKind.topic("prep"), AppLocalization.string("Getting ready"))
+        // The widget heads it the same way.
+        XCTAssertEqual(PulseWidgetFeed.headingKey(kind: "noticed", topic: "prep"), "Getting ready")
+    }
+
+    func testFeedSaysWhatPulseLostSightOf() throws {
+        let page = try XCTUnwrap(PulseFeedPage(json: json("""
+        {"cards": [], "lost_access": [{"source": "phone", "device": "Ul'dah", "since": 1791954300, "what": ["calendar"]},
+                                      {"source": "location", "device": "", "since": 1791954300},
+                                      {"source": "inbox", "since": 1791954300}, {"source": "phone"}]}
+        """)))
+        XCTAssertEqual(page.lostAccess.map(\.source), [.phone, .location])
+        XCTAssertEqual(page.lostAccess.map(\.device), ["Ul'dah", ""])
+        XCTAssertEqual(page.lostAccess[0].since, Date(timeIntervalSince1970: 1791954300))
+        XCTAssertTrue(page.lostAccess[0].line.contains("Ul'dah"))
+        XCTAssertTrue(page.lostAccess[1].line.contains(AppLocalization.string("your phone", table: .pulse)))
+        XCTAssertEqual(try XCTUnwrap(PulseFeedPage(json: json(#"{"cards": []}"#))).lostAccess, [])
+    }
+
     func testFeedSaysWhenPulsesTurnsKeepFailing() throws {
         let failing = try XCTUnwrap(PulseFeedPage(json: json("""
         {"cards": [], "trouble": "Pulse's last 46 turns didn't get through, since Sun 29 Nov 20:23. "}

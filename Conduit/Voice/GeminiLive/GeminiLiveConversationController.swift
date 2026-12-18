@@ -311,6 +311,9 @@ final class GeminiLiveConversationController: ObservableObject {
         let text: String
     }
     @Published private(set) var finishedTurn: FinishedTurn?
+    /// Whether the call's model takes a photo from the call screen's
+    /// Camera: not the Bailian Token Plan's voice-only qwen-audio.
+    @Published private(set) var takesPhotos = true
 
     var isActive: Bool {
         switch phase {
@@ -628,6 +631,8 @@ final class GeminiLiveConversationController: ObservableObject {
         isSpeakerMuted = false
         output.setMuted(false)
         phase = .connecting
+        // The new call's host says again whether it takes photos.
+        takesPhotos = true
         transcript = []
         finishedTurn = nil
         hasSentOpening = false
@@ -1206,6 +1211,7 @@ final class GeminiLiveConversationController: ObservableObject {
             // The model the host names decides, not the setting alone: a
             // Thinking level asked of an older model connects without one.
             if let thinks = session?.connectionThinks { tools.holdsJobCalls = !thinks }
+            if let session, takesPhotos != session.takesPhotos { takesPhotos = session.takesPhotos }
             if audioPaused, !restartAudioAfterPause(audioReturned: false) {
                 // Still paused: the microphone stays off until the other
                 // sound ends, and nothing is sent the user can't hear.
@@ -1719,8 +1725,10 @@ final class GeminiLiveConversationController: ObservableObject {
 
     /// Whether a photo can go to the model now: a connection is up and the
     /// call isn't ending.
+    /// A Token Plan call takes no photo: one added stays on the chat, and the
+    /// model hears it's there, unseen.
     var canShowPhoto: Bool {
-        isActive && endRequestedAt == nil && session?.isReady == true
+        isActive && endRequestedAt == nil && session?.isReady == true && takesPhotos
     }
 
     /// A photo the user showed the call (the call screen's Camera), sent at

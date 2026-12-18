@@ -30,9 +30,18 @@ enum KeychainHelper {
         /// Changes an existing item's accessibility class, which a data
         /// update never does.
         func setAccessibility(_ accessibility: CFString, for query: [String: Any]) -> Int32
+        /// errSecSuccess when an item matches, errSecItemNotFound when none
+        /// does, anything else when the Keychain couldn't be read just now.
+        func status(for query: [String: Any]) -> Int32
     }
 
     struct SystemKeychainBackend: Backend {
+        func status(for query: [String: Any]) -> Int32 {
+            var read = query
+            read[kSecMatchLimit as String] = kSecMatchLimitOne
+            return SecItemCopyMatching(read as CFDictionary, nil)
+        }
+
         func data(for query: [String: Any]) -> Data? {
             var read = query
             read[kSecReturnData as String] = true
@@ -111,9 +120,11 @@ enum KeychainHelper {
     private static let pendingServerSignOutsKey = "hermes-conduit.pending-server-sign-outs.v1"
     private static let pushRegistrationKey = "hermes-conduit.push-registration.v1"
     private static let customHeadersKey = "hermes-conduit.custom-headers.v1"
+    static let clientCertificatesKey = "hermes-conduit.client-certificates.v1"
     private static let healthSyncKeyAccount = "hermes-conduit.health-sync-key.v1"
     private static let phoneSyncKeyAccount = "hermes-conduit.phone-sync-key.v1"
     private static let shortcutInboxKeyAccount = "hermes-conduit.shortcut-inbox-key.v1"
+    private static let hermesCloudAccount = "hermes-conduit.hermes-cloud.v1"
     private static let service = "com.milim.conduit"
 
     static func saveConnection(_ conn: HermesConnection) {
@@ -190,6 +201,33 @@ enum KeychainHelper {
         guard let data = load(account: customHeadersKey),
               let headers = try? JSONDecoder().decode([String: [CustomHeader]].self, from: data) else { return [:] }
         return headers
+    }
+
+    /// Client certificates (mTLS), keyed by secure server origin
+    /// (ClientCertificates.swift): each PKCS #12 file with its password.
+    /// Readable after first unlock like the extra headers, so background
+    /// reconnects pass a proxy that asks for one too.
+    /// Whether the certificates were written.
+    @discardableResult
+    static func saveClientCertificates(_ certificates: [String: StoredClientCertificate]) -> Bool {
+        guard !certificates.isEmpty else {
+            delete(account: clientCertificatesKey)
+            // A refused delete leaves the record: say so, as a refused write does.
+            return backend.status(for: scopedQuery(account: clientCertificatesKey)) == errSecItemNotFound
+        }
+        guard let data = try? JSONEncoder().encode(certificates) else { return false }
+        return save(data, account: clientCertificatesKey, accessibility: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+    }
+
+    /// The saved certificates, an empty map when there are none, or nil when
+    /// the Keychain couldn't be read (or the record decoded): then the store
+    /// neither caches nor writes, so one edit never overwrites the others.
+    static func loadClientCertificates() -> [String: StoredClientCertificate]? {
+        if let data = load(account: clientCertificatesKey) {
+            return try? JSONDecoder().decode([String: StoredClientCertificate].self, from: data)
+        }
+        let scoped = backend.status(for: scopedQuery(account: clientCertificatesKey))
+        return scoped == errSecItemNotFound ? [:] : nil
     }
 
     /// The raw legacy global Cloudflare record (origin included), read only
@@ -279,11 +317,30 @@ enum KeychainHelper {
         delete(account: "\(shortcutInboxKeyAccount).\(scope)")
     }
 
+    // MARK: Hermes Cloud
+
+    /// The Nous Portal sign-in and the agent addresses it last listed
+    /// (HermesCloudPortal). This device only, readable after first unlock:
+    /// a background reconnect renews an agent's grant with it.
+    @discardableResult
+    static func saveHermesCloudState(_ data: Data) -> Bool {
+        save(data, account: hermesCloudAccount)
+    }
+
+    static func loadHermesCloudState() -> Data? {
+        load(account: hermesCloudAccount)
+    }
+
+    static func clearHermesCloudState() {
+        delete(account: hermesCloudAccount)
+    }
+
     // MARK: Dashboard registry (multi-server, #148)
 
     static let dashboardRegistryAccount = "hermes-conduit.dashboard-registry.v1"
 
-    static func saveDashboardRegistryData(_ data: Data) {
+    @discardableResult
+    static func saveDashboardRegistryData(_ data: Data) -> Bool {
         save(data, account: dashboardRegistryAccount)
     }
 
@@ -291,11 +348,29 @@ enum KeychainHelper {
         load(account: dashboardRegistryAccount)
     }
 
-    /// Removes the registry record. Used by tests to reset cross-test
-    /// Keychain state; production never deletes the registry (migration
-    /// idempotency depends on its presence).
+    /// Removes the registry record and its set-aside copy. Used by tests to
+    /// reset cross-test Keychain state; production never deletes the
+    /// registry (migration idempotency depends on its presence).
     static func clearDashboardRegistry() {
         delete(account: dashboardRegistryAccount)
+        clearSetAsideDashboardRegistry()
+    }
+
+    /// A registry record this build couldn't read in full (a newer build's,
+    /// or damaged), kept for a build that can (issue 4706).
+    static let setAsideDashboardRegistryAccount = "hermes-conduit.dashboard-registry.v1.set-aside"
+
+    @discardableResult
+    static func saveSetAsideDashboardRegistryData(_ data: Data) -> Bool {
+        save(data, account: setAsideDashboardRegistryAccount)
+    }
+
+    static func loadSetAsideDashboardRegistryData() -> Data? {
+        load(account: setAsideDashboardRegistryAccount)
+    }
+
+    static func clearSetAsideDashboardRegistry() {
+        delete(account: setAsideDashboardRegistryAccount)
     }
 
     // MARK: Dashboard-scoped secure records (multi-server, #148)
@@ -429,6 +504,37 @@ enum KeychainHelper {
         )
     }
 
+    /// Moves one dashboard's scoped records (ticket, cookie mirror, native
+    /// grant, password, Cloudflare token) to another: each goes only where
+    /// the other has none of its own, and leaves once the other has one
+    /// (issue 4710, a set-aside row skipped for one at its address).
+    @discardableResult
+    static func moveScopedRecords(from source: UUID, to target: UUID) -> Bool {
+        guard source != target else { return true }
+        var moved = true
+        let bases: [(String, CFString)] = [
+            (key, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly),
+            (dashboardCookieKey, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly),
+            (nativeOAuthTokensKey, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly),
+            (credentialsKey, credentialsAccessibility),
+            (cloudflareAccessKey, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly),
+        ]
+        for (base, accessibility) in bases {
+            let from = scopedAccount(base, dashboardID: source)
+            guard let data = load(account: from) else { continue }
+            let to = scopedAccount(base, dashboardID: target)
+            if load(account: to) == nil, !save(data, account: to, accessibility: accessibility) {
+                moved = false
+                continue
+            }
+            // A delete refused leaves a copy under an id no row has, which
+            // nothing reads; the move counts as done, so a retry can't copy
+            // it back over a later sign-out of the row kept.
+            delete(account: from)
+        }
+        return moved
+    }
+
     /// Whether the record was written.
     @discardableResult
     private static func save(
@@ -484,5 +590,12 @@ enum KeychainHelper {
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrAccount as String: account
         ]
+    }
+}
+
+extension KeychainHelper.Backend {
+    /// Backends with no read errors of their own (the tests' in-memory ones).
+    func status(for query: [String: Any]) -> Int32 {
+        data(for: query) == nil ? errSecItemNotFound : errSecSuccess
     }
 }

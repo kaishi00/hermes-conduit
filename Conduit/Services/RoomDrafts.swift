@@ -392,6 +392,17 @@ extension BotMentions {
         }
         return handles
     }
+
+    /// The @handle a bot joining a room would take, beside the handles its
+    /// members have (issue 4704): its mention tag, else its profile handle,
+    /// as `roomHandles` picks. Nil when both are taken.
+    static func roomHandle(for bot: BotProfile, besides taken: [String]) -> String? {
+        let used = Set(["all", "everyone", "user"] + taken.map { $0.lowercased() })
+        for tag in [mentionTag(for: bot), handle(for: bot)] where isValidMentionToken(tag) && !used.contains(tag.lowercased()) {
+            return tag
+        }
+        return nil
+    }
 }
 
 extension AppState {

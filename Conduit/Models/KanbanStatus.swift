@@ -70,7 +70,7 @@ struct KanbanStatusPresentation: Equatable, Identifiable {
         case "running":
             return .init(rawValue: rawValue, displayName: AppLocalization.string("Running"), systemImage: "arrow.triangle.2.circlepath", tint: .green, sortOrder: 4, isVisibleOnBoard: true, isManuallySelectable: false, isTaskCreatable: false, isBackendControlled: true)
         case "blocked":
-            return .init(rawValue: rawValue, displayName: AppLocalization.string("Blocked", table: .tasks), systemImage: "exclamationmark.octagon", tint: .red, sortOrder: 5, isVisibleOnBoard: true, isManuallySelectable: true, isTaskCreatable: true, isBackendControlled: false)
+            return .init(rawValue: rawValue, displayName: AppLocalization.string("Blocked"), systemImage: "exclamationmark.octagon", tint: .red, sortOrder: 5, isVisibleOnBoard: true, isManuallySelectable: true, isTaskCreatable: true, isBackendControlled: false)
         case "review":
             // Locked upstream: entered/exited through the dispatcher's claim
             // path, not by arbitrary status assignment.

@@ -32,6 +32,16 @@ final class InMemoryKeychainBackend: KeychainHelper.Backend {
     /// and writing them fails as it does on a device.
     var phoneLocked = false
 
+    /// Accounts whose writes fail, as a full or broken Keychain's would.
+    var failingAccounts: Set<String> = []
+
+    /// Called with the account after each write that landed, so a test can
+    /// fail the next one.
+    var afterWrite: ((String) -> Void)?
+
+    /// Accounts whose deletes the Keychain refuses.
+    var failingDeletes: Set<String> = []
+
     private func availableNow(accessibility: String?) -> Bool {
         guard phoneLocked else { return true }
         let whenUnlocked = [
@@ -56,7 +66,9 @@ final class InMemoryKeychainBackend: KeychainHelper.Backend {
             return errSecItemNotFound
         }
         guard readableNow(key) else { return errSecInteractionNotAllowed }
+        guard !failingAccounts.contains(key.account) else { return errSecIO }
         storage[key] = data
+        afterWrite?(key.account)
         return errSecSuccess
     }
 
@@ -64,13 +76,15 @@ final class InMemoryKeychainBackend: KeychainHelper.Backend {
         guard let key = key(for: query) else { return errSecParam }
         let accessibility = query[kSecAttrAccessible as String] as? String
         guard availableNow(accessibility: accessibility) else { return errSecInteractionNotAllowed }
+        guard !failingAccounts.contains(key.account) else { return errSecIO }
         storage[key] = query[kSecValueData as String] as? Data
         accessibilityClasses[key] = accessibility
+        afterWrite?(key.account)
         return errSecSuccess
     }
 
     func delete(_ query: [String: Any]) {
-        if let key = key(for: query) {
+        if let key = key(for: query), !failingDeletes.contains(key.account) {
             storage.removeValue(forKey: key)
             accessibilityClasses.removeValue(forKey: key)
         }

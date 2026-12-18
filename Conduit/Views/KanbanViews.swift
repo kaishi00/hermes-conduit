@@ -402,6 +402,10 @@ struct KanbanView: View {
     /// up; the drawer's board takes each (`SidebarKanbanView`).
     @EnvironmentObject private var updates: V2ShownUpdates
     private var appState: AppState { updates.appState }
+    /// V2's Tasks: the board is the dashboard's Tasks shows, another
+    /// combined one's in place through its kept connection
+    /// (`AppState.tasksScope`); the drawer's is always the one on screen's.
+    @Environment(\.readsFarTasks) private var readsFarTasks
     @State private var store: KanbanStore
     /// The dashboard (`serverIdentityKey`) the store was last pointed at.
     /// The board shows only once it matches, so nothing the store held
@@ -475,7 +479,14 @@ struct KanbanView: View {
     @State private var showFilters = false
     @State private var assigneeFilter: String?
     @State private var tenantFilter: String?
-    @AppStorage("conduit.kanbanGroupRunningByProfile") private var groupRunningByProfile = false
+    /// Read through the Tasks tab's updates, which list the key
+    /// (`V2TasksView.defaultsKeys`): an `@AppStorage` view redraws on every
+    /// write to the defaults, whatever its key, so the hidden board did.
+    private var groupRunningByProfile: Bool {
+        get { updates.defaults.bool(forKey: Self.groupRunningByProfileKey) }
+        nonmutating set { updates.set(newValue, forKey: Self.groupRunningByProfileKey) }
+    }
+    static let groupRunningByProfileKey = "conduit.kanbanGroupRunningByProfile"
     /// V3C multi-select + bulk operations. Selection belongs to ONE exact
     /// board/server context captured when selection mode begins; the selected
     /// IDs alone are never ownership.
@@ -493,8 +504,18 @@ struct KanbanView: View {
     @State private var bulkNoticeState = KanbanBulkNoticeState()
     @State private var bulkPriorityValue = 0
 
+    /// Read on the dashboard the board shows (`readsFarTasks`).
+    private func onBoardDashboard<T>(_ body: () -> T) -> T {
+        readsFarTasks ? appState.readingTasksRuntime(body) : body()
+    }
+
+    /// The bridge to the dashboard the board shows.
+    private var boardBridge: DashboardTicketBridge? { onBoardDashboard { appState.dashboardTicketBridge } }
+    /// The dashboard the board shows.
+    private var boardDashboardID: UUID? { onBoardDashboard { appState.activeDashboardID } }
+
     private var bridgeIdentity: ObjectIdentifier? {
-        appState.dashboardTicketBridge.map { ObjectIdentifier($0) }
+        boardBridge.map { ObjectIdentifier($0) }
     }
 
     // MARK: - V3C selection state
@@ -539,7 +560,7 @@ struct KanbanView: View {
     /// older lookup that finishes later changes nothing.
     private func openRequestedTask() {
         guard shell.isTabActive, let request = appState.kanbanTaskOpenRequest, openingRequest != request.id else { return }
-        guard request.dashboardID == appState.activeDashboardID else {
+        guard request.dashboardID == boardDashboardID else {
             appState.kanbanTaskOpenRequest = nil
             return
         }
@@ -553,7 +574,7 @@ struct KanbanView: View {
             }
             // Still the request, on its dashboard, with Tasks showing: one left behind opens nothing.
             let current = {
-                appState.kanbanTaskOpenRequest?.id == request.id && appState.activeDashboardID == request.dashboardID
+                appState.kanbanTaskOpenRequest?.id == request.id && boardDashboardID == request.dashboardID
                     && shell.isTabActive
             }
             do {
@@ -614,7 +635,7 @@ struct KanbanView: View {
     private var liveEventsKey: String {
         KanbanLiveUpdateSupport.streamKey(
             bridgeIdentity: bridgeIdentity,
-            baseURL: appState.dashboardTicketBridge?.baseURL ?? "",
+            baseURL: boardBridge?.baseURL ?? "",
             configurationGeneration: store.currentConfigurationGeneration,
             loadedBoardSlug: store.loadedBoardSlug,
             includeArchived: includeArchived
@@ -626,7 +647,7 @@ struct KanbanView: View {
     /// refresh plus a touched-detail publication. Socket failures are silent
     /// here by design - the ordinary poll keeps Kanban usable.
     private func runLiveEventStream() async {
-        guard let bridge = appState.dashboardTicketBridge,
+        guard let bridge = boardBridge,
               let stamp = store.loadedContextStamp,
               store.isSelectedSnapshotLoaded,
               let watermark = KanbanLiveUpdateSupport.initialWatermark(from: store.board) else {
@@ -706,18 +727,20 @@ struct KanbanView: View {
     }
 
     private var serverIdentityKey: String {
-        "\(String(describing: bridgeIdentity))|\(appState.dashboardTicketBridge?.baseURL ?? "")|\(appState.activeDashboardID?.uuidString ?? "")"
+        "\(String(describing: bridgeIdentity))|\(boardBridge?.baseURL ?? "")|\(boardDashboardID?.uuidString ?? "")"
     }
 
     /// Points the store at the open dashboard, and shows what the board
     /// showed last time there (#1533), before the first frame and offline
     /// too.
     private func configureStore() {
-        let dashboardURL = appState.activeDashboardID.flatMap { appState.savedDashboardRegistry.dashboard(with: $0)?.normalizedURL }
+        let bridge = boardBridge
+        let dashboardURL = boardDashboardID.flatMap { appState.savedDashboardRegistry.dashboard(with: $0)?.normalizedURL }
         store.configure(
-            requester: appState.dashboardTicketBridge,
-            serverIdentity: appState.dashboardTicketBridge?.baseURL ?? dashboardURL ?? "",
-            answers: appState.screenAnswers(profile: AppState.KeptRoute.everyProfile)
+            requester: bridge,
+            serverIdentity: bridge?.baseURL ?? dashboardURL ?? "",
+            // Kept under the dashboard it shows, as Pulse's far task store keeps them.
+            answers: onBoardDashboard { appState.screenAnswers(profile: AppState.KeptRoute.everyProfile) }
         )
         configuredServerKey = serverIdentityKey
     }
@@ -823,6 +846,7 @@ struct KanbanView: View {
         .sheet(item: $selectedTask) { task in
             KanbanTaskDetailView(task: task)
                 .environment(store)
+                .environment(\.readsFarTasks, readsFarTasks)
                 .environmentObject(appState)
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
@@ -830,6 +854,7 @@ struct KanbanView: View {
         .sheet(isPresented: $showNewTask) {
             KanbanTaskComposerView(initialStatus: newTaskStatus, expectedContext: newTaskContext)
                 .environment(store)
+                .environment(\.readsFarTasks, readsFarTasks)
                 .environmentObject(appState)
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
@@ -868,7 +893,7 @@ struct KanbanView: View {
                 includeArchived: $includeArchived,
                 assigneeFilter: $assigneeFilter,
                 tenantFilter: $tenantFilter,
-                groupRunningByProfile: $groupRunningByProfile
+                groupRunningByProfile: Binding(get: { groupRunningByProfile }, set: { groupRunningByProfile = $0 })
             )
             .environment(store)
             .foldAwareDetents([.medium])

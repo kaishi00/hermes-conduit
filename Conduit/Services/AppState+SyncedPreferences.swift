@@ -83,6 +83,8 @@ extension AppState {
         controller.keepLedgers(dashboardIDs: Set(savedDashboardRegistry.dashboards.map(\.id.uuidString)))
 
         let profile = activeProfile
+        let owedDashboard = activeDashboardID
+        let owed = owedSyncedKeys(owedDashboard)
         let path = DashboardPath.withProfile(SyncedPreferencesEngine.path, profile: profile)
         // Another host or profile by the time an answer comes: its values
         // aren't this one's.
@@ -122,6 +124,14 @@ extension AppState {
             let before = SyncedPreferencesEngine.snapshot(slots)
             var changes = SyncedPreferencesEngine.changes(slots: slots, ledger: ledger, host: host, start: start)
             if sendsUnsentCategories { changes[ChatCategories.syncKey] = chatCategories.value ?? NSNull() }
+            // Changed here while this dashboard was off screen: sent over the
+            // host's copy on a first sync too (a later one already sends
+            // what differs from its ledger).
+            if ledger == nil, start == .useHost {
+                for slot in slots where owed.contains(slot.key) && changes[slot.key] == nil {
+                    changes[slot.key] = slot.read() ?? NSNull()
+                }
+            }
             // A value held back during a call isn't owed here: syncWhenReleased
             // brings it once the call ends.
             if onlyIfChanged, ledger != nil, changes.isEmpty { return }
@@ -143,6 +153,7 @@ extension AppState {
                 slots: slots, uploaded: Set(changes.keys), ledger: ledger, before: before
             )
             controller.setLedger(entry, for: scope)
+            clearSyncedKeysOwed(owed, dashboardID: owedDashboard)
             noteScreenChatCategoriesSynced(host: values, sentUnsent: sendsUnsentCategories, profile: profile)
             if !(entry.held?.isEmpty ?? true) {
                 controller.syncWhenReleased(isHeld: { [weak self] in self?.holdsSyncedVoicePreferences ?? false }) { [weak self] in

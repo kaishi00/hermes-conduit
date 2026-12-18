@@ -1254,6 +1254,216 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         appState.closeGroupRoom()
     }
 
+    // MARK: - Members (issue 4704)
+
+    private func membersCapabilities(seatable: [String]?) -> GroupCapabilities {
+        let base = settingsCapabilities()
+        var capabilities = GroupCapabilities(
+            protocolVersion: base.protocolVersion,
+            driverReady: base.driverReady,
+            authorityGatewayID: base.authorityGatewayID,
+            features: base.features,
+            methods: base.methods.union(["groups.members.update"]),
+            maxLogLimit: base.maxLogLimit
+        )
+        capabilities.seatableProfiles = seatable
+        return capabilities
+    }
+
+    private func bot(_ name: String, _ title: String) -> BotProfile {
+        BotProfile(name: name, botTitle: nil, displayName: title, profileDescription: "", model: nil,
+                   provider: nil, hasAvatar: false, isPinned: false, isHiddenByMeta: false,
+                   appearanceColor: nil, canonicalSession: nil, lastActive: nil)
+    }
+
+    func testMembersAreAddedAndTakenOutWithTheKeptRowsAsTheHostGaveThem() async throws {
+        final class Box {
+            var updates: [(String, String, Int, [[String: Any]])] = []
+            var refusal: Error?
+            var answer: GroupRoom?
+            var stateRoom: GroupRoom?
+        }
+        let box = Box()
+        let peer = GroupMember(memberID: "theirs", profile: "sage", handle: "sage", displayName: "Sage",
+                               target: ["kind": .string("peer"), "peer_id": .string("p1")], extra: [:])
+        let writer = GroupMember(memberID: "writer", profile: "writer", handle: "writer", displayName: "Writer",
+                                 target: ["kind": .string("local"), "profile": .string("writer")], extra: [:])
+        let base = self.room()
+        let room = GroupRoom(roomID: base.roomID, name: base.name, members: base.members + [writer, peer],
+                             authorityGatewayID: base.authorityGatewayID, authorityEpoch: 1, revision: 7,
+                             createdAt: 0, updatedAt: 0, disbandedAt: nil, latestSeq: 0)
+        let operations = GroupChatLifecycleOperations(
+            capabilities: { _ in self.membersCapabilities(seatable: ["researcher", "writer", "sloane"]) },
+            list: { _ in ([room], nil) },
+            state: { _, _ in (box.stateRoom ?? room, GroupDriverStatus(running: true, working: false, blocked: false, counts: [:], pendingActions: [])) },
+            log: { _, _, sinceSeq, _ in
+                GroupLogPage(events: [], cursor: sinceSeq, latestSeq: 0, hasMore: false,
+                             authorityGatewayID: "gw-a", authorityEpoch: 1)
+            },
+            membersUpdate: { _, roomID, eventID, revision, members in
+                if let refusal = box.refusal { throw refusal }
+                box.updates.append((roomID, eventID, revision, members))
+                return box.answer ?? room
+            }
+        )
+        let appState = makeAppState(operations: operations)
+        connect(appState)
+        appState.botRoster = [bot("researcher", "Research Buddy"), bot("sloane", "Sloane"), bot("ghost", "Ghost")]
+        await appState.refreshGroupChatSupport()
+        await appState.openGroupRoom(room)
+        XCTAssertTrue(appState.activeRoomEditsMembers)
+        // In the room already, or one the host can't seat: not offered.
+        XCTAssertEqual(appState.activeRoomBotsToAdd.map(\.name), ["sloane"])
+        XCTAssertTrue(appState.activeRoomCanRemove(writer))
+        XCTAssertFalse(appState.activeRoomCanRemove(peer), "another person's agent leaves over Links, not here")
+
+        let sloane = try XCTUnwrap(appState.activeRoomBotsToAdd.first)
+        let joined = GroupMember(memberID: "sloane", profile: "sloane", handle: "sloane", displayName: "Sloane",
+                                 target: [:], extra: [:])
+        box.answer = GroupRoom(roomID: room.roomID, name: room.name, members: room.members + [joined],
+                               authorityGatewayID: room.authorityGatewayID, authorityEpoch: 1, revision: 8,
+                               createdAt: 0, updatedAt: 0, disbandedAt: nil, latestSeq: 0)
+        let added = await appState.changeActiveRoomMembers(adding: sloane, eventID: "members-1", roomID: "room-1")
+        XCTAssertNil(added)
+        // The room the host answered with is the one Members shows and the next change starts from.
+        XCTAssertEqual(appState.activeRoomSurface?.room.revision, 8)
+        XCTAssertEqual(appState.activeRoomSurface?.room.members.map(\.memberID).last, "sloane")
+        XCTAssertEqual(appState.groupRooms.first { $0.roomID == "room-1" }?.revision, 8)
+        let update = try XCTUnwrap(box.updates.last)
+        XCTAssertEqual(update.0, "room-1")
+        XCTAssertEqual(update.1, "members-1")
+        XCTAssertEqual(update.2, 7, "the change is refused if the room changed since")
+        XCTAssertEqual(update.3.compactMap { $0["member_id"] as? String }, ["researcher", "writer", "theirs", "sloane"])
+        XCTAssertEqual(update.3[1]["target"] as? [String: String], ["kind": "local", "profile": "writer"])
+        XCTAssertEqual(Set(update.3[0].keys), ["member_id", "profile", "handle", "display_name"],
+                       "a kept member goes back with the host's fields alone")
+        XCTAssertEqual((update.3[3]["handle"] as? String)?.lowercased(), "sloane")
+
+        let removed = await appState.changeActiveRoomMembers(removing: writer, eventID: "members-2", roomID: "room-1")
+        XCTAssertNil(removed)
+        XCTAssertEqual(box.updates.last?.2, 8, "the second change sends the revision the first one made")
+        XCTAssertEqual(box.updates.last?.3.compactMap { $0["member_id"] as? String }, ["researcher", "theirs", "sloane"])
+
+        // Another person's agent isn't taken out here: nothing is sent.
+        let count = box.updates.count
+        let refusedPeer = await appState.changeActiveRoomMembers(removing: peer, eventID: "members-3", roomID: "room-1")
+        XCTAssertNotNil(refusedPeer)
+        XCTAssertEqual(box.updates.count, count)
+
+        // A roster changed elsewhere comes in on a poll with its newer revision;
+        // the state's older one (7) never took the adopted room back above.
+        box.stateRoom = GroupRoom(roomID: room.roomID, name: room.name, members: room.members,
+                                  authorityGatewayID: room.authorityGatewayID, authorityEpoch: 1, revision: 9,
+                                  createdAt: 0, updatedAt: 0, disbandedAt: nil, latestSeq: 0)
+        await appState.pollActiveRoom()
+        XCTAssertEqual(appState.activeRoomSurface?.room.revision, 9)
+        XCTAssertEqual(appState.groupRooms.first { $0.roomID == "room-1" }?.revision, 9)
+        box.stateRoom = nil
+
+        // A change refused for a revision another device moved says so plainly.
+        box.refusal = RpcError(code: 4129, message: "stale", reason: "revision_conflict")
+        let stale = await appState.changeActiveRoomMembers(removing: writer, eventID: "members-5", roomID: "room-1")
+        XCTAssertEqual(stale, AppLocalization.string(
+            "The room's members changed somewhere else just now. Try again.", table: .rooms))
+        box.refusal = RpcError(code: 4129, message: "stale", reason: "room_membership_conflict")
+        let conflict = await appState.changeActiveRoomMembers(removing: writer, eventID: "members-6", roomID: "room-1")
+        XCTAssertEqual(conflict, stale)
+
+        // A busy room says so in the words its reason means.
+        box.refusal = RpcError(code: 4129, message: "busy", reason: "room_membership_busy")
+        let busy = await appState.changeActiveRoomMembers(removing: joined, eventID: "members-4", roomID: "room-1")
+        XCTAssertEqual(busy, AppLocalization.string(
+            "The room is busy. Members can change once nobody in it is answering.", table: .rooms))
+        appState.closeGroupRoom()
+    }
+
+    func testABotRenamedSinceItJoinedIsntOfferedAgain() async {
+        let base = self.room()
+        let operations = GroupChatLifecycleOperations(
+            capabilities: { _ in self.membersCapabilities(seatable: nil) },
+            list: { _ in ([base], nil) },
+            state: { _, _ in (base, GroupDriverStatus(running: true, working: false, blocked: false, counts: [:], pendingActions: [])) },
+            log: { _, _, sinceSeq, _ in
+                GroupLogPage(events: [], cursor: sinceSeq, latestSeq: 0, hasMore: false,
+                             authorityGatewayID: "gw-a", authorityEpoch: 1)
+            }
+        )
+        let appState = makeAppState(operations: operations)
+        connect(appState)
+        // "researcher" joined under that name and has been renamed "scout" since.
+        var renamed = bot("scout", "Scout")
+        renamed.previousNames = ["researcher"]
+        appState.botRoster = [renamed, bot("sloane", "Sloane")]
+        await appState.refreshGroupChatSupport()
+        await appState.openGroupRoom(base)
+        XCTAssertEqual(appState.activeRoomBotsToAdd.map(\.name), ["sloane"],
+                       "a bot in the room under the name it joined with isn't offered again (issue 4793)")
+        // "writer" once went by "researcher", but a bot has that name now: the seat is that bot's.
+        var writer = bot("writer", "Writer")
+        writer.previousNames = ["researcher"]
+        appState.botRoster = [bot("researcher", "Research Buddy"), writer]
+        XCTAssertEqual(appState.activeRoomBotsToAdd.map(\.name), ["writer"],
+                       "an old name another bot has now is that bot's")
+        appState.closeGroupRoom()
+    }
+
+    func testAMembersChangeAnsweredAfterTheRoomOpenedAgainIsStillSaidAndKept() async throws {
+        final class Box {
+            var reopen: (@MainActor () async -> Void)?
+            var refusal: Error?
+            var answer: GroupRoom?
+        }
+        let box = Box()
+        let base = self.room()
+        let writer = GroupMember(memberID: "writer", profile: "writer", handle: "writer", displayName: "Writer",
+                                 target: ["kind": .string("local"), "profile": .string("writer")], extra: [:])
+        let room = GroupRoom(roomID: base.roomID, name: base.name, members: base.members + [writer],
+                             authorityGatewayID: base.authorityGatewayID, authorityEpoch: 1, revision: 7,
+                             createdAt: 0, updatedAt: 0, disbandedAt: nil, latestSeq: 0)
+        let operations = GroupChatLifecycleOperations(
+            capabilities: { _ in self.membersCapabilities(seatable: nil) },
+            list: { _ in ([room], nil) },
+            state: { _, _ in (room, GroupDriverStatus(running: true, working: false, blocked: false, counts: [:], pendingActions: [])) },
+            log: { _, _, sinceSeq, _ in
+                GroupLogPage(events: [], cursor: sinceSeq, latestSeq: 0, hasMore: false,
+                             authorityGatewayID: "gw-a", authorityEpoch: 1)
+            },
+            membersUpdate: { _, _, _, _, _ in
+                // The same room opens again while the change is on its way.
+                await box.reopen?()
+                if let refusal = box.refusal { throw refusal }
+                return box.answer ?? room
+            }
+        )
+        let appState = makeAppState(operations: operations)
+        connect(appState)
+        appState.botRoster = [bot("sloane", "Sloane")]
+        await appState.refreshGroupChatSupport()
+        await appState.openGroupRoom(room)
+        box.reopen = { await appState.openGroupRoom(room) }
+
+        // A refusal is still said: it's no change made (issue 4794).
+        box.refusal = RpcError(code: 4129, message: "busy", reason: "room_membership_busy")
+        let sloane = try XCTUnwrap(appState.activeRoomBotsToAdd.first)
+        let refused = await appState.changeActiveRoomMembers(adding: sloane, eventID: "members-1", roomID: "room-1")
+        XCTAssertEqual(refused, AppLocalization.string(
+            "The room is busy. Members can change once nobody in it is answering.", table: .rooms))
+
+        // A change the host took is kept on screen and in the list.
+        box.refusal = nil
+        let joined = GroupMember(memberID: "sloane", profile: "sloane", handle: "sloane", displayName: "Sloane",
+                                 target: [:], extra: [:])
+        box.answer = GroupRoom(roomID: room.roomID, name: room.name, members: room.members + [joined],
+                               authorityGatewayID: room.authorityGatewayID, authorityEpoch: 1, revision: 8,
+                               createdAt: 0, updatedAt: 0, disbandedAt: nil, latestSeq: 0)
+        let added = await appState.changeActiveRoomMembers(adding: sloane, eventID: "members-2", roomID: "room-1")
+        XCTAssertNil(added)
+        XCTAssertEqual(appState.activeRoomSurface?.room.revision, 8)
+        XCTAssertEqual(appState.groupRooms.first { $0.roomID == "room-1" }?.revision, 8)
+        XCTAssertTrue(appState.activeRoomBotsToAdd.isEmpty, "the bot just added isn't offered again")
+        appState.closeGroupRoom()
+    }
+
     func testContinueIsOfferedUnderAPauseAndSendsItsDiscussion() async {
         final class Box {
             var continued: [String] = []

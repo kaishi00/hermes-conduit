@@ -167,6 +167,13 @@ extension AppState {
         (farCallStartsInFlight[id] ?? 0) > 0 && !(isLiveCallUp && liveCallDashboardID == id)
     }
 
+    /// Whether CarPlay's Chats read keeps this dashboard connected now
+    /// (`farChatReadsInFlight`): it isn't let go off screen or for the cap,
+    /// but, unlike a start, hands its socket to whichever profile asks.
+    func farChatReadHolds(dashboard id: UUID) -> Bool {
+        (farChatReadsInFlight[id] ?? 0) > 0 && id != dashboardIDOnScreen
+    }
+
     /// The call's dashboard dropped by itself (the network, the server)
     /// while the call was still starting there: no engine is up to go on
     /// and be signed in again for, so what the start began ends, and the
@@ -269,9 +276,27 @@ extension AppState {
     /// dashboard with no switch: kept connected there and set to a live
     /// mode on that dashboard. Reads the mode by its address, so asking
     /// hands nothing over. CarPlay's agent list asks it at the pick.
-    func canStartLiveCallOnFarDashboard(_ dashboardID: UUID, profile: String) -> Bool {
-        guard let gateway = farCallGateway(dashboardID) else { return false }
+    /// `reaching`: also one not kept now that Conduit can sign in quietly
+    /// for the call (`farCallReachableGateway`), as `onFarCallDashboardReaching`
+    /// starts it.
+    func canStartLiveCallOnFarDashboard(_ dashboardID: UUID, profile: String, reaching: Bool = false) -> Bool {
+        guard let gateway = farCallGateway(dashboardID) ?? (reaching ? farCallReachableGateway(dashboardID) : nil) else { return false }
         return configuredLiveVoiceEngine(profile: Self.farCallProfile(profile), gateway: gateway) != nil
+    }
+
+    /// Whether a call from Hermes pushed by another combined dashboard, for
+    /// its chat on `profile` there, is answered in place: its chat opens
+    /// on that dashboard's runtime with no switch, and its voice starts
+    /// there (`answerHermesCall`). Kept connected, and in a live mode there
+    /// that says the call's news itself (`hermesCallOpensLive`, read by the
+    /// dashboard's address, so asking hands nothing over). Classic voice
+    /// talks through the voice of the dashboard on screen, so such a call
+    /// switches first, as before.
+    func hermesCallAnswersOnFarDashboard(_ dashboardID: UUID, profile: String) -> Bool {
+        guard let gateway = farCallGateway(dashboardID) else { return false }
+        let profile = Self.farCallProfile(profile)
+        guard let engine = configuredLiveVoiceEngine(profile: profile, gateway: gateway) else { return false }
+        return engine != .localLive || loadVoiceProfilePreferences(profile: profile, gateway: gateway).localLiveAgent
     }
 
     /// The voice mode `profile` is set to on another combined dashboard,
@@ -279,8 +304,9 @@ extension AppState {
     /// hands nothing over; nil where a far start can't run there (not
     /// kept connected, or Classic voice there).
     /// CarPlay's voice list marks it while that agent is picked.
-    func voiceModeOnFarDashboard(_ dashboardID: UUID, profile: String) -> VoiceModeChoice? {
-        guard let gateway = farCallGateway(dashboardID) else { return nil }
+    /// `reaching` as for `canStartLiveCallOnFarDashboard`.
+    func voiceModeOnFarDashboard(_ dashboardID: UUID, profile: String, reaching: Bool = false) -> VoiceModeChoice? {
+        guard let gateway = farCallGateway(dashboardID) ?? (reaching ? farCallReachableGateway(dashboardID) : nil) else { return nil }
         let profile = Self.farCallProfile(profile)
         // Classic voice there talks through the chat on screen: no far start.
         guard let engine = configuredLiveVoiceEngine(profile: profile, gateway: gateway) else { return nil }
@@ -291,9 +317,11 @@ extension AppState {
     /// A Siri launch or screen question naming another combined
     /// dashboard's profile (`PendingVoiceIntent.dashboardID`). Siri's call
     /// starts there in place, on that dashboard's runtime in its mode there
-    /// (`openLiveCallOnFarDashboard`), with no switch. Anything else, or a
-    /// call that can't start there (not kept connected, Classic voice
-    /// there, CarPlay or the Watch on the line), switches there first as
+    /// (`openLiveCallOnFarDashboard`), with no switch; one not kept now
+    /// (Conduit in the pocket let it go) is signed in quietly first
+    /// (`onFarCallDashboardReaching`). Anything else, or a call that can't
+    /// start there (can't be reached, Classic voice there, CarPlay or the
+    /// Watch on the line), switches there first as
     /// Chats' strip does, then hands the launch back to the pending store
     /// as one on screen, so the scene routes it afresh once connected: the
     /// route's own task is restarted by the switch's connection change, and
@@ -354,6 +382,17 @@ extension AppState {
                 return true
             }
             guard !superseded() else { return }
+            // Not kept now (Conduit was off screen), but it can sign in
+            // quietly and its profile is in a live mode there: Siri's call
+            // starts there in place once it's signed in, with no switch.
+            if intent.source == .siri, intent.startsFreshConversation, self.farCallGateway(dashboardID) == nil,
+               self.canStartLiveCallOnFarDashboard(dashboardID, profile: profile, reaching: true) {
+                let started = await self.onFarCallDashboardReaching(dashboardID, profile: profile) {
+                    !superseded() && self.openLiveCallOnFarDashboard(dashboardID, profile: profile)
+                } ?? false
+                if started { return }
+                guard !superseded() else { return }
+            }
             var switched = false
             if self.savedDashboardRegistry.dashboard(with: dashboardID) != nil {
                 switched = await self.switchForCombinedProfile(
@@ -392,6 +431,66 @@ extension AppState {
     private func farCallRuntime(_ dashboardID: UUID, profile: String) -> DashboardRuntime? {
         guard farCallGateway(dashboardID) != nil else { return nil }
         return keptRuntime(dashboardID, on: Self.farCallProfile(profile))
+    }
+
+    /// `onFarCallDashboard` for another combined dashboard that isn't kept
+    /// now (Conduit off screen let it go after the background grace, as in
+    /// the car or from Siri with the iPhone locked): signed in quietly
+    /// first, as a Watch call to one of its bots signs it in
+    /// (`watchFarRuntimeReaching`, #3528), held by the start from its first
+    /// step, and let go after when no call holds it with Conduit still off
+    /// screen. One kept already starts as `onFarCallDashboard` does. Nil
+    /// when it can't be reached within `timeout`, or can't carry the start:
+    /// the caller then switches first, as before.
+    func onFarCallDashboardReaching<T>(_ dashboardID: UUID, profile: String,
+                                       timeout: Duration = WatchDirectBroker.connectWait,
+                                       _ body: () async -> T) async -> T? {
+        guard farCallGateway(dashboardID) == nil else { return await onFarCallDashboard(dashboardID, profile: profile, body) }
+        guard farCallReachableGateway(dashboardID) != nil else { return nil }
+        farCallStartsInFlight[dashboardID, default: 0] += 1
+        let reached = await watchFarRuntimeReaching(dashboardID, timeout: timeout) != nil
+        // Handed to `onFarCallDashboard`'s own hold with nothing between:
+        // still held here, its socket couldn't go to the call's profile.
+        farCallStartEnded(dashboardID)
+        let result = reached ? await onFarCallDashboard(dashboardID, profile: profile, body) : nil
+        watchFarCallEnded(dashboardID)
+        return result
+    }
+
+    /// CarPlay's read of a far agent's chats, for its Chats tab: through
+    /// the dashboard's kept connection, or, where it isn't kept now and can
+    /// sign in quietly (as a call to it would, `onFarCallDashboardReaching`),
+    /// signed in for the read, kept connected through it (a read's hold,
+    /// which never stops a call or chat started meanwhile from taking the
+    /// socket to its own profile), and let go after with Conduit off
+    /// screen. The list read stays (`keepingLists`), so the tab shows it
+    /// rather than "Connecting…" or the last list kept.
+    func readFarCallDashboardChats(_ dashboardID: UUID, timeout: Duration = WatchDirectBroker.connectWait) async {
+        guard farCallGateway(dashboardID) == nil, farCallReachableGateway(dashboardID) != nil else {
+            await readOtherCombinedDashboardsChats(force: true, only: dashboardID, forCar: true)
+            return
+        }
+        farChatReadsInFlight[dashboardID, default: 0] += 1
+        if await watchFarRuntimeReaching(dashboardID, timeout: timeout) != nil {
+            await readOtherCombinedDashboardsChats(force: true, only: dashboardID, forCar: true)
+        }
+        let left = (farChatReadsInFlight[dashboardID] ?? 1) - 1
+        farChatReadsInFlight[dashboardID] = left > 0 ? left : nil
+        watchFarCallEnded(dashboardID)
+    }
+
+    /// The address another combined dashboard's voice settings are keyed by
+    /// while it isn't kept, as its saved connection names it, where Conduit
+    /// can sign it in quietly for a call (`watchCanReachFarDashboard`).
+    /// Reads nothing from Hermes. Nil where it's kept (`farCallGateway`),
+    /// or can't sign in with nobody there.
+    private func farCallReachableGateway(_ dashboardID: UUID) -> String? {
+        guard keptDashboardRuntimes[dashboardID] == nil, watchCanReachFarDashboard(dashboardID) else { return nil }
+        // A browser sign-in's grant or a password signs in with no saved
+        // connection (a refused socket can retire it): the saved address,
+        // which the quiet sign-in uses too.
+        return KeychainHelper.loadConnection(dashboardID: dashboardID)?.baseUrl
+            ?? savedDashboardRegistry.dashboard(with: dashboardID)?.normalizedURL
     }
 
     /// The address of another combined dashboard a call can start on, as

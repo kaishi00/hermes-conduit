@@ -134,6 +134,7 @@ final class FakeGeminiLiveSessionControl: GeminiLiveSessionControlling {
     var connectionGeneration = 0
     var transcribesWholeUtterances = false
     var connectionThinks: Bool?
+    var takesPhotos = true
     private(set) var started = 0
     private(set) var stopped = 0
     private(set) var sent: [[String: Any]] = []
@@ -1522,6 +1523,19 @@ extension VoiceConversationControllerTests {
         )
         controller.playDropCue = {}
         return (controller, session, input, output, supervisor)
+    }
+
+    /// A Bailian Token Plan's Qwen call takes no photo (#4717): a photo added
+    /// another way waits on the chat, unseen, rather than being called seen.
+    func testACallThatTakesNoPhotosCantBeShownOne() async {
+        let (controller, session, _, _, _) = makeGeminiController(clock: { Date(timeIntervalSince1970: 1_000) })
+        await controller.start()
+        session.becomeReady()
+        XCTAssertTrue(controller.canShowPhoto)
+        session.takesPhotos = false
+        session.becomeReady()
+        XCTAssertFalse(controller.takesPhotos)
+        XCTAssertFalse(controller.canShowPhoto)
     }
 
     func testGeminiLiveBridgeFollowsWhetherTheConnectionThinks() async {

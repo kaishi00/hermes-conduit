@@ -96,6 +96,51 @@ final class BotPetsTests: XCTestCase {
         XCTAssertEqual(BotPets.key(dashboard: "a", profile: " "), BotPets.key(dashboard: "a", profile: "default"))
     }
 
+    func testAFarDashboardsBotIsReadOnItsOwnDashboard() throws {
+        let pets = BotPets()
+        let onScreen = UUID()
+        let far = UUID()
+        let screenClient = HermesClient(connection: HermesConnection(baseUrl: "https://screen.example", ticket: "t"), profile: "default")
+        let farClient = HermesClient(connection: HermesConnection(baseUrl: "https://far.example", ticket: "t"), profile: "default")
+        pets.current = { (screenClient, onScreen.uuidString) }
+        var asked: [UUID] = []
+        pets.farClient = { asked.append($0); return $0 == far ? farClient : nil }
+        XCTAssertTrue(pets.place(nil).client === screenClient)
+        XCTAssertTrue(pets.place(onScreen).client === screenClient)
+        XCTAssertEqual(pets.place(onScreen).dashboard, onScreen.uuidString)
+        XCTAssertEqual(asked, [], "the dashboard on screen reads on its own client")
+        XCTAssertTrue(pets.place(far).client === farClient)
+        XCTAssertEqual(pets.place(far).dashboard, far.uuidString)
+        XCTAssertEqual(asked, [far, far])
+        // The same profile's pet on each dashboard is its own.
+        let image = try sheetImage()
+        let screenSheet = PetSheet.from(["enabled": .bool(true), "slug": .string("ember"), "spritesheetRevision": .string("1"),
+                                         "frameW": .number(4), "frameH": .number(4)], image: image)
+        let farSheet = PetSheet.from(["enabled": .bool(true), "slug": .string("moss"), "spritesheetRevision": .string("2"),
+                                      "frameW": .number(4), "frameH": .number(4)], image: image)
+        pets.holdForTesting(screenSheet, profile: "furina", dashboard: onScreen.uuidString)
+        pets.holdForTesting(farSheet, profile: "furina", dashboard: far.uuidString)
+        XCTAssertEqual(pets.pet(for: "furina")?.slug, "ember")
+        XCTAssertEqual(pets.pet(for: "Furina", on: onScreen)?.slug, "ember")
+        XCTAssertEqual(pets.pet(for: "furina", on: far)?.slug, "moss")
+        XCTAssertNil(pets.pet(for: "furina", on: UUID()), "an unread dashboard's bot has none yet")
+    }
+
+    func testAFarChatsWorkingLineReadsItsBotsPetOnItsOwnDashboard() {
+        let far = UUID()
+        XCTAssertEqual(ChatRowState.petDashboard(inScope: false, chatDashboard: far), far)
+        XCTAssertNil(ChatRowState.petDashboard(inScope: true, chatDashboard: far), "a chat in scope reads on the dashboard on screen")
+    }
+
+    func testAFarBotsLineIsReadOnItsOwnDashboardOnly() {
+        let screen = (connected: true, serves: true, bridge: Optional("screen"))
+        XCTAssertEqual(BotPets.saidSource(onScreen: true, screen: screen, far: nil), "screen")
+        XCTAssertEqual(BotPets.saidSource(onScreen: false, screen: screen, far: (true, true, "far")), "far")
+        XCTAssertNil(BotPets.saidSource(onScreen: false, screen: screen, far: nil), "a dropped far dashboard never reads the screen's")
+        XCTAssertNil(BotPets.saidSource(onScreen: false, screen: screen, far: (false, true, "far")), "nor one that's down")
+        XCTAssertNil(BotPets.saidSource(onScreen: false, screen: screen, far: (true, false, "far")), "nor an older plugin")
+    }
+
     func testASaidLineLastsAsAskedFromWhenItWasRead() throws {
         let seen = Date(timeIntervalSince1970: 1_000)
         let line = try XCTUnwrap(PetSaidLine(["said": ["id": "a", "text": " On it ", "tone": "wait", "at": 5_000, "until": 5_020]], seen: seen))
@@ -119,7 +164,7 @@ final class BotPetsTests: XCTestCase {
         let answers = Answers()
         answers.left = [.read(["said": ["id": "a", "text": "Halfway there", "at": 0, "until": 60]]), .failed, .none]
         let done = expectation(description: "read three times")
-        pets.readSaid = { _ in
+        pets.readSaid = { _, _ in
             guard !answers.left.isEmpty else { return .none }
             let next = answers.left.removeFirst()
             if answers.left.isEmpty { done.fulfill() }

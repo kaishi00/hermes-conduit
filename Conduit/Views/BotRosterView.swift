@@ -85,9 +85,17 @@ struct BotRosterView: View {
     /// Manage Categories sheet, reached from a bot's or room's Category › menu (issue 3939).
     @State private var showingCategoryManager = false
     /// Folded category headings, by key, one per line (this device only).
-    @AppStorage(BotCategories.foldedKey) private var foldedCategories = ""
+    /// Read through `updates`, as the layout below, which lists both keys
+    /// (`BotRosterHost.defaultsKeys`): an `@AppStorage` view redraws on
+    /// every write to the defaults, whatever its key.
+    private var foldedCategories: String {
+        get { updates.defaults.string(forKey: BotCategories.foldedKey) ?? "" }
+        nonmutating set { updates.set(newValue, forKey: BotCategories.foldedKey) }
+    }
     /// Bots Home's grid or list (issue 3845), set by the title bar's switch.
-    @AppStorage(BotsHomeLayoutChoice.storageKey) private var layoutRaw = BotsHomeLayoutChoice.grid.rawValue
+    private var layoutRaw: String {
+        updates.defaults.string(forKey: BotsHomeLayoutChoice.storageKey) ?? BotsHomeLayoutChoice.grid.rawValue
+    }
     /// Bots Home's one tip on its gestures (BotsHomeGesturesTip).
     private let gesturesTip = BotsHomeGesturesTip()
     @Environment(\.v2Shell) private var shell
@@ -353,8 +361,14 @@ struct BotRosterView: View {
             .environmentObject(appState)
         }
         .sheet(item: $editorMode) { mode in
-            BotEditorSheet(mode: mode) { createdName, warning, introduces in
+            BotEditorSheet(mode: mode) { createdName, warning, introduces, farDashboard in
                 managementNotice = warning
+                // Made on another combined dashboard in place: its Bot Chat
+                // opens there in place too.
+                if let farDashboard, let createdName {
+                    appState.openNewFarBotChat(named: createdName, in: farDashboard, introduces: introduces)
+                    return
+                }
                 guard let createdName,
                       let bot = appState.botRoster.first(where: { $0.name == createdName }) else { return }
                 // Desktop opens a new bot's forever chat straight away, and
@@ -2602,6 +2616,10 @@ struct GroupRosterRow: View {
                 GroupRoomIcon(picture: appState.groupRoomPicture(roomID: room.roomID), members: room.members, size: size)
                     .environment(\.groupRoomLooks, appState.homeRoomLooks(roomID: room.roomID))
                     .modifier(RoomTileBadge(systemImage: RoomTileBadge.linked, shown: room.isLinked))
+                    // Messages since the user last looked (issue 4349).
+                    .overlay(alignment: .topTrailing) {
+                        if appState.isGroupRoomUnread(room) { BotsHomeUnreadDot(size: 12).offset(x: 1, y: -1) }
+                    }
             }
         }
         .buttonStyle(.plain)
@@ -2627,6 +2645,7 @@ struct GroupRosterRow: View {
     private var accessibilityValue: String {
         var parts = [subtitleText]
         if room.isLinked { parts.insert(AppLocalization.string("With linked people"), at: 0) }
+        if appState.isGroupRoomUnread(room) { parts.insert(AppLocalization.string("Unread"), at: 0) }
         if talking { parts.insert(BotRoomTalkingText.now, at: 0) }
         return parts.joined(separator: ", ")
     }
@@ -2867,6 +2886,7 @@ private struct BotsHomeItemRow<Menu: View>: View {
             subtitle: subtitle,
             lastActive: BotsHomeListTime.date(lastActive: bot.canonicalSession?.lastActive ?? bot.lastActive),
             isPinned: bot.isPinned,
+            isUnread: appState.isBotChatUnread(bot, dashboardID: farSection?.dashboardID),
             room: room,
             selection: selection,
             accessibilityExtra: farSection?.badge.name,
@@ -2931,7 +2951,9 @@ private struct BotsHomeItemRow<Menu: View>: View {
                         .flatMap { ProfileAvatarImageCache.image(at: $0) },
                     size: size,
                     playback: nil,
-                    face: bot.faceLook
+                    face: bot.faceLook,
+                    petProfile: bot.name,
+                    petDashboard: farSection.dashboardID
                 )
             } else {
                 // 44 at the default Text Size, scaled by the face itself.
@@ -2959,11 +2981,10 @@ private struct BotsHomeItemRow<Menu: View>: View {
         .overlay(alignment: .topLeading) {
             // The bot's pet (petdex), as on the grid's portraits, on the
             // corner the row's Needs you badge leaves free; a far section's
-            // bot has none, its pets aren't read.
-            if farSection == nil {
-                BotPetMark(profile: bot.name, pose: PetPose(status), height: 20, moving: animates, besideFace: true)
-                    .offset(x: -5, y: -5)
-            }
+            // bot's is read from its own dashboard.
+            BotPetMark(profile: bot.name, dashboard: farSection?.dashboardID, pose: PetPose(status), height: 20,
+                       moving: animates, besideFace: true)
+                .offset(x: -5, y: -5)
         }
     }
 }
@@ -3065,19 +3086,24 @@ struct BotMonogramView: View {
     /// screen (Bots Home's portraits, the Bot Overview).
     let animates: Bool
 
+    /// A far combined dashboard's bot (Bots Home's combined grid): its pet
+    /// is read from there.
+    let dashboard: UUID?
+
     /// `size` at the default Text Size: 36 on a row, larger on Bots Home's
     /// portraits.
-    init(bot: BotProfile, size: CGFloat = 36, animates: Bool = false) {
+    init(bot: BotProfile, size: CGFloat = 36, animates: Bool = false, dashboard: UUID? = nil) {
         self.bot = bot
         self.animates = animates
+        self.dashboard = dashboard
         _avatarSize = ScaledMetric(wrappedValue: size, relativeTo: .body)
     }
 
     var body: some View {
         if let held {
-            BotMonogramHeldFace(bot: bot, size: avatarSize, animates: animates, updates: held)
+            BotMonogramHeldFace(bot: bot, size: avatarSize, animates: animates, dashboard: dashboard, updates: held)
         } else {
-            BotMonogramLiveFace(bot: bot, size: avatarSize, animates: animates)
+            BotMonogramLiveFace(bot: bot, size: avatarSize, animates: animates, dashboard: dashboard)
         }
     }
 }
@@ -3087,10 +3113,11 @@ private struct BotMonogramHeldFace: View {
     let bot: BotProfile
     let size: CGFloat
     let animates: Bool
+    let dashboard: UUID?
     @ObservedObject var updates: V2ShownUpdates
 
     var body: some View {
-        botMonogramFace(bot: bot, size: size, animates: animates, appState: updates.appState)
+        botMonogramFace(bot: bot, size: size, animates: animates, dashboard: dashboard, appState: updates.appState)
     }
 }
 
@@ -3099,10 +3126,11 @@ private struct BotMonogramLiveFace: View {
     let bot: BotProfile
     let size: CGFloat
     let animates: Bool
+    let dashboard: UUID?
     @EnvironmentObject private var appState: AppState
 
     var body: some View {
-        botMonogramFace(bot: bot, size: size, animates: animates, appState: appState)
+        botMonogramFace(bot: bot, size: size, animates: animates, dashboard: dashboard, appState: appState)
     }
 }
 
@@ -3111,7 +3139,7 @@ private struct BotMonogramLiveFace: View {
 /// of the view that follows (a view holding only AppState would compare
 /// equal and skip it).
 @MainActor @ViewBuilder
-private func botMonogramFace(bot: BotProfile, size: CGFloat, animates: Bool, appState: AppState) -> some View {
+private func botMonogramFace(bot: BotProfile, size: CGFloat, animates: Bool, dashboard: UUID?, appState: AppState) -> some View {
     BotAvatarView(
         name: bot.name,
         label: bot.displayLabel,
@@ -3121,6 +3149,7 @@ private func botMonogramFace(bot: BotProfile, size: CGFloat, animates: Bool, app
         playback: animates ? appState.botAvatarPlayback(for: bot) : nil,
         face: bot.faceLook,
         petProfile: bot.name,
+        petDashboard: dashboard,
         petMoves: animates
     )
     // Connecting fetches again: a kept row's fetch fails offline.
@@ -3298,8 +3327,15 @@ private struct NewRoomFarBot: Identifiable {
 struct BotRosterHost: View {
     @StateObject private var updates: V2ShownUpdates
 
+    /// The saved settings Bots Home reads through its updates.
+    /// The pets' marks on its portraits read theirs through it too
+    /// (`BotPetMark`).
+    static let defaultsKeys = [
+        BotsHomeLayoutChoice.storageKey, BotCategories.foldedKey, BotPets.shownKey, BotPets.picturesKey,
+    ]
+
     init(appState: AppState) {
-        _updates = StateObject(wrappedValue: V2ShownUpdates(appState))
+        _updates = StateObject(wrappedValue: V2ShownUpdates(appState, defaultsKeys: Self.defaultsKeys))
     }
 
     var body: some View {

@@ -40,6 +40,10 @@ struct CombinedRoomPortrait: View {
         } label: {
             BotRoomPortraitLabel(title: tile.name, talking: appState.combinedRoomTalking(tile)) { size in
                 CombinedRoomIcon(tile: tile, size: size)
+                    // Messages since it was last on screen (issue 4349).
+                    .overlay(alignment: .topTrailing) {
+                        if appState.isCombinedRoomUnread(tile) { BotsHomeUnreadDot(size: 14) }
+                    }
             }
             .opacity(tile.isOver ? 0.55 : 1)
             .scaleEffect(dropTarget ? 1.06 : 1)
@@ -127,6 +131,9 @@ struct CombinedRoomRosterRow: View {
         } label: {
             RosterIconRow(title: tile.name, subtitle: CombinedRoomText.line(tile), talking: talking) { size in
                 CombinedRoomIcon(tile: tile, size: size)
+                    .overlay(alignment: .topTrailing) {
+                        if appState.isCombinedRoomUnread(tile) { BotsHomeUnreadDot(size: 12) }
+                    }
             }
         }
         .buttonStyle(.plain)
@@ -186,6 +193,7 @@ enum CombinedRoomText {
         case .copy: linked = true
         }
         return [talking && appState.combinedRoomTalking(tile) ? BotRoomTalkingText.now : nil,
+                appState.isCombinedRoomUnread(tile) ? AppLocalization.string("Unread") : nil,
                 linked ? AppLocalization.string("With linked people") : nil,
                 appState.combinedDashboardBadge(tile.dashboardID)?.name, line(tile)]
             .compactMap { $0 }

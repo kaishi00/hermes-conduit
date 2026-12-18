@@ -43,6 +43,37 @@ final class HermesInboxAppStateTests: XCTestCase {
         XCTAssertFalse(appState.hermesInboxAutoRefreshAllowed)
     }
 
+    /// Issue 4615: with All profiles on, the Inbox reads the profile in use
+    /// first, then All's others in order, each once whatever its spelling.
+    func testInboxProfilesLeadWithTheOneInUseAndListEachOnce() {
+        let suite = "HermesInboxAppStateTests.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else {
+            XCTFail("Failed to create test UserDefaults suite")
+            return
+        }
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.profiles = ["default", "atlas", "Nova", "nova"]
+        appState.activeProfile = "atlas"
+        XCTAssertEqual(appState.hermesInboxProfiles, ["atlas"], "All off: the profile in use alone")
+
+        appState.allProfilesChatsSettings[dashboard: appState.activeDashboardID].isOn = true
+        XCTAssertEqual(appState.hermesInboxProfiles, ["atlas", "default", "Nova"])
+
+        appState.allProfilesChatsSettings[dashboard: appState.activeDashboardID].excluded = ["default"]
+        XCTAssertEqual(appState.hermesInboxProfiles, ["atlas", "Nova"])
+    }
+
+    /// #4746's review: a count already saturated (the sum across profiles
+    /// overflowed to Int.max) stays there on a +1, and a -1 never goes
+    /// below zero.
+    func testAnUnreadCountStepsWithoutOverflowOrGoingNegative() {
+        XCTAssertEqual(HermesInboxState.stepped(Int.max, up: true), Int.max)
+        XCTAssertEqual(HermesInboxState.stepped(2, up: true), 3)
+        XCTAssertEqual(HermesInboxState.stepped(0, up: false), 0)
+        XCTAssertEqual(HermesInboxState.stepped(Int.max, up: false), Int.max - 1)
+    }
+
     /// Tapping a row (or Open in its menu) brings the run's chat forward:
     /// the shell pushes it once the list stops covering it (issue 4361).
     func testOpeningAnItemUncoversTheChat() {

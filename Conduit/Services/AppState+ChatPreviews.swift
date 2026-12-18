@@ -13,9 +13,41 @@ extension AppState {
     /// moved since it was last asked about (notifier plugin 0.221+), from
     /// the Chats list's live-status poll. A host without the route keeps
     /// Hermes' first prompt on the rows.
+    /// All's rows from other profiles are read from their own profile, and
+    /// another combined dashboard's rows through its kept connection, on
+    /// its own runtime, so every row reads its newest message (#3720's
+    /// gap, Eric 2026-12-17 "remove the remaining dashboard switches").
     func refreshLatestPreviewsIfNeeded() async {
         let profile = activeProfile
-        let asking = chatLatestPreviews.needing(activeProfileSessions, profile: profile).prefix(ChatLatestPreviews.batch)
+        await refreshLatestPreviews(of: activeProfileSessions, profile: profile)
+        if isAllProfilesChatsOn {
+            let others = Dictionary(grouping: chatListSessions.filter(isOtherProfileRow), by: rowProfile)
+            for (other, rows) in others.sorted(by: { $0.key < $1.key }) {
+                await refreshLatestPreviews(of: rows, profile: other)
+            }
+        }
+        guard actingOnRuntimeOnScreen else { return }
+        for (id, chats) in combinedDashboardChats.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
+            guard id != dashboardIDOnScreen, isInCombinedGroup(id),
+                  let kept = keptDashboardRuntimes[id], kept.client.isConnected else { continue }
+            let byProfile = Dictionary(grouping: chats.sessions) { $0.profile ?? "default" }
+            ensureKeptPluginReport(for: id)
+            let before = kept.runtime.chatLatestPreviews
+            await actAcrossAwaits(onRuntime: kept.runtime) {
+                for (farProfile, rows) in byProfile.sorted(by: { $0.key < $1.key }) {
+                    await refreshLatestPreviews(of: rows, profile: farProfile)
+                }
+            }
+            // Its runtime's changes don't publish as the screen's do: the
+            // list draws its rows' new lines from here.
+            if kept.runtime.chatLatestPreviews != before { objectWillChange.send() }
+        }
+    }
+
+    /// One profile's rows that moved since they were last asked about, on
+    /// the runtime in scope.
+    private func refreshLatestPreviews(of sessions: [SessionSummary], profile: String) async {
+        let asking = chatLatestPreviews.needing(sessions, profile: profile).prefix(ChatLatestPreviews.batch)
         var asked: [String: ChatLatestPreviews.Ask] = [:]
         for session in asking {
             asked[ChatLatestPreviews.key(for: session)] = .init(count: session.messageCount, activity: session.lastActivityAt)
@@ -114,12 +146,17 @@ extension AppState {
     }
 
     /// The row's newest message as its preview line, or nil to keep
-    /// Hermes' first prompt: another profile's row in All, another combined
-    /// dashboard's, or one the host hasn't answered for.
+    /// Hermes' first prompt: one the host hasn't answered for. Another
+    /// profile's row in All reads its own profile's answer, and another
+    /// combined dashboard's its kept runtime's (none once it's let go).
     func latestPreviewLine(for session: SessionSummary) -> String? {
-        guard session.combinedDashboardID == nil, !isOtherProfileRow(session),
-              let entry = chatLatestPreviews.shown(for: session, profile: activeProfile) else { return nil }
-        return Self.latestPreviewLine(entry)
+        let entry: ChatLatestPreviews.Entry?
+        if let far = session.combinedDashboardID {
+            entry = keptDashboardRuntimes[far]?.runtime.chatLatestPreviews.shown(for: session, profile: session.profile ?? "default")
+        } else {
+            entry = chatLatestPreviews.shown(for: session, profile: rowProfile(session))
+        }
+        return entry.flatMap(Self.latestPreviewLine)
     }
 
     /// An answer as a preview line: plain text, "You: …" for the user's own

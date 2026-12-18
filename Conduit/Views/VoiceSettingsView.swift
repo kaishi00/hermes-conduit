@@ -909,7 +909,7 @@ struct VoiceSettingsView: View {
         case .qwen:
             if let qwenLive {
                 GeminiLiveSettingsSection(model: qwenLive, showsModeToggle: false)
-                liveModeKey(["DASHSCOPE_API_KEY"], note: AppLocalization.string("The permanent API key stays on your Hermes server.", table: .voice))
+                liveModeKey(["DASHSCOPE_API_KEY"], note: AppLocalization.string("The API key stays on your Hermes server, except a Bailian Token Plan key, which your iPhone or Watch may get for a call.", table: .voice))
             }
         case .gpt:
             if let gptLive {

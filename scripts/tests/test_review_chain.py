@@ -26,11 +26,14 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 # Answers the test request with the HTTP code that $FAKE/codes maps the
 # request's key to (200 when unlisted). Logs "probe <key> <model>".
 FAKE_CURL = r"""#!/usr/bin/env bash
-out=''; key=''; data=''; url=''
+out=''; key=''; data=''; url=''; session=''
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) out=$2; shift ;;
-    -H) case "$2" in "Authorization: Bearer "*) key=${2#Authorization: Bearer } ;; esac; shift ;;
+    -H) case "$2" in
+          "Authorization: Bearer "*) key=${2#Authorization: Bearer } ;;
+          "CommandCode-Session-Id: "*) session=${2#CommandCode-Session-Id: } ;;
+        esac; shift ;;
     -d) data=$2; shift ;;
     -w|--max-time) shift ;;
     -*) ;;
@@ -41,6 +44,7 @@ done
 model=$(jq -r .model <<<"$data")
 echo "probe $key $model" >> "$FAKE/log"
 echo "$key $url" >> "$FAKE/urls"
+echo "$key $session" >> "$FAKE/sessions"
 code=$(awk -v k="$key" '$1 == k { c = $2 } END { print c ? c : 200 }' "$FAKE/codes")
 # A key listed as "later" refuses only from its second test request on.
 if [ "$code" = later ]; then
@@ -122,7 +126,7 @@ def chain(name):
     return next(r["chain"] for r in reviewers if r["reviewer"] == name)
 
 
-SECOND_REVIEWER = "Muse Ember, then DeepSeek or Beam"
+SECOND_REVIEWER = "DeepSeek, then Beam"
 # The chain's mechanics (a key at its limit, a slow model, a failed review
 # falling through) are tested on a fixed chain of two keys for one model and
 # a last model, so changing the live second reviewer's models (ALL_REVIEWERS)
@@ -310,6 +314,15 @@ class ReviewChainTests(unittest.TestCase):
         run, log, out = self.run_chain(codes=[("go1", 429), ("cc1", 402)])
         self.assertEqual(run.returncode, 1, run.stdout)
         self.assertEqual(self.reviews(log), [])
+
+    def test_every_test_request_names_a_session(self):
+        # Command Code refuses a request with no session ID from 2026-12-23.
+        self.run_chain(codes=[("go1", 429)])
+        with open(os.path.join(self.fake_dir, "sessions"), encoding="utf-8") as fh:
+            sessions = [line.split(" ", 1) for line in fh.read().splitlines()]
+        self.assertIn("cc1", [k for k, _ in sessions])
+        for key, session in sessions:
+            self.assertRegex(session, r"^[ -~]{1,256}$", key)
 
     def test_unset_keys_are_skipped(self):
         run, log, out = self.run_chain(unset=["OPENCODE_GO_API_KEY"])

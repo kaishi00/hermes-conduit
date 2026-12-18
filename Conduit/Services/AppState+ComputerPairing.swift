@@ -62,7 +62,7 @@ extension AppState {
     func computerPairingChoices() -> [ComputerPairingChoice] {
         ComputerPairingChoice.choices(
             registry: savedDashboardRegistry,
-            credentials: { KeychainHelper.loadCredentials(dashboardID: $0) },
+            credentials: { savedSignInCredentials(dashboardID: $0) },
             tokens: { KeychainHelper.loadNativeOAuthTokens(dashboardID: $0) },
             proxyHeaders: { dashboard in
                 ComputerPairing.proxyHeaders(

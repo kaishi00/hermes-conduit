@@ -523,6 +523,24 @@ final class ConnectionFailureTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testADashboardThatNeverAnsweredIsUnreachable() {
+        // Status 0 is a request that got no answer (the page's fetch and the
+        // native read both report a dead link that way), and notReady is a
+        // page that never loaded: the saved offline copy stays, and a
+        // combined group opens another dashboard (issue 4705).
+        for error in [DashboardTicketBridgeError.http(status: 0, detail: "Could not connect to the server."), .notReady] {
+            let failure = ConnectionFailureClassifier.classify(error)
+            XCTAssertEqual(failure, .unreachable)
+            XCTAssertTrue(AppState.failureKeepsOfflineChat(failure))
+            XCTAssertTrue(AppState.failureOpensAnotherCombinedDashboard(failure))
+        }
+        // A page parked on sign-in still asks for a sign-in.
+        XCTAssertEqual(ConnectionFailureClassifier.classify(DashboardTicketBridgeError.signInRequired), .loginRequired)
+        // An answer that came, just not one Conduit can use, stays unexpected.
+        XCTAssertEqual(ConnectionFailureClassifier.classify(DashboardTicketBridgeError.requestFailed("odd")), .unexpectedServerResponse)
+    }
+
     func testProviderDiscoveryServerErrorClassifiesAsDashboardUnavailable() {
         let presentation = ConnectionFailurePresentation.presenting(
             ConnectionFailureClassifier.classify(

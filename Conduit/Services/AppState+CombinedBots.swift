@@ -155,12 +155,64 @@ enum CombinedBotsHomeOrder {
     }
 }
 
+/// What the combined Bots Home grid and its one-Hermes evidence were last
+/// built from, and what they came to. Each view of Bots Home, Chats' strip
+/// and the category lists asks for them several times a redraw, and a
+/// hidden tab redraws too, while building them walks every chat's id. The
+/// inputs are compared, not tracked: an array nobody wrote to compares at
+/// once by its storage, any other one row by row without hashing, and any
+/// change, wherever it came from, builds them again. A dashboard with no
+/// other dashboard's bots on its grid skips the memo and the evidence.
+struct CombinedBotsMemo {
+    struct EvidenceInputs: Equatable {
+        let activeDashboardID: UUID?
+        let registry: SavedDashboardRegistry
+        let sessions: [SessionSummary]
+        let cronSessions: [SessionSummary]
+        let catalog: AllProfilesCatalog
+        let waits: [NeedsYouItem]
+        let otherWaits: [UUID: [NeedsYouItem]]
+        let chats: [UUID: CombinedDashboardChats]
+    }
+
+    struct ItemsInputs: Equatable {
+        let own: [BotProfile]
+        let activeDashboardID: UUID?
+        let registry: SavedDashboardRegistry
+        let otherBots: [UUID: CombinedDashboardBots]
+        let order: [String]
+        let evidence: [UUID?: Set<String>]
+    }
+
+    var evidence: (inputs: EvidenceInputs, value: [UUID?: Set<String>])?
+    var items: (inputs: ItemsInputs, value: [CombinedBotsHomeItem])?
+}
+
 extension AppState {
     /// Bots Home's grid while other combined dashboards' bots join it:
     /// every dashboard's bots in the group's one order, this dashboard's
     /// shown ones (`own`, in its own order) among them. Until it's arranged,
     /// each dashboard's in Saved Dashboards order, this one's included.
     func combinedBotsHomeItems(own: [BotProfile]) -> [CombinedBotsHomeItem] {
+        // No other dashboard's bots: this one's own, with no evidence to read.
+        guard !otherCombinedDashboardsBots.isEmpty else {
+            return own.map { CombinedBotsHomeItem(dashboardID: activeDashboardID, kind: .own($0)) }
+        }
+        let inputs = CombinedBotsMemo.ItemsInputs(
+            own: own,
+            activeDashboardID: activeDashboardID,
+            registry: savedDashboardRegistry,
+            otherBots: combinedDashboardBots,
+            order: combinedBotsHomeOrder,
+            evidence: combinedHermesEvidence
+        )
+        if let memo = combinedBotsMemo.items, memo.inputs == inputs { return memo.value }
+        let items = buildCombinedBotsHomeItems(own: own)
+        combinedBotsMemo.items = (inputs, items)
+        return items
+    }
+
+    private func buildCombinedBotsHomeItems(own: [BotProfile]) -> [CombinedBotsHomeItem] {
         let (shown, twins) = combinedBotsHomeGroup(own: own)
         // Only this dashboard's bots: its own order, as before the group.
         let othersShown = shown.containsOther
@@ -216,6 +268,23 @@ extension AppState {
         // dashboard's scope, the one on screen would have none, and could
         // never be found to be that dashboard's twin (issue 3210).
         guard actingOnRuntimeOnScreen else { return act(onRuntime: runtimeOnScreen) { combinedHermesEvidence } }
+        let inputs = CombinedBotsMemo.EvidenceInputs(
+            activeDashboardID: activeDashboardID,
+            registry: savedDashboardRegistry,
+            sessions: sessions,
+            cronSessions: cronSessions,
+            catalog: allProfilesCatalog,
+            waits: needsYou.items,
+            otherWaits: needsYou.otherDashboards,
+            chats: combinedDashboardChats
+        )
+        if let memo = combinedBotsMemo.evidence, memo.inputs == inputs { return memo.value }
+        let evidence = buildCombinedHermesEvidence()
+        combinedBotsMemo.evidence = (inputs, evidence)
+        return evidence
+    }
+
+    private func buildCombinedHermesEvidence() -> [UUID?: Set<String>] {
         // On a dashboard outside the group, the group's own are still kept
         // and answered in place: they have their evidence, it has none.
         let onScreenIsCombined = isInCombinedGroup(activeDashboardID)
@@ -241,6 +310,22 @@ extension AppState {
             let chats = combinedDashboardChats[dashboard.id].map { ids($0.sessions).union(hostIDs($0.cronIDs)) } ?? []
             let waits = (needsYou.otherDashboards[dashboard.id] ?? []).map { "wait\u{1F}\($0.hostKey)" }
             evidence[dashboard.id] = chats.union(waits)
+        }
+        return Self.addingHermesIDs(evidence, registry: savedDashboardRegistry.dashboards)
+    }
+
+    /// Each dashboard whose plugin names its Hermes install (plugin 0.297+)
+    /// gives that id as evidence too: two with one id are one Hermes from
+    /// the start, whatever their lists share (issues 2741, 2761). Only
+    /// dashboards that already have evidence, so the group's own.
+    /// What marks a plugin-reported Hermes id among a dashboard's evidence.
+    nonisolated static let hermesIDEvidencePrefix = "hermes\u{1F}"
+
+    nonisolated static func addingHermesIDs(_ evidence: [UUID?: Set<String>], registry: [SavedDashboard]) -> [UUID?: Set<String>] {
+        var evidence = evidence
+        for dashboard in registry {
+            guard let hermes = dashboard.hermesID, evidence.keys.contains(dashboard.id) else { continue }
+            evidence[dashboard.id, default: []].insert(hermesIDEvidencePrefix + hermes)
         }
         return evidence
     }
@@ -369,7 +454,10 @@ extension AppState {
 
     /// Reads each other combined dashboard's bots through its kept client.
     /// Quiet on failure: a roster that can't be read keeps what it showed.
-    func readOtherCombinedDashboardsBots(force: Bool = false, now: Date = Date()) async {
+    /// `maxAge`: how old a stored roster may be and still stand (Bots Home
+    /// asks sooner, for its unread dots).
+    func readOtherCombinedDashboardsBots(force: Bool = false, maxAge: TimeInterval = combinedDashboardBotsMaxAge,
+                                         now: Date = Date()) async {
         let kept = keptDashboardRuntimes.filter { isInCombinedGroup($0.key) && $0.key != activeDashboardID }
         // One that dropped by itself keeps its last list until it's back;
         // out of the group or opened here, it goes.
@@ -380,7 +468,7 @@ extension AppState {
             guard isSceneActive else { return }
             let client = ObjectIdentifier(runtime.client)
             if !force, let last = combinedDashboardBots[id], last.client == client,
-               now.timeIntervalSince(last.at) < Self.combinedDashboardBotsMaxAge { continue }
+               now.timeIntervalSince(last.at) < maxAge { continue }
             let snapshot: BotRosterSnapshot?
             if let keptDashboardBotRosterReader {
                 snapshot = try? await keptDashboardBotRosterReader(runtime.client)
@@ -402,6 +490,8 @@ extension AppState {
                 glows: combinedDashboardGlows(id, bots: bots, avatars: avatars),
                 hiddenBots: snapshot.bots.filter(\.isHiddenByMeta)
             )
+            // A bot first seen there starts with its Bot Chat read (issue 4349).
+            seedBotsHomeReadBaselines(bots: bots, dashboardID: id)
             // Its Bot Chats in Siri, Spotlight and the widgets.
             publishCombinedWidgetWorkspaces()
         }
@@ -573,7 +663,8 @@ extension AppState {
         // With its version, which a kept runtime taking this report reads
         // its version-gated features by (issue 3209).
         combinedDashboardPluginCapabilities[id] = report
-        noteDashboardHermesName(id, NotifierPluginStatus.hermesName(from: response))
+        noteDashboardHermesName(id, NotifierPluginStatus.hermesName(from: response),
+                                hermesID: NotifierPluginStatus.hermesID(from: response))
         return report.capabilities
     }
 

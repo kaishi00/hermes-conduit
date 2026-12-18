@@ -4,7 +4,7 @@
 //
 //  The open chat's queue on the gateway's own listener (AuthorityQueue.swift):
 //  what the dock above the composer does with a queued message (Cancel,
-//  Edit, Send now) and with a turn a gateway restart cut off (Discard,
+//  Edit, Send now, and Steer or Interrupt while During a response is Queue) and with a turn a gateway restart cut off (Discard,
 //  Resend). `hermes dashboard` keeps no queue, so none of this shows there.
 //
 
@@ -78,12 +78,14 @@ extension AppState {
     }
 
     /// Withdraws a queued message. It never runs. True once Hermes took it.
+    /// `onUnreachable` runs when no answer came (it may have been withdrawn)
+    /// or Hermes says it no longer waits, as for a lost turn's discard.
     @discardableResult
-    func cancelQueuedPrompt(_ row: QueuedPrompt) async -> Bool {
+    func cancelQueuedPrompt(_ row: QueuedPrompt, onUnreachable: (@MainActor () -> Void)? = nil) async -> Bool {
         // On the chat's own runtime: another combined dashboard's chat
         // opened in place acts there (AppState+FarChat.swift).
-        if let done = await onChatRuntime(unreachable: false, { await self.cancelQueuedPrompt(row) }) { return done }
-        return await queueAction(row) { client, sessionID in
+        if let done = await onChatRuntime(unreachable: false, { await self.cancelQueuedPrompt(row, onUnreachable: onUnreachable) }) { return done }
+        return await queueAction(row, onUnreachable: onUnreachable) { client, sessionID in
             _ = try await client.cancelQueuedPrompt(sessionID, admissionID: row.admissionID)
             HermesClient.forgetUnansweredSubmission(row.inputID, for: sessionID)
             _ = self.takeQueuedSendRow(admissionID: row.admissionID)
@@ -174,6 +176,54 @@ extension AppState {
                 self.appendLocalSteerMessage(row.text, persistedTwinsBefore: persistedTwinsBefore)
             }
         }
+    }
+
+    /// Steer or Interrupt on a queued message while During a response is
+    /// Queue: its words go now with that mode, for this message only. Steer
+    /// is Hermes' own steer of the queued row where it offers one; else,
+    /// and for Interrupt, the row leaves the queue and its words go as a
+    /// steer or interrupt send, without the files it named (Hermes let them
+    /// go with the row), as Resend's do. Words that don't go, or whose chat
+    /// isn't open any more once the row has left, go back in its draft.
+    func sendQueuedPrompt(_ row: QueuedPrompt, as mode: BusyInputMode) async {
+        if await onChatRuntime(unreachable: (), { await self.sendQueuedPrompt(row, as: mode) }) != nil { return }
+        if mode == .steer, row.canSendNow {
+            await sendQueuedPromptNow(row)
+            return
+        }
+        let words = AuthorityQueueAlternates.words(row)
+        guard !words.isEmpty else { return }
+        let sessionID = authorityQueue.sessionID
+        let draftKey = durableComposerDraftKeyOnScreen
+        let dashboardID = activeDashboardID
+        let title = displayedChatTitle
+        func putWordsBack() {
+            if let dashboardID {
+                returnFailedComposerSubmission(
+                    ComposerDraft(text: words, attachments: []),
+                    key: draftKey,
+                    dashboardID: dashboardID,
+                    title: title,
+                    stoppedQuietly: true
+                )
+            } else {
+                prefillComposer(words)
+            }
+        }
+        // A withdrawal whose answer never came may have gone: the row can
+        // vanish at the next queue push, so its words go back in the draft
+        // rather than nowhere, and nothing is sent twice.
+        guard await cancelQueuedPrompt(row, onUnreachable: {
+            if let sessionID { HermesClient.forgetUnansweredSubmission(row.inputID, for: sessionID) }
+            _ = self.takeQueuedSendRow(admissionID: row.admissionID)
+            putWordsBack()
+        }) else { return }
+        // Its words were Hermes' message once: never a slash command run here.
+        if authorityQueueIsOpenChat(sessionID),
+           await submitComposer(text: words, busyMode: mode, runsSlashCommands: false) {
+            return
+        }
+        putWordsBack()
     }
 
     /// Lets go of a turn a gateway restart cut off: Hermes marks it

@@ -18,26 +18,46 @@ extension AppState {
     // MARK: - Reading the session catalog
 
     /// Reads the older pages, or the cron rows, a chat sync left out, after it. Quiet on
-    /// failure: the drawer keeps the newest page, and the next list load
-    /// tries the full read again.
+    /// failure: the drawer keeps the newest page, and the read goes again
+    /// once, a little later. Right after a launch the dashboard page is
+    /// busy with the launch's other reads, and a page of this one that got
+    /// no answer in its 12 s left the whole list waiting for the next list
+    /// load, which came 45 s on (Gridania, 2026-12-16).
     func loadDeferredCatalogPages(after client: HermesClient, profile: String, dashboardID: UUID?) {
         let afterSwitch = profileSwitchFollowUpStart()
         Task { @MainActor [weak self] in
             await afterSwitch?()
-            // A sync abandoned for another profile or dashboard leaves the
-            // read to that workspace's own sync.
-            guard let self, self.client === client,
-                  self.activeProfile == profile,
-                  self.activeDashboardID == dashboardID else { return }
-            await self.loadSessions(
-                forceRefresh: false,
-                requiredViewportTransitionGeneration: nil,
-                reportsFailure: false,
-                yieldsToNewerReads: true,
-                joinsReadInFlight: true
-            )
+            // The read this one took: when a list read started after it (a
+            // pull, a showing, a sync), during it or since, that read owns
+            // the list, so this doesn't go again.
+            var ownRead: UInt64?
+            for attempt in 0..<2 {
+                if attempt > 0 {
+                    do { try await Task.sleep(for: self?.deferredCatalogRetryDelay ?? .seconds(2)) } catch { return }
+                }
+                // A sync abandoned for another profile or dashboard leaves the
+                // read to that workspace's own sync.
+                guard let self, self.client === client,
+                      self.activeProfile == profile,
+                      self.activeDashboardID == dashboardID else { return }
+                if let ownRead {
+                    guard self.sessionListReadTicket == ownRead else { return }
+                    self.noteConnectionStep("Chat list read again after its failed read")
+                }
+                let readBefore = attempt == 0 ? self.sessionListReadTicket : nil
+                let listed = await self.loadSessions(
+                    forceRefresh: false,
+                    requiredViewportTransitionGeneration: nil,
+                    reportsFailure: false,
+                    yieldsToNewerReads: true,
+                    joinsReadInFlight: true
+                )
+                guard !listed, let readBefore else { return }
+                ownRead = readBefore &+ 1
+            }
         }
     }
+
 
     /// The dashboard endpoint is authoritative. `session.list` is only a
     /// legacy fallback because it is backed by the gateway's current runtime

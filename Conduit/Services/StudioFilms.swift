@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 
 // Conduit Studio on the phone (stage 2 of Studio on iPhone). A film lives
@@ -419,9 +420,14 @@ struct StudioFilmsClient {
         case full(String?)
     }
 
+    /// A dashboard path as an asset that plays while it arrives (range
+    /// requests); nil when the route sends files only whole.
+    typealias Stream = @MainActor (_ path: String, _ filename: String) async throws -> AVURLAsset?
+
     let request: Request
     let download: Download
     var upload: Upload = { _, _ in throw DashboardTicketBridgeError.notReady }
+    var stream: Stream = { _, _ in nil }
 
     @MainActor
     func list() async throws -> [StudioFilmSummary] {
@@ -469,6 +475,36 @@ struct StudioFilmsClient {
         } catch DashboardTicketBridgeError.http(let status, _) where status == 404 {
             throw Failure.gone
         }
+    }
+
+    /// The film's video or sound `file`, playing as it arrives: the host's
+    /// preview of it when `preview`, else (a film on the host) the file
+    /// itself at full quality from Studio's engine (`/studio/films/{film}/file`).
+    /// Nil when the route sends files only whole; throws `gone` for none.
+    @MainActor
+    func stream(_ id: String, file: String, preview: Bool) async throws -> AVURLAsset? {
+        guard let encoded = DashboardPath.encodedQueryComponent(file) else { throw Failure.malformed }
+        let name = (file as NSString).lastPathComponent
+        do {
+            return try await stream(route(id, preview ? "preview" : "file") + "?f=" + encoded, name.isEmpty ? "media" : name)
+        } catch DashboardTicketBridgeError.http(let status, _) where status == 404 || status == 410 {
+            throw Failure.gone
+        }
+    }
+
+    /// Whether Studio's engine on the host serves `file` itself: one of the
+    /// film's folders it plays from (studio_engine.py's FILE_DIRS).
+    static func isHostFile(_ file: String) -> Bool {
+        let parts = file.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count >= 2, let top = parts.first,
+              ["cuts", "renders", "shelf", "frames"].contains(String(top)) else { return false }
+        return !parts.contains { $0.isEmpty || $0 == "." || $0 == ".." }
+    }
+
+    /// Whether the phone's player opens `file` as it is (a WebM or MKV
+    /// master doesn't), so a film on the host can play it without a preview.
+    static func playsOnPhone(_ file: String) -> Bool {
+        DashboardStreamLoader.playsOnPhone(file)
     }
 
     /// A file of the person's own for the film's Shelf, as theirs (for the

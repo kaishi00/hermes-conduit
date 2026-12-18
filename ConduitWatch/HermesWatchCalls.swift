@@ -191,6 +191,14 @@ final class HermesWatchCalls: NSObject {
                     provider.reportCall(with: id, endedAt: Date(), reason: late ? .unanswered : .failed)
                     return
                 }
+                if let ring {
+                    HermesRingSettler.follow(ring, on: .watch, active: { [weak self] in
+                        guard let call = self?.calls[id] else { return false }
+                        return !call.answered && call.ring.id == ring.id
+                    }, receive: { [weak self] stop in
+                        self?.finish(id, reason: stop.outcome == .answered ? .answeredElsewhere : .declinedElsewhere)
+                    })
+                }
                 self.calls[id]?.unanswered = Task {
                     do { try await Task.sleep(for: Self.ringsFor) } catch { return }
                     guard self.calls[id]?.answered == false else { return }

@@ -59,6 +59,8 @@ extension AppState {
     /// leave this device's Notification Center, and the Watch's with the
     /// iPhone's (#1579; a room's, issue 2064). Other devices keep theirs.
     func clearShownChatNotifications() {
+        // The room on screen's dot on Bots Home goes with them (issue 4349).
+        noteShownRoomSeen()
         // A sheet over the chat (Settings, a voice sheet, the chat's own
         // Artifacts or Rename, the bot's screen, Usage Details) hides it:
         // what arrives meanwhile hasn't been read. Closing it clears
@@ -89,10 +91,12 @@ extension AppState {
             return
         }
         #endif
-        let sessionIDs = sessionID.map { chatOwnSessionIDs(for: $0).union(botChatBadgeSessionIDs(for: $0) ?? []) } ?? []
-        let activeDashboardID = activeDashboardID
+        let sessionIDs = sessionID.map { shownChatNotificationSessionIDs(for: $0) } ?? []
+        // Another combined dashboard's chat read here in place clears its
+        // own dashboard's notifications, not the screen's (issue 4703).
+        let activeDashboardID = shownChatNotificationsDashboardID
         let savedDashboardIDs = savedDashboardRegistry.dashboards.map(\.id)
-        let gatewayIDs = activeDashboardRelayGatewayIDs
+        let gatewayIDs = activeDashboardID.map { relayGatewayIDs(of: $0) } ?? []
         let center = UNUserNotificationCenter.current()
         Task { @MainActor in
             let delivered = await center.deliveredNotifications()
@@ -117,6 +121,74 @@ extension AppState {
                 self.scheduleAppIconBadgeRefresh()
             }
         }
+    }
+
+    /// The ids a shown chat's notifications go by. A far chat's come from
+    /// its own dashboard's rows, never the screen's, so an id the screen's
+    /// dashboard gives another chat can't clear one of the far dashboard's
+    /// (issue 4703).
+    func shownChatNotificationSessionIDs(for sessionID: String) -> Set<String> {
+        guard let far = farChatDashboardID, far != activeDashboardID else {
+            return chatOwnSessionIDs(for: sessionID).union(botChatBadgeSessionIDs(for: sessionID) ?? [])
+        }
+        // As the screen's chats do: a chat resumed under a new runtime id
+        // the far list may not show yet is known by its durable id too, read
+        // from the far runtime's own identity index.
+        let farRuntime = keptDashboardRuntimes[far]?.runtime
+        // A Bot Chat's resume records under its bot's profile, not the
+        // dashboard's.
+        let bot = farRuntime?.botChatSessionProfiles[ChatScrollIdentityNormalization.sessionID(sessionID) ?? sessionID]
+        let durable = (bot ?? farChat?.profile).flatMap { profile in
+            farRuntime?.conversationIdentityIndex.durableID(forRuntime: sessionID, profile: profile)
+        }
+        // The voice aliases are the phone's, not a dashboard's, so they stay
+        // out: one learned on the screen's dashboard could name a far chat.
+        let seeds = [sessionID, durable].compactMap { $0 }
+        let rows = (combinedDashboardChats[far]?.sessions ?? []) + (farRuntime?.sessions ?? [])
+        var ids = Self.ownSessionIDs(for: seeds, in: rows)
+        // A far Bot Chat goes by its kept copy's ids and its bot's canonical
+        // session too, as the screen's Bot Chats do (botChatBadgeSessionIDs).
+        let prefix = "\(far.uuidString)|"
+        // The bot is the one the far runtime noted for this id; only when it
+        // noted none, the one whose ids it shares (copied bots can share a
+        // stored id, so a known owner is never overridden by an overlap).
+        func owns(_ name: String, _ others: [String]) -> Bool {
+            if let bot { return Self.profilesMatch(name, bot) }
+            return !ids.isDisjoint(with: others)
+        }
+        for (key, copy) in farRuntime?.keptBotChatCopies ?? [:] where key.hasPrefix(prefix) {
+            if owns(String(key.dropFirst(prefix.count)), Array(copy.sessionIDs)) { ids.formUnion(copy.sessionIDs) }
+        }
+        for profile in farBotRoster(in: far) {
+            let canonical = [profile.canonicalSession?.id, profile.canonicalSession?.resolvedID]
+                .compactMap(ChatScrollIdentityNormalization.sessionID)
+            if owns(profile.name, canonical) { ids.formUnion(canonical) }
+        }
+        // And every id the far runtime noted for that bot.
+        if let bot {
+            for (id, owner) in farRuntime?.botChatSessionProfiles ?? [:] where Self.profilesMatch(owner, bot) {
+                ids.insert(id)
+            }
+        }
+        return ids
+    }
+
+    /// The dashboard whose notifications the chat or room on screen reads.
+    var shownChatNotificationsDashboardID: UUID? {
+        Self.shownChatNotificationsDashboardID(
+            roomDashboardID: roomShownOnScreen == nil ? nil : activeRoomSurface?.dashboardID,
+            farChatDashboardID: farChatDashboardID,
+            activeDashboardID: activeDashboardID
+        )
+    }
+
+    /// A room on screen reads its own dashboard's (a far chat can stay set
+    /// under it); else a far chat its own (no-switch stage 2); else the one
+    /// acting now.
+    static func shownChatNotificationsDashboardID(
+        roomDashboardID: UUID?, farChatDashboardID: UUID?, activeDashboardID: UUID?
+    ) -> UUID? {
+        roomDashboardID ?? farChatDashboardID ?? activeDashboardID
     }
 
     /// Brings the host's hold in line with what is on screen. Called on each

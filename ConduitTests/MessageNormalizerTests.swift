@@ -2185,6 +2185,48 @@ final class MessageNormalizerTests: XCTestCase {
         XCTAssertEqual(messages[0].attachments?.first?.mimeType, "image/png")
     }
 
+    /// Hermes 1.0.4 names a clip sent to a model that hears or watches it
+    /// (GPT-6.3 Astra) in a hint line, with a video's frames after it: the
+    /// bubble shows the words and the clips as sent files.
+    func testClipHintsBecomeAttachmentsAndAVideosFramesGo() {
+        let original = """
+        What happens here?
+        [Audio attached at: /root/.hermes/cache/images/clip_song.mp3 | 3.1s]
+        [Video attached at: /root/.hermes/cache/images/clip_walk.mov | 2m05s]
+        [Video frames from clip_walk.mov: 32 frames, every 3.9s]
+        [screenshot]
+        [screenshot]
+        [audio omitted: not kept in saved history]
+        """
+        let messages = MessageNormalizer.normalizeMessages([
+            .object([
+                "id": .number(62),
+                "role": .string("user"),
+                "content": .string(original)
+            ])
+        ])
+
+        XCTAssertEqual(messages.count, 1)
+        XCTAssertEqual(messages[0].content, "What happens here?")
+        XCTAssertEqual(messages[0].attachments?.map(\.name), ["clip_song.mp3", "clip_walk.mov"])
+        XCTAssertEqual(messages[0].attachments?.map(\.uri), [
+            "/root/.hermes/cache/images/clip_song.mp3", "/root/.hermes/cache/images/clip_walk.mov"
+        ])
+        XCTAssertEqual(messages[0].attachments?.last?.kind, .video)
+    }
+
+    func testClipOnlyTurnDropsHermesCaptionAndTextModeNote() {
+        let lifted = MessageNormalizer.liftClipHints(
+            "What's in this attachment?\n[The user attached an audio file at: /tmp/memo.m4a]",
+            messageId: "m"
+        )
+        XCTAssertEqual(lifted.content, "")
+        XCTAssertEqual(lifted.attachments.map(\.uri), ["/tmp/memo.m4a"])
+        let plain = MessageNormalizer.liftClipHints("Nothing attached at: all", messageId: "m")
+        XCTAssertEqual(plain.content, "Nothing attached at: all")
+        XCTAssertTrue(plain.attachments.isEmpty)
+    }
+
     func testStagedFileReferenceBecomesADocumentAttachment() {
         let original = """
         @file:/root/.hermes/attachments/report.pdf

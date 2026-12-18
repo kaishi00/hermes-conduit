@@ -178,6 +178,78 @@ extension CarPlayTransportRecoveryTests {
         XCTAssertNotNil(appState.connectionHistory.report(excluding: appState.connectionTimeline))
     }
 
+    /// A cold launch whose first screen came up soon after the process
+    /// started counts from the process start, once: where its sign-in began
+    /// and when its screen came up are steps. A later sign-in's timeline
+    /// starts from its own start.
+    func testAColdLaunchTimelineCountsFromTheAppsStart() {
+        let appState = makeBackoffAppState(BackoffRecorder())
+        let processStart = Date().addingTimeInterval(-1.5)
+        appState.launchStartForTimeline = processStart
+        appState.beginSignInTimeline("cold launch, password sign-in", coldLaunch: true)
+        appState.noteConnectionStep("Ticket")
+        appState.noteLaunchScreenUp()
+        appState.noteLaunchScreenUp()
+        let timeline = appState.connectionTimeline
+        XCTAssertEqual(timeline?.startedAt, processStart)
+        XCTAssertEqual(timeline?.trigger, "cold launch, password sign-in, timed from the app's start")
+        XCTAssertEqual(timeline?.events.map(\.label), ["Sign-in starts", "Ticket", "Screen up"], "The screen is noted once")
+        XCTAssertEqual(timeline?.events.first?.offset ?? 0, 1.5, accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(timeline?.events[1].offset ?? 0, timeline?.events.first?.offset ?? 1)
+        XCTAssertNil(appState.launchStartForTimeline, "Only the launch's first sign-in counts from the app's start")
+
+        appState.beginSignInTimeline("retry on screen, password sign-in", coldLaunch: true)
+        appState.noteLaunchScreenUp()
+        XCTAssertEqual(appState.connectionTimeline?.trigger, "retry on screen, password sign-in")
+        XCTAssertEqual(appState.connectionTimeline?.events.count, 0)
+    }
+
+    /// A launch in the background draws no screen soon after the process
+    /// starts: its sign-in keeps its own start, also once Conduit is opened
+    /// later.
+    func testABackgroundLaunchTimelineKeepsItsOwnStart() {
+        let appState = makeBackoffAppState(BackoffRecorder())
+        let processStart = Date().addingTimeInterval(-0.5)
+        appState.launchStartForTimeline = processStart
+        appState.beginSignInTimeline("cold launch, password sign-in", coldLaunch: true)
+        let signInStart = appState.connectionTimeline?.startedAt
+        appState.noteLaunchScreenUp(now: processStart.addingTimeInterval(ProcessLaunch.longestCounted + 30))
+        XCTAssertEqual(appState.connectionTimeline?.startedAt, signInStart)
+        XCTAssertEqual(appState.connectionTimeline?.trigger, "cold launch, password sign-in")
+        XCTAssertEqual(appState.connectionTimeline?.events.count, 0)
+    }
+
+    /// A launch in the background has no process start to count from (the
+    /// app delegate clears it): opened within 20 s, its sign-in still keeps
+    /// its own start.
+    func testABackgroundLaunchOpenedSoonKeepsItsOwnStart() {
+        let foreground = makeBackoffAppState(BackoffRecorder())
+        let processStart = Date().addingTimeInterval(-0.5)
+        foreground.launchStartForTimeline = processStart
+        foreground.noteLaunchState(.inactive)
+        XCTAssertEqual(foreground.launchStartForTimeline, processStart)
+
+        let appState = makeBackoffAppState(BackoffRecorder())
+        appState.launchStartForTimeline = processStart
+        appState.noteLaunchState(.background)
+        XCTAssertNil(appState.launchStartForTimeline)
+        appState.beginSignInTimeline("cold launch, password sign-in", coldLaunch: true)
+        XCTAssertFalse(appState.launchTimelineAwaitsScreen)
+        let signInStart = appState.connectionTimeline?.startedAt
+        appState.noteLaunchScreenUp()
+        XCTAssertEqual(appState.connectionTimeline?.startedAt, signInStart)
+        XCTAssertEqual(appState.connectionTimeline?.trigger, "cold launch, password sign-in")
+        XCTAssertEqual(appState.connectionTimeline?.events.count, 0)
+
+        // AppState's start signs in before the app delegate sees the state.
+        let early = makeBackoffAppState(BackoffRecorder())
+        early.launchStartForTimeline = processStart
+        early.beginSignInTimeline("cold launch, password sign-in", coldLaunch: true)
+        XCTAssertTrue(early.launchTimelineAwaitsScreen)
+        early.noteLaunchState(.background)
+        XCTAssertFalse(early.launchTimelineAwaitsScreen)
+    }
+
     /// A slow request lands in the timeline by its method name while the
     /// timeline records, and not after its window or when it was quick.
     func testASlowRequestIsListedWhileTheTimelineRecords() {

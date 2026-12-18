@@ -5,6 +5,13 @@ import UIKit
 @MainActor
 final class HermesClientTests: XCTestCase {
 
+    override func setUp() {
+        super.setUp()
+        // A resume on the session authority keeps its chat's replay cursor
+        // for the next socket; each test starts with none.
+        ReplayCursors.shared.removeAll()
+    }
+
     // MARK: - rpc() guard
 
     func testRPCGuardRejectsBeforeHandshake() async throws {
@@ -2252,6 +2259,154 @@ final class HermesClientTests: XCTestCase {
         return frame["params"] as? [String: Any] ?? [:]
     }
 
+    // MARK: - The reconnect replay ahead of a resume
+
+    private func sentFrame(_ socket: FakeSocket, at index: Int) throws -> [String: Any] {
+        try XCTUnwrap(JSONSerialization.jsonObject(with: Data(socket.sentTexts[index].utf8)) as? [String: Any])
+    }
+
+    /// A chat resumed on one socket, its events seen to seq 14, is resumed
+    /// on the next socket after a `session.events.since` from that cursor,
+    /// sent just ahead of the resume and never waited for; the same socket
+    /// resumes it again without one.
+    func testANewSocketSaysWhereTheChatsEventsStoodBeforeItResumesIt() async throws {
+        ReplayCursors.shared.removeAll()
+        defer { ReplayCursors.shared.removeAll() }
+        let (first, firstSocket) = try await authorityClient()
+        var before = firstSocket.sentTexts.count
+        let opened = Task { try await first.openSession("local-1") }
+        try await answerRequest(on: firstSocket, after: before, method: "session.resume", result: [
+            "session_id": "local-1", "replay_epoch": "epoch-a", "last_sequence": 10, "messages": [Any]()
+        ])
+        _ = try await awaitResult(of: opened, "the first resume")
+        try await deliverFrame([
+            "jsonrpc": "2.0", "method": "event",
+            "params": ["type": "status.update", "session_id": "local-1", "seq": 14, "payload": [String: Any]()]
+        ], to: firstSocket)
+        XCTAssertEqual(ReplayCursors.shared.cursor(dashboard: "https://test.example", session: "local-1"),
+                       ReplayCursor(epoch: "epoch-a", sequence: 14))
+
+        // The same socket already holds the chat: a plain resume.
+        before = firstSocket.sentTexts.count
+        let again = Task { try await first.openSession("local-1") }
+        try await answerRequest(on: firstSocket, after: before, method: "session.resume",
+                                result: ["session_id": "local-1", "messages": [Any]()])
+        _ = try await awaitResult(of: again, "the second resume on one socket")
+        first.disconnect()
+
+        let (second, socket) = try await authorityClient()
+        before = socket.sentTexts.count
+        let reopened = Task { try await second.openSession("local-1", profile: "analyst") }
+        await waitForSends(before + 2, on: socket)
+        let replay = try sentFrame(socket, at: before)
+        XCTAssertEqual(replay["method"] as? String, "session.events.since")
+        let params = try XCTUnwrap(replay["params"] as? [String: Any])
+        XCTAssertEqual(params["session_id"] as? String, "local-1")
+        XCTAssertEqual(params["profile"] as? String, "analyst", "the resume's own profile, as the resume names")
+        XCTAssertEqual(params["last_seen"] as? Int, 14)
+        XCTAssertEqual(params["replay_epoch"] as? String, "epoch-a")
+        let resume = try sentFrame(socket, at: before + 1)
+        XCTAssertEqual(resume["method"] as? String, "session.resume", "the resume goes without waiting for the replay")
+        XCTAssertEqual((resume["params"] as? [String: Any])?["profile"] as? String, "analyst")
+        // The replay's answer is no request's: dropped, the resume's lands.
+        try await deliverFrame(["jsonrpc": "2.0", "id": try XCTUnwrap(replay["id"] as? Int),
+                                "result": ["events": [Any](), "snapshot_required": false]], to: socket)
+        try await deliverFrame(["jsonrpc": "2.0", "id": try XCTUnwrap(resume["id"] as? Int), "result": [
+            "session_id": "local-1", "replay_epoch": "epoch-a", "last_sequence": 20, "messages": [Any]()
+        ]], to: socket)
+        _ = try await awaitResult(of: reopened, "the resume on the new socket")
+        XCTAssertEqual(ReplayCursors.shared.cursor(dashboard: "https://test.example", session: "local-1"),
+                       ReplayCursor(epoch: "epoch-a", sequence: 20))
+        second.disconnect()
+    }
+
+    /// Without the session authority, or with no cursor kept, a resume is
+    /// the only frame.
+    func testAResumeWithNoCursorOrNoAuthoritySendsNoReplay() async throws {
+        ReplayCursors.shared.removeAll()
+        defer { ReplayCursors.shared.removeAll() }
+        let (authority, authoritySocket) = try await authorityClient()
+        var before = authoritySocket.sentTexts.count
+        let fresh = Task { try await authority.openSession("local-2") }
+        try await answerRequest(on: authoritySocket, after: before, method: "session.resume",
+                                result: ["session_id": "local-2", "messages": [Any]()])
+        _ = try await awaitResult(of: fresh, "a resume with no cursor")
+        authority.disconnect()
+
+        ReplayCursors.shared.note(ReplayCursor(epoch: "epoch-b", sequence: 3), dashboard: "https://test.example",
+                                  session: "local-3")
+        let (dashboard, dashboardSocket) = try await connectedClientForServerRequests()
+        try await advertise(dashboardSocket, result: [:])
+        XCTAssertFalse(dashboard.speaksSessionAuthority)
+        before = dashboardSocket.sentTexts.count
+        let plain = Task { try await dashboard.openSession("local-3") }
+        try await answerRequest(on: dashboardSocket, after: before, method: "session.resume",
+                                result: ["session_id": "local-3", "messages": [Any]()])
+        _ = try await awaitResult(of: plain, "a resume on hermes dashboard")
+        dashboard.disconnect()
+    }
+
+    func testReplayCursorsMoveForwardAndDropTheOldest() {
+        let cursors = ReplayCursors()
+        cursors.note(ReplayCursor(epoch: "e", sequence: 5), dashboard: "d", session: "s")
+        cursors.advance(to: 3, dashboard: "d", session: "s")
+        XCTAssertEqual(cursors.cursor(dashboard: "d", session: "s")?.sequence, 5, "never back")
+        cursors.advance(to: 9, dashboard: "d", session: "s")
+        XCTAssertEqual(cursors.cursor(dashboard: "d", session: "s")?.sequence, 9)
+        cursors.advance(to: 4, dashboard: "d", session: "unseen")
+        XCTAssertNil(cursors.cursor(dashboard: "d", session: "unseen"), "an event alone names no epoch")
+        for index in 0..<ReplayCursors.capacity {
+            cursors.note(ReplayCursor(epoch: "e", sequence: 1), dashboard: "d", session: "other-\(index)")
+        }
+        XCTAssertNil(cursors.cursor(dashboard: "d", session: "s"), "the oldest goes past the capacity")
+        XCTAssertNotNil(cursors.cursor(dashboard: "d", session: "other-0"))
+    }
+
+    /// The chat used last is the one kept past the capacity.
+    func testReplayCursorsDropTheChatUsedLongestAgo() {
+        let cursors = ReplayCursors()
+        cursors.note(ReplayCursor(epoch: "e", sequence: 1), dashboard: "d", session: "daily")
+        for index in 0..<(ReplayCursors.capacity - 1) {
+            cursors.note(ReplayCursor(epoch: "e", sequence: 1), dashboard: "d", session: "other-\(index)")
+        }
+        cursors.advance(to: 2, dashboard: "d", session: "daily")
+        cursors.note(ReplayCursor(epoch: "e", sequence: 1), dashboard: "d", session: "newest")
+        XCTAssertEqual(cursors.cursor(dashboard: "d", session: "daily")?.sequence, 2, "used since: kept")
+        XCTAssertNil(cursors.cursor(dashboard: "d", session: "other-0"), "used longest ago: dropped")
+    }
+
+    /// A resume names its stored id under any of its names.
+    func testASnapshotsIdsIncludeEveryNameOfItsStoredId() {
+        let ids = HermesClient.snapshotSessionIDs([
+            "session_id": AnyCodable.from("runtime"),
+            "storedSessionId": AnyCodable.from("stored"),
+            "session_key": AnyCodable.from("key"),
+            "stored_session_id": AnyCodable.from("")
+        ], asked: "asked")
+        XCTAssertEqual(ids, ["asked", "runtime", "stored", "key"])
+    }
+
+    /// A chat's ids share one cursor: an event under the runtime id moves
+    /// the one a return resumes by.
+    func testAChatsIdsShareOneReplayCursor() {
+        let cursors = ReplayCursors()
+        cursors.note(ReplayCursor(epoch: "e", sequence: 5), dashboard: "d", sessions: ["asked", "runtime", "stored"])
+        cursors.advance(to: 12, dashboard: "d", session: "runtime")
+        XCTAssertEqual(cursors.cursor(dashboard: "d", session: "stored"), ReplayCursor(epoch: "e", sequence: 12))
+        XCTAssertEqual(cursors.cursor(dashboard: "d", session: "asked")?.sequence, 12)
+        cursors.note(ReplayCursor(epoch: "f", sequence: 2), dashboard: "d", sessions: ["stored"])
+        XCTAssertEqual(cursors.cursor(dashboard: "d", session: "runtime"), ReplayCursor(epoch: "f", sequence: 2))
+        cursors.note(ReplayCursor(epoch: "g", sequence: 1), dashboard: "d", sessions: ["runtime", "other"])
+        cursors.advance(to: 7, dashboard: "d", session: "other")
+        XCTAssertEqual(cursors.cursor(dashboard: "d", session: "stored")?.sequence, 7, "still one chat")
+        XCTAssertNil(cursors.cursor(dashboard: "elsewhere", session: "stored"))
+        cursors.note(ReplayCursor(epoch: "g", sequence: 4), dashboard: "d", sessions: ["runtime"])
+        XCTAssertEqual(cursors.cursor(dashboard: "d", session: "runtime")?.sequence, 7,
+                       "an older snapshot of the same epoch keeps the newer event's place")
+        cursors.note(ReplayCursor(epoch: "h", sequence: 1), dashboard: "d", sessions: ["runtime"])
+        XCTAssertEqual(cursors.cursor(dashboard: "d", session: "runtime"), ReplayCursor(epoch: "h", sequence: 1))
+    }
+
     func testOnlyTheAuthorityReadyMarksTheSocketAsTheAuthority() async throws {
         let (dashboard, dashboardSocket) = try await connectedClientForServerRequests()
         try await advertise(dashboardSocket, result: [:])
@@ -2840,6 +2995,125 @@ final class HermesClientTests: XCTestCase {
                        "payload": ["text": "done"]]
         ], to: socket)
         XCTAssertNil(client.runningTurnGeneration(for: "sess-1"), "No turn runs after its end")
+        client.disconnect()
+    }
+
+    /// A resume names the chat by its runtime and stored ids; its events
+    /// name the runtime id alone. A turn's end and a discarded cut-off
+    /// turn reach the stored id too, so a send by it never reads the chat
+    /// as still running or held (#4778's review).
+    func testEventsUnderTheRuntimeIdMoveTheFencesOfEveryNameTheResumeGave() async throws {
+        let (client, socket) = try await authorityClient()
+        let count = socket.sentTexts.count
+        let open = Task<SessionResumeResult, Error> { try await client.openSession("chat-stored") }
+        try await answerRequest(on: socket, after: count, method: "session.resume", result: [
+            "session_id": "run-1", "stored_session_id": "chat-stored", "running": true,
+            "execution_generation": 4, "revision": 1, "messages": [],
+            "pending": [
+                ["admission_id": "adm-1", "input_id": "sub-1", "text": "cut off", "status": "unknown", "sequence": 1,
+                 "execution_generation": 3, "controls": [], "steering": false]
+            ]
+        ])
+        _ = try await awaitResult(of: open, "the resume")
+        XCTAssertEqual(client.runningTurnGeneration(for: "chat-stored"), 4)
+        XCTAssertTrue(client.chatIsHeldByLostTurn("chat-stored"))
+
+        try await deliverFrame([
+            "jsonrpc": "2.0", "method": "event",
+            "params": ["type": "session.info", "session_id": "run-1", "payload": ["pending": [Any]()]]
+        ], to: socket)
+        XCTAssertFalse(client.chatIsHeldByLostTurn("chat-stored"), "the discard reaches the stored id")
+        try await deliverFrame([
+            "jsonrpc": "2.0", "method": "event",
+            "params": ["type": "message.start", "session_id": "run-1", "execution_generation": 5]
+        ], to: socket)
+        XCTAssertEqual(client.runningTurnGeneration(for: "chat-stored"), 5, "the next turn's number too")
+        try await deliverFrame([
+            "jsonrpc": "2.0", "method": "event",
+            "params": ["type": "message.complete", "session_id": "run-1", "execution_generation": 5,
+                       "payload": ["text": "done"]]
+        ], to: socket)
+        XCTAssertNil(client.runningTurnGeneration(for: "chat-stored"), "the turn's end reaches the stored id")
+        XCTAssertNil(client.runningTurnGeneration(for: "run-1"))
+        client.disconnect()
+    }
+
+    /// A stop under one of a chat's names ends the turn under all of them:
+    /// an interrupt that went through, and a stale refusal whose reread
+    /// finds nothing running (#4780's review).
+    func testAStopUnderOneNameEndsTheTurnUnderEveryNameTheResumeGave() async throws {
+        let (client, socket) = try await authorityClient()
+        func resume(running: Bool, generation: Int) async throws {
+            let count = socket.sentTexts.count
+            let open = Task<SessionResumeResult, Error> { try await client.openSession("chat-stored") }
+            try await answerRequest(on: socket, after: count, method: "session.resume", result: [
+                "session_id": "run-1", "stored_session_id": "chat-stored", "running": running,
+                "execution_generation": generation, "revision": 1, "messages": []
+            ])
+            _ = try await awaitResult(of: open, "the resume")
+        }
+        try await resume(running: true, generation: 4)
+        XCTAssertEqual(client.runningTurnGeneration(for: "chat-stored"), 4)
+        var count = socket.sentTexts.count
+        var stop = Task<Int?, Error> { try await client.cancel("run-1") }
+        try await answerRequest(on: socket, after: count, method: "session.interrupt", result: [:])
+        let stoppedFirst = try await awaitResult(of: stop, "the interrupt")
+        XCTAssertEqual(stoppedFirst, 4, "the stop reports the turn it named")
+        XCTAssertNil(client.runningTurnGeneration(for: "chat-stored"), "stopped under the runtime id, ended under the stored id")
+
+        try await resume(running: true, generation: 6)
+        count = socket.sentTexts.count
+        stop = Task<Int?, Error> { try await client.cancel("chat-stored") }
+        try await answerRequest(on: socket, after: count, method: "session.interrupt", error: [
+            "code": 4001, "message": "stale_generation", "data": ["reason": "stale_generation"]
+        ])
+        try await answerRequest(on: socket, after: count + 1, method: "session.resume", result: [
+            "session_id": "run-1", "stored_session_id": "chat-stored", "running": false, "execution_generation": 6
+        ])
+        _ = try await awaitResult(of: stop, "the interrupt with nothing to stop")
+        XCTAssertNil(client.runningTurnGeneration(for: "run-1"), "nothing runs under the runtime id either")
+        XCTAssertNil(client.runningTurnGeneration(for: "chat-stored"))
+
+        // A newer turn starts while the read after a refused stop is out:
+        // the read's idle answer is about the older turn, and the newer one
+        // keeps running under both names.
+        try await resume(running: true, generation: 8)
+        count = socket.sentTexts.count
+        stop = Task<Int?, Error> { try await client.cancel("chat-stored") }
+        try await answerRequest(on: socket, after: count, method: "session.interrupt", error: [
+            "code": 4001, "message": "stale_generation", "data": ["reason": "stale_generation"]
+        ])
+        await waitForSends(count + 2, on: socket)
+        try await deliverFrame([
+            "jsonrpc": "2.0", "method": "event",
+            "params": ["type": "message.start", "session_id": "run-1", "execution_generation": 9]
+        ], to: socket)
+        try await answerRequest(on: socket, after: count + 1, method: "session.resume", result: [
+            "session_id": "run-1", "stored_session_id": "chat-stored", "running": false, "execution_generation": 8
+        ])
+        let stopped = try await awaitResult(of: stop, "the interrupt that found the older turn idle")
+        XCTAssertNil(stopped)
+        XCTAssertEqual(client.runningTurnGeneration(for: "run-1"), 9)
+        XCTAssertEqual(client.runningTurnGeneration(for: "chat-stored"), 9, "the newer turn runs under the stored id too")
+
+        // A reread whose snapshot predates that start names the older turn;
+        // its refusal ends that one only, and the newer turn keeps running
+        // under both names.
+        count = socket.sentTexts.count
+        let steer = Task<Void, Error> { try await client.steer("chat-stored", text: "left") }
+        try await answerRequest(on: socket, after: count, method: "session.steer", error: [
+            "code": 4001, "message": "stale_generation", "data": ["reason": "stale_generation"]
+        ])
+        try await answerRequest(on: socket, after: count + 1, method: "session.resume", result: [
+            "session_id": "run-1", "stored_session_id": "chat-stored", "running": true, "execution_generation": 8
+        ])
+        let retried = try await answerRequest(on: socket, after: count + 2, method: "session.steer", error: [
+            "code": 4001, "message": "stale_generation", "data": ["reason": "stale_generation"]
+        ])
+        XCTAssertEqual(retried["execution_generation"] as? Int, 8, "the retry names Hermes' word")
+        _ = try? await steer.value
+        XCTAssertEqual(client.runningTurnGeneration(for: "run-1"), 9)
+        XCTAssertEqual(client.runningTurnGeneration(for: "chat-stored"), 9, "the newer turn still runs under every name")
         client.disconnect()
     }
 
@@ -3755,6 +4029,7 @@ final class HermesClientTests: XCTestCase {
         let again = try await answerRequest(on: socket, after: count + 2, method: "session.steer", result: ["status": "queued"])
         XCTAssertEqual(again["execution_generation"] as? Int, 3, "Hermes' word on the running turn")
         try await awaitResult(of: steer, "the steer")
+        XCTAssertEqual(client.runningTurnGeneration(for: "sess-1"), 9, "the turn whose start came after the read keeps its number")
         client.disconnect()
     }
 
@@ -3938,7 +4213,14 @@ final class HermesClientTests: XCTestCase {
             ]
         ]], to: socket)
         let result = await tail.value
-        XCTAssertEqual(result, SubagentTail(available: true, text: "Reading the files.\n\n› read_file\n\nFound it.", truncated: false))
+        XCTAssertEqual(result?.text, "Reading the files.\n\n› read_file\n\nFound it.")
+        XCTAssertEqual(result?.available, true)
+        XCTAssertEqual(result?.truncated, false)
+        XCTAssertEqual(result?.entries, [
+            .said(id: "index-1", text: "Reading the files."),
+            .tool(id: "index-2", name: "read_file", preview: nil, arguments: nil),
+            .said(id: "index-4", text: "Found it."),
+        ])
     }
 
     /// A card a roster moved to the chat's new runtime: the session the
@@ -4013,7 +4295,62 @@ final class HermesClientTests: XCTestCase {
             ]
         ]], to: socket)
         let result = await tail.value
-        XCTAssertEqual(result, SubagentTail(available: true, text: "Check the tests too\n\nOn it.", truncated: true))
+        XCTAssertEqual(result?.text, "Check the tests too\n\nOn it.")
+        XCTAssertEqual(result?.truncated, true)
+        XCTAssertEqual(result?.entries.count, 2)
+    }
+
+    /// Issue 4544: each tool call is a row of its own, by its call's id, with
+    /// the preview Hermes keeps beside it; two calls to one tool stay two.
+    func testStoredTranscriptToolRowsKeepTheirCallsAndPreviews() {
+        let raw: [[String: Any]] = [
+            ["row_kind": "message", "role": "user", "text": "Goal"],
+            ["row_kind": "message", "role": "tool", "name": "read_file", "tool_call_id": "c1",
+             "context": "Tests/ResumeTests.swift\nlines 1-40", "args": ["path": "Tests/ResumeTests.swift"]],
+            ["row_kind": "message", "role": "tool", "name": "read_file", "tool_call_id": "c2", "context": "Sources/App.swift"],
+            ["row_kind": "message", "role": "tool", "name": "terminal", "row_id": 9],
+            // A numeric `id` is Hermes' durable row id too, so the row keeps its id across polls.
+            ["row_kind": "message", "role": "tool", "name": "terminal", "id": 12, "args": ["command": "swift test"]],
+        ]
+        let rows = raw.map { $0.compactMapValues { AnyCodable(optionalJSONObject: $0) } }
+        let entries = SubagentTail.entries(fromTranscriptRows: rows, startsAtGoal: true)
+        XCTAssertEqual(entries, [
+            .tool(id: "call-c1", name: "read_file", preview: "Tests/ResumeTests.swift\nlines 1-40", arguments: #"{"path":"Tests\/ResumeTests.swift"}"#),
+            .tool(id: "call-c2", name: "read_file", preview: "Sources/App.swift", arguments: nil),
+            .tool(id: "row-9", name: "terminal", preview: nil, arguments: nil),
+            .tool(id: "row-12", name: "terminal", preview: nil, arguments: #"{"command":"swift test"}"#),
+        ])
+        // A row with no result names what it was about from its arguments (#4739's reviews).
+        XCTAssertEqual(ChatStepSubject.argument(from: #"{"command":"swift test"}"#), "swift test")
+    }
+
+    /// #4739's review: an opened row stays open across polls by its id;
+    /// an `index-` id lets go once the rows up to it changed, so it never
+    /// passes to a neighbour, and an id that left the window lets go.
+    func testOpenedToolRowsKeepTheirIdsAndIndexIdsLetGoWhenRowsShift() {
+        let a = SubagentTail.Entry.tool(id: "call-a", name: "read_file", preview: "a", arguments: nil)
+        let b = SubagentTail.Entry.tool(id: "index-1", name: "terminal", preview: "b", arguments: nil)
+        let c = SubagentTail.Entry.said(id: "row-3", text: "done")
+        let opened: Set<String> = ["call-a", "index-1"]
+        // More output after it: the same rows up to it, so both stay open.
+        XCTAssertEqual(SubagentTail.keptOpen(opened, was: [a, b], now: [a, b, c]), opened)
+        // A row before it left the window: index-1 now names another row.
+        let shifted = SubagentTail.Entry.tool(id: "index-1", name: "web_search", preview: "x", arguments: nil)
+        XCTAssertEqual(SubagentTail.keptOpen(opened, was: [a, b], now: [shifted, c]), [])
+        XCTAssertEqual(SubagentTail.keptOpen(opened, was: [a, b], now: [a, shifted]), ["call-a"])
+        // The first poll keeps nothing it can't vouch for.
+        XCTAssertEqual(SubagentTail.keptOpen(opened, was: [], now: [a, b]), ["call-a"])
+    }
+
+    /// The collapsed tool row says what it was about: the preview's first
+    /// line, else what the arguments name (#4739's reviews).
+    func testAToolRowSaysWhatItWasAbout() {
+        let terminal = ChatStepLabel(toolName: "terminal", input: #"{"command":"swift test"}"#)
+        XCTAssertEqual(SubagentToolRow.about(preview: "Build complete\n12 tests", label: terminal,
+                                             arguments: #"{"command":"swift test"}"#), "Build complete")
+        XCTAssertEqual(SubagentToolRow.about(preview: nil, label: ChatStepLabel(toolName: "terminal"),
+                                             arguments: #"{"command":"swift test"}"#), "swift test")
+        XCTAssertNil(SubagentToolRow.about(preview: nil, label: ChatStepLabel(toolName: "terminal"), arguments: nil))
     }
 
     func testStoredTranscriptTextKeepsAUserRowWhenThePageStartsLater() {
@@ -6395,6 +6732,82 @@ extension HermesClientTests {
         ], on: socket)
         _ = try await awaitResult(of: cancelAgain, "the second cancel")
         XCTAssertEqual(socket.sentTexts.count, next + 1)
+        outgoing.disconnect()
+        incoming.disconnect()
+    }
+
+    /// A chat's names the outgoing client learned go with the socket, with
+    /// its running turn: an event under the runtime id on the new holder
+    /// moves the stored id's fences.
+    func testAHandedOnSocketKeepsAChatsNamesOneGroup() async throws {
+        ReplayCursors.shared.removeAll()
+        defer { ReplayCursors.shared.removeAll() }
+        let (outgoing, socket, transport) = try await connectedForHandOff()
+        outgoing.setSessionAuthorityForTesting(true)
+        let count = socket.sentTexts.count
+        let open = Task<SessionResumeResult, Error> { try await outgoing.openSession("chat-stored") }
+        await waitForSends(count + 1, on: socket)
+        guard socket.sentTexts.count > count else { return XCTFail("the resume was never sent") }
+        let resume = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(socket.sentTexts[count].utf8)) as? [String: Any])
+        try deliverReply([
+            "jsonrpc": "2.0", "id": try XCTUnwrap(resume["id"] as? Int),
+            "result": ["session_id": "run-1", "stored_session_id": "chat-stored", "running": true,
+                       "execution_generation": 4, "revision": 1, "messages": [Any]()],
+        ], on: socket)
+        _ = try await awaitResult(of: open, "the resume")
+
+        let incoming = makeClient(transport: transport)
+        XCTAssertTrue(outgoing.handOffSocket(to: incoming))
+        XCTAssertEqual(incoming.runningTurnGeneration(for: "chat-stored"), 4, "the running turn came with the socket")
+        try deliverReply([
+            "jsonrpc": "2.0", "method": "event",
+            "params": ["type": "message.complete", "session_id": "run-1", "execution_generation": 4,
+                       "payload": ["text": "done"]],
+        ], on: socket)
+        await flushMainActor()
+        XCTAssertNil(incoming.runningTurnGeneration(for: "chat-stored"), "the end under the runtime id reaches the stored id")
+        try deliverReply([
+            "jsonrpc": "2.0", "method": "event",
+            "params": ["type": "message.start", "session_id": "run-1", "execution_generation": 5],
+        ], on: socket)
+        await flushMainActor()
+        XCTAssertEqual(incoming.runningTurnGeneration(for: "chat-stored"), 5, "the next start too")
+        outgoing.disconnect()
+        incoming.disconnect()
+    }
+
+    /// A resume carried over a hand-off, answered after the socket went
+    /// on: the client holding the socket notes the chat's names, so an
+    /// event under the runtime id moves the stored id's fences there.
+    func testACarriedResumeNotesTheChatsNamesOnTheClientHoldingTheSocket() async throws {
+        ReplayCursors.shared.removeAll()
+        defer { ReplayCursors.shared.removeAll() }
+        let (outgoing, socket, transport) = try await connectedForHandOff()
+        outgoing.setSessionAuthorityForTesting(true)
+        let count = socket.sentTexts.count
+        let open = Task<SessionResumeResult, Error> { try await outgoing.openSession("chat-stored") }
+        await waitForSends(count + 1, on: socket)
+        guard socket.sentTexts.count > count else { return XCTFail("the resume was never sent") }
+        let resume = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(socket.sentTexts[count].utf8)) as? [String: Any])
+        XCTAssertEqual(resume["method"] as? String, "session.resume")
+
+        let incoming = makeClient(transport: transport)
+        XCTAssertTrue(outgoing.handOffSocket(to: incoming, carryingSessions: ["chat-stored"]))
+        try deliverReply([
+            "jsonrpc": "2.0", "id": try XCTUnwrap(resume["id"] as? Int),
+            "result": ["session_id": "run-1", "stored_session_id": "chat-stored", "running": true,
+                       "execution_generation": 4, "revision": 1, "messages": [Any]()],
+        ], on: socket)
+        _ = try await awaitResult(of: open, "the carried resume")
+        XCTAssertEqual(incoming.runningTurnGeneration(for: "chat-stored"), 4)
+
+        try deliverReply([
+            "jsonrpc": "2.0", "method": "event",
+            "params": ["type": "message.complete", "session_id": "run-1", "execution_generation": 4,
+                       "payload": ["text": "done"]],
+        ], on: socket)
+        await flushMainActor()
+        XCTAssertNil(incoming.runningTurnGeneration(for: "chat-stored"), "the turn's end under the runtime id reaches the stored id on the new holder")
         outgoing.disconnect()
         incoming.disconnect()
     }

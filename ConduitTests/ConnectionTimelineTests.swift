@@ -34,6 +34,41 @@ extension ConnectionFailureTests {
         )
     }
 
+    /// A cold launch counts from the process start only when its sign-in
+    /// began soon after it: a launch that waited for a dashboard pick, or
+    /// a prewarmed process, counts from its own start.
+    func testALaunchCountsFromTheProcessStartOnlyWhenItWasRecent() {
+        let now = Date(timeIntervalSinceReferenceDate: 10_000)
+        XCTAssertEqual(ProcessLaunch.timelineStart(processStartedAt: now.addingTimeInterval(-2), now: now), now.addingTimeInterval(-2))
+        XCTAssertNil(ProcessLaunch.timelineStart(processStartedAt: now.addingTimeInterval(-ProcessLaunch.longestCounted - 1), now: now))
+        XCTAssertNil(ProcessLaunch.timelineStart(processStartedAt: now.addingTimeInterval(1), now: now))
+        XCTAssertNil(ProcessLaunch.timelineStart(processStartedAt: nil, now: now))
+        let started = try? XCTUnwrap(ProcessLaunch.startedAt, "The kernel names this process's start")
+        XCTAssertLessThanOrEqual(started ?? .distantFuture, Date())
+    }
+
+    /// A prewarmed process sat idle before anyone opened it, and a test
+    /// isn't a launch: neither times the launch's timeline.
+    func testAPrewarmedProcessDoesNotTimeTheLaunch() {
+        XCTAssertTrue(ProcessLaunch.countsForTimeline([:]))
+        XCTAssertFalse(ProcessLaunch.countsForTimeline(["ActivePrewarm": "1"]))
+        XCTAssertFalse(ProcessLaunch.countsForTimeline(["XCTestConfigurationFilePath": "/tmp/x"]))
+        XCTAssertTrue(ProcessLaunch.countsForTimeline(["ActivePrewarm": "0"]))
+    }
+
+    /// Counted from the process start, every step moves later by the time
+    /// before the sign-in, which its first step marks.
+    func testATimelineCountedFromTheLaunchMovesItsSteps() {
+        let signIn = Date(timeIntervalSinceReferenceDate: 1_000)
+        var timeline = ConnectionTimeline(trigger: "cold launch, password sign-in", startedAt: signIn)
+        timeline.record("Ticket", at: signIn.addingTimeInterval(0.3))
+        timeline.countFromLaunch(signIn.addingTimeInterval(-0.4))
+        XCTAssertEqual(timeline.trigger, "cold launch, password sign-in, timed from the app's start")
+        XCTAssertEqual(timeline.events.map(\.label), [ConnectionTimeline.signInStartsLabel, "Ticket"])
+        XCTAssertEqual(timeline.events.map(\.offset)[0], 0.4, accuracy: 0.001)
+        XCTAssertEqual(timeline.events.map(\.offset)[1], 0.7, accuracy: 0.001)
+    }
+
     func testTimelineFailureNamesTheKindNeverTheServerText() {
         let start = Date(timeIntervalSinceReferenceDate: 1_000)
         var timeline = ConnectionTimeline(trigger: "reconnect", startedAt: start)
@@ -266,5 +301,59 @@ extension DashboardTicketBridgeTests {
 
         XCTAssertEqual(events, ["Dashboard page process ended"])
         bridge.invalidate()
+    }
+
+    @MainActor
+    func testTheLastSendTapIsTracedWithoutItsWords() {
+        // Issue 4716: a Send that went nowhere says where it stopped, by
+        // state alone, never the message's words.
+        XCTAssertEqual(
+            SendTrace.tapLabel(hasText: true, attachments: 1, screenshot: false, waitsForChat: true, stagingDrop: false),
+            "Send tapped: text, 1 file, chat not ready"
+        )
+        XCTAssertEqual(
+            SendTrace.tapLabel(hasText: false, attachments: 2, screenshot: true, waitsForChat: false, stagingDrop: true),
+            "Send tapped: no text, 2 files, a screenshot, a drop still staging"
+        )
+        let trace = SendTrace()
+        trace.note("before any tap")
+        XCTAssertNil(trace.timeline, "nothing is traced before the first tap")
+        trace.begin("Send tapped: text")
+        trace.note("Held: files wait until the chat is ready")
+        XCTAssertEqual(trace.timeline?.events.map(\.label), ["Send tapped: text", "Held: files wait until the chat is ready"])
+        XCTAssertTrue(trace.timeline?.report.hasPrefix("Conduit connection timeline: last Send tap") == true)
+        let earlier = trace.begin("Send tapped: no text, 1 file")
+        XCTAssertEqual(trace.timeline?.events.count, 1, "each tap starts its own trace")
+        trace.begin("Send tapped: text")
+        SendTrace.$sending.withValue(earlier) { trace.note("Left the composer") }
+        XCTAssertEqual(trace.timeline?.events.map(\.label), ["Send tapped: text"], "an earlier tap's send writes nothing here")
+        // A message waiting for its chat keeps its tap until it goes.
+        let waitingID = UUID()
+        trace.noteWaiting(waitingID)
+        let waitingTap = trace.tap(waiting: waitingID)
+        trace.begin("Send tapped: text, chat not ready")
+        SendTrace.$sending.withValue(waitingTap) { trace.note("Left the composer") }
+        XCTAssertEqual(trace.timeline?.events.count, 1, "a waiting message's delivery writes only into its own tap's trace")
+        XCTAssertEqual(trace.tap(waiting: UUID()), -1, "a message saved before a relaunch belongs to no tap")
+        // Kept again for a reconnect while a later tap began: it keeps its own tap.
+        let again = UUID()
+        SendTrace.$sending.withValue(waitingTap) { trace.noteWaiting(again) }
+        XCTAssertEqual(trace.tap(waiting: again), waitingTap)
+        // A requeue joining a message a later tap already left waiting keeps that tap.
+        let joined = UUID()
+        let latest = trace.begin("Send tapped: text, chat not ready")
+        trace.noteWaiting(joined)
+        SendTrace.$sending.withValue(waitingTap) { trace.noteWaiting(joined) }
+        XCTAssertEqual(trace.tap(waiting: joined), latest)
+        // A message handed back to the draft leaves no owner behind.
+        trace.noteWaiting(joined)
+        trace.forgetWaiting(joined)
+        XCTAssertEqual(trace.tap(waiting: joined), -1)
+        // A send the composer didn't make (a voice turn, a link) writes nothing into the tap's trace.
+        trace.noteSend("Message failed")
+        XCTAssertEqual(trace.timeline?.events.count, 1)
+        SendTrace.$sending.withValue(latest) { trace.noteSend("Hermes took the message: accepted") }
+        XCTAssertEqual(trace.timeline?.events.last?.label, "Hermes took the message: accepted")
+        XCTAssertTrue(trace.timeline?.report.contains("last Send tap, ") == true, "the trace carries its tap's clock time")
     }
 }

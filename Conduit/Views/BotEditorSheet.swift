@@ -21,8 +21,10 @@ struct BotEditorSheet: View {
     let mode: Mode
     /// Called after a successful save, with the new bot's profile name (for
     /// a create), any best-effort part that did not save, and whether the
-    /// new bot can introduce itself (its profile reaches a model).
-    let onFinished: (_ createdBotName: String?, _ warning: String?, _ introduces: Bool) -> Void
+    /// new bot can introduce itself (its profile reaches a model), and the
+    /// combined dashboard it was made on when that isn't the one on screen
+    /// (made there in place, through its kept connection).
+    let onFinished: (_ createdBotName: String?, _ warning: String?, _ introduces: Bool, _ farDashboard: UUID?) -> Void
 
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
@@ -125,6 +127,7 @@ struct BotEditorSheet: View {
                     BotDefaultFolderCard(profile: bot.name, botName: bot.displayLabel)
                 }
                 workSection
+                eventsSection
                 pluginSection
                 advancedSection
             }
@@ -161,7 +164,7 @@ struct BotEditorSheet: View {
             Button(AppLocalization.string("Cancel"), role: .cancel) {
                 // Everything else already saved; only the model stays.
                 dismiss()
-                onFinished(nil, AppLocalization.string("The model was not saved."), false)
+                onFinished(nil, AppLocalization.string("The model was not saved."), false, nil)
             }
         } message: { message in
             Text(verbatim: message)
@@ -752,6 +755,27 @@ struct BotEditorSheet: View {
         }
     }
 
+    /// Edit Bot > Events: the bot's rules that bring email, Slack and other
+    /// platforms' messages to its Bot Chat, kept by the plugin. Only for a
+    /// bot that exists, on a plugin that serves them.
+    @ViewBuilder
+    private var eventsSection: some View {
+        if let bot = editedBot, appState.servesConnectorEvents {
+            SettingsCard {
+                NavigationLink {
+                    BotEventsView(profile: bot.name, botName: bot.displayLabel)
+                } label: {
+                    SettingsLinkRow(title: AppLocalization.string("Events", table: .bots))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("bot.editor.events")
+                Text(AppLocalization.string("Bring email, Slack and other messages \(bot.displayLabel) gets into its Bot Chat.", table: .bots))
+                    .scaledFont(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
     /// Edit Bot: Turn On for a bot whose profile has the Conduit plugin off,
     /// so its Conduit features answer "Plugin not found" (issue 2803; Eric,
     /// 2026-11-19). Gone once it's on.
@@ -1172,13 +1196,18 @@ struct BotEditorSheet: View {
         Task {
             let result: BotSaveResult
             var createdName: String?
-            // Another dashboard picked: switch there, then make it as on that
-            // dashboard. Its model, its Start From and its skills and tools
-            // are that dashboard's defaults: what the sheet read was the
-            // first one's, and none of it is written to the other. The reset
-            // stays on the sheet, so a retry there sends it as well.
+            // Another dashboard picked: made there in place through its kept
+            // connection, no switch (one whose connection can't take it
+            // switches there first, as before). Its model, its Start From
+            // and its skills and tools are that dashboard's defaults: what
+            // the sheet read was the first one's, and none of it is written
+            // to the other. The reset stays on the sheet, so a retry there
+            // sends it as well.
+            var farRuntime: DashboardRuntime?
             if let target {
-                if target != appState.activeDashboardID {
+                if target != appState.activeDashboardID, let kept = appState.farBotChatRuntime(in: target) {
+                    farRuntime = kept
+                } else if target != appState.activeDashboardID {
                     guard !appState.refusesCombinedSwitchDuringCall(to: target) else { isSaving = false; return }
                     await appState.switchToCombinedDashboardUntilSettled(target)
                     guard appState.activeDashboardID == target, appState.isConnected else {
@@ -1188,7 +1217,12 @@ struct BotEditorSheet: View {
                         return
                     }
                 }
-                if target != (fieldsDashboard ?? target) {
+                if farRuntime != nil {
+                    // Made in place: the sheet still shows the one on
+                    // screen's choices, so every try sends that dashboard's
+                    // defaults, whatever was changed after a failed one.
+                    draft = draft.readOnAnotherDashboard
+                } else if target != (fieldsDashboard ?? target) {
                     draft = draft.readOnAnotherDashboard
                     self.draft = self.draft.readOnAnotherDashboard
                     fieldsDashboard = target
@@ -1196,6 +1230,20 @@ struct BotEditorSheet: View {
             }
             if let bot = editedBot {
                 result = await appState.updateBot(bot, draft: draft, loadedDetails: details)
+            } else if let farRuntime {
+                let made = draft
+                // Its name checked and made against that dashboard's own roster.
+                let answer = await appState.actAcrossAwaits(onRuntime: farRuntime) {
+                    let name = appState.newBotSlug(for: made.name).slug
+                    return (name, await appState.createBot(made))
+                }
+                createdName = answer.0
+                result = answer.1
+                // Bots Home's copy of that roster shows the new bot now,
+                // with its picture, not at the next poll.
+                if case .saved = result {
+                    Task { await appState.readOtherCombinedDashboardsBots(force: true) }
+                }
             } else {
                 createdName = appState.newBotSlug(for: draft.name).slug
                 result = await appState.createBot(draft)
@@ -1208,7 +1256,7 @@ struct BotEditorSheet: View {
             case .saved(let warning, let needsModel):
                 if warning == nil { Haptics.success() } else { Haptics.warning() }
                 dismiss()
-                onFinished(createdName, warning, createdName != nil && !needsModel)
+                onFinished(createdName, warning, createdName != nil && !needsModel, farRuntime == nil ? nil : target)
             case .confirmModel(let message):
                 Haptics.warning()
                 // Only Edit Bot asks; a create pins through profiles.create.
@@ -1229,11 +1277,11 @@ struct BotEditorSheet: View {
             case .saved(let warning, _):
                 if warning == nil { Haptics.success() } else { Haptics.warning() }
                 dismiss()
-                onFinished(nil, warning, false)
+                onFinished(nil, warning, false, nil)
             case .confirmModel, .failed:
                 Haptics.warning()
                 dismiss()
-                onFinished(nil, AppLocalization.string("The model was not saved."), false)
+                onFinished(nil, AppLocalization.string("The model was not saved."), false, nil)
             }
         }
     }
@@ -1256,16 +1304,17 @@ struct BotAvatarView: View {
     var face: StarterFace? = nil
     /// A person's picture stays round; a bot's takes the picked BotFaceShape.
     var round: Bool = false
-    /// The bot, on the dashboard on screen, whose pet stands in for this
-    /// face when the phone uses pets as pictures (BotPetPicture); nil for
-    /// a far dashboard's bot or a person. Moves with `petMoves`.
+    /// The bot whose pet stands in for this face when the phone uses pets
+    /// as pictures (BotPetPicture); nil for a person. Moves with `petMoves`.
     var petProfile: String? = nil
+    /// The far combined dashboard `petProfile` is on, nil for the one on screen.
+    var petDashboard: UUID? = nil
     var petMoves = false
 
     var body: some View {
         Group {
             if let petProfile {
-                BotPetPicture(profile: petProfile, size: size, moving: petMoves,
+                BotPetPicture(profile: petProfile, dashboard: petDashboard, size: size, moving: petMoves,
                               background: Self.color(for: colorString, name: name)) { picture }
             } else {
                 picture

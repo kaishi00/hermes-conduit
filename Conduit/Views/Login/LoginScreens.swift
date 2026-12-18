@@ -150,10 +150,22 @@ struct LoginAddressStep: View {
                         .fixedSize(horizontal: true, vertical: false)
                     addressScanCodeButton
                         .fixedSize(horizontal: true, vertical: false)
+                    addressHermesCloudButton
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 10) {
+                        addressPasteButton
+                            .fixedSize(horizontal: true, vertical: false)
+                        addressScanCodeButton
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    addressHermesCloudButton
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     addressPasteButton
                     addressScanCodeButton
+                    addressHermesCloudButton
                 }
             }
             .padding(.top, 2)
@@ -192,6 +204,23 @@ struct LoginAddressStep: View {
         .tint(.conduitAccent)
         .disabled(flow.isWorking)
         .accessibilityIdentifier("\(prefix).scan")
+    }
+
+    private var addressHermesCloudButton: some View {
+        // The agents Nous runs for this account, with no address to type.
+        Button {
+            Haptics.selection()
+            focusedField = nil
+            flow.showsHermesCloud = true
+        } label: {
+            Label(AppLocalization.string("Hermes Cloud", table: .connection), systemImage: "cloud")
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+        .tint(.conduitAccent)
+        .disabled(flow.isWorking)
+        .accessibilityIdentifier("\(prefix).hermes-cloud")
     }
 
     private var addressLabel: String {
@@ -294,7 +323,39 @@ struct LoginAddressStep: View {
             .foregroundStyle(.primary)
             .disabled(flow.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .accessibilityIdentifier("\(prefix).extra-headers")
+            Button {
+                focusedField = nil
+                flow.clientCertificateRequest = LoginExtraHeadersRequest(
+                    serverURL: LoginAddress.bestGuess(flow.address)
+                )
+            } label: {
+                HStack {
+                    Text(AppLocalization.string("Client certificate"))
+                        .scaledFont(.callout.weight(.semibold))
+                    Spacer()
+                    if let subject = clientCertificateSubject {
+                        Text(verbatim: subject)
+                            .lineLimit(1)
+                            .foregroundStyle(.secondary)
+                    }
+                    Image(systemName: "chevron.right")
+                        .scaledFont(.footnote.weight(.semibold))
+                        .foregroundStyle(.conduitTertiary)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.primary)
+            .disabled(flow.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .accessibilityIdentifier("\(prefix).client-certificate")
         }
+    }
+
+    /// Who the client certificate saved for the address typed so far names.
+    private var clientCertificateSubject: String? {
+        _ = flow.extraHeadersRevision
+        return ClientCertificateStore.shared.summary(forServerURL: LoginAddress.bestGuess(flow.address))?.subject
     }
 
     /// Valid extra headers saved for the address typed so far.
@@ -672,6 +733,14 @@ struct LoginDashboardsScreen: View {
                     }
                 }
                 .settingsCard()
+                if appState.savedDashboardsUnsaved {
+                    // A removal the store refused keeps the row (issue 4710).
+                    Label(AppLocalization.string("Conduit couldn't save this list on this iPhone just now. It tries again with your next change and when you come back to Conduit.", table: .connection),
+                          systemImage: "exclamationmark.triangle.fill")
+                        .scaledFont(.footnote)
+                        .foregroundStyle(.orange)
+                        .accessibilityIdentifier("login.dashboards-unsaved")
+                }
             }
             if mayOpenSignInPage {
                 PrivateSignInPageToggle(identifier: "login.dashboards.private-sign-in")
@@ -1381,6 +1450,11 @@ struct LoginFlowPresentations: ViewModifier {
                     flow.extraHeadersRevision += 1
                 }
             }
+            .sheet(item: $flow.clientCertificateRequest) { request in
+                ClientCertificateSheet(serverURL: request.serverURL) {
+                    flow.extraHeadersRevision += 1
+                }
+            }
             .sheet(item: $flow.nativeOAuthRequest) { request in
                 NativeOAuthSignInSheet(
                     baseURL: request.baseURL,
@@ -1401,6 +1475,11 @@ struct LoginFlowPresentations: ViewModifier {
             .sheet(isPresented: $flow.showsDiagnostics) {
                 GatewayDiagnosticsSheet(placement: .signIn)
                     .environmentObject(appState)
+            }
+            .sheet(isPresented: $flow.showsHermesCloud, onDismiss: { flow.hermesCloudDismissed() }) {
+                HermesCloudSheet { url in
+                    flow.pickedHermesCloudAgent(at: url)
+                }
             }
             .sheet(isPresented: $flow.showsScanner, onDismiss: { flow.scannerDismissed() }) {
                 DashboardCodeScannerSheet { text in

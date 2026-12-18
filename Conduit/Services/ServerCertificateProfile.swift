@@ -107,7 +107,9 @@ enum ServerCertificateInspector {
     }
 
     /// Reads each server trust challenge and cancels it, so this connection
-    /// never goes further than the handshake.
+    /// never goes further than the handshake. A proxy that asks for a client
+    /// certificate gets the one chosen for it, as every other path to the
+    /// dashboard does, so the check doesn't call that server unreachable.
     private final class TrustReader: NSObject, URLSessionDelegate, @unchecked Sendable {
         private let lock = NSLock()
         private var result: ServerCertificateCheck?
@@ -128,6 +130,10 @@ enum ServerCertificateInspector {
                 lock.lock()
                 result = check
                 lock.unlock()
+            } else if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodClientCertificate,
+                      let credential = ClientCertificateStore.shared.credential(for: challenge) {
+                completionHandler(.useCredential, credential)
+                return
             }
             completionHandler(.cancelAuthenticationChallenge, nil)
         }

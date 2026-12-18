@@ -13,6 +13,42 @@
 
 import Foundation
 
+/// When this process started, from the kernel, so a cold launch's
+/// timeline also counts what ran before its sign-in began: loading the
+/// app, the app delegate's set-up and AppState's start.
+enum ProcessLaunch {
+    static let startedAt: Date? = {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.size
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&mib, u_int(mib.count), &info, &size, nil, 0) == 0 else { return nil }
+        let start = info.kp_proc.p_un.__p_starttime
+        guard start.tv_sec > 0 else { return nil }
+        return Date(timeIntervalSince1970: TimeInterval(start.tv_sec) + TimeInterval(start.tv_usec) / 1_000_000)
+    }()
+
+    /// Whether this process's start can time a launch: not under tests,
+    /// and not when iOS prewarmed it ("ActivePrewarm"), since a prewarmed
+    /// process sits idle before anyone opens it.
+    static func countsForTimeline(_ environment: [String: String]) -> Bool {
+        environment["XCTestConfigurationFilePath"] == nil && environment["ActivePrewarm"] != "1"
+    }
+
+    /// A first screen that comes up later than this after the process (a
+    /// launch in the background opened later, a prewarmed process) leaves
+    /// the timeline timed from its sign-in: the wait wasn't the launch's.
+    static let longestCounted: TimeInterval = 20
+
+    /// The start a cold launch's timeline counts from, or nil when the
+    /// process start is unknown, in the future or too long ago.
+    static func timelineStart(processStartedAt: Date?, now: Date = Date()) -> Date? {
+        guard let processStartedAt else { return nil }
+        let since = now.timeIntervalSince(processStartedAt)
+        guard since >= 0, since <= longestCounted else { return nil }
+        return processStartedAt
+    }
+}
+
 struct ConnectionTimeline: Equatable, Codable {
     struct Event: Equatable, Codable {
         /// Seconds since the timeline began.
@@ -24,8 +60,8 @@ struct ConnectionTimeline: Equatable, Codable {
     static let recordingWindow: TimeInterval = 120
     static let maximumEvents = 60
 
-    let trigger: String
-    let startedAt: Date
+    private(set) var trigger: String
+    private(set) var startedAt: Date
     private(set) var events: [Event] = []
     /// Steps that arrived inside the window after the event cap was hit.
     private(set) var droppedEvents = 0
@@ -38,6 +74,20 @@ struct ConnectionTimeline: Equatable, Codable {
         self.trigger = trigger
         self.startedAt = startedAt
     }
+
+    /// A cold launch's timeline, counted from the process start instead of
+    /// its sign-in: every step moves later by the time before the sign-in
+    /// began, which "Sign-in starts" marks.
+    mutating func countFromLaunch(_ processStartedAt: Date) {
+        let before = startedAt.timeIntervalSince(processStartedAt)
+        guard before >= 0 else { return }
+        events = [Event(offset: before, label: Self.signInStartsLabel)]
+            + events.map { Event(offset: $0.offset + before, label: $0.label) }
+        startedAt = processStartedAt
+        trigger += ", timed from the app's start"
+    }
+
+    static let signInStartsLabel = "Sign-in starts"
 
     func isRecording(at date: Date = Date()) -> Bool {
         date.timeIntervalSince(startedAt) <= Self.recordingWindow
@@ -141,7 +191,7 @@ struct ConnectionTimeline: Equatable, Codable {
 
     /// One formatter for every line: the sheet reads the list each second.
     /// Only the main thread writes a summary.
-    private static let summaryClock: DateFormatter = {
+    static let summaryClock: DateFormatter = {
         let clock = DateFormatter()
         clock.locale = Locale(identifier: "en_US_POSIX")
         clock.dateFormat = "MM-dd HH:mm:ss"
@@ -395,5 +445,86 @@ final class ConnectionTimelineHistoryStore: @unchecked Sendable {
     /// For tests: returns once the writes asked for so far have landed.
     func waitForWrites() {
         queue.sync {}
+    }
+}
+
+/// The last Send tap, step by step (issue 4716): a send that went nowhere
+/// leaves no request in the connection timeline (fast requests aren't
+/// listed, and one refused before it went has none), so Gateway Diagnostics
+/// shows where it stopped, under the connection timeline and copied with
+/// it. The same rules: English only, and never hosts, session ids, titles,
+/// the message's words or server error text.
+@MainActor
+final class SendTrace {
+    static let shared = SendTrace()
+
+    private(set) var timeline: ConnectionTimeline?
+    private var tap = 0
+    /// The tap a message waiting for its chat came from, by its id, so its
+    /// delivery later writes into that tap's trace and no other.
+    private var waiting: [UUID: Int] = [:]
+
+    /// The tap a send's steps belong to, for the work it starts
+    /// (`$sending.withValue`): an earlier tap's send still on its way, its
+    /// chat left meanwhile, doesn't write into a later tap's trace.
+    @TaskLocal static var sending: Int?
+
+    /// A Send tap (or Return): a new trace. Returns the tap, for `sending`.
+    @discardableResult
+    func begin(_ label: String) -> Int {
+        tap += 1
+        // Its clock time, as the earlier connections' lines have theirs: the
+        // trace stays until the next tap, under later connections too.
+        let clock = ConnectionTimeline.summaryClock
+        clock.timeZone = .current
+        timeline = ConnectionTimeline(trigger: "last Send tap, \(clock.string(from: Date()))")
+        note(label)
+        return tap
+    }
+
+    /// The message `id` waits for its chat: from the send it came from
+    /// (one kept again for a reconnect keeps its tap), else the latest tap
+    /// (a later tap's words join it).
+    func noteWaiting(_ id: UUID) {
+        // A requeue that joins a message already waiting keeps that
+        // message's owner.
+        if Self.sending != nil, waiting[id] != nil { return }
+        waiting = [id: Self.sending ?? tap]
+    }
+
+    /// A waiting message went back to the draft instead of going.
+    func forgetWaiting(_ id: UUID) {
+        waiting[id] = nil
+    }
+
+    /// The tap a waiting message came from, for its delivery's `sending`;
+    /// one saved before a relaunch belongs to no tap.
+    func tap(waiting id: UUID) -> Int {
+        waiting.removeValue(forKey: id) ?? -1
+    }
+
+    /// A step of a send the composer made (a tap's, or its waiting
+    /// message's): a voice turn, a call or a link's send writes nothing
+    /// into the tap's trace.
+    func noteSend(_ label: String, since startedAt: Date? = nil, error: Error? = nil) {
+        guard Self.sending != nil else { return }
+        note(label, since: startedAt, error: error)
+    }
+
+    /// A step of the send on its way. Nothing before the first tap, nor
+    /// from an earlier tap's send.
+    func note(_ label: String, since startedAt: Date? = nil, error: Error? = nil) {
+        if let sending = Self.sending, sending != tap { return }
+        timeline?.record(label, since: startedAt, error: error)
+    }
+
+    /// The tap's first line: what it sent and the composer's state then.
+    static func tapLabel(hasText: Bool, attachments: Int, screenshot: Bool, waitsForChat: Bool, stagingDrop: Bool) -> String {
+        var parts: [String] = [hasText ? "text" : "no text"]
+        if attachments > 0 { parts.append(attachments == 1 ? "1 file" : "\(attachments) files") }
+        if screenshot { parts.append("a screenshot") }
+        if waitsForChat { parts.append("chat not ready") }
+        if stagingDrop { parts.append("a drop still staging") }
+        return "Send tapped: " + parts.joined(separator: ", ")
     }
 }

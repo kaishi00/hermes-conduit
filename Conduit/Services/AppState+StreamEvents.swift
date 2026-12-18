@@ -94,6 +94,10 @@ extension AppState {
         } else {
             resolvedTurnFailure = nil
         }
+        // Route matching conduit_show updates to a floated live card before
+        // background-chat consumption or reconciliation buffering so chats
+        // left mid-reply, idle chats, and far chats keep updating live (#4702).
+        observeFloatingLiveCardStreamEvent(event)
         // A chat left mid-reply follows the rest of it (stage 2).
         if applyBackgroundChatEvent(event, turnFailure: resolvedTurnFailure) { return }
         if bufferIfReconciling(event, turnGeneration: turnGeneration, turnFailure: resolvedTurnFailure) { return }
@@ -730,13 +734,14 @@ extension AppState {
                 matchingIndex = nil
             }
         }
+        let completedTool: ToolActivity?
         if let index = matchingIndex {
             let existing = messages[index].tool
             // A completion that names no tool, or only Tool Search's
             // wrapper, keeps the tool its start named.
             let keepsName = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || (ToolSearchBridge.isWrapper(name) && ToolSearchBridge.isConcrete(existing?.name))
-            messages[index].tool = ToolActivity(
+            let updatedTool = ToolActivity(
                 id: stableToolID ?? existing?.id,
                 name: keepsName ? (existing?.name ?? "") : name,
                 input: existing?.input,
@@ -746,15 +751,21 @@ extension AppState {
                 duration: existing?.duration
                     ?? ChatStepTiming.elapsed(from: messages[index].timestamp, to: Date())
             )
+            messages[index].tool = updatedTool
+            completedTool = updatedTool
         } else {
+            let newTool = ToolActivity(id: stableToolID, name: name, input: nil, output: output, status: .complete)
             messages.append(ChatMessage(
                 id: "tool-complete-\(Date().timeIntervalSince1970)",
                 role: .tool,
                 content: "",
                 timestamp: Self.localTimestamp(),
-                tool: ToolActivity(id: stableToolID, name: name, input: nil, output: output, status: .complete)
+                tool: newTool
             ))
+            completedTool = newTool
         }
+        let scopeProfile = liveChatScope?.profile ?? presentationProfile(for: streamSessionId)
+        let scopeSessionIDs = liveChatScope.map { Array($0.sessionIDs) } ?? presentationCacheSessionIDs(for: streamSessionId)
         // Off screen too: the record keys on the message and tool, and a
         // chat left mid-tool would otherwise restore it as still running.
         // A left chat's own ids and profile, never the chat on screen's: a
@@ -763,8 +774,90 @@ extension AppState {
             named: name,
             toolID: resolvedCacheToolID,
             messageID: adoptedMessageID,
-            profile: liveChatScope?.profile ?? presentationProfile(for: streamSessionId),
-            sessionIDs: liveChatScope.map { Array($0.sessionIDs) } ?? presentationCacheSessionIDs(for: streamSessionId)
+            profile: scopeProfile,
+            sessionIDs: scopeSessionIDs
+        )
+    }
+
+    /// Routes a `conduit_show` `.toolComplete` event to the active floating
+    /// live card regardless of whether its chat is currently on screen,
+    /// followed in the background, or idle. Resolves candidate IDs strictly
+    /// from the event's own `sessionId` (never from the currently open chat's
+    /// scroll identity) so another chat's same-named live card cannot overwrite
+    /// the floated card.
+    func observeFloatingLiveCardStreamEvent(_ event: StreamEvent) {
+        guard isFloatingLiveCardActive,
+              case .toolComplete(sessionId: _, toolName: let name, toolOutput: let output, toolID: let toolCallId) = event,
+              name.lowercased() == RichCard.toolName else { return }
+        let streamSessionId = sessionID(for: event)
+        guard !streamSessionId.isEmpty else { return }
+        let syntheticTool = ToolActivity(id: toolCallId, name: name, input: nil, output: output, status: .complete)
+        let cards = RichCard.cards(for: syntheticTool)
+        guard cards.contains(where: { $0.live != nil }) else { return }
+        let dashboard = activeDashboardID
+        let scopeProfile: String = {
+            if let botProfile = botChatStoreProfile(forSessionID: streamSessionId) {
+                return botProfile
+            }
+            // If the user switched workspace profiles while an ordinary chat's
+            // live card is floated, keep routing events for that chat under
+            // the floated card's own store profile instead of freezing on
+            // `activeProfile`, but only when the float has a durable session ID
+            // and the active profile does not claim `streamSessionId` for a
+            // different chat. Unbound floats (no durable ID yet) stay scoped to
+            // `activeProfile` so a rebound runtime alias cannot hijack the float
+            // across profiles.
+            if let floated = floatingLiveCard.active,
+               floated.dashboardID == dashboard,
+               !Self.profilesMatch(floated.profile, activeProfile),
+               let floatedDurable = floated.durableSessionID, !floatedDurable.isEmpty {
+                let activeOwner = conversationIdentityIndex.durableID(forRuntime: streamSessionId, profile: activeProfile)
+                let activeCatalogClaimsOtherChat = sessions.contains(where: { row in
+                    guard (row.profile.map { Self.profilesMatch($0, activeProfile) } ?? true),
+                          (row.id == streamSessionId || row.storedSessionId == streamSessionId || row.alternateIds.contains(streamSessionId)) else {
+                        return false
+                    }
+                    // A nil-profile runtime-only row (`id == streamSessionId`, `storedSessionId == nil`)
+                    // for a runtime ID already belonging to the bound float is not evidence of another chat.
+                    if row.profile == nil, row.storedSessionId == nil, row.id == streamSessionId,
+                       floated.sessionIDs.contains(streamSessionId) {
+                        return false
+                    }
+                    return (row.storedSessionId ?? row.id) != floatedDurable
+                })
+                let activeConflicts =
+                    (activeOwner != nil && activeOwner != floatedDurable)
+                    || activeCatalogClaimsOtherChat
+                if !activeConflicts {
+                    if let durable = conversationIdentityIndex.durableID(forRuntime: streamSessionId, profile: floated.profile),
+                       !durable.isEmpty,
+                       (floatedDurable == durable || floated.sessionIDs.contains(durable)) {
+                        return floated.profile
+                    }
+                    if floatedDurable == streamSessionId || floated.sessionIDs.contains(streamSessionId) {
+                        return floated.profile
+                    }
+                }
+            }
+            return activeProfile
+        }()
+        var candidateIDs = [streamSessionId]
+        if let durable = conversationIdentityIndex.durableID(forRuntime: streamSessionId, profile: scopeProfile),
+           !durable.isEmpty, !candidateIDs.contains(durable) {
+            candidateIDs.append(durable)
+        }
+        floatingLiveCard.updateIfMatching(
+            cards: cards,
+            dashboardID: dashboard,
+            profile: scopeProfile,
+            sessionIDs: candidateIDs,
+            sameChat: { [weak self] known, incoming in
+                guard let self else { return known == incoming }
+                return self.composerDraftKeysAreSameChat(
+                    ComposerDraftKey(dashboard: dashboard, profile: scopeProfile, sessionID: known),
+                    ComposerDraftKey(dashboard: dashboard, profile: scopeProfile, sessionID: incoming)
+                )
+            }
         )
     }
 
@@ -931,9 +1024,10 @@ extension AppState {
             // delivery. Known limit: two genuine reviews with identical
             // text and nothing between them collapse into one row. The event
             // carries no server sequence to dedupe on,
-            // and Conduit does not replay session events on reconnect
-            // (`session.events.since` is used for rooms only), so a
-            // non-adjacent replay is not a path this has to absorb.
+            // and the reconnect replay's answer (`session.events.since`
+            // ahead of a resume) is dropped whole, so its events never
+            // arrive as live frames: a non-adjacent replay is not a path
+            // this has to absorb.
             if let last = messages.last, last.review == activity { return }
             // A mid-turn row must not land below the live reasoning card's
             // eventual commit — settle first so chronology matches the

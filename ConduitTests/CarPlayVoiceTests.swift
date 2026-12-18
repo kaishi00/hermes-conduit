@@ -1807,6 +1807,9 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         harness.coordinator.handleConnect(harness.spy)
         await harness.coordinator.waitForPresentation()
         harness.coordinator.homeTabReselectDelay = .zero
+        // Even a zero sleep waits on a timer, which a loaded runner can hold
+        // past any number of yields (Nightly 2026-12-16): the wait ends at once.
+        harness.coordinator.homeTabReselectWait = { _ in }
         var selections: [CPTemplate] = []
         harness.coordinator.tabSelector = { _, list in selections.append(list) }
         let home = try XCTUnwrap(harness.coordinator.home)
@@ -2379,6 +2382,35 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         await settleChats { farReads > readsAfterLanding }
         XCTAssertGreaterThan(farReads, readsAfterLanding, "a list unread again is asked for again")
         withExtendedLifetime(list) {}
+    }
+
+    /// #4839's review: a far agent whose dashboard isn't kept now shows
+    /// the list last kept and reads it again once for the open (the read
+    /// signing the dashboard in quietly), rather than leave it stale.
+    func testAFarAgentOnADashboardNotKeptNowReadsItsKeptListAgainOnce() async throws {
+        let harness = makeHarness()
+        let screen = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://mac.invalid", combined: true)
+        let farDashboard = SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://vps.invalid", combined: true)
+        harness.appState.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: screen.id, dashboards: [screen, farDashboard])
+        var old = chatSession("far-old", activity: 1)
+        old.profile = "atlas"
+        harness.appState.combinedDashboardChats[farDashboard.id] = CombinedDashboardChats(
+            bridge: ObjectIdentifier(NSObject()), profiles: ["atlas"], sessions: [old], at: Date(timeIntervalSinceNow: -600)
+        )
+        XCTAssertFalse(harness.appState.farDashboardKeptForCalls(farDashboard.id))
+        var farReads = 0
+        harness.coordinator.chatCatalogLoader = { _ in }
+        harness.coordinator.farChatsLoader = { _, _ in farReads += 1 }
+        harness.coordinator.handleConnect(harness.spy)
+        harness.coordinator.pickFarAgentForTesting(CarPlayAgent(dashboardID: farDashboard.id, profile: "atlas"))
+
+        harness.coordinator.showChats()
+        let list = try XCTUnwrap(harness.coordinator.home?.chats)
+        await settleChats { farReads >= 1 }
+        XCTAssertEqual(farReads, 1, "the kept list is read again for the open")
+        XCTAssertTrue(listTexts(list).contains("far-old"), "the list last kept shows meanwhile")
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(farReads, 1, "once per open")
     }
 
     func testTheChatsTabIsKeptCurrentUntilTheCarLeaves() async throws {
@@ -3674,6 +3706,71 @@ final class CarPlayVoicePrepareOutcomeTests: XCTestCase {
         }
     }
 
+    /// #4800: a listing that renames the chat's runtime id during the
+    /// refresh is still the same chat, told by its stored identity.
+    func testAVoiceStartKnowsItsChatByItsStoredIdentity() async {
+        let key = { (profile: String, id: String) in ComposerDraftKey(dashboard: nil, profile: profile, sessionID: id) }
+        let a = key("default", "run-1"), b = key("default", "run-2")
+        XCTAssertTrue(AppState.isSameChatStillOnScreen(before: a, ownerBefore: "stored-1", now: b, ownerNow: "stored-1", sameKeys: false))
+        XCTAssertFalse(AppState.isSameChatStillOnScreen(before: a, ownerBefore: "stored-1", now: b, ownerNow: "stored-2", sameKeys: false))
+        // A row that gained its stored id meanwhile: its owner moved from
+        // the runtime id, and its keys still say it's the chat.
+        XCTAssertTrue(AppState.isSameChatStillOnScreen(before: a, ownerBefore: "run-1", now: a, ownerNow: "stored-1", sameKeys: true))
+        XCTAssertTrue(AppState.isSameChatStillOnScreen(before: a, ownerBefore: nil, now: b, ownerNow: "stored-1", sameKeys: true))
+        XCTAssertFalse(AppState.isSameChatStillOnScreen(before: a, ownerBefore: "stored-1", now: b, ownerNow: nil, sameKeys: false))
+        // Another profile listing the same stored id is another chat: its
+        // keys decide.
+        let other = key("work", "run-1")
+        XCTAssertFalse(AppState.isSameChatStillOnScreen(before: a, ownerBefore: "stored-1", now: other, ownerNow: "stored-1", sameKeys: false))
+
+        // The whole start: a listing renames the chat's runtime id during
+        // the refresh and drops the old one; the call still starts.
+        func row(_ id: String) -> SessionSummary {
+            var row = SessionSummary(id: id, alternateIds: [], title: "Plans", model: "Hermes", updatedLabel: "now",
+                                     profile: "default", source: .chat, isActive: false, isArchived: false, lineageRootId: nil)
+            row.storedSessionId = "stored-1"
+            return row
+        }
+        let harness = makeHarness(activeSessionID: "run-1")
+        harness.appState.sessions = [row("run-1")]
+        defer { harness.appState.voiceStartRefreshEndedForTesting = nil }
+        harness.appState.voiceStartRefreshEndedForTesting = {
+            harness.appState.sessions = [row("run-2")]
+            harness.appState.activeSessionId = "run-2"
+        }
+        let outcome = await harness.appState.prepareVoiceConversation(
+            profile: nil, startsFreshConversation: false, staysInOpenChat: true
+        )
+        XCTAssertEqual(outcome, .handled)
+        XCTAssertTrue(harness.controller.hasLiveVoiceSession)
+    }
+
+    /// #4799: voice from the chat's own call button is for the chat it was
+    /// tapped in. Another chat opened while the capabilities refresh starts
+    /// nothing; without that move, or for callers that don't ask, it starts.
+    func testChatCallButtonVoiceStartsNothingAfterTheUserOpensAnotherChat() async {
+        // A notification's route opens a chat without moving navigation.
+        for (stays, moves, routed, expected) in [
+            (true, true, false, AppState.VoiceConversationPrepareOutcome.deferred),
+            (true, true, true, .deferred),
+            (true, false, false, .handled),
+            (false, true, false, .handled),
+        ] {
+            let harness = makeHarness(activeSessionID: "s1")
+            defer { harness.appState.voiceStartRefreshEndedForTesting = nil }
+            harness.appState.voiceStartRefreshEndedForTesting = {
+                guard moves else { return }
+                if !routed { harness.appState.chatNavigationGeneration &+= 1 }
+                harness.appState.activeSessionId = "s2"
+            }
+            let outcome = await harness.appState.prepareVoiceConversation(
+                profile: nil, startsFreshConversation: false, staysInOpenChat: stays
+            )
+            XCTAssertEqual(outcome, expected, "stays \(stays) moves \(moves) routed \(routed)")
+            XCTAssertEqual(harness.controller.hasLiveVoiceSession, expected == .handled, "stays \(stays) moves \(moves) routed \(routed)")
+        }
+    }
+
     /// A call only joins a turn that waits on the user: one still writing
     /// its reply, or whose card was answered, refuses it as before.
     func testACallFromHermesDoesNotJoinATurnStillWriting() async {
@@ -3886,6 +3983,8 @@ extension CarPlayVoiceCoordinatorTests {
         harness.coordinator.handleConnect(harness.spy)
         await harness.coordinator.waitForPresentation()
         harness.coordinator.homeTabReselectDelay = .zero
+        // Waits end at once, so a selection would land within the yields below.
+        harness.coordinator.homeTabReselectWait = { _ in }
         var selections: [CPTemplate] = []
         harness.coordinator.tabSelector = { _, list in selections.append(list) }
         let home = try XCTUnwrap(harness.coordinator.home)

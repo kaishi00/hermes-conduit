@@ -208,7 +208,13 @@ private struct ArtifactsList: View {
     var inPanel = false
     let showInChat: (ArtifactItem) -> Void
 
-    @AppStorage(ArtifactsClient.showMissingKey) private var showMissing = false
+    /// Read through `updates`, not `@AppStorage`, which would redraw the
+    /// hidden or covered list on every write to the defaults; its own
+    /// toggle draws at once (`V2ShownUpdates.set`).
+    private var showMissing: Bool {
+        get { updates.defaults.bool(forKey: ArtifactsClient.showMissingKey) }
+        nonmutating set { updates.set(newValue, forKey: ArtifactsClient.showMissingKey) }
+    }
     @State private var filter: ArtifactFilter = .all
     /// With other combined dashboards' artifacts in All: the one dashboard
     /// shown (nil for the one on screen's own), or every one while unset.
@@ -380,7 +386,7 @@ private struct ArtifactsList: View {
 
     var body: some View {
         list
-        .modifier(ArtifactsListChrome(inPanel: inPanel, query: $query, showMissing: $showMissing,
+        .modifier(ArtifactsListChrome(inPanel: inPanel, query: $query, showMissing: Binding(get: { showMissing }, set: { showMissing = $0 }),
                                       offersMissing: hostServes))
         // Before the first frame, so nothing comes or goes when Hermes answers.
         .onAppear { showKept(currentKey) }
@@ -1269,6 +1275,9 @@ private struct ArtifactsList: View {
                                resolver: GatewayMediaDataURLResolver, key: ArtifactsListKey,
                                showFailure: Bool = true) async -> Bool {
         guard !Task.isCancelled, stillOwns(key) else { return false }
+        // A video or a sound plays as it arrives, never downloaded whole first.
+        if await resolver.openStreamed(path, title: item.name, stillWanted: { stillOwns(key) }) { return true }
+        guard !Task.isCancelled, stillOwns(key) else { return false }
         switch await resolver.file(for: path) {
         case .downloaded(let read):
             guard let download = HeldListOpen.downloadToShow(read, stillOwned: !Task.isCancelled && stillOwns(key)) else {
@@ -1365,11 +1374,15 @@ private struct ArtifactsList: View {
             // artifacts to show.
             feed = nil
             failure = nil
+            // A list never loaded yet keeps an open begun on it (Places' preview
+            // tapped): it opens once read, as the open checks its own key.
+            if loadedKey != nil {
+                openTask?.cancel()
+                openTask = nil
+                openingID = nil
+                openToken = nil
+            }
             loadedKey = nil
-            openTask?.cancel()
-            openTask = nil
-            openingID = nil
-            openToken = nil
         } else if loadedKey?.profile != key.profile {
             // Another profile's rows may stay up, dimmed, but its file
             // still opening is not presented under this one.

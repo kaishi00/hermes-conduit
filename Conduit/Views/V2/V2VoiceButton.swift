@@ -151,10 +151,14 @@ struct V2VoiceButtonInputs: Equatable {
     let conversationCallLabel: String
     /// The App Language its labels were made in.
     let language: AppLanguage
+    /// In a chat, the chat on screen by its durable draft key: a tap held
+    /// through its read back is dropped once another chat opens.
+    let chatOnScreen: ComposerDraftKey?
 
     @MainActor
     init(appState: AppState, context: V2VoiceContext) {
         language = AppLanguage.current
+        chatOnScreen = context == .conversation ? appState.durableComposerDraftKeyOnScreen : nil
         returnsToCall = appState.minimisedLiveVoice != nil
         needsSetup = !appState.showsComposerVoiceButton
         let voiceInUse = appState.isVoiceInUse
@@ -216,8 +220,11 @@ struct V2VoiceButtonContent: View, Equatable {
     @Environment(\.v2MainButtonDiameter) private var mainButtonDiameter
     /// A start in flight: a second tap doesn't make a second chat or call.
     @State private var isStarting = false
-    /// A resync has kept the button off past `ResyncGrace.duration`: it dims.
+    /// A resync has kept the button off past `ResyncGrace.heldTapLimit`:
+    /// it dims.
     @State private var resyncOutlastedGrace = false
+    /// A tap while the chat is read back: the call starts once it's ready.
+    @State private var heldTap: ResyncHeldTap?
 
     nonisolated static func == (lhs: V2VoiceButtonContent, rhs: V2VoiceButtonContent) -> Bool {
         lhs.context.isSameVoiceButton(as: rhs.context) && lhs.style == rhs.style && lhs.isHidden == rhs.isHidden
@@ -235,13 +242,18 @@ struct V2VoiceButtonContent: View, Equatable {
     }
 
     /// Off only until the chat has been read back.
+    /// A tap is held through a read back in a chat only: at Home, Bots
+    /// and a project page the button waits only on a reconnect, and a call
+    /// starting by itself there would start one of its own.
+    private var holdsTaps: Bool { context == .conversation }
+
     private var waitsForResync: Bool {
         ResyncGrace.waits(canAct: canAct, canActOnceSynced: canAct(canStartCall: inputs.canStartCallOnceSynced))
     }
 
-    /// Looks ready, and takes the press: a resync shorter than the grace
-    /// (every return to the app has one) would make it blink. Its taps
-    /// check `canAct` and do nothing until the resync is done.
+    /// Looks ready, and takes the press: every return to the app reads the
+    /// chat back, and a tap meanwhile is held (`heldTap`) and starts the
+    /// call once it's done, up to `ResyncGrace.heldTapLimit`.
     private var looksAvailable: Bool { canAct || (waitsForResync && !resyncOutlastedGrace) }
 
     private var recentChats: [V2VoiceRecentChat] { inputs.recentChats }
@@ -334,12 +346,35 @@ struct V2VoiceButtonContent: View, Equatable {
             }
         }
         .disabled(!looksAvailable)
-        .task(id: waitsForResync) {
+        // Per chat: another chat opening mid-wait gets its own time.
+        .task(id: [AnyHashable(waitsForResync), AnyHashable(inputs.chatOnScreen)]) {
             resyncOutlastedGrace = false
             guard waitsForResync else { return }
-            try? await Task.sleep(for: ResyncGrace.duration)
+            // Only the chat's button holds a tap, so only it keeps its look
+            // that long; elsewhere a reconnect dims it after the grace.
+            try? await Task.sleep(for: holdsTaps ? ResyncGrace.heldTapLimit : ResyncGrace.duration)
             guard !Task.isCancelled else { return }
             resyncOutlastedGrace = true
+            heldTap = nil
+        }
+        // The chat is read back: a tap held meanwhile starts the call, in
+        // the chat it was tapped in. Off for another reason now (a reply
+        // that holds classic voice back, voice in use), it's dropped.
+        // Another chat opened meanwhile: the tap was for the chat left.
+        .onChange(of: inputs.chatOnScreen) { _, chat in
+            if let held = heldTap, !(chat.map { appState.composerDraftKeysAreSameChat(held.chat, $0) } ?? false) { heldTap = nil }
+        }
+        .onChange(of: waitsForResync) { _, waits in
+            guard !waits, let held = heldTap else { return }
+            heldTap = nil
+            guard canAct, held.fires(
+                navigation: appState.chatNavigationGeneration,
+                chat: appState.durableComposerDraftKeyOnScreen,
+                sameChat: { appState.composerDraftKeysAreSameChat($0, $1) }
+            ) else { return }
+            // Checked again as the start runs: a move between this check
+            // and the start's first step drops the tap too.
+            callTap(stillFor: held)
         }
         .accessibilityLabel(label)
         .accessibilityHint(hint ?? "")
@@ -365,7 +400,8 @@ struct V2VoiceButtonContent: View, Equatable {
     private var circleFace: some View {
         // Only a minimised call moves them: any other call's screen covers
         // the button, so it doesn't redraw unseen.
-        V2VoiceBars(isLive: returnsToCall && !isHidden)
+        // A held tap moves them too: the call is on its way.
+        V2VoiceBars(isLive: (returnsToCall || heldTap != nil) && !isHidden)
         .frame(width: mainButtonDiameter, height: mainButtonDiameter)
         .background(Color.conduitAccent, in: Circle())
         .opacity(looksAvailable ? 1 : 0.55)
@@ -375,13 +411,24 @@ struct V2VoiceButtonContent: View, Equatable {
     // MARK: - Actions
 
     private func tap() {
-        guard canAct else { return }
-        callTap()
+        if canAct {
+            callTap()
+        } else if holdsTaps, waitsForResync, !resyncOutlastedGrace {
+            let navigation = appState.chatNavigationGeneration
+            let chat = appState.durableComposerDraftKeyOnScreen
+            // A second tap in the same chat changes nothing; one held in a
+            // chat left meanwhile, or past its limit, gives way.
+            guard heldTap?.fires(navigation: navigation, chat: chat, sameChat: { appState.composerDraftKeysAreSameChat($0, $1) }) != true else { return }
+            Haptics.selection()
+            heldTap = ResyncHeldTap(navigation: navigation, chat: chat)
+        }
     }
 
     /// Voice where the button is: back to a minimised call, voice setup,
     /// or a new call.
-    private func callTap() {
+    /// `stillFor`: a held tap's start, which goes only into the chat it
+    /// was tapped in.
+    private func callTap(stillFor held: ResyncHeldTap? = nil) {
         guard canAct else { return }
         if returnsToCall {
             Haptics.medium()
@@ -410,6 +457,11 @@ struct V2VoiceButtonContent: View, Equatable {
             // Voice in the open chat, as the composer's voice button does.
             Task { @MainActor in
                 defer { isStarting = false }
+                if let held, !held.isFor(
+                    navigation: appState.chatNavigationGeneration,
+                    chat: appState.durableComposerDraftKeyOnScreen,
+                    sameChat: { appState.composerDraftKeysAreSameChat($0, $1) }
+                ) { return }
                 await startVoice(
                     PendingVoiceIntent(profile: appState.activeProfile, startsFreshConversation: false, source: .composer)
                 )
@@ -527,6 +579,9 @@ struct V2VoiceButtonContent: View, Equatable {
 /// new chat in its folder. Voice moves to the top bar's New chat slot.
 struct V2NewChatButton: View {
     let context: V2VoiceContext
+    /// Chats' list is the tab showing: only there does a narrowing to
+    /// another dashboard's profile decide where the new chat goes.
+    var onChatsList = false
     @EnvironmentObject private var appState: AppState
     @Environment(\.v2MainButtonDiameter) private var mainButtonDiameter
     /// A creation in a project's folder in flight: a second tap doesn't
@@ -568,6 +623,13 @@ struct V2NewChatButton: View {
             let target = Self.targetProfile(for: context, activeProfile: appState.activeProfile)
             guard let path = folder else {
                 Haptics.medium()
+                // Chats narrowed to another dashboard's profile: its new
+                // chat, made and opened there in place, as Chats' own
+                // New Chat makes it.
+                if onChatsList, case .home = context, let focus = appState.chatsFarProfileInEffect {
+                    appState.startNewChatInFarProfile(focus)
+                    return
+                }
                 appState.startNewChat(inProfile: target)
                 return
             }

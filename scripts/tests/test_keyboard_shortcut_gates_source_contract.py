@@ -62,6 +62,16 @@ class KeyboardShortcutGatesSourceContractTests(unittest.TestCase):
         self.assertIn("isTabActive && !isChatCovered", shell)
         self.assertIn("$0.isChatCovered = !chatShown", shell)
 
+    def test_code_tab_turns_off_the_chats_keys_while_it_shows(self):
+        # The terminal takes the keyboard: New Chat, the text size keys and
+        # the hidden tabs' own keys are off while Code is the tab on screen.
+        commands = read("Conduit/Services/KeyboardShortcuts.swift")
+        self.assertIn("@FocusedValue(\\.codeTabSelected) private var codeTabSelected", commands)
+        self.assertGreaterEqual(commands.count(".disabled(codeTabSelected == true)"), 4)
+        shell = read("Conduit/Views/V2/V2Shell.swift")
+        self.assertIn(".focusedSceneValue(\\.codeTabSelected, selectedTab == .code)", shell)
+        self.assertIn(".disabled(selectedTab == .code && !isSelected)", shell)
+
 
 if __name__ == "__main__":
     unittest.main()

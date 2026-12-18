@@ -48,6 +48,7 @@ enum V2Tab: String, Identifiable, Hashable {
     /// Studio's films as a tab of their own, for someone who lives in
     /// Studio; otherwise they open from Places.
     case studio
+    case code
 
     /// A page made a tab: its root is the page, and a chat opened from it
     /// is pushed over it.
@@ -70,6 +71,7 @@ enum V2Tab: String, Identifiable, Hashable {
         case .pages: return AppLocalization.string("Live Pages")
         case .places: return AppLocalization.string("Places")
         case .studio: return AppLocalization.string("Studio")
+        case .code: return AppLocalization.string("Code", table: .chat)
         }
     }
 
@@ -85,6 +87,7 @@ enum V2Tab: String, Identifiable, Hashable {
         case .pages: return "macwindow"
         case .places: return "circle.grid.2x2"
         case .studio: return "film.stack"
+        case .code: return "terminal"
         }
     }
 }
@@ -176,6 +179,9 @@ struct V2ShellContext: Equatable {
         /// The window has a Duo's side status strip (`V2StatusStrip`): a
         /// page pushed over a tab's root lays its toolbar out in it.
         var hasStatusStrip = false
+        /// That strip is on the trailing side, where a page's trailing
+        /// toolbar buttons stand (the Duo's is).
+        var statusStripIsTrailing = false
         /// Split, with a chat open beside this tab's list.
         var hasChatBeside = false
         /// The tab's list column shows chat rows: its list or a project's
@@ -236,6 +242,13 @@ struct V2ShellContext: Equatable {
     var listBesideByFold: Bool { values.listBesideByFold }
     var foldHalves: WindowFold.Halves? { values.foldHalves }
     var hasStatusStrip: Bool { values.hasStatusStrip }
+
+    /// A page standing as its tab's root keeps the strip's tabs beside it,
+    /// on a trailing strip (`V2StatusStrip.pageToolbarFolds`): its toolbar
+    /// folds to two buttons.
+    var foldsPageToolbar: Bool {
+        V2StatusStrip.pageToolbarFolds(trailingStrip: values.statusStripIsTrailing, isSplit: isSplit, isRootCovered: isRootCovered)
+    }
 
     var isSplit: Bool {
         get { values.isSplit }
@@ -578,10 +591,19 @@ final class V2ShownUpdates: ObservableObject {
             }
     }
 
-    /// Saves one of the list's settings and redraws it at once.
+    /// The saved settings the pages held (`V2HeldPage`) and followed live
+    /// (`V2LiveUpdates`) read through their updates: the Artifacts list's,
+    /// which the tab's page and a chat's panel both draw, so a toggle in
+    /// one redraws the other.
+    static let pageDefaultsKeys = [ArtifactsClient.showMissingKey]
+
+    /// Saves one of the list's settings and redraws it at once, shown, or
+    /// once it shows: a key it doesn't watch too, so a host that left a
+    /// key out still draws its own write.
     func set(_ value: Any?, forKey key: String) {
         defaults.set(value, forKey: key)
-        defaultsChanged(atOnce: true)
+        defaultsValues = Self.values(of: defaultsKeys, in: defaults)
+        if isShown { draw() } else { missedUpdate = true }
     }
 
     private func passOn() {
@@ -640,12 +662,12 @@ final class V2ShownUpdates: ObservableObject {
         objectWillChange.send()
     }
 
-    /// At once for the list's own write: a tap beside a chat doesn't wait.
-    private func defaultsChanged(atOnce: Bool = false) {
+    /// A write from elsewhere to a key the list watches.
+    private func defaultsChanged() {
         let values = Self.values(of: defaultsKeys, in: defaults)
         guard values != defaultsValues else { return }
         defaultsValues = values
-        if atOnce, isShown { draw() } else { passOn() }
+        passOn()
     }
 
     /// Property-list values, compared by `isEqual:`.
@@ -717,7 +739,7 @@ struct V2HeldPage<Page: View>: View {
     /// A pushed route starts held until it appears: one restored under a
     /// chat never draws until that chat pops.
     static func makeUpdates(_ appState: AppState, root: Bool) -> V2ShownUpdates {
-        let updates = V2ShownUpdates(appState)
+        let updates = V2ShownUpdates(appState, defaultsKeys: V2ShownUpdates.pageDefaultsKeys)
         if !root { updates.isShown = false }
         return updates
     }
@@ -755,7 +777,7 @@ struct V2LiveUpdates<Content: View>: View {
 
     /// Shown, drawing each publish at once: nothing coalesces or waits.
     static func makeUpdates(_ appState: AppState) -> V2ShownUpdates {
-        V2ShownUpdates(appState)
+        V2ShownUpdates(appState, defaultsKeys: V2ShownUpdates.pageDefaultsKeys)
     }
 }
 
@@ -894,7 +916,7 @@ struct V2Shell: View {
         case .places?:
             opensOn = .places
             _placesPath = State(initialValue: launch?.path ?? [])
-        case .tasks?, .settings?, .pages?, .studio?, nil:
+        case .tasks?, .settings?, .pages?, .studio?, .code?, nil:
             break
         }
         _selectedTab = State(initialValue: opensOn)
@@ -1036,7 +1058,7 @@ struct V2Shell: View {
         case .artifacts: artifactsPath
         case .inbox: inboxPath
         case .places: placesPath
-        case .tasks, .settings, .pages, .studio: []
+        case .tasks, .settings, .pages, .studio, .code: []
         }
     }
 
@@ -1049,7 +1071,7 @@ struct V2Shell: View {
         case .artifacts: change(&artifactsPath)
         case .inbox: change(&inboxPath)
         case .places: change(&placesPath)
-        case .tasks, .settings, .pages, .studio: break
+        case .tasks, .settings, .pages, .studio, .code: break
         }
     }
 
@@ -1123,7 +1145,7 @@ struct V2Shell: View {
                     guard chatPanelWantsFoldHalf != wants else { return }
                     withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { chatPanelWantsFoldHalf = wants }
                 }
-                .environment(\.v2Shell, V2ShellContext(pickProfile: { pickProfile($0) }, pickProfileLeavingAll: { pickProfile($0, leavesAll: true) }, dropQueuedProfilePick: { queuedProfilePick = V2QueuedProfilePick() }, showScheduledRuns: showScheduledRuns, values: .init(contentFaded: contentFaded, contentShift: contentShift, isSplit: split, canSplit: canSplit, listBesideByFold: fold != nil, foldHalves: list.isSetAside ? fold : nil, hasStatusStrip: strip != nil, isPickingProfile: isPickingProfile)))
+                .environment(\.v2Shell, V2ShellContext(pickProfile: { pickProfile($0) }, pickProfileLeavingAll: { pickProfile($0, leavesAll: true) }, dropQueuedProfilePick: { queuedProfilePick = V2QueuedProfilePick() }, showScheduledRuns: showScheduledRuns, values: .init(contentFaded: contentFaded, contentShift: contentShift, isSplit: split, canSplit: canSplit, listBesideByFold: fold != nil, foldHalves: list.isSetAside ? fold : nil, hasStatusStrip: strip != nil, statusStripIsTrailing: strip?.edge == .trailing, isPickingProfile: isPickingProfile)))
         }
     }
 
@@ -1165,6 +1187,11 @@ struct V2Shell: View {
             // edge swipe, Close beside the list): that open stands down
             // rather than land behind the list.
             .onChange(of: botsPath) { old, new in
+                giveUpRoomIfLeft()
+                if old.contains(.conversation) { standDownIfChatLeft() }
+            }
+            // And from Places, where Pulse, Artifacts and Inbox open when they aren't tabs.
+            .onChange(of: placesPath) { old, new in
                 giveUpRoomIfLeft()
                 if old.contains(.conversation) { standDownIfChatLeft() }
             }
@@ -1312,6 +1339,15 @@ struct V2Shell: View {
                 visitedTabs.insert(next)
                 selectTab(next)
             }
+            .onChange(of: appState.notifierPlugin.mayServe("terminals"), initial: true) { _, serves in
+                // Code's tab leaves the bar and the ⌘ keys where the plugin
+                // offers no terminals; until it has answered, it stays.
+                tabLayout.setAvailable(.code, serves)
+                guard !serves, selectedTab == .code else { return }
+                let next = tabLayout.layout.first(without: tabLayout.unavailable.union([.code]))
+                visitedTabs.insert(next)
+                selectTab(next)
+            }
             .onChange(of: appState.notifierPlugin.mayServe(StudioFilmsClient.capability), initial: true) { _, serves in
                 // Studio's tab, where the person put it in the bar, goes
                 // where the host keeps no films; until it has answered, it stays.
@@ -1367,6 +1403,7 @@ struct V2Shell: View {
             }
             // ⌘1 to ⌘5, in the bar's order, and ⌘, (KeyboardShortcuts.swift);
             // nothing is in front, which the command checked.
+            .focusedSceneValue(\.codeTabSelected, selectedTab == .code)
             .onReceive(KeyboardCommands.tabRequests) { tab in
                 visitedTabs.insert(tab)
                 selectTab(tab)
@@ -1394,7 +1431,7 @@ struct V2Shell: View {
     /// call) sits by the composer: two gold buttons read as a duplicate.
     @ViewBuilder private func voiceButton(chatVoiceBeside: Bool) -> some View {
         if mainButtonNewChat, appState.minimisedLiveVoice == nil {
-            V2NewChatButton(context: voiceContext)
+            V2NewChatButton(context: voiceContext, onChatsList: selectedTab == .chats)
         } else if !chatVoiceBeside {
             V2VoiceButton(context: voiceContext)
         }
@@ -1472,6 +1509,8 @@ struct V2Shell: View {
                         // whatever transaction the bar's tap carries.
                         .animation(nil, value: selectedTab)
                         .allowsHitTesting(isSelected)
+                        // Hidden SwiftUI buttons still register shortcuts.
+                        .disabled(selectedTab == .code && !isSelected)
                         .accessibilityHidden(!isSelected)
                         .transition(.identity)
                 }
@@ -1676,6 +1715,10 @@ struct V2Shell: View {
                     .windowSideContent()
                     .navigationDestination(for: V2Route.self) { destination($0, alone: canSplit).windowSideContent() }
             }
+        case .code:
+            CodeTab(appState: appState)
+                .padding(.bottom, barClearance)
+                .windowSideContent()
         case .pages:
             // A page of its own, as Tasks is: no chat is pushed over it.
             NavigationStack {
@@ -1700,7 +1743,7 @@ struct V2Shell: View {
         case .settings:
             // Settings puts the clearance inside its own stack, on its home
             // and on every page it pushes (`v2TabBarClearance()`).
-            V2SettingsTab(link: $settingsLink)
+            V2SettingsTabGate(appState: appState, linkValue: settingsLink, link: $settingsLink).equatable()
                 .environment(\.v2TabBarClearance, barClearance)
         }
     }
@@ -1813,7 +1856,7 @@ struct V2Shell: View {
                 .accessibilityHidden(showsSettings)
                 if hostsSettings, showsSettings || visitedTabs.contains(.settings) {
                     // No bar under this column: the bar sits under the list.
-                    V2SettingsTab(link: $settingsLink)
+                    V2SettingsTabGate(appState: appState, linkValue: settingsLink, link: $settingsLink).equatable()
                         .environment(\.v2TabBarClearance, 0)
                         .transformEnvironment(\.v2Shell) {
                             $0.isTabActive = showsSettings
@@ -1990,7 +2033,7 @@ struct V2Shell: View {
         case .pulse, .artifacts, .inbox, .places:
             appState.botZoom.left()
             if conversationVisible { changePath(of: selectedTab) { $0.removeLast() } }
-        case .tasks, .settings, .pages, .studio:
+        case .tasks, .settings, .pages, .studio, .code:
             appState.botZoom.left()
         }
     }
@@ -2566,7 +2609,13 @@ private struct V2SplitPlaceholder: View {
                 if offersNewChat {
                     Button {
                         Haptics.medium()
-                        appState.startNewChat()
+                        // Chats narrowed to another dashboard's profile: its
+                        // new chat, as the Chats bar's New Chat makes it.
+                        if let focus = appState.chatsFarProfileInEffect {
+                            appState.startNewChatInFarProfile(focus)
+                        } else {
+                            appState.startNewChat()
+                        }
                     } label: {
                         Label(AppLocalization.string("Start a new conversation"), systemImage: "square.and.pencil")
                             .scaledFont(.subheadline.weight(.semibold))
@@ -2743,6 +2792,23 @@ struct V2StatusStrip: Equatable {
     /// The column's margin from the screen's edge, so it's centered where
     /// iOS's controls are: a little in from the strip's middle.
     var columnOuterMargin: CGFloat { max(4, min(Self.columnOuterMargin, width - columnWidth - 4)) }
+
+    /// The most toolbar buttons a page standing as its tab's root keeps.
+    /// iOS stands them down the strip from under the clock, and the tabs
+    /// stay at its foot beside a tab's root: on the outer screen Pulse's
+    /// four ran down under the tab bar (issue 4680). Two clear it, as the
+    /// Inbox's and Artifacts' do.
+    static let pageToolbarLimit = 2
+
+    /// A page's toolbar buttons share the strip with the tabs: the window
+    /// has a strip on the trailing side, where its trailing buttons stand
+    /// (a leading strip leaves them their own corner), on one column, and
+    /// nothing is pushed over the tab's root (pushed over it, the page
+    /// hides the tabs and keeps all its buttons). Beside the list, on the
+    /// inner screen, the column's bar isn't the strip.
+    static func pageToolbarFolds(trailingStrip: Bool, isSplit: Bool, isRootCovered: Bool) -> Bool {
+        trailingStrip && !isSplit && !isRootCovered
+    }
 }
 
 /// The tab bar standing in a Duo's status strip: the same items as
@@ -2925,7 +2991,7 @@ struct V2ReopenedConversation: Codable, Equatable {
             // which still shows conversations, rather than being dropped.
             guard lastChat != nil || hasSavedCopy else { return nil }
             return Launch(tab: showsInbox ? .inbox : .chats, path: under + [.conversation])
-        case .tasks, .settings, .pages, .studio:
+        case .tasks, .settings, .pages, .studio, .code:
             return nil
         }
         return Launch(tab: tab, path: under + [.conversation])

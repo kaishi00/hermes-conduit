@@ -340,4 +340,77 @@ extension SidebarLayoutTests {
         XCTAssertEqual(started.timeLabel(locale: locale), label, "the start stands in for a missing last activity")
         XCTAssertEqual(CronRun(id: "x", lastActive: nil, model: nil, preview: nil, profile: nil, startedAt: nil, title: nil).timeLabel(), "")
     }
+
+    // MARK: - What each run's notification came to (notifier issue 1490)
+
+    func testEachRunShowsItsPushOutcomeByExecutionElseSession() async {
+        let state = cronRunHistoryState()
+        state.notifierPlugin = NotifierPluginStatus(state: .reported(
+            version: NotifierPluginStatus.recommendedVersion, capabilities: [CronPushOutcome.capability]))
+        let requester = CronRunsRequester()
+        requester.responsesByPath["/api/cron/jobs/aaaaaaaaaaaa/runs"] = ["runs": [
+            ["id": "local-1", "cron_execution_id": "7"],
+            ["id": "cron_aaaaaaaaaaaa_20261103_090000"],
+            ["id": "local-3", "cron_execution_id": "9"],
+        ]]
+        requester.responsesByPath[CronPushOutcome.path] = ["ok": true, "runs": [
+            ["execution_id": "7", "session_id": "local-1", "outcome": "failed", "reason": "relay_refused:429"],
+            ["execution_id": NSNull(), "session_id": "cron_aaaaaaaaaaaa_20261103_090000", "outcome": "muted", "reason": "job_muted"],
+            ["execution_id": "9", "outcome": "a-kind-this-app-doesnt-know"],
+        ]]
+        await state.loadCronRuns(for: CronJob(enabled: true, id: "aaaaaaaaaaaa"), dashboard: requester, gateway: nil)
+        XCTAssertEqual(state.cronRuns.map(\.pushOutcome), [
+            CronPushOutcome(kind: .failed, reason: "relay_refused:429"),
+            CronPushOutcome(kind: .muted, reason: "job_muted"),
+            nil,
+        ])
+        XCTAssertTrue(requester.paths.contains { $0.hasPrefix("\(CronPushOutcome.path)?job_id=aaaaaaaaaaaa") })
+        XCTAssertEqual(state.cronRuns[0].pushOutcome?.label,
+                       "\(AppLocalization.string("Notification failed", table: .chat)) · \(AppLocalization.string("Relay refused", table: .chat))")
+    }
+
+    func testANestedNullExecutionIDKeepsTheOuterOneAndTheNewestRowWins() async {
+        let state = cronRunHistoryState()
+        state.notifierPlugin = NotifierPluginStatus(state: .reported(
+            version: NotifierPluginStatus.recommendedVersion, capabilities: [CronPushOutcome.capability]))
+        let requester = CronRunsRequester()
+        requester.responsesByPath["/api/cron/jobs/aaaaaaaaaaaa/runs"] = ["runs": [
+            ["cron_execution_id": "7", "session": ["id": "local-1", "cron_execution_id": NSNull()]],
+        ]]
+        // The route lists newest first: the first row for a run is its outcome.
+        requester.responsesByPath[CronPushOutcome.path] = ["ok": true, "runs": [
+            ["execution_id": "7", "outcome": "delivered"],
+            ["execution_id": "7", "outcome": "failed", "reason": "unreachable"],
+        ]]
+        await state.loadCronRuns(for: CronJob(enabled: true, id: "aaaaaaaaaaaa"), dashboard: requester, gateway: nil)
+        XCTAssertEqual(state.cronRuns.map(\.executionID), ["7"])
+        XCTAssertEqual(state.cronRuns.map(\.pushOutcome), [CronPushOutcome(kind: .delivered, reason: nil)])
+    }
+
+    func testWithoutThePluginsRecordTheRunsShowAsBefore() async {
+        let state = cronRunHistoryState()
+        let requester = CronRunsRequester()
+        requester.responsesByPath["/api/cron/jobs/aaaaaaaaaaaa/runs"] = ["runs": [["id": "local-1", "cron_execution_id": "7"]]]
+        await state.loadCronRuns(for: CronJob(enabled: true, id: "aaaaaaaaaaaa"), dashboard: requester, gateway: nil)
+        XCTAssertEqual(state.cronRuns.map(\.id), ["local-1"])
+        XCTAssertNil(state.cronRuns[0].pushOutcome)
+        XCTAssertFalse(requester.paths.contains { $0.hasPrefix(CronPushOutcome.path) }, "a plugin without the record isn't asked")
+
+        state.notifierPlugin = NotifierPluginStatus(state: .reported(
+            version: NotifierPluginStatus.recommendedVersion, capabilities: [CronPushOutcome.capability]))
+        requester.failingPrefix = CronPushOutcome.path
+        await state.loadCronRuns(for: CronJob(enabled: true, id: "aaaaaaaaaaaa"), dashboard: requester, gateway: nil)
+        XCTAssertEqual(state.cronRuns.map(\.id), ["local-1"], "a failed outcome read keeps the runs")
+        XCTAssertNil(state.cronRunsFailure)
+    }
+
+    func testAnOutcomesReasonReadsInWordsOrNotAtAll() {
+        XCTAssertNil(CronPushOutcome(kind: .delivered, reason: nil).reasonLabel)
+        XCTAssertEqual(CronPushOutcome(kind: .delivered, reason: nil).label, AppLocalization.string("Notified", table: .chat))
+        XCTAssertEqual(CronPushOutcome(kind: .muted, reason: "nothing_to_report").reasonLabel,
+                       AppLocalization.string("Nothing to report", table: .chat))
+        XCTAssertNil(CronPushOutcome(kind: .uncertain, reason: "host_stopped").reasonLabel)
+        XCTAssertEqual(CronPushOutcome(kind: .uncertain, reason: "host_stopped").label,
+                       AppLocalization.string("May not have notified", table: .chat))
+    }
 }

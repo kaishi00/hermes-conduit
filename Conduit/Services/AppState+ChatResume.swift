@@ -227,12 +227,51 @@ extension AppState {
         botChatOnItsWay = nil
     }
 
-    func markChatViewportReplacement() {
+    /// `opensNotedChat`: the replacement is the open of the chat the
+    /// navigation noted (`performSessionOpenNotingRefusal`), which lets go
+    /// of a note a profile switch held too.
+    func markChatViewportReplacement(opensNotedChat: Bool = false) {
         guard var transition = chatViewportTransition else { return }
         transition.hasReplacement = true
-        chatViewportTransition = transition
         // The chat it opens (or its copy) replaces the one left from here.
-        if chatScreenOpening?.generation == transition.generation { chatScreenOpening = nil }
+        // A profile switch on the way to it (and the switch's sync of the
+        // profile's last chat) replaces it with another chat: the note
+        // stays for that one's open.
+        if let opening = chatScreenOpening, opening.generation == transition.generation,
+           opensNotedChat || !opening.heldThroughSwitch {
+            chatScreenOpening = nil
+            // What the switch's chat laid out isn't what this open waits
+            // for: its own landing notes that, and an open that fails before
+            // it lets the transition finish at the route's end rather than
+            // wait for a layout that never comes.
+            if opening.heldThroughSwitch {
+                transition.expectedSessionKey = nil
+                transition.expectedTranscriptRevision = nil
+            }
+        }
+        chatViewportTransition = transition
+    }
+
+    /// A profile switch that the navigation which began transition
+    /// `generation` lent it replaces the chat on screen: the navigation's
+    /// note stays through it (`ChatScreenOpening.heldThroughSwitch`).
+    func holdChatScreenOpeningThroughSwitch(generation: UInt64) {
+        guard var opening = chatScreenOpening, opening.generation == generation else { return }
+        opening.heldThroughSwitch = true
+        chatScreenOpening = opening
+    }
+
+    /// The navigation that began transition `generation` ended: a note a
+    /// profile switch held goes with it, whether or not its chat opened.
+    /// One still held there means the route's chat never replaced the
+    /// switch's: the transition, kept from finishing on the switch's chat
+    /// laying out (`chatViewportLayoutDidSettle`), finishes now, so the
+    /// chat the switch put up isn't left frozen.
+    func releaseChatScreenOpeningHeldThroughSwitch(generation: UInt64) {
+        guard let opening = chatScreenOpening, opening.generation == generation,
+              opening.heldThroughSwitch else { return }
+        chatScreenOpening = nil
+        finishChatViewportTransition(generation: generation)
     }
 
     /// The navigation that began transition `generation` opens `target`:
@@ -255,7 +294,8 @@ extension AppState {
     /// screen (a link to it, its bot's Bot Chat tapped again), stays.
     var chatScreenAwaitsAnotherChat: Bool {
         guard let opening = chatScreenOpening, let transition = chatViewportTransition,
-              transition.generation == opening.generation, !transition.hasReplacement else { return false }
+              transition.generation == opening.generation,
+              !transition.hasReplacement || opening.heldThroughSwitch else { return false }
         // Another combined dashboard's chat is another chat, whatever its
         // id or its bot's name. One named while the screen's dashboard is
         // unknown (an unsaved server's chat) counts as another chat too.
@@ -316,11 +356,12 @@ extension AppState {
     /// leaves not yet replaced: it stands down, as a newer tap would make
     /// it, so it can't land later and push the chat's screen back over the
     /// list with the chat that was left on it (issue 4354). An open that
-    /// already replaced the chat lands under the list as before.
+    /// already replaced the chat lands under the list as before; one whose
+    /// profile switch put that profile's last chat up still stands down.
     func standDownChatOpenOnItsWay() {
         guard let opening = chatScreenOpening,
               chatViewportTransitionIsCurrent(generation: opening.generation),
-              chatViewportTransition?.hasReplacement != true else { return }
+              chatViewportTransition?.hasReplacement != true || opening.heldThroughSwitch else { return }
         finishChatViewportTransition(generation: opening.generation)
         chatViewportTransitionGeneration &+= 1
         chatScreenOpening = nil
@@ -380,6 +421,10 @@ extension AppState {
         guard let transition = chatViewportTransition,
               transitionGeneration == transition.generation,
               transition.hasReplacement,
+              // The chat a route's profile switch put up laid out (its
+              // sync resumed it): the route's own chat is still on its
+              // way, and the transition is the route's until that lands.
+              !(chatScreenOpening.map { $0.generation == transitionGeneration && $0.heldThroughSwitch } ?? false),
               transition.expectedTranscriptRevision == transcriptRevision,
               receivedScopedPreference,
               transition.expectedSessionKey.map({ expected in

@@ -11,6 +11,7 @@
 //
 
 import SwiftUI
+import Combine
 
 /// How the dock's one line counts the queue.
 enum AuthorityQueueText {
@@ -27,6 +28,29 @@ enum AuthorityQueueText {
     }
 }
 
+/// The queue dock's Steer and Interrupt, the During a response setting's
+/// alternates for one message, shown while that setting is Queue (desktop
+/// does the same, desktop#2025).
+enum AuthorityQueueAlternates {
+    /// The words a Steer or Interrupt send carries: the user's own, without
+    /// the files it named or the mention note, as Resend's.
+    static func words(_ row: QueuedPrompt) -> String {
+        BotMentions.strippingAnnotation(MessageNormalizer.visibleUserText(row.text))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Steer shows where Hermes steers the row itself or it has words to
+    /// send; Interrupt where it has words. Only while a reply runs, as on
+    /// desktop: with none, a row held behind a cut-off turn would only go to
+    /// the back of the queue. Never on an automated row (the gateway's own)
+    /// or under another busy mode, where Send now stays.
+    static func offers(_ row: QueuedPrompt, busyMode: BusyInputMode, replyRunning: Bool) -> (steer: Bool, interrupt: Bool) {
+        guard busyMode == .queue, replyRunning, !row.automated else { return (false, false) }
+        let hasWords = !words(row).isEmpty
+        return (row.canSendNow || hasWords, hasWords)
+    }
+}
+
 struct AuthorityQueueRows: View {
     @ObservedObject var store: AuthorityQueueStore
     let appState: AppState
@@ -35,6 +59,9 @@ struct AuthorityQueueRows: View {
     let editing: (QueuedPrompt) -> Void
     /// Folded runs the user opened, by their first row.
     @State private var opened: Set<String> = []
+    /// Whether this chat's reply runs, from its turn's own values: the turn
+    /// isn't observed, and the dock redraws only on a queue change.
+    @State private var replyRunning = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -48,6 +75,7 @@ struct AuthorityQueueRows: View {
                 }
             }
         }
+        .onReceive(turnStates) { replyRunning = $0.isRunning }
     }
 
     private func row(_ row: QueuedPrompt, count: Int, group: QueuedPromptGroup?) -> some View {
@@ -111,7 +139,22 @@ struct AuthorityQueueRows: View {
             }
             if !store.readOnly {
                 if count == 1 {
-                    if row.canSendNow {
+                    let alternates = AuthorityQueueAlternates.offers(row, busyMode: busyMode, replyRunning: replyRunning)
+                    if alternates.steer {
+                        Button {
+                            Task { await send(row, as: .steer) }
+                        } label: {
+                            Label(BusyInputMode.steer.title, systemImage: "arrow.turn.down.right")
+                        }
+                    }
+                    if alternates.interrupt {
+                        Button {
+                            Task { await send(row, as: .interrupt) }
+                        } label: {
+                            Label(BusyInputMode.interrupt.title, systemImage: "bolt")
+                        }
+                    }
+                    if row.canSendNow, !alternates.steer {
                         Button {
                             Task {
                                 if let keptChat { await appState.sendKeptChatQueuedPromptNow(keptChat, row) } else { await appState.sendQueuedPromptNow(row) }
@@ -154,6 +197,25 @@ struct AuthorityQueueRows: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(Text("Queued message options"))
+    }
+
+    /// During a response for this chat: the open chat's, or a kept chat's own.
+    private var busyMode: BusyInputMode {
+        if let keptChat { return appState.keptChatBusyInputMode(keptChat) }
+        return appState.chatBusyInputMode
+    }
+
+    /// This chat's turn as it changes: the chat on screen's, or a kept chat's own.
+    private var turnStates: AnyPublisher<TurnState, Never> {
+        (keptChat?.state ?? appState.chatOnScreen).turnStateValues
+    }
+
+    private func send(_ row: QueuedPrompt, as mode: BusyInputMode) async {
+        if let keptChat {
+            await appState.sendKeptChatQueuedPrompt(keptChat, row, as: mode)
+        } else {
+            await appState.sendQueuedPrompt(row, as: mode)
+        }
     }
 
     private func remove(_ rows: [QueuedPrompt]) {

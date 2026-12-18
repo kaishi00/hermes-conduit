@@ -33,7 +33,14 @@ struct V2TasksView: View {
     @Environment(\.v2Shell) private var shell
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
-    @AppStorage("conduit.v2.tasksSegment") private var segmentRaw = Segment.board.rawValue
+    /// Board or Scheduled, read through `updates`: an `@AppStorage` view
+    /// redraws on every write to the defaults, whatever its key, a chat's
+    /// scroll position included, so the hidden tab redrew with it.
+    private var segmentRaw: String {
+        get { updates.defaults.string(forKey: Self.segmentKey) ?? Segment.board.rawValue }
+        nonmutating set { updates.set(newValue, forKey: Self.segmentKey) }
+    }
+    static let segmentKey = "conduit.v2.tasksSegment"
     /// How far a page slides: the pages' own width.
     @State private var pageWidth: CGFloat = 0
     /// Where an iPhone Duo's fold crosses the page: half open as a book the
@@ -54,8 +61,16 @@ struct V2TasksView: View {
 
     init(appState: AppState) {
         self.appState = appState
-        _updates = StateObject(wrappedValue: V2ShownUpdates(appState))
+        // The top bar's Profiles setting too (`V2ProfileStrip`).
+        _updates = StateObject(wrappedValue: V2ShownUpdates(appState, defaultsKeys: Self.defaultsKeys))
     }
+
+    /// The saved settings the tab reads through its updates: its pages',
+    /// the Board's and the top bar's Profiles setting (`V2ProfileStrip`).
+    static let defaultsKeys = [
+        segmentKey, V2ScheduledList.pinnedKey, KanbanView.groupRunningByProfileKey,
+        V2SessionsBarPreferences.Profiles.key,
+    ]
 
     private var segment: Binding<Segment> {
         Binding(
@@ -77,6 +92,7 @@ struct V2TasksView: View {
             ZStack {
                 page(.board, selected: selected) {
                     KanbanView(columnsLayout: true, isPageShown: selected == .board)
+                        .environment(\.readsFarTasks, true)
                         .padding(.horizontal, 14)
                 }
                 page(.scheduled, selected: selected) {
@@ -102,7 +118,6 @@ struct V2TasksView: View {
                 if abs(width - pageWidth) > 0.5 { pageWidth = width }
             }
             .readsWindowFold($fold)
-            .environmentObject(updates)
         }
         .onChange(of: shell.isTabActive, initial: true) { _, shown in
             updates.isShown = shown
@@ -113,6 +128,7 @@ struct V2TasksView: View {
         .v2EdgeBar(.top) {
             VStack(spacing: 2) {
                 V2TopBar()
+                    .showingFarTasksInPlace()
                 V2SegmentedControl(
                     selection: segment,
                     options: [
@@ -134,6 +150,8 @@ struct V2TasksView: View {
         .onChange(of: appState.kanbanTaskOpenRequest, initial: true) { _, request in
             if request != nil { segmentRaw = Segment.board.rawValue }
         }
+        // The pages and the top bar follow the held updates.
+        .environmentObject(updates)
     }
 
     /// Under Reduce Motion the pages only crossfade.
@@ -204,7 +222,13 @@ struct V2ScheduledList: View {
     private static let pageSlideWait: Duration = .seconds(1)
     /// Pinned jobs, per profile: "profile\tjobID" lines. Kept on the phone;
     /// Hermes has no pin for a job.
-    @AppStorage("conduit.v2.pinnedCronJobs") private var pinnedRaw = ""
+    /// Read through `updates`, which lists the key (`V2TasksView`), not
+    /// `@AppStorage`, which redraws on every write to the defaults.
+    private var pinnedRaw: String {
+        get { updates.defaults.string(forKey: Self.pinnedKey) ?? "" }
+        nonmutating set { updates.set(newValue, forKey: Self.pinnedKey) }
+    }
+    static let pinnedKey = "conduit.v2.pinnedCronJobs"
 
     private var jobs: [CronJob] {
         CronJobFilter.visibleJobs(appState.cronJobs, filter: .all, query: "")
@@ -225,7 +249,7 @@ struct V2ScheduledList: View {
 
     private func togglePin(_ job: CronJob) {
         Haptics.light()
-        let key = pinKey(job)
+        let key = appState.readingTasksRuntime { pinKey(job) }
         var keys = pinKeys
         if keys.contains(key) {
             keys.removeAll { $0 == key }
@@ -235,7 +259,29 @@ struct V2ScheduledList: View {
         pinnedRaw = keys.joined(separator: "\n")
     }
 
+    /// Drawn from the profile Tasks shows: another combined dashboard's,
+    /// in place, through its kept connection (`AppState.tasksScope`), or the
+    /// one on screen's.
     var body: some View {
+        appState.readingTasksRuntime { list }
+    }
+
+    /// What a row draws that isn't the job's own, read with the list (a
+    /// row's content is laid out later, outside the list's read).
+    private struct RowState {
+        let busy: Bool
+        let canEdit: Bool
+        let zoneLabel: String?
+    }
+
+    /// Runs `body` on the profile Tasks shows as it's tapped, or nowhere
+    /// if that far profile has left Tasks before it runs: a far job's id
+    /// never goes to the dashboard on screen.
+    private func onShown(_ body: @escaping @MainActor () async -> Void) {
+        appState.onTasksRuntime(openedOn: appState.tasksFarProfileInEffect, body)
+    }
+
+    private var list: some View {
         let all = jobs
         // In the order they were pinned.
         var seen = Set<String>()
@@ -247,7 +293,12 @@ struct V2ScheduledList: View {
         let others = all.filter { !pins.contains(pinKey($0)) }
         // Read once per pass, for the model lines of jobs that pin one.
         let providers = all.contains(where: \.pinsModel) ? appState.keptModelProviders() : []
-        Group {
+        let state = RowState(
+            busy: appState.cronJobActionID != nil,
+            canEdit: appState.dashboardTicketBridge != nil,
+            zoneLabel: scheduleZoneLabel
+        )
+        return Group {
             if all.isEmpty && !appState.cronJobsLoading {
                 let empty = CronJobFilter.emptyState(filter: .all, hasJobs: false, isSearching: false)
                 ScrollView {
@@ -276,7 +327,7 @@ struct V2ScheduledList: View {
                     .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
                     if !pinned.isEmpty {
                         Section {
-                            ForEach(pinned) { row($0, pinned: true, providers: providers) }
+                            ForEach(pinned) { row($0, pinned: true, providers: providers, state: state) }
                         } header: {
                             sectionHeader(AppLocalization.string("Pinned"))
                         }
@@ -287,14 +338,14 @@ struct V2ScheduledList: View {
                     // unpin still swaps the section between them.
                     if pinned.isEmpty || others.isEmpty {
                         Section {
-                            ForEach(others) { row($0, pinned: false, providers: providers) }
+                            ForEach(others) { row($0, pinned: false, providers: providers, state: state) }
                         } footer: {
                             listFooter
                         }
                         .id("jobs")
                     } else {
                         Section {
-                            ForEach(others) { row($0, pinned: false, providers: providers) }
+                            ForEach(others) { row($0, pinned: false, providers: providers, state: state) }
                         } header: {
                             sectionHeader(AppLocalization.string("Jobs"))
                         } footer: {
@@ -314,24 +365,7 @@ struct V2ScheduledList: View {
         // The tab's own visibility is in the id too, so a tab hidden or shown
         // while this page is out of sight still records how it was hidden.
         .task(id: "\(readScopeNow)|\(shell.isTabActive)|\(isTabShown)") {
-            // A reconnect reads at once, like the first show.
-            guard appState.isConnected else { readScope = nil; return }
-            guard shell.isTabActive else {
-                hiddenByPageSlide = isTabShown
-                return
-            }
-            // Slid back in with what it already read: the read waits for the
-            // page to settle. Its publishes each redraw the page, and fell
-            // in the slide's first frames. The tab shown again doesn't
-            // slide, so it reads at once.
-            let slidIn = hiddenByPageSlide
-            hiddenByPageSlide = false
-            let scope = readScopeNow
-            if scope == readScope, slidIn {
-                do { try await Task.sleep(for: Self.pageSlideWait) } catch { return }
-            }
-            readScope = scope
-            await appState.refreshScheduledContent()
+            await appState.actingOnTasksRuntime { await readShown() }
         }
         // The capability report can land after this tab's first read, and the
         // notification read returns early until it does
@@ -342,15 +376,25 @@ struct V2ScheduledList: View {
         // twice.
         .onChange(of: appState.supportsCronNotifications) { _, supported in
             guard supported, shell.isTabActive else { return }
-            Task { await appState.refreshCronNotifications() }
+            onShown { await appState.refreshCronNotifications() }
         }
-        .refreshable { await appState.refreshCronContent(repairingCatalog: true) }
+        // Another dashboard's jobs shown in place: its jobs again (its run
+        // chats are its own Chats').
+        .refreshable {
+            if appState.tasksScope != nil {
+                await appState.actingOnTasksRuntime { await appState.refreshScheduledContent() }
+            } else {
+                await appState.refreshCronContent(repairingCatalog: true)
+            }
+        }
         .sheet(item: $selectedJob) {
             CronJobDetailSheet(job: $0)
+                .environment(\.readsFarTasks, true)
                 .environmentObject(appState)
         }
         .sheet(item: $editorTarget) {
             CronJobEditorSheet(target: $0)
+                .environment(\.readsFarTasks, true)
                 .environmentObject(appState)
         }
         .sheet(isPresented: $showingBlueprints, onDismiss: {
@@ -360,6 +404,7 @@ struct V2ScheduledList: View {
             }
         }) {
             CronBlueprintGallerySheet { createdJob = $0 }
+                .environment(\.readsFarTasks, true)
                 .environmentObject(appState)
         }
         .alert("Delete scheduled job?", isPresented: Binding(
@@ -369,8 +414,8 @@ struct V2ScheduledList: View {
             Button("Delete", role: .destructive) {
                 guard let job = jobPendingDeletion else { return }
                 jobPendingDeletion = nil
-                let key = pinKey(job)
-                Task {
+                let key = appState.readingTasksRuntime { pinKey(job) }
+                onShown {
                     let deleted = await appState.deleteCronJob(job)
                     Haptics.mutationCompleted(deleted)
                     if deleted {
@@ -382,6 +427,28 @@ struct V2ScheduledList: View {
         } message: {
             Text(AppLocalization.string("This removes \(jobPendingDeletion?.displayName ?? "") from Hermes, so it won't run again. Chats from its past runs are kept."))
         }
+    }
+
+    /// The list's read as it's shown, on the profile Tasks shows.
+    private func readShown() async {
+        // A reconnect reads at once, like the first show.
+        guard appState.isConnected else { readScope = nil; return }
+        guard shell.isTabActive else {
+            hiddenByPageSlide = isTabShown
+            return
+        }
+        // Slid back in with what it already read: the read waits for the
+        // page to settle. Its publishes each redraw the page, and fell
+        // in the slide's first frames. The tab shown again doesn't
+        // slide, so it reads at once.
+        let slidIn = hiddenByPageSlide
+        hiddenByPageSlide = false
+        let scope = readScopeNow
+        if scope == readScope, slidIn {
+            do { try await Task.sleep(for: Self.pageSlideWait) } catch { return }
+        }
+        readScope = scope
+        await appState.refreshScheduledContent()
     }
 
     /// New job and From a blueprint, over the list (or in its empty state).
@@ -435,7 +502,7 @@ struct V2ScheduledList: View {
     }
 
     @ViewBuilder
-    private func actions(_ job: CronJob, pinned: Bool) -> some View {
+    private func actions(_ job: CronJob, pinned: Bool, state: RowState) -> some View {
         Button {
             togglePin(job)
         } label: {
@@ -447,21 +514,21 @@ struct V2ScheduledList: View {
         if !job.isFinished {
             Button {
                 Haptics.medium()
-                Task { _ = await appState.performCronAction(.trigger, for: job) }
+                onShown { _ = await appState.performCronAction(.trigger, for: job) }
             } label: {
                 Label(AppLocalization.string("Run now"), systemImage: "play.fill")
             }
-            .disabled(appState.cronJobActionID != nil)
+            .disabled(state.busy)
             Button {
                 Haptics.selection()
-                Task { _ = await appState.performCronAction(job.enabled ? .pause : .resume, for: job) }
+                onShown { _ = await appState.performCronAction(job.enabled ? .pause : .resume, for: job) }
             } label: {
                 Label(
                     job.enabled ? AppLocalization.string("Pause") : AppLocalization.string("Resume"),
                     systemImage: job.enabled ? "pause" : "play"
                 )
             }
-            .disabled(appState.cronJobActionID != nil)
+            .disabled(state.busy)
         }
         Button {
             selectedJob = job
@@ -473,16 +540,16 @@ struct V2ScheduledList: View {
         } label: {
             Label(AppLocalization.string("Edit"), systemImage: "pencil")
         }
-        .disabled(appState.dashboardTicketBridge == nil)
+        .disabled(!state.canEdit)
         Button(role: .destructive) {
             jobPendingDeletion = job
         } label: {
             Label(AppLocalization.string("Delete"), systemImage: "trash")
         }
-        .disabled(appState.cronJobActionID != nil)
+        .disabled(state.busy)
     }
 
-    private func row(_ job: CronJob, pinned: Bool, providers: [ProviderInfo]) -> some View {
+    private func row(_ job: CronJob, pinned: Bool, providers: [ProviderInfo], state: RowState) -> some View {
         HStack(alignment: .center, spacing: 12) {
             Button {
                 Haptics.light()
@@ -501,7 +568,7 @@ struct V2ScheduledList: View {
                             .foregroundStyle(.primary)
                             .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                     }
-                    Text(CronScheduleText.describe(job, zoneLabel: scheduleZoneLabel) ?? AppLocalization.string("No schedule"))
+                    Text(CronScheduleText.describe(job, zoneLabel: state.zoneLabel) ?? AppLocalization.string("No schedule"))
                         .scaledFont(.subheadline)
                         .foregroundStyle(Color.primary.opacity(0.58))
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
@@ -543,7 +610,7 @@ struct V2ScheduledList: View {
                     get: { job.enabled },
                     set: { on in
                         Haptics.selection()
-                        Task { _ = await appState.performCronAction(on ? .resume : .pause, for: job) }
+                        onShown { _ = await appState.performCronAction(on ? .resume : .pause, for: job) }
                     }
                 )) {
                     Text(job.displayName)
@@ -551,13 +618,13 @@ struct V2ScheduledList: View {
                 .labelsHidden()
                 .accessibilityLabel(Text(job.displayName))
                 .tint(.conduitAccent)
-                .disabled(appState.cronJobActionID != nil)
+                .disabled(state.busy)
             }
         }
         .padding(.vertical, 4)
         .dynamicTypeSize(...DynamicTypeSize.listRowCap)
         .listRowBackground(Color.primary.opacity(0.06))
-        .contextMenu { actions(job, pinned: pinned) }
+        .contextMenu { actions(job, pinned: pinned, state: state) }
         .swipeActions(edge: .leading, allowsFullSwipe: false) {
             Button {
                 togglePin(job)
@@ -578,21 +645,21 @@ struct V2ScheduledList: View {
                 Label(AppLocalization.string("Delete"), systemImage: "trash")
             }
             .tint(.red)
-            .disabled(appState.cronJobActionID != nil)
+            .disabled(state.busy)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if !job.isFinished {
                 Button {
                     Haptics.medium()
-                    Task { _ = await appState.performCronAction(.trigger, for: job) }
+                    onShown { _ = await appState.performCronAction(.trigger, for: job) }
                 } label: {
                     Label(AppLocalization.string("Run now"), systemImage: "play.fill")
                 }
                 .tint(.conduitScheduled)
-                .disabled(appState.cronJobActionID != nil)
+                .disabled(state.busy)
                 Button {
                     Haptics.selection()
-                    Task { _ = await appState.performCronAction(job.enabled ? .pause : .resume, for: job) }
+                    onShown { _ = await appState.performCronAction(job.enabled ? .pause : .resume, for: job) }
                 } label: {
                     Label(
                         job.enabled ? AppLocalization.string("Pause") : AppLocalization.string("Resume"),
@@ -600,7 +667,7 @@ struct V2ScheduledList: View {
                     )
                 }
                 .tint(.orange)
-                .disabled(appState.cronJobActionID != nil)
+                .disabled(state.busy)
             }
         }
     }
@@ -620,5 +687,20 @@ struct V2ScheduledList: View {
             return AppLocalization.string("Next run \(raw)", table: .tasks)
         }
         return AppLocalization.string("Next run \(CronScheduleText.runTimeText(date))", table: .tasks)
+    }
+}
+
+private struct ReadsFarTasksKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// The Tasks tab's Board and its scheduled job sheets: they read and act
+    /// on the profile Tasks shows, another combined dashboard's in place
+    /// (`AppState.readingTasksRuntime`), rather than the one on screen's.
+    /// Off elsewhere (the drawer's), which always shows the one on screen.
+    var readsFarTasks: Bool {
+        get { self[ReadsFarTasksKey.self] }
+        set { self[ReadsFarTasksKey.self] = newValue }
     }
 }

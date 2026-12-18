@@ -60,6 +60,9 @@ extension AppState {
             },
             upload: { path, file in
                 try await bridge().uploadFile(path: path, file: file)
+            },
+            stream: { path, filename in
+                try await bridge().streamedAsset(path: path, filename: filename)
             }
         )
     }

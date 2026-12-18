@@ -48515,90 +48515,90 @@
         }
       }
     },
-    "Choose the order of the tabs, hide the ones you don't use, and add Pulse, Artifacts or Live Pages as tabs. Conduit opens on the first tab. Applies on iPhone, iPad and Mac." : {
+    "Choose the order of the tabs, hide the ones you don't use, and add Pulse, Artifacts, Live Pages or Code as tabs. Conduit opens on the first tab. Applies on iPhone, iPad and Mac." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lege die Reihenfolge der Tabs fest, blende die aus, die du nicht nutzt, und füge Pulse, Artefakte oder Live-Seiten als Tabs hinzu. Conduit öffnet sich mit dem ersten Tab. Gilt auf iPhone, iPad und Mac."
+            "value" : "Lege die Reihenfolge der Tabs fest, blende die aus, die du nicht nutzt, und füge Pulse, Artefakte, Live-Seiten oder Code als Tabs hinzu. Conduit öffnet sich mit dem ersten Tab. Gilt auf iPhone, iPad und Mac."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose the order of the tabs, hide the ones you don't use, and add Pulse, Artifacts or Live Pages as tabs. Conduit opens on the first tab. Applies on iPhone, iPad and Mac."
+            "value" : "Choose the order of the tabs, hide the ones you don't use, and add Pulse, Artifacts, Live Pages or Code as tabs. Conduit opens on the first tab. Applies on iPhone, iPad and Mac."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Elige el orden de las pestañas, oculta las que no uses y añade Pulse, Artefactos o Páginas vivas como pestañas. Conduit se abre en la primera pestaña. Se aplica en iPhone, iPad y Mac."
+            "value" : "Elige el orden de las pestañas, oculta las que no uses y añade Pulse, Artefactos, Páginas vivas o Código como pestañas. Conduit se abre en la primera pestaña. Se aplica en iPhone, iPad y Mac."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choisissez l’ordre des onglets, masquez ceux que vous n’utilisez pas et ajoutez Pulse, Artefacts ou Pages vivantes comme onglets. Conduit s’ouvre sur le premier onglet. S’applique sur iPhone, iPad et Mac."
+            "value" : "Choisissez l’ordre des onglets, masquez ceux que vous n’utilisez pas et ajoutez Pulse, Artefacts, Pages vivantes ou Code comme onglets. Conduit s’ouvre sur le premier onglet. S’applique sur iPhone, iPad et Mac."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pilih urutan tab, sembunyikan yang tidak dipakai, dan tambahkan Pulse, Artefak, atau Halaman Langsung sebagai tab. Conduit terbuka di tab pertama. Berlaku di iPhone, iPad, dan Mac."
+            "value" : "Pilih urutan tab, sembunyikan yang tidak dipakai, dan tambahkan Pulse, Artefak, Halaman Langsung, atau Kode sebagai tab. Conduit terbuka di tab pertama. Berlaku di iPhone, iPad, dan Mac."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scegli l’ordine delle schede, nascondi quelle che non usi e aggiungi Pulse, Artefatti o Pagine live come schede. Conduit si apre sulla prima scheda. Vale su iPhone, iPad e Mac."
+            "value" : "Scegli l’ordine delle schede, nascondi quelle che non usi e aggiungi Pulse, Artefatti, Pagine live o Codice come schede. Conduit si apre sulla prima scheda. Vale su iPhone, iPad e Mac."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "タブの順序を選び、使わないタブを非表示にし、Pulse、アーティファクト、ライブページをタブとして追加できます。Conduitは最初のタブで開きます。iPhone、iPad、Macに適用されます。"
+            "value" : "タブの順序を選び、使わないタブを非表示にし、Pulse、アーティファクト、ライブページ、コードをタブとして追加できます。Conduitは最初のタブで開きます。iPhone、iPad、Macに適用されます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "탭 순서를 정하고, 사용하지 않는 탭을 숨기고, Pulse, 아티팩트 또는 라이브 페이지를 탭으로 추가하세요. Conduit은 첫 번째 탭에서 열립니다. iPhone, iPad, Mac에 적용됩니다."
+            "value" : "탭 순서를 정하고, 사용하지 않는 탭을 숨기고, Pulse, 아티팩트, 라이브 페이지 또는 코드를 탭으로 추가하세요. Conduit은 첫 번째 탭에서 열립니다. iPhone, iPad, Mac에 적용됩니다."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wybierz kolejność kart, ukryj te, których nie używasz, i dodaj Pulse, Artefakty lub Strony na żywo jako karty. Conduit otwiera się na pierwszej karcie. Dotyczy iPhone’a, iPada i Maca."
+            "value" : "Wybierz kolejność kart, ukryj te, których nie używasz, i dodaj Pulse, Artefakty, Strony na żywo lub Kod jako karty. Conduit otwiera się na pierwszej karcie. Dotyczy iPhone’a, iPada i Maca."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Escolha a ordem das abas, oculte as que você não usa e adicione Pulse, Artefatos ou Páginas vivas como abas. O Conduit abre na primeira aba. Vale para iPhone, iPad e Mac."
+            "value" : "Escolha a ordem das abas, oculte as que você não usa e adicione Pulse, Artefatos, Páginas vivas ou Código como abas. O Conduit abre na primeira aba. Vale para iPhone, iPad e Mac."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Выберите порядок вкладок, скройте те, которыми не пользуетесь, и добавьте Pulse, «Артефакты» или «Живые страницы» как вкладки. Conduit открывается на первой вкладке. Действует на iPhone, iPad и Mac."
+            "value" : "Выберите порядок вкладок, скройте те, которыми не пользуетесь, и добавьте Pulse, «Артефакты», «Живые страницы» или «Код» как вкладки. Conduit открывается на первой вкладке. Действует на iPhone, iPad и Mac."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sekmelerin sırasını seçin, kullanmadıklarınızı gizleyin ve Pulse, Yapıtlar ya da Canlı Sayfalar’ı sekme olarak ekleyin. Conduit ilk sekmede açılır. iPhone, iPad ve Mac’te geçerlidir."
+            "value" : "Sekmelerin sırasını seçin, kullanmadıklarınızı gizleyin ve Pulse, Yapıtlar, Canlı Sayfalar ya da Kod’u sekme olarak ekleyin. Conduit ilk sekmede açılır. iPhone, iPad ve Mac’te geçerlidir."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "选择标签页的顺序，隐藏不用的标签页，并将 Pulse、“产物”或“实时页面”添加为标签页。Conduit 会在第一个标签页打开。适用于 iPhone、iPad 和 Mac。"
+            "value" : "选择标签页的顺序，隐藏不用的标签页，并将 Pulse、“产物”、“实时页面”或“代码”添加为标签页。Conduit 会在第一个标签页打开。适用于 iPhone、iPad 和 Mac。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "選擇分頁的順序，隱藏不用的分頁，並將 Pulse、「產物」或「即時頁面」加入為分頁。Conduit 會在第一個分頁打開。適用於 iPhone、iPad 和 Mac。"
+            "value" : "選擇分頁的順序，隱藏不用的分頁，並將 Pulse、「產物」、「即時頁面」或「程式碼」加入為分頁。Conduit 會在第一個分頁打開。適用於 iPhone、iPad 和 Mac。"
           }
         }
       }

@@ -17,24 +17,46 @@ import SwiftUI
 struct RichCardsView: View {
     let cards: [RichCard]
     var tabs = false
+    /// Optional floating-card controller and action for live cards (#4702).
+    var floatingController: FloatingLiveCardController? = nil
+    var onFloatLiveCard: ((RichCard) -> Void)? = nil
 
     var body: some View {
-        RichBoardLayout(cards: cards, tabs: tabs)
+        RichBoardLayout(
+            cards: cards,
+            tabs: tabs,
+            floatingController: floatingController,
+            onFloatLiveCard: onFloatLiveCard
+        )
     }
 }
 
 struct RichCardView: View {
     let card: RichCard
+    var floatingController: FloatingLiveCardController? = nil
+    var onFloatLiveCard: ((RichCard) -> Void)? = nil
 
     var body: some View {
         // A composed card draws its own buttons; any other card's sit under it.
-        if card.kind != .composed, !card.actions.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
+        Group {
+            if card.kind != .composed, !card.actions.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    kindView
+                    RichCardButtonRow(card: card, buttons: card.actions, values: [:])
+                }
+            } else {
                 kindView
-                RichCardButtonRow(card: card, buttons: card.actions, values: [:])
             }
-        } else {
-            kindView
+        }
+        .overlay(alignment: .topTrailing) {
+            if let liveName = card.live, let onFloatLiveCard {
+                RichCardFloatButton(
+                    liveName: liveName,
+                    controller: floatingController,
+                    action: { onFloatLiveCard(card) }
+                )
+                .padding(8)
+            }
         }
     }
 

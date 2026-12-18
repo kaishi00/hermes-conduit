@@ -2,10 +2,11 @@
 //  PredictiveRow.swift
 //  Conduit
 //
-//  The one row above the composer where Predictive guesses show
-//  (Predictive.swift): continuations of a paused draft (dashed, insert)
-//  and whole messages (filled, send), best first. Typing folds it to a ✦
-//  button instead of making it vanish.
+//  The strip inside the top of the composer where Predictive guesses show
+//  (Predictive.swift): continuations of a paused draft (blue, insert) and
+//  whole messages (send), best first, in one horizontal scroll, split by
+//  hairlines (Eric 2026-12-16, mockup F). Typing folds it away; it grows in
+//  and folds over a short ease so the composer never jumps.
 //
 
 import SwiftUI
@@ -21,58 +22,91 @@ struct PredictiveRow: View {
     @AppStorage(Predictive.repliesKey) private var repliesOn = false
     @AppStorage(Predictive.pauseKey) private var pauseOn = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// What the strip draws: the store's guesses, mirrored inside an
+    /// animation so the composer around it grows and shrinks with it rather
+    /// than jumping (a change the store publishes animates only this view).
+    @State private var shown: Shown?
+
+    struct Shown: Equatable {
+        var next: [Predictive.Guess]
+        var replies: [Predictive.Guess]
+    }
 
     var body: some View {
         Group {
-            if store.isShowing, !visibleNext.isEmpty || !visibleReplies.isEmpty {
-                if store.isFolded {
-                    foldedButton
-                } else {
-                    row
-                }
+            if let shown {
+                strip(shown)
             }
         }
-        .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: store.isShowing)
-        .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: store.isFolded)
+        .onAppear { shown = wanted }
+        .onChange(of: wanted) { _, new in
+            withAnimation(Self.motion(reduceMotion: reduceMotion)) { shown = new }
+        }
     }
 
-    private var visibleNext: [Predictive.Guess] { pauseOn ? store.currentNext : [] }
+    /// Short and eased; under Reduce Motion it just changes.
+    static func motion(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .easeOut(duration: 0.18)
+    }
 
-    /// Whole messages: a reply's suggestions, or a paused draft's.
-    private var visibleReplies: [Predictive.Guess] {
+    private var wanted: Shown? { Self.shown(store, repliesOn: repliesOn, pauseOn: pauseOn) }
+
+    /// What the strip shows for the store and the two switches: a paused
+    /// draft's guesses under While I pause, an empty composer's replies under
+    /// Suggested replies, and no reply while something is staged with no draft,
+    /// since a tap would send it along (#1990). Nil while folded or empty.
+    static func shown(_ store: PredictiveStore, repliesOn: Bool, pauseOn: Bool) -> Shown? {
+        guard store.isShowing, !store.isFolded else { return nil }
         let forDraft = !store.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        // A reply sent with a photo staged would take the photo along.
-        guard forDraft || !store.hasStagedAttachments else { return [] }
-        return (forDraft ? pauseOn : repliesOn) ? store.currentReplies : []
+        let next = pauseOn ? store.currentNext : []
+        let replies: [Predictive.Guess]
+        if !forDraft && store.hasStagedAttachments {
+            replies = []
+        } else {
+            replies = (forDraft ? pauseOn : repliesOn) ? store.currentReplies : []
+        }
+        // One chip per wording: the strip keys its chips by their words.
+        return next.isEmpty && replies.isEmpty ? nil : Shown(next: unique(next), replies: unique(replies))
     }
 
-    private var row: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                let next = visibleNext
-                let replies = visibleReplies
-                ForEach(Array(next.enumerated()), id: \.offset) { _, guess in
-                    continuationChip(guess)
-                }
-                if !next.isEmpty, !replies.isEmpty {
-                    Divider().frame(height: 22)
-                }
-                ForEach(Array(replies.enumerated()), id: \.offset) { index, guess in
-                    replyChip(guess, isFirst: index == 0)
+    private static func unique(_ guesses: [Predictive.Guess]) -> [Predictive.Guess] {
+        var seen = Set<String>()
+        return guesses.filter { seen.insert($0.text).inserted }
+    }
+
+    private func strip(_ shown: Shown) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 0) {
+                        // Keyed by kind and words, so a refreshed guess is a new
+                        // chip, not the old one's view with new text.
+                        ForEach(Array(shown.next.enumerated()), id: \.element.text) { index, guess in
+                            if index > 0 { PredictiveStripDivider() }
+                            continuationChip(guess)
+                        }
+                        ForEach(Array(shown.replies.enumerated()), id: \.element.text) { index, guess in
+                            if index > 0 || !shown.next.isEmpty { PredictiveStripDivider() }
+                            replyChip(guess)
+                        }
+                    }
+                    .padding(.horizontal, 6)
                 }
                 moreMenu
             }
-            .padding(.horizontal, 14)
+            Rectangle()
+                .fill(Color.primary.opacity(0.1))
+                .frame(height: 1)
+                .padding(.horizontal, 14)
         }
-        .frame(minHeight: 44)
-        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+        .transition(.opacity)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Suggestions"))
     }
 
     /// A whole message: tap sends it, long-press puts it in the composer.
-    private func replyChip(_ guess: Predictive.Guess, isFirst: Bool) -> some View {
-        PredictiveReplyChip(text: guess.text, isFirst: isFirst, send: send, edit: edit)
+    private func replyChip(_ guess: Predictive.Guess) -> some View {
+        PredictiveStripReply(text: guess.text, send: send, edit: edit)
     }
 
     /// The next words of the draft: tap puts them after it.
@@ -80,13 +114,8 @@ struct PredictiveRow: View {
         Text(verbatim: "…" + guess.text.trimmingCharacters(in: .whitespaces))
             .lineLimit(1)
             .scaledFont(.subheadline)
-            .foregroundStyle(.primary)
+            .foregroundStyle(Color.conduitAura)
             .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.conduitAura.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-            )
             .frame(minHeight: 44)
             .contentShape(Rectangle())
             .onTapGesture { insert(guess.text) }
@@ -116,29 +145,6 @@ struct PredictiveRow: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(Text("More suggestion options"))
-    }
-
-    /// While typing: the guesses wait behind this button.
-    private var foldedButton: some View {
-        HStack {
-            Spacer(minLength: 0)
-            Button {
-                Haptics.selection()
-                store.unfold()
-            } label: {
-                Image(systemName: "sparkles")
-                    .scaledFont(.footnote.weight(.semibold))
-                    .foregroundStyle(Color.conduitAura)
-                    .frame(width: 44, height: 32)
-                    .background(Capsule().fill(Color.conduitAura.opacity(0.12)))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text("Show suggestions"))
-        }
-        .padding(.horizontal, 14)
-        .transition(.opacity)
     }
 
     private func send(_ text: String) {
@@ -196,8 +202,49 @@ struct PredictiveFollowUpTag: View {
     }
 }
 
-/// A whole message as a chip in the row (PredictiveRow): tap sends it,
-/// long-press puts it in the composer.
+/// The hairline between two suggestions in the strip.
+struct PredictiveStripDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.14))
+            .frame(width: 1, height: 18)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A whole message in the strip (PredictiveRow): tap sends it, long-press
+/// puts it in the composer.
+struct PredictiveStripReply: View {
+    let text: String
+    let send: (String) -> Void
+    let edit: (String) -> Void
+
+    var body: some View {
+        // A tap sends it, so it shows all of it: never cut short with an
+        // ellipsis, it wraps instead.
+        WrapsPastWidth(maxWidth: 250) {
+            Text(text)
+                .multilineTextAlignment(.leading)
+        }
+        .scaledFont(.subheadline)
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        // A 44 pt target around the words.
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .onTapGesture { send(text) }
+        .onLongPressGesture(minimumDuration: 0.4) { edit(text) }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint(Text("Sends this message. Use the Edit action to change it first."))
+        .accessibilityAction { send(text) }
+        .accessibilityAction(named: Text("Edit")) { edit(text) }
+    }
+}
+
+/// A whole message as a boxed chip: a board's follow-ups (RichBoardFollowUps),
+/// out of the composer. Tap sends it, long-press puts it in the composer.
 struct PredictiveReplyChip: View {
     let text: String
     let isFirst: Bool

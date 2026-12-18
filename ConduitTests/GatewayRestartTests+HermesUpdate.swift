@@ -156,6 +156,26 @@ extension GatewayRestartTests {
         XCTAssertFalse(appState.canUpdateHermes, "and Hermes isn't updated under it")
     }
 
+    /// Another combined dashboard's Restart Now and wait list read that
+    /// dashboard, never the one on screen: one not kept connected names no
+    /// work and says to connect it, on its own row.
+    func testAnotherCombinedDashboardsRestartNowGoesToItsOwnConnection() async throws {
+        let suite = "HermesUpdateRestartNowFar.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.dashboardTicketBridge = DashboardTicketBridge(baseURL: "https://example.com")
+        let far = UUID()
+        XCTAssertFalse(appState.namesGatewayWork(onDashboard: far))
+        let work = await appState.gatewayWork(onDashboard: far)
+        XCTAssertNil(work)
+        await appState.restartGatewayNow(onDashboard: far)
+        XCTAssertEqual(appState.gatewayRestartNowFailure?.message, "Connect to this dashboard first.")
+        XCTAssertEqual(appState.gatewayRestartNowFailure?.dashboardID, far, "on its own row, not the screen's")
+        XCTAssertFalse(appState.gatewayRestartNowFailure?.shows(on: appState.activeDashboardID) ?? true)
+        XCTAssertEqual(appState.namesGatewayWork(onDashboard: nil), appState.namesGatewayWork)
+    }
+
     /// Restart Now on another dashboard holds nothing on this one (issue
     /// 2396): its update and plugin update stay offered.
     func testAnotherDashboardsRestartNowHoldsNothingHere() throws {
